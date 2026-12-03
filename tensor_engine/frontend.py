@@ -1577,7 +1577,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                                 "base build, fails here") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
-    traced_carried, carried, traced_links, numeric_depths = {}, {}, {}, {}
+    traced_carried, carried, traced_links, numeric_depths, reshaped = {}, {}, {}, {}, set()
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
             inputs = example(built[a])
@@ -1587,7 +1587,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             numeric_depths.setdefault(key, {})[a] = exponent
         traced_carried |= stream_positions(gm.graph.nodes, block_of)
         traced_links |= links(entries(gm, block_of))
-        _canonical(gm, built[a], inputs)
+        deeper_record = _canonical(gm, built[a], inputs)
+        if _shapes_changed(records[0], deeper_record):
+            reshaped.add(a)
         carried |= stream_positions(gm.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
                     outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets,
@@ -1641,6 +1643,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                              f"{sorted(builder.batch_extents)}")
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
     builder.g.blind_axes = frozenset(extra_bases) - {"batch", "tokens"}     # tokens: the run's, not a step's
+    builder.g.extent_axes = frozenset(base) - set(stacks.values()) | (set(deeper) - reshaped) | {"batch", "tokens"}
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -1796,6 +1799,13 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
     values (`_canonical`). The trace and the module measurements execute this one graph."""
     gm = _symbolic_trace(model, inputs, use_export=use_export)
     return gm, _canonical(gm, model, inputs)
+
+
+def _shapes_changed(base: Mapping[str, Any], deeper: Mapping[str, Any]) -> bool:
+    """Whether a deeper build's record (`_canonical`) holds a value of the base build's at another shape: the extents'
+    laws are then not constant along its depth."""
+    return any(isinstance(value, torch.Tensor) and isinstance(deeper.get(name), torch.Tensor)
+               and deeper[name].shape != value.shape for name, value in base.items())
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:

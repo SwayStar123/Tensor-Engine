@@ -90,9 +90,9 @@ def causal_rows(attrs) -> bool:
 DECLARED_EXTENTS = Stated(
     "declared causal extents",
     "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
-    "a trace's power law, over its swept axes, of the sizes its scores executed at (`frontend`); a runtime-only axis "
-    "no trace read refuses (`check_rows`) and a stack axis, never built, reads the law's constant. A graph builder's "
-    "declaration is its own law, unchecked",
+    "a trace's power law, over its swept axes, of the sizes its scores executed at (`frontend`), constant along a "
+    "stack whose deeper build executed every shape unchanged; along any other axis it refuses (`check_rows`). A graph "
+    "builder's declaration is its own law, unchecked",
     consequence=("softmax_row_count",))
 
 
@@ -453,17 +453,20 @@ def sink_mean_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     return _causal_min(queries, _proved_min("causal_sink_mean", keys, queries) * 2) / 2
 
 
-def check_rows(graph: Graph) -> None:
+def check_rows(graph: Graph, ray: str | None = None) -> None:
     """Refuse a causal softmax whose counts its readers took at build are not the finished ``graph``'s: the graph
-    scales along an axis no trace read (`Graph.blind_axes`), an extent derives to another scale (`base.pair_scale`),
-    or its counts are not its extents' (`row_pairs`)."""
-    blind = graph.blind_axes & graph.scaling_axes
+    scales (or ``ray``, `Graph.along`'s axis, moves it) along an axis no trace established its extents along
+    (`Graph.extent_axes`), an extent derives to another scale (`base.pair_scale`), or its counts are not its
+    extents' (`row_pairs`)."""
+    moving = graph.scaling_axes | ({ray} if ray else set())
+    blind = set() if graph.extent_axes is None else moving - graph.extent_axes
     for op in graph.ops:
         if "key_extent" not in op.attrs:
             continue
         if blind:
             raise DerivationError(f"{op.output.name}: its causal rows' counts rest on extents traced along the graph's "
-                                  f"axes, and it scales along {sorted(blind)}, which no trace read: trace along them")
+                                  f"axes, and it scales along {sorted(blind)}, along which no trace established them: "
+                                  "trace along them")
         declared = op.attrs.get("declared_extents", ())
         for field, held in (("keys", op.attrs["key_extent"]), ("queries", op.attrs["queries"])):
             scale = pair_scale(graph, op.inputs[0], field)

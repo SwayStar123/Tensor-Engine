@@ -613,10 +613,11 @@ def _rows_recorded(queries: tuple[int, Mono]):
     return check_rows(graph)
 
 
-def _rows_blind(axes: frozenset):
-    """`check_rows` on square causal attention (`_shaped`) whose ``axes`` no trace read (`Graph.blind_axes`)."""
+def _rows_traced_along(axes: frozenset):
+    """`check_rows` on square causal attention (`_shaped`) whose extents a trace established along ``axes`` only
+    (`Graph.extent_axes`)."""
     graph = _shaped(Mono.of(seq=1))
-    graph.blind_axes = axes
+    graph.extent_axes = axes
     return check_rows(graph)
 
 
@@ -662,11 +663,11 @@ PRIMITIVE_CHECKS = {
         for fact in ("causal_sink_rows", "causal_sink_noise", "causal_sink_mean")),
     # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray (clean: over growing
     # keys, the count ONE on both); two queries recorded
-    # after a build over T of them; the sequence axis one no trace read
+    # after a build over T of them; extents traced along another axis than the sequence's
     "tensor_engine.primitives.softmax:check_rows": (
         Plant(lambda: _rows_on_ray(Fraction(-1)), lambda: _rows_on_ray(Fraction(1)), raises=DerivationError),
         Plant(lambda: _rows_recorded((2, ONE)), lambda: _rows_recorded((4, Mono.of(seq=1))), raises=DerivationError),
-        Plant(lambda: _rows_blind(frozenset({"seq"})), lambda: _rows_blind(frozenset({"tokens"})),
+        Plant(lambda: _rows_traced_along(frozenset({"width"})), lambda: _rows_traced_along(frozenset({"seq"})),
               raises=DerivationError)),
     # extents neither derived nor declared; a declaration other than the executed queries
     "tensor_engine.primitives.softmax:executed_pairs": (

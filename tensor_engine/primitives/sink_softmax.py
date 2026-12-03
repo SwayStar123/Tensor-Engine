@@ -1,19 +1,17 @@
 """sink_softmax: a softmax over the keys with a learned logit b per row of the scores' features (e.g. per head) added
 to the denominator only:
 
-    p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)),    p_sink = exp(b) / (sum_j exp(s_j) + exp(b)) = 1 - sum_k p_k
+    p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)),    p_sink = 1 - sum_k p_k
 
-so an attention row can put weight on "nothing" and shrink its output (GPT-OSS's per-head sink, DeepSeek-V4's
-``attn_sink``, StreamingLLM's ``Zero Sink``, "off-by-one" softmax with b fixed): the block softmax over the keys and
-one more slot whose weight is discarded.
+so a row can put weight on "nothing" (GPT-OSS's per-head sink, DeepSeek-V4's ``attn_sink``, StreamingLLM's ``Zero
+Sink``, "off-by-one" softmax with b fixed).
 
-Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE), every reading under `SINK_RANGE`: each
-weight is ~ 1/(keys + 1), so the forward and the score derivative are softmax's; a sink change moves each weight by
--p_k p_sink db. The sink logit's gradient, -p_sink sum_k p_k g_k per row, has a coherent part p_sink (1 - p_sink) times
-the row's mean gradient and an independent part of variance p_sink^2 sum_k p_k^2 (claims.CONVEX_MEAN_PLUS_NOISE), each
-read per query. Unmasked rows read every count at the keys; causal rows read each at its own aggregate
-(`softmax.row_pairs`: `sink_keys`, `sink_noise`, `sink_mean`). The sink is a vector parameter (no fan-in), a logit:
-O(1) at init and O(1) per step at most.
+Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE), every reading under `SINK_RANGE` (each
+weight ~ 1/(K + 1)): the forward and score derivative are softmax's; a sink change moves each weight by -p_k p_sink db;
+the sink gradient -p_sink sum_k p_k g_k has a coherent part p_sink (1 - p_sink) times the row's mean gradient and an
+independent part of variance p_sink^2 sum_k p_k^2 (claims.CONVEX_MEAN_PLUS_NOISE), each read per query. Counts: the
+keys unmasked, each reading's own aggregate under a causal mask (`softmax.row_pairs`). The sink is a vector parameter
+(no fan-in), a logit: O(1) at init and per step.
 
 First step (`first_step`): softmax's score rows with the sink slot in each row's normaliser (`SINK_ROWS`); the sink
 logit's gradient is a bias on the per-query signals -p_sink <p, dP> (`sink_moments`) plus its population part (the sink
@@ -60,7 +58,7 @@ SINK_RANGE = Stated(
     "a sink logit within a bound independent of the scaling axes of every visible score of its rows (|b - s_k| <= 2M): "
     "every p_sink and p_k is then within e^{+-2M} of 1/(K + 1), as every sink reading needs, at any count "
     "(claims.SOFTMAX_ROW_COUNT `causal_sink_rows`, `causal_sink_noise`, `causal_sink_mean`). A bounded score spread "
-    "does not give it: rows whose scores all sit log T below the sink put p_sink near 1 and every p_k near 1/T",
+    "does not give it: K visible scores log T below the sink give p_k = 1/(K + T), T^-1 at fixed K (at K = T, p_sink = 1/2)",
     consequence=("softmax_row_count", "sink_softmax_normalisation"))
 
 

@@ -325,15 +325,46 @@ def test_extents_the_graph_does_not_derive_are_read_as_declared_and_stated(lengt
 
 def test_extents_are_read_only_along_the_axes_their_laws_cover():
     """A trace at a fixed length of 16 tokens with a runtime-only sequence axis (`Graph.blind_axes`): its extents' law
-    says nothing along it, so a derivation along width alone reads them, and one along width and that axis (T grows
-    with width, where the square causal backward reads T^-1) refuses rather than read the fixed length."""
+    was established along the traced widths only (`Graph.extent_axes`), so a derivation along width reads it, and a ray
+    along that axis, alone (where no recorded exponent moves) or with width, or along an axis the trace never named,
+    refuses rather than read the fixed length where the square causal backward reads T^-1."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     graph = _traced_gpt(lambda w: 16, scale_bases={"seq": 16}).graph
     along_width = derive(graph.along({"width": Fraction(1)}))
     assert {op.attrs["keys"] for op in along_width.graph.ops if op.kind == "softmax"} == {ONE}
-    with pytest.raises(DerivationError, match="no trace read"):
-        graph.along({"width": Fraction(1), "seq": Fraction(1)})
+    for rates in ({"seq": 1}, {"width": 1, "seq": 1}, {"heads": 1}):
+        with pytest.raises(DerivationError, match="along which no trace established them"):
+            graph.along({axis: Fraction(rate) for axis, rate in rates.items()})
+
+
+@pytest.mark.parametrize("tokens, stacks, established", [(lambda d: 16, None, True), (lambda d: 16 * d, None, False),
+                                                         (lambda d: 16, {"h": "depth"}, False)],
+                         ids=["fixed", "tokens_with_depth", "declared_stack"])
+def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, established):
+    """A GPT traced along width and depth: a found stack is built at a second depth, and its extents' law holds along
+    depth only where that build executed every shape of the base's (16 tokens at any depth); 16 tokens per block, or a
+    declared stack (never built deeper), leave it unestablished and a depth ray refuses, where a fixed count would read
+    the square causal backward's T^-1 as constant."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    from tensor_engine.model_zoo.torch_models import GPT
+    if stacks is None:
+        traced = trace(lambda width, depth: GPT(width, n_layer=depth, block_size=64),
+                       lambda m: (torch.randint(0, 64, (2, tokens(len(m.h)))),), None, {"idx": "BT"},
+                       axes={"width": (32, 64), "depth": (1, 2)})
+    else:
+        traced = trace(lambda width: GPT(width, n_layer=1, block_size=64),
+                       lambda m: (torch.randint(0, 64, (2, tokens(len(m.h)))),), None, {"idx": "BT"},
+                       axes={"width": (32, 64)}, stacks=stacks)
+    traced.graph.along({"width": Fraction(1)})
+    if established:
+        ray = traced.graph.along({"depth": Fraction(1)})
+        assert {op.attrs["keys"] for op in ray.ops if op.kind == "softmax"} == {ONE}
+    else:
+        with pytest.raises(DerivationError, match="along which no trace established them"):
+            traced.graph.along({"depth": Fraction(1)})
+    assert ("depth" in traced.graph.extent_axes) == established
 
 
 def _with_loss(graph: Graph) -> Graph:
@@ -480,8 +511,9 @@ def test_the_sink_gradient_rests_on_the_row_law():
 
 def test_premises_are_selected_from_read_only_attributes():
     """A premise function (`rulelang.Under`) sees the op's attributes read-only (`semantics.premises`): one that writes
-    the keys fails instead of changing the count the rule reads, and flipping the declared-extents flag changes what
-    the readings state, never their answer. The view is shallow: an attribute's own contents are not frozen."""
+    the keys, or one that follows a mutable attribute back to the op, fails instead of changing the count the rule
+    reads (the view holds immutable values only); flipping the declared-extents flag changes what the readings state,
+    never their answer."""
     from dataclasses import replace
     from types import SimpleNamespace
     from tensor_engine import rules
@@ -493,11 +525,18 @@ def test_premises_are_selected_from_read_only_attributes():
     def hostile(view):
         getattr(view, "attrs", view)["keys"] = Mono.of(seq=7)
         return ()
+
+    def reaching(view):
+        view["owner"].op.attrs["keys"] = Mono.of(seq=7)
+        return ()
     op = next(op for op in _shaped(Mono.of(seq=1)).ops if op.kind == "softmax")
-    rule = RuleSet("t", Under(hostile, Need(Attr("keys"), "keys")), NOTHING, ())
-    with pytest.raises(TypeError):
-        semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
-    assert op.attrs["keys"] == Mono.of(seq=1)
+    op.attrs["owner"] = SimpleNamespace(op=op)
+    for premise, error in ((hostile, TypeError), (reaching, KeyError)):
+        rule = RuleSet("t", Under(premise, Need(Attr("keys"), "keys")), NOTHING, ())
+        with pytest.raises(error):
+            semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
+        assert op.attrs["keys"] == Mono.of(seq=1)
+    del op.attrs["owner"]
     for kind in ("softmax", "sink_softmax"):
         op = next(op for op in _shaped(Mono.of(seq=1), kind=kind).ops if op.kind == kind)
         scales = rules.ParamScales(ONE, ONE, ONE)

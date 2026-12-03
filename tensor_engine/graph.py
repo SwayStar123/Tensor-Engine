@@ -459,6 +459,9 @@ class Graph:
         self.step_batch = Fraction(1)
         # axes with a recorded base whose use counts no trace read (`frontend.trace`'s runtime-only ``scale_bases``)
         self.blind_axes: frozenset[str] = frozenset()
+        # the axes along which a trace established the position extents' laws (`frontend.trace`); None: a builder's,
+        # its own declaration along every axis
+        self.extent_axes: frozenset[str] | None = None
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -745,6 +748,9 @@ class Graph:
         g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - set(rates))
+        if g.extent_axes is not None:
+            moved = {a for a, rate in rates.items() if rate}
+            g.extent_axes = (frozenset({axis}) if moved <= g.extent_axes else frozenset()) | (g.extent_axes - set(rates))
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
@@ -768,7 +774,7 @@ class Graph:
                 own = op.own_pairs
                 op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         rederive_positions(g)
-        retake(g)
+        retake(g, ray=axis)
         return g
 
     def reaching(self) -> "Graph":

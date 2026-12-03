@@ -426,7 +426,6 @@ TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are rea
 INIT_COHERENT = Flag("init_coherent")           # the op's sum is read coherent at init along some summed dim
 COHERENT_SIZE = Var("coherent_size")            # the size of those dims (`Assumptions.init_coherent`)
 COHERENT_AVERAGE = Flag("coherent_average")     # the op's average adds aligned at init (`rules.average_coherence`)
-INIT_COHERENT = Flag("init_coherent")     # the op's sum is coherent at init (`Assumptions.init_coherent`)
 
 
 def param_part(name: str) -> Expr:

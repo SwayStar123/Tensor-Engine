@@ -14,7 +14,7 @@ from .. import rules
 from ..claims.core import (effect_regimes, gradient_of, held_readings, log_held, read_under, requiring,
                            unattributed, uncomputed, unlogged)
 from ..errors import DerivationError, TermCount
-from ..exponents import ONE
+from ..exponents import ONE, Mono
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
@@ -429,9 +429,18 @@ def unrecorded():
 
 
 def premises(node: Under, env) -> tuple:
-    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``; a function of the op's attributes reads
-    them read-only, so it cannot change what the rule reads."""
-    return node.stated(MappingProxyType(env.op.attrs)) if callable(node.stated) else node.stated
+    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``; a function of the op's attributes sees
+    only their immutable values (`_frozen`), so it cannot change what the rule reads."""
+    if not callable(node.stated):
+        return node.stated
+    return node.stated(MappingProxyType({key: v for key, v in env.op.attrs.items() if _frozen(v)}))
+
+
+def _frozen(value) -> bool:
+    """Whether ``value`` is immutable throughout: a scalar, a monomial, or a tuple of them."""
+    if isinstance(value, tuple):
+        return all(map(_frozen, value))
+    return value is None or isinstance(value, (str, int, float, Fraction, Mono))
 
 
 @contextlib.contextmanager

@@ -25,10 +25,12 @@ T^-1/2, not T^-3/2), and the sink readings state `sink logit range` (rows of zer
 p_sink = 1/2). Square rows stay whole on `causal_coverage` (visible pairs between half and all of Tq Tk).
 Round 3: a trace declares its fitted law over its swept axes (fixed length: T = Θ(1)); a graph scaling along an axis
 no trace read refuses, and every finished graph re-derives its extents (`softmax.check_rows`, from `base.retake`:
-queries recorded after build had left the counts at Θ(1)). A stack axis, never built, reads the law's constant
-(stated). The sink gradient's coherent part reads its own aggregate, sum 1/K_q^2 ~ 1 + Tq / m^2 (`causal_sink_mean`):
+queries recorded after build had left the counts at Θ(1)). The sink gradient's coherent part reads its own aggregate, sum 1/K_q^2 ~ 1 + Tq / m^2 (`causal_sink_mean`):
 per query T^-1/2 on square rows, not m^-1. Both its parts rest on the row law; every sink reading logs `sink logit
-range`.
+range`. Round 4: extents are read along an axis only where the trace built along it (`Graph.extent_axes`: swept axes,
+a found stack whose deeper build executed every shape unchanged, batch and tokens); any other ray refuses, including
+one along a runtime-only axis alone (no recorded exponent moves) and a depth ray at 16 tokens per block or over a
+declared stack.
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
