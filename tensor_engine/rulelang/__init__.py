@@ -272,12 +272,14 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`), or on those a function of
-    the op returns where they depend on its attributes; ``over`` (one term): the count of the sum they are statements
-    about, if they are. Lean reads ``e``: its model states no assumptions."""
+    the op returns where they depend on its attributes, where ``where`` holds (default: everywhere); ``over`` (one
+    term): the count of the sum they are statements about, if they are. Lean reads ``e``: its model states no
+    assumptions."""
     stated: tuple | Callable
     e: Expr
     over: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
+    where: Cond | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("over", "where")      # fields `walk(lean=True)` skips
 
 
 @dataclass(frozen=True, eq=False)
@@ -467,7 +469,7 @@ def aligned_reading(aligned: Expr, two_term: Expr, size: Expr, how, slices: Expr
         return And(Le(effective, ONE_), Le(ONE_, effective))
     aligned_read = Or(And(TRAINING, one("aligned")), And(Not(TRAINING), one(how))) if trained else one(how)
     return If(And(And(Le(ONE_, size), aligned_read), And(Le(slices, ONE_), executed)), aligned,
-              If(Or(aligned_read, Not(executed)), Under((NO_LOCAL_CONCENTRATION,), two_term), two_term))
+              Under((NO_LOCAL_CONCENTRATION,), two_term, where=Or(aligned_read, Not(executed))))
 
 
 def aligned_gain(size: Expr, how) -> Expr:

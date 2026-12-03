@@ -75,9 +75,9 @@
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
-     size), whole_pairs (bool: the pair counts are the unrestricted scores' own), axes_match (bool: no operand is
-     broadcast over a contracted axis), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool:
-     `act.subgaussian_read`), nonpositive_input (bool: `act.nonpositive_read`).
+     size), whole_pairs (bool: the pair counts are the unrestricted scores' own), axes_match (bool: the kernel
+     sums no positions beyond a contracted axis's derived extent), zero_gain (bool: a norm's constant_gain is 0),
+     subgaussian_input (bool: `act.subgaussian_read`), nonpositive_input (bool: `act.nonpositive_read`).
      floor_bound (bool: `primitives.base.floor_bound`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,

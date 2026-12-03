@@ -5266,6 +5266,7 @@ def unstepped_graph(graph: Graph, init: dict | None
                                       f"{op.output.name!r} is not the identity at a zero parameter")
             _bypass(g, op)
         del g.params[name]
+    retake(g)       # a bypass leaves its readers reading the op's input: another consumer of those scores
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
     return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
                           if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))

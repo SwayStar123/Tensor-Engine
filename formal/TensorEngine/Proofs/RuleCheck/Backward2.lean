@@ -66,10 +66,6 @@ theorem run_ite_pure {α : Type} (c : Prop) [Decidable c] (x y : α) (s : Effect
 theorem condK (c3 c4 : Bool) : (if c3 = true then pure c4 else pure false : RuleM Bool) = pure (c3 && c4) := by
   cases c3 <;> cases c4 <;> rfl
 
-/-- A test with a pure fallback: no effect, a disjunction. -/
-theorem condD (c b : Bool) : (if c = true then pure true else pure b : RuleM Bool) = pure (c || b) := by
-  cases c <;> rfl
-
 /-- One backward output of a sum read aligned (`s`) or as two terms, as `backward` folds it with `Exp.max`. -/
 theorem upper_backward_out (hr : ∀ a, 0 ≤ r a) (s : Bool) {qa qb n qm qy : ℝ → ℝ} {b c m y : Exp}
     (hb : Upper A r qb b) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r c) (hm : Upper A r qm m)
@@ -117,7 +113,7 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
   · simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
       Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_BACKWARD_KEYS_ALIGNED,
       CONTRACT_BACKWARD_QUERIES_ALIGNED, Gen.softmaxVisible, Claim.coef, EQUICORRELATED_SUM] at h
-    simp only [condK, condD, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    simp only [condK, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ea, e1, u1⟩ := upper_backward_out hr (one.le kc && (effK.le one && (one.le effK && (op.outputSize.le one && op.wholePairs)))) hbk hnk hmb' hy
       ⟨nbk, nmb, ny⟩ K (fun N hN => (hida N hN).trans (le_of_eq (by ring))) (aligned_facts _)
@@ -157,7 +153,7 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
   · simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
       ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS_ALIGNED, ATTEND_BACKWARD_VALUES_ALIGNED,
       Gen.attendSummed, Claim.coef, EQUICORRELATED_SUM] at h
-    simp only [condK, condD, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
+    simp only [condK, Bool.and_true, Bool.and_assoc, run_ite_pure, StateT.run_pure, pure_bind, map_pure] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ev, e2', u2⟩ := upper_backward_out hr (one.le qc && (e2.le one && (one.le e2 && (ps.le one && op.wholePairs)))) hbw hT hgm' hg
       ⟨nw, ngm, ng⟩ K (fun N hN => (hidv N hN).trans (le_of_eq (by ring))) (aligned_facts _)

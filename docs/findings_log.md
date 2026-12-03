@@ -16,6 +16,7 @@ full rows'. The square exponent was right; the rectangular one (keys outgrowing 
 and now reads queries, its contraction narrowed (visible-pair and whole-tensor RMS a power apart). A sink's change
 -p_k p_sink db has its own aggregate, C^4 = sum K_q / sum K_q^-3 ~ min(Tq m, m^4) (`causal_sink_rows`, within
 [e^{-8M} / 16, 6 e^{8M}]): square rms T^-1, not the T^-2 of reading the count twice (`softmax.sink_count`).
+Causal rows over queries and keys scaled on independent axes now refuse (min of two power laws differs by ray).
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
@@ -59,6 +60,9 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   weights gradient T, reading 1. The engine compares the derived extents of the two key axes (the values' first
   position axis; the weights' through the contraction's key operand) and refuses the attend where they differ; where
   one is not derived no aligned claim is read (the two-term reading is then low for any tensors if it broadcasts).
+- Value positions beyond the key axis. Uniform weights (1, T, T), unit values (1, T, T, D), unit gradients: the
+  weights' gradient is T D, reading D (the kernel sums the second position axis with the D features). Refused where
+  the values' derived positions outgrow their key axis; no aligned claim where that count is not derived.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
   square causal case. `along` and the start of a derivation retake every record on the graph's own scales

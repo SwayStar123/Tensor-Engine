@@ -294,21 +294,25 @@ def axis_scale(graph: Graph, t, building: bool = False) -> Mono | None:
     return ONE if analysis.raw(found.axis) == (ONE,) else attained_scale(found.axis, analysis)
 
 
-def position_scale(graph: Graph, t, building: bool = False) -> Mono | None:
-    """The scale of ``t``'s exact per-example position count where its first position axis holds them all
-    (`axis_scale`), as `index_maps.extents` derives it from the layouts of the inputs it is computed from and the ops
-    between (never from a count declared for it). None where not derived, where the derived count is a bound
-    (`_exact_positions`), where the positions lie along a later axis too, or where a recorded extent of those inputs
-    (`Graph.position_extents`, which a default layout does not read) has another scale."""
+def exact_scale(graph: Graph, t, building: bool = False) -> Mono | None:
+    """The scale of ``t``'s exact per-example position count, as `index_maps.extents` derives it from the layouts of
+    the inputs it is computed from and the ops between (never from a count declared for it). None where not derived
+    or where the derived count is a bound (`_exact_positions`)."""
     from .index_maps import extents
     found = extents(graph, building)[graph.tensors[t.name]]
     if found.sequence:
-        scale = graph.seq
-    else:
-        count = absolute(found.count) if _exact_positions(graph.tensors[t.name]) else None
-        scale = None if count is None or count.source is not None else count.scale
-        if scale != axis_scale(graph, t, building):
-            scale = None
+        return graph.seq
+    count = absolute(found.count) if _exact_positions(graph.tensors[t.name]) else None
+    return None if count is None or count.source is not None else count.scale
+
+
+def position_scale(graph: Graph, t, building: bool = False) -> Mono | None:
+    """`exact_scale` where ``t``'s first position axis holds all its positions (`axis_scale`). None else: the positions
+    lie along a later axis too, or a recorded extent of the inputs ``t`` is computed from (`Graph.position_extents`,
+    which a default layout does not read) has another scale."""
+    scale = exact_scale(graph, t, building)
+    if scale != axis_scale(graph, t, building):
+        return None
     sources = _source_inputs(graph.tensors[t.name])
     recorded = (key for key in graph.position_extents if key[0] in sources)
     return scale if all(graph.position_extents[key][1] == scale for key in recorded) else None

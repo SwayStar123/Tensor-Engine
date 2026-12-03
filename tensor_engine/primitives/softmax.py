@@ -12,7 +12,8 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
-from ..claims import KEY_POSITION_NULL, SOFTMAX_ROW_COUNT
+from ..checks import Fired
+from ..claims import KEY_POSITION_NULL, SOFTMAX_DERIVATIVE, SOFTMAX_ROW_COUNT
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import Graph, Tensor
@@ -73,11 +74,12 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
 ROW_LAW = Stated(
     "row cotangent law",
     "a causal mask's rows see different key counts K_q; the score gradient's (and, from a score change, the weights' "
-    "change's) mean square per visible pair is read at their aggregate (`row_count`) as an upper bound: rho^2, the "
-    "largest of the rows' mean squares on their visible keys, is at most a constant independent of the scaling axes "
-    "times the cotangent's mean square over the visible pairs (a uniform row RMS bound, claims.SOFTMAX_ROW_COUNT "
-    "`causal_rows`). Upper only (`Softmax.unattained_inputs`): a cotangent constant along each row (all ones at zero "
-    "logits) meets it exactly and has zero score gradient. A cotangent concentrated on the first rows breaks it (a "
+    "change's) mean square per visible pair is read at their aggregate (`row_count`: m = min(queries, keys), the "
+    "proved aggregate's 2 (2 + log queries) dropped) as an upper bound: rho^2, the largest of the rows' mean squares "
+    "on their visible keys, is at most a constant independent of the scaling axes times the cotangent's mean square "
+    "over the visible pairs (claims.SOFTMAX_ROW_COUNT `causal_rows`; a sink's change also needs its sink logit within "
+    "2M of the visible scores, `causal_sink_rows`). Upper only (claims.SOFTMAX_DERIVATIVE's `unattained`). A "
+    "cotangent concentrated on the first rows breaks it (a "
     "2-key row's gain is 1/4 whatever the keys; executed: short by (keys / 2)^1/2, tests/test_claims_attention.py)",
     consequence=("softmax_row_count", "softmax_derivative"))
 
@@ -93,9 +95,9 @@ def row_stated(op) -> tuple[Stated, ...]:
 
 
 def row_premises(op) -> tuple[Stated, ...]:
-    """What a softmax-like op's derivative reading rests on at every read: spread attention, and `ROW_LAW` over
-    `causal_rows` (logged where its rows' count grows, `rulelang.Under`)."""
-    return (SPREAD_ATTENTION,) + ((ROW_LAW,) if _mask(op) == "causal" else ())
+    """What a softmax-like op's derivative reading rests on (logged where its rows' count grows, `rulelang.Under`):
+    spread attention and `row_stated`."""
+    return (SPREAD_ATTENTION,) + row_stated(op)
 
 
 class Softmax(Primitive):
@@ -108,7 +110,6 @@ class Softmax(Primitive):
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
-    counts_shown_pairs = True
 
     def keeps_entries(self, op):
         return False
@@ -145,7 +146,10 @@ class Softmax(Primitive):
 
     def unattained_inputs(self, op, claim, graph):
         """`ROW_LAW`'s reading of `causal_rows` is an upper bound."""
-        return frozenset({0}) if claim.name == "softmax_derivative" and causal_rows(op) else frozenset()
+        return frozenset({0}) if claim.name == SOFTMAX_DERIVATIVE.name and causal_rows(op) else frozenset()
+
+    def narrows(self, op, own):
+        return causal_narrows(op, own)
 
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
@@ -381,6 +385,13 @@ def _causal_min(keys: Mono, queries: Mono) -> Mono:
     return count
 
 
+def causal_narrows(op, own: PairCounts) -> Fired:
+    """Whether a causal mask leaves the rows of a contraction of ``own`` counts read at fewer keys than ``own.keys``
+    (`Primitive.narrows`): their aggregate count (`row_count`), min(queries, keys), below the keys where they outgrow
+    the queries. Then the visible-pair and whole-tensor mean squares are a power apart, and no whole reading holds."""
+    return op.attrs["mask"] == "causal" and row_count("causal", own.keys, own.queries) != own.keys
+
+
 def row_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     """The keys a softmax's rules read for its rows (``keys`` the key extent, ``queries`` the query rows), K with K^2 =
     sum_q K_q / sum_q 1/K_q over its rows' visible counts K_q: 1/K^2 is the weights' mean square per visible pair at
@@ -414,8 +425,8 @@ def check_rows(graph: Graph) -> None:
             continue
         counts = row_pairs(_mask(op), op.attrs["key_extent"], op.attrs["queries"], "sink_keys" in op.attrs)
         if any(op.attrs[name] != value for name, value in counts.items()):
-            raise DerivationError(f"{op.output.name}: its causal rows see min(keys, queries) keys, which on this ray is "
-                                  f"not the {op.attrs['keys']} its readers took at build")
+            raise DerivationError(f"{op.output.name}: its causal rows see min(keys, queries) keys, which on this ray "
+                                  f"(`Graph.along`) is not the {op.attrs['keys']} its readers took at build")
 
 
 def row_pairs(mask: str, keys: Mono, queries: Mono, sink: bool) -> dict:

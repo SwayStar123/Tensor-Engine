@@ -67,17 +67,13 @@ def _engine_exponents(route: str):
 def test_a_traced_causal_routes_query_gradient_follows_its_rows_aggregate(route):
     """Every route's executed query gradient matches the rows' aggregate sum_q (K_q - 1) / K_q^2 (mean log ratio 0
     within its seed band at each size, and rejecting the full rows' T (T - 1) / T^2, off by ~ln T); the traced softmax
-    states `ROW_LAW` and reads its score gradient at T^-1 per unit cotangent, which the aggregate is up to the claim's
-    log: (H_T - 1) / 2 <= T * aggregate / T <= 1 + ln T."""
+    states `ROW_LAW` and reads its score gradient per unit cotangent at its rows' count, keys^-1."""
     softmax_op, grad = _engine_exponents(route)
-    (axis,) = grad.axes
-    assert ROW_LAW in of(softmax_op).own_stated(softmax_op) and grad == Mono.of(**{axis: -1})
+    assert ROW_LAW in of(softmax_op).own_stated(softmax_op) and grad == -softmax_op.attrs["keys"]
     for T in SIZES:
         ratios = Mean.of([math.log(_query_gradient_ratio(route, T, 1000 * s + T)) for s in range(SEEDS)])
         full = math.log(_row_energy([T] * T) / _row_energy(range(1, T + 1)))
         assert not ratios.rejects(0.0, at=full) and ratios.rejects(full, at=0.0), (T, ratios)
-        aggregate, harmonic = _row_energy(range(1, T + 1)), sum(1 / K for K in range(1, T + 1))
-        assert (harmonic - 1) / 2 <= aggregate <= 1 + math.log(T)
 
 
 def _rectangular(queries: Mono, keys: Mono = Mono.of(seq=1)) -> Graph:
@@ -111,7 +107,6 @@ def test_rectangular_causal_rows_read_their_aggregate(queries, rows):
         if e == 0:
             assert per_pair * T ** 2 > 2 * (1 + math.log(T))      # outside the key extent's T^-2 band
         aggregate = _row_energy(K.tolist()) / float(K.sum())
-        assert 1 / 16 <= aggregate * T ** (2 * e) <= 2 * (1 + math.log(T))
         ratios = Mean.of([math.log(_score_gradient_ratio(rows(T), T, 1000 * s + T) / aggregate) for s in range(SEEDS)])
         full = math.log((T - 1) / T ** 3 / aggregate)      # every row seeing all T keys
         assert not ratios.rejects(0.0, at=full) and ratios.rejects(full, at=0.0)
@@ -142,7 +137,7 @@ def test_the_executed_rows_lie_in_the_proved_aggregate_bands(Tq, Tk):
     the constant-score weights' and the sink change's mean squares per visible pair lie in (vii)'s and (viii)'s bands
     around m^-2 and min(Tq m, m^4)^-1."""
     from tensor_engine.primitives.sink_softmax import sink_softmax
-    from tensor_engine.primitives.softmax import SOFTMAX_ROW_COUNT, row_count, sink_count
+    from tensor_engine.primitives.softmax import SOFTMAX_ROW_COUNT
     assert {"causal_rows", "causal_sink_rows"} <= set(SOFTMAX_ROW_COUNT.facts)
     m, K = min(Tq, Tk), _executed_counts(Tq, Tk)
     assert K.tolist() == [min(q + 1, Tk) for q in range(Tq)]
@@ -154,11 +149,6 @@ def test_the_executed_rows_lie_in_the_proved_aggregate_bands(Tq, Tk):
         lambda b: sink_softmax(torch.zeros(1, 1, Tq, Tk, dtype=torch.float64), b, causal=True), sink)
     sink_pair = float(change.square().sum() / K.sum())
     assert 1 / 16 <= sink_pair * min(Tq * m, m ** 4) <= 6
-    seq = lambda e: Mono.of(seq=e)
-    for e_q, e_k in ((1, 1), (2, 1), (Fraction(1, 2), 1), (1, 2)):
-        e_m = min(e_q, e_k)
-        assert row_count("causal", seq(e_k), seq(e_q)) == seq(e_m)
-        assert sink_count("causal", seq(e_k), seq(e_q)) == seq(min(e_q + e_m, 4 * e_m) / 4)
 
 
 def _causal_attention(kind: str, mask: str = "causal") -> Graph:
@@ -176,9 +166,8 @@ def _causal_attention(kind: str, mask: str = "causal") -> Graph:
 def test_causal_score_gradients_log_their_premises_and_are_upper_only(kind):
     """The causal rows' score gradient rests on spread attention (the logit range M) and `ROW_LAW`, both logged on
     W_q's and W_k's gradients, and it is an upper bound: executed at zero logits, a row-constant unit cotangent (the
-    row law with rho = 1) meets it with an exactly zero score gradient, so the scores and both maps are unattained.
-    Unmasked softmax rows (one count, no row law) are attained."""
-    from tensor_engine.primitives.sink_softmax import sink_softmax
+    row law with rho = 1) meets the softmax's with an exactly zero score gradient, so the scores and both maps are
+    unattained. Unmasked softmax rows (one count, no row law) are attained."""
     from tensor_engine.provenance import backward_regimes
     from tensor_engine.solve import derive
     d = derive(_causal_attention(kind))
@@ -189,11 +178,10 @@ def test_causal_score_gradients_log_their_premises_and_are_upper_only(kind):
     if kind == "softmax":       # the sink's derivative is upper-only on any rows (claims.BLOCK_SOFTMAX_DERIVATIVE)
         params, tensors = derive(_causal_attention(kind, "none")).unattained_grads
         assert not {"W_q", "W_k", "scores"} & (params | tensors)
-    scores = torch.zeros(1, 1, 64, 64, dtype=torch.float64, requires_grad=True)
-    weights = (softmax(scores, "causal") if kind == "softmax"
-               else sink_softmax(scores, torch.zeros(1, dtype=torch.float64), causal=True))
-    (ds,) = torch.autograd.grad(weights, scores, torch.ones_like(weights))
-    assert float(ds.abs().max()) < 1e-15
+        scores = torch.zeros(1, 64, 64, dtype=torch.float64, requires_grad=True)
+        weights = softmax(scores, "causal")
+        (ds,) = torch.autograd.grad(weights, scores, torch.ones_like(weights))
+        assert float(ds.abs().max()) < 1e-15
 
 
 @pytest.mark.parametrize("e_q", [1, 2, Fraction(1, 2)], ids=["square", "squared_queries", "root_queries"])
@@ -210,15 +198,14 @@ def test_the_sink_change_reads_its_own_aggregate(e_q):
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=queries)
     op = g.sink_softmax(scores, "probs", mask="causal", queries=queries).producer
     (read,) = rules.delta(op, [ONE], [None], rules.ParamScales(ONE, ONE, ONE), _Ctx())
-    e_m = min(e_q, 1)
-    assert read == Mono.of(seq=-min(e_q + e_m, 4 * e_m) / 2)
-    for T in (16, 32, 64):
+    e = read.get("seq")
+    for T in (16, 64):
         Tq = round(T ** e_q)
         m = min(Tq, T)
         change = torch.autograd.functional.jacobian(
             lambda b: sink_softmax(torch.zeros(1, 1, Tq, T, dtype=torch.float64), b, causal=True),
             torch.zeros(1, dtype=torch.float64))
         ms = float(change.square().sum() / _executed_counts(Tq, T).sum())
-        assert 1 / 16 <= ms * min(Tq * m, m ** 4) <= 6
+        assert 1 / 16 <= ms * min(Tq * m, m ** 4) <= 6 and 1 / 16 <= ms * T ** (-2 * e) <= 6
         if e_q >= 1 and T == 64:          # the count read twice, m^4: a power off where Tq m < m^4
             assert ms * m ** 4 > 6

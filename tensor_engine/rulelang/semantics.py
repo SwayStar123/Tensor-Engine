@@ -427,11 +427,11 @@ def unrecorded():
 
 
 def _eval_Under(node, env) -> list:
-    count = None
-    if node.over is not None:
-        with unrecorded():
-            count = _one(evaluate(node.over, env), "summed count")
-    read_under(*(node.stated(env.op) if callable(node.stated) else node.stated), over=count)
+    with unrecorded():
+        count = None if node.over is None else _one(evaluate(node.over, env), "summed count")
+        stated = node.where is None or holds(node.where, env)
+    if stated:
+        read_under(*(node.stated(env.op) if callable(node.stated) else node.stated), over=count)
     return evaluate(node.e, env)
 
 
