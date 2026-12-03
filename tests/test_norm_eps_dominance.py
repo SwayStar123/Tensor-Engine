@@ -1975,7 +1975,8 @@ def clamped_l2():
     rules = parameterize(d, ADAM)
     for name in ("w_in.weight", "w_out.weight"):     # the clamped branch's moment is flat at eps: not derived
         (end,) = rules[name].past_crossover
-        assert end.side == "below" and end.at == pytest.approx(36 / 64) and "flipped at its epsilon, it stays there" in end.why
+        assert end.side == "below" and end.at == pytest.approx(36 / 64)
+        assert "flipped at its epsilon, it stays there" in end.why
     return traced, d, rules
 
 
