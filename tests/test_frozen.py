@@ -305,7 +305,7 @@ def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch)
     from tensor_engine.rules_data import _provenance
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, _, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None).depends_on
     assert "assumption:init_coherent" in found["W_q"]["init_std"]
 
 
@@ -401,9 +401,30 @@ def test_provenance_names_a_knob_moving_a_derived_share(monkeypatch, pretrained)
     graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
     d = derive_for(graph, ADAM)
     _one_ablation(monkeypatch, "assumption:structures:W:independent")
-    found, _, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None).depends_on
     assert "assumption:structures" in found["R"]["init_std"]
     assert pretrained or "assumption:structures" in found["V1"]["eps"]
+
+
+@pytest.mark.parametrize("pretrained", [False, True], ids=["trained", "pretrained"])
+def test_tied_roundtrip_s_provenance_is_pinned(pretrained):
+    """tied_roundtrip, trained or pretrained but for V0: `structures` (W's update structure, in the pretraining run when
+    pretrained) moves R's init, `copy_common` only what every coefficient rests on; W's and R's init coherence are not
+    derived (`requires`)."""
+    from tests.test_rules_data import PROPAGATION, STRUCTURES, pinned_charges
+    from tensor_engine.rules_data import export_rules
+    graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
+    d = derive_for(graph, ADAM)
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert set(data["provenance"]["requires"]) == {"assumption:init_coherent:W", "assumption:init_coherent:R"}
+    both = {PROPAGATION, STRUCTURES}
+    moving = {("W", "init_std"): {PROPAGATION}, ("R", "init_std"): both}
+    if not pretrained:
+        moving |= {("W", "lr"): {STRUCTURES}, ("W", "eps"): {PROPAGATION}, ("W", "weight_decay"): {STRUCTURES},
+                   ("V1", "eps"): both, ("R", "lr"): both, ("R", "eps"): {PROPAGATION}, ("R", "weight_decay"): both}
+    pinned_charges(data, moving, "assumption:init_coherent")
+    entry = data["parameters"]["R"]["entries"]["init_std"]
+    assert "assumption:copy_common" in entry["depends_on"] and "assumption:copy_common" not in entry["moves"]
 
 
 def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(monkeypatch):
@@ -414,10 +435,13 @@ def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(mo
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, factors, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, factors, requires = charges.depends_on, charges.factor_depends_on, charges.requires
     assert any(why.startswith("unmet") for why in requires[INIT_COHERENT_K_REP])
     assert all("assumption:init_coherent" in found[name][c] for name in rules for c in COEFFICIENTS)
     assert all("assumption:init_coherent" in labels for labels in factors.values())
+    unknown = "not computed: assumption:init_coherent"
+    assert all(unknown in charges.moves[name][c] for name in rules for c in COEFFICIENTS)
 
 
 def test_the_depth_law_re_derivation_states_what_a_derivation_under_the_choice_does():
@@ -454,8 +478,10 @@ def test_provenance_of_nested_pretraining_runs_is_not_computed():
     graph.freeze("W_h1", "b_h1", pretrained=MUON)
     graph.freeze("W_out", "b_out", pretrained=True)
     d = derive_for(graph, ADAM)
-    found, _, requires = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    assert all(entry and entry[0].startswith("not computed") for rule in found.values() for entry in rule.values())
+    charges = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found, requires = charges.depends_on, charges.requires
+    assert all(entry and entry[0].startswith("not computed") for found_by in (found, charges.moves)
+               for rule in found_by.values() for entry in rule.values())
     assert requires["pretraining"][0].startswith("not computed")
 
 

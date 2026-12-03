@@ -430,6 +430,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "status": "undetermined",
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
+        "moves": [],
         "level": "undetermined",
         "value": {k: list(getattr(rule.verification["lr"].value, k)) for k in ("uncredited", "stated", "issues")},
         "conformance": [],
@@ -546,7 +547,7 @@ def test_statuses_required_sizes_and_version():
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={})
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     entries = data["parameters"]["in"]["entries"]
-    assert entries["lr"] == {"status": "not_applicable", "depends_on": []}
+    assert entries["lr"] == {"status": "not_applicable", "depends_on": [], "moves": []}
     assert entries["init_std"]["status"] == "exponent"
     assert "base_value" not in str(data)
     data["schema_version"] = 1
@@ -681,6 +682,48 @@ def test_a_max_of_mins_round_trips():
     n, L = Mono.of(width=1), Mono.of(depth=1)
     rule = mono_max([mono_min([n, L]), n * 2 - L])
     assert len(rule.groups) == 2 and _decode_expression(_expression(rule), "rule") == rule
+
+
+def _readme_mlp() -> Graph:
+    """The README's hand-built three-layer graph."""
+    graph = Graph()
+    d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
+    hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
+    hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
+    graph.loss(graph.linear(hidden, d_out, "W_out"), CROSS_ENTROPY)
+    return graph
+
+
+EVERY_KNOB = {"assumption:copy_common", "assumption:gradient_scale", "assumption:init_coherent",
+              "assumption:propagation", "assumption:structures", "desideratum:non_lazy"}
+PROPAGATION, STRUCTURES = "assumption:propagation", "assumption:structures"
+
+
+def pinned_charges(data: dict, moving: dict, failed: str) -> None:
+    """``data``'s provenance (an export of a derivation whose ``failed`` knob's alternative is not derived): every entry
+    depends on `EVERY_KNOB` (whose ablations each change the shared existence part); exactly the knobs ``moving`` lists
+    by entry change its value or status, and none can say whether ``failed`` does."""
+    found = {name: {c: (set(entry["depends_on"]), set(entry["moves"])) for c, entry in block["entries"].items()}
+             for name, block in data["parameters"].items()}
+    assert found == {name: {c: (EVERY_KNOB, moving.get((name, c), set()) | {f"not computed: {failed}"})
+                            for c in COEFFICIENTS} for name in data["parameters"]}
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert {name: {c: set(knobs) for c, knobs in by.items()} for name, by in loaded.moves.items()} == {
+        name: {c: moves for c, (_, moves) in by.items()} for name, by in found.items()}
+
+
+def test_the_readme_mlp_s_provenance_is_pinned():
+    """The README graph: the copy sum's common part (`copy_common`) and the rest change only what the coefficients rest
+    on, `propagation` and `structures` move the eps and the hidden and output steps and output init; W_out's init
+    coherence is not derived (`requires`)."""
+    d = derive_for(_readme_mlp(), ADAM)
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert set(data["provenance"]["requires"]) == {"assumption:init_coherent:W_out"}
+    pinned_charges(data, {
+        ("W_in", "eps"): {PROPAGATION, STRUCTURES},
+        ("W_h", "lr"): {STRUCTURES}, ("W_h", "eps"): {PROPAGATION, STRUCTURES}, ("W_h", "weight_decay"): {STRUCTURES},
+        ("W_out", "init_std"): {PROPAGATION, STRUCTURES}, ("W_out", "lr"): {STRUCTURES},
+        ("W_out", "weight_decay"): {STRUCTURES}}, "assumption:init_coherent")
 
 
 def test_mlp_entry_provenance():
@@ -912,7 +955,11 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     knobs = {":".join(label.split(":")[:2]) for label in data["provenance"]["requires"]}
     entries = [entry for parameter in data["parameters"].values() for entry in parameter["entries"].values()]
     assert knobs and all(set(entry["depends_on"]) == knobs for entry in entries)
+    # whether it moves them is not known: each lists the knob as not computed, none reads []
+    assert all(set(entry["moves"]) == {f"not computed: {knob}" for knob in knobs} for entry in entries)
     loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.moves == {name: {c: tuple(entry["moves"]) for c, entry in p["entries"].items()}
+                            for name, p in data["parameters"].items()}
     assert loaded.provenance_computed is True
     assert loaded.provenance_requires == {label: tuple(messages)
                                           for label, messages in data["provenance"]["requires"].items()}
@@ -968,7 +1015,8 @@ def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
     label = "assumption:activation_alignment:independent"
     d = derive_for(two_stage_stack(), ADAM)
     derived = _one_ablation(monkeypatch, d, label)
-    found, _, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found, requires = charges.depends_on, charges.requires
     (ablated,) = derived[1:]
     assert _diagnostics(ablated) and set(_diagnostics(ablated)) <= set(_diagnostics(d))     # inherited, and only that
     assert label not in requires and not any(labels for entries in found.values() for labels in entries.values())
@@ -981,7 +1029,7 @@ def test_a_knob_changing_an_entry_s_status_is_charged_where_no_value_moves(monke
     d = derive_for(two_stage_stack(), ADAM)
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:propagation:merge:None")
-    found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
     (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived[1:])
     assert rules["merge"].qualified_by and not changed.qualified_by
     assert all(getattr(changed, c) == getattr(rules["merge"], c) for c in ("lr", "eps", "weight_decay"))
@@ -995,7 +1043,8 @@ def test_a_knob_changing_only_what_coefficients_rest_on_is_charged(monkeypatch):
     d = derive(_hand_graph())
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:copy_common:in")
-    found, _, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, requires = charges.depends_on, charges.requires
     (changed,) = (parameterize(ablated, ADAM) for ablated in derived[1:])
     assert not requires and all(getattr(changed[n], c) == getattr(rule, c) for n, rule in rules.items()
                                 for c in COEFFICIENTS)
@@ -1017,7 +1066,7 @@ def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkey
             rendered["out"] = replace(rendered["out"], refused=("planted",))
         return rendered
     monkeypatch.setattr(rules_data, "parameterize", refusing)
-    found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
     assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS)
     assert not any(found["in"].values())
 
@@ -1044,25 +1093,37 @@ def test_a_baseline_exporting_otherwise_leaves_the_coefficients_it_differs_on_no
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, d, "assumption:copy_common:in")
     _planted_documents(monkeypatch, 2, lambda doc: doc["parameters"]["out"]["entries"]["lr"].update(level="planted"))
-    found, _, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, requires = charges.depends_on, charges.requires
     (why,) = found["out"]["lr"]
-    assert why.startswith("not computed") and requires["baseline"] == [why]
+    assert why.startswith("not computed") and requires["baseline"] == [why] and charges.moves["out"]["lr"] == (why,)
     assert all(found[n][c] == ("assumption:copy_common",) for n in rules for c in COEFFICIENTS
                if (n, c) != ("out", "lr"))
+
+
+@cache
+def _attention_document():
+    d = derive_for(attention_block(), ADAM)
+    rules = parameterize(d, ADAM)
+    return rules, rules_data._document(d, rules, ADAM, {name: rule.contract for name, rule in rules.items()})
+
+
+def _compared(compare, change):
+    """``compare`` (`rules_data._moved` or `_changed`) of attention_block's document and it changed by ``change``."""
+    original = _attention_document()[1]
+    changed = deepcopy(original)
+    change(changed)
+    return compare(original, changed)
 
 
 def test_what_each_change_of_the_exported_document_charges():
     """`rules_data._moved` on attention_block's document (it derives a factor, `scores`): no change charges nothing; an
     entry (its status too), that entry; a rule's block, every entry of the rule; a factor, that factor; the
     shared existence part, every entry and factor."""
-    d = derive_for(attention_block(), ADAM)
-    rules = parameterize(d, ADAM)
-    original = rules_data._document(d, rules, ADAM, {}, {name: rule.contract for name, rule in rules.items()})
+    rules = _attention_document()[0]
 
     def moved(change):
-        changed = deepcopy(original)
-        change(changed)
-        return rules_data._moved(original, changed)
+        return _compared(rules_data._moved, change)
     assert moved(lambda doc: None) == (set(), set())
     assert moved(lambda doc: doc["parameters"]["W_q"]["entries"]["lr"].update(level="planted")) == (
         {("W_q", "lr")}, set())
@@ -1075,6 +1136,27 @@ def test_what_each_change_of_the_exported_document_charges():
     assert moved(lambda doc: doc["exists"].update(stated=[])) == everything
     assert moved(lambda doc: doc["parameters"].pop("W_q")) == everything
     assert moved(lambda doc: doc["factors"].update(planted=doc["factors"]["scores"])) == everything
+
+
+def test_what_each_change_of_the_exported_document_moves():
+    """`rules_data._changed`: only an entry's own value or status (`VALUE_FIELDS`), a factor's expression, or the
+    entry's absence; its verification, its rule's block and the shared existence part move nothing."""
+    def changed(change):
+        return _compared(rules_data._changed, change)
+
+    def entry(doc):
+        return doc["parameters"]["W_q"]["entries"]["lr"]
+    assert changed(lambda doc: None) == (set(), set())
+    assert changed(lambda doc: entry(doc).update(expression="planted")) == ({("W_q", "lr")}, set())
+    assert changed(lambda doc: entry(doc).update(status="planted")) == ({("W_q", "lr")}, set())
+    assert changed(lambda doc: entry(doc).update(reason="planted")) == ({("W_q", "lr")}, set())
+    assert changed(lambda doc: entry(doc).update(level="planted", depends_on=["planted"])) == (set(), set())
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(refused=["planted"])) == (set(), set())
+    assert changed(lambda doc: doc["exists"].update(stated=[])) == (set(), set())
+    assert changed(lambda doc: doc["factors"]["scores"].update(expression="planted")) == (set(), {"scores"})
+    assert changed(lambda doc: doc["factors"]["scores"].update(level="planted")) == (set(), set())
+    assert changed(lambda doc: doc["parameters"].pop("W_q")) == ({("W_q", c) for c in COEFFICIENTS}, set())
+    assert changed(lambda doc: doc["factors"].pop("scores")) == (set(), {"scores"})
 
 
 def test_a_factor_s_provenance_is_exported(monkeypatch):
@@ -1100,10 +1182,14 @@ def test_a_failed_alternative_charges_every_factor(monkeypatch):
             return rederive(*args, **kwargs)
         raise DerivationError("planted")
     monkeypatch.setattr(rules_data, "_rederive", impossible)
-    found, factors, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, factors, requires = charges.depends_on, charges.factor_depends_on, charges.requires
     assert requires == {"assumption:copy_common:scores": ["solver failure: planted"]}
     assert factors == {"scores": ("assumption:copy_common",)}
     assert all(found[n][c] == ("assumption:copy_common",) for n in rules for c in COEFFICIENTS)
+    unknown = ("not computed: assumption:copy_common",)
+    assert charges.factor_moves == {"scores": unknown}
+    assert all(charges.moves[n][c] == unknown for n in rules for c in COEFFICIENTS)
 
 
 @cache
@@ -1114,13 +1200,21 @@ def _attention_export():
 
 
 @pytest.mark.parametrize("where", ["parameter", "factor"])
-@pytest.mark.parametrize("depends_on", ["assumption:copy_common", [1], [""]])
-def test_load_rules_refuses_a_depends_on_not_a_list_of_strings(where, depends_on):
+@pytest.mark.parametrize("key, value, match", [
+    ("depends_on", "assumption:copy_common", "depends_on: expected a list of nonempty strings"),
+    ("depends_on", [1], "depends_on: expected a list of nonempty strings"),
+    ("moves", [""], "moves: expected a list of nonempty strings"),
+    ("moves", ["assumption:copy_common"], r"moves: \['assumption:copy_common'\] are not in its depends_on"),
+    ("moves", ["not computed: assumption:copy_common"], "are not in its depends_on")])
+def test_load_rules_refuses_charges_not_lists_of_names_or_moves_not_depended_on(where, key, value, match):
     data = deepcopy(_attention_export())
-    load_rules(deepcopy(data))      # the clean case
     owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
-    owner["depends_on"] = depends_on
-    with pytest.raises(ValueError, match="depends_on: expected a list of nonempty strings"):
+    owner["depends_on"] = ["assumption:copy_common"]
+    owner["moves"] = ["assumption:copy_common", "not computed: assumption:copy_common"]
+    load_rules(deepcopy(data))      # the clean case: a knob it moves by, one not computed, both depended on
+    owner["depends_on"] = []
+    owner[key] = value
+    with pytest.raises(ValueError, match=match):
         load_rules(data)
 
 
@@ -1130,7 +1224,7 @@ def test_an_entry_without_a_value_is_charged(monkeypatch):
     rules = parameterize(d, ADAM)
     assert rules["b_h1"].init_std is None
     _one_ablation(monkeypatch, d, "assumption:copy_common:h1")
-    found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
     assert found["b_h1"]["init_std"] == ("assumption:copy_common",)
 
 

@@ -173,7 +173,10 @@ anywhere else, such as the shared `exists` links, to every entry and factor: fac
 every LP premise on every coefficient nearly every knob is charged everywhere; a baseline re-derived as the alternatives
 are that exports otherwise leaves the entries it differs on not computed; an alternative that is not derived (a refusal,
 or a diagnostic the derivation itself lacks) is reported under `requires` and its knob listed in the `depends_on` of
-every entry and factor (the export's `method` says so); untoggleable primitive statements remain global. It
+every entry and factor (the export's `method` says so); untoggleable primitive statements remain global. Beside
+`depends_on` (what an entry rests on, conservative), each entry and factor lists under `moves` the knobs whose
+alternative changes its own value or status (exact), and `not computed: <knob>` for each knob whose alternative is not
+derived. It
 intentionally omits O(1) constants such as the base learning rate: theory does not determine them. Record the optimizer
 and gauge beside the document. `load_rules` reconstructs the rules and their reference sizes. Every rule carries its
 graph-derived data exposure (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture
