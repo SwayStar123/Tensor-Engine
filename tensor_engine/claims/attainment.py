@@ -223,12 +223,12 @@ class Unattained:
         found: set[int] = set()
         every = frozenset(range(max(1, len(op.inputs))))
         names = input_names(op)
-        exchangeable = primitives.of(op).rule_set.exchangeable     # every input's slot is role input 0
         for claim in dict.fromkeys(used):        # (a claim's hash reads all its terms)
             if claim.unattained:
-                found |= primitives.of(op).unattained_inputs(op, claim, self.graph)
+                found |= primitives.of(op).unattained_inputs(op, claim, self.graph, self.structure().zero)
             for key in self.upper(claim, op, direction):
-                if direction != "backward" or key.role is None or exchangeable:
+                # exchangeable inputs: every input's slot is role input 0
+                if direction != "backward" or key.role is None or primitives.of(op).rule_set.exchangeable:
                     found |= every
                 else:
                     found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
@@ -236,7 +236,7 @@ class Unattained:
 
     def terms(self, claim, op: Op, direction: str) -> frozenset[int]:
         """The unattained term indices of a reading of ``claim`` at op."""
-        if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph):
+        if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph, self.structure().zero):
             return frozenset(claim.term_indices or range(len(claim.terms)))
         return frozenset(key.index for key in self.upper(claim, op, direction))
 

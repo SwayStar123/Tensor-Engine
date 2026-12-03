@@ -443,8 +443,8 @@ _BATCH, _SEQ = 2, 4      # `spatial_transform.conformance_case`'s, which `_resam
 
 
 def _pairwise_mix(key_count=None):
-    """A head-mixing matrix over pairwise (batch, queries, keys, heads) scores; with a ``key_count`` expression, keys
-    the measurement does not count."""
+    """A head-mixing matrix over pairwise (batch, queries, keys, heads) scores; a declared ``key_count`` leaves the
+    executed keys the key input's positions (the scores' derived layout)."""
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads"), g.dim("head_dim", width=1)
     x = g.input("x", d, encoding="dense")
@@ -454,6 +454,16 @@ def _pairwise_mix(key_count=None):
     merged = g.reshape(g.attend(probs, v, "attn", key_count=key_count), (g.dim("merged", width=1),), "merge")
     g.loss(g.linear(merged, g.dim("out"), "W_o"), CROSS_ENTROPY)
     return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
+
+
+def _untraced_positions():
+    """Matrices on an input whose position axis is a traced extent with no recorded base: no use is counted."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", ("input", "x", 1), d)
+    g.loss(g.linear(g.act(g.linear(x, d, "W_in"), "relu", "h"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g, {"d": 16, "out": 8}
 
 
 def _pooled(keepdim):
@@ -517,11 +527,13 @@ def _position_changed(change):
     (lambda: _pooled(True), {_BATCH * _SEQ, _BATCH}, set()),
     (_growing, {_BATCH * _SEQ}, set()),
     (_resampled, {_BATCH * _SEQ, _BATCH * 30, _BATCH}, set()),
-    (lambda: _pairwise_mix(_SEQ), {_BATCH * _SEQ}, {"W_mix"}),
+    (lambda: _pairwise_mix(_SEQ), {_BATCH * _SEQ, _BATCH * _SEQ ** 2}, set()),
+    (_untraced_positions, set(), {"W_in", "W_out"}),
     (lambda: _position_changed("pool"), {_BATCH * _SEQ, _BATCH * _SEQ // 2}, set()),
     (lambda: _position_changed("concat"), {_BATCH * _SEQ, _BATCH * _SEQ * 2}, set()),
     (lambda: _position_changed("unrecorded"), {_BATCH * _SEQ}, {"W_out"})],
-    ids=["pairwise", "pooled", "pooled_keepdim", "growing", "resampled", "keyed", "block_pool", "positions_concat",
+    ids=["pairwise", "pooled", "pooled_keepdim", "growing", "resampled", "keyed", "untraced", "block_pool",
+         "positions_concat",
          "after_pool_unrecorded"])
 def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     """Each matrix use's declared terms per step (`validate.at_measurement`) are the entries its input has per feature
@@ -534,7 +546,7 @@ def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     g, base = build()
     measured_graph = validate.at_measurement(g, base, {}, batch=_BATCH, seq=_SEQ)
     d = derive_for(measured_graph, ADAM)
-    shape = Shape(base, AxisRatios({}), {})
+    shape = Shape(base, AxisRatios({}), {}, base_seq=_SEQ, base_batch=_BATCH)     # as `validate.measure` runs it
     model = GraphModel(measured_graph, d, parameterize(d, ADAM), shape)
     inputs = validate._inputs(measured_graph, shape, _BATCH, _SEQ)
     _, recorded = model(None, record=True, inputs=inputs)
@@ -557,10 +569,10 @@ def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
 def test_an_uncounted_use_refuses_only_a_read_rank():
     """A use whose terms per step `validate.at_measurement` cannot count records none: an optimizer that reads no rank
     still measures, and a rank "auto" refuses, naming the unknown count (`calculus.read_rank`)."""
-    g, base = _pairwise_mix(_SEQ)
+    g, base = _untraced_positions()
     _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
-    with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+    with pytest.raises(DerivationError, match=re.escape("rank 'auto': unknown base uses per step")):
         validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
 
@@ -1813,7 +1825,7 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_readin
     from tensor_engine.solve import unattained_paths
     g = conformance_graph(copied=copied)
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
+    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g, frozenset()) == frozenset({1})
     d = derive_for(g, ADAM, init_independent_of=())
     init = evaluate_resolved(g, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)

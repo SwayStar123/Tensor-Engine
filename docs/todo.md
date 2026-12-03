@@ -178,6 +178,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - `Reshape.predict` gives positive RMS for the final two features of the position-index input `[1, 0, 0, 0]`.
     - Feature concat first-step gives gradient RMS 1 for `(1, 2, 1)` broadcast against `(n, 2, 1)` with unit cotangent, where execution gives n.
     - Position concat first-step adds sequence lengths for a physical batch join, which keeps the sequence length.
+    - Concat backward: a diluted feature part (fixed next to width) reads the proved envelope g + n^1/2, upper-only;
+      alike random readers give about g, a two-sided reading not yet derived. Position concat slices stay upper-only.
+    - A zero-init SGD reader contracting another axis (`test_rule_findings` zero-sgd-reader) under-reads y's cotangent
+      by n^1/2 (measured -0.51 vs n^-1), on master too: the grown weight's coherent row sum.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

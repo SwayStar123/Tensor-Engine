@@ -1191,7 +1191,7 @@ def test_concat_dilution_is_size_weighted(monkeypatch):
     miss = abs(diluted[key].engine) - CONCAT_SIZES
     assert any(f.startswith(str(refuted[key])) for f in fired(list(refuted.values()), miss))
     # the trained part c is diluted: its gradient reads the envelope only (claims.CONCAT_BACKWARD_SCATTER), so y's
-    # change, sized on it, is an upper bound the refuted reading does not violate
+    # change, sized on it, is an upper bound the refuted reading does not violate: the delta row has no planted fault
     assert diluted[("delta", "y")].side == UPPER
     d = derive_for(_concat_graph({}, "W_h"), ADAM)
     assert unattained_reasons(d, "W_c") == (CONCAT_BACKWARD_SCATTER.name,)

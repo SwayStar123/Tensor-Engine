@@ -672,7 +672,7 @@ CONCAT_SLICE_KEY = ('concat', 'backward', 'concat_backward_slice', 0, 'in0: g')
 
 def _alike_parts(op, init) -> bool:
     from ..primitives.concat import alike_slices  # Import cycle: primitives -> rules -> claims -> positivity.
-    return alike_slices(op, init.graph)
+    return alike_slices(op, init.graph, init.zero)
 
 
 def _reshape_selects(op, init) -> bool:
@@ -690,7 +690,7 @@ STRUCTURAL = {
     # its reading stated only where the table repeats
     REPEATED_KEY: {"repeated table": lambda op, init: repeats_positions(op)},
     **{key: {"reshape selection": _reshape_selects} for key in SELECTION_KEYS},
-    CONCAT_SLICE_KEY: {"alike slices (a feature concat's readers contracting the joined axis)": _alike_parts},
+    CONCAT_SLICE_KEY: {"alike slices (a feature concat's readers contracting the joined axis, random)": _alike_parts},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},

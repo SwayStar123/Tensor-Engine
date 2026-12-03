@@ -280,7 +280,7 @@ def _gradients(d, quantities):
                     if not cut:
                         readers.setdefault(t.name, []).append((op, i))
         for name in sorted(tensors):
-            counts = _independence_counts(d, readers.get(name, ()), uncounted)
+            counts = _independence_counts(d, readers.get(name, ()), uncounted, frozenset(zero))
             yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
     if "param" in quantities:
@@ -289,9 +289,10 @@ def _gradients(d, quantities):
             yield ("param", name), QuantityType(None if r is None else r.grad, None, UNREACHED_GRADIENT)
 
 
-def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:
+def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]], zero: frozenset[str]) -> tuple[Mono, ...]:
     """The counts of the unattained claims a tensor's ``readers`` (op, input) read it by, where those are its only cut
-    (a reader sending it no gradient, `onset.gradient_reach` or `primitives.base.backward_cuts`, is none): each reader's
+    (a reader sending it no gradient, `onset.gradient_reach` or `primitives.base.backward_cuts`, is none; ``zero``: the
+    parameters zero at init): each reader's
     own gradient is attained, and it reads ``name`` by unattained claims over counts (`_unattained_counts`) and by no
     other unattained source (``uncounted``, `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight
     zero at init). Along an axis the gradient scale discounts every count on (`rules.gradient_common`: sqrt(count) at
@@ -300,13 +301,13 @@ def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> t
     counts = []
     for op, i in readers:
         if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted
-                or not (found := _unattained_counts(d.graph, op, i))):
+                or not (found := _unattained_counts(d.graph, op, i, zero))):
             return ()
         counts += found
     return tuple(counts)
 
 
-def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
+def _unattained_counts(graph, op: Op, i: int, zero: frozenset[str]) -> tuple[Mono, ...]:
     """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
     (`Primitive.unattained_inputs`); none where one of them has no count or the op has no backward rule for input i."""
     from . import claims, primitives, rulelang
@@ -323,7 +324,7 @@ def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
         if not isinstance(node, rulelang.Claim):
             continue
         claim = getattr(claims, node.name)
-        if claim.unattained and i in primitive.unattained_inputs(op, claim, graph):
+        if claim.unattained and i in primitive.unattained_inputs(op, claim, graph, zero):
             if not claim.counts:
                 return ()
             counts += [rulelang.semantics.quantity(e, op, item=item) for arg, e in node.args if arg in claim.counts]

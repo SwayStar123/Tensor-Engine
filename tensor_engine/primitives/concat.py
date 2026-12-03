@@ -19,7 +19,7 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, layout_of
 from ..rulelang import G, NOTHING, Absent, Each, Flag, If, Item, MaxOf, Under, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
+                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum, sign_symmetric_draw,
                    pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_counts, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
@@ -84,24 +84,25 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
     return True
 
 
-def alike_slices(op: Op, graph: Graph) -> bool:
-    """Whether a feature concat's parts get alike cotangent slices at init: it has readers, all contracting the joined
-    axis against a weight random at init (a zero-init reader's grown rows follow each part's activation; the loss
-    weighs the parts as its targets do). A positions concat's slices rest on `CONCAT_PART_ENERGY` alone."""
+def alike_slices(op: Op, graph: Graph, zero: frozenset[str]) -> bool:
+    """Whether a feature concat's parts get alike cotangent slices at init (`CONCAT_PART_ENERGY`'s structure): it has
+    readers, all contracting the joined axis against a zero-mean random draw (``zero``: the parameters zero at init; a
+    zero-init reader's grown rows follow each part's activation; the loss weighs the parts as its targets do). A
+    positions concat's slices follow the readers' rows, which nothing here derives."""
     if op.attrs["along"] == "positions":
-        return True
+        return False
     readers = [r for r in graph.ops if op.output in r.inputs]
     return bool(readers) and op.output not in graph.loss_inputs and contracts_joined_axis(op, readers) and \
-        not any(r.param is not None and provenance.zero_at_init(r.param) for r in readers)
+        all(r.param is not None and r.param.name not in zero and sign_symmetric_draw(r) for r in readers)
 
 
-def _attained_scatter(op: Op, graph: Graph) -> frozenset[int]:
+def _attained_scatter(op: Op, graph: Graph, zero: frozenset[str]) -> frozenset[int]:
     """The parts whose scatter reads g attained: at alike slices, neither diluted (gain count 1) nor broadcast (its
     copies' cotangents could cancel)."""
-    if not alike_slices(op, graph):
+    if not alike_slices(op, graph, zero):
         return frozenset()
-    geometry = concat_layout(op) if op.attrs["along"] == "features" else None
-    fibres = geometry.fibres if geometry is not None else ((),) * len(op.inputs)
+    geometry = concat_layout(op)        # none recorded: the executor refuses a broadcast (`run`)
+    fibres = ((),) * len(op.inputs) if geometry is None else geometry.fibres
     return frozenset(i for i, (gain, fibre) in enumerate(zip(concat_counts(op).gain_counts, fibres))
                      if gain == ONE and not fibre)
 
@@ -196,7 +197,9 @@ class Concat(Gather, Primitive):
     def own_stated(self, op, assumptions=None):
         # The consumer-built slice diagnostic applies to feature concat in training; a scatter read attained
         # (`unattained_inputs`) rests on its part's energy.
-        energy = (CONCAT_PART_ENERGY,) if not concat_counts(op).slice and _attained_scatter(op, op.graph) else ()
+        zero = frozenset(name for name, p in op.graph.params.items() if provenance.zero_at_init(p))   # derive's
+        energy = (CONCAT_PART_ENERGY,) if op.attrs["along"] == "features" and not concat_counts(op).slice and \
+            _attained_scatter(op, op.graph, zero) else ()
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
             return energy
@@ -251,9 +254,10 @@ class Concat(Gather, Primitive):
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
                                             f"{along}")
 
-    def unattained_inputs(self, op, claim, graph):
+    def unattained_inputs(self, op, claim, graph, zero):
         # the scatter attains g (`CONCAT_PART_ENERGY`) only at alike slices, for a part neither diluted nor broadcast
-        return frozenset(range(len(op.inputs))) - _attained_scatter(op, graph)
+        every = super().unattained_inputs(op, claim, graph, zero)
+        return every - _attained_scatter(op, graph, zero) if claim.name == "concat_backward_scatter" else every
 
     def reads_visible_entries(self, op):
         # joined along keys, a masked part's share is its visible keys' (`concat_counts`)

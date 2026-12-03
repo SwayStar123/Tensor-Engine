@@ -3783,11 +3783,11 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
 MUON_GRANULARITY_SEEDS = powered_seeds(26)
 
 
-def _crossover_bounded(checks, derivation, axis: str, floorless: set) -> list:
+def _crossover_bounded(checks, derivation, axis: str) -> list:
     """``checks`` with each forward or change row the crossovers along ``axis`` move one way (`coord.row_law`) bounded
     on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them). A
     row the engine already bounds on that side keeps its bound without its attained floor, which the crossovers cross
-    (exactly the rows ``floorless`` names); one bounded on the other side would be open both ways, and is refused."""
+    (none does here: asserted); one bounded on the other side would be open both ways, and is refused."""
     sides = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
     out = []
     for c in checks:
@@ -3801,7 +3801,7 @@ def _crossover_bounded(checks, derivation, axis: str, floorless: set) -> list:
         else:
             raise ValueError(f"{c}: crossovers {direction} it against its {c.bound.why}")
     dropped = {(c.quantity, c.name) for c, kept in zip(checks, out) if kept.floor is None and c.floor is not None}
-    assert dropped == floorless, dropped
+    assert not dropped, dropped
     return out
 
 
@@ -3831,7 +3831,7 @@ def test_granularity_conformance_muon():
                                                 for key, why in open_damped.items())
     checks = {key: c for key, c in checks.items() if c.undetermined is None}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
-    assert gate(_crossover_bounded(list(checks.values()), d, "granularity", set()), SMALL_SIZES) == ([], [])
+    assert gate(_crossover_bounded(list(checks.values()), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
     assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
@@ -3861,7 +3861,7 @@ def test_granularity_conformance_muon_with_every_member_selected():
                                                 for key, why in open_damped.items())
     rows = [c for key, c in checks.items() if key in unverified]
     assert {(c.quantity, c.name) for c in rows} == unverified
-    assert gate(_crossover_bounded(rows, d, "granularity", set()), SMALL_SIZES) == ([], [])
+    assert gate(_crossover_bounded(rows, d, "granularity"), SMALL_SIZES) == ([], [])
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------
