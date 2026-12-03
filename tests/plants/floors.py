@@ -21,7 +21,7 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
                                             require_factor_branch)
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _on_base_build,
+from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _on_build,
                                    _Same, divisor_rows, floor_branch, premise_readings, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
@@ -130,10 +130,11 @@ def _logit_range(**options):
 
 
 def _base_build_reading(ratio: float):
-    """`_on_base_build` of the premised mHC's Sinkhorn at ``ratio`` times its base width, every margin 1."""
+    """`_on_build` of the premised mHC's Sinkhorn on a shipped model at ``ratio`` times its base width, every margin
+    1."""
     d = eps._premised_mhc(logit_scale=0.05)
     model = ShippedModel(d, ADAM, eps._base_sizes(d, ratio), batch=4, seq=4, inputs_are_data=True)
-    return _on_base_build(model, [_op(d, "B")], lambda op, xs: 1.0, 1, 0)
+    return _on_build(model, [_op(d, "B")], lambda op, xs: 1.0, 1, 0)
 
 
 @cache
@@ -266,7 +267,7 @@ PLANTS = {
                                                        lambda: pools._checked()[0]),
     "tensor_engine.validate:_premised_values": tuple(Plant(lambda f=f: pools._checked(output=lambda x: f * x)[0],
                                                            lambda: pools._checked()[0]) for f in (1e-3, math.nan)),
-    "tensor_engine.validate:_on_base_build": Plant(
+    "tensor_engine.validate:_on_build": Plant(
         lambda: _base_build_reading(2), lambda: _base_build_reading(1),
         fired=lambda found: not found.margins and "not the base build" in found.unmeasured["B"],
         silent=lambda found: found.confirmed),
