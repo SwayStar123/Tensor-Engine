@@ -35,7 +35,7 @@ INNER = 1e-15                       # each inner integral's target relative disc
 TAIL = 1e-17                        # each truncation's target relative bound
 NODES = 48                          # an inner integral's nodes on each side of its centre, doubled until its tails fit
 MAX_NODES = 1 << 13                 # the most nodes on each side before refusing
-MAX_RMS = 64.0                      # the largest score RMS tried
+MAX_RMS = 64.0                      # the largest score RMS tried: a set reach, not derived (past it, a typed refusal)
 LOG_ROOT_2PI = (Box.of(2.0) * PI).log() * 0.5
 ONE_MINUS_E = 1.0 - Box.of(-1.0).exp()
 
