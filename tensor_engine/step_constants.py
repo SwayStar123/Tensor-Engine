@@ -1038,11 +1038,11 @@ GRADIENT_ENSEMBLE = Stated(
 
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
-    "a first step's gain, size or action ratio that reads a side's K-use vectors beyond second moments (the "
-    "readers of `use_limit`, the sign and SGD steps' action ratios, an inverse step's size) takes them Gaussian. "
-    "Assumed: no sum over the other axis averages a violation away. The law's statistics can only contradict it "
-    "(`use_law`: kurtosis, a declared E|x| or atom; one magnitude on uncorrelated uses is read at its constants); "
-    "a violation at a Gaussian's kurtosis passes unless one is declared")
+    "a first step's gain, size or action ratio that reads a side's K-use vectors beyond second moments "
+    "(`use_limit`'s readers, the sign and SGD steps' action ratios, an inverse step's size, a rank-one gradient's "
+    "norm) takes them Gaussian. Assumed: no sum over the other axis averages a violation away. The law's statistics "
+    "can only contradict it (`use_law`: kurtosis, a declared E|x| or atom; one magnitude on uncorrelated uses reads "
+    "its constants); a violation at a Gaussian's kurtosis passes undeclared")
 
 ISOTROPIC_ACTION = Stated(
     "isotropic action ratio",
@@ -1053,11 +1053,12 @@ ISOTROPIC_ACTION = Stated(
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
     "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
-    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm over non-flat rows, columns or "
-    "uses, or over a side whose statistics contradict a Gaussian's (matched at its kurtosis), is a Gamma at its "
-    "mean and variance (its own law, a chi^2, only for flat Gaussian parts: `GAUSSIAN_USES`); a value above a "
-    "bulk moves as the product of the norms along its direction, to leading order, the "
-    "bulk's coupling to it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
+    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm is a Gamma at its forms' mean "
+    "and variance, its own law (a chi^2) only for flat Gaussian parts (`GAUSSIAN_USES`); the variance is the "
+    "Gaussian form's over non-flat rows, columns or uses, and over a side whose statistics contradict a Gaussian's "
+    "that side's at its kurtosis (coordinates read uncorrelated) on one use, the Gaussian form's on more; a value "
+    "above a bulk moves as the product of the norms along its direction, to leading order, the bulk's coupling to "
+    "it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
     "not a proof (near the transition where it joins the bulk neither holds); no error bound")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
@@ -1162,12 +1163,12 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
 def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
     """``spectrum`` with the norm of a rank-one gradient of flat parts, the one reading of `SpectralLaw.norms` that
     is exact (unmatched), at the law's sides: it is exact for Gaussian sides (`GAUSSIAN_USES` stated). Where a side's
-    statistics say otherwise, a dense law of one use direction has the signals' form over the rows and the inputs'
-    over the columns, independent coordinates of each side's own law: one magnitude fixes its norm, and a side that
-    contradicts both readings is matched at its kurtosis, the shape times 2 / (kurt - 1) (the form's variance); any
-    other rank-one gradient's forms run over the uses' vectors or a lookup's summed signals and stay the Gaussian
-    ones. Both are approximations (``matched``, `ISOLATED_VALUE`), as every other single value's motion already is."""
-    from .use_limit import CONSTANT, GAUSSIAN
+    statistics say otherwise, one dense use has ||G||_F = ||delta|| ||x||, each side's squared norm a sum over its
+    own coordinates: read uncorrelated, its variance is (kurt - 1) / size, the Gamma shape times 2 / (kurt - 1)
+    (one magnitude: a fixed norm). Over more uses or a lookup's summed signals the forms mix a side's coordinates
+    and stay the Gaussian ones. Both are approximations (``matched``, `ISOLATED_VALUE`), as every other single
+    value's motion already is."""
+    from .use_limit import GAUSSIAN
     if spectrum.matched:
         return spectrum
     sides = (law.delta,) if law.x is None else (law.delta, law.x)
@@ -1176,10 +1177,10 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
         law.context.state(GAUSSIAN_USES)
     if all(side == GAUSSIAN for side in taken):
         return spectrum
-    if law.x is None or spectrum.population.size > 1:
+    if law.x is None or law.uses > 1:
         return replace(spectrum, matched=True)
-    norms = tuple(math.inf if side == CONSTANT else shape if side == GAUSSIAN else shape * 2 / (stat.kurt - 1)
-                  for shape, stat, side in zip(spectrum.norms, sides, taken, strict=True))
+    norms = tuple(math.inf if math.isclose(stat.kurt, 1.0) else shape * 2 / (stat.kurt - 1)
+                  for shape, stat in zip(spectrum.norms, sides, strict=True))
     return replace(spectrum, norms=norms, matched=None in taken)
 
 
