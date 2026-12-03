@@ -998,18 +998,19 @@ GRADIENT_ENSEMBLE = Stated(
     "response; a row, column or factored normalisation, a post-step second moment or a Sinkhorn balance, and their "
     "action ratios) reads the deterministic equivalent of the law's Gaussian ensemble (`spectral_law`, "
     "`use_limit`): a row or column normalisation by a formula exact at every size (its forms by quadrature, no "
-    "enclosure), the rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them) and "
-    "off by O(1 / size) at the shape's sizes, unbounded but for the power statistics (`gain_bounds`); a post-step "
-    "moment over Muon's quintic is a few percent off at practical sizes, measured, not derived "
-    "(tests/test_use_limit.py), and refused past min(rows, cols) uses. The equivalent is normalised at "
-    "E ||G||_F^2: a step that divides by each realisation's ||G||_F is refused where it holds singular values "
-    "above it. A spectral step's coherence ratio reads the mean response alone: an estimate, not a bound (the "
-    "response's fluctuation, of relative order uses / min(rows, cols), is not derived, and two parameters' overlap "
-    "drops a covariance of either sign), as the energy, curvature and lr readings it enters. A width limit over "
-    "rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2), refused at 2 or "
-    "fewer: a gate, not an accuracy. A row's or column's own use vector, a rank-one gradient's norm and an "
-    "inverse step's size are read under `GAUSSIAN_USES`; other sums over independent rows, columns or entries are "
-    "read Gaussian; a scale a row or column shares across uses is missed (docs/findings_log.md, 2026-11-04)")
+    "enclosure), the rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them; a "
+    "post-step moment at fixed uses, refused past min(rows, cols) of them) and off by O(1 / size) at the shape's "
+    "sizes, unbounded but for the power statistics, held inside the enclosure of the ensemble's exact moments "
+    "(`gain_bounds`); a post-step moment over Muon's quintic is a few percent off at practical sizes, measured, "
+    "not derived (tests/test_use_limit.py). The equivalent is normalised at E ||G||_F^2: a step that divides by "
+    "each realisation's ||G||_F is refused where it holds singular values above it. A spectral step's coherence "
+    "ratio reads the mean response alone: an estimate, not a bound (the response's fluctuation, of relative order "
+    "uses / min(rows, cols) and the larger part past it, is not derived, and two parameters' overlap drops a "
+    "covariance of either sign), as the energy, curvature and lr readings it enters. A width limit over rows or "
+    "columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2), refused at 2 or fewer: a "
+    "gate, not an accuracy. A row's or column's own use vector, a rank-one gradient's norm on Gaussian sides and "
+    "an inverse step's size are read under `GAUSSIAN_USES`; other sums over independent rows, columns or entries "
+    "are read Gaussian; a scale a row or column shares across uses is missed (docs/findings_log.md, 2026-11-04)")
 
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
