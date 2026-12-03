@@ -306,15 +306,19 @@ def _related(m: IndexMap, ins: list[Extent], together: bool) -> tuple:
 
 def _together(op: Op, ins: list, keyed: dict) -> bool:
     """Whether ``op``'s inputs with positions lie along the same executed axes, so an op keeping every input's
-    positions has the count they share: at most one has positions, or all are arranged alike and known to be
-    (`counts.arrangement`). Else an axis of one may broadcast over another's, and no extent is tracked per later
-    axis."""
+    positions has the count they share: at most one has positions, or every one's known arrangement
+    (`counts.arrangement`) is the trailing axes of the longest (an operand may lack leading ones: the example axis
+    of a table shared by the batch). Else an axis of one may broadcast over another's, and no extent is tracked per
+    later axis."""
     from .counts import POSITION_FREE, arrangement
     placed = [x for x, e in zip(op.inputs, ins) if e is None or e.count != POSITION_FREE]
     if len(placed) <= 1:
         return True
     arranged = [arrangement(x, keyed) for x in placed]
-    return None not in arranged and all(axes == arranged[0] for axes in arranged)
+    if None in arranged:
+        return False
+    longest = max(arranged, key=len)
+    return all(axes == longest[len(longest) - len(axes):] for axes in arranged)
 
 
 def _broadcast(axes: list):

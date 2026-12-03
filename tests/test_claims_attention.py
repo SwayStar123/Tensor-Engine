@@ -705,11 +705,12 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
 def _laid_out(g: Graph, name: str, how: str) -> Tensor:
     """A dense input ``name`` of ``g`` with its own position axes: one of an extent "unrecorded" or recorded as "one"
     position; "split" (one position, then the sequence's); the sequence's, then one more: a "grid" (the sequence's
-    again), "open" (of no recorded extent), "fixed" (4) or "thin" (1)."""
+    again), "open" (of no recorded extent), "fixed" (4) or "thin" (1); "shared": the sequence's and no example axis."""
     t = g.input(name, g.dims["width"], encoding="dense")
     own = ("input", name, 1)
-    t.layout = ("batch", *{"unrecorded": (own,), "one": (own,), "split": (1, g.seq), "grid": (g.seq, g.seq),
-                           "open": (g.seq, ("input", name, 2)), "fixed": (g.seq, 4), "thin": (g.seq, 1)}[how], *t.dims)
+    lead = {"unrecorded": (own,), "one": (own,), "split": (1, g.seq), "grid": (g.seq, g.seq),
+            "open": (g.seq, ("input", name, 2)), "fixed": (g.seq, 4), "thin": (g.seq, 1), "shared": (g.seq,)}[how]
+    t.layout = (*(() if how == "shared" else ("batch",)), *lead, *t.dims)
     if how == "one":
         g.position_extents[(name, 1)] = (1, Mono())
     return t
@@ -1274,8 +1275,10 @@ def test_operands_merged_along_different_axes_have_no_derived_count():
     (1, 1, T, D) are the keys (1, T, T, D): T^2 positions, where each summand has T (the count the two share, which
     the engine read as the sum's, the contraction and the attend whole). No extent is tracked per later axis, so the
     sum's count is not derived (`index_maps._together`): no aligned position-sum claim, `no local concentration`
-    stated. Summands of one layout keep their count and the credit. Scores, which their contraction's operands lay
-    out, are not known to lie along another tensor's axes: (1, T, T, 1) plus a mask (1, T) is (1, T, T, T)."""
+    stated. Summands of one layout keep their count and the credit; a summand with fewer leading axes lies along
+    the other's trailing ones (a table (T, D) shared by the batch: over thin keys' (1, D), so not derived; over
+    default keys' (T, D), derived). Scores, which their contraction's operands lay out, are not known to lie along
+    another tensor's axes: (1, T, T, 1) plus a mask (1, T) is (1, T, T, T)."""
     from tensor_engine.counts import exact_scale
     seq = Mono.of(seq=1)
 
@@ -1283,11 +1286,16 @@ def test_operands_merged_along_different_axes_have_no_derived_count():
         def add(g, k):
             return g.add(k, g.linear(_laid_out(g, "other", how), g.dims["head"], "W_other"), "summed")
         return _thin_attention(keys=add)
-    crossed, together = summed("split"), summed("thin")
+    crossed, together, shared = summed("split"), summed("thin"), summed("shared")
     assert _executed(crossed, 5, other=(1, 1, 5, 4))["summed"] == (1, 5, 5, 4)
     assert _executed(together, 5, other=(1, 5, 1, 4))["summed"] == (1, 5, 1, 4)
+    assert _executed(shared, 5, other=(5, 4))["summed"] == (1, 5, 5, 4)
     assert exact_scale(crossed, crossed.tensors["summed"]) is None
     assert exact_scale(together, together.tensors["summed"]) == seq
+    assert exact_scale(shared, shared.tensors["summed"]) is None
+    rows = Graph(seq=seq)
+    table = rows.add(rows.input("tokens", rows.dim("width"), encoding="dense"), _laid_out(rows, "other", "shared"))
+    assert exact_scale(rows, table) == seq
     _assert_credit_withheld(crossed)
     for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
         assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(_op(crossed, "contract"), a)

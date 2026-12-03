@@ -55,8 +55,8 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   (1, T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were
   read at the T positions each summand has. An offset's or scale's table beyond its input is refused where it is
   executed (as at trace and in the limit); an op keeping several inputs' positions derives their count only where
-  they are known to lie along the same axes (`index_maps._together`: equal `counts.arrangement`s; scores, which
-  their operands lay out, merge with no tensor, other scores included). Weights merged with another tensor (a mask
+  they are known to lie along the same axes (`index_maps._together`: `counts.arrangement`s equal from the last axis
+  back; scores, which their operands lay out, merge with no tensor, other scores included). Weights merged with another tensor (a mask
   (1, T, T, T)) have no derived pairs: no aligned claim, the premise stated.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
