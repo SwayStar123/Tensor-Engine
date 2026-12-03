@@ -226,14 +226,23 @@ def _named(key: tuple) -> str:
     return key[1] if key[0] == "module" else f"{key[2].__name__} in {key[1] or 'the root'}"
 
 
+@functools.cache
+def _specials(dtype: torch.dtype) -> tuple[bool, ...]:
+    """Which of inf, -inf and -0 floating ``dtype`` holds."""
+    values = torch.tensor([math.inf, -math.inf, -0.0])
+    back = values.to(dtype).float()
+    return tuple(((back == values) & (back.signbit() == values.signbit())).tolist())
+
+
 def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
-    """Whether a cast from floating ``source`` to floating ``target`` rounds, overflows or underflows values (a widening
-    cast is exact)."""
+    """Whether a cast from floating ``source`` to floating ``target`` rounds, overflows, underflows or drops a special
+    value (a widening cast is exact)."""
     if not (source.is_floating_point and target.is_floating_point):
         return False
     wide, narrow = torch.finfo(source), torch.finfo(target)
     return (narrow.eps > wide.eps or narrow.max < wide.max
-            or narrow.smallest_normal * narrow.eps > wide.smallest_normal * wide.eps)    # the least subnormal
+            or narrow.smallest_normal * narrow.eps > wide.smallest_normal * wide.eps    # the least subnormal
+            or any(a and not b for a, b in zip(_specials(source), _specials(target))))
 
 
 WRITTEN = "written in place"
@@ -297,10 +306,11 @@ def _tf32(device: str) -> bool:
 class _Uses(TorchDispatchMode):
     """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
     storage (`WRITTEN`; a view (its schema's alias, `VIEWS`) or a copy (`COPIES`): none, a copy's uses being the
-    operand's at its cast, `_through`; a copy losing values past a rounding, or a view as another dtype: `LOSSY`; any
-    other: read as passed, None, and at each narrower floating result's dtype too: an op of no known semantics may
-    round it so, though one promoting an integer operand (an index) reads it as passed). While ``paused`` (the
-    observer's own copies) only allocations count."""
+    operand's at its cast, `_through`; a copy losing values past a rounding, or a view of its bits as another real
+    dtype, even unused or made by its producer: `LOSSY`; any other: read as passed, None, and at each narrower floating
+    result's dtype too: an op of no known semantics may round it so). Assumed, not seen: an integer operand of an op
+    with a floating result is an index, read as passed (one promoted past the float's exact range is missed). While
+    ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -349,7 +359,7 @@ class _Uses(TorchDispatchMode):
                 found = set()
                 if fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
                     found |= {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))}
-                if any(_storage(r) == _storage(x) and r.dtype != x.dtype for r in outputs):    # its bits reread
+                if any(_storage(r) == _storage(x) and r.dtype.to_real() != x.dtype.to_real() for r in outputs):
                     found.add(LOSSY)
                 self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)
         return out

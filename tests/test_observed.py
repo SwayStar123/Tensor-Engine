@@ -266,13 +266,14 @@ class _Cast(nn.Module):
     (torch.int64, (torch.int8,), None), (torch.int64, (torch.bool,), None), (torch.int64, (torch.float32,), None),
     (torch.complex64, (torch.float32,), None),
     (torch.int8, (torch.int16, torch.float32), torch.int8), (torch.float32, (torch.bfloat16,), torch.bfloat16),
-    (torch.float8_e4m3fnuz, (torch.float8_e4m3fn,), torch.float8_e4m3fn)])
+    (torch.float8_e4m3fnuz, (torch.float8_e4m3fn,), torch.float8_e4m3fn),
+    (torch.float8_e5m2, (torch.float8_e5m2fnuz,), torch.float8_e5m2fnuz)])
 def test_a_cast_reads_its_operand_at_the_one_dtype_rounding_it(source, dtypes, read):
     """Reviewers' cases: a cast to an integer or bool read its operand as passed, as did an integer narrowed, an
     integer past a float's exact range, a complex value cast real, a cast to a dtype of finer steps but a smaller range
-    (BF16 to FP16 overflows past 65504) or a larger least subnormal (FP8 e4m3fnuz to e4m3fn), and two roundings read
-    as the coarser one. An exact cast keeps its operand; a
-    cast rounding it to one floating dtype reads it there; any other change leaves it unread."""
+    (BF16 to FP16 overflows past 65504), a larger least subnormal (FP8 e4m3fnuz to e4m3fn) or no infinity (FP8 e5m2
+    to e5m2fnuz), and two roundings read as the coarser one. An exact cast keeps its operand; a cast rounding it to one
+    floating dtype reads it there; any other change leaves it unread."""
     x = (torch.randn(1, 4) * 300).to(source) if source.is_floating_point or source.is_complex else \
         torch.tensor([[300, -7, 2 ** 24 + 1, 5]]).clamp(torch.iinfo(source).min, torch.iinfo(source).max).to(source)
     forward = _read(_Cast(dtypes), x, {"keep"})
@@ -336,10 +337,29 @@ class _Reinterpreted(nn.Module):
 
 
 def test_a_view_of_a_values_bits_as_another_dtype_leaves_it_unread():
-    """Reviewer's case: a view rereading a value's bits as another dtype used no storage, so the value read as passed
+    """Reviewer's case: a view rereading a value's bits as another dtype recorded no use, so the value read as passed
     though the forward uses other numbers."""
     forward = _read(_Reinterpreted(), torch.randn(1, 4), {"keep"})
     assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+
+
+class _Rotated(nn.Module):
+    """A rotary embedding's form: the kept value viewed as complex pairs, rotated, viewed real again."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(8, 4)
+
+    def forward(self, x):
+        rotated = torch.view_as_complex(self.keep(x).reshape(2, 4, 2)) * torch.polar(torch.ones(4), torch.arange(4.0))
+        return self.lin(torch.view_as_real(rotated).flatten(-2))
+
+
+def test_a_view_as_complex_pairs_reads_its_value_as_passed():
+    """Reviewer's case: a view of a value as complex pairs of its own dtype, as rotary embeddings take, keeps its
+    numbers but was refused as a reinterpretation of its bits."""
+    forward = _read(_Rotated(), torch.randn(2, 8), {"keep"})
+    assert forward.values["keep"].dtype == torch.float32, forward.unread
 
 
 class _Ordered(nn.Module):
