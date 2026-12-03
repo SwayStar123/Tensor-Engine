@@ -599,7 +599,27 @@ def test_a_dense_reads_routed_count_decides_only_at_a_declared_data_law():
     d = _dense(None)
     undeclared, declared = (finite_width.counted(d, data)["W"] for data in (None, DataLaw()))
     assert undeclared.span == (0.0, 1.0) and not undeclared.bounded
-    assert "no data law is declared" in undeclared.stated[0].statement
+    assert "no data law is declared" in next(s for s in undeclared.stated if s.name == "correlated uses").statement
     assert undeclared.conditional.span == (1 / 128, 1.0)
     assert declared.span == (1 / 128, 1 / 128) and declared.conditional is None
-    assert "declared data law" in {s.name for s in declared.stated}
+    assert ep.DECLARED_DATA in declared.stated and ep.DECLARED_DATA not in undeclared.stated
+
+
+def test_uncorrelated_needs_every_upstream_op_to_carry_every_input(monkeypatch):
+    """An op carrying one input's coordinates but not another's (here x * x^2, odd, with the outer product declared to
+    carry x alone) weights x's coordinates by a map the read cannot see through: `uncorrelated` refuses it by
+    `carried`, as it refuses an op carrying none."""
+    from tensor_engine import ADAM, Graph, derive_for, provenance
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1, base_size=32)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(g.mul(x, g.mul(x, x, "sq"), "prod"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
+    derived = derive_for(g, ADAM)
+    op = next(o for o in derived.graph.ops if o.output.name == "W")
+    init = provenance.zero_set(derived)
+    assert ep.uncorrelated(derived.graph, op, init) is None
+    prod = op.inputs[0].producer
+    monkeypatch.setattr(type(of(prod)), "carried", lambda self, o: o.inputs[:1])
+    assert "prod does not carry every input's coordinates" in ep.uncorrelated(derived.graph, op, init)

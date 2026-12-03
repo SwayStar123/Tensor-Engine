@@ -230,14 +230,17 @@ WHITE_COTANGENTS = Stated(
     "shared through the targets' law (a cross-entropy readout at init), independent of its inputs: the closure "
     "`collisions` evaluates, isotropic (`ISOTROPIC_COTANGENTS`) where the target law is uniform; a readout coefficient "
     "every use shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
+DECLARED_DATA = Stated("declared data law", "declared by the user (`finite_width.counted`'s `DataLaw`): its dense data "
+                       "inputs' positions i.i.d.")
 
 
 def uncorrelated(graph, op, init: dict) -> str | None:
     """Why structure does not establish `UNCORRELATED_INPUTS` for the read ``op`` at init ``init`` (`derive`'s zero
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
-    distinct uses are orthogonal, and is a coordinate-carrying (`Primitive.carried`) position-wise map
-    (`PositionMap.rows` 1: no fixed per-position table or fresh randomness) of that data alone (no ids or position
-    indices), so S = cI where the data's positions are i.i.d., which a declared data law declares (`of_read`)."""
+    distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
+    fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
+    coordinates (`Primitive.carried`), so S = cI where the data's positions are i.i.d., which a declared data law
+    declares (`of_read`)."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
@@ -330,9 +333,7 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
         found = uncorrelated(graph, op, init)
         if found is None and data is not None:
             law = routed(positions, 1.0)
-            return dataclasses.replace(law, stated=(*law.stated, Stated(
-                "declared data law", "declared by the user (`finite_width.counted`'s DataLaw): its data inputs' "
-                "positions i.i.d.")))
+            return dataclasses.replace(law, stated=(*law.stated, DECLARED_DATA))
         why = f"{found}; no collision law: {rejected}" if found else "no data law is declared (i.i.d. positions)"
         return correlated(positions, 1.0, why, against, isotropic)
     dims = lookup.inputs[0].dims
