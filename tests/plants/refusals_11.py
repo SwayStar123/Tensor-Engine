@@ -20,7 +20,6 @@ from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
                                     _NoLagLift)
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
-from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError, OpenBranchConstants
@@ -159,8 +158,6 @@ SHAPE = Shape({}, {}, {"h": 2})
 HELPERS = {
     "tensor_engine.claims.core:read_under": guards(_read_under, (1, None), [(2, None), (1, 3)],
                                                    (RuntimeError, IndexError)),
-    "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
-                                                   (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), [("vanishing energy",), ("unbounded range",),
                                                                      ("cell budget",)], DerivationError),
     "tensor_engine.calculus:_lifted_crossings": guards(_lift, (Orthogonal(),),

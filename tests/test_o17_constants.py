@@ -4,15 +4,18 @@ from dataclasses import replace
 from fractions import Fraction as F
 from types import SimpleNamespace
 
+import json
+from pathlib import Path
+
 import mpmath as mp
 import numpy as np
 import pytest
 
-from tensor_engine import constants
-from tensor_engine.activations import ACTIVATIONS, key
+from tensor_engine import constants, gaussian_forms
+from tensor_engine.activations import ACTIVATIONS, key, resolve
 from tensor_engine.errors import DerivationError
 from tensor_engine.formats import E4M3, E5M2, BlockScaled
-from tensor_engine.gaussian_forms import Exponential, Piecewise, certified_corr
+from tensor_engine.gaussian_forms import RADIUS, Piecewise, moment
 from tensor_engine.precision.range import block_fractions
 from tensor_engine.scalar_integrals import gaussian_root, laplace_root
 from tensor_engine.step_constants import (MOMENT_MATCHED_NORM, GradientLaw, Stat, StepContext, block_rank_one_step,
@@ -31,7 +34,7 @@ def test_absolute_mean_reads_the_claim_without_quadrature(monkeypatch, name, sca
     def forbidden(*args, **kwargs):
         raise AssertionError("the claim needs no quadrature")
 
-    monkeypatch.setattr(constants, "gaussian_mean", forbidden)
+    monkeypatch.setattr(constants, "moment", forbidden)
     with mp.workdps(60):
         checked(constants.act_abs(name, scale), mp.mpf(scale) / mp.sqrt(2 * mp.pi), 2e-15)
 
@@ -62,11 +65,19 @@ def test_derivative_moments_against_independent_exact_derivatives(name, derivati
         checked(constants.act_derivative_kurtosis(name, scale), moment(4) / second ** 2, 2e-12)
 
 
+def _autograd(name, x):
+    """The torch executor's derivative at ``x`` (float64), with its choices at kinks."""
+    import torch
+    z = torch.tensor(x, dtype=torch.float64, requires_grad=True)
+    (dy,) = torch.autograd.grad(resolve(ACTIVATIONS[name].torch)(z).sum(), z)
+    return dy.numpy()
+
+
 @pytest.mark.parametrize("name", ["relu", "abs", "identity", key("leaky_relu", {"negative_slope": 0.2})])
 def test_declared_linear_halves_and_autograd_kinks(name):
     activation = ACTIVATIONS[name]
     slopes = activation.linear_halves
-    actual = constants._derivative(name)(np.array([-2.0, 0.0, 3.0]))
+    actual = _autograd(name, np.array([-2.0, 0.0, 3.0]))
     np.testing.assert_array_equal(actual, [slopes[0], activation.derivative_at_zero, slopes[1]])
     assert actual[0] != slopes[0] + 0.25
     checked(constants.act_derivative_rms(name, 2.3), math.sqrt(sum(v * v for v in slopes) / 2), 2e-15)
@@ -80,8 +91,7 @@ def test_declared_exponential_uses_the_gaussian_moment_generating_function(monke
     def forbidden(*args, **kwargs):
         raise AssertionError("exponential Gaussian moments are analytic")
 
-    monkeypatch.setattr(constants, "gaussian_mean", forbidden)
-    monkeypatch.setattr(constants, "quad", forbidden)
+    monkeypatch.setattr(gaussian_forms, "_integral", forbidden)
     with mp.workdps(60):
         variance = mp.mpf(scale) ** 2
         checked(constants.act_abs("exp", scale), mp.exp(variance / 2), 3e-14)
@@ -284,112 +294,146 @@ def test_block_binades_against_independent_high_precision_order_statistics(eleme
             checked(value, reference, 3e-14)
 
 
-# ----- declared closed forms (`gaussian_forms`) -----------------------------------------------------------------------
+
+
+# ----- declared forms (`gaussian_forms`) and the constants read from them ---------------------------------------------
 
 FORMED = [name for name in ACTIVATIONS if ACTIVATIONS[name].gaussian_form is not None] + \
     [key("leaky_relu", {"negative_slope": 0.2})]
-CERTIFIED = ["relu6", "hardswish", "hardsigmoid", "gelu"]
+REFERENCES = json.loads(Path(__file__).with_name("constant_references.json").read_text())
+ULP = 2.0 ** -52
+MC_DRAWS, MC_SIGMAS = 2_000_000, 5      # 5 standard errors: ~6e-7 per check, ~1e-4 over the parametrisation
 
 
-def _form_values(form, x):
-    return np.exp(form.rate * x) if isinstance(form, Exponential) else form(x)
+def _executed(name, x):
+    import torch
+    return resolve(ACTIVATIONS[name].torch)(torch.tensor(x, dtype=torch.float64)).numpy()
+
+
+def _agrees(declared, executed, x):
+    """Within 4e-15 relative, plus 4e-15 max(1, |x|) absolute: the executor rounds terms of size |x| (gelu_tanh's
+    x (1 + tanh) is 0 in floats where it is -5e-15)."""
+    declared, executed = np.asarray(declared, dtype=float), np.asarray(executed, dtype=float)
+    bad = np.abs(declared - executed) > 4e-15 * (np.abs(executed) + np.maximum(1, np.abs(x)))
+    assert not bad.any(), list(zip(x[bad][:5], declared[bad][:5], executed[bad][:5]))
 
 
 @pytest.mark.parametrize("name", FORMED)
 def test_declared_forms_are_the_executed_functions_and_derivatives(name):
-    """Each `gaussian_form` against the executor on a grid that straddles its edges, and its derivative against the
-    executor's autograd away from the kinks (up to one positive factor); a perturbed declaration fails."""
+    """Each `gaussian_form`, evaluated in arb, against the torch executor on [-40, 40] and beside its edges, and its
+    declared derivative against autograd away from them (`constants.DECLARED_FORMS`: grid-checked, not proved); a
+    perturbed declaration fails."""
     form = ACTIVATIONS[name].gaussian_form
     edges = [float(e) for e in getattr(form, "edges", ())]
-    x = np.concatenate([np.linspace(-9, 9, 1801), *[[e - 1e-7, e + 1e-7] for e in edges]])
-    executed = constants._numpy(name)(x)
-    np.testing.assert_allclose(_form_values(form, x), executed, rtol=4e-15, atol=4e-15)
+    x = np.concatenate([np.linspace(-40, 40, 8001), *[[e - 1e-7, e + 1e-7] for e in edges]])
+    _agrees([form(v) for v in x], _executed(name, x), x)
     smooth = x[np.all([np.abs(x - e) > 1e-6 for e in edges], axis=0)] if edges else x
-    derivative = (form.rate * np.exp(form.rate * smooth) if isinstance(form, Exponential)
-                  else form.derivative()(smooth))
-    executed_derivative = constants._derivative(name)(smooth)
+    derivative, executed = np.array([form.derivative()(v) for v in smooth]), _autograd(name, smooth)
     # torch's hardsigmoid backward multiplies by float32 1/6: one positive factor, which no correlation sees
-    factor = float(np.max(np.abs(executed_derivative))) / float(np.max(np.abs(derivative)))
+    factor = float(np.max(np.abs(executed))) / float(np.max(np.abs(derivative)))
     assert abs(factor - 1) < 1e-7
-    np.testing.assert_allclose(factor * derivative, executed_derivative, rtol=4e-15, atol=4e-15)
+    _agrees(factor * derivative, executed, smooth)
     if isinstance(form, Piecewise):
-        wrong = Piecewise(form.edges, form.pieces[:-1] + ((*form.pieces[-1], F(1, 1000)),))
-        assert not np.allclose(wrong(x), executed, rtol=4e-15, atol=4e-15)
+        wrong = Piecewise(form.edges, form.polynomials[:-1] + ((*form.polynomials[-1], F(1, 1000)),))
+        with pytest.raises(AssertionError):
+            _agrees([wrong(v) for v in x], _executed(name, x), x)
 
 
-def _nested(f, r, rho, kinks):
-    """E f(rX) f(rY) / E f(rX)^2 by nested adaptive quadrature split at the kinks (an independent algorithm)."""
-    from scipy.integrate import quad
-    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
-    split = sorted({k / r for k in kinks if abs(k / r) < 12} | {0.0})
-    second = quad(lambda z: f(r * z) ** 2 * density(z), -12, 12, points=split, epsabs=1e-15, epsrel=1e-14,
-                  limit=400)[0]
-    if rho == -1:
-        return quad(lambda z: f(r * z) * f(-r * z) * density(z), -12, 12, points=split, epsabs=1e-15, epsrel=1e-14,
-                    limit=400)[0] / second
-    c = math.sqrt(1 - rho * rho)
-
-    def inner(z):
-        points = [p for p in sorted({(k / r - rho * z) / c for k in kinks} | {-rho * z / c}) if -12 < p < 12]
-        return quad(lambda w: f(r * (rho * z + c * w)) * density(w), -12, 12, points=points, epsabs=1e-15,
-                    epsrel=1e-14, limit=400)[0]
-    return quad(lambda z: f(r * z) * inner(z) * density(z), -12, 12, points=split, epsabs=1e-15, epsrel=1e-14,
-                limit=400)[0] / second
+def _within(actual, reference, relative, scale=0.0):
+    """|actual - reference| within the engine's budget ``relative`` of max(|reference|, scale), plus 4 ulps of
+    rounding."""
+    assert abs(actual - reference) <= relative * max(abs(reference), scale) + 4 * ULP * abs(reference), \
+        (actual, reference)
 
 
-@pytest.mark.filterwarnings("ignore::scipy.integrate.IntegrationWarning")
-@pytest.mark.parametrize("name", CERTIFIED)
-@pytest.mark.parametrize("derivative", [False, True])
-@pytest.mark.parametrize("r,rho", [(0.5, -0.7), (1.3, 0.37), (4.0, 0.9), (1.3, -1.0), (1.3, 0.0)])
-def test_certified_correlations_against_nested_quadrature(name, derivative, r, rho):
-    form = ACTIVATIONS[name].gaussian_form
-    form = form.derivative() if derivative else form
-    value = certified_corr(form, r, rho)
-    assert value is not None
-    kinks = [float(e) for e in getattr(form, "edges", ())]
-    checked(value, _nested(lambda x: float(form(np.array(x))), r, rho, kinks), 3e-14)
-    assert constants.act_corr_map(name, r, derivative)(rho) == value
+def _reference(name, which, r):
+    return {k: float(v) for k, v in REFERENCES["moments"][name][f"{which} {r!r}"].items()}
 
 
-def test_certified_enclosures_hold_the_exact_kernel_and_its_energies():
-    """relu as a piecewise form (not its declared arc-cosine shortcut): the enclosure holds the exact kernel; Parseval
-    keeps the partial energies below E f^2 = r^2 / 2."""
-    from tensor_engine.gaussian_forms import hermite_energies
-    relu = Piecewise((F(0),), ((), (0, 1), ))
-    for rho in (-0.6, 0.2, 0.8):
-        with mp.workdps(40):
-            angle = mp.acos(rho)
-            checked(certified_corr(relu, 2.0, rho), (mp.sin(angle) + (mp.pi - angle) * rho) / mp.pi, 2e-14)
-    energies = hermite_energies(relu, 2.0, 64)
-    assert float(sum(energies).mid()) < 2.0
-    checked(float(energies[0].mid()), 4.0 / (2 * math.pi), 1e-15)        # (E relu(2Z))^2 = 4 / (2 pi)
+MOMENTS = [(name, which, r) for name in REFERENCES["moments"] for which in "fd"
+           for r in (0.01, 0.3, 1.0, 3.0, 30.0)]
 
 
-def test_unclosed_and_undeclared_kernels_are_labelled_estimates():
-    """A step function's Mehler series does not close within the budget at rho = 0.999: the map falls back to quadrature
-    and says so; a declared smooth form never does; an undeclared one always does."""
-    assert certified_corr(ACTIVATIONS["relu6"].gaussian_form.derivative(), 1.3, 0.999) is None
-    unclosed = constants.act_corr_map("relu6", 1.3, derivative=True)
-    unclosed(0.5)
-    assert not unclosed.estimated
-    unclosed(0.999)
-    assert unclosed.estimated
-    for name, estimated in (("gelu", False), ("tanh", True)):
-        mapped = constants.act_corr_map(name, 1.3)
-        mapped(np.array([0.2, 0.9]))
-        assert mapped.estimated is estimated
+@pytest.mark.parametrize("name,which,r", MOMENTS)
+def test_moment_enclosures_hold_the_independent_references(name, which, r):
+    """E h(f(rZ)) of the declared form or derivative, h in (y, y^2, y^4, |y|): the enclosure overlaps the generator's
+    40-digit value (`tests/constant_references.py`) and is within RADIUS; exp's at r = 30 overflows a float and is
+    refused."""
+    from tests.constant_references import enclosure_misses
+    form, bound = constants._form(name, which == "d")
+    selectors = {"mean": gaussian_forms.MEAN, "square": gaussian_forms.SQUARE, "fourth": gaussian_forms.FOURTH,
+                 "absolute": gaussian_forms.ABSOLUTE}
+    if name == "exp" and r == 30.0:
+        with pytest.raises(DerivationError, match="not a finite float"):
+            constants.act_moment(name, 4, r)
+        return
+    for kind, h in selectors.items():
+        reference = REFERENCES["moments"][name][f"{which} {r!r}"][kind]
+        ball = moment(form, bound, r, h)
+        scale = math.sqrt(float(REFERENCES["moments"][name][f"{which} {r!r}"]["square"])) if kind == "mean" else 0.0
+        assert enclosure_misses(ball, reference, 1e-38 * max(abs(float(reference)), scale)) is None
+        assert float(ball.rad()) <= RADIUS * abs(float(ball.mid())) or kind == "mean"
 
 
-@pytest.mark.parametrize("act,stated", [("gelu", False), ("tanh", True)])
-def test_the_step_rules_state_kernel_estimates(act, stated):
-    from tensor_engine import ADAM, derive_for, parameterize
-    from tensor_engine.model_zoo.models import mlp
-    from tensor_engine.step_constants import step_constants
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.torch_optim import DEFAULT_BETAS
-    graph = mlp(depth=2, act=act, biases=False)
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
-                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
-    result = step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
-    assert (constants.KERNEL_ESTIMATE in result.stated) is stated
+@pytest.mark.parametrize("name,which,r", MOMENTS)
+def test_moment_readers_against_the_independent_references(name, which, r):
+    """Every moment reader (act_moment, act_rms, act_abs, act_kurtosis and the derivative's) against the 40-digit
+    references, to the engine's own budget RADIUS (a claim or a pair of slopes: to its float rounding)."""
+    if name == "exp" and r == 30.0:
+        return      # refused: the enclosure test above
+    m = _reference(name, which, r)
+    if which == "f":
+        for p, kind in ((1, "mean"), (2, "square"), (4, "fourth")):
+            _within(constants.act_moment(name, p, r), m[kind], RADIUS, math.sqrt(m["square"]) if p == 1 else 0.0)
+        _within(constants.act_rms(name, r), math.sqrt(m["square"]), RADIUS)
+        _within(constants.act_abs(name, r), m["absolute"], RADIUS)
+        _within(constants.act_kurtosis(name, r), m["fourth"] / m["square"] ** 2, 3 * RADIUS)
+    elif m["square"] > 0:
+        _within(constants.act_derivative_rms(name, r), math.sqrt(m["square"]), RADIUS)
+        _within(constants.act_derivative_abs(name, r), m["absolute"], RADIUS)
+        _within(constants.act_derivative_kurtosis(name, r), m["fourth"] / m["square"] ** 2, 3 * RADIUS)
+
+
+KERNELS = sorted(REFERENCES["kernels"])
+
+
+@pytest.mark.parametrize("entry", KERNELS)
+def test_correlations_against_the_independent_references(entry):
+    """C(rho) of the activation or its derivative against the generator's reference (1-D mpmath at 40 digits, or a
+    long-double product rule within its recorded error), to the budget RADIUS; where the enclosure does not close
+    within TERMS (or E f^2 overflows a float) it refuses, typed; C(1) = 1."""
+    name, which, r, rho = entry.split()
+    mapped = constants.act_corr_map(name, float(r), which == "d")
+    if REFERENCES["kernels"][entry] == "refused":
+        with pytest.raises(DerivationError, match="wider than the budget|not a finite float"):
+            mapped(float(rho))
+        return
+    value, error = REFERENCES["kernels"][entry]
+    assert abs(mapped(float(rho)) - float(value)) <= RADIUS + float(error) + 4 * ULP
+    assert mapped(1.0) == 1.0
+
+
+def _draws(r, rho):
+    z = np.random.default_rng(0).standard_normal((2, MC_DRAWS))
+    return r * z[0], r * (rho * z[0] + math.sqrt((1 - rho) * (1 + rho)) * z[1])
+
+
+# exp at r = 3: e^{X + Y}'s own variance is e^{36 (1 + rho)}-heavy, so its sample standard error is itself unreliable
+MONTE_CARLO = [(name, which, r, rho) for name in FORMED for which in "fd"
+               for r, rho in ((0.3, -0.9), (1.0, -0.5), (1.0, 0.5), (1.0, 0.9), (3.0, 0.5))
+               if not (name == "exp" and r == 3.0)]
+
+
+@pytest.mark.parametrize("name,which,r,rho", MONTE_CARLO)
+def test_correlations_against_monte_carlo(name, which, r, rho):
+    """The ratio E f(X) f(Y) / E f(X)^2 of the executor (autograd for f') over 2e6 fixed-seed draws against C(rho),
+    within MC_SIGMAS delta-method standard errors plus the pairwise sums' rounding (log2 N ulps)."""
+    x, y = _draws(r, rho)
+    f = _executed if which == "f" else _autograd
+    fx = f(name, x)
+    products, squares = fx * f(name, y), fx * fx
+    ratio = float(np.mean(products)) / float(np.mean(squares))
+    error = float(np.std(products - ratio * squares)) / float(np.mean(squares)) / math.sqrt(MC_DRAWS)
+    predicted = constants.act_corr_map(name, r, which == "d")(rho)
+    assert abs(ratio - predicted) <= MC_SIGMAS * error + math.log2(MC_DRAWS) * ULP, (predicted, ratio, error)
+
