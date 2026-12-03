@@ -970,12 +970,12 @@ NO_LOCAL_CONCENTRATION = Stated(
     "every query row's and every slice's mean squares at the tensors' own: no operand's energy concentrates in one "
     "window, row or slice. Cauchy-Schwarz over the whole tensors allows (positions / count)^1/2 or slices^1/2 more, "
     "attained by tensors concentrated in one window or head; a gradient on a causal mask's first rows, keys^1/2 more, "
-    "at init as in training (executed: tests/test_claims_attention.py). Not covered: a count declared below the "
-    "positions its operand executes, a reader declaring counts other than the contraction's own, a causal mask over "
-    "more keys than queries (the softmax rule's weight scale is low there by at least (keys / queries)^1/2, "
-    "docs/todo.md), or a sum an attend's kernel adds that no count names (an operand broadcast over the other's "
-    "keys, values' positions beyond their key axis) where those extents are not derived (derived, the attend is "
-    "refused): those readings are low for any tensors",
+    "at init as in training (executed: tests/test_claims_attention.py). Not covered, the reading can be low even for "
+    "uniform operands: a count declared below the positions its operand executes, a reader declaring counts other "
+    "than the contraction's own, a causal mask over more keys than queries (the softmax rule's weight scale is low "
+    "there by at least (keys / queries)^1/2, docs/todo.md), or a sum a kernel's gradient adds that no count names "
+    "(an operand broadcast over the other's contracted axis, or with positions beyond its own that the other "
+    "lacks) where those extents are not derived (derived: refused)",
     consequence=("contract_backward_keys", "contract_backward_queries", "attend_backward_values",
                  "attend_backward_probs"))
 

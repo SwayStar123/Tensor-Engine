@@ -23,7 +23,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, Flag, If, In
                         Scale, aligned_reading, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Lies, Primitive,
+from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive,
                    RegimeRead, Sums, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
                    pairwise_contractions, executed, forward_accumulation, rescaled, same_axes, shown_values,
                    weights_logits)
@@ -52,7 +52,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    positioned = ((1, "keys", Lies.SUMMED), (0, "keys", Lies.PAIRS))    # d(probs) sums every value axis
+    positioned = ((1, "keys", False), (0, "keys", True))
     sums_operands = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it

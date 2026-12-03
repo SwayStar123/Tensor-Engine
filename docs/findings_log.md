@@ -47,6 +47,10 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
 - Value positions beyond the key axis. Uniform weights (1, T, T), unit values (1, T, T, D), unit gradients: the
   weights' gradient is T D, reading D (the kernel sums the second position axis with the D features). Refused where
   the values' derived positions outgrow their key axis; no aligned claim where that count is not derived.
+- The same in the contraction and from the weights. Unit queries (1, T, 1, 1) over unit keys (1, T, T, 1): queries'
+  gradient T^2, two-term reading T. Uniform weights (1, T, T, T) over values (1, T, 1, D): values' gradient T,
+  reading 1. Any operand with derived positions beyond its contracted axis is refused, a shared later axis included
+  (no extent is tracked per later axis); underived, the fallback can be low even for uniform operands.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
   on the graph's own scales (`base.retake`), lost or gained, as a graph built there has them.

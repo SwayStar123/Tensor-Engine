@@ -19,7 +19,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
                         SumGains, Under, Var, activation_gain, aligned_reading, claim, present, semantics,
                         trained_common)
 from ..index_maps import IndexMap, Map
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Lies, PairCounts, Primitive, Sums,
+from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, executed, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
                    forward_accumulation, unknown_value)
@@ -90,7 +90,7 @@ class Contract(Primitive):
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
-    positioned = ((1, "keys", Lies.FREE), (0, "queries", Lies.FREE))
+    positioned = ((1, "keys", False), (0, "queries", False))
     output_factor = True
     bilinear_score = True
 

@@ -115,13 +115,6 @@ class Tail(NamedTuple):
     over: frozenset = frozenset()
 
 
-class Lies(Enum):
-    """How an input lies on an axis its op contracts (`Primitive.positioned`)."""
-    PAIRS = "pairs"         # pairwise: its key or query axis (`pair_scale`)
-    FREE = "free"           # positioned: its first position axis (`counts.axis_scale`), its other axes free slices
-    SUMMED = "summed"       # positioned likewise, the kernel summing its other axes with that one
-
-
 class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``given``: each
     stated by the caller (a traced mask's), not derived."""
@@ -1066,9 +1059,9 @@ class Primitive:
         Top: narrowed, `whole_pairs` then holds for no reader."""
         return True
 
-    # (input, own count, how it lies on the axis): the inputs whose contracted axis's exact derived extent the op
-    # declares that count for (`executed`)
-    positioned: tuple[tuple[int, str, Lies], ...] = ()      # Top: none, the op records no match: never whole
+    # (input, own count, pairwise): the inputs whose contracted axis's exact derived extent the op declares that
+    # count for (`executed`): a positioned tensor's first position axis, a pairwise one's key or query axis
+    positioned: tuple[tuple[int, str, bool], ...] = ()      # Top: none, the op records no match: never whole
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -2657,24 +2650,24 @@ def pair_scale(graph: Graph, t, count: str, building: bool = False) -> Mono | No
 
 
 def contracted_axes(positioned, graph: Graph, inputs, building: bool = False) -> dict:
-    """Per count, the scale of the exact derived extent of the axes an op contracts for it (`Primitive.positioned`);
-    None where one is not derived. Refuses what no rule counts: axes derived at two scales (the kernel broadcasts one
-    over the other, a sum over it), and a `Lies.SUMMED` input whose derived positions outgrow its axis (the kernel
-    sums the rest with it)."""
+    """Per count, the scale of the exact derived extent of the axes an op contracts for it (`Primitive.positioned`: a
+    positioned input's first position axis, `axis_scale`; a pairwise input's key or query axis, `pair_scale`); None
+    where one is not derived. Refuses the sums no rule counts: axes derived at two scales (one operand broadcast over
+    the other's), and a positioned input whose derived positions outgrow its axis (a gradient sums those the other
+    operand lacks, and the engine tracks no extent per later axis to tell)."""
     axes: dict = {}
-    for i, field, lies in positioned:
-        axes.setdefault(field, {})[inputs[i].name] = pair_scale(
-            graph, inputs[i], field, building) if lies is Lies.PAIRS else axis_scale(graph, inputs[i], building)
+    for i, field, pairwise in positioned:
+        scale = pair_scale(graph, inputs[i], field, building) if pairwise else axis_scale(graph, inputs[i], building)
+        axes.setdefault(field, {})[inputs[i].name] = scale
     for field, found in axes.items():
         if len({scale for scale in found.values() if scale is not None}) > 1:
             raise DerivationError(f"the {field} axes {found} have different extents: one is broadcast over the "
                                   "other, and no rule reads the sum over it")
-    for i, field, lies in positioned:
-        scale = axes[field][inputs[i].name]
-        count = exact_scale(graph, inputs[i], building) if lies is Lies.SUMMED else None
+    for i, field, pairwise in positioned:
+        scale, count = axes[field][inputs[i].name], None if pairwise else exact_scale(graph, inputs[i], building)
         if None not in (scale, count) and count != scale:
             raise DerivationError(f"{inputs[i].name} has {count} positions, {scale} of them along its {field} axis: "
-                                  "the kernel sums the others with it, and no rule counts that sum")
+                                  "a gradient sums those the other operand lacks, and no rule counts that sum")
     return {field: None if None in found.values() else next(iter(found.values())) for field, found in axes.items()}
 
 
@@ -2685,7 +2678,7 @@ def executed(positioned, graph: Graph, inputs, counts: PairCounts, building: boo
     are also ``counts``."""
     axes = contracted_axes(positioned, graph, inputs, building)
     match = None not in axes.values() and all(position_scale(graph, inputs[i], building) == axes[field]
-                                              for i, field, lies in positioned if lies is not Lies.PAIRS)
+                                              for i, field, pairwise in positioned if not pairwise)
     return {"axes_match": match,
             "positions_match": match and all(scale == getattr(counts, field) for field, scale in axes.items())}
 
