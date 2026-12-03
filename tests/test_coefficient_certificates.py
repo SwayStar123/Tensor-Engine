@@ -269,7 +269,7 @@ def test_coefficient_norm_uses_the_attained_singleton_of_a_shrinking_feature():
     cfg = cc.Config(graph, None, {})
     unit = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
     fwd = cc._forward(op, [unit], cfg)
-    assert fwd.law == "other" and fwd.abs_mean is None and "fixed_norm_output_lower" in fwd.cites
+    assert fwd.law == "other" and fwd.abs is None and "fixed_norm_output_lower" in fwd.cites
     assert cc.value(fwd.ms.e, cc.POINT) <= _fixed_norm_exact(1, 1, 1e-12) <= cc.value(fwd.ms_hi.e, cc.POINT)
     for reading in (cc._norm_backward(op, unit, {x.name: unit}, cfg), cc._norm_input_reading(op, unit, cfg)):
         assert isinstance(reading, cc.Unavailable) and "fixed dims" in reading.reason
