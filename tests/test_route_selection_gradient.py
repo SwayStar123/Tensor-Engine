@@ -35,7 +35,7 @@ def test_the_order_statistic_moves_the_router_by_its_score_maps_slope_at_the_sel
     above it where it is constant and only the selected weights' spread moves (exp: a softmax over the selected). The
     maps' contrast is read on their paired groups (the same draws), whose errors are correlated."""
     offsets = {router: law(router)[ROUTER].value - _exponent(router, ROUTER) for router in NORMALISED}
-    errors = {router: 3 * law(router)[ROUTER].se for router in NORMALISED}
+    errors = {router: 3 * law(router)[ROUTER].se for router in ("sqrt_softplus", "exp")}
     assert offsets["sqrt_softplus"] < -errors["sqrt_softplus"] and offsets["exp"] > errors["exp"], offsets
     paired = law_groups("sigmoid")[ROUTER] - law_groups("sqrt_softplus")[ROUTER]
     contrast = Mean.of(paired - _exponent("sigmoid", ROUTER) + _exponent("sqrt_softplus", ROUTER))

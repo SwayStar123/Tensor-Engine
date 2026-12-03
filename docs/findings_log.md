@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-02 — A routed router's gradient carries the selection's order statistic, below any power of N
+## 2026-12-02 — A routed router's gradient carries the selection's order statistic (checked at N = 4 .. 16)
 
 PR #519's DeepSeek-V4.1 experts rerun reads the routers' eps rows at -0.589 / -0.607 (se 0.010) against -1/2, the
 experts' at -0.50. A candidate cause: for a top-k route over scores phi(s) with normalised weights the logits' gradient
