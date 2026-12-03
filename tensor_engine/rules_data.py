@@ -19,14 +19,13 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Past
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
-from .errors import BoundedCopySum, CertificateValidationError, DerivationError
+from .errors import CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
-from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import (QUALIFYING_KINDS, Derivation, Violation, _pretraining_runs, _rederive, _shares_rederived,
-                    eps_sized_for, gradient_coefficients, resolve_assumptions)
+                    eps_sized_for, resolve_assumptions)
 from .verification import (Level, Outcome as Conformance, Part, Verification, charged, exists, follows, open_decisions,
                            verified, weakest)
 
@@ -433,15 +432,20 @@ def _diagnostics(derivation: Derivation) -> list[str]:
     return diagnostics
 
 
+# a knob whose alternative is not derived (``requires``) is charged to every coefficient with a value (`_provenance`)
+PROVENANCE_METHOD = "single-toggle ablation; a knob whose alternative is not derived rests every coefficient on it"
+
+
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
                 run: DecayRun | None) -> tuple[dict, dict]:
     """By rule and coefficient, the knobs (`_ablations`, of the derivation and of each pretraining run) whose
     single-toggle ablation moves it, each applied wherever it is a knob: the derivation's and each run's own resolved
     assumptions, their derived shares derived again (`_shares_rederived`: a knob may move them); and by knob, what its
-    ablation could not derive, which every coefficient then rests on (it is not shown not to). Pretraining runs with
-    runs of their own leave every coefficient's not computed: a nested run's baseline would not reproduce from its
-    resolved assumptions."""
+    alternative could not derive: a refusal (a bounded copy sum included) or a diagnostic the derivation itself does
+    not have. Every coefficient with a value then rests on that knob (it is not shown not to; a coefficient the rule
+    does not have, None, rests on nothing). Pretraining runs with runs of their own leave every coefficient's not
+    computed: a nested run's baseline would not reproduce from its resolved assumptions."""
     if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
         why = (f"not computed: the pretraining runs of {nested} have their own, whose baseline a re-derivation from "
                "resolved assumptions would not reproduce")
@@ -454,6 +458,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     in_runs = {key: dict(_ablations(sub)) for key, sub in subs.items()}
 
     every = [(name, c) for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None]
+    inherited = set(_diagnostics(derivation))         # the baseline's own: no alternative fails by them
 
     def rests_on(dependency: str, entries) -> None:
         for name, coefficient in entries:
@@ -471,16 +476,11 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = _rederive(derivation, _shares_rederived(derivation, assumptions), optimizer, runs=runs)
         except CertificateValidationError:
             raise
-        except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
-            geometry = param_geometry(derivation.graph)
-            for name in error.params & rules.keys():
-                rests_on(dependency, [(name, c) for c in gradient_coefficients(derivation, optimizer, geometry, name)])
-            continue
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
             rests_on(dependency, every)
             continue
-        diagnostics = _diagnostics(ablated)
+        diagnostics = [why for why in _diagnostics(ablated) if why not in inherited]
         if diagnostics:
             requires[label] = diagnostics
             rests_on(dependency, every)
@@ -620,7 +620,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         factor = replace(factor, misses=misses, level=Level.CONFORMANCE_FAILED)
     factors = dict.fromkeys(derivation.factors, factor)
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
-            "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
+            "provenance": {"computed": include_provenance, "method": PROVENANCE_METHOD,
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "exists": _part(factor.exists), "derivation_rests_on": rests_on,
