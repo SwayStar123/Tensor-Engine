@@ -20,8 +20,9 @@ corrected after (below); `experiments/router_change_terms.py`, 8 seeds, widths 6
 - **Own term.** At the declared P_eff = 128 the law gives -0.303; measured -0.23 .. -0.26, a miss of 3-6 SE.
   Identified after seeing it: repeated ids share their input (V = 256 ids over P = 128 positions), so
   P_eff = P / (1 + (P - 1) / V) = 85.6, at which the law gives -0.255 and the base amplitude 9.70e-3 (measured
-  9.70e-3; the script prints the P_eff the law needs for each own term). `finite_width.counted` declares 128 under
-  `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
+  9.70e-3; the P_eff the law needs for the measured own terms is 80 .. 94 over the routers and widths, dec.0's
+  84.5 / 84.6 / 86.2). `finite_width.counted` declares 128 under `uncorrelated inputs`;
+  `effective_positions.collisions` counts ids for a direct lookup read only.
 - **Not O30's cause.** The own term is the only path for the scores' backward or the top-k order statistic; at the
   routers' init x 0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls to it
   (-0.256, -0.268, -0.260, -0.257). The excess is linear in the init logits.
