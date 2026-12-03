@@ -1899,10 +1899,13 @@ def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bo
 
 
 def floor_ratio(eps: float, base: Base | None) -> float | None:
-    """``eps`` over a moment of base value ``base`` squared (None: unknown; inf where that square is 0)."""
+    """``eps`` over a moment of base value ``base`` squared (None: unknown, or a square past the float range; inf
+    where that square is 0)."""
     if base is None:
         return None
-    moment = base.value ** 2
+    moment = base.value * base.value
+    if moment == math.inf:              # boundary: float — an overflowed moment places nothing
+        return None
     return eps / moment if moment else math.inf
 
 
