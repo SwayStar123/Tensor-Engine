@@ -729,8 +729,8 @@ def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():
 def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
     """A flow tensor no equivariant op derives deviates fully: the rows of its trained deviation Vt are its own changes,
     definitions (`solve._deviation_var`, source "own"); a derived tensor's rows cite its deviation runs' terms. Planted:
-    a derived row whose attribution is lost is uncited, and the same own-change term from a rule run (source "term")
-    is no definition."""
+    a derived row whose attribution is lost is uncited, the same own-change term from a rule run (source "term") is no
+    definition, and neither is a rule's change row mistagged "own"."""
     g = Graph()
     one, n = g.dim("one", base_size=1), g.dim("n", width=1)
     x = g.input("x", one, encoding="dense")
@@ -749,6 +749,7 @@ def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
     for r in own:
         change = Affine.var(Var("Dshared", r.owner.rpartition("@")[0]))
         assert nd._classify(solve.RowSource("term", Var("Vt", r.owner)), change, None)[0] != "definition"
+        assert nd._classify(solve.RowSource("own", change.coeffs[0][0]), change, None)[0] != "definition"
 
 
 def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():

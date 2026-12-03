@@ -163,7 +163,8 @@ def _classify(source: solve.RowSource | None, term: Affine | None,
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
-        if channel in ("T", "V") or source.kind == "own":     # the max of its own parts (a trained scale, a deviation)
+        # the max of its own parts (a trained scale, a deviation; "own" on Vt only: a mistagged row keeps attribution)
+        if channel in ("T", "V") or (source.kind == "own" and channel == "Vt"):
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
