@@ -262,6 +262,21 @@ def test_an_arm_whose_reach_was_read_sampled_certifies_only_on_that_premise(samp
     assert table == (design.table(records) or [""])     # an empty table prints an empty line
 
 
+def test_a_failed_search_candidate_counts_rows_only_and_carries_the_arm_premise(monkeypatch):
+    """`design.search`'s line for a failing candidate counts row records only (an arm record is no row, as
+    `design.main` counts) and names what the arms state, as a certified one does."""
+    premise = crossover.CYCLE_PERSISTS.name
+    records = [{"arm": "engine", "quantity": "delta", "tensor": "dec.stream", "derived": True,
+                "reasons": ["planted"]},
+               {"arm": "engine", "quantity": "-", "tensor": "-", "derived": True, "reasons": [], "stated": [premise]}]
+    monkeypatch.setattr(design, "trace_arms", lambda *args: {})
+    monkeypatch.setattr(design, "certificate", lambda *args: records)
+    monkeypatch.setattr(design, "proposal", lambda *args: (None, "planted stop"))
+    lines = []
+    design.search(None, "llama", WIDTHS, coord.STEPS, design.START, lines.append)
+    assert lines == [f"candidate {design.START}: 1 of 1 rows fail; engine stated: {premise}"]
+
+
 def test_the_search_grid_rounds_down_strictly():
     assert [design.below(x) for x in (81.5, 128, 129, 2.5, 1.5, 1)] == [64, 64, 128, 2, 1, None]
     assert design.grid(32, 64) == design.Design(1, 32, 64) and design.grid(256, 64) == design.Design(2, 128, 64)

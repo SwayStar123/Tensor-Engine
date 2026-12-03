@@ -16,7 +16,7 @@ from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from tensor_engine.checks import Passed, Record
 from . import sweep
-from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
+from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, arms_stated, look_schedule, on_gpu
 from .data import Order
 from .train import NO_EDITS, digest, next_logged
 
@@ -371,7 +371,11 @@ def gate_rows(stage, root, runs, output) -> Record:
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
                 )
-                + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row),
+                + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row)
+                # a pass resting on an arm's premise says so (`coord.arm_stated`)
+                + "".join(arms_stated({f"{row['arch']} {arm}": names
+                                       for arm, names in row.get("arms_stated", {}).items()})
+                          for row in coords if row is not None),
                 coord_status,
             ),
             (

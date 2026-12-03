@@ -473,6 +473,24 @@ def test_coord_at_its_looks_and_the_registered_widths_on_a_gpu_is_the_gate(tmp_p
     assert "gate: PASS at look 0, seeds 1..2" in out and "no verdict" not in out
 
 
+def test_a_gate_passing_on_an_arms_premise_says_so(tmp_path, capsys):
+    """Every row passes, but the engine arm's reach read hops sampled (`crossover.CYCLE_PERSISTS`, planted on its
+    reading): the look's and the gate's PASS lines and the JSON (`coord.arm_stated`, what `collect` reports) carry
+    that premise; the verdict is unchanged."""
+    reading = coord.reading
+
+    def sampled(cfg):
+        traced, derivation = reading(cfg)
+        return traced, replace(derivation, stated=(*derivation.stated, crossover.CYCLE_PERSISTS))
+    code, result = _gate(tmp_path, reading=sampled)
+    premise = f"; engine stated: {crossover.CYCLE_PERSISTS.name}"
+    out = capsys.readouterr().out.splitlines()
+    assert "look 0: PASS" + premise in out
+    assert any(line.startswith("gate: PASS at look 0, seeds 1..2") and line.endswith(premise) for line in out), out
+    assert result["verdict"] == "PASS" and code == 0 and result["arms_stated"] == {
+        "engine": [crossover.CYCLE_PERSISTS.name]}
+
+
 @pytest.mark.parametrize("registered, steps", [((128, 256, 512), 1), ((128, 256), 2), ((128, 256), 1)])
 def test_coord_gate_elsewhere_is_a_check_without_a_verdict(tmp_path, capsys, registered, steps):
     """The run's widths or steps differ from the registered ones, or it runs on a CPU (PROTOCOL 1a.1 never uses a CPU

@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono, crossover
+from tensor_engine import Mono
 
 from . import coord
 
@@ -190,10 +190,9 @@ def certificate(derived, widths, steps):
                for arm, found in derived.items() if isinstance(found[1], coord.REFUSALS)]
     cache = {}
     for arm, derivation, positions in _derivations(derived):
-        derivation.crossover_reach("width")     # its statements once its reach is read
-        if crossover.CYCLE_PERSISTS in derivation.stated:
+        if stated := coord.arm_stated(derivation):
             records.append({"arm": arm, "quantity": "-", "tensor": "-", "derived": True, "reasons": [],
-                            "stated": [crossover.CYCLE_PERSISTS.name]})
+                            "stated": stated})
         unsound = derivation.unsound_along({"width": Fraction(1)})
         for name in positions:
             for quantity in coord.QUANTITIES:
@@ -261,8 +260,10 @@ def search(args, arch, widths, steps, start, report=print):
         records = certificate(derived, widths, steps)
         failing = [r for r in records if r["reasons"]]     # an arm not derived refuses, as in `refusal`
         tried.append((layout, failing[0]["reasons"][0] if failing else None))
-        report(f"candidate {layout}: " + (f"{len(failing)} of {len(records)} rows fail" if failing
-                                          else "certified" + _arms_stated(records)))
+        rows, failed, skipped = _counts(records)
+        report(f"candidate {layout}: " + (f"{len(failed)} of {len(rows)} rows fail"
+                                          + (f"; arms not derived: {', '.join(skipped)}" if skipped else "")
+                                          if failing else "certified") + _arms_stated(records))
         if not failing:
             return layout, records, tried
         layout, stop = proposal(layout, derived, widths, steps,
@@ -293,10 +294,15 @@ def table(records):
     return lines
 
 
+def _counts(records) -> tuple[list, list, list]:
+    """(rows, failing rows, arms not derived) of `certificate`'s records: an arm record is no row."""
+    rows = [r for r in records if r["derived"] and r["tensor"] != "-"]
+    return rows, [r for r in rows if r["reasons"]], [r["arm"] for r in records if not r["derived"]]
+
+
 def _arms_stated(records) -> str:
-    """What the arms' records state (`certificate`), to follow a verdict: "" where none does."""
-    return "".join(f"; {r['arm']} stated: {', '.join(r['stated'])}" for r in records
-                   if r["derived"] and r["tensor"] == "-")
+    """What the arms' records state (`certificate`), to follow a verdict (`coord.arms_stated`)."""
+    return coord.arms_stated({r["arm"]: r["stated"] for r in records if r["derived"] and r["tensor"] == "-"})
 
 
 def main():
@@ -319,9 +325,7 @@ def main():
     print(f"{args.arch} design {layout}" + (f" (uses {layout.uses})" if layout else "")
           + f", widths {widths}, steps {args.steps}")
     print("\n".join(table(records)))
-    rows = [r for r in records if r["derived"] and r["tensor"] != "-"]
-    failing = [r for r in rows if r["reasons"]]
-    skipped = [r["arm"] for r in records if not r["derived"]]
+    rows, failing, skipped = _counts(records)
     print(f"{'CERTIFIED' if not (failing or skipped) else 'REFUSED'}: {len(rows) - len(failing)} of {len(rows)} rows "
           "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else "")
           + _arms_stated(records))
