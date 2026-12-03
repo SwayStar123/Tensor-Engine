@@ -281,16 +281,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
   - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** Done: the far side is the solver's maximum with
     the other branch declared, its moment slopes checked consistent (not a proof that a build is on it, or of
-    uniqueness: `FAR_SIDE_CONTINUATION`; per field in `Rule.past_crossover`: kept, the far side's, or undetermined). Open:
+    uniqueness: `FAR_SIDE_CONTINUATION`; per field in `Rule.past_crossover`: kept, the far side's, or undetermined).
+    Open:
     (a) applying a far side: a build past a crossover is still refused for the fields it changes (the base constant
     re-based at the crossover, a single axis first);
     (b) where the condition binds (`readout_into_stack`: the trained moment is above eps past the crossover) the regime
     is mixed, init rows eps-dominated and trained rows eps-free: the branch read per row, not per op;
     likewise a just-flipped divisor whose moment stays flat at its eps (a clamped l2) is on neither branch;
     (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`) or the earliest at a
-    bound: their order is not derived, so nothing past them is; (d) a joint move across axes past a crossover (a far regime's crossover on
-    another axis gates every field). Next: the eps-dominated Lean theorems for the norm's forward, change, backward
-    and gain gradient.
+    bound: their order is not derived, so nothing past them is; (d) a joint move across axes past a crossover (a far
+    regime's crossover on another axis gates every field). Next: the eps-dominated Lean theorems for the norm's
+    forward, change, backward and gain gradient.
     Consequence: a traced AttnRes (`test_frontend_traces_block_attnres_along_width_and_depth`) gets no groups off
     its base depth, its norms' crossovers along depth underived (unit base reading).
     Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer

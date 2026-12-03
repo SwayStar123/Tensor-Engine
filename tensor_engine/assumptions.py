@@ -1949,7 +1949,7 @@ def declared_branch(name: str, branch: str) -> Stated:
 FAR_SIDE_CONTINUATION = Stated(
     "floored divisor far side",
     "past a floored divisor's crossover its branch is read as the one its moment moved into, with the coefficients the "
-    "solver's unique lexicographic maximum with that branch declared (every other input the same), whose moment "
+    "solver's lexicographic maximum with that branch declared (every other input the same), whose moment "
     "slopes `far_side.inconsistency` checks consistent with the branch: the init order keeps to it, on the "
     "eps-dominated branch the trained order too (on the eps-free one a change adds to the moment, as "
     "`solve._eps_crossovers` reads it), and a just-flipped moment is not flat along the axis (at its eps there). This "

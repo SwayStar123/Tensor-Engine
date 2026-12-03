@@ -116,10 +116,10 @@ def _inconsistency(case: str):
     return far_side.inconsistency(derive_for(stack, ADAM), ["mid.norm"], ["mid.norm"], "outer", "past")
 
 
-def _declared_op(eps: float):
-    """A norm declaring its eps-dominated branch, with epsilon ``eps`` (0: no floored divisor)."""
+def _declared_op(epsilon: float):
+    """A norm declaring its eps-dominated branch, with epsilon ``epsilon`` (0: no floored divisor)."""
     g = Graph()
-    return g.norm(g.input("x", g.dim("in", base_size=16)), "norm", eps=eps, branch=EPS_DOMINATED).producer
+    return g.norm(g.input("x", g.dim("in", base_size=16)), "norm", eps=epsilon, branch=EPS_DOMINATED).producer
 
 
 @cache
