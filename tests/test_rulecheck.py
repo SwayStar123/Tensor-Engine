@@ -252,6 +252,10 @@ UNEXERCISED_BRANCHES = {
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"),
         ("softmax.py", "Softmax.overlap_carry", "ifexp", "plain_rows(op.inputs[0])", "false"))},
+    ("tensor_engine/primitives/softmax.py", "declared_stated", "ifexp", 'op.attrs.get("declared_extents")', "true"):
+        "only a trace declares an extent its graph does not derive (`softmax.executed_pairs`), and the differential's "
+        "graphs derive theirs; the arm names a premise Lean does not state (`semantics.premises`), and "
+        "`test_causal_rows` takes it",
     ("tensor_engine/primitives/mix.py", "Mix.axis_links", "ifexp", '"copy_axis" in op.attrs', "false"):
         "the rules enter a mix's axis links only through `vocabulary.fixes_sums`, which answers false before reading "
         "them where the op records no copy axis; the solver reads a copy-free mix's (`rules.summed_links`)",

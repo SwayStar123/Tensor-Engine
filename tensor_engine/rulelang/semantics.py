@@ -426,12 +426,17 @@ def unrecorded():
         _recording[:] = saved
 
 
+def premises(node: Under, env) -> tuple:
+    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``."""
+    return node.stated(env.op) if callable(node.stated) else node.stated
+
+
 def _eval_Under(node, env) -> list:
     with unrecorded():
         count = None if node.over is None else _one(evaluate(node.over, env), "summed count")
         stated = node.where is None or holds(node.where, env)
     if stated:
-        read_under(*(node.stated(env.op) if callable(node.stated) else node.stated), over=count)
+        read_under(*premises(node, env), over=count)
     return evaluate(node.e, env)
 
 

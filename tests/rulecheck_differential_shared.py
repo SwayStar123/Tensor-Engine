@@ -2837,6 +2837,7 @@ def _attribute_accesses(active_reads):
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
     collision = overlap_module.mean_collision
+    premises = semantics.premises
 
     def unrecorded(flag):
         # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
@@ -2858,6 +2859,14 @@ def _attribute_accesses(active_reads):
             return collision(op)
         finally:
             active_reads[0] = saved
+
+    def stated_only(node, env):
+        # what an `Under` states, Lean does not (`semantics.premises`): its reads have no answer to witness
+        saved, active_reads[0] = active_reads[0], None
+        try:
+            return premises(node, env)
+        finally:
+            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
@@ -2865,6 +2874,7 @@ def _attribute_accesses(active_reads):
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "whole_pairs"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
+        patch.setattr(semantics, "premises", stated_only)
         yield
 
 
