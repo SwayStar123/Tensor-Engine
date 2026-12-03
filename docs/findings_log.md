@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-03 — A change row led by its input's change is floored at its dropped term
+
+A use's first-step change is its own step plus its input's change through the init weight (and their product). Where
+the derivation drops the latter by a crossover placed only by a unit constant, its amplitude is not derived, so at the
+measured sizes it may lead: the slope then lies between the exponent and the dropped term (under
+`NONCANCELLING_CHANGE_TERMS`), not at the exponent. `validate.dropped_term_led` reads such a row as an upper bound floored
+at the dropped term where its own row (the class's step alone) is decided, two-sided, at the row's exponent and carries
+too little of the row's energy (share x gap > `SMALL_SIZES`); the own row then tests the step (planted lr and init faults
+fail it or the forward row). Measured: the transformer head's own change is flat (0.016, n^0) while its whole change falls
+0.11 -> 0.06 over widths 1-8x (own share 2-7 %). This derives the hand-listed `HEAD_CHANGE` deviations (depth_read,
+grouped, the transformer's width head). Not derived, kept: delta_rule's `W_out` and the zero-init branch's readout (O22),
+whose own steps sit at n^-1/2 below their rows' n^0 (the own step is the dropped term, the propagated one leads: a floor
+there would hide the leading claim's miss); the replica router (O21), whose own row is undetermined across its sign
+meeting at widths 64 .. 256.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
