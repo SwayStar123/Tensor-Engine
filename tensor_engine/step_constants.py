@@ -1051,7 +1051,7 @@ INDEPENDENT_COORDINATES = Stated(
     "-> 0), E (Sum_j |x_j|)^2 / (n E x^2), is 1 + (n - 1) (E|x|)^2 / E x^2 at their declared E|x| (one magnitude: "
     "the RMS); SGD's, E ||x||^4 / (n (E x^2)^2), is n - 1 + kurt at the law's kurtosis (3 where none was "
     "declared). Not read where the law declares otherwise: a rows' atom, a derived row law (a shared scale, a "
-    "fixed norm), a gate, a profile or a probe spectrum")
+    "fixed norm), a gate, a profile, a probe spectrum, or a covariance along fixed axes (or none derived)")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1458,7 +1458,8 @@ def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
     from .use_limit import GAUSSIAN
     x = law.x
     known = not magnitude or x.abs_mean is not None or math.isclose(x.kurt, 1.0)
-    tied = any(mark is not None for mark in (x.spectrum, x.profile, x.row_atom, x.row)) or x.gated
+    tied = (any(mark is not None for mark in (x.spectrum, x.profile, x.row_atom, x.row)) or x.gated
+            or structured(x.along))
     if law.uses > 1 or not x.rms or not known or tied or _uncontradicted(x) == GAUSSIAN:
         return None
     if law.context is not None:
