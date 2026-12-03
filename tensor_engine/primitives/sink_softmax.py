@@ -65,6 +65,12 @@ SINK_RANGE = Stated(
     consequence=("softmax_row_count", "sink_softmax_normalisation"))
 
 
+def sink_premises(op) -> tuple[Stated, ...]:
+    """What the sink's readings rest on: spread attention, `SINK_RANGE` and, where read, the declared extents."""
+    declared = (softmax.DECLARED_EXTENTS,) if softmax.declared_extents(op) else ()
+    return (SPREAD_ATTENTION, SINK_RANGE) + declared
+
+
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     sums_operands = False
@@ -128,13 +134,13 @@ class SinkSoftmax(Primitive):
                      Under(row_premises, present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE),
                            softmax.VISIBLE)),
                   Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
-                     Under((SPREAD_ATTENTION, SINK_RANGE), Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS))),
+                     Under(sink_premises, Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         backward=(Under(row_premises, claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE), softmax.VISIBLE),),
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
         # sink's copies, one per key's weight): its common part p_sink (1 - p_sink) g at the rows' count, its
         # independent part, of variance p_sink^2 sum_k p_k^2, at its own aggregate `SINK_NOISE`
-        param_activation=Under((SPREAD_ATTENTION, SINK_RANGE), broadcast_pick(Cat(
+        param_activation=Under(sink_premises, broadcast_pick(Cat(
             Sum(WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_), 0)),
             Sum(NOISE_WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=SINK_NOISE, mean=ONE_, noise=ONE_), 1))),
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE), softmax.VISIBLE))

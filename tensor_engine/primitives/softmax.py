@@ -85,9 +85,22 @@ def causal_rows(op) -> bool:
     return _mask(op) == "causal" and provenance.count_grows(op.attrs["keys"])
 
 
+DECLARED_EXTENTS = Stated(
+    "declared causal extents",
+    "a causal mask's key or query extent the graph does not derive (`base.pair_scale`) is its declared one (a trace's "
+    "executed sizes): its rows' counts are proved for the executed shape only (claims.SOFTMAX_ROW_COUNT)",
+    consequence=("softmax_row_count",))
+
+
 def row_stated(op) -> tuple[Stated, ...]:
-    """`ROW_LAW` over `causal_rows`."""
-    return (ROW_LAW,) if causal_rows(op) else ()
+    """`ROW_LAW` over `causal_rows`; `DECLARED_EXTENTS` where `executed_pairs` read a declaration."""
+    return tuple(stated for stated, holds in ((ROW_LAW, causal_rows(op)), (DECLARED_EXTENTS, declared_extents(op)))
+                 if holds)
+
+
+def declared_extents(op) -> bool:
+    """Whether `executed_pairs` read ``op``'s extents as declared (`DECLARED_EXTENTS`)."""
+    return bool(op.attrs.get("declared_extents"))
 
 
 def row_premises(op) -> tuple[Stated, ...]:
@@ -456,22 +469,26 @@ def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries
     if mask == "none":
         shown = pairs_of(graph, x, keys, queries, MASKED)
         return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries}
-    shown = executed_pairs(graph, x, keys, queries)
-    return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries, "key_extent": shown.keys}
+    shown, declared = executed_pairs(graph, x, keys, queries)
+    return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries, "key_extent": shown.keys,
+            **({"declared_extents": True} if declared else {})}
 
 
-def executed_pairs(graph: Graph, x: Tensor, keys: Mono | None, queries: Mono | None) -> PairCounts:
-    """The key and query extents a causal mask over ``x`` executes (`base.pair_scale`): its rows' counts are proved
-    for that shape only (claims.SOFTMAX_ROW_COUNT `causal_rows`), so an extent not derived, or declared otherwise,
+def executed_pairs(graph: Graph, x: Tensor, keys: Mono | None, queries: Mono | None) -> tuple[PairCounts, bool]:
+    """The key and query extents a causal mask over ``x`` executes (`base.pair_scale`), and whether one is read as
+    declared (`DECLARED_EXTENTS`, where not derived): its rows' counts are proved for that shape only
+    (claims.SOFTMAX_ROW_COUNT `causal_rows`), so an extent neither derived nor declared, or declared otherwise,
     refuses."""
-    executed = PairCounts(pair_scale(graph, x, "keys", True), pair_scale(graph, x, "queries", True))
-    for field, declared, scale in zip(("keys", "queries"), (keys, queries), executed):
-        if scale is None:
-            raise DerivationError(f"causal softmax of {x.name}: its {field} extent is not derived, and its rows' "
-                                  "counts are read only from the executed shape")
-        if declared is not None and declared != scale:
+    derived = PairCounts(pair_scale(graph, x, "keys", True), pair_scale(graph, x, "queries", True))
+    for field, declared, scale in zip(("keys", "queries"), (keys, queries), derived):
+        if scale is None and declared is None:
+            raise DerivationError(f"causal softmax of {x.name}: its {field} extent is neither derived nor declared, "
+                                  "and its rows' counts are read only from the executed shape")
+        if scale is not None and declared is not None and declared != scale:
             raise DerivationError(f"causal softmax of {x.name}: {field} declared {declared}, executed {scale}")
-    return executed
+    executed = PairCounts(*(declared if scale is None else scale
+                            for declared, scale in zip((keys, queries), derived)))
+    return executed, None in derived
 
 
 def causal_softmax(scores):

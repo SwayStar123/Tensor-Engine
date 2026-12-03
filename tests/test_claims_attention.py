@@ -788,12 +788,12 @@ def test_a_causal_mask_over_more_keys_than_queries_breaks_the_one_term_reading_o
 
 
 def test_a_causal_softmax_with_default_counts_is_not_whole():
-    """Negative control (hole a): the softmax's counts left at the sequence's, so the mask's counts compared with its
-    own pass; the contraction's own counts (many keys, 2 queries) are what the mask hides pairs of (the executed
-    numbers of `_assert_causal_shortfall`), and the softmax's declared queries differ from them too."""
+    """Negative control (hole a): the softmax's counts left at the sequence's default read the executed shape
+    (`softmax.executed_pairs`: 2 queries), and the contraction's pairs (many keys, 2 queries) are still those the mask
+    hides (the executed numbers of `_assert_causal_shortfall`)."""
     _assert_causal_shortfall()
     graph = _rectangular(counts=False)
-    assert _op(graph, "softmax").attrs["queries"] == Mono.of(seq=1) and _op(graph, "contract").attrs["narrowed"]
+    assert _op(graph, "softmax").attrs["queries"] == ONE and _op(graph, "contract").attrs["narrowed"]
     _assert_credit_withheld(graph)
 
 

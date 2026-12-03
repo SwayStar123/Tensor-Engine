@@ -76,10 +76,11 @@ def test_a_traced_causal_routes_query_gradient_follows_its_rows_aggregate(route)
         assert not ratios.rejects(0.0, at=full) and ratios.rejects(full, at=0.0), (T, ratios)
 
 
-def _shaped(queries: Mono, keys: Mono = Mono.of(seq=1), kind: str = "softmax",
-                 declared: Mono | None = None) -> Graph:
+def _shaped(queries: Mono, keys: Mono = Mono.of(seq=1), kind: str = "softmax", declared: Mono | None = None,
+            declared_keys: Mono | None = None) -> Graph:
     """Causal attention (a ``kind`` softmax) of ``queries`` query positions (their executed extent, recorded in the
-    queries' layout; ``declared``: the counts declared instead) over ``keys`` key positions."""
+    queries' layout; ``declared``: the counts declared instead) over ``keys`` key positions (``declared_keys``: the
+    softmax's declared key extent)."""
     declared = queries if declared is None else declared
     g = Graph(seq=keys)
     width, head = g.dim("width"), g.dim("head")
@@ -88,8 +89,8 @@ def _shaped(queries: Mono, keys: Mono = Mono.of(seq=1), kind: str = "softmax",
     x.layout = ("batch", ("input", "query", 1), *x.dims)
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores",
                         queries=declared)
-    g.attend(getattr(g, kind)(scores, "probs", mask="causal", queries=declared), g.linear(memory, head, "W_v"), "out",
-             queries=declared)
+    probs = getattr(g, kind)(scores, "probs", mask="causal", keys=declared_keys, queries=declared)
+    g.attend(probs, g.linear(memory, head, "W_v"), "out", queries=declared)
     return g
 
 
@@ -295,3 +296,16 @@ def test_the_sink_gradient_reads_its_independent_parts_aggregate():
             squares.append(float(db.square()))
         per_use = sum(squares) / len(squares) / T
         assert 1 / 16 <= per_use * T ** (-2 * e) <= 3 < per_use * T ** 3
+
+
+def test_extents_the_graph_does_not_derive_are_read_as_declared_and_stated():
+    """A traced GPT's causal softmax, its keys split into heads through layout reshapes the index maps do not follow,
+    reads the extents the trace executed under `softmax.DECLARED_EXTENTS`; a graph that derives them states nothing."""
+    from tensor_engine.frontend import trace
+    from tensor_engine.model_zoo.torch_models import GPT
+    from tensor_engine.primitives.softmax import DECLARED_EXTENTS
+    from tensor_engine.solve import derive
+    traced = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    assert all(op.attrs["declared_extents"] for op in traced.graph.ops if op.kind == "softmax")
+    assert DECLARED_EXTENTS in derive(traced.graph).stated
+    assert DECLARED_EXTENTS not in derive(_causal_attention("softmax")).stated

@@ -33,12 +33,12 @@ from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
-from tensor_engine.primitives.base import per_entry_support
+from tensor_engine.primitives.base import own_counts, per_entry_support
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives import softmax
-from tensor_engine.primitives.softmax import check_rows, row_count, sink_count, sink_noise_count
+from tensor_engine.primitives.softmax import causal_narrows, check_rows, row_count, sink_count, sink_noise_count
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
@@ -49,6 +49,7 @@ from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, Secon
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
+from tests.test_causal_rows import _shaped
 from tests.test_claims_attention import _one_key_attention, _op, _rectangular, _sequence_attention
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
@@ -598,12 +599,21 @@ def _unproved(count, fact: str):
 
 
 def _rows_on_ray(queries: Mono):
-    """`check_rows` on a causal attention over ``seq`` keys and ``queries``, along seq shrinking (rate -1)."""
-    g = Graph(seq=Mono.of(seq=1))
-    x, head = g.input("x", g.dim("width"), encoding="dense"), g.dim("head")
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=queries)
-    g.softmax(scores, "probs", mask="causal", queries=queries)
-    return check_rows(g.along({"seq": Fraction(-1)}))
+    """`check_rows` on a causal attention over ``seq`` keys and ``queries`` (`_shaped`), along seq shrinking (rate
+    -1)."""
+    return check_rows(_shaped(queries).along({"seq": Fraction(-1)}))
+
+
+def _causal_narrows(graph: Graph):
+    """`causal_narrows` of ``graph``'s softmax over its contraction's own counts (`base.consume` reads it only at
+    counts equal to the softmax's, so keys outgrowing their queries reach it only here)."""
+    return causal_narrows(_op(graph, "softmax"), own_counts(_op(graph, "contract")))
+
+
+def _underived(build):
+    """``build()`` with no extent derived (`base.pair_scale`), as through layout reshapes the index maps do not follow."""
+    with mock.patch.object(softmax, "pair_scale", lambda *args: None):
+        return build()
 
 
 def _narrowed(build, facts: dict = softmax.SOFTMAX_ROW_COUNT.facts) -> bool:
@@ -630,12 +640,17 @@ PRIMITIVE_CHECKS = {
     # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray
     "tensor_engine.primitives.softmax:check_rows": Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)),
                                                         raises=DerivationError),
+    # extents neither derived nor declared; a declaration other than the executed queries
+    "tensor_engine.primitives.softmax:executed_pairs": (
+        Plant(lambda: _underived(lambda: _shaped(ONE)), lambda: _underived(lambda: _shaped(ONE, declared_keys=Mono.of(seq=1))),
+              raises=DerivationError),
+        Plant(lambda: _shaped(ONE, declared=Mono.of(seq=1)), lambda: _shaped(ONE), raises=DerivationError)),
     # square causal rows without the proved coverage of their contraction's pairs; keys outgrowing two queries
     "tensor_engine.primitives.softmax:causal_narrows": (
         Plant(lambda: _narrowed(lambda: _sequence_attention(mask="causal"),
                                 {k: v for k, v in softmax.SOFTMAX_ROW_COUNT.facts.items() if k != "causal_coverage"}),
               lambda: _narrowed(lambda: _sequence_attention(mask="causal"))),
-        Plant(lambda: _narrowed(_rectangular), lambda: _narrowed(lambda: _rectangular("none")))),
+        Plant(lambda: _causal_narrows(_rectangular()), lambda: _causal_narrows(_rectangular("none")))),
     # an attend broadcasting its values over the weights' keys, or its weights over the values'; values with
     # positions beyond their key axis
     "tensor_engine.primitives.base:contracted_axes": (

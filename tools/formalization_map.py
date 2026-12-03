@@ -668,6 +668,9 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
                                        "unverified and its error bound eps_K is not derived"),
+    "declared causal extents": ("conditional modelling assumption — the extents a trace executed (`frontend`) where "
+                                "the graph's index maps do not carry them through its layout reshapes; a derived "
+                                "extent that differs refuses (`softmax.executed_pairs`)"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "sink logit range": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (viii), (ix) bound a "
                          "causal sink row's change and its sink gradient's independent part at their aggregates; rows "
