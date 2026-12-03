@@ -1,4 +1,5 @@
 """`tensor_engine.observed`: what an eager forward gives the nodes of its module's trace, as the forward uses them."""
+import math
 import os
 
 import pytest
@@ -139,6 +140,58 @@ def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(ch
     assert change is None or "not the trace's" in forward.unread["transpose"]
 
 
+_DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.flip(0),
+              "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
+
+
+@pytest.mark.parametrize("delivered", _DELIVERED)
+@pytest.mark.parametrize("hook", ["pre", "post"])
+def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_unread(hook, delivered):
+    """Codex's case: a pre-hook gave the norm its operand transposed along equal-sized axes (its calls are no node's,
+    and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
+    other layout; so too a forward hook giving the caller another output. The tensor passed, a view of it alike in
+    layout (an autograd function's, as FSDP's) or a copy of it is the same operand."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"transpose", "norm"})
+    change = _DELIVERED[delivered]
+    if hook == "pre":
+        model.norm.register_forward_pre_hook(lambda module, args: (change(args[0]),))
+    else:
+        model.norm.register_forward_hook(lambda module, args, output: change(output))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if delivered in ("same", "copied"):
+        assert set(forward.values) == {"transpose", "norm"}, forward.unread
+    else:
+        assert not forward.values and all("hooks delivered other operands" in forward.unread[n]
+                                          for n in ("transpose", "norm")), forward.unread
+
+
+class _Ordered(nn.Module):
+    """A norm of its input transposed then flipped, or (``swapped``) flipped then transposed, on one line."""
+
+    def __init__(self):
+        super().__init__()
+        self.norm, self.swapped = nn.LayerNorm(4), False
+
+    def forward(self, x):
+        return self.norm(x.flip(1).transpose(1, 2) if self.swapped else x.transpose(1, 2).flip(1))
+
+
+def test_calls_in_another_order_at_one_call_site_leave_the_value_unread():
+    """Codex's case: the calls at a site were kept by function and their tensors by shape, so a flip and a transpose
+    of equal-sized axes in either order compared equal. They are kept in order, each tensor with its strides and the
+    call making it."""
+    model, x = _Ordered(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"flip"})
+    for swapped in (False, True):
+        model.swapped = swapped
+        with torch.no_grad(), observed(found) as forward:
+            model(x)
+        assert ("flip" in forward.values) != swapped, forward.unread
+    assert "not the trace's" in forward.unread["flip"]
+
+
 def test_another_hooks_calls_are_not_the_forwards():
     """Reviewer's case: a wrapper's hook on the norm (FSDP's unshard) makes torch calls at the norm's call site, where
     the transpose the norm reads is made: they are no call of the forward, which still reads the value. The hook's code
@@ -273,7 +326,10 @@ _EQUAL = {"maximum": lambda x: torch.maximum(x, torch.zeros(x.shape)),
           "all_true": lambda x: torch.where(torch.ones(x.shape, dtype=torch.bool), x, torch.zeros(x.shape)),
           "clamped": lambda x: torch.clamp(x, -50, 50),
           "add_int_zeros": lambda x: x + torch.zeros(x.shape, dtype=torch.long),
-          "mul_int_ones": lambda x: x * torch.ones(x.shape, dtype=torch.long)}
+          "mul_int_ones": lambda x: x * torch.ones(x.shape, dtype=torch.long),
+          "nan_to_num": torch.nan_to_num,     # equal on every finite operand, so on any random draw
+          "clamped_infinite": lambda x: torch.clamp(x, -math.inf, math.inf),
+          "threshold": lambda x: nn.functional.threshold(x, -math.inf, 0.0)}
 
 
 class _Equal(nn.Module):
@@ -291,15 +347,21 @@ class _Equal(nn.Module):
         return torch.ops.tensor_engine_semantics.doubled_half(x).float()
 
 
-@pytest.mark.parametrize("op", [*_EQUAL, "doubled_half"])
-def test_an_op_whose_result_equals_or_narrows_its_operand_by_chance_reads_it_whole(op):
+@pytest.mark.parametrize("op", _EQUAL)
+def test_an_op_whose_result_equals_its_operand_by_chance_reads_it_whole(op):
     """Codex's and the reviewer's cases: a result equal to the operand (a maximum against smaller values, an add of
     zeros, a product with ones, either of them integer, an all-true select, a clamp past its values) counted as a
-    copy, so the BF16 cast after
-    it read the operand narrowed; an op computing in FP32 counted as narrowing for its BF16 result. Only an op that is
-    a copy or cast of its operand (on random operands too) passes its use on."""
+    copy, so the BF16 cast after it read the operand narrowed; random draws could not tell (``nan_to_num``, an
+    infinite clamp or threshold equal it on every finite draw). Only a copy, cast or view op (`COPIES`, `VIEWS`) passes
+    its use on."""
     forward = _read(_Equal(op), torch.rand(1, 4) + 0.5, {"x"})
     assert forward.values["x"].dtype == torch.float32, forward.unread
+
+
+def test_an_op_of_no_known_semantics_giving_a_narrower_result_leaves_its_operand_unread():
+    """An op computing in FP32 and casting only its result, or rounding its operand first: not told apart."""
+    forward = _read(_Equal("doubled_half"), torch.rand(1, 4) + 0.5, {"x"})
+    assert not forward.values and "used it as" in forward.unread["x"], forward.unread
 
 
 class _Streamed(nn.Module):

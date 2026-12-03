@@ -1,9 +1,10 @@
 """The values a module's own eager forward gives nodes of its FX trace, each taken once at a call the trace keeps as a
 node (a leaf module's, by hooks; an engine function's, patched where autowrap patches it): the call making it, else its
-first consumer. A difference from the trace leaves a node unread: a call's key, order or site, or the torch calls
-(their arguments too) at a call site its value passes through. Every op on a value's storage tells how the forward uses it, through its views
-and its copies and casts (by the op's semantics): read narrowed where a cast narrows it; written, or used both ways,
-unread. Rounding inside a kernel (TF32) or on a tensor without its own storage (a wrapper subclass) refuses all."""
+first consumer. A difference from the trace leaves a node unread: a call's key, order or site, the torch calls at a call
+site its value passes through (in order, with their arguments, layouts and lineage), or an operand a hook delivers in
+place of its caller's. Every op on a value's storage tells how the forward uses it, through its views and its copies and
+casts (`COPIES`, `VIEWS`): read narrowed where a cast narrows it; written, or used both ways, unread. Rounding inside a
+kernel (TF32) or on a tensor without its own storage (a wrapper subclass) refuses all."""
 from __future__ import annotations
 
 import functools
@@ -22,6 +23,7 @@ from torch import fx
 from torch.utils import _pytree as pytree
 from torch.overrides import TorchFunctionMode
 from torch.utils._python_dispatch import TorchDispatchMode, is_traceable_wrapper_subclass
+from torch.utils.weak import WeakTensorKeyDictionary
 
 from .frontend import _leaf_functions, _state_restored
 
@@ -80,41 +82,66 @@ class Observation:
     sites: Mapping[tuple, tuple]
     counts: Mapping[tuple, int]
     unread: Mapping[str, str]
-    made: Mapping[tuple, dict]          # call site -> function -> the trace's calls of it there: their `_leaves`
+    made: Mapping[tuple, list]          # call site -> the trace's calls there, in order (`_Calls`)
     passes: Mapping[str, set]           # node -> the call sites its value passes through
     executors: Collection[str]          # modules whose forward runs other code than the trace's
 
 
-def _leaves(value) -> list:
-    """A call's arguments flattened (sequences, mappings, slices opened), each tensor as its shape."""
-    if isinstance(value, (list, tuple)):
-        return [leaf for item in value for leaf in _leaves(item)]
-    if isinstance(value, dict):
-        return [leaf for key in sorted(value, key=str) for leaf in (key, *_leaves(value[key]))]
-    if isinstance(value, slice):
-        return _leaves((value.start, value.stop, value.step))
-    return [("tensor", tuple(value.shape)) if isinstance(value, torch.Tensor) else value]
-
-
 class _Calls(TorchFunctionMode):
     """Within it, each torch function or method the code calls outside an observed call or another's hook
-    (``inside``: how many are running), with its arguments' `_leaves`, by its node of the trace being run (``node``),
-    else its call site, then function, in order."""
+    (``inside``: how many are running), by its node of the trace being run (``node``), else its call site, in order:
+    the function and its arguments flattened (sequences, mappings, slices opened), each tensor as its shape, strides
+    and the call made it (by key and index; None: no call logged here)."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.made: dict[tuple, dict] = {}
+        self.made: dict[object, list] = {}
         self.inside = 0
         self.node: str | None = None
+        self.by = WeakTensorKeyDictionary()
+
+    def leaves(self, value) -> list:
+        if isinstance(value, (list, tuple)):
+            return [leaf for item in value for leaf in self.leaves(item)]
+        if isinstance(value, dict):
+            return [leaf for key in sorted(value, key=str) for leaf in (key, *self.leaves(value[key]))]
+        if isinstance(value, slice):
+            return self.leaves((value.start, value.stop, value.step))
+        if isinstance(value, torch.Tensor):
+            layout = tuple(value.stride()) if value.layout == torch.strided else str(value.layout)
+            return [("tensor", tuple(value.shape), layout, self.by.get(value))]
+        return [value]
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
+        out = func(*args, **kwargs)
         if not self.inside:
-            self.made.setdefault(self.node or _calling_site(), {}).setdefault(func, []).append(_leaves((args, kwargs)))
-        return func(*args, **kwargs)
+            calls = self.made.setdefault(key := self.node or _calling_site(), [])
+            calls.append((func, self.leaves((args, kwargs))))
+            for r in pytree.tree_leaves(out):
+                if isinstance(r, torch.Tensor):
+                    self.by[r] = (key, len(calls) - 1)
+        return out
 
 
-def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple) -> dict[str, dict]:
+def _at_sites(made: dict, site_of) -> dict[tuple, list]:
+    """``made`` (`_Calls.made`) per call site (``site_of`` a key's; keys of one site in their order): a call's tensors
+    made at its own site by their index there, any other as made elsewhere."""
+    offsets, found = {}, {}
+    for key, calls in made.items():
+        offsets[key] = (site := site_of(key), len(found.setdefault(site, [])))
+        found[site] += calls
+
+    def local(leaf, site):
+        if not (isinstance(leaf, tuple) and len(leaf) == 4 and leaf[0] == "tensor") or leaf[3] is None:
+            return leaf
+        made_at, start = offsets.get(leaf[3][0], (None, 0))
+        return (*leaf[:3], start + leaf[3][1] if made_at == site else None)
+    return {site: [(func, [local(leaf, site) for leaf in leaves]) for func, leaves in calls]
+            for site, calls in found.items()}
+
+
+def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple) -> dict[str, list]:
     """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept)."""
     calls = _Calls()
 
@@ -143,12 +170,11 @@ def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[
             sites[key, counts[key]] = _traced_site(node)
             counts[key] += 1
     repeated = {key for key in counts if len({sites[key, k] for k in range(counts[key])}) < counts[key]}
-    traced, made, through = _traced_calls(module, raw, inputs), {}, {}
+    traced, through = _traced_calls(module, raw, inputs), {}
     for node in raw.graph.nodes:
         if node.name in traced and node.name not in order and not _within(node, executors):
-            through[node.name] = site = _traced_site(node)
-            for func, leaves in traced[node.name].items():
-                made.setdefault(site, {}).setdefault(func, []).extend(leaves)
+            through[node.name] = _traced_site(node)
+    made = _at_sites({name: traced[name] for name in through}, through.get)
     found = {n.name: n for n in raw.graph.nodes}
     points, unread, passes = {}, {}, {}
 
@@ -212,50 +238,11 @@ def _storage(x: torch.Tensor) -> tuple | None:
     return None if is_traceable_wrapper_subclass(x) else (x.device, x.untyped_storage().data_ptr())
 
 
-def _probes(a: torch.Tensor, seed: int) -> list[torch.Tensor]:
-    """Random stand-ins for a float or bool operand ``a``, alike in dtype, shape and layout, one per draw: floats of
-    magnitudes 2^-10 to 2^10, then negated, then at the dtype's largest either way (past any clamp's bound, either side
-    of any partner); bools drawn, then negated; ``seed``: the operand's own (two operands never draw alike)."""
-    generator = torch.Generator(a.device).manual_seed(seed)
-    if a.is_floating_point():
-        scale = torch.exp2(torch.rand(a.shape, generator=generator, device=a.device, dtype=torch.float64) * 20 - 10)
-        base = torch.randn(a.shape, generator=generator, device=a.device, dtype=torch.float64) * scale
-        largest = base.sign() * torch.finfo(a.dtype).max
-        draws = [base, -base, largest, -largest]
-    elif a.dtype == torch.bool:
-        drawn = torch.rand(a.shape, generator=generator, device=a.device) < 0.5
-        draws = [drawn, ~drawn] * 2
-    else:
-        raise TypeError(f"no random stand-in for a {a.dtype} operand")
-    return [torch.empty_like(a).copy_(values) for values in draws]
-
-
-def _copied(func, args: tuple, kwargs: dict, x: torch.Tensor, outputs: list) -> dict[int, torch.dtype]:
-    """The ``outputs`` (by index) that are operand ``x`` element for element cast to their dtype by the op's semantics:
-    equal to it here and, with every tensor operand replaced by a random one, to ``x``'s stand-in on each draw
-    (`_probes`; equal values alone can be chance: a maximum against a smaller tensor, an add of a zero init, an
-    all-true mask, a clamp past them); never where the op draws randomness, takes another tensor than a float or bool
-    one (indices, or an integer constant: no stand-in keeps them valid and drawn), or a draw changes its results'
-    shapes."""
-    tensors = [a for a in pytree.tree_leaves((args, kwargs)) if isinstance(a, torch.Tensor)]
-    if (not x.is_floating_point() or torch.Tag.nondeterministic_seeded in func.tags
-            or any(not (a.is_floating_point() or a.dtype == torch.bool) for a in tensors)):
-        return {}
-    candidates = [i for i, r in enumerate(outputs) if r.is_floating_point() and r.numel() == x.numel()
-                  and _storage(r) != _storage(x) and torch.equal(r.reshape(-1), x.reshape(-1).to(r.dtype))]
-    if not candidates:
-        return {}
-    probes = {id(a): _probes(a, seed) for seed, a in enumerate(tensors)}
-    for draw in range(4):
-        swapped_args, swapped_kwargs = pytree.tree_map(
-            lambda a: probes[id(a)][draw] if isinstance(a, torch.Tensor) else a, (args, kwargs))
-        again = [r for r in pytree.tree_leaves(func(*swapped_args, **swapped_kwargs))
-                 if isinstance(r, torch.Tensor) and r.numel()]
-        if [r.shape for r in again] != [r.shape for r in outputs]:
-            return {}
-        probe = probes[id(x)][draw].reshape(-1)
-        candidates = [i for i in candidates if torch.equal(again[i].reshape(-1), probe.to(outputs[i].dtype))]
-    return {i: outputs[i].dtype for i in candidates}
+_aten = torch.ops.aten
+COPIES = {_aten._to_copy.default: "self", _aten.clone.default: "self", _aten.copy.default: "src",
+          _aten.copy_.default: "src", _aten.lift_fresh_copy.default: "self"}
+"""Ops whose one result is an operand's values element for element, cast to the result's dtype: that operand's name."""
+VIEWS = {_aten._unsafe_view.default}    # views of ``self`` their schema does not declare (a reshape's copy, viewed)
 
 
 def _through(source: torch.dtype, cast: torch.dtype, use):
@@ -274,9 +261,9 @@ def _tf32(device: str) -> bool:
 
 class _Uses(TorchDispatchMode):
     """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
-    storage (`WRITTEN`; read as passed: None; a view, or a copy it casts it to (`_copied`): none, the copy's uses
-    being the operand's at that cast, `_through`). While ``paused`` (the observer's own copies) only allocations
-    count."""
+    storage (`WRITTEN`; a view (its schema's alias, `VIEWS`) or a copy (`COPIES`): none, a copy's uses being the
+    operand's at its cast, `_through`; any other: read as passed, None, and at each narrower result's dtype too: an
+    op of no known semantics may round it so). While ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -312,13 +299,13 @@ class _Uses(TorchDispatchMode):
         for spec, x in operands:
             if spec.alias_info is not None and spec.alias_info.is_write:
                 self.used.setdefault(_storage(x), []).append((self.position, WRITTEN))
-                continue
-            fresh = [i for i, r in enumerate(outputs) if _storage(r) != _storage(x)]    # a view's uses are its own
-            copies = _copied(func, args, kwargs, x, outputs)
-            for i, cast in copies.items():
-                self.carried.setdefault(_storage(x), []).append((self.position, _storage(outputs[i]), x.dtype, cast))
-            if not (len(fresh) < len(outputs) or copies) or set(fresh) - set(copies):    # another result reads it
-                self.used.setdefault(_storage(x), []).append((self.position, None))
+            elif COPIES.get(func) == spec.name:
+                (r,) = outputs
+                self.carried.setdefault(_storage(x), []).append((self.position, _storage(r), x.dtype, r.dtype))
+            elif fresh := [r for r in outputs if spec.alias_info is None and not (func in VIEWS and spec.name == "self")
+                           or _storage(r) != _storage(x)]:    # a view's uses are its own; any other result reads it
+                self.used.setdefault(_storage(x), []).extend(
+                    (self.position, use) for use in {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))})
         return out
 
     def unseen(self) -> str | None:
@@ -340,6 +327,26 @@ class _Uses(TorchDispatchMode):
             if start <= p < end:
                 found |= {_through(source, cast, use) for use in self.of(other, p, p + 1)}
         return found
+
+
+def _delivers(uses: _Uses, given, passed, since: int) -> bool:
+    """Whether ``given`` is what was ``passed`` (at `_Uses` position ``since``) element for element: alike in
+    structure, each tensor the passed one (a view alike in layout too) or a copy of it made since (`COPIES`), alike in
+    shape and strides."""
+    old, structure = pytree.tree_flatten(passed)
+    new, delivered_structure = pytree.tree_flatten(given)
+    if structure != delivered_structure:
+        return False
+    for a, b in zip(old, new):
+        if not isinstance(a, torch.Tensor) or not isinstance(b, torch.Tensor):
+            if a is not b and a != b:
+                return False
+        elif _storage(a) is None or _storage(b) is None or (a.shape, a.stride()) != (b.shape, b.stride()):
+            return False
+        elif (_storage(a), a.storage_offset(), a.dtype) != (_storage(b), b.storage_offset(), b.dtype) and not any(
+                p > since and copy == _storage(b) for p, copy, _, _ in uses.carried.get(_storage(a), [])):
+            return False
+    return True
 
 
 @dataclass
@@ -367,6 +374,7 @@ def observed(found: Observation) -> Iterator[Forward]:
     """Within it, one eager forward of ``found.module`` is observed into the yielded `Forward` (filled on leaving)."""
     forward = Forward(unread=dict(found.unread))
     calls, scopes, uses, taken, made = Counter(), [], _Uses(), {}, _Calls()
+    passing, replaced = [], []      # what each module's caller passes or forward gives, before the hooks; where not
 
     def take(point, given, output: bool) -> None:
         """The nodes ``found`` takes at ``point`` from its operands or ``output`` (``given``: slot -> what the call
@@ -404,17 +412,25 @@ def observed(found: Observation) -> Iterator[Forward]:
     def opaque(path) -> bool:
         return ("module", path) in found.counts or path in found.executors    # its calls are no node's
 
-    def opened(path, *_) -> None:     # first of the hooks: theirs (a wrapper's) and the observer's make no node's calls
+    def delivered(path, given) -> None:     # by the hooks between the observer's: theirs (a wrapper's)
+        if not _delivers(uses, given, *passing.pop()):
+            replaced.append(path)
+
+    def opened(path, module, args, kwargs) -> None:    # first of the hooks: theirs (a wrapper's) make no node's calls
         made.inside += 1
+        passing.append(((args, kwargs), uses.position))
 
     def before(path, module, args, kwargs) -> None:
+        delivered(path, (args, kwargs))
         scopes.append((path, enter(("module", path), args)))
         made.inside += opaque(path) - 1
 
-    def closing(path, *_) -> None:
+    def closing(path, module, args, output) -> None:
         made.inside += 1 - opaque(path)
+        passing.append((output, uses.position))
 
     def after(path, module, args, kwargs, output) -> None:
+        delivered(path, output)
         leave(scopes.pop()[1], output)
         made.inside -= 1
 
@@ -433,7 +449,7 @@ def observed(found: Observation) -> Iterator[Forward]:
 
     handles = []
     for path, module in found.module.named_modules():
-        handles += [module.register_forward_pre_hook(functools.partial(opened, path), prepend=True),
+        handles += [module.register_forward_pre_hook(functools.partial(opened, path), prepend=True, with_kwargs=True),
                     module.register_forward_pre_hook(functools.partial(before, path), with_kwargs=True),
                     module.register_forward_hook(functools.partial(closing, path), prepend=True),
                     module.register_forward_hook(functools.partial(after, path), with_kwargs=True)]
@@ -454,12 +470,18 @@ def observed(found: Observation) -> Iterator[Forward]:
             for name, _ in at:
                 forward.unread.setdefault(name, f"{name}: the forward made {calls[key]} calls of {_named(key)}, the "
                                                 f"trace {found.counts[key]}")
+    eager = _at_sites(made.made, lambda site: site)
     for name, sites in found.passes.items():
         for site in sorted(sites):
-            if made.made.get(site, {}) != found.made[site]:
+            if eager.get(site, []) != found.made[site]:
                 forward.unread.setdefault(name, f"{name}: the forward's torch calls at {site} are not the trace's "
-                                                f"({sorted(getattr(f, '__name__', str(f)) for f in found.made[site])})")
+                                                f"({[getattr(f, '__name__', str(f)) for f, _ in found.made[site]]})")
     unseen = uses.unseen()
+    if unseen is None and replaced:
+        unseen = f"hooks delivered other operands than their callers' to {sorted(set(replaced))}"
+    if unseen is None and (torch.nn.modules.module._global_forward_pre_hooks
+                           or torch.nn.modules.module._global_forward_hooks):
+        unseen = "global module hooks ran before the observer's"
     for name, (value, storage, at) in taken.items():
         if unseen is not None:
             forward.unread.setdefault(name, f"{name}: {unseen}")

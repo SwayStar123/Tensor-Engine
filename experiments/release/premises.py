@@ -149,16 +149,16 @@ def _record_at(root, of: dict, sizes: dict) -> dict | None:
 
 
 def split(world: int, micro: int, batch: int) -> dict:
-    """The forwards step 0's ``batch`` windows are read in on ``world`` ranks of micro-batch ``micro`` (a check reads
-    each forward whole, an RMS over its windows): the ranks', the micro-batch cut to divide a rank's share."""
+    """The forwards step 0's ``batch`` windows are read in: ``world`` ranks of micro-batch ``micro``, cut to divide a
+    rank's share."""
     if batch % world:
         raise ValueError(f"a batch of {batch} windows does not split over {world} ranks")
     return {"batch": batch, "ranks": world, "micro": math.gcd(micro, batch // world)}
 
 
 def builds(cfg) -> dict:
-    """The builds a run's evidence is read for, each with the forwards read (`split`, on the run's ranks): its own (the
-    target) and the base on its batch, the tuned reference on the reference's."""
+    """The builds a run's evidence is read for, each with its `split`: the target and the base on the run's batch, the
+    tuned reference on the reference's."""
     world = cfg.nodes * cfg.ranks_per_node
     own, tuned = (split(world, cfg.micro_seqs, batch) for batch in (cfg.batch_seqs, cfg.reference["batch_seqs"]))
     return {"target": {**built(cfg, arms.target_scale(cfg)), **own}, "base": {**base_build(cfg), **own},
@@ -166,9 +166,8 @@ def builds(cfg) -> dict:
 
 
 def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> tuple:
-    """(confirmed, reference_confirmed, the run's `RECORD`: its readings ``at_build`` with their provenance): what the
-    target and the reference build may pass (`validate.transferable`, off the base build against the base's reading
-    on the same forwards), each from its own run's readings (same source; none recorded: none confirmed)."""
+    """(confirmed, reference_confirmed, the run's `RECORD` of its readings ``at_build``): what the target and the
+    reference build may pass (`validate.transferable`), each from its own run's readings (none: none confirmed)."""
     found, sizes = builds(cfg), base_build(cfg)
     target = found["target"]
     record = {"source": of, "built": target, "init_digest": digest, "windows": windows,
@@ -214,7 +213,8 @@ def gate(cfg, root, run, of: dict, digest: str, reader: Reader, windows: str, ra
             confirmed, reference_confirmed, record = evidence(cfg, root, of, digest, readings, windows)
             _published(run / RECORD, record)
             found = {"source": of, "init_digest": digest, "builds": builds(cfg), "confirmed": sorted(confirmed),
-                     "reference_confirmed": sorted(reference_confirmed)}
+                     "reference_confirmed": sorted(reference_confirmed),
+                     "unread": {site: why for reading in readings.values() for site, why in reading.unmeasured.items()}}
             log({"kind": "premises", **found, "windows": windows})
             decided[0] = found
         except Exception as error:     # re-raised on every rank below: one rank's raise would hang the rest

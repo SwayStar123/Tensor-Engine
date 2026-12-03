@@ -1761,6 +1761,31 @@ def test_the_premises_are_read_on_the_trained_forward(tmp_path, monkeypatch):
     assert not list((tmp_path / "runs" / "deepseek-drift").glob("ckpt/step_*"))
 
 
+@pytest.mark.parametrize("unread", [False, True])
+def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatch, unread):
+    """A premise run is evidence for other runs: one leaving a site unread (on a GPU, FSDP's forward on DTensors, say)
+    fails, its record kept, rather than finishing with nothing the runs waiting on it can use."""
+    from tensor_engine import validate
+    from tensor_engine.validate import CheckReading
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-premise", "deepseek", stage=sweep.PREMISE, tokens=8 * 128)
+    if unread:
+        real = validate.PREMISE_READINGS["pool_output_floor"]
+
+        def planted(model, **options):
+            reading = real[0](model, **options)
+            return CheckReading({}, {**reading.unmeasured, **{site: "planted" for site in reading.margins}})
+        monkeypatch.setitem(validate.PREMISE_READINGS, "pool_output_floor", (planted, real[1]))
+        with pytest.raises(DerivationError, match="the premise run read no value at .*planted"):
+            train_main(path)
+    else:
+        assert train_main(path) == 0
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    assert bool(logged["unread"]) == unread and (tmp_path / "runs" / cfg.name / premises.RECORD).exists()
+    assert (tmp_path / "runs" / cfg.name / "final.json").exists() != unread
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
 def test_a_two_rank_fsdp_premise_run_reads_its_premises(tmp_path, monkeypatch):
     """FSDP2 shards the parameters as DTensors, and an op on one in the forward leaves every value unread (`observed`).
@@ -1770,7 +1795,7 @@ def test_a_two_rank_fsdp_premise_run_reads_its_premises(tmp_path, monkeypatch):
     _write_data(tmp_path)
     cfg, path = _tiny_config(tmp_path, "deepseek-fsdp", "deepseek", stage=sweep.PREMISE, parallel="fsdp",
                              ranks_per_node=2, tokens=8 * 128)
-    traced, _, rules = arms.engine(cfg)
+    _, _, rules = arms.engine(cfg)
     sites = {s for rule in rules.values() for p in rule.past_crossover if p.tail is None for s in p.premise}
     _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
     [logged] = _records(tmp_path, cfg.name, "premises")

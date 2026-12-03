@@ -648,7 +648,9 @@ def main(path):
                            f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained")
                 evidence = premises.gate(cfg, root, run, source, drawn, reader, windows, rank, world,
                                          functools.partial(_log, log_path))
-                if cfg.stage == sweep.PREMISE:
+                if cfg.stage == sweep.PREMISE:     # evidence for other runs: a site it cannot read fails it loudly
+                    if evidence["unread"]:
+                        raise DerivationError(f"the premise run read no value at {evidence['unread']}")
                     return _read_only(run, cfg, rank, commit, edits)
                 _require(cfg, info, evidence)
                 reader = None

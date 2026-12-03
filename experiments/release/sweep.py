@@ -487,10 +487,22 @@ def premise_runs(config):
         if read != own and read not in reads:
             reads.append(read)
     world = config["nodes"] * config["ranks_per_node"]
-    return [{**config, **build, "stage": PREMISE, "batch_seqs": batch, "tokens": batch * config["seq"],
-             "micro_seqs": premises.split(world, config["micro_seqs"], batch)["micro"], "stop_at_step": None,
-             "eval_every": 0, "bench": False, "planned_stage": None}    # a bench's controls are its stage's
-            for build, batch in reads]
+    runs = [{**config, **build, "stage": PREMISE, "batch_seqs": batch,
+             "micro_seqs": premises.split(world, config["micro_seqs"], batch)["micro"]} for build, batch in reads]
+    return [{**run, **premise_contract(run)} for run in runs]
+
+
+def premise_contract(config) -> dict:
+    """The controls a premise run fixes, outside its evidence (`_identity`): one step of its batch, no evaluation, no
+    bench's controls."""
+    return {"tokens": config["batch_seqs"] * config["seq"], "stop_at_step": None, "eval_every": 0, "bench": False,
+            "planned_stage": None}
+
+
+def premise_breaches(config) -> dict:
+    """The controls premise run ``config`` sets otherwise than `premise_contract` (a default as `RunConfig` reads it)."""
+    values = {**_DEFAULTS, **config}
+    return {key: values[key] for key, value in premise_contract(values).items() if values[key] != value}
 
 
 EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes")
@@ -1047,23 +1059,44 @@ def generate(variant, stage, phase, results):
     and named by their content (`run_name`)."""
     root = Path(results).parent
     rows = [row for row in current(_results(results), root) if in_variant(variant, row)]
-    configs = at_root(root, variant, phase, phase_configs(variant, stage, phase, rows))
-    if any(c["stage"] in CALIBRATED_STAGES for c in configs):
-        calibration_path, shapes = calibration(root)
-        if shapes is None and calibration_path.exists():    # absent: the estimates (no launch takes them)
-            raise ValueError(f"{calibration_path} is stale (its benchmark runs changed): rerun collect --stage 1b")
-        for c in configs:
-            if shapes is not None and c["stage"] in CALIBRATED_STAGES:
-                if (key := shape_key(c)) not in shapes:
-                    raise ValueError(f"{calibration_path} lacks shape {key} required by {c['stage']} "
-                                     f"{c['arch']} d{c['width']} L{c['depth']}")
-                c["micro_seqs"] = shapes[key]
+    configs = (premise_configs(root, variant, stage, rows) if phase == "premises"
+               else calibrated(root, at_root(root, variant, phase, phase_configs(variant, stage, phase, rows))))
     if phase == "xtransfer-seeds" and not configs:    # the source does not qualify, as in xtarget
         print("xtransfer-seeds: no runs, the retuned grid diverged at every point", file=sys.stderr)
     configs = [stamped(c, root) for c in configs]
     if len({c["name"] for c in configs}) != len(configs):
         raise ValueError(f"duplicate run in {phase}")
     return configs
+
+
+def calibrated(root, configs):
+    """``configs`` at the micro-batches stage 1b calibrated under the release ``root`` (`calibration`; absent: the
+    estimates, which no launch takes), a `CALIBRATED_STAGES` run's."""
+    if not any(c["stage"] in CALIBRATED_STAGES for c in configs):
+        return configs
+    calibration_path, shapes = calibration(root)
+    if shapes is None and calibration_path.exists():
+        raise ValueError(f"{calibration_path} is stale (its benchmark runs changed): rerun collect --stage 1b")
+    if shapes is None:
+        return configs
+    found = []
+    for c in configs:
+        if c["stage"] in CALIBRATED_STAGES:
+            if (key := shape_key(c)) not in shapes:
+                raise ValueError(f"{calibration_path} lacks shape {key} required by {c['stage']} "
+                                 f"{c['arch']} d{c['width']} L{c['depth']}")
+            c = {**c, "micro_seqs": shapes[key]}
+        found.append(c)
+    return found
+
+
+def premise_configs(root, variant, stage, rows):
+    """The premise runs (`premise_runs`) of the runs ``stage`` registers now as they train (`calibrated`), one per
+    evidence: the first run reading it."""
+    named = {}
+    for run in (run for config in calibrated(root, stage_configs(variant, stage, rows)) for run in premise_runs(config)):
+        named.setdefault(run_name(run), run)
+    return list(named.values())
 
 
 def stamped(config, root):
@@ -1350,11 +1383,6 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
         c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], seed)
         c.update(transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
         configs.append(c)
-    elif phase == "premises":
-        named = {}
-        for run in (run for config in stage_configs(variant, stage, rows) for run in premise_runs(config)):
-            named.setdefault(run_name(run), run)    # one per evidence: the first run reading it
-        configs += named.values()
     else:
         raise ValueError(f"unsupported phase {phase}")
     return configs

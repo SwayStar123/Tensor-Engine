@@ -695,10 +695,12 @@ def authorizer(root):
         return once(("recipes", variant, stage), lambda: {sweep.recipe_id(c) for c in configs(variant, stage)})
 
     def premise_recipes():
-        """The recipes of the premise runs (`sweep.premise_runs`) of every run any variant registers now."""
+        """The recipes of the premise runs (`sweep.premise_runs`) of every run any variant registers now, as it trains
+        (`sweep.calibrated`)."""
         return once("premise", lambda: {sweep.recipe_id(run) for variant in STAGES
                                         for stage in (*GATED_STAGES, *sweep.DIAGNOSTIC_PHASES)
-                                        for c in configs(variant, stage) for run in sweep.premise_runs(c)})
+                                        for c in sweep.calibrated(root, configs(variant, stage))
+                                        for run in sweep.premise_runs(c)})
 
     def prerequisites(variant, stage):
         def compute():
@@ -720,6 +722,8 @@ def authorizer(root):
                                                          for c in sweep.diagnostic_phase(root, phase)})
             return None if config["name"] in names else f"{config['name']} is no registered {stage} run"
         if stage == sweep.PREMISE:
+            if broken := sweep.premise_breaches(config):
+                return f"{config['name']} is no one-step premise run: {broken}"
             return None if sweep.recipe_id(config) in premise_recipes() else \
                 f"{config['name']} is the premise run of no run registered now"
         if stage not in GATED_STAGES:

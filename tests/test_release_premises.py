@@ -222,15 +222,42 @@ def test_a_grids_runs_share_their_premise_runs():
 
 def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered_runs_premise_runs(tmp_path):
     """The `premises` phase registers each premise run of the stage's registered runs once; `gates.authorize` passes
-    each of those and refuses a premise run of another seed and an ordinary run marked a premise run."""
-    configs = sweep.phase_configs("small", "smoke", "premises", [])
+    each of those and refuses a premise run of another seed and an ordinary run marked a premise run; and (Codex's
+    case: the evidence hash omits them) one not one step long or evaluating (`sweep.premise_contract`)."""
+    configs = sweep.premise_configs(tmp_path, "small", "smoke", [])
     expected = {sweep.run_name(r) for c in sweep.stage_configs("small", "smoke", []) for r in sweep.premise_runs(c)}
     assert configs and sorted(sweep.run_name(c) for c in configs) == sorted(expected)
     (tmp_path / "data").mkdir()
     check = gates.authorizer(tmp_path)
     assert all(check(sweep.stamped(config, tmp_path)) is None for config in configs)
-    for other in ({**configs[0], "seed": 99}, {**sweep.stage_configs("small", "smoke", [])[0], "stage": sweep.PREMISE}):
-        assert "premise run of no run registered now" in check(sweep.stamped(other, tmp_path))
+    assert "premise run of no run registered now" in check(sweep.stamped({**configs[0], "seed": 99}, tmp_path))
+    ordinary = {**sweep.stage_configs("small", "smoke", [])[0], "stage": sweep.PREMISE}
+    assert "premise run" in check(sweep.stamped(ordinary, tmp_path))
+    for change in ({"tokens": 0}, {"stop_at_step": 2}, {"eval_every": 1}):
+        broken = {**configs[0], **change}
+        assert sweep.run_name(broken) == sweep.run_name(configs[0])
+        assert "no one-step premise run" in check(sweep.stamped(broken, tmp_path)), change
+
+
+def test_premise_runs_split_their_batch_as_their_targets_train_after_calibration(tmp_path, monkeypatch):
+    """Codex's case: the premise registry took each target's estimated micro-batch; stage 1b's calibration halving it
+    left the trainer reading at a split no premise run read (the job finished; the target found no evidence). The
+    premises phase lists, and the gate authorizes, the calibrated targets' premise runs."""
+    registered = [c for variant in gates.STAGES for stage in (*gates.GATED_STAGES, *sweep.DIAGNOSTIC_PHASES)
+                  if stage != "parity" for c in sweep.stage_configs(variant, stage, [])
+                  if c["stage"] in sweep.CALIBRATED_STAGES]
+    shapes = {sweep.shape_key(c): c["micro_seqs"] // 2 for c in registered}
+    monkeypatch.setattr(sweep, "calibration", lambda root: (Path(root) / "calibration" / "micro.json", shapes))
+    (tmp_path / "data").mkdir()
+    named = lambda runs: {sweep.run_name(sweep.stamped(r, tmp_path)) for r in runs}
+    targets = sweep.stage_configs("small", "W", [])
+    trained = [{**c, "micro_seqs": shapes[sweep.shape_key(c)]} for c in targets]
+    needed = named(r for c in trained for r in sweep.premise_runs(c))
+    configs = sweep.generate("small", "W", "premises", tmp_path / "runs")
+    assert needed != named(r for c in targets for r in sweep.premise_runs(c))
+    assert {c["name"] for c in configs} == needed
+    check = gates.authorizer(tmp_path)
+    assert all(check(config) is None for config in configs)
 
 
 def test_the_premises_phase_refuses_to_overwrite_an_unreadable_or_foreign_config(tmp_path, monkeypatch):
