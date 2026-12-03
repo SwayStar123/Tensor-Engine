@@ -256,10 +256,11 @@ WIDTH_TARGETS = (8, 16, 32)     # the release demo's width targets over the base
 
 
 @functools.cache
-def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict, frozenset]:
-    """``model``'s premise readings (`premise_readings`, base values' on the base build) and the evidence a target at
-    ``ratio`` x the base width may pass (`require_branch`): their held premises and each divisor's own rows
-    (`divisor_rows`). ``planted``: that check's reading refuting its first site (margins 0)."""
+def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict, frozenset, frozenset]:
+    """``model``'s premise readings at ``ratio`` x the base width (`premise_readings`, base values' on the base build,
+    the example's ids declared the data), the premises they hold, and each divisor's own rows held there
+    (`divisor_rows`: evidence placing the build on a branch without its location). ``planted``: that check's reading
+    refuting its first site (margins 0)."""
     from tensor_engine.validate import CheckReading, UserModule, divisor_rows, premise_readings
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
@@ -271,8 +272,8 @@ def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict,
         site = min(reading.margins)
         readings[planted] = CheckReading({**reading.margins, site: (0.0,)}, reading.unmeasured, reading.partial)
         assert readings[planted].refuted == (site,)
-    held = frozenset().union(*(r.held for r in readings.values()), divisor_rows(target).held)
-    return readings, held
+        return readings, frozenset().union(*(r.held for r in readings.values())), frozenset()
+    return readings, frozenset().union(*(r.held for r in readings.values())), divisor_rows(target).held
 
 
 def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
@@ -296,27 +297,30 @@ def test_width_targets_apply_once_their_premises_hold(model, ratio):
     """At ``ratio`` x the base width (every other axis at its base) each premise check the derivation's located
     crossovers name holds (`premise_readings`, on the example's ids declared the data), and with that evidence and each
     divisor's own rows every rule applies every coefficient (`require_branch`); without it some rule refuses."""
-    readings, held = _evidence(model, ratio)
+    readings, premises, rows = _evidence(model, ratio)
     assert all(r.confirmed for r in readings.values()), {check: (r.refuted, dict(r.unmeasured), dict(r.partial))
                                                          for check, r in readings.items()}
-    assert _refusals(model, ratio, held) == {}
+    assert _refusals(model, ratio, premises | rows) == {}
     assert _refusals(model, ratio, frozenset()), f"{model} at {ratio}x: no rule needs the build's evidence"
 
 
 @pytest.mark.parametrize("model", MODELS)
 def test_a_refuted_premise_refuses_the_locations_resting_on_it(model):
-    """Per premise check the derivation names, its first site refuted (planted on the real reading) leaves it
-    unconfirmed: at the widest target exactly the rules with a location resting on that site refuse. A model naming no
-    premise has no location resting on one."""
+    """On the premises alone (the release harness's evidence), per premise check the derivation names, its first site
+    refuted (planted on the real reading) leaves it unconfirmed: at the narrowest target exactly the rules with a
+    location resting on that site refuse beyond those refusing with every premise held. A model naming no premise has
+    no location resting on one."""
     _, _, rules = derived(model)
-    readings, _ = _evidence(model, WIDTH_TARGETS[-1])
+    ratio = WIDTH_TARGETS[0]
+    readings, premises, _ = _evidence(model, ratio)
     resting = {p for rule in rules.values() for c in rule.past_crossover for p in c.premise}
     assert set().union(*(r.margins for r in readings.values())) == resting
+    clean = set(_refusals(model, ratio, premises))
     for check in readings:
-        planted, held = _evidence(model, WIDTH_TARGETS[-1], check)
+        planted, held, _ = _evidence(model, ratio, check)
         (site,) = planted[check].refuted
         expected = {name for name, rule in rules.items() if any(site in c.premise for c in rule.past_crossover)}
-        assert expected and set(_refusals(model, WIDTH_TARGETS[-1], held)) == expected, (check, site)
+        assert expected and set(_refusals(model, ratio, held)) - clean == expected - clean == expected, (check, site)
 
 
 @pytest.mark.parametrize("model", MODELS)
