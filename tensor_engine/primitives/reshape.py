@@ -10,13 +10,13 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
-from ..along import fixed_size, structured
+from ..along import fixed_dims, structured
 from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
-from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, layout_of, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
@@ -605,10 +605,36 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if "position_index" in op.attrs:
             return xs[0][0], xs[0][1]
         # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-        # composed: a covariance is not derived); a fixed axis made from a growing one indexes entries the input's
-        # along says nothing of
-        made = fixed_size(op.output.dims, ctx) > fixed_size(op.inputs[0].dims, ctx)
-        return Moments(*xs[0], None if made or structured(xs[0].along) else xs[0].along)
+        # composed: a covariance is not derived), where each output entry's fixed coordinates are a function of its
+        # input entry's (`_regroups_fixed`): one carved out of another axis indexes entries the input's along says
+        # nothing of
+        kept = not structured(xs[0].along) and self._regroups_fixed(op, ctx)
+        return Moments(*xs[0], xs[0].along if kept else None)
+
+    def _regroups_fixed(self, op, ctx) -> bool:
+        """Whether every output fixed axis's coordinate is a function of the input's fixed axes' and every other input
+        axis's of the output's others: an axis order or selection keeping the fixed dims, or a row-major regroup of
+        trailing features (`_function_of`, both ways)."""
+        x, out = op.inputs[0].dims, op.output.dims
+        if op.attrs.get("physical_identity"):
+            return True
+        kept = Counter(fixed_dims(out))
+        if "order" in op.attrs:
+            return kept == Counter(fixed_dims(x))
+        if "physical_shape" in op.attrs:       # its features trailing on both sides: the leading axes regroup apart
+            layout = layout_of(op.inputs[0])
+            if (not out or list(op.attrs["physical_shape"][-len(out):]) != list(out)
+                    or (layout is not None and list(layout[-len(x):]) != list(x))):
+                return False
+        elif "physical_index" in op.attrs:
+            return kept <= Counter(fixed_dims(x))
+        sizes = [ctx.size(d) for d in x]
+        for k, (lo, hi) in op.attrs.get("select", {}).items():
+            sizes[k] = round(hi * sizes[k]) - round(lo * sizes[k])
+        fixed_in, fixed_out = [not d.size.powers for d in x], [not d.size.powers for d in out]
+        sizes_out = [ctx.size(d) for d in out]
+        return (_function_of(sizes_out, fixed_out, sizes, fixed_in)
+                and _function_of(sizes, [not f for f in fixed_in], sizes_out, [not f for f in fixed_out]))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
@@ -739,6 +765,23 @@ def _feature_axis(x, axis: int) -> int | None:
     layout = x.physical_layout or ("batch", "position", *x.dims)
     entry = layout[axis] if -len(layout) <= axis < len(layout) else None
     return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
+
+
+def _places(sizes) -> list[tuple[int, int]]:
+    """Each axis's place values [lo, hi) in a row-major flat index of axes ``sizes``."""
+    return [(math.prod(sizes[k + 1:]), math.prod(sizes[k:])) for k in range(len(sizes))]
+
+
+def _function_of(targets, chosen, sources, given) -> bool:
+    """Whether, in a row-major regroup of axes ``sources`` into ``targets``, the coordinate of every ``chosen`` target
+    axis is a function of the ``given`` source axes': its place values [a, b) lie within a run of given axes [L, T)
+    with L | a and b | T, so it is floor(f / a) mod (b / a) of their digits alone."""
+    for (a, b), pick in zip(_places(targets), chosen):
+        over = [(lo, hi, g) for (lo, hi), g in zip(_places(sources), given) if lo < b and hi > a and hi > lo]
+        if pick and b > a and (not all(g for *_, g in over)
+                               or a % min(lo for lo, *_ in over) or max(hi for _, hi, _ in over) % b):
+            return False
+    return True
 
 
 def _is_integer(index) -> bool:

@@ -1,6 +1,6 @@
 """Plants of the init moments along fixed axes (`Moments.along`): a read of streams whose second moments along the
 summed axis are not derived, a hyper-residual over fixed-size features, the Sinkhorn quadrature and a LayerNorm's
-centred mean square."""
+centred mean square and groups."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -12,7 +12,8 @@ from tensor_engine.along import Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.hyper_residual import HyperResidual
-from tensor_engine.primitives.norm import _init_statistic
+from tensor_engine.graph import Reduction
+from tensor_engine.primitives.norm import _init_statistic, _same_group
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tests.plants import calls, guards, Plant
 from tests.test_init_along import SEQ, _model
@@ -54,7 +55,17 @@ def _centred(along: Along, groups: int):
     """`norm._init_statistic` of the LayerNorm over four copies, its input's entries ``along`` in ``groups`` groups."""
     model, op = _op("centred_copies", "norm")
     op = replace(op, attrs=op.attrs | {"over": replace(op.attrs["over"], groups=groups)})
-    return _init_statistic(op, 1.0, along, 4 // groups, model.ctx)
+    return _init_statistic(op, 1.0, along, 4 // groups, model.ctx, model.ctx.state)
+
+
+def _square_groups(axes: tuple[int, ...] | None):
+    """`norm._same_group` of the LayerNorm over the last n of the (n, n) map, its reduction's executed ``axes`` (None:
+    the trailing dims), its input without a recorded layout."""
+    model = _model("square_normed", False)
+    op = model.graph.tensors["M"].producer
+    op = replace(op, inputs=(replace(op.inputs[0], layout=None, producer=None),),
+                 attrs=op.attrs | {"over": Reduction(op.attrs["over"].extents, axes)})
+    return _same_group(op, model.ctx)
 
 
 PLANTS = {
@@ -66,5 +77,7 @@ PLANTS = {
                                                                lambda: _sinkhorn_unread(Along(0.0))),
     # a spread the mean ratio's rounding does not resolve; correlated entries in more than one group
     "tensor_engine.primitives.norm:_init_statistic": guards(
-        _centred, (COPIES, 1), [(Along(1.0), 1), (COPIES, 2)], raises=DerivationError),
+        _centred, (COPIES, 1), [(Along(1.0), 1), (COPIES, 2), (None, 1)], raises=DerivationError),
+    # a repeated dim reduced over executed axes that no layout places
+    "tensor_engine.primitives.norm:_same_group": guards(_square_groups, (None,), [((3,),)], raises=DerivationError),
 }

@@ -636,8 +636,10 @@ class Route(Primitive):
 
     def dependence(self, op):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
-        # attend's), averaged over the top k
-        return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
+        # attend's), averaged over the top k; over fixed members `predict` reads the values' entries along them as
+        # uncorrelated (`carries_along`: nothing reads their covariance)
+        fixed = not op.inputs[1].dims[0].size.powers
+        return Dependence(((0, 1),), along=((1, 0),) if fixed else (), averaged=op.attrs["top"], given_input=True)
 
     def forward_sums(self, op):
         # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``

@@ -1130,8 +1130,8 @@ ASSUMPTION_DISPOSITIONS = {
     "stream kept through its mixing": ("approximation, not proved — a hyper-residual with an operand whose moments "
         "along the streams are not derived keeps the entering stream's mean square through the mixing (exact for "
         "unit column sums over copies, an overestimate for streams that differ)"),
-    "underived mean read zero": ("approximation, not proved — a sum reads a summand whose mean no rule derives as "
-        "orthogonal to the others, dropping the cross term of their means"),
+    "underived mean read zero": ("approximation, not proved — a mean no rule derives is read zero: a sum drops the "
+        "cross term of its summands' means, a LayerNorm's centring the squared mean"),
     "jointly gaussian entries": ("approximation, not proved — an activation maps the correlation of entries along "
         "fixed axes by its Mehler map, exact for jointly Gaussian entries"),
     "uniform sinkhorn entries": ("approximation, not proved — a Sinkhorn whose logits the quadrature does not read is "
