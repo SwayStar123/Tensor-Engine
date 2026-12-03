@@ -411,16 +411,32 @@ def _grid_band(fmt: Format, weight: float, cdf, cdf_error) -> float:
     return math.fsum(errors) + math.ulp(unchanged_fraction(fmt, weight, cdf)) / 2
 
 
-def _grid_reference(fmt, rms, cdf):
-    """sum over grid values v of P(w rounds to v) times the mean of the CDF at its two half spacings."""
-    total, v = mp.mpf(0), Fraction(0)
+def _value_cells(fmt):
+    """Per grid value v: the weights rounding to it, [lo, hi], and its two half spacings."""
+    v = Fraction(0)
     while v <= fmt.max:
         up, down = fmt.ulp(v), fmt.ulp(v - fmt.min_subnormal)
-        lo, hi = max(Fraction(0), v - down / 2), min(v + up / 2, fmt.overflow)
-        total += (mp.erfc(_mp(lo) / (rms * mp.sqrt(2))) - mp.erfc(_mp(hi) / (rms * mp.sqrt(2)))) * (
-            cdf(_mp(up / 2)) + cdf(_mp(down / 2))) / 2
+        yield max(Fraction(0), v - down / 2), min(v + up / 2, fmt.overflow), up / 2, down / 2
         v += up
-    return total
+
+
+def _grid_reference(fmt, rms, cdf):
+    """sum over grid values v of P(w rounds to v) times the mean of the CDF at its two half spacings."""
+    return mp.fsum((mp.erfc(_mp(lo) / (rms * mp.sqrt(2))) - mp.erfc(_mp(hi) / (rms * mp.sqrt(2))))
+                   * (cdf(_mp(above)) + cdf(_mp(below))) / 2 for lo, hi, above, below in _value_cells(fmt))
+
+
+def _tail_band(fmt: Format, weight: float, cdf, actual: float) -> float:
+    """|`unchanged_fraction` - exact| at most when every value an exact ``cdf`` keeps lies in the tail and its mass
+    is read as an erfc difference: per kept value, erfc's error at its two ends (the test's own arguments, 3 roundings
+    carried) and the difference's rounding, then fsum's half ulp. A stretch's ends are among its values' ends."""
+    errors = []
+    for lo, hi, above, below in _value_cells(fmt):
+        if kept := (cdf(above) + cdf(below)) / 2:
+            ends = [float(_mp(x) / (_mp(weight) * mp.sqrt(2))) for x in (lo, hi)]
+            assert ends[0] >= 1, "a kept value outside the tail"
+            errors.append(kept * (sum(_libm("erfc", x, 3) for x in ends) + _up(U * mp.erfc(_mp(ends[0])))))
+    return math.fsum(errors) + math.ulp(actual) / 2
 
 
 @pytest.mark.parametrize("fmt,weight", [(E4M3, 400.0), (E5M2, 3.0),
@@ -442,7 +458,7 @@ def test_the_grid_sum_keeps_tail_mass_that_erf_differences_lose():
     actual = unchanged_fraction(fmt, 0.4, lambda x: float(x > 0.7))       # an exact CDF
     with mp.workdps(100):
         expected = _grid_reference(fmt, _mp(0.4), lambda x: mp.mpf(x > _mp(0.7)))
-        band = _grid_band(fmt, 0.4, lambda x: float(x > 0.7), lambda x: 0.0)
+        band = _tail_band(fmt, 0.4, lambda x: float(x > 0.7), actual)
         assert expected > 0 and abs(_mp(actual) - expected) <= _mp(band)
 
 
