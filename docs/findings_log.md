@@ -11,7 +11,7 @@ softmax's backward a = p (g - <p, g>), the weight gradient G = Sum over position
 first step carries a into ds (Adam: the elementwise sign of G; Muon: G whitened). The factor the rules read at 1,
 F = N rms(dp) / rms(ds), is evaluated by fixed-seed quadrature over Gaussian logits at their predicted RMS, uniform ids,
 Gaussian inputs and an i.i.d. weights' cotangent independent of p, the transform executed on the drawn G
-(`feature_softmax.change_factor`, `OWN_CHANGE_LAW`; 400 draws, draw k's ids shared across sizes), on the measurement's
+(`feature_softmax.change_factor`, `OWN_CHANGE_LAW`; 400 draws, draw k seeded k at every size), on the measurement's
 estimator (the mean over draws of each draw's slope, one draw one seed's 32 positions). Audited against the logits'
 weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 seeds, no finite-size allowance):
 
@@ -26,12 +26,12 @@ weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 se
 - The ray rows are an executed check, not a test: the law now refuses an input whose init law the engine does not
   classify as Gaussian, and `provenance` classifies laws along the width only, so it refuses the ray's graph.
 - The whole step's `delta p` also carries the propagated part (the logits' input changing through the fixed weight),
-  whose share and law are not derived. So the change row carries the own-step factor only where nothing upstream of
-  the logits' input steps (`sharpness_deviation`); `joint_router`'s embedding steps, so its rows stay as before: the
+  whose share and law are not derived, and any loss reading p (a readout's cross-entropy reads R p) makes the weights'
+  cotangent depend on p, against the law's premise. So the factor reaches no gate (`sharpness_deviation` attaches
+  none, even with the logits' input frozen) and `joint_router`'s rows stay as before: the
   width's an upper bound (Adam -0.49, Muon -0.47; the own-step factor alone gives -0.33 / -0.46, the rest unexplained),
   the ray's gated at -1 with Muon's a listed miss (-0.57 here at 24 seeds; listed at -0.61 ± 0.014 from 96 seeds,
   2026-11-28) and Adam's -0.82 passing (-0.70 by the own-step factor alone).
-- A derived offset's quadrature SE is carried into its gate's margin (`Deviation.offset_se`).
 - Planted wrong law, the logits' gradient independent of p: about -0.16, rejected by the audit (its plants), as is a
   step not following its gradient.
 - Interventions: logit init x 0.1 removes the factor's slope, seq 64 and base width 512 move it as predicted, ratios

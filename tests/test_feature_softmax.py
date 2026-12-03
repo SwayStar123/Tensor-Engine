@@ -23,8 +23,8 @@ from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, _checks, conformance, expect, fired,
-                                    gate, measure, off, seed_mean)
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
+                                    seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
@@ -807,49 +807,38 @@ def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeyp
         change_factor(joint_router(), ADAM, "p", "width", **kwargs)
 
 
-def test_the_change_row_carries_the_own_step_factor_only_where_the_own_step_is_the_whole_step():
-    """`joint_router`'s logits' input steps (its embedding), so its change row gets no offset; frozen there, the own
-    step is the whole step and the row carries `change_factor`'s slope and quadrature error (the frozen input's
-    derivation keeps the logits' RMS fixed along the width, so no forward offset)."""
+def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_step():
+    """`frozen_input_router`'s own step is its whole step, but its readout's cross-entropy makes the weights' cotangent
+    depend on p, against `OWN_CHANGE_LAW`: `sharpness_deviation` attaches no change offset there (its forward is fixed,
+    so nothing), nor on `joint_router` (the forward's alone); `change_factor` still evaluates the own-step law."""
     kwargs = {"ratios": (1, 2, 4), **SETTINGS}
+    assert sharpness_deviation(frozen_input_router(), ADAM, "p", "width", **kwargs) == ()
     assert [d.quantity for d in sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)] == ["forward"]
-    (change,) = sharpness_deviation(frozen_input_router(), ADAM, "p", "width", **kwargs)
-    assert change.quantity == "delta" and change.derived, change
-    assert (change.offset, change.offset_se) == change_factor(frozen_input_router(), ADAM, "p", "width", **kwargs)
+    assert change_factor(frozen_input_router(), ADAM, "p", "width", **kwargs) is not None
 
 
-def _fixed_sizes_router() -> Graph:
+def _fixed_sizes_router(uses=None) -> Graph:
     """A frozen-input router whose softmax's members, fan-in and logit RMS are fixed along the width (only the
-    readout's vocab grows)."""
+    readout's vocab grows), its logits' use read ``uses`` times per step."""
     g = Graph()
     members = g.dim("members")
     x = g.norm(g.linear(g.input("tokens", g.dim("ids")), g.dim("source"), "embed"), "ln")
-    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W"), members, "p"), g.dim("vocab", width=1), "out"),
-           CROSS_ENTROPY)
+    logits = g.linear(x, members, "W") if uses is None else g.linear(x, members, "W", uses=uses)
+    g.loss(g.linear(g.feature_softmax(logits, members, "p"), g.dim("vocab", width=1), "out"), CROSS_ENTROPY)
     g.freeze("embed", "ln")
     return g
 
 
 def test_a_sweep_that_moves_no_size_of_the_change_factor_derives_no_offset():
-    """Members, fan-in and logit RMS fixed along the sweep: the factor is fixed, so no offset (a zero or roundoff slope
-    is not a deviation)."""
-    base = {"ids": 64, "source": 32, "members": 32, "vocab": 16}
-    assert change_factor(_fixed_sizes_router(), ADAM, "p", "width", base=base, ratios=(1, 2, 4), batch=2,
-                         seq=16) is None
-    assert sharpness_deviation(_fixed_sizes_router(), ADAM, "p", "width", base=base, ratios=(1, 2, 4), batch=2,
-                               seq=16) == ()
-
-
-def test_a_derived_offsets_numerical_error_widens_its_gate():
-    """A row just outside its derived offset's margin (`Check.margin`: the seeds' error) passes once the offset's
-    quadrature error joins that error in quadrature in `Check.failure`; only a derived offset carries one."""
-    dev = Deviation("delta", "p", UPPER, "test", offset=-0.3, derived=True)
-    check = Check("delta", "p", engine=0.0, measured=0.0, se=0.02, seeds=24, expected=dev)
-    outside = replace(check, measured=-0.3 - SMALL_SIZES - check.margin(ERROR_RATE) - 0.01)
-    assert fired([outside], SMALL_SIZES)
-    assert not fired([replace(outside, expected=replace(dev, offset_se=0.05))], SMALL_SIZES)
-    with pytest.raises(ValueError, match="offset SE"):
-        replace(dev, offset_se=0.05, derived=False)
+    """Members, fan-in, logit RMS and uses per step fixed along the sweep: the factor is fixed, so no offset (a zero or
+    roundoff slope is not a deviation); with uses per step growing the factor is not fixed, so the guards read the
+    graph (its fixed fan-in's input is not Gaussian at init: refused)."""
+    settings = {"base": {"ids": 64, "source": 32, "members": 32, "vocab": 16}, "ratios": (1, 2, 4), "batch": 2,
+                "seq": 16}
+    assert change_factor(_fixed_sizes_router(), ADAM, "p", "width", **settings) is None
+    assert sharpness_deviation(_fixed_sizes_router(), ADAM, "p", "width", **settings) == ()
+    with pytest.raises(DerivationError, match="own step is not derived"):
+        change_factor(_fixed_sizes_router(Mono.of(width=1)), ADAM, "p", "width", **settings)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

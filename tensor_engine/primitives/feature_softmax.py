@@ -43,8 +43,8 @@ SPREAD_MEMBERS = Stated(
     "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
     "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
-    "move too, derived by `sharpness_deviation`: the forward's, and the change's under the logits' own step "
-    "(`OWN_CHANGE_LAW`)")
+    "move too: the forward's derived by `sharpness_deviation`, the change's under the logits' own step alone by "
+    "`change_factor` (`OWN_CHANGE_LAW`, attached to no gate)")
 
 OVER = Var("over_size")
 
@@ -401,11 +401,12 @@ OWN_CHANGE_LAW = Stated(
     "distinct input N i.i.d. N(0, sigma^2) logits at their predicted RMS, the positions' ids uniform (`UNIFORM_IDS`), "
     "positions sharing one sharing input and logits; inputs Gaussian of RMS 1, independent across distinct "
     "positions; the weights' cotangent g i.i.d. Gaussian across entries and positions, independent of p and of the "
-    "inputs (each reader of p a matrix use W p, the loss none: by structure, `_refusal`; g's law itself is assumed); "
+    "inputs (assumed; `_refusal` refuses only the loss or a non-matrix use reading p directly); "
     "the logits' gradient its softmax backward J_p g; the step the transform's executed first step at eps = 0 on "
     "G = Sum a x^T. The propagated part of the change (the input's change through the fixed weight) is not in it: its "
-    "share and law against p are not derived, so the change row carries this factor only where nothing upstream of "
-    "the logits' input steps. Fixed-seed quadrature (`change_draws`), its standard error carried into the gate")
+    "share and law against p are not derived. A loss reading p through any path (a readout's cross-entropy) makes g "
+    "depend on p, so the factor reaches no gate: it is audited on the own step alone. Fixed-seed quadrature "
+    "(`change_draws`)")
 
 
 @dataclass(frozen=True)
@@ -434,44 +435,26 @@ def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMo
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
                  "Gaussian logits at their predicted RMS) against the exponent's 1 / N, slope over the measured sizes")
-SHARP_CHANGE = ("the change factor N rms(dp) / rms(ds) under the logits' own step, here the whole step "
-                "(`OWN_CHANGE_LAW`), against the rules' 1, mean over draws of its slope over the measured sizes")
 
 
 def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict, ratios, batch: int, seq: int,
                         base_depth=None, init_independent_of=("depth",)) -> tuple:
-    """Feature softmax ``softmax``'s derived offsets along ``axis`` for a `validate.measure` run with these settings
-    and its defaults otherwise (gauge, init law, fixed positions, rules unedited; any other setting is no argument):
-    its forward row's, the least-squares slope over ``ratios`` of its predicted RMS over its exponent's value, the RMS
-    pooled over its layers as the measurement pools them, empty where that correction does not move (beyond
-    roundoff); and its change row's (`change_factor`, with its quadrature standard error), only where the logits' own
-    step is the whole step (nothing upstream of their input steps: the propagated part is not derived) and moves the
-    factor."""
+    """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` for a `validate.measure` run with these
+    settings and its defaults otherwise (gauge, init law, fixed positions, rules unedited; any other setting is no
+    argument): the least-squares slope over ``ratios`` of its predicted RMS over its exponent's value, the RMS pooled
+    over its layers as the measurement pools them; empty where that correction does not move (beyond roundoff). The
+    change row gets none: its own-step factor (`change_factor`) rests on a cotangent independent of p, which a loss
+    reading p through any path breaks, and its propagated part is not derived."""
     from ..validate import LOWER, UPPER, Deviation, _ratios
-    d, models, predicted = _built(graph, optimizer, axis, base=base, ratios=ratios, batch=batch, seq=seq,
-                                  base_depth=base_depth, init_independent_of=init_independent_of)
+    d, _, predicted = _built(graph, optimizer, axis, base=base, ratios=ratios, batch=batch, seq=seq,
+                             base_depth=base_depth, init_independent_of=init_independent_of)
     exponent = d.forward[softmax]
     correction = [rms / exponent.value(_ratios(axis, r)) for rms, r in zip(_pooled(predicted, softmax), ratios)]
-    found = ()
-    if not math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
-        offset = float(np.polyfit(np.log(ratios), np.log(correction), 1)[0])
-        found = (Deviation("forward", softmax, UPPER if offset < 0 else LOWER, SHARP_FORWARD, axis=axis, offset=offset,
-                           derived=True, rests_on=SPREAD_MEMBERS),)
-    op = d.graph.tensors[softmax].producer
-    if op.inputs[0].producer is None or _input_steps(d, models[0], op.inputs[0].producer):
-        return found
-    change = _own_change(d, optimizer, op, models, predicted, axis, ratios)
-    if change is not None:
-        found += (Deviation("delta", softmax, UPPER if change[0] < 0 else LOWER, SHARP_CHANGE, axis=axis,
-                            offset=change[0], offset_se=change[1], derived=True, rests_on=SPREAD_MEMBERS),)
-    return found
-
-
-def _input_steps(d, model, producer) -> list[str]:
-    """The stepped parameters upstream of ``producer``'s input: their step moves it (the change's propagated part)."""
-    from ..solve import upstream_params
-    return sorted(name for name in upstream_params(list(producer.inputs)) if name not in d.unstepped
-                  and (rule := model.rules.get(name)) is not None and rule.lr is not None)
+    if math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
+        return ()
+    offset = float(np.polyfit(np.log(ratios), np.log(correction), 1)[0])
+    return (Deviation("forward", softmax, UPPER if offset < 0 else LOWER, SHARP_FORWARD, axis=axis, offset=offset,
+                      derived=True, rests_on=SPREAD_MEMBERS),)
 
 
 def change_factor(graph, optimizer, softmax: str, axis: str, **settings) -> tuple[float, float] | None:
@@ -568,8 +551,9 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
     """The least-squares slope over ``ratios`` of the change factor the rules read at 1 under the own first step of the
     use producing the logits, and its quadrature SE (`change_factor_slope`), at each model's sizes and the logits'
     ``predicted`` RMS. None where nothing stepped produces the logits, the one member's weight is 1 or the factor's
-    sizes and RMS are fixed along the sweep (no slope, whatever the premises); refused where `_refusal` finds a premise broken or the SE
+    sizes, RMS and uses per step are fixed along the sweep (no slope, whatever the premises); refused where `_refusal` finds a premise broken or the SE
     exceeds `CHANGE_SE_BOUND`."""
+    from . import of
     from ..effective_positions import read_scope
     producer, over = op.inputs[0].producer, op.attrs["over"]
     members = [model.ctx.size(over) for model in models]
@@ -580,7 +564,9 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
         return None
     rms = _pooled(predicted, producer.output.name)
     fan_in = None if param is None else [math.prod(model.ctx.size(dim) for dim in param.in_dims) for model in models]
-    if fan_in and len(set(members)) == len(set(fan_in)) == 1 and math.isclose(max(rms), min(rms), rel_tol=1e-12):
+    uses_grow = any(c.size.get(axis) for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
+    if (fan_in and not uses_grow and len(set(members)) == len(set(fan_in)) == 1
+            and math.isclose(max(rms), min(rms), rel_tol=1e-12)):
         return None
     why = _refusal(d, optimizer, op, models, axis)
     if why is None:
@@ -637,8 +623,8 @@ def change_factor_slope(members, logit_rms, fan_in, positions: int, ids: int, tr
                         ratios) -> tuple[float, float]:
     """The mean over `change_draws` of each draw's least-squares slope over ``ratios`` of log F, F = N |dp| / |ds| over
     one step's positions, and its standard error: the estimator a measurement's mean over seeds of per-seed slopes
-    reads (`validate.seed_slopes`), one draw one seed's positions. Draw k is seeded k at every size (its ids shared,
-    its logits and inputs not: their shapes change), so the SE is that of independent draws or smaller."""
+    reads (`validate.seed_slopes`), one draw one seed's positions. Draw k is seeded k at every size; the per-draw slope
+    carries any covariance across the sizes."""
     x = np.log(ratios)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     slopes = 0.0

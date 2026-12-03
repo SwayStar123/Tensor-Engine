@@ -251,8 +251,7 @@ VALIDATE = {
     "tensor_engine.validate:Deviation.__post_init__": guards(lambda kw: _deviation(**kw), ({"offset": -0.1},), [
         ({"side": "both"},), ({"derived": True},), ({"offset": -0.1, "cap": 0.1},), ({"offset": 0.1},),
         ({"cap": -0.1},), ({"premises": (DENSE_GRADIENT_SUPPORT,)},), ({"offset": 0.0},), ({"offset": math.nan},),
-        ({"offset": -math.inf},), ({"cap": math.nan},), ({"cap": math.inf},), ({"offset": -0.1, "offset_se": 0.01},),
-        ({"offset": -0.1, "derived": True, "offset_se": math.inf},)]),
+        ({"offset": -math.inf},), ({"cap": math.nan},), ({"cap": math.inf},)]),
     "tensor_engine.validate:GradientPass.contribution": Plant(lambda: _contribution(None),
                                                               lambda: _contribution(torch.ones(2)), raises=ValueError),
     "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
