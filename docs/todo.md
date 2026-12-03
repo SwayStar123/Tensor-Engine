@@ -263,6 +263,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       shipped-path conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear
       squared-error MLP `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included:
       resolve that scale, then add the fixture).
+    - A rank-one gradient's norm off the Gaussian law: on one use a side is read at its kurtosis, a Gamma inside its
+      two-moment enclosure (`KURTOSIS_NORM`; the ends are (kurt - 1) / 2n apart at the gain, 12% a side for Laplace
+      at 16), tighter only with more of the side's law; over several uses or under a probe spectrum it refuses.
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E
       ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
       calibrated budget only, which one held-out count refutes (a listed miss, `tests/known_misses.py`): O34.

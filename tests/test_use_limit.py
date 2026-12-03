@@ -489,14 +489,19 @@ def test_factored_size_reads_each_sides_law_on_unequal_uses(laws, sizes, seeds):
 
 def test_a_form_is_over_a_law_its_formula_read():
     """A side a formula does not read has no law (`_premise` gives None): a form over it is an error, never a
-    constant-magnitude reading."""
+    constant-magnitude reading, a zero form's included; and `_premise` takes no None for a side it reads."""
     form, counts = np.array([1.0, 2.0]), np.ones(2)
     for law in (None, "gamma"):
-        with pytest.raises(ValueError, match="a side the formula reads"):
-            use_limit._weights(form, counts, use_limit.inverse_weights, law)
+        for weighed in (form, np.zeros(2)):
+            with pytest.raises(ValueError, match="a side the formula reads"):
+                use_limit._weights(weighed, counts, use_limit.inverse_weights, law)
         with pytest.raises(ValueError, match="a side the formula reads"):
             use_limit._root_mean(form, counts, law)
     assert use_limit._root_mean(form, counts, use_limit.CONSTANT) == pytest.approx(math.sqrt(3.0))
+    flat, unread = ((4, ((1.0,),), ((1.0,),)),), (use_limit.GAUSSIAN, None)
+    with pytest.raises(ValueError, match="each side read"):
+        use_limit._premise(flat, unread, "a row step")
+    assert use_limit._premise(flat, unread, "a column step's action", sides=(0,)) == unread
 
 
 def test_formulas_refuse_the_laws_they_do_not_cover():

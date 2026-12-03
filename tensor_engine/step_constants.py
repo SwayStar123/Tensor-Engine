@@ -71,7 +71,7 @@ from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .gaussian_moments import power_bounds, trace_moments
-from .spectral_law import SpectralLaw, Spectrum, resolved, spectral_law
+from .spectral_law import SpectralLaw, Spectrum, moment_bounds, resolved, spectral_law
 from .use_kernels import (Block, Coherence, Template, Uses, coherence, cross_shared, equicorrelated, indicator_uses,
                           mean_offdiagonal)
 from .graph import DENSE, POSITION_INDEX, Tensor
@@ -1013,28 +1013,18 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 GRADIENT_ENSEMBLE = Stated(
     "gradient ensemble equivalent",
     "a first step that reads more of its gradient than its entries' law (a spectral map's singular values and mean "
-    "response; a row, column or factored normalisation, a post-step "
-    "second moment or a Sinkhorn balance, and their action ratios) reads the deterministic equivalent of the law's "
-    "Gaussian ensemble (`spectral_law`, `use_limit`): a row or column normalisation's step by a formula exact at "
-    "every size, its forms evaluated by quadrature (a discretisation bound, rounding excluded; no enclosure); the "
-    "rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them; a post-step moment over "
-    "one at fixed uses, refused past min(rows, cols) of them), off by O(1 / size) at the shape's sizes (random matrix "
-    "theory, not bounded) except the power statistics, held inside the enclosure of the ensemble's exact "
-    "moments (`gain_bounds`), and a post-step moment over Muon's quintic, which oscillates on its singular values' "
-    "finite-size spread: a gap of a few percent at practical sizes, measured, not derived (tests/test_use_limit.py). "
-    "The equivalent is normalised at E ||G||_F^2: a step that divides by each realisation's ||G||_F is refused "
-    "where the equivalent holds singular values above it. A spectral step's coherence ratio reads the mean "
-    "response alone: an estimate, not a bound (the response's fluctuation, of relative order uses / min(rows, "
-    "cols) and the larger part past it, is not derived, and two parameters' overlap drops a covariance of either "
-    "sign), so the function-space energy, curvature and lr readings it enters are estimates too. A width limit "
-    "over rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2 of their "
-    "variances), refused at 2 or fewer, where the read moment's relative variance reaches 1: a gate, not an "
-    "accuracy (a factored size reads 20% low at m_eff = 2.1). A reading of a row's or column's own use vector, "
-    "and an inverse step's size, rest on `GAUSSIAN_USES` where their formulas say so (`use_limit`, "
-    "`inverse_square_sum`); a spectral map's other readings and a lookup's rows and columns read sums over "
-    "independent rows, columns or entries as Gaussian; "
-    "the ensemble also misses a scale a row or column shares across uses: on K << rows, cols uses a factored gain "
-    "goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use vector (docs/findings_log.md, 2026-11-04)")
+    "response; a row, column or factored normalisation, a post-step second moment or a Sinkhorn balance, and their "
+    "action ratios) reads the deterministic equivalent of the law's Gaussian ensemble (`spectral_law`, "
+    "`use_limit`): a row or column normalisation by a formula exact at every size (its forms by quadrature, no "
+    "enclosure), the rest exact as rows and cols grow and off by O(1 / size) at the shape's sizes, unbounded but "
+    "for the power statistics (`gain_bounds`); a post-step moment over Muon's quintic is a few percent off at "
+    "practical sizes, measured, not derived (tests/test_use_limit.py), and refused past min(rows, cols) uses. The "
+    "equivalent is normalised at E ||G||_F^2: a step that divides by each realisation's ||G||_F is refused where "
+    "it holds singular values above it. A spectral step's coherence ratio reads the mean response alone: an "
+    "estimate, as the energy, curvature and lr readings it enters. A width limit over rows or columns is off by "
+    "O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2), refused at 2 or fewer: a gate, not an "
+    "accuracy. Sums over independent rows, columns or entries are read Gaussian; a scale a row or column shares "
+    "across uses is missed (docs/findings_log.md, 2026-11-04)")
 
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
@@ -1053,13 +1043,19 @@ ISOTROPIC_ACTION = Stated(
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
     "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
-    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm is a Gamma at its forms' mean "
-    "and variance, its own law (a chi^2) only for flat Gaussian parts (`GAUSSIAN_USES`); the variance is the "
-    "Gaussian form's over non-flat rows, columns or uses, and over a side whose statistics contradict a Gaussian's "
-    "that side's at its kurtosis (coordinates read uncorrelated) on one use, the Gaussian form's on more; a value "
-    "above a bulk moves as the product of the norms along its direction, to leading order, the bulk's coupling to "
-    "it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
-    "not a proof (near the transition where it joins the bulk neither holds); no error bound")
+    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm is a Gamma at its Gaussian "
+    "forms' mean and variance, its own law (a chi^2) only for flat parts (`GAUSSIAN_USES`); a value above a bulk "
+    "moves as the product of the norms along its direction, to leading order, the bulk's coupling to it dropped, "
+    "and its component's unit mass is the equivalent's evidence that it is one value, not a proof (near the "
+    "transition where it joins the bulk neither holds); no error bound")
+
+KURTOSIS_NORM = Stated(
+    "rank-one norm at a side's kurtosis",
+    "on one use ||G||_F is |k| ||delta|| ||x||, the sides independent (a lookup's one live column: the signals the "
+    "only side); a side whose statistics are not a Gaussian's has its squared norm's mean and variance exactly from "
+    "its kurtosis, its own coordinates' squares uncorrelated, and is read Gamma at them: exact for one magnitude; "
+    "for any other law the moment of order p in [0, 2] the step reads lies, with the reading, between the mean's "
+    "power and (1 + (kurt - 1) / n)^(p - 1) times it (`spectral_law.moment_bounds`), n the side's effective size")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
 
@@ -1119,6 +1115,14 @@ def use_spaces(law: GradientLaw) -> list[UseSpace]:
     return out
 
 
+def _side_forms(law: GradientLaw) -> tuple[np.ndarray, ...]:
+    """The relative variances of the ensemble's sides: the rows' (a lookup's: the signal's coordinate profile), and a
+    dense law's inputs'."""
+    if law.x is None:
+        return (np.ones(int(law.rows)) if law.delta.profile is None else law.delta.profile,)
+    return _row_scale(law), _spectrum(law.x, int(law.cols))
+
+
 def gradient_ensemble(law: GradientLaw) -> tuple[Spectrum, tuple[Spectrum, ...]] | None:
     """The Gaussian ensemble of the summed gradient as `spectral_law.spectral_law` takes it: G = k Delta X^T with
     Delta (rows x K) and X (cols x K) Gaussian over the K uses, their use covariances the law's (the population is
@@ -1128,12 +1132,11 @@ def gradient_ensemble(law: GradientLaw) -> tuple[Spectrum, tuple[Spectrum, ...]]
     if law.x is None:
         base = Spectrum.of([c.energy / c.active if c.active else 0.0 for c in law.columns],
                            [round(c.count * c.active) for c in law.columns])
-        factors = (Spectrum.of(np.ones(law.rows) if law.delta.profile is None else law.delta.profile),)
     else:
         spaces = use_spaces(law)
         base = Spectrum.of(np.concatenate([s.population for s in spaces]),
                            np.concatenate([np.full(len(s.population), s.count) for s in spaces]))
-        factors = (Spectrum.of(_row_scale(law)), Spectrum.of(_spectrum(law.x, int(law.cols))))
+    factors = tuple(Spectrum.of(form) for form in _side_forms(law))
     return (base, factors) if base.values and all(x.values for x in factors) else None
 
 
@@ -1160,27 +1163,47 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     return spectrum, frob
 
 
-def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
-    """``spectrum``, a rank-one gradient's of flat parts (non-flat ones are matched already), at the law's sides.
-    Gaussian sides have the chi^2 forms it holds, exactly (`GAUSSIAN_USES` stated). On one dense use ||G||_F is
-    ||delta|| ||x||, each squared norm a sum over its side's own coordinates: one magnitude fixes it (exact), any
-    other contradicting side is matched at its kurtosis, the shape times 2 / (kurt - 1), its coordinates read
-    uncorrelated. Over more uses or a lookup's summed signals the forms mix a side's coordinates and stay the
-    Gaussian ones. The last two are approximations (``matched``, `ISOLATED_VALUE`)."""
+def _own_sides(law: GradientLaw) -> list[str | None] | None:
+    """One use's sides (the signals; a dense law's inputs) as `_uncontradicted` reads them, where its gradient is one
+    outer product (a lookup's: one live column, of a fixed entry) and a side is not taken Gaussian: ||G||_F is then
+    |k| ||delta|| ||x|| on each side's own coordinates (`_single_norms`). None for any other law."""
     from .use_limit import GAUSSIAN
-    if spectrum.matched:
+    live = 1 if law.x is not None else sum(round(c.count * c.active) for c in law.columns)
+    if round(law.uses) > 1 or live != 1:            # the uses the ensemble holds (`use_spaces`)
+        return None
+    taken = [_uncontradicted(stat) for stat in ((law.delta,) if law.x is None else (law.delta, law.x))]
+    return None if all(side == GAUSSIAN for side in taken) else taken
+
+
+def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
+    """``spectrum`` at the law's sides where it is a rank-one gradient's (a value above a bulk is `ISOLATED_VALUE`'s).
+    Its forms are Gaussian ones: over several uses they mix a side's coordinates, so every side is judged
+    (`gaussian_sides`). On one use each squared norm is a sum over its side's own coordinates: a side not taken
+    Gaussian is read at its kurtosis, the shape times 2 / (kurt - 1) (one magnitude: fixed), `KURTOSIS_NORM` stated;
+    under a probe spectrum, whose eigenbasis mixes them, it is refused. ``matched`` is left to a Gaussian side's
+    non-flat form."""
+    from .use_limit import GAUSSIAN, SIDES
+    if spectrum.rank != 1:
         return spectrum
-    sides = (law.delta,) if law.x is None else (law.delta, law.x)
-    taken = [_uncontradicted(stat) for stat in sides]
-    if law.context is not None and GAUSSIAN in taken:
-        law.context.state(GAUSSIAN_USES)
-    if all(side == GAUSSIAN for side in taken):
+    taken = _own_sides(law)
+    if taken is None:
+        gaussian_sides(law, "a rank-one gradient's norm over several uses")
         return spectrum
-    if law.x is None or round(law.uses) > 1:        # the uses the ensemble holds (`use_spaces`)
-        return replace(spectrum, matched=True)
+    sides = (law.delta, law.x)[:len(taken)]
+    for side, name, stat, size in zip(taken, SIDES, sides, (law.rows, law.cols)):
+        if side is None and not np.allclose(_spectrum(stat, int(size)), 1.0):
+            raise FirstStepRefused(
+                f"a rank-one gradient's norm over {name} of kurtosis {stat.kurt:.3g} under a probe spectrum: its "
+                "eigenbasis mixes their coordinates, whose law is not carried (Gaussian premise contradicted)")
+    if law.context is not None:
+        for side, statement in ((GAUSSIAN, GAUSSIAN_USES), (None, KURTOSIS_NORM)):
+            if side in taken:
+                law.context.state(statement)
     norms = tuple(math.inf if math.isclose(stat.kurt, 1.0) else shape * 2 / (stat.kurt - 1)
                   for shape, stat in zip(spectrum.norms, sides, strict=True))
-    return replace(spectrum, norms=norms, matched=None in taken)
+    matched = any(side == GAUSSIAN and not np.allclose(form, 1.0)
+                  for side, form in zip(taken, _side_forms(law), strict=True))
+    return replace(spectrum, norms=norms, matched=matched)
 
 
 def _own_norm(law: GradientLaw, spectrum: SpectralLaw, step: str) -> None:
@@ -1201,11 +1224,23 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     Gauss and Gauss-Radau rules of its `EXACT_MOMENTS` exact trace moments (`gaussian_moments.power_bounds`), for
     the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). The
     Gaussian ensemble's alone: a side of another kurtosis moves the moments at O((kurt - 3) / size), the order of the
-    equivalent's own error (`GRADIENT_ENSEMBLE`). None for a zero gradient or an exponent <= 0; refused where the
-    moments do not enclose it (ill-conditioned, or an exponent past them)."""
+    equivalent's own error (`GRADIENT_ENSEMBLE`). One use read on its sides' own coordinates (`_own_sides`) is
+    enclosed by them instead: E ||G||_F^(2 exponent) is the product of the sides' moments, each between its
+    two-moment ends (`spectral_law.moment_bounds`; one magnitude: fixed). None for a zero gradient or an exponent
+    <= 0; refused where the moments do not enclose it (ill-conditioned, or an exponent past them)."""
     ensemble = gradient_ensemble(law)
     if ensemble is None or exponent <= 0:
         return None
+    if _own_sides(law) is not None:
+        spectrum, frob = gradient_spectrum(law)
+        if spectrum is None:
+            return None
+        try:
+            ends = [moment_bounds(shape, exponent) for shape in spectrum.norms]
+        except ValueError as error:
+            raise FirstStepRefused(
+                f"no enclosure of E ||G||_F^{2 * exponent:g} from a side's kurtosis: {error}") from error
+        return tuple(frob ** (2 * exponent) * math.prod(end) for end in zip(*ends, strict=True))
     base, factors = ensemble
     rows, cols, *uses = ((x.values, x.counts) for x in (*factors, base))
     moments = trace_moments(EXACT_MOMENTS, rows, cols, *uses)

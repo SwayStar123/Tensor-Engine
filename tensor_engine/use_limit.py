@@ -94,8 +94,8 @@ def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = (), sides: 
     if spaces is None:
         return BOTH_GAUSSIAN
     taken = tuple(laws[side] if side in sides else None for side in range(len(SIDES)))
-    if any(law not in (GAUSSIAN, CONSTANT, None) for law in taken):
-        raise ValueError(f"laws {taken!r}: each of {GAUSSIAN!r}, {CONSTANT!r}")
+    if any(taken[side] not in (GAUSSIAN, CONSTANT) for side in sides):
+        raise ValueError(f"laws {taken!r}: each side read, one of {GAUSSIAN!r}, {CONSTANT!r}")
     for side in gaussian:
         if taken[side] != GAUSSIAN:
             raise FirstStepRefused(f"{reading}: its gradient is Gaussian along the {SIDES[side]}' axis given the "
@@ -122,9 +122,8 @@ def _weights(form: np.ndarray, counts: np.ndarray, kind, law: str = GAUSSIAN) ->
     """``kind`` (`inverse_weights`: E[u_k^2 / Q], or `inverse_root_weights`: E[u_k^2 / sqrt(Q)]) of Q = Sum form_k
     u_k^2 at each coordinate with form_k > 0 (0 elsewhere: every use below multiplies it by form_k): u Gaussian, or
     u_k^2 = 1 (`CONSTANT`: 1 / Q, 1 / sqrt(Q) at the fixed Q)."""
-    out = np.zeros_like(form)
-    live = form > 0
-    if live.any() and _taken(law) == GAUSSIAN:
+    gaussian, out, live = _taken(law) == GAUSSIAN, np.zeros_like(form), form > 0
+    if live.any() and gaussian:
         out[live] = kind(form[live], counts[live]).value
     elif live.any():
         out[live] = float(counts @ form) ** (-0.5 if kind is inverse_root_weights else -1.0)

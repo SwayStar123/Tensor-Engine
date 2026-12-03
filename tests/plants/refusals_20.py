@@ -103,16 +103,23 @@ def _reading(name: str, input_kurt: float) -> float:
     return constants.function_space()[name]
 
 
+def _probed_norm(kurt: float):
+    """`SC.gradient_spectrum` of one use on 8 x 8 whose inputs, of kurtosis ``kurt``, have a sloped probe spectrum."""
+    x = SC.Stat(1.0, kurt=kurt, spectrum=np.linspace(0.5, 1.5, 8))
+    return SC.gradient_spectrum(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x))
+
+
 def _use_laws(*law):
     """`SC.use_law` of both sides of `_dense_law`."""
     law = _dense_law(*law)
     return SC.use_law(law, 0), SC.use_law(law, 1)
 
 
-def _gain_bounds(exponent: float):
-    """`SC.gain_bounds` on a flat dense gradient of 4 uses over 8 x 8."""
-    x = SC.Stat(1.0)
-    return SC.gain_bounds(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1), 4.0, True, x), exponent)
+def _gain_bounds(exponent: float, uses: int = 4, kurt: float = 3.0):
+    """`SC.gain_bounds` on a flat dense gradient of ``uses`` uses over 8 x 8, its inputs of kurtosis ``kurt``."""
+    x = SC.Stat(1.0, kurt=kurt)
+    law = SC.GradientLaw(8, SC.dense_columns(8, uses, x), 1.0, SC.Stat(0.1), float(uses), True, x)
+    return SC.gain_bounds(law, exponent)
 
 
 def _own_norm(uses: int, rows: int, cols: int) -> None:
@@ -192,6 +199,7 @@ PLANTS = {
             (CORRELATED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
             (SHARED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
             (FLAT, (UL.GAUSSIAN, "gamma"), "a row step", (1,)): ValueError,
+            (FLAT, (UL.GAUSSIAN, None), "a row step", (1,)): ValueError,
             (FLAT, (UL.GAUSSIAN, UL.CONSTANT), "a column step's action", (1,), (1,)): FirstStepRefused}),
     "tensor_engine.use_limit:_taken": guards(UL._taken, (UL.GAUSSIAN,), [(None,), ("gamma",)]),
     "tensor_engine.step_constants:gaussian_sides": guards(
@@ -201,7 +209,11 @@ PLANTS = {
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
     "tensor_engine.step_constants:Readings.__getitem__": guards(
         _reading, ("rms", 3.0), [("rms", 6.0), ("greedy", 1.8)], FirstStepRefused),
-    "tensor_engine.step_constants:gain_bounds": guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
+    "tensor_engine.step_constants:_single_norms": guards(_probed_norm, (3.0,), [(6.0,), (1.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:gain_bounds": (
+        *guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
+        *guards(_gain_bounds, (0.5, 1, 6.0), [(2.5, 1, 6.0)], FirstStepRefused)),
+    "tensor_engine.spectral_law:moment_bounds": guards(SL.moment_bounds, (3.2, 0.5), [(3.2, 2.5), (3.2, -0.5)]),
     "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
     "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(
         NS.orthogonal_linear_fraction, (4, 4), [(2, 2), (3, 2)], FirstStepRefused),

@@ -1018,6 +1018,11 @@ ASSUMPTION_DISPOSITIONS = {
     "isotropic action ratio": ("approximation, no error bound — a transform without an action-ratio rule reads its "
                                "step as independent of a use's input (ratio 1), which enters rms, curvature and "
                                "the greedy lr"),
+    "rank-one norm at a side's kurtosis": ("approximation, enclosed — one use's squared norms have their mean "
+                                           "and variance from each side's kurtosis (coordinates' squares "
+                                           "uncorrelated); the Gamma read at them and every law's moment lie "
+                                           "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
+                                           "in Lean"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction, to leading order "
                                             "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "

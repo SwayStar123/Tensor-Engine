@@ -168,6 +168,16 @@ def _gamma_moment(shape: float, power: float) -> float:
     return math.exp(math.lgamma(shape + power) - math.lgamma(shape) - power * math.log(shape))
 
 
+def moment_bounds(shape: float, power: float) -> tuple[float, float]:
+    """The ends of E x^power over every law on x >= 0 of mean 1 and variance 1 / shape, ``power`` in [0, 2]: 1 and
+    (1 + 1 / shape)^(power - 1), log E x^p being convex in p (Lyapunov) and fixed at p = 1 and 2. A Gamma's moment
+    lies between them; two moments give no ends outside [0, 2]."""
+    if not 0 <= power <= 2:
+        raise ValueError(f"a mean and a variance enclose E x^p for p in [0, 2] only, not p = {power:g}")
+    ends = (1.0, (1 + 1 / shape) ** (power - 1))
+    return min(ends), max(ends)
+
+
 def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:
     """Nodes and weights of Gamma(shape) / shape, by Gauss-Legendre in its root t (density t^(2 shape - 1)
     exp(-shape t^2), smooth in t as the singular values are) over `NORM_RANGE` of its widths 1 / (2 sqrt(shape)),
