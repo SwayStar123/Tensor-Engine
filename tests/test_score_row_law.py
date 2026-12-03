@@ -15,8 +15,6 @@ from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests import bands
 from tests.cached import cache
-from tests.known_misses import listed
-from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
@@ -336,9 +334,7 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
 
 
-# value_rho -> its known miss (tests/known_misses.py): xfails while it misses, fails once it passes
 _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
-SINK_ATTEND_MISSES = listed("score row law sink attend")
 SINK_BATCHES = 10
 
 
@@ -356,7 +352,9 @@ def _measured_sink_outputs(mask):
     def statistics(o):
         cov = o.T @ o / len(o)
         power = np.diag(cov)
-        return np.array([np.sqrt(power.mean()), (cov.sum() - power.sum()) / ((len(power) - 1) * power.sum())])
+        live = np.flatnonzero(power > 0)          # a keyless row's output is exactly 0: no direction
+        cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
+        return np.array([np.sqrt(power.mean()), (cos.sum() - np.trace(cos)) / (len(live) * (len(power) - 1))])
 
     measurements = {}
     for rho in _VALUE_RHOS:
@@ -372,21 +370,16 @@ def _measured_sink_outputs(mask):
 def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
-    `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
-    off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Band: the
-    batch-means t band of the measurement (the rule is exact), its SE from the spread of its `SINK_BATCHES` batches."""
+    `attend_out`'s RMS and correlation against the shipped sink softmax, the latter the quantity it states: the mean
+    cosine over distinct live rows, times (L - 1) / (T - 1) for L live rows of T. Band: the batch-means t band of the
+    measurement (the rule is exact), its SE from the spread of its `SINK_BATCHES` batches."""
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
     measurements = _measured_sink_outputs(mask)
     measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
     band = bands.t(SINK_BATCHES - 1, tests=2) * spread / np.sqrt(SINK_BATCHES)
-    rms_within, correlation_within = np.abs(predicted - measured) <= band
-    assert rms_within, (predicted, measured, band)
-    missed = [] if correlation_within else [(predicted[1], measured[1], band[1])]
-    if any(value_rho in rhos for rhos in SINK_ATTEND_MISSES):
-        expected_miss(missed, f"value_rho {value_rho} (tests/known_misses.py)")
-    assert missed == []
+    assert (np.abs(predicted - measured) <= band).all(), (predicted, measured, band)
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])
