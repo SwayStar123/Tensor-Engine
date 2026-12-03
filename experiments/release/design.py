@@ -150,7 +150,7 @@ def _row(arm, derivation, key, reached, widths, cache):
               "gaps": len(gaps),
               "largest": max((_ratio(r) for r in reached if _ratio(r) is not None), default=None),
               "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": [],
-              "stated": coord.reach_stated(derivation, reached, mixed)}
+              "stated": coord.reach_stated(reached, mixed, stated=derivation.stated)}
     if unit:
         worst = max(unit, key=lambda r: math.inf if _ratio(r) is None else _ratio(r))
         at = "unknown ratio" if _ratio(worst) is None else f"x{_ratio(worst):.4g} = width {_ratio(worst) * widths[0]:.0f}"

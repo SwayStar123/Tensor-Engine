@@ -880,15 +880,15 @@ def lack_of_fit(fit, level) -> Record:
             "D2_rejects": True, "D2_undetermined": False}
 
 
-def reach_stated(derivation, reached, mixed: bool, below=()) -> list[str]:
+def reach_stated(reached, mixed: bool, below=(), stated=()) -> list[str]:
     """The names of the statements a row read through its ``reached`` crossovers (``mixed``: as a path mix,
-    `row_law`) and its ``below`` ones rests on. Where ``derivation`` read some hops sampled
-    (`crossover.CYCLE_PERSISTS` among its statements) every row states it: that a crossover so read leaves a row
-    unreached rests on the sample as its reaches do."""
+    `row_law`) and its ``below`` ones rests on. ``stated``: its derivation's statements once its reach is read; where
+    some hops were read sampled (`crossover.CYCLE_PERSISTS` among them) every row states it: that a crossover so read
+    leaves a row unreached rests on the sample as its reaches do."""
     return ([s.name for s in crossover.stated([r.crossover for r in reached] + list(below))]
             + ([crossover.CROSSOVER_PROBE.name] if reached else [])
             + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
-            + ([crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in derivation.stated else [])
+            + ([crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in stated else [])
             + ([crossover.PATH_MIX.name] if mixed else []))
 
 
@@ -1136,11 +1136,12 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     reasons, comparable, violations, laws = {}, [], {}, {}
     refused = isinstance(derivation, REFUSALS)
     if refused:
-        unsound_along_width, reach, past, below = {}, {}, {}, {}
+        unsound_along_width, reach, past, below, stated = {}, {}, {}, {}, ()
     else:
         unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
         reach = {key: applying for key, found in derivation.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+        stated = derivation.stated       # after its reach is read: the probes' statements are among them
         past = derivation.crossed_along("width", ratios, step=steps)
         below = {key: tuple(c for c in found if c.holds == "below")
                  for key, found in derivation.crossovers_along("width", step=steps).items()}
@@ -1212,7 +1213,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
-            "stated": reach_stated(derivation, reached, mixed, below.get(key, ())),
+            "stated": reach_stated(reached, mixed, below.get(key, ()), stated),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
