@@ -334,7 +334,7 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
 
     def run(kwargs: dict) -> tuple:
         before = len(derived)
-        checks = expect(conformance(case.graph(), DUAL, axis, **kwargs), case.deviations() + own, axis)
+        checks = expect(conformance(case.graph(), DUAL, axis, **kwargs), case.deviations_for(DUAL.name) + own, axis)
         assert len(derived) == before + 1       # the one derivation this run compares with
         return derived[-1], checks
     runs = []

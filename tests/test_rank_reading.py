@@ -1034,6 +1034,6 @@ def test_hyperp_on_the_grouped_case_conforms_along_groups():
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["grouped"]
     checks = validate.expect(validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs)),
-                             case.deviations(), "groups")
+                             case.deviations_for(HYPERP.name), "groups")
     assert all(c.undetermined is None for c in checks)
     assert validate.off(checks, case.allowance) == []

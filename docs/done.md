@@ -2290,5 +2290,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **Derived dropped-term floor (2026-12-03).** A change row led by its input's change is floored at its dropped term (`validate.dropped_term_led`, from draft #573, own step required at the row's exponent); the `HEAD_CHANGE` listings it derives removed (grouped, the transformer's width head; depth_read's kept under Muon only,
-  `Deviation.optimizer`) (findings 2026-12-03).
+- **Derived dropped-term floor (2026-12-03).** A change row led by its input's change is floored at its dropped term
+  (`validate.dropped_term_led`, from draft #573, own step required at the row's exponent); the `HEAD_CHANGE` listings it
+  derives removed (grouped, the transformer's width head; depth_read's kept under Muon only, `Deviation.optimizer`)
+  (findings 2026-12-03).

@@ -193,10 +193,11 @@ def _shift(reached, ratios, x) -> tuple[float, float]:
 
 def _beyond_floor(check, reached) -> list:
     """The crossovers moving ``check``'s slope past its bounds: a floor at its dropped term
-    (`validate.dropped_term_led`) already spans the unit-located ones."""
-    if check.bound is not None and check.bound.stated is crossover.UNIT_CROSSOVER_CONSTANT:
-        return [r for r in reached if not r.crossover.unit_located]
-    return list(reached)
+    (`validate.dropped_term_led`) already spans its own rule's unit-located ones."""
+    if check.bound is None or check.bound.stated is not crossover.UNIT_CROSSOVER_CONSTANT:
+        return list(reached)
+    return [r for r in reached if not (r.crossover.unit_located
+                                       and (r.crossover.tensor, r.crossover.quantity) == (check.name, "delta"))]
 
 
 def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, steps, gradient_scale, measure_kwargs,
@@ -556,11 +557,10 @@ def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[
     for case, identities in case_run_groups(cases, sorted(cases if kinds is None else kinds)):
         kwargs = {k: v for k, v in case.kwargs if k != "seeds"}
         ratios = extended(kwargs.pop("ratios", (1, 2, 4)))
-        expected = frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
-                             for dev in case.deviations())
         misses = {m.axis: m.why for m in case.misses}
-        runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset}, expected,
-                     misses.get(axis))
+        runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset},
+                     frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
+                               for dev in case.deviations_for(opt)), misses.get(axis))
                  for kind, axis, opt in identities]
     return runs
 

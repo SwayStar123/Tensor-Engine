@@ -1781,7 +1781,7 @@ def test_a_bounded_deviation_fires_beyond_its_offset():
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations(), "compression")
+                    case.deviations_for(ADAM.name), "compression")
     fired = _fired(checks, case.allowance, "param   pooled_bias ")
     assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
 
