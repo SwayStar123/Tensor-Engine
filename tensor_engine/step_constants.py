@@ -218,8 +218,9 @@ class Stat:
     # forward tensors only: its inner products across positions are a function of a fixed-size random draw (a random
     # fixed-size tensor varying per use, or one read through it), so they keep a Theta(1) spread over inits at any width
     random_gram: bool = False
-    # a parameter's input only: its uses' realised Gram is the one it carries, random by its own coordinates alone
-    # (i.i.d. draws: a dense input, a lookup of independent Gaussian rows; the constant 1); False: not derived
+    # read where the tensor is a parameter's input: its uses' realised Gram is the one it carries, random by its own
+    # coordinates alone (i.i.d. draws: a dense input, a lookup of independent Gaussian rows; the constant 1); False:
+    # not derived
     white: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
@@ -1811,7 +1812,8 @@ class StepConstants:
         estimates (`mean_response`, `GRADIENT_ENSEMBLE`), two parameters' overlap (`ParamStep.cross_factor`) drops a
         covariance of either sign, and a parameter's own term subtracts one proportional to its ratio; measured up to
         3x low where the uses are correlated (matrices that feed attention or are fed by repeated tokens), 0.9 for
-        the readout and the vector parameters of the tests' GPT, lower behind a narrow frozen map (`WHITE_USES`). ``curvature``: the Gauss-Newton second-order term of the
+        the readout and the vector parameters of the tests' GPT, lower behind a narrow frozen map (`WHITE_USES`).
+        ``curvature``: the Gauss-Newton second-order term of the
         loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
         is (diag p - pp') s / K per use, s its objective's seed) for a change isotropic over the classes and independent
         of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a
@@ -1980,7 +1982,7 @@ class _Entry:
             ratio = self.transform.action_ratio(replace(law, context=sc), self.betas)
         except FirstStepRefused as refusal:
             return refusal
-        if law.x is not None and not law.x.white:        # per draw of a latent too: stating is idempotent
+        if law.x is not None and not law.x.white:        # repeated per draw of a latent: stating is idempotent
             sc.state(WHITE_USES)
         return ratio
 
