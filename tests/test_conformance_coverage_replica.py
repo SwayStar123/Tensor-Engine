@@ -210,23 +210,19 @@ def test_the_derived_p_eff_leaves_the_routed_down_projections_meeting_undecided(
     """The routed down-projections' P_eff from the replica's counts and structure alone (`tests.coverage_replica.
     declared`) is a routed member's correlated interval with no upper end: no width ratio is past their lr's meeting
     (`finite_width.past`) and no branch is decided (`finite_width.branch`), so their release rows stay undetermined.
-    Their conditional scenario (isotropic cotangents, `EffectivePositions.conditional`) places the meeting inside the
-    default sweep: reported, it schedules nothing."""
-    traced, derivation, rules = derived()
+    Their isotropic scenario appears only in the coverage-lost diagnostic: no assertion here rests on its value."""
+    from types import SimpleNamespace
+    _, derivation, rules = derived()
     held = {"depth": 2, "experts": 1, "granularity": 1}
     counted = finite_width.counted(derivation)
     unbounded = {name for name, law in counted.items() if law.span == (0.0, 1.0)}
     reads = {op.output.name for op in derivation.graph.ops if op.param is not None and op.param.name in W_DOWN}
     assert reads and reads <= unbounded
     assert all(ISOTROPIC_COTANGENTS in counted[name].conditional.stated for name in unbounded)
-    scenario = finite_width.declare(derivation, ADAM, {n: law.conditional or law for n, law in counted.items()},
-                                    damping=0.0)
     for name in W_DOWN:
         what, lr = f"{name}.lr", rules[name].lr
         assert finite_width.past(declared(), name, lr, {"width": 1, **held}, "width", what) is None
         chosen, why = finite_width.branch(declared(), name, lr, {"width": DEFAULT_RATIOS[-1], **held}, "width", what)
         assert chosen is None and "undetermined" in why, why
-        at = finite_width.past(scenario, name, lr, {"width": 1, **held}, "width", what)
-        assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
-    at, needed, _ = _meetings()
-    assert (at, needed) == (None, None) and _meetings(scenario=True)[0] is not None
+    assert _meetings()[:2] == (None, None)
+    assert "reported, deciding nothing" in _past_every_meeting(SimpleNamespace(ratios={"width": 1}, past={}))

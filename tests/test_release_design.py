@@ -281,3 +281,21 @@ def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
             ("delta", "dec.stream"): (r,)}), ["dec.stream"])}
         proposed, why = design.proposal(design.START, derived, WIDTHS, 1, set())
         assert (proposed is None and why.startswith("undetermined: crossovers without an upper end")) == unbounded
+
+
+def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
+    """A crossover with no declared interval, certified past the largest float (inf, `Crossover.crossover`), has no
+    finite ratio: its row is refused as saturated, not read as at or above a width, and it proposes no count (no
+    division by inf); a premise undeclared (an interval without an upper end) stays the other, undetermined reason."""
+    from types import SimpleNamespace
+    from tensor_engine import Mono
+    found = crossover.Crossover("w", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
+                                math.inf, 2, Fraction(1), (), True, (), regime="step one")
+    r = crossover.Reach(found, crossover.LOWERS, Fraction(1))
+    record = design._row("engine", SimpleNamespace(delta={"dec.stream": Mono.of()}), ("delta", "dec.stream"), (r,),
+                         WIDTHS, {})
+    assert record["reasons"] == ["1 of 1 crossovers saturated (past the float range, no ratio), first claim at w"]
+    derived = {"engine": (None, SimpleNamespace(crossover_reach=lambda axis: {("delta", "dec.stream"): (r,)}),
+                          ["dec.stream"])}
+    proposed, why = design.proposal(design.START, derived, WIDTHS, 1, set())
+    assert proposed is None and why.startswith("saturated crossovers (past the float range")

@@ -64,16 +64,11 @@ class IdScope:
 
 @dataclass(frozen=True)
 class EffectivePositions:
-    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
-    estimate against that law's exact value (quadrature tails and step, a bracket's half-width or an approximation's
-    estimate; None: not estimated); ``bracket``: certified bounds on the exact value (up to floating-point rounding)
-    where computed; ``certified``: ``inverse`` is the law's own value, evaluated numerically (a quadrature of its exact
-    integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample, a Poissonized
-    count), which decides nothing (`span`); ``scope``: what the law asks of a read (None: nothing, the declarer's
-    premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
-    it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
-    zero, so the action is the moving rows' law times it, its meeting theirs); ``conditional``: the law under undeclared
-    premises (its stated names them), reported only; this one decides."""
+    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first). ``error``: its evaluation
+    error (None: not estimated); ``bracket``: certified bounds; ``certified``: ``inverse`` is the law's own value, not
+    an estimate (`span`); ``scope``: what the law asks of a read (`IdScope`; None: nothing); ``bounded``: P_eff <= the
+    read's uses per step T; ``moving``: the share of output rows with a nonzero gradient (d'Sd > 0); ``conditional``:
+    the law under undeclared premises, reported only (this one decides)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -262,22 +257,24 @@ def uncorrelated(graph, op, init: dict) -> str | None:
         return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
                 "space or a per-position weight shares across coordinates, not S = cI")
     if copied := [o.output.name for o in upstream if _copies(o)]:
-        return (f"{copied[0]} spreads an input with no growing axis across its coordinates (`Primitive.axis_links`): a "
-                "per-position gain they share, S = diag(g^2) given the data, not cI")
+        return (f"{copied[0]} spreads an input across coordinates growing along an axis it does not grow along "
+                "(`Primitive.axis_links`): a per-position gain they share, S = diag(g^2) given the data, not cI")
     return None
 
 
 def _copies(op) -> bool:
-    """Whether ``op`` spreads an input with no growing axis across a growing output axis it is no axis of
-    (`Primitive.axis_links`): its few entries copied across the coordinates, their share of each position's energy
-    not averaging out (a regroup or a repeat of a growing axis keeps every position's energy an average). Conservative:
-    a fixed-size input concatenated along a growing axis also fires, though it copies nothing."""
+    """Whether ``op`` spreads an input across a growing output axis it is no axis of (`Primitive.axis_links`) while
+    the input's coordinates do not grow along that axis: on that axis's ray its few entries are copied across the
+    coordinates, their share of each position's energy not averaging out (a regroup or a repeat of a growing axis keeps
+    every position's energy an average). Checked per axis, as each law is read along one axis at a time.
+    Conservative: a fixed-size input concatenated along a growing axis also fires, though it copies nothing."""
     links = of(op).axis_links(op)
     for k, dim in enumerate(op.output.dims):
         linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
-        if dim.size.powers and any(i not in linked and not any(d.size.powers for d in t.dims)
-                                   for i, t in enumerate(op.inputs)):
-            return True
+        for axis in (a for a, p in dim.size.powers if p > 0):
+            if any(i not in linked and sum(p for d in t.dims for a, p in d.size.powers if a == axis) <= 0
+                   for i, t in enumerate(op.inputs)):
+                return True
     return False
 
 

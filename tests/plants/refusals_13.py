@@ -85,8 +85,10 @@ def _along(axis: str):
 def _dense(act: str | None, dropout: bool = False):
     """dense x (32) -> ``act`` (None: none; "gain": times a position embedding's row; "table": times a fixed
     per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied
-    across x's coordinates; "mix": a position-wise mix of dense values (4 x 32) by dense weights (4); "regroup": dense
-    (4 heads x 8) regrouped to 32) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
+    across x's coordinates; "heads": a dense per-position gain on a heads axis (base 1) copied across a width axis,
+    times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
+    weights (4); "regroup": dense (4 heads x 8) regrouped to 32) -> W (width) -> (``dropout``) -> head, 128 uses per
+    step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -99,6 +101,11 @@ def _dense(act: str | None, dropout: bool = False):
     elif act == "expand":
         gain = g.expand(g.input("s", g.dim("one", base_size=1), encoding="dense"), (d,), "copied", new=())
         x = g.mul(gain, x, "gained")
+    elif act == "heads":
+        hh, w = g.dim("hh", heads=1, base_size=1), g.dim("w", width=1, base_size=32)
+        gain = g.expand(g.input("s", hh, encoding="dense"), (hh, w), "copied", new=(1,))
+        x = g.reshape(g.mul(gain, g.input("v", (hh, w), encoding="dense"), "gained"),
+                      (g.dim("hw", heads=1, width=1, base_size=32),), "regrouped")
     elif act == "mix":
         k = g.dim("k", base_size=4)
         x = g.mix(g.input("w", k, encoding="dense"), g.input("v", (k, d), encoding="dense"), k, "mixed")
@@ -142,13 +149,14 @@ PLANTS = {
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED)]),     # a conditional's own conditional
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
-    # embedding's row, a fixed per-position table or a dense per-position scalar copied across its coordinates, or a
-    # mix weighting dense values by dense weights over 4 (orthogonal uses, unequal variances), of tanh of a random
-    # linear map of it (S its sample Gram); clean: of dense data itself
+    # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates or a gain
+    # on a heads axis copied across a width axis, or a mix weighting dense values by dense weights over 4 (orthogonal
+    # uses, unequal variances), of tanh of a random linear map of it (S its sample Gram); clean: of dense data itself
     "tensor_engine.effective_positions:uncorrelated": tuple(
         Plant(lambda d=d: _uncorrelated(d()), lambda: _uncorrelated(_dense(None)))
         for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
-                  lambda: _dense("expand"), lambda: _dense("linear"), lambda: _dense("mix"))),
+                  lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("linear"),
+                  lambda: _dense("mix"))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,

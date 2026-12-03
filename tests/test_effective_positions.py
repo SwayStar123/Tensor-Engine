@@ -627,13 +627,24 @@ def test_uncorrelated_needs_no_entry_copied_across_coordinates():
     from tensor_engine.assumptions import DataLaw
     from tests.plants.refusals_13 import _dense, _op
     d = _dense("expand")
-    assert "copied spreads an input with no growing axis" in ep.uncorrelated(d.graph, _op(d, "W"),
-                                                                              provenance.zero_set(d))
+    assert "copied spreads an input" in ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
     assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
     d = _dense("regroup")     # every entry its own coordinate: each position's energy still averages
     assert ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d)) is None
     assert finite_width.counted(d, DataLaw())["W"].span == (1 / 128, 1 / 128)
+
+
+def test_uncorrelated_checks_a_copy_along_each_axis_its_output_grows_on():
+    """A per-position gain on a heads axis (base 1) copied across a width axis, times dense features over both: the
+    gain grows along heads, but a law is read along one axis at a time, and along width (heads held) one gain scales
+    every feature at a position (S = diag(g^2) given the data, P_eff 5/3 at gains (1, 2), not T = 2). Refused."""
+    from tensor_engine import finite_width, provenance
+    from tensor_engine.assumptions import DataLaw
+    from tests.plants.refusals_13 import _dense, _op
+    d = _dense("heads")
+    assert "copied spreads an input" in ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
+    assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
 
 
 def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():

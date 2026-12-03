@@ -70,8 +70,13 @@ def _ratio(reach):
 
 
 def _unbounded(found):
-    """Whether a crossover, or its declared step-one interval, has no upper end (a premise undeclared)."""
-    return found.crossover == math.inf or found.span is not None and found.span[1] == math.inf
+    """Whether a crossover's declared step-one interval has no upper end (a premise undeclared)."""
+    return found.span is not None and found.span[1] == math.inf
+
+
+def _saturated(found):
+    """Whether a crossover with no interval is saturated: certified past the largest float, no finite ratio."""
+    return found.span is None and found.crossover == math.inf
 
 
 def _separation(fit, decayed, mapping):
@@ -161,6 +166,10 @@ def _row(arm, derivation, key, reached, widths, cache):
         record["reasons"].append("law undetermined: a step-one crossover's interval has no upper end (a premise "
                                  f"undeclared; it rests on {', '.join(record['premises'])})")
         return record
+    if saturated := [r.crossover for r in reached if _saturated(r.crossover)]:
+        record["reasons"].append(f"{len(saturated)} of {len(reached)} crossovers saturated (past the float range, "
+                                 f"no ratio), first {saturated[0].claim} at {saturated[0].tensor}")
+        return record
     if unit:
         worst = max(unit, key=lambda r: math.inf if _ratio(r) is None else _ratio(r))
         at = "unknown ratio" if _ratio(worst) is None else f"x{_ratio(worst):.4g} = width {_ratio(worst) * widths[0]:.0f}"
@@ -230,14 +239,15 @@ def proposal(layout, derived, widths, steps, failing):
     ``failing`` row ({(arm, quantity, tensor)}: a refusal its window does not explain, such as a decay bound without
     power on K), scales its own count by 1 / max(ratio, 1) (uses per step: positions; the vocabulary: the head's
     fan-out), rounded down to the grid strictly. A proposal, which the next derivation verifies: nothing rests on the
-    crossover's linearity in the count. A crossover without an upper end (a premise undeclared) proposes nothing."""
-    uses, vocab, stuck, unbounded = layout.uses, layout.vocab, [], []
+    crossover's linearity in the count. A crossover without an upper end (a premise undeclared) or saturated proposes
+    nothing."""
+    uses, vocab, stuck, unbounded, saturated = layout.uses, layout.vocab, [], [], []
     for arm, derivation, positions in _derivations(derived):
         for name in positions:
             for quantity in coord.QUANTITIES:
                 for r in _reaches(derivation, (quantity, name), steps):
-                    if _unbounded(r.crossover):
-                        unbounded.append(str(r.crossover))
+                    if _unbounded(r.crossover) or _saturated(r.crossover):
+                        (unbounded if _unbounded(r.crossover) else saturated).append(str(r.crossover))
                         continue
                     if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue
@@ -251,6 +261,8 @@ def proposal(layout, derived, widths, steps, failing):
                         stuck.append(str(r.crossover))
     if unbounded:
         return None, f"undetermined: crossovers without an upper end (a premise undeclared): {sorted(set(unbounded))}"
+    if saturated:
+        return None, f"saturated crossovers (past the float range, no ratio to scale by): {sorted(set(saturated))}"
     if stuck:
         return None, f"crossovers whose counts the design does not set: {sorted(set(stuck))}"
     if uses < 2 or vocab < 2:
