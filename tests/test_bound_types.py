@@ -51,8 +51,10 @@ def _upper_terms(op, graph, a, table):
                 p = rules.ParamScales(p.sigma, None, p.grown)
             noisy = channel in rules.NOISE_CHANNELS
             call_a = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
-            with shifted(tagging(unattained, op, direction, 1, [])):
+            unlisted = {}
+            with shifted(tagging(unattained, op, direction, 1, [], unlisted)):
                 terms = Symbolic().run(op, direction, channel, call_a, p, present, sign) or []
+            assert not unlisted, sorted(unlisted.values())
             for f in terms:
                 factors = [tuple(Key(op.kind, direction, source, index, f.role) for source, index in factor)
                            for factor in f.factors]

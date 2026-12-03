@@ -198,7 +198,19 @@ class Unattained:
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
-        with `Claim.unattained`); a reading no term of which has an entry raises."""
+        with `Claim.unattained`); a reading no term of which has an entry raises (`unlisted`)."""
+        found = self.listed_upper(claim, op, direction)
+        if found is None:
+            raise DerivationError(self.unlisted(claim, op, direction))
+        return found
+
+    @staticmethod
+    def unlisted(claim, op: Op, direction: str) -> str:
+        return (f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound with no "
+                "positivity.ATTAINS entry there")
+
+    def listed_upper(self, claim, op: Op, direction: str) -> frozenset[Key] | None:
+        """`upper`, None for a reading no term of which has an entry."""
         if claim.bounds is not Bounds.UPPER or claim.unattained or not claim.terms or requirement_read():
             return frozenset()          # no term read, or a requirement's: it reaches no result
         prefix = role_prefix(op)
@@ -206,8 +218,7 @@ class Unattained:
                     if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
                 for i in claim.term_indices or range(len(claim.terms))}
         if not any(rows.values()):
-            raise DerivationError(f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound "
-                                  "with no positivity.ATTAINS entry there")
+            return None
         out = set()
         for i, listed in rows.items():
             if not listed:
@@ -232,11 +243,13 @@ class Unattained:
                     found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
         return frozenset(found)
 
-    def terms(self, claim, op: Op, direction: str) -> frozenset[int]:
-        """The unattained term indices of a reading of ``claim`` at op."""
+    def terms(self, claim, op: Op, direction: str) -> frozenset[int] | None:
+        """The unattained term indices of a reading of ``claim`` at op; None for an unlisted reading (`listed_upper`),
+        an error only where its terms reach a result (`bound_types.typed_run`)."""
         if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph):
             return frozenset(claim.term_indices or range(len(claim.terms)))
-        return frozenset(key.index for key in self.upper(claim, op, direction))
+        found = self.listed_upper(claim, op, direction)
+        return None if found is None else frozenset(key.index for key in found)
 
 
 class InitStructure:
