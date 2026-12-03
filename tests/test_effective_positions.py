@@ -511,3 +511,32 @@ def test_a_routed_p_eff_is_the_mean_inverse_use_count(positions, top, members):
     from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
     assert {UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(found.stated)    # its premises, stated
     assert (BALANCED_EXPOSURE in found.stated) == (q < 1)                        # independent selection, if routed
+
+
+@pytest.mark.parametrize("positions, exposure", [(128, 1.0), (128, 0.5), (8, 0.25)])
+def test_correlated_certifies_only_the_interval_up_to_the_routed_count(positions, exposure):
+    """`correlated`'s 1/P_eff interval is [`routed`'s, 1], its midpoint uncertified (deciding no side), under
+    `ISOTROPIC_COTANGENTS` (and `BALANCED_EXPOSURE` where routed), the structural reason stated first."""
+    from tensor_engine.assumptions import BALANCED_EXPOSURE
+    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, correlated, routed
+    found = correlated(positions, exposure, "a test's reason")
+    low = routed(positions, exposure).inverse
+    assert found.span == (low, 1.0) and not found.certified and found.bounded
+    assert found.inverse == pytest.approx((low + 1) / 2, rel=1e-15) and found.error == pytest.approx((1 - low) / 2)
+    assert "a test's reason" in found.stated[0].statement and ISOTROPIC_COTANGENTS in found.stated
+    assert (BALANCED_EXPOSURE in found.stated) == (exposure < 1)
+
+
+def test_isotropic_cotangents_put_the_kernel_p_eff_in_the_correlated_interval_and_others_need_not():
+    """`from_kernels` at correlated input Grams (Wishart plus a shared mean) and isotropic Gaussian cotangents lies in
+    `correlated`'s interval (1/P_eff >= 1/T, Cauchy-Schwarz); two uses correlated 0.9 with opposite cotangents fall
+    outside it (P_eff = 20 > T = 2), so the upper end needs the isotropy it states."""
+    from tensor_engine.effective_positions import correlated, from_kernels
+    rng = np.random.default_rng(7)
+    for t in (2, 5, 16):
+        a = rng.normal(size=(t, t + 3))
+        gram = a @ a.T / (t + 3) + np.ones((t, t))
+        low, high = correlated(t, 1.0, "a test's reason").span
+        assert low <= from_kernels(gram, rng.normal(size=(t, 4000))).inverse <= high
+    opposite = from_kernels([[1.0, 0.9], [0.9, 1.0]], [1.0, -1.0])
+    assert opposite.value == pytest.approx(20.0) and opposite.inverse < correlated(2, 1.0, "").span[0]

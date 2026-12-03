@@ -15,7 +15,7 @@ import pytest
 from tensor_engine import ADAM, finite_width
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
-from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
+from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS
 from tensor_engine.effective_positions import declared as declared_positions
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
@@ -28,10 +28,10 @@ LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 # the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
 MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
-# what the dense reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and depth
-# do not establish
-PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
-            "which the replica does not establish")
+# what the reads' meetings rest on (`finite_width.counted`): structure establishes no replica read's uses
+# uncorrelated, so only the interval up to its routed count's meeting is certified, under the stated isotropic cotangents
+PREMISES = (f"each read's meeting is certified only up to its routed count's, under the stated "
+            f"{ISOTROPIC_COTANGENTS.name}: structure establishes none of its uses uncorrelated")
 
 
 @functools.cache
@@ -163,7 +163,7 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
         (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
                      ("update", name))
         assert update.undetermined is None and math.isfinite(update.engine), update     # a decided numerical check
-        assert {BALANCED_EXPOSURE, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(update.stated), update.stated
+        assert {BALANCED_EXPOSURE, ISOTROPIC_COTANGENTS} <= set(update.stated), update.stated
 
 
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):

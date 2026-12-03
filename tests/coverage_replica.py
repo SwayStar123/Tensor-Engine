@@ -43,8 +43,7 @@ def derived():
 @cached.cache
 def declared():
     """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
-    from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
-    the routed law's stated premises (`effective_positions.routed`)."""
+    as `finite_width.counted` derives it from its counts and structure (`effective_positions.of_read`)."""
     _, derivation, _ = derived()
     return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
 

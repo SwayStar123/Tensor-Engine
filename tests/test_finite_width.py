@@ -704,13 +704,36 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
     assert spans(unlocated) == {(0.0, math.inf)}
 
 
-def test_counted_reads_each_sign_reads_uses_per_step_at_its_exposure():
-    """A traced MoE (`tests.test_frontend_moe`): `counted` gives each sign read `routed` over the example's tokens per
-    step, at its member's k / N (the experts' 2 of 4) or 1 (the router and head, dense)."""
-    from tensor_engine.effective_positions import routed
+def test_counted_derives_each_reads_p_eff_from_its_structure():
+    """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step): `counted` gives the router,
+    whose input is the embedding's row, the exact collision count over its 8 uses; the experts (2 of 4) and the head,
+    whose inputs read the ids through a route, only `correlated`'s certified interval [1, `routed`'s count]; a read of
+    i.i.d. dense inputs keeps `routed`'s count (`test_conformance_coverage._dense`)."""
+    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, routed
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     tokens = math.prod(TOKENS(None)[0].shape)
-    expected = {"router.weight": 1.0, "up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}
-    assert {name: law.inverse for name, law in fw.counted(d).items()} == {
-        name: routed(tokens, q).inverse for name, q in expected.items()}
+    found = fw.counted(d)
+    assert set(found) == {"router.weight", "up", "down", "head.weight"}
+    router = found.pop("router.weight")
+    assert router.certified and router.inverse == collisions(1, tokens, vocab=32).inverse < 1 - 1e-9
+    assert router.value < tokens
+    for name, q in {"up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}.items():
+        law = found[name]
+        assert not law.certified and law.span == (routed(tokens, q).inverse, 1.0), name
+        assert law.stated[0].name == "correlated uses" and ISOTROPIC_COTANGENTS in law.stated
+
+
+def test_counted_reads_the_declared_token_law():
+    """The router's collision count at a declared Zipf token law is `collisions`' at that law (below the uniform's); a
+    token law of the wrong size is refused."""
+    from tensor_engine.assumptions import DataLaw
+    from tests.test_frontend_moe import TOKENS, _trace
+    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
+    tokens = math.prod(TOKENS(None)[0].shape)
+    zipf = 1 / np.arange(1, 33)
+    data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()))
+    router = fw.counted(d, data)["router.weight"]
+    assert router.inverse == collisions(1, tokens, list(data.tokens)).inverse > collisions(1, tokens, vocab=32).inverse
+    with pytest.raises(DerivationError, match="DataLaw.tokens has 31 entries for the 32 ids"):
+        fw.counted(d, DataLaw(tokens=(1 / 31,) * 31))

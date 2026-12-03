@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-03 — Token collisions and token mixing: P_eff is derived only where structure fixes the input Gram
+
+`finite_width.counted` read every sign read's P_eff as its use count T (`routed`, uncorrelated uses stated). Uses whose
+input is a function of token ids collide (repeated ids share a row), and token mixing (attention) adds shared means.
+Measured kernel P_eff (`from_kernels`, sample-corrected, CPU dense Llama, 8 x 16 uniform ids over 256, T = 128, 16
+seeds): block 0's Q / K / V (input a norm of the embedding's row) 84.5 / 84.9 / 86.6, the exact collision count 85.97;
+past attention 35-85, falling with depth (block 3's V 35.1, its MLP 49.6), below the collision count, so the "dense
+meetings at 2.1x" reading of #572 (P 85.6 everywhere) holds for no general class of read.
+Now `effective_positions.of_read` derives per read: the exact collision law where its scope holds (a dense read of a
+coordinate-carrying odd map of a fresh lookup, at the stated `DataLaw` token and target laws); the routed count where
+structure makes the uses uncorrelated (`uncorrelated`: no lookup input, every op position-wise); else only the
+interval 1 <= P_eff <= the routed count (`correlated`; its upper end by Cauchy-Schwarz under stated isotropic
+cotangents, which a test shows are needed: correlated cotangents give P_eff > T). The meeting is then certified
+only up to the old one: dense Llama's deep reads [0.018, 6.25]x the base fan (was 6.25x), block 0's Q / K / V 4.19x;
+every replica read follows rotary attention, so each replica meeting is [~0, old]x (3.13x for the 64-fan dense
+reads): "3.13x -> 2.1x" is not derivable. Executed: the shipped collision prediction follows the lookup reads and
+rejects P_eff = T; past attention 64 held-out seeds reject T at every read and the collision count at some
+(`test_finite_width_executed`).
+Replica routers, `experiments/router_change_terms.py` (#572's script) at held-out seeds 100-107, before any
+measurement the collision hypothesis predicted P 85.97 (own slope -0.255) and, for ids uniform over 32 of the 256,
+P 26.0: measured own slopes -0.245 / -0.265 / -0.260 / -0.277 (se 0.012-0.022) and inverted P_eff 82-96 at 256 ids;
+P_eff 27-32 at 32 ids. So the routers read close to the collision count (slightly above it at 32 ids), unlike the
+dense Llama's deep reads; why (their input's attention share at init) is not derived. Open: the input Gram past token
+mixing at init, which would make these intervals points.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

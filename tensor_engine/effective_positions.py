@@ -8,6 +8,7 @@ traces (which is its upper bound when the cotangents are isotropic, P300 #8).
 """
 from __future__ import annotations
 
+import functools
 import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -18,11 +19,12 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
+from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, DataLaw, Stated
+from .errors import DerivationError
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
-from .provenance import init_provenance, zero_params
+from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
 from .primitives.base import PARAM
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
@@ -209,6 +211,79 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
     selection = (BALANCED_EXPOSURE,) if q < 1 else ()
     return EffectivePositions(-math.expm1(positions * math.log1p(-q)) / (positions * q) if q < 1 else 1 / positions,
                               (*selection, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS, SIGN_LAW), bounded=True)
+
+
+ISOTROPIC_COTANGENTS = Stated(
+    "isotropic cotangents",
+    "a read's output cotangents are rotation-invariant across its uses and independent of its inputs, so for every "
+    "input Gram S over M uses E[|Sd|^2 / d'Sd] >= E[d'Sd / |d|^2] = tr S / M (Cauchy-Schwarz): 1/P_eff >= E[1/M], "
+    "with the uses' mean input energy independent of M; a backward that mixes positions (attention) can break it")
+
+
+def uncorrelated(graph, op, init: dict) -> str | None:
+    """Why structure does not establish `UNCORRELATED_INPUTS` for the read ``op`` at init ``init`` (`derive`'s zero
+    set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
+    distinct uses are orthogonal."""
+    found, inputs = position_mean((op.inputs[0],), init_provenance(graph, init))
+    if found == ZERO:
+        return None
+    what = "share a mean" if found == SHARED else "are not shown orthogonal (ids, positions or fixed tables)"
+    return f"its uses' inputs ({', '.join(inputs) or 'no data input'}) {what} (`provenance.position_mean` {found})"
+
+
+def correlated(positions: int, exposure: float, why: str, against: str | None = None) -> EffectivePositions:
+    """P_eff of a read over ``positions`` uses per step at ``exposure`` (`routed`'s) whose uses structure does not
+    establish uncorrelated (``why``, `uncorrelated`): only the interval [1, `routed`'s count] is certified (1/P_eff
+    <= 1 for every law; >= E[1/M] under `ISOTROPIC_COTANGENTS`, which ``against`` names structure contradicting:
+    then the upper end is stated, not established), its midpoint deciding no side."""
+    count = routed(positions, exposure)
+    law = Stated("correlated uses", f"uncorrelated uses not established by structure ({why}): P_eff in "
+                 f"[1, {count.value:.6g}], the routed count its upper end, no value inside derived"
+                 + ("" if against is None else f"; that end's isotropic cotangents not established: {against}"))
+    selection = (BALANCED_EXPOSURE,) if exposure < 1 else ()
+    return EffectivePositions((count.inverse + 1) / 2, (law, *selection, ISOTROPIC_COTANGENTS, SIGN_LAW),
+                              (1 - count.inverse) / 2, (count.inverse, 1.0), certified=False, bounded=True)
+
+
+def _against_isotropy(graph, op, data: DataLaw) -> str | None:
+    """What contradicts `ISOTROPIC_COTANGENTS` for the read ``op``: an op downstream mixing positions in the backward
+    (`PositionMap.rows`), or a skewed target law (a cotangent mean shared by every use); None: nothing."""
+    found = [f"{o.output.name} mixes positions downstream" for t in graph.downstream_tensors([op.output])
+             if (o := t.producer) is not None and o is not op and position_map(o).rows != 1][:1]
+    if data.targets is not None and max(data.targets) - min(data.targets) > 0:
+        found.append("the declared target law is skewed (a shared cotangent mean)")
+    return "; ".join(found) or None
+
+
+def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw) -> EffectivePositions:
+    """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s), derived from structure and
+    the stated ``data`` law: `collisions` where it covers the read (`EffectivePositions.misses`, a dense read: exposure
+    1) at ``data``'s token law (None: uniform over the lookup's ids) and target law; `routed` where its uses are
+    uncorrelated by structure (`uncorrelated`); else `correlated`'s interval. ``init``: `derive`'s zero set."""
+    lookup = _lookup(op, zero_params(graph, init))[0]
+    against = _against_isotropy(graph, op, data)
+    if lookup is None:
+        found = uncorrelated(graph, op, init)
+        return routed(positions, exposure) if found is None else correlated(positions, exposure, found, against)
+    if exposure < 1:
+        return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}) of {lookup.output.name}'s "
+                          "ids: its selection follows the id", against)
+    dims = lookup.inputs[0].dims
+    if any(d.base_size is None for d in dims):
+        return correlated(positions, exposure, f"the ids of {lookup.output.name} at the base build are unknown",
+                          against)
+    ids = math.prod(d.base_size for d in dims)
+    if data.tokens is not None and len(data.tokens) != ids:
+        raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(data.tokens)} entries for the {ids} ids of "
+                              f"{lookup.output.name}")
+    law = _collision_law(positions, ids, data.tokens, data.targets)
+    why = law.misses(graph, op, init)
+    return law if why is None else correlated(positions, exposure, why, against)
+
+
+@functools.cache
+def _collision_law(positions: int, ids: int, tokens, targets) -> EffectivePositions:
+    return collisions(1, positions, tokens, vocab=None if tokens is not None else ids, targets=targets)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:

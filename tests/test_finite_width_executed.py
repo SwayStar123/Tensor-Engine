@@ -1,7 +1,7 @@
 """P300 (8)'s finite-width law of the first sign step against the executed step on the shipped path: released models at
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
 change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
-`finite_width.SignAction`), and the shipped prediction (`effective_positions.collisions`, `finite_width.report`) on the
+`finite_width.SignAction`), and the shipped prediction (`finite_width.counted`, `finite_width.report`) on the
 reads it covers. Premise: Adam at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's
 first-step u = eps / RMS(g), eps its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on
 damped rows).
@@ -27,7 +27,7 @@ from scipy import stats
 
 from tensor_engine import ADAM
 from tensor_engine.effective_positions import collisions, declared
-from tensor_engine.finite_width import AFTER, SignAction, report
+from tensor_engine.finite_width import AFTER, SignAction, counted, report
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
                                         paired_slopes)
@@ -48,6 +48,7 @@ FEW = 1                 # 16 tokens: widths 256-1024 are past every matrix's mee
 PAST = (8, 16, 32)
 SEEDS = range(12)       # power: at 8 a wrong prediction (KDA b_proj, no 1/n) fell inside band + REJECT_SE se
 READS = range(64)       # kernel-read seeds: their 1/P_eff is skewed (~1 at 12 seeds), the bootstrap's minimum
+HELD = range(1000, 1064)    # the reads past token mixing: seeds none of their probes saw
 
 
 @cache
@@ -187,15 +188,18 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 
 def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
-    """`finite_width.report` at the collision P_eff determines exactly the lookup reads; there the executed slope
-    follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
+    """`finite_width.counted` derives the collision P_eff (certified) for exactly the lookup reads; there
+    `finite_width.report` determines them and the executed slope follows both its law (lr(n) A(n)) and its delivered
+    steps across the widths."""
     model, _, steps = crossing
-    p = collisions(BATCH, SEQ, vocab=VOCAB)
     r = _release(model)
-    reads = {x.param: x for x in report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0)
-             if x.undetermined is None}
+    derived = counted(r.derivation)
+    reads = {x.param: x for x in report(r.derivation, ADAM, derived, "width", CROSSING, damping=0.0)
+             if x.law is not None and x.law.positions.certified}
     assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
+    p = collisions(BATCH, SEQ, vocab=VOCAB)
     for name, read in reads.items():
+        assert read.law.positions.inverse == p.inverse
         delivered = {w.fan_in: w.step[0] for w in read.widths}
         assert all(w.step[0] == w.step[1] for w in read.widths)
         for predicted in (lambda s: law_change(s, p), lambda s: delivered[s.n]):
@@ -240,9 +244,11 @@ def test_block_zero_p_eff_is_the_collision_count(model):
     collision count's within the bootstrap-t band of the mean (the reads are skewed), and the hard count's band
     excludes it."""
     release = _release(model)
-    expected = collisions(BATCH, SEQ, vocab=VOCAB).inverse
     names = lookup_matrices(release.traced.graph)
-    assert names
+    derived = counted(release.derivation)
+    (expected,) = {derived[op.output.name].inverse for op in release.traced.graph.ops
+                   if op.param is not None and op.param.name in names}
+    assert names and expected == collisions(BATCH, SEQ, vocab=VOCAB).inverse
     steps = [first_steps(release, CROSSING[-1], seed, names, batch=BATCH, seq=SEQ) for seed in READS]
     ones = np.ones(len(READS))      # the bootstrap-t of mean(read) / 1: of the mean
     for name in names:
@@ -251,3 +257,29 @@ def test_block_zero_p_eff_is_the_collision_count(model):
         assert lo <= read.mean() <= hi, (name, lo, hi, read.mean())
         lo, hi = bands.ratio_bootstrap(read, ones, 1 / (BATCH * SEQ), len(names))
         assert not lo <= read.mean() <= hi, (name, lo, hi, read.mean())
+
+
+def test_reads_past_token_mixing_sit_in_their_interval_below_the_collision_count():
+    """Dense Llama, held-out seeds: every normed-input read past attention gets `correlated`'s interval from
+    `finite_width.counted`, and its kernel 1/P_eff (averaged over HELD seeds) is not below the interval's lower end
+    1/T (P_eff <= T, under isotropic cotangents) within the bootstrap-t band. Planted wrong counts: the hard count T
+    (`routed`, uncorrelated uses) is rejected at every read, and the collision count at some (token mixing correlates
+    the uses beyond repeated ids), so neither may stand in for the interval."""
+    release = _release("llama dense")
+    graph = release.traced.graph
+    names = [name for name in normed_input_matrices(graph) if name not in lookup_matrices(graph)]
+    derived = counted(release.derivation)
+    reads = {op.param.name: derived[op.output.name] for op in graph.ops if op.param is not None and op.param.name in names}
+    uses, collision = 1 / (BATCH * SEQ), collisions(BATCH, SEQ, vocab=VOCAB).inverse
+    assert names and all(r.span == (uses, 1.0) and not r.certified for r in reads.values())
+    steps = [first_steps(release, CROSSING[1], seed, names, batch=BATCH, seq=SEQ) for seed in HELD]
+    ones = np.ones(len(HELD))
+    below = []
+    for name in names:
+        read = np.array([by[name].kernels.inverse for by in steps])
+        lo, hi = bands.ratio_bootstrap(read, ones, uses, len(names))
+        assert hi < read.mean(), (name, lo, hi, read.mean())      # above 1/T (in the interval), and T rejected
+        lo, hi = bands.ratio_bootstrap(read, ones, collision, len(names))
+        if hi < read.mean():
+            below.append(name)
+    assert below, "the collision count stands at every read past token mixing"

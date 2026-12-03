@@ -5,7 +5,8 @@ from functools import cache
 
 import numpy as np
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, provenance
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, provenance
+from tensor_engine.assumptions import DataLaw
 from tensor_engine import effective_positions as ep
 from tensor_engine import finite_width as fw
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, IdScope
@@ -78,6 +79,28 @@ def _along(axis: str):
     return fw._along(c, fw.SignAction(_p()), fan_in)
 
 
+def _dense(act: str | None):
+    """dense x (32) -> ``act`` (None: none) -> W (width) -> head, 128 uses per step, derived."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=32)
+    x = g.input("x", d, encoding="dense")
+    x = x if act is None else g.act(x, act, "act")
+    g.loss(g.linear(g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128), g.dim("out", base_size=10),
+                    "head", base_uses=128))
+    return derive_for(g, ADAM)
+
+
+def _uncorrelated(d):
+    return ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
+
+
+def _of_read(tokens: int):
+    """The norm case's read W under ``tokens`` uniform token probabilities (its lookup has 256 ids)."""
+    d = _scoped()
+    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0,
+                      DataLaw(tokens=(1 / tokens,) * tokens))
+
+
 PLANTS = {
     # ---- effective_positions ---------------------------------------------------------------------------------------
     "tensor_engine.effective_positions:EffectivePositions.__post_init__": guards(
@@ -85,6 +108,13 @@ PLANTS = {
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
+    # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids; clean: of dense data itself
+    "tensor_engine.effective_positions:uncorrelated": (Plant(lambda: _uncorrelated(_dense("gelu")),
+                                                             lambda: _uncorrelated(_dense(None))),
+                                                       Plant(lambda: _uncorrelated(_scoped()),
+                                                             lambda: _uncorrelated(_dense(None)))),
+    # fault: a token law over 128 ids for a lookup of 256; clean: over 256
+    "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), [(128,)], DerivationError),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

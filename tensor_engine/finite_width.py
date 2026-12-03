@@ -22,10 +22,10 @@ from typing import ClassVar, NamedTuple
 from scipy import integrate
 
 from . import primitives, provenance
-from .assumptions import Stated
+from .assumptions import DataLaw, Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions, routed
+from .effective_positions import EffectivePositions, of_read
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 
@@ -364,24 +364,27 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
     return first, replace(c, regime="past step one")
 
 
-def counted(d) -> dict[str, EffectivePositions]:
-    """Every sign read's P_eff from its own counts (`effective_positions.routed`), for `declare`: over the uses per step
-    its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense read's is 1). A read
-    with an unknown count at the base build, or whose route recorded no exposure, is left out (`declare` then records
-    it as undeclared); one whose crossovers count differently, or whose uses carry several exposures, is refused."""
+def counted(d, data: DataLaw | None = None) -> dict[str, EffectivePositions]:
+    """Every sign read's P_eff for `declare` (`effective_positions.of_read`, at ``data``'s laws, default uniform) over
+    the uses per step its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1).
+    Left out (undeclared): an unknown count or exposure. Refused: crossovers counting differently, several exposures."""
+    data = data or DataLaw()
+    init = provenance.zero_set(d)
     out = {}
-    for op in d.graph.ops:
-        if op.param is None or op.param.name not in d.params:
-            continue
-        counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
-                  and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
-        shares = {1 if share is None else share.constant for share in d.params[op.param.name].geometry.routed} or {1}
-        if len(counts - {None}) > 1 or len(shares) > 1:
-            raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
-                                  f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
-        if len(counts) == 1 and None not in counts | shares:
-            (count,), (share,) = counts, shares
-            out[op.output.name] = routed(count, float(share))
+    with provenance.memoized(init):
+        for op in d.graph.ops:
+            if op.param is None or op.param.name not in d.params:
+                continue
+            counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
+                      and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
+            shares = {1 if share is None else share.constant
+                      for share in d.params[op.param.name].geometry.routed} or {1}
+            if len(counts - {None}) > 1 or len(shares) > 1:
+                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
+                                      f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
+            if len(counts) == 1 and None not in counts | shares:
+                (count,), (share,) = counts, shares
+                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data)
     return out
 
 
