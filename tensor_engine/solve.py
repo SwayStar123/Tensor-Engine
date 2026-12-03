@@ -359,6 +359,9 @@ class Pretrain:
     # by run (its parameters and multipliers, `_pretraining_groups`), the resolved assumptions it derives from instead
     # (`_rederive`: an ablation applied in the run too)
     runs: Mapping[tuple[str, ...], Assumptions] = field(default_factory=dict)
+    # its own derivation's assumptions are a run's resolved ones as given (a ``runs`` entry): `derive_for` applies no
+    # optimizer defaults (`_for`) over them, so an ablated member reaches the run's solve
+    as_given: bool = False
 
 
 @dataclass
@@ -3479,7 +3482,9 @@ def _rederive(d: Derivation, assumptions: Assumptions, optimizer=None, *, graph:
               runs: Mapping[tuple[str, ...], Assumptions] | None = None, for_optimizer: bool = False) -> Derivation:
     """``d`` derived again (by `derive`, or `derive_for` under ``optimizer`` if ``for_optimizer``) from
     ``assumptions`` (its resolved ones, altered) on ``graph`` (its source), its pretraining runs from its own record
-    (`Derivation.pretrain`, the record's runs included) or, by run, from ``runs``."""
+    (`Derivation.pretrain`, the record's runs included) or, by run, from ``runs``. Every shipped re-derivation goes
+    through it but `exchange.order_point`'s, which certifies and so derives uncertified (`_uncertified`) from its
+    caller's arguments and the record."""
     pretrain = _pretrain_of(d) if runs is None else replace(_pretrain_of(d), runs=runs)
     graph = d.source if graph is None else graph
     if for_optimizer:
@@ -3917,8 +3922,8 @@ def _uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_indepen
     """`derive_for` before its exchanges are certified (`exchange.certify`), its pretraining runs derived from
     ``pretrain``."""
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
-    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer,
-                        pretrain)
+    defaulted = assumptions if pretrain.as_given else _for(stepped[0], optimizer, assumptions)
+    d = _derive_stepped(graph, stepped, defaulted, init_independent_of, init, optimizer, pretrain)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
@@ -5444,8 +5449,9 @@ def _pretraining(graph: Graph, pretrain: Pretrain, init_independent_of, init,
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
         trained_with = pretrain.optimizer if how is True else how
-        assumptions = pretrain.runs.get((*names, *multipliers), pretrain.assumptions)
-        record = Pretrain(pretrain.optimizer, assumptions)
+        override = pretrain.runs.get((*names, *multipliers))
+        assumptions = pretrain.assumptions if override is None else override
+        record = Pretrain(pretrain.optimizer, assumptions, as_given=override is not None)
         d = (_derived(pre, assumptions, init_independent_of, own, None, record) if trained_with is None
              else _derived_for(pre, trained_with, assumptions, init_independent_of, own, record))
         if upstream is not None:

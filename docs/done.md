@@ -19,6 +19,12 @@
   what its pretraining runs derive from (`Derivation.pretrain`); re-derivations (`solve._rederive`: uniqueness,
   rescaling, depth law, provenance, exchange) reproduce them from it, and provenance ablations and depth-coherence
   choices apply in each pretraining run's own resolved assumptions too (not computed where runs nest).
+- **A coefficient's status in two parts (O32, 2026-12-02).** `Verification.exists` is shared: every claim, premise,
+  issue and undecided obligation of the solve and of its pretraining runs (`Derivation.upstream`); `Verification.value`
+  is what the rendered value reads (`solve_reads`; render-only premises only where they act). Dense Llama: values 39
+  proved, 234 stated; overall 273 stated. Pretraining runs resolve the caller's assumptions on the copy they train
+  (frozen-pretrained parallel_block W_k / W_v, multi_stream W_post0: init n^-3/4 -> n^-1); re-derivations reproduce
+  them from `Derivation.pretrain`, and provenance and depth-law choices apply in each run too.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

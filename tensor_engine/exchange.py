@@ -28,7 +28,8 @@ class Certificate:
 def order_point(d: Derivation, optimizer, assumptions, init_independent_of, init, exchange: Exchange,
                 order: int) -> Derivation:
     """``d``'s derivation (`derive_for` with its arguments) with ``exchange`` fixed at the ``order``-th order's
-    maximal point instead of the mean."""
+    maximal point instead of the mean: uncertified (no recursive certification), so not through `solve._rederive`,
+    its pretraining runs from ``d``'s record."""
     token = exchange_orders.set({exchange.params: order})
     try:
         return _uncertified(d.source, optimizer, assumptions, init_independent_of, init, _pretrain_of(d))

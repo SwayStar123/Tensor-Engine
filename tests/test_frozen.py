@@ -1,4 +1,6 @@
 """Frozen (non-trained) parameters, `Param.trainable`: no update, no lr, no optimizer group."""
+from dataclasses import replace
+
 import pytest
 import torch
 import torch.nn as nn
@@ -307,23 +309,52 @@ def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch)
     assert "assumption:init_coherent" in found["W_q"]["init_std"]
 
 
-def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
-    """A block pretrained with SGD under Adam: its run has structure alternatives the derivation has not (`sign` for
-    W_in, which the derivation steps aligned), which provenance ablates in the run."""
-    from tensor_engine import rules_data
-    from tensor_engine.parameterization import MultiplierFree
+def _sgd_pretrained_mlp():
+    """The MLP with all but its first layer pretrained with SGD, derived under Adam, and its one pretraining run."""
     graph = mlp(2, zero_bias=False)
     graph.freeze(*[name for name in graph.params if name not in ("W_in", "b_in")], pretrained=SGD)
     d = derive_for(graph, ADAM)
     ((key, run),) = solve._pretraining_runs(d)
+    return d, key, run
+
+
+def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
+    """A block pretrained with SGD under Adam: its run has structure alternatives the derivation has not (`sign` for
+    W_in, which the derivation steps aligned), which provenance ablates in the run's solve."""
+    from tensor_engine import rules_data
+    from tensor_engine.parameterization import MultiplierFree
+    d, key, run = _sgd_pretrained_mlp()
     only = sorted(set(dict(rules_data._ablations(run))) - set(dict(rules_data._ablations(d))))
     assert "assumption:structures:W_in:sign" in only
     _one_ablation(monkeypatch, "assumption:structures:W_in:sign")
     tried, rederive = [], rules_data._rederive
-    monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: tried.append(kwargs["runs"]) or rederive(
-        *args, **kwargs))
+    monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: tried.append(
+        (kwargs["runs"], rederive(*args, **kwargs))) or tried[-1][1])
     rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    assert [set(runs) for runs in tried] == [{key}]
+    ((runs, ablated),) = tried
+    assert set(runs) == {key} and dict(ablated.upstream[0].assumptions.structures)["W_in"] == "sign"
+
+
+def test_a_pretraining_run_override_reaches_its_solve():
+    """A run's resolved assumptions given as an override (`Pretrain.runs`) are its solve's: no optimizer default is
+    applied over them (`_for`'s fields: structures, update ranks, fraction steps and weight reads; grown starts it only
+    fills where unset). W_h1 trained flat in the run changes its trained scale, and so its grown part downstream."""
+    from tensor_engine import LAMB
+    from tensor_engine.rules_data import _ablations
+    d, key, run = _sgd_pretrained_mlp()
+    flat = dict(_ablations(run))["assumption:structures:W_h1:flat"]
+    ablated = solve._rederive(d, d.assumptions, ADAM, runs={key: flat})
+    (moved,) = ablated.upstream
+    assert dict(moved.assumptions.structures)["W_h1"] == "flat"
+    assert moved.params["W_h1"].mu != run.params["W_h1"].mu and ablated.scales["W_h1"] != d.scales["W_h1"]
+    lamb = solve._for(run.source, LAMB, run.assumptions)
+    given = replace(run.assumptions, structures=solve._for(run.source, MUON, run.assumptions).structures,
+                    update_ranks=(("W_h1", Mono()),), fraction_steps=lamb.fraction_steps,
+                    weight_reads=lamb.weight_reads)
+    (kept,) = solve._rederive(d, d.assumptions, ADAM, runs={key: given}).upstream
+    fields = ("structures", "update_ranks", "fraction_steps", "weight_reads")
+    assert all(getattr(given, f) != getattr(run.assumptions, f) for f in fields)        # each would be overwritten
+    assert {f: getattr(kept.assumptions, f) for f in fields} == {f: getattr(given, f) for f in fields}
 
 
 def test_re_deriving_a_re_derivation_keeps_its_runs():
