@@ -51,7 +51,8 @@ def decay_correlation_factor(filt: Filter, correlation: Callable[[np.ndarray], n
     transform's map f at the shape. rho_d is the filter's autocorrelation under white input:
     i.i.d. mean zero gradients (a mean adds a lag-independent rho_d, and K_a grows like 1/(1-a)). It assumes
     stationary steps: claim (d)'s Toeplitz Gram holds from step 0, after any optimizer burn-in. Terms end when
-    geometric decay reaches float resolution.
+    geometric decay reaches float resolution. A stated map omits a stateless direction's finite-shape correction;
+    experiments pass a sampled map (`experiments.step_correlation.measure`).
     """
     if abs(a) >= 1:
         raise ValueError("decay contraction must satisfy |a| < 1")

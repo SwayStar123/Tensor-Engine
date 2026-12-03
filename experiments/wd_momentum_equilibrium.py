@@ -23,6 +23,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from experiments.step_correlation import measure
 
 ROWS = COLS = 64
+MAP_ERROR = 5e-4      # standard error the sampled map is drawn to
 ETA, ETA_WD = 0.01, 1e-3
 A = 1 - ETA_WD
 STEPS, BURN = 8000, 4000
@@ -43,7 +44,7 @@ def predicted_factor(direction, beta):
     group = make_optimizer(W, direction, beta).param_groups[0]
     transform = group["transform"]
     correlation = (transform.correlation_map(ROWS, COLS) if transform.stateless_step() is None
-                   else measure(transform, ROWS, COLS, 1e-3))
+                   else measure(transform, ROWS, COLS, MAP_ERROR))
     return decay_correlation_factor(transform.momentum_filter(group["betas"]), correlation, A)
 
 
