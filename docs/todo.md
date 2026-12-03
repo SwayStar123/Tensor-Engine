@@ -248,9 +248,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
-    for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
-    `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
+    (c) Scalar constants. Done (arb enclosures): the norm root of a piecewise-linear entry law at integer k (Laplace
+    transform; the Gamma match was up to 10.5 % off), `lerp.first_step`, `block_fractions`, `chi2_mean`,
+    `finite_width._moment`. Stated: the norm root of a smooth or quadratic-piece law and of a fractional effective count
+    (Gamma match, `MOMENT_MATCHED_NORM`). Activation moments, derivatives and correlation map: [lead: kernels status].
     (d) Open from the lag lift: a term tied with R in exponent swaps with R L at no ratio box, so a crossing's
     counts (and its constant, L or 1) are read at stretch middles (`_lifted_crossings`); R below one per lag is
     unknown, not derived. The budgets count cells, not time: one enclosure takes about 1 s up to momentum 0.999 and

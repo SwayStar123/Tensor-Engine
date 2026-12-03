@@ -2296,3 +2296,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   other filters, R below one per lag and non-finite bases are refused. Lifted meetings merge per root; step
   schedules may jump where arcs join (checked against a step-by-step float32/float64 simulation). The scan-gap
   checks plant master's grid and cell scans (`tests/scan_gaps.py`).
+- **O17(c) norms, lerp, block fractions exact (#562).** A norm of i.i.d. entries of a piecewise-linear image of a
+  Gaussian reads its energy's Laplace transform in arb (`laplace_root`, precision growing with log k); `Stat.law`
+  carries the entry law a rule declares (an activation of a Gaussian, entry copies), never inferred from moments.
+  `lerp.first_step`, `block_fractions`, `chi2_mean` and `finite_width._moment` are arb enclosures; the Gamma match
+  stays, stated, where no law is enclosed (findings 2026-12-03).

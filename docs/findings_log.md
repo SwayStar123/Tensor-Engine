@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-03 — The Gamma-matched norm root was up to 10.5 % off; master's block overflow by 1.8e-7
+
+The mean norm of k i.i.d. entries was read from the Gamma law with the entries' energy mean and variance. Against the
+exact Laplace-transform value (`scalar_integrals.laplace_root`, checked against 40-digit mpmath and 2e6-draw Monte
+Carlo) it is 10.5 % high for relu6 at r = 3, k = 2 (1.1334 against 1.0257, MC 1.0248 ± 6.9e-4), 6.9 % for relu at
+k = 2; moments do not determine the value (bound 1 - (1 + nu/k)^-1/2). relu's k = 2 value is 1/sqrt(pi) + sqrt(pi)/4 =
+1.00730304627 (the audit's 1.008721 was wrong). master's `block_fractions` integrated an indicator without splitting
+at its threshold: MXFP8 E4M3's overflow fraction at rms 1.3 was off by 1.8e-7 (3.65358e-3 against 3.65340e-3).
+No grid coefficient moved: every grid norm reads a Gaussian or a fractional effective count.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
