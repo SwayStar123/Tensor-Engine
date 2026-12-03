@@ -885,8 +885,9 @@ ID_BASE = {"vocab": 64, "d": 32}
 
 def _centring_stream(eps: float, upstream: bool) -> Graph:
     """ids -> E -> a residual stream whose block reads ``norm(s)`` and also writes ``-mean over positions(s)`` (the
-    stream re-centred per sequence); ``upstream``: the centring is done once before the stream instead, so the norm's
-    representative upstream holds the mix."""
+    stream re-centred per sequence; laid out as the stream, as a residual branch must be: ``(s - mean) - s``);
+    ``upstream``: the centring is done once before the stream instead, so the norm's representative upstream holds
+    the mix."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("d", width=1)
     e = g.linear(g.input("tokens", vocab), n, "E")
@@ -895,7 +896,8 @@ def _centring_stream(eps: float, upstream: bool) -> Graph:
     s = g.stream(e, "s", depth=Mono.of(depth=1))
     s = g.residual(s, g.linear(g.norm(s, "ln", eps=eps), n, "W"), "res")
     if not upstream:
-        s = g.residual(s, g.scale(g.position_reduce(s, "mean", keepdim=True), ONE, "neg", base_factor=-1.0), "centre")
+        centred = g.add(s, g.scale(g.position_reduce(s, "mean", keepdim=True), ONE, "neg", base_factor=-1.0), "less")
+        s = g.residual(s, g.add(centred, g.scale(s, ONE, "minus", base_factor=-1.0), "write"), "centre")
     g.loss(g.linear(s, vocab, "U"), CROSS_ENTROPY)
     return g
 
