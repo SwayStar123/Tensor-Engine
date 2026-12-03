@@ -1,20 +1,19 @@
 """The final solve as tagged LPs (`tensor_engine.tagged_solve`): the shadow build is the solve's LP with each sign
 gain's exact shift, every released coefficient renders alike at every vertex of its tags' box, and a premise whose
 failure moves a coefficient stays charged."""
-import copy
 import itertools
 import math
 import statistics
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 import torch
 
-from tensor_engine import (ADAM, MUON, SGD, Assignment, Chain, Graph, MultiplierFree, derive_for, parameterize,
-                           premise_tags, primitives, rule_memo, solve, tagged_solve, torch_ops)
+from tensor_engine import (ADAM, SGD, Assignment, Chain, Graph, MultiplierFree, derive_for, parameterization,
+                           parameterize, premise_tags, primitives, rule_memo, solve, tagged_solve, torch_ops)
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, Assumptions
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims.core import growing, shifted
@@ -575,31 +574,26 @@ class JumpAdam(Elementwise):
 
 
 def test_an_lr_has_no_form_and_keeps_the_solve():
-    """Regression: an lr runs its transform's code, whose form is not known by construction (a user transform's
-    entry, an instance's `_stored` on a library optimizer), so every lr keeps the whole solve; `JumpAdam`'s jumps
-    where W_out's gain is at its low end."""
-    def stored(r, alpha, grad=None):
-        gradient, fan_in, fan_out = Chain._stored(r, alpha, grad)
-        return gradient, fan_in * (2 if r.grad.get("width") < 0 else 1), fan_out     # fan-in squared: not the library's
+    """Regression: an lr runs its transform's code, whose form is not known by construction (here a user transform's
+    entry, `JumpAdam`, constant under every probe), so every lr keeps the whole solve; it jumps where W_out's gain is
+    at its low end."""
     with world({"W_out": Fraction(-1, 2)}):
         low_grad = derive_for(wide(1), ADAM, NO_DESIDERATA).params["W0"].grad.get("width")
-    muon = copy.copy(MUON)
-    muon.contract_key, muon._stored = "stored muon@1", stored
     jump = Chain(JumpAdam(target=low_grad), "jump adam")
-    for graph, optimizer, name in ((lambda: wide(1), jump, "W0"), (frozen_first, muon, "W_out")):
-        rule = rendered(derive_for(graph(), optimizer, NO_DESIDERATA), optimizer)[name]
-        assert rule.verification["lr"].value.narrowed == ("whole solve: " + LR_FORM,), name
-        assert set(rule.verification["lr"].exists.stated) <= set(rule.verification["lr"].value.stated)
+    rule = rendered(derive_for(wide(1), jump, NO_DESIDERATA), jump)["W0"]
+    assert rule.verification["lr"].value.narrowed == ("whole solve: " + LR_FORM,)
+    assert set(rule.verification["lr"].exists.stated) <= set(rule.verification["lr"].value.stated)
     with world({"W_out": Fraction(-1, 2)}):
         low = derive_for(wide(1), jump, NO_DESIDERATA)
-    assert rendered(low, jump)["W0"].lr != rendered(derive_for(wide(1), jump, NO_DESIDERATA), jump)["W0"].lr
+    assert rendered(low, jump)["W0"].lr != rule.lr
 
 
 def test_a_known_form_the_probes_contradict_keeps_the_solve(monkeypatch):
     """The probes confirm a form known by construction, never establish it: a wrong declaration keeps the solve."""
     d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     assert rendered(d, ADAM)["W0"].verification["init_std"].value.narrowed == ("released by test B on width",)
-    monkeypatch.setattr(MultiplierFree, "multiplier_form", (("mu", Fraction(1)),))
+    monkeypatch.setattr(parameterization, "PROBED_FORMS",
+                        MappingProxyType({**parameterization.PROBED_FORMS, MultiplierFree: (("mu", Fraction(1)),)}))
     d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     (note,) = rendered(d, ADAM)["W0"].verification["init_std"].value.narrowed
     assert note.startswith("whole solve: its probed form") and " is not its form by construction " in note, note

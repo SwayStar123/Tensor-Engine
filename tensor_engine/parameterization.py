@@ -59,7 +59,7 @@ class MultiplierFree(Gauge):
     `docs/papers/tp5.md:67-76`)."""
     name = "mup"
     reads_solve = ("init_std",)     # the multiplier is ONE for every solution
-    multiplier_form = ()            # its form over the solve's scales (`known_multiplier`)
+    multiplier_form = ()            # its form over the solve's scales (`PROBED_FORMS`)
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE
@@ -71,7 +71,7 @@ class UnitInit(Gauge):
     name = "unit"
     unit = True
     reads_solve = ("multiplier",)   # a nonzero init is sigma - sigma = ONE for every solution
-    multiplier_form = (("sigma", Fraction(1)),)     # a nonzero init's; a zero init's is ONE
+    multiplier_form = (("sigma", Fraction(1)),)     # a nonzero init's (a zero init reads no init scale)
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE if r.sigma is None else r.sigma
@@ -84,6 +84,7 @@ PROBED_GAUGES = (MultiplierFree, UnitInit)
 # they called would not be bound: they call none, so a replaced helper would go undetected)
 PROBED_MULTIPLIERS = MappingProxyType({kind: kind.multiplier for kind in PROBED_GAUGES})
 PROBED_READS = MappingProxyType({kind: kind.reads_solve for kind in PROBED_GAUGES})
+PROBED_FORMS = MappingProxyType({kind: kind.multiplier_form for kind in PROBED_GAUGES})
 
 
 def _schedule_factor(base, factor):
@@ -599,12 +600,12 @@ def solve_reads(gauge: Gauge) -> tuple[str, ...]:
     return PROBED_READS[type(gauge)] if _probed(gauge) else GAUGED
 
 
-def known_multiplier(gauge: Gauge, r: ParamResult) -> dict[str, Fraction] | str:
-    """``gauge``'s multiplier as a form over ``r``'s `SOLVED` scales, known by construction where it is `_probed`
-    (its declared `multiplier_form`), else why none."""
+def known_multiplier(gauge: Gauge) -> dict[str, Fraction] | str:
+    """``gauge``'s multiplier at a nonzero init as a form over the `SOLVED` scales, known by construction where it is
+    `_probed` (its declared `multiplier_form` as imported, `PROBED_FORMS`), else why none."""
     if not _probed(gauge):
         return f"the {gauge.name} gauge's multiplier is not a library gauge's, so it has no form known by construction"
-    return {} if r.sigma is None else dict(type(gauge).multiplier_form)    # a zero init's is ONE: no sigma
+    return dict(PROBED_FORMS[type(gauge)])
 
 
 # an lr has no form: what transform code a step runs is not known by construction (todo O32)
@@ -631,12 +632,13 @@ def _confirmed(r: ParamResult, value, axes: tuple[str, ...],
 def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult, axes: tuple[str, ...]) -> dict[str, Reads]:
     """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``; their forms over
     the LP's variables where known by construction (`known_multiplier`) and confirmed (`_confirmed`)."""
-    found, reads, alpha = {}, solve_reads(gauge), known_multiplier(gauge, r)
+    found, reads, alpha = {}, solve_reads(gauge), known_multiplier(gauge)
     values = {"multiplier": gauge.multiplier, "init_std": lambda q: q.sigma - gauge.multiplier(q)}
     known = {"multiplier": alpha, "init_std": alpha if isinstance(alpha, str) else _less({"sigma": Fraction(1)}, alpha)}
     for c in GAUGED:
         solve = c in reads
-        form = _confirmed(r, values[c], axes, known[c]) if solve and r.sigma is not None else "it reads no init scale"
+        form = ("it reads no LP scale" if not solve else "it reads no init scale" if r.sigma is None
+                else _confirmed(r, values[c], axes, known[c]))
         found[c] = Reads(solve=solve, rendering=solve, stated=stated, form=form)
     return found
 
