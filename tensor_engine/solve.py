@@ -3498,6 +3498,14 @@ def _pretraining_runs(d: Derivation) -> list[tuple[tuple[str, ...], Derivation]]
                                                                                 d.upstream, strict=True)]
 
 
+def _run_override(run: Derivation, assumptions: Assumptions) -> Assumptions:
+    """``assumptions`` (``run``'s resolved ones, altered) as its `Pretrain.runs` entry: shares the run derived and the
+    alteration keeps are left to derive again, so the run states them derived, not given."""
+    derived = run.pretrain is not None and run.pretrain.assumptions.propagation is None
+    keeps = assumptions.propagation == run.assumptions.propagation
+    return replace(assumptions, propagation=None) if derived and keeps else assumptions
+
+
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     """Whether ``x`` exceeds ``y`` on some ray (is not at most it on every ray)."""
     return not x.le(y)

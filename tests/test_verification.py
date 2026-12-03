@@ -4,17 +4,17 @@ import copy
 import json
 from dataclasses import replace
 from fractions import Fraction
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
 from tensor_engine import (ADAM, HYPERP, MUON, SGD, SOAP, derive, derive_for, export_rules, lint, load_rules,
-                           parameterize, solve, validate, verification)
+                           parameterization, parameterize, solve, validate, verification)
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER, Decided, Decision
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PRODUCT_COEFFICIENTS, Gauge,
-                                            MultiplierFree, _rendered, solve_reads)
+from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_READS, PRODUCT_COEFFICIENTS,
+                                            Gauge, MultiplierFree, _rendered, solve_reads)
 from tensor_engine.rules_data import PART
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
@@ -291,10 +291,17 @@ def test_the_probe_runs_every_gauge_whose_declaration_is_honoured():
     assert declaring == set(PROBED_GAUGES)
 
 
-def test_the_solve_probe_catches_a_wrong_solve_free_declaration(monkeypatch):
-    """Planted: a probed gauge declaring its multiplier's reader solve-free, and a rule's lr declared so (`Reads.solve`
-    False)."""
+def test_a_declaration_changed_after_import_is_ignored(monkeypatch):
+    """Only the declaration the probe ran is honoured (`PROBED_READS`): a class attribute patched later, which would
+    release every LP premise from the multiplier's value part, changes nothing."""
     monkeypatch.setattr(MultiplierFree, "reads_solve", ())
+    assert solve_reads(MultiplierFree()) == ("init_std",)
+
+
+def test_the_solve_probe_catches_a_wrong_solve_free_declaration(monkeypatch):
+    """Planted: a probed gauge's recorded declaration (`PROBED_READS`) making its multiplier's reader solve-free, and a
+    rule's lr declared so (`Reads.solve` False)."""
+    monkeypatch.setattr(parameterization, "PROBED_READS", MappingProxyType({**PROBED_READS, MultiplierFree: ()}))
     d = derive_for(M.mlp(2), ADAM)
     free, wrong, _ = _solve_probe(d, MultiplierFree())
     assert {c for _, c in wrong} == {"init_std"} and wrong <= free

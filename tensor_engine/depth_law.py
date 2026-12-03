@@ -133,12 +133,12 @@ def _solution(derivation, optimizer, gauge: Gauge, how):
     """The derivation re-derived with the blocks' changes summed ``how``, in its pretraining runs too, and its depth
     exponent per existing coefficient (None: undetermined; every one, not re-derived, where a pretraining run has runs
     of its own, whose baseline a re-derivation from its resolved assumptions would not reproduce)."""
-    from .solve import _pretraining_runs, _rederive
+    from .solve import _pretraining_runs, _rederive, _run_override
     runs = _pretraining_runs(derivation)
     nested = any(sub.upstream for _, sub in runs)
     same = how == derivation.assumptions.depth_coherence and all(sub.assumptions.depth_coherence == how
                                                                   for _, sub in runs)
-    in_runs = {key: replace(sub.assumptions, depth_coherence=how) for key, sub in runs}
+    in_runs = {key: _run_override(sub, replace(sub.assumptions, depth_coherence=how)) for key, sub in runs}
     d = derivation if same or nested else _rederive(
         derivation, replace(derivation.assumptions, depth_coherence=how), optimizer, runs=in_runs)
 

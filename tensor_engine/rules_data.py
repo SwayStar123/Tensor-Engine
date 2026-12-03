@@ -25,7 +25,7 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import (QUALIFYING_KINDS, Derivation, Violation, _pretraining_runs, _rederive, eps_sized_for,
+from .solve import (QUALIFYING_KINDS, Derivation, Violation, _pretraining_runs, _rederive, _run_override, eps_sized_for,
                     gradient_coefficients, resolve_assumptions)
 from .verification import (Level, Outcome as Conformance, Part, Verification, charged, exists, follows, open_decisions,
                            verified, weakest)
@@ -448,10 +448,11 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     requires = {}
     init = derivation.derived_with[1]
     outer = dict(_ablations(derivation))
-    in_runs = {key: dict(_ablations(sub)) for key, sub in _pretraining_runs(derivation)}
+    subs = dict(_pretraining_runs(derivation))
+    in_runs = {key: dict(_ablations(sub)) for key, sub in subs.items()}
     for label in dict.fromkeys([*outer, *(label for found in in_runs.values() for label in found)]):
         assumptions = outer.get(label, derivation.assumptions)     # a run-only knob leaves the derivation's as it is
-        runs = {key: found[label] for key, found in in_runs.items() if label in found}   # the same knob there
+        runs = {key: _run_override(subs[key], found[label]) for key, found in in_runs.items() if label in found}
         try:
             with memoized(dict(init)):              # the derivation's zero set
                 resolved = resolve_assumptions(derivation.graph, assumptions)

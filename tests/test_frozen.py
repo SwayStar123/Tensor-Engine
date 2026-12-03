@@ -320,7 +320,8 @@ def _sgd_pretrained_mlp():
 
 def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
     """A block pretrained with SGD under Adam: its run has structure alternatives the derivation has not (`sign` for
-    W_in, which the derivation steps aligned), which provenance ablates in the run's solve."""
+    W_in, which the derivation steps aligned), which provenance ablates in the run's solve. No test model has a run-only
+    knob that moves a rendered coefficient (here they move the run at most): provenance naming one is not exercised."""
     from tensor_engine import rules_data
     from tensor_engine.parameterization import MultiplierFree
     d, key, run = _sgd_pretrained_mlp()
@@ -355,6 +356,16 @@ def test_a_pretraining_run_override_reaches_its_solve():
     fields = ("structures", "update_ranks", "fraction_steps", "weight_reads")
     assert all(getattr(given, f) != getattr(run.assumptions, f) for f in fields)        # each would be overwritten
     assert {f: getattr(kept.assumptions, f) for f in fields} == {f: getattr(given, f) for f in fields}
+
+
+def test_a_run_override_keeps_the_shares_the_run_derived_stated_as_derived():
+    """An override of a run's own resolved assumptions (`_run_override`) leaves the shares it derived to derive again:
+    the run reproduces with its premises as stated, not the shares restated as given."""
+    d = derive_for(pretrained_deep(), ADAM)
+    ((key, run),) = solve._pretraining_runs(d)
+    (again,) = solve._rederive(d, d.assumptions, ADAM, runs={key: solve._run_override(run, run.assumptions)}).upstream
+    assert _scales(again) == _scales(run)
+    assert {s.name: s.statement for s in again.stated} == {s.name: s.statement for s in run.stated}
 
 
 def test_re_deriving_a_re_derivation_keeps_its_runs():
