@@ -8271,20 +8271,18 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         found = floor_reading(op, graph, fwd)
         if found is None:
             continue
-        moment, eps, known, under, premise = found.moment, found.eps, found.known, found.under, found.premise
-        larger_only = found.larger_only
         bound = floor_bound(op)
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
-            placed = known and not (larger_only and holds == "above")     # no onset below the base
+            placed = found.known and not (found.larger_only and holds == "above")     # no onset below the base
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             _inside(_meets(eps, order, holds == "above") if placed else None,
-                                     upstream.get(axis, WHOLE), holds), 1, None, under, False, premise, holds=holds,
-                             larger_only=larger_only)
+                             _inside(_meets(found.eps, order, holds == "above") if placed else None,
+                                     upstream.get(axis, WHOLE), holds), 1, None, found.under, False, found.premise,
+                             holds=holds, larger_only=found.larger_only)
         records = []
-        for axis in sorted(moment.axes):
-            order = moment.get(axis)
+        for axis in sorted(found.moment.axes):
+            order = found.moment.get(axis)
             if order != 0:      # the branch ends where the moment moves toward eps: above the base or below it
                 leading, dropped = (Fraction(0), order) if bound else (order, Fraction(0))
                 records.append(record(axis, order, leading, dropped, "below" if (order > 0) == bound else "above"))

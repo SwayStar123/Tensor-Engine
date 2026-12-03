@@ -37,8 +37,8 @@ past the crossover the trained moment is above eps while the init one is below: 
 eps-dominated, trained rows eps-free) that a per-op branch cannot read. Reported undetermined with that
 reason.
 Several divisors crossing at underived locations (attnres along depth, `readout_stack_final_norm`), or where the
-earliest is located only by a bound: which crosses first is not derived, so nothing past them is. Open (todo O25):
-applying a far side, the mixed regime, joint moves.
+earliest of several is located only by a bound: which crosses first is not derived, so nothing past them is. Open (todo
+O25): applying a far side, the mixed regime, joint moves.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

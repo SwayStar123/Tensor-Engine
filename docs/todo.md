@@ -288,10 +288,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (b) where the condition binds (`readout_into_stack`: the trained moment is above eps past the crossover) the regime
     is mixed, init rows eps-dominated and trained rows eps-free: the branch read per row, not per op;
     likewise a just-flipped divisor whose moment stays flat at its eps (a clamped l2) is on neither branch;
-    (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`) or the earliest at a
-    bound: their order is not derived, so nothing past them is; (d) a joint move across axes past a crossover (a far
-    regime's crossover on another axis gates every field). Next: the eps-dominated Lean theorems for the norm's
-    forward, change, backward and gain gradient.
+    (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`), or the earliest of
+    several at a bound: their order is not derived, so nothing past them is; (d) a joint move across axes past a
+    crossover (a far regime's crossover on another axis gates every field). Next: the eps-dominated Lean theorems
+    for the norm's forward, change, backward and gain gradient.
     Depth (2026-12-02): a Block AttnRes's norms are located along depth where the data's scale is declared (base
     values through the depth stack, its pushes and a zero query's read), at the earliest layer's forward too under
     `EARLIEST_LAYER`. Open: (e) its reads' key divisors stay unlocated (they need a lower side for an attention
