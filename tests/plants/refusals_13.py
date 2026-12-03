@@ -79,15 +79,22 @@ def _along(axis: str):
     return fw._along(c, fw.SignAction(_p()), fan_in)
 
 
-def _dense(act: str | None):
-    """dense x (32) -> ``act`` (None: none) -> W (width) -> head, 128 uses per step, derived."""
+@cache
+def _dense(act: str | None, dropout: bool = False):
+    """dense x (32) -> ``act`` (None: none) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
     x = x if act is None else g.act(x, act, "act")
-    g.loss(g.linear(g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128), g.dim("out", base_size=10),
-                    "head", base_uses=128))
+    h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    h = g.dropout(h, name="drop") if dropout else h
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
     return derive_for(g, ADAM)
+
+
+def _downstream(dropout: bool):
+    d = _dense(None, dropout)
+    return ep._downstream(d.graph, _op(d, "W"))
 
 
 def _uncorrelated(d):
@@ -113,6 +120,8 @@ PLANTS = {
                                                              lambda: _uncorrelated(_dense(None))),
                                                        Plant(lambda: _uncorrelated(_scoped()),
                                                              lambda: _uncorrelated(_dense(None)))),
+    # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
+    "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # fault: a token law over 128 ids for a lookup of 256; clean: over 256
     "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), [(128,)], DerivationError),
     "tensor_engine.effective_positions:_ids": guards(
