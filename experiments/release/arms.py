@@ -28,6 +28,7 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -110,9 +111,9 @@ def _draw(cfg, model, confirmed):
         traced.init_(model, rules, scale, confirmed=confirmed)
     info = {"traced": traced, "derivation": derivation, "rules": rules,
             "stated": [str(item) for item in derivation.stated], "confirmed": confirmed}
-    if cfg.nested_init:
-        nest_(cfg, model, info)
-    with reference_executors(model):
+    with reference_executors(model):    # the nested plan checks the build against the traced forward
+        if cfg.nested_init:
+            nest_(cfg, model, info)
         traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
                                  derivation=derivation, seq_len=cfg.seq, confirmed=confirmed)
     return info
@@ -173,7 +174,10 @@ def premises_confirmed(cfg, model, data=None, device="cpu", param_dtype=None
         with reference_executors(reading(scale).instance), reference_executors(reading(base).instance):
             readings = premise_readings(reading(scale), reading(base), seeds=1)
         return frozenset().union(*(found.held for found in readings.values()))
-    confirmed, reference_confirmed = held(target_scale(cfg)), held(tuned_scale(cfg))
+    try:
+        confirmed, reference_confirmed = held(target_scale(cfg)), held(tuned_scale(cfg))
+    except DerivationError as error:     # a draw refused with every premise held is refused with none: none read
+        return frozenset(), frozenset(), f"none read: the draw is refused with every premise held ({error})", None
     windows = ("the traced example (no data law: law-free ops only)" if data is None else
                f"the run's first {len(data)} training windows in its order")
     path = ", ".join([f"on {device}", *(["under BF16 autocast"] if torch.device(device).type == "cuda" else []),
