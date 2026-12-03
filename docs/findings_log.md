@@ -7,10 +7,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 A fixed filter's readout sees R = sum_k h_k g_(t-k): mean S1 A, noise sqrt(S2) sigma_B (Muon's Nesterov filter at
 0.95: S1 = 20, S2 = 12.16, lift 5.74, so mean-dominated above A/sigma = 0.174). Master compared per step and refused
-both sides for Muon. A side is emitted only where proved (`sde._filtered_side`): exactly at the corners of stated
+both sides for Muon. A side is emitted only where decided (`sde._filtered_side`): exactly at the corners of stated
 ranges sweeping an axis the ratio moves on; the per-step side where the lift cannot move it (nonnegative taps give S1
 >= sqrt(S2)); or the caller's assertion (`noise_dominated()`). Else it is refused: a side checked at one point, and a
 filter reading betas (Lion) without them (`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`).
+Not enforced: a build rendered outside the stated ranges, and the per-step side at a one-point range (master's
+convention, every optimizer).
 - **Noise side.** A step that is a function of R alone, equivariant under an absolutely irreducible orthogonal group
   and positive along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian
   innovations (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided

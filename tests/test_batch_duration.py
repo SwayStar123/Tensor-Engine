@@ -436,7 +436,7 @@ def test_a_fixed_filter_s_side_binds_the_groups_to_the_betas_it_was_read_at():
     """The library path reads a fixed filter's side at `parameterize`'s ``base_betas``. Lion at per-step A/sigma in
     [1/8, 1/2], gamma_D unasserted: refused without betas, the mean side's drift-only lr at (0.9, 0.99) (lift 8.43),
     the noise side (which needs gamma_D) at (0.5, 0.5) (lift 1.73); `param_groups` renders only the betas read."""
-    from tensor_engine.sde import filtered_side_record
+    from tensor_engine.sde import base_betas_record
     graph = mlp(biases=False)
     d = derive_for(graph, LION)
     training = replace(ranged(Mono.of(tokens="-1/2"), duration_exponent=None), mean_noise_ratio=4)
@@ -448,14 +448,14 @@ def test_a_fixed_filter_s_side_binds_the_groups_to_the_betas_it_was_read_at():
     assert Mono.of(batch=mean.lr.get("batch"), tokens=mean.lr.get("tokens")) == schedule(
         LION.transform, SIGNAL, betas=(0.9, 0.99)).lr       # the per-step mean side's
     assert "duration exponent not asserted" in rule((0.5, 0.5)).lr.reason
-    assert mean.decided == (filtered_side_record((0.9, 0.99)),)
+    assert mean.decided == (base_betas_record((0.9, 0.99)),)
 
     def groups(betas):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mean},
                             {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=LION, graph=graph,
                             base_betas=betas)
     assert groups((0.9, 0.99))[0]["betas"] == (0.9, 0.99)
-    with pytest.raises(ValueError, match="its fixed filter's side was decided at other betas"):
+    with pytest.raises(ValueError, match="derived at base betas 0.9, 0.99, not at the groups' base_betas"):
         groups((0.9, 0.95))
     with pytest.raises(ValueError, match="base_betas are read by the batch/duration factors only"):
         parameterize(d, LION, base_betas=(0.9, 0.99))
@@ -1109,6 +1109,21 @@ def test_a_spectral_step_with_a_capped_rank_is_refused_at_the_weak_force_only(ra
     assert schedule(capped, SIGNAL).lr == schedule(full, SIGNAL).lr and is_mono(schedule(full, SIGNAL).lr)
 
 
+def test_a_counted_rank_below_the_fans_caps_an_auto_rank():
+    """A rank "auto" resolves the counted uses into the cap `cap_binds` reads: it binds exactly where the counted
+    rank (`read_rank`) is below the read fans on some ray (16 fixed uses: W's, not the unit-fan layers')."""
+    from tensor_engine.calculus import read_rank
+    from tests.derivation_grid import rank_cases
+    make, auto = next((make, optimizer) for label, make, optimizer in rank_cases()
+                      if label == "rank auto dense R=16 (fixed) / muon")
+    binds = {}
+    for name, r in derive_for(make(), auto).params.items():
+        below = not r.geometry.read_fan_in.min(r.geometry.fan_out).le(read_rank(r.geometry, None).size)
+        binds[name] = auto.rule_data_for(r.param, r.geometry).rank_capped
+        assert binds[name] == below
+    assert set(binds.values()) == {True, False}
+
+
 def test_a_sphere_normalised_adam_is_refused_at_the_weak_force_and_derives_at_a_dominant_mean():
     data = _sphere_data(ADAM)
     assert data.invariant_descent is None
@@ -1175,6 +1190,20 @@ DRIFT = Mono.of(batch=1, tokens=-1)
 def test_step_rms_hand_derived(transform, scale, lr, update):
     exps = schedule(transform, scale)
     assert (exps.lr, exps.update) == (lr, update)
+
+
+def test_fixed_adam_centred_at_a_stated_ratio():
+    """A stated A/sigma under a stated centred response: at base betas, on a tokens sweep below the filter's
+    threshold, lr and step RMS are the asserted side's; without betas its linear readout keeps the lr and its step RMS
+    is undetermined."""
+    adam, centred = Elementwise(memory_class="fixed"), replace(WEAK, stationary_response="centred")
+    asserted = schedule(adam, centred)
+    stated = filtered_noise(adam, (0.9, 0.999), centred)
+    assert stated.mean_noise_ratio is not None and not stated.noise_asserted
+    decided = schedule(adam, stated, betas=(0.9, 0.999))
+    assert (decided.lr, decided.update) == (asserted.lr, asserted.update) and is_mono(decided.update)
+    unread = schedule(adam, stated)
+    assert unread.lr == asserted.lr and "side is not decided" in unread.update.reason
 
 
 def test_heavy_ball_decay_carries_its_gain():
@@ -2212,12 +2241,13 @@ def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():
 
 
 def _fixed_filtered(taps):
-    """Elementwise steps (undamped and damped, fixed memory) reading a filter with the given taps."""
+    """Elementwise steps (undamped and damped, fixed memory) reading a filter with the given taps (or their function
+    of the betas)."""
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         @dataclasses.dataclass(frozen=True)
         class Tapped(Elementwise):
             def momentum_filter(self, betas):
-                return Filter(taps)
+                return Filter(taps(betas) if callable(taps) else taps)
 
         return [Tapped(damped=damped, memory_class="fixed") for damped in (False, True)]
 
@@ -2229,6 +2259,17 @@ def test_a_filter_without_dc_gain_has_no_rule():
     for transform in (*transforms, Orthogonal(form="ema", momentum=1.0)):
         for scale in (WEAK, SIGNAL):
             assert "DC gain is zero" in schedule(transform, scale).lr.reason
+
+
+def test_an_asserted_noise_side_needs_a_dc_gain_certified_positive():
+    """Taps (1, -2 beta1), S1 = 1 - 2 beta1: without betas its sign is not certified, so the asserted side is refused
+    too; read at betas it derives (S1 = 1/2) or is refused as ascending (S1 = -4/5)."""
+    for transform in _fixed_filtered(lambda betas: (1, -2 * betas[0])):
+        assert not sde._dc_gain_positive(transform_rule_data(transform))
+        assert "DC gain is not certified positive (base betas not given" in schedule(transform, WEAK).lr.reason
+        assert is_mono(schedule(transform, WEAK, betas=(0.25, 0.5)).lr)
+        assert "DC gain is negative" in schedule(transform, WEAK, betas=(0.9, 0.5)).lr.reason
+    assert all(sde._dc_gain_positive(transform_rule_data(t)) for t in (LION.transform, Orthogonal(), FIXED_ADAM))
 
 
 def test_a_filter_with_a_negative_dc_gain_has_no_rule():

@@ -100,6 +100,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         try:
             scheduled = schedule(data, group, betas=betas, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
+            if betas is not None:
+                scheduled = replace(scheduled, decided=(*scheduled.decided, base_betas_record(betas)))
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
@@ -359,6 +361,11 @@ SPECTRAL_MEAN_INSIDE_NOISE = Stated(
     "Gaussian matrix's spike threshold), which reaches the entrywise threshold's order (`filtered first-moment "
     "dominance`) only for a mean of full rank with comparable singular values; above it those directions step at "
     "their mean. Assumed below it: the mean's rank and the shape are not read.",
+)
+BASE_BETAS_READ = Stated(
+    "base betas read",
+    "A schedule derived at given base betas reads its fixed clocks' filters at them (a fixed filter's sums and side, "
+    "its taps' signs): it holds at those betas.",
 )
 FIXED_MEAN_DRIFT = Stated(
     "fixed-memory mean-dominated drift",
@@ -991,6 +998,16 @@ def _filter_sums(data: TransformRuleData, betas) -> tuple[Fraction, Fraction] | 
     return filt.exact_dc_gain, filt.exact_power_sum(2)
 
 
+def _dc_gain_positive(data: TransformRuleData) -> bool:
+    """Whether the readout filter's DC gain is certified positive at every base beta (`symbolic_betas.lead` on the
+    open unit box)."""
+    try:
+        gain = lead(as_gaps(data.momentum_filter(Gaps.betas()).dc_gain), (0, 0))
+    except (UnsupportedMeasurementError, NotEvaluated):
+        return False
+    return gain is not None and gain.sign == 1
+
+
 def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono | None, step_noise: Mono,
                    reads_side: bool) -> tuple[bool | None, Stated, float | None, str | None]:
     """(mean-dominated, premise, lift S1 / sqrt(S2), refusal) of a fixed filter's first moment, its mean S1 A against
@@ -1004,12 +1021,16 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     if isinstance(sums, str):
         head = ("A fixed filter's first moment is mean-dominated above A/sigma = sqrt(S2) / S1, a threshold not "
                 f"evaluated ({sums})")
-        if scale.noise_asserted:
+        if scale.noise_asserted and _dc_gain_positive(data):
             return False, Stated(FILTERED_DOMINANCE, f"{head}; {asserted}."), None, None
         if per_step_mean and _squared_weight_ratio(data, (Mono(), Mono()), betas)[1] is False:
             return True, Stated(FILTERED_DOMINANCE, f"{head}; its taps are nonnegative at every base beta, so S1 >= "
                                 "sqrt(S2) and its mean dominates wherever the per-step mean does (`two-moment "
                                 "dominance`)."), None, None
+        if scale.noise_asserted:
+            return None, Stated(FILTERED_DOMINANCE, f"{head}; {asserted}."), None, (
+                f"its fixed filter's DC gain is not certified positive ({sums}), so no descent is derived on either "
+                "side")
         return None, Stated(FILTERED_DOMINANCE, f"{head}: its side is not decided."), None, (
             f"its fixed filter's side is not decided ({sums}): it is read from its exact sums or the caller's "
             "assertion (`TrainingScale.noise_dominated`)" if reads_side else None)
@@ -1045,7 +1066,8 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
         side, error = scale._dominant("filtered first moment", step_noise, factors)
         mean = None if error else side == scale.mean_gradient
         decided = (f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at the corners of the stated "
-                   "ranges (an axis with a one-point range is held there: no transfer along it is checked)")
+                   "ranges (an axis with a one-point range is held there: no transfer along it is checked); a build "
+                   "outside them is not checked, at derivation or at render")
         if not error and not any(low < high and moves.get(axis) for axis, low, high in scale.axis_ranges):
             mean, error = None, ("filtered first moment: its side is checked at one point only (every range its "
                                  "A/sigma moves along is one point); state the ranges the transfer covers "
@@ -1172,11 +1194,10 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
-def filtered_side_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of a fixed filter's side from sums read at base ``betas``, which
-    `torch_bridge.param_groups` requires its base betas to match."""
-    return Decided(FILTERED_DOMINANCE, Decision.DERIVED,
-                   f"its fixed filter's sums S1, S2 read at base betas {betas[0]}, {betas[1]}")
+def base_betas_record(betas: tuple[float, float]) -> Decided:
+    """A schedule derived at base ``betas`` (`parameter_schedules`), which `torch_bridge.param_groups` requires its
+    base betas to match."""
+    return Decided(BASE_BETAS_READ.name, Decision.DERIVED, f"derived at base betas {betas[0]}, {betas[1]}")
 
 
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
@@ -1360,9 +1381,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         first_mean, filtered_dominance, lift, side_error = _filtered_side(scale, data, betas, b, step_noise,
                                                                           reads_side)
         assumptions.append(filtered_dominance)
-        if (first_mean is not None and lift is not None and betas is not None and not scale.noise_asserted
-                and isinstance(_filter_sums(data, None), str)):
-            decided.append(filtered_side_record(betas))     # its sums read these betas
         if side_error:
             moment_error = moment_error or f"transform {name}: {side_error}"
         elif b != step_noise and first_mean is False:

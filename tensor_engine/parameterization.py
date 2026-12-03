@@ -387,8 +387,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
         run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
-        base_betas: The groups' base betas, where ``training``'s factors read them (a fixed filter's side:
-            `sde.filtered_side_record`, which `torch_bridge.param_groups` holds the groups to).
+        base_betas: The groups' base betas, where ``training``'s factors read them (a fixed filter's side);
+            `torch_bridge.param_groups` then renders at no others (`sde.base_betas_record`).
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,

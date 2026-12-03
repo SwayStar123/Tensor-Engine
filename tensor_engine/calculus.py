@@ -2075,8 +2075,8 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
 
 
 def cap_binds(transform: Transform, geometry: ParamGeometry | None) -> bool:
-    """Whether ``transform``'s cap holds its counted rank below its read fans on some ray: any cap where ``geometry``
-    is not given."""
+    """Whether ``transform``'s cap (a declared rank, or the counted one a rank "auto" resolved to) is below its read
+    fans on some ray: any cap where ``geometry`` is not given."""
     if transform.cap is None:
         return False
     return geometry is None or not geometry.read_fan_in.min(geometry.fan_out).le(_cap_size(transform.cap))

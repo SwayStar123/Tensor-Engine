@@ -84,7 +84,7 @@ def _clocked(rule_change: dict | None = None, **change):
 
 
 def _sided(base_betas: tuple[float, float]):
-    """Groups of W_h1 under Lion, its fixed filter's side read at betas (0.9, 0.99), rendered at ``base_betas``."""
+    """Groups of W_h1 under Lion, its rule derived at base betas (0.9, 0.99), rendered at ``base_betas``."""
     graph = mlp(biases=False)
     training = replace(ranged(Mono.of(tokens="-1/2")), mean_noise_ratio=0.5)
     rule = parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]

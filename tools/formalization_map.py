@@ -419,7 +419,10 @@ ASSUMPTION_DISPOSITIONS = {
     "filtered first-moment dominance": ("conditional transfer regime — a fixed filter's mean against its noise, "
                                         "decided exactly at the stated corners of a swept range from its sums S1, "
                                         "S2, by the per-step side where the lift cannot move it, or by the caller's "
-                                        "assertion; else undecided (refused)"),
+                                        "assertion; else undecided (refused); a build outside the ranges is "
+                                        "not checked at render"),
+    "base betas read": "decided, never stated (`Rule.decided`) — a rule derived at base betas holds at them; "
+                       "`param_groups` refuses others",
     "isotropic Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with covariance "
                                        "s^2 I over the entries; J = chi I (Gaussian integration by parts, Schur) is "
                                        "derived on paper, unreviewed, not formalised"),

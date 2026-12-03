@@ -98,7 +98,8 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 
 A fixed-memory step reads its momentum-filtered state, whose mean-to-noise ratio is the per-step one times
 S1 / sqrt(S2) (5.7 for Muon's momentum 0.95): below 1, lr ∝ B^1/2 D^γ_D; above 1, the drift-only lr ∝ B/D. The side
-is emitted only where proved (swept ranges, the filter's betas where it reads them, or an assertion). Open: the
+is emitted only where decided (swept ranges, checked at derivation only; the filter's betas where it reads them; or
+an assertion). Open: the
 crossover, a spectral readout's earlier side change for a rank-r mean (stated), the mean side's optimum (a cusp)
 ([log](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)).
 
