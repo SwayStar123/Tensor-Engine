@@ -1733,7 +1733,8 @@ def test_deepseek_applies_its_width_target_once_its_own_runs_confirm_its_premise
     assert train_main(path) == 0
     for run in (base, cfg):
         logged = _records(tmp_path, run.name, "premises")
-        assert len(logged) == 1 and sites <= set(logged[0]["confirmed"]) & set(logged[0]["reference_confirmed"])
+        assert len(logged) == 1 and sites <= set(logged[0]["confirmed"])
+        assert logged[0]["builds"]["reference"]["batch"] != run.batch_seqs and not logged[0]["reference_confirmed"]
         assert "step 0's 2 micro-batches of 4 windows" in logged[0]["windows"]
         model = arms.run_model(run)
         arms.initialize(run, model)

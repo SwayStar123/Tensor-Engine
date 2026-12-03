@@ -222,9 +222,11 @@ def _probes(a: torch.Tensor, seed: int) -> list[torch.Tensor]:
         base = torch.randn(a.shape, generator=generator, device=a.device, dtype=torch.float64) * scale
         largest = base.sign() * torch.finfo(a.dtype).max
         draws = [base, -base, largest, -largest]
-    else:
+    elif a.dtype == torch.bool:
         drawn = torch.rand(a.shape, generator=generator, device=a.device) < 0.5
         draws = [drawn, ~drawn] * 2
+    else:
+        raise TypeError(f"no random stand-in for a {a.dtype} operand")
     return [torch.empty_like(a).copy_(values) for values in draws]
 
 

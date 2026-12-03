@@ -233,6 +233,21 @@ def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered
         assert "premise run of no run registered now" in check(sweep.stamped(other, tmp_path))
 
 
+def test_the_premises_phase_refuses_to_overwrite_an_unreadable_or_foreign_config(tmp_path, monkeypatch):
+    """Reviewer's case: a premise run's config file written by another run's grid is kept, but one that is no JSON or
+    no run config raised a bare decoding or key error; it is refused by name, as any different config is."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    (tmp_path / "data").mkdir()
+    argv = ["--variant", "small", "--stage", "smoke", "--phase", "premises"]
+    sweep.main(argv)
+    sweep.main(argv)    # the same files: kept
+    path = sorted((tmp_path / "configs" / "small" / "smoke").glob("*.json"))[0]
+    for text in ("{", json.dumps({"name": path.stem})):
+        path.write_text(text)
+        with pytest.raises(RuntimeError, match=f"refusing to overwrite different config: {path}"):
+            sweep.main(argv)
+
+
 def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):
     """Reviewer's case: a finished premise run counted as done whatever its code, though its evidence binds the code:
     one finished at other code is listed again and moved aside (its record kept; a dry run moves nothing); one at this

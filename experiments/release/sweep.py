@@ -494,7 +494,8 @@ def premise_runs(config):
 
 
 EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes")
-"""Config fields that say how a run executes, not what it trains or evaluates: outside its evidence recipe."""
+"""Config fields that say how a run executes, not what it trains or evaluates: outside its evidence recipe (but a
+premise run's, whose evidence is read as it executes: `_identity`)."""
 VERIFIED = ("data_identity",)    # outside the evidence recipe too: every reader's loader drops a run of other data
 
 
@@ -1403,8 +1404,12 @@ def main(argv=None):
             path = out / f"{c['name']}.json"
             if not path.exists():
                 path.write_text(json.dumps(c, indent=2) + "\n")
-            kept = json.loads(path.read_text())    # a premise run's file: whichever run reading its evidence came first
-            if kept != c and not (kept["name"] == run_name(kept) == c["name"] and kept["recipe"] == recipe_id(kept)):
+            try:    # a premise run's file: whichever run reading its evidence came first
+                kept = json.loads(path.read_text())
+                same = kept == c or kept["name"] == run_name(kept) == c["name"] and kept["recipe"] == recipe_id(kept)
+            except (ValueError, KeyError, TypeError):
+                same = False
+            if not same:
                 raise RuntimeError(f"refusing to overwrite different config: {path}")
             groups.setdefault(kept["nodes"], []).append(str(path.resolve()))
         for nodes, paths in groups.items():

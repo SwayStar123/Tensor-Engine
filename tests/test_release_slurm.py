@@ -141,7 +141,7 @@ def _cluster(tmp_path):
         bin_dir / "sbatch",
         '#!/bin/bash\necho "sbatch $PWD $*" >>"$STUB_LOG"\n'
         'for argument in "$@"; do [[ $argument == *.sbatch ]] && { [[ -f $argument ]] || exit 9; }; done\n'
-        'echo 4242\n',
+        '[[ -n $STUB_SERIAL ]] && { grep -c "^sbatch" "$STUB_LOG"; exit 0; }\necho 4242\n',    # serial: the call's number
     )
     _script(bin_dir / "srun", '#!/bin/bash\nexec bash -c "$SRUN_STUB"\n')
     _script(bin_dir / "setsid", '#!/bin/bash\nexec "$@"\n')
@@ -916,12 +916,14 @@ def test_stage3_refuses_without_explicit_go(cluster_with_venv, tmp_path):
 
 
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
+    cluster_with_venv["env"]["STUB_SERIAL"] = "1"    # each job's id is its submission's number
     result, submitted = _login(cluster_with_venv, ["stage1b.sh"])
     assert result.returncode == 0, result.stderr[-2000:]
+    ids = {call: str(number) for number, call in enumerate(submitted, 1)}
     assert "check_env.sbatch" in submitted[0] and "--dependency" not in submitted[0]
     assert len(submitted) > 2
     for call in submitted[1:]:
-        assert _option(call, "dependency", "").split(",")[0] == "afterok:4242", call    # the stub's id for the environment job
+        assert _option(call, "dependency", "").split(",")[0] == "afterok:1", call    # the environment job's id
         assert "--kill-on-invalid-dep=yes" in call.split(), call
     (requeue,) = [call for call in submitted[1:] if "--signal=B:USR1@300" in call]
     bench = _phase_arrays(submitted[1:])
@@ -930,11 +932,14 @@ def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_v
         *_, path, _ = call.split()
         listed = {json.loads(Path(line).read_text())["nodes"] for line in Path(path).read_text().split()}
         assert listed == {int(_option(call, "nodes", None))}, call
-    assert {int(_option(call, "nodes", None)) for call in premised} > {1}
-    first = int(_option(premised[0], "nodes", None))    # one node count after another: their nodes never add up
-    assert all(("afterany:" in _option(call, "dependency", "")) == (int(_option(call, "nodes", None)) != first)
-               for call in premised), premised
-    assert _option(requeue, "dependency", "") == "afterok:4242,afterany:" + ":".join(["4242"] * len(bench))    # after the bench
+    counts = list(dict.fromkeys(int(_option(call, "nodes", None)) for call in premised))
+    assert len(counts) > 1 and max(counts) > 1
+    groups = [[call for call in premised if int(_option(call, "nodes", None)) == nodes] for nodes in counts]
+    for earlier, later in zip(groups, groups[1:]):    # one node count after another: their nodes never add up
+        assert all(_option(call, "dependency", "") == "afterok:1,afterany:" + ":".join(ids[c] for c in earlier)
+                   for call in later), later
+    assert all(_option(call, "dependency", "") == "afterok:1" for call in groups[0])
+    assert _option(requeue, "dependency", "") == "afterok:1,afterany:" + ":".join(ids[call] for call in bench)
 
 
 @pytest.mark.parametrize("preflight_exit", ["0", "1"])
