@@ -1890,15 +1890,19 @@ def test_a_branch_end_below_the_base_build_refuses_a_smaller_target(graph, at, b
     moment width over its 64 base entries) is eps-free at the base and clamped below width 36: a build at width 16
     reads another output exponent (0, not -1/2), so it is refused. Its mirror, a norm on its floor at the base whose
     moment falls as width^-2 (1e-8 against eps 1e-6), leaves the floor below 0.1x. Larger builds stay on the branch.
-    Each is read on the one rule whose coefficients the far side changes."""
+    Each is read on every rule the boundary gates: the mirror's far side changes one rule; the clamp's is flat at its
+    epsilon on the clamped branch (on neither), so it gates every rule undetermined."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
-    (rule,) = [rule for rule in parameterize(derive_for(graph(), ADAM), ADAM).values() if rule.past_crossover]
-    (end,) = rule.past_crossover
-    assert (end.side, end.at, end.branch) == ("below", pytest.approx(at), branch)
-    require_branch(rule, {"width": above}, STEP_FIELDS)
-    with pytest.raises(DerivationError):
-        require_branch(rule, {"width": below}, STEP_FIELDS)
+    rules = [rule for rule in parameterize(derive_for(graph(), ADAM), ADAM).values() if rule.past_crossover]
+    assert len(rules) == (2 if branch == "eps-dominated" else 1)
+    for rule in rules:
+        (end,) = rule.past_crossover
+        assert (end.side, end.at, end.branch) == ("below", pytest.approx(at), branch)
+        assert bool(end.fields) == (branch == "eps-dominated")
+        require_branch(rule, {"width": above}, STEP_FIELDS)
+        with pytest.raises(DerivationError):
+            require_branch(rule, {"width": below}, STEP_FIELDS)
 
 
 class _ClampedL2(nn.Module):
@@ -1969,8 +1973,9 @@ def clamped_l2():
     traced = trace(_ClampedL2, lambda model: (torch.randn(4, 16),), (64, 128), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    (end,) = rules["w_in.weight"].past_crossover
-    assert end.side == "below" and end.at == pytest.approx(36 / 64) and not rules["w_out.weight"].past_crossover
+    for name in ("w_in.weight", "w_out.weight"):     # the clamped branch's moment is flat at eps: not derived
+        (end,) = rules[name].past_crossover
+        assert end.side == "below" and end.at == pytest.approx(36 / 64) and "stays at its epsilon" in end.why
     return traced, d, rules
 
 

@@ -2,6 +2,8 @@
 with that branch declared, checked for self-consistency, and read field by field into `Rule.past_crossover`."""
 from __future__ import annotations
 
+import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -16,6 +18,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued,
                                             factor_branches, format_table, require_branch)
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
+from tensor_engine.primitives.norm import Norm
+from tensor_engine.primitives.route import SelectionTail
 from tensor_engine.solve import floor_reading
 from tensor_engine.validate import SMALL_SIZES, engine_slope, off
 from tests.derivation_grid import GRAPHS
@@ -292,8 +296,8 @@ def test_past_a_crossover_on_one_axis_the_other_axis_is_not_derived():
         assert gates.keys() == {"width", "heads"}
         for axis, other in (("width", "heads"), ("heads", "width")):
             assert gates[axis].at == pytest.approx(10) and set(gates[axis].fields) == set(COMPARED)
-            assert gates[axis].why == ("past it the far side crosses where the base records no crossover: n2 along "
-                                       f"{other} (past)")
+            assert gates[axis].why == ("past the flip of n1, the far side crosses where the base records no "
+                                       f"crossover: n2 along {other} (past)")
         require_branch(rule, {"width": 8, "heads": 1}, COMPARED, frozenset({"n1"}))     # n2's gates rest on n1's rows
         with pytest.raises(DerivationError, match="n2 along heads"):
             require_branch(rule, {"width": 16, "heads": 1}, COMPARED, frozenset({"n1"}))
@@ -307,3 +311,77 @@ def test_a_far_side_that_renders_no_coefficients_leaves_the_base_entries_undeter
 
     (p,) = _continued(d, {"k": (_base_entry(),)}, {"k": {"lr": Mono()}}, fails)["k"]
     assert p.fields == ("lr",) and p.why == "the far side renders no coefficients: planted"
+
+
+def test_a_far_crossing_matching_the_bases_name_but_not_its_orders_or_location_gates_every_field():
+    """A far entry is covered only by the key's base entry with equal orders and location: moved orders or a moved
+    location gate every field; an identical entry, or a declared divisor's crossing back at the same ratio rounded the
+    other way, gates nothing."""
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+    lr = {"k": {"lr": Mono()}}
+    x = PastCrossover(("lr",), "X", "heads", "past", 5.0, EPS_FREE, (("heads", Fraction(-1)),))
+
+    def gated(far_entry, base_entry=x):
+        return _continued(d, {"k": (_base_entry(), base_entry)}, lr, lambda far: (lr, {"k": (far_entry,)}))["k"]
+
+    assert gated(x) == ()
+    for moved in (replace(x, orders=(("heads", Fraction(-2)),)), replace(x, at=6.0)):
+        (p,) = gated(moved)
+        assert p.fields == ("lr",) and p.why.endswith("X along heads (past)")
+    own = replace(_base_entry(), axis="heads", orders=(("heads", Fraction(-2)),), at=100.0)
+    back = replace(own, side="below", at=math.nextafter(100.0, math.inf))
+    assert gated(back, own) == ()
+    (p,) = gated(replace(back, at=101.0), own)
+    assert p.why.endswith("norm along heads (below)")
+
+
+def test_a_far_selection_the_base_does_not_hold_gates_the_fields_it_names():
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+    tail = SelectionTail("r", (Fraction(2), (("experts", Fraction(1)),)), (Fraction(4), ()), (Fraction(8), ()))
+    selection = PastCrossover(("eps",), "r", "experts", "selection", None, "unselected members", tail.selected[1],
+                              tail=tail)
+    values = {"k": {"lr": Mono(), "eps": B}}
+    (p,) = _continued(d, {"k": (_base_entry(),)}, values, lambda far: (values, {"k": (selection,)}))["k"]
+    assert p.fields == ("eps",) and p.at == pytest.approx(100) and "reads a selection the base does not" in p.why
+    held = (_base_entry(), selection)
+    assert _continued(d, {"k": held}, values, lambda far: (values, {"k": (selection,)}))["k"] == (selection,)
+
+
+def test_a_stop_at_a_premised_location_gates_under_its_premise(monkeypatch):
+    """n2's flip, fed by n1, is refused (its consistency check planted to fail) after n1's regime: its entries gate
+    from n2's location under n1's rows above eps, so an unconfirmed build off the base is refused, a confirmed one
+    only past the location."""
+    real = far_side.inconsistency
+    monkeypatch.setattr(far_side, "inconsistency",
+                        lambda far, names, axis, side: "planted" if "n2" in names else real(far, names, axis, side))
+    d = derive_for(_chain_graph(), ADAM)
+    chain = far_side.chain(d, "width", "past")
+    assert len(chain.regimes) == 1 and chain.why == "planted" and chain.premise == ("n1",)
+    (stop,) = [p for p in parameterize(d, ADAM)["W_out"].past_crossover if p.why == "planted"]
+    assert stop.premise == ("n1",) and stop.at == pytest.approx(chain.at)
+    with pytest.raises(DerivationError, match="planted"):
+        require_branch(parameterize(d, ADAM)["W_out"], {"width": 2}, COMPARED)
+    rule = parameterize(d, ADAM)["W_out"]
+    require_branch(rule, {"width": 2}, COMPARED, frozenset({"n1"}))
+    with pytest.raises(DerivationError, match="planted"):
+        require_branch(rule, {"width": 2 * chain.at}, COMPARED, frozenset({"n1"}))
+
+
+def test_every_stop_gates_every_finite_divisor_of_the_last_regime(monkeypatch):
+    """Each kind of stop leaves the next regime unknown, so ``ahead`` is every divisor of the last regime meeting eps
+    at a finite ratio, the flipped n1 included though its branch no longer ends up the axis: the unknown order
+    (`_stopping_graph`), a late location (B's far side read back down), a divisor whose rules read no floor-bound
+    branch, and a cycle of declarations."""
+    order = far_side.chain(derive_for(_stopping_graph(), ADAM), "width", "past")
+    assert order.ahead == ("n1", "n2", "n3") and "order of their crossings" in order.why
+    (regime,) = far_side.chain(derive_for(_scaled_mlp(B, 1e-1), ADAM), "width", "past").regimes
+    late = far_side.chain(regime.derivation, "width", "below")
+    assert late.ahead == ("norm",) and "which may then lie off its branch" in late.why
+    monkeypatch.setattr(Norm, "floor_branches", False)
+    ruleless = far_side.chain(derive_for(_scaled_mlp(B, 1e-1), ADAM), "width", "past")
+    assert not ruleless.regimes and ruleless.ahead == ("norm",) and "read no floor-bound branch" in ruleless.why
+    monkeypatch.undo()
+    monkeypatch.setattr(far_side, "_ends", lambda d, name, order, step: True)
+    monkeypatch.setattr(far_side, "inconsistency", lambda far, names, axis, side: None)
+    cycle = far_side.chain(derive_for(_scaled_mlp(B, 1e-1), ADAM), "width", "past")
+    assert len(cycle.regimes) == 2 and cycle.ahead == ("norm",) and cycle.why == "the regimes along width cycle"

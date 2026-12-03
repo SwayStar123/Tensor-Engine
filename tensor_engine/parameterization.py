@@ -232,15 +232,16 @@ Values = Callable[[Derivation], tuple[Mapping[str, Mapping], Mapping[str, tuple[
 def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], base: Mapping[str, Mapping],
                values: Values) -> dict[str, tuple[PastCrossover, ...]]:
     """``entries`` (by key) read against `far_side.chain`: a field a regime changes takes its coefficient (``beyond``);
-    where the chain stops, every field on a crossover still ahead is undetermined from there, and past a regime with a
-    crossover on another axis the base's entries for that key do not hold, every field. ``base`` and ``values(far)``:
-    by key, each field's coefficient (and a far regime's entries)."""
+    where the chain stops, every field on a crossover still ahead is undetermined from there; past a regime with a
+    crossover on another axis the base's entries for that key do not hold, every field, and with a selection they do
+    not hold, the fields it names. ``base`` and ``values(far)``: by key, each field's coefficient (and a far regime's
+    entries)."""
     out = {key: [p for p in found if p.tail is not None] for key, found in entries.items()}
-    recorded = {key: {(p.tensor, p.axis, p.side) for p in found} for key, found in entries.items()}
+    recorded = {key: {(p.tensor, p.axis, p.side): p for p in found if p.tail is None} for key, found in entries.items()}
     rendered: dict[frozenset, tuple | str] = {}      # by the branches declared: one render across the axes
     for axis, side in sorted({(p.axis, p.side) for found in entries.values() for p in found if p.tail is None}):
         chain = far_side.chain(d, axis, side)
-        why, at, ahead, before, last, declared = chain.why, chain.at, chain.ahead, base, None, {}
+        why, at, under, ahead, before, last, declared = chain.why, chain.at, chain.premise, chain.ahead, base, None, {}
         for regime in chain.regimes:
             declared |= dict(regime.flipped)
             branches = frozenset(declared.items())
@@ -250,51 +251,65 @@ def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], 
                 except DerivationError as error:
                     rendered[branches] = f"the far side renders no coefficients: {error}"
             if isinstance(rendering := rendered[branches], str):
-                why, at, ahead = rendering, regime.at, regime.ahead
+                why, at, under, ahead = rendering, regime.at, regime.premise, regime.ahead
                 break
             after, own = rendering
             for key in out:
                 out[key] += _changed(regime, axis, side, before.get(key), after.get(key))
                 fresh = [p for p in own.get(key, ()) if p.tail is None and p.axis != axis
                          and not _covered(p, declared, recorded[key])]
-                out[key] += _unrecorded(regime, axis, side, after.get(key) or before.get(key) or {}, fresh)
+                tails = [p for p in own.get(key, ()) if p.tail is not None and p not in entries[key]]
+                out[key] += _unrecorded(regime, axis, side, after.get(key) or before.get(key) or {}, fresh, tails)
             before, last = after, (regime, own)
         stopped = entries if last is None else last[1]
         for key in out:
-            out[key] += [_stopped(p, last, why, at) for p in stopped.get(key, ()) if p.tail is None
+            out[key] += [_stopped(p, last, why, at, under) for p in stopped.get(key, ()) if p.tail is None
                          and (p.axis, p.side) == (axis, side) and why is not None and p.tensor in ahead]
     return {key: tuple(found) for key, found in out.items()}
 
 
-def _covered(p: PastCrossover, declared: Mapping[str, str], recorded: set) -> bool:
-    """Whether the base's entries for the key (``recorded``) hold ``p``, a far regime's entry: the same crossing, or,
-    for a divisor the regime declared, its own crossing back (the base's recorded one, reversed: past it along that
-    axis the branch declared is the same, so its regime is this one)."""
-    back = {"past": "below", "below": "past"}[p.side]
-    return (p.tensor, p.axis, p.side) in recorded or (p.tensor in declared and (p.tensor, p.axis, back) in recorded)
+def _covered(p: PastCrossover, declared: Mapping[str, str], recorded: Mapping[tuple, PastCrossover]) -> bool:
+    """Whether the base's entries for the key (``recorded``) hold ``p``, a far regime's entry: the same crossing (its
+    orders and location equal), or, for a divisor the regime declared, its own crossing back: the base's recorded one
+    reversed, the same moment (orders equal) meeting eps at the same ratio, the two locations being that one ratio's
+    roundings toward each side's base (equal or adjacent floats, `certified.bound`)."""
+    same = recorded.get((p.tensor, p.axis, p.side))
+    if same is not None:
+        return same.orders == p.orders and same.at == p.at
+    back = recorded.get((p.tensor, p.axis, {"past": "below", "below": "past"}[p.side]))
+    if back is None or p.tensor not in declared or back.orders != p.orders:
+        return False
+    if back.at is None or p.at is None:
+        return back.at is p.at
+    return p.at in (back.at, math.nextafter(back.at, p.at))     # boundary: float — two directed roundings compared
 
 
-def _unrecorded(regime: far_side.Regime, axis: str, side: str, fields: Mapping,
-                fresh: list[PastCrossover]) -> list[PastCrossover]:
+def _unrecorded(regime: far_side.Regime, axis: str, side: str, fields: Mapping, fresh: list[PastCrossover],
+                tails: list[PastCrossover]) -> list[PastCrossover]:
     """Past ``regime``, every field undetermined where its own entries ``fresh`` cross on other axes than ``axis``
-    where the base's entries for the key do not (their chains start from the base's regime, not this one)."""
-    if not fresh or not fields:     # no fields: the key has no coefficient on either side, nothing to gate
-        return []
-    tensor, branch = regime.flipped[0]
-    crossings = ", ".join(f"{p.tensor} along {p.axis} ({p.side})" for p in fresh)
-    return [PastCrossover(tuple(fields), tensor, axis, side, regime.at, branch, regime.orders[tensor], regime.premise,
-                          why=f"past it the far side crosses where the base records no crossover: {crossings}")]
+    where the base's entries for the key do not (their chains start from the base's regime, not this one), and the
+    fields a selection names where its ``tails`` are not the base's."""
+    tensor, branch = regime.flipped[0]          # the gate's location is the regime's start, where all flip together
+    flips = ", ".join(name for name, _ in regime.flipped)
+
+    def gate(names, why):
+        return PastCrossover(tuple(names), tensor, axis, side, regime.at, branch, regime.orders[tensor],
+                             regime.premise, why=f"past the flip of {flips}, {why}")
+
+    found = [gate(t.fields, f"the far side reads a selection the base does not: {t}") for t in tails]
+    if fresh and fields:     # no fields: the key has no coefficient on either side, nothing to gate
+        crossings = ", ".join(f"{p.tensor} along {p.axis} ({p.side})" for p in fresh)
+        found.append(gate(fields, f"the far side crosses where the base records no crossover: {crossings}"))
+    return found
 
 
-def _stopped(p: PastCrossover, last, why: str, at: float | None) -> PastCrossover:
+def _stopped(p: PastCrossover, last, why: str, at: float | None, under: tuple[str, ...]) -> PastCrossover:
     """``p`` (the base's entry, or ``last``'s regime's own) undetermined with ``why`` where its chain stops: a far
-    regime's own location is off the base build's, so it gates from ``at`` (`far_side.Chain.at`) under the regime's
-    premise."""
+    regime's own location is off the base build's, so it gates from ``at`` (`far_side.Chain.at`) under that location's
+    premise ``under``."""
     if last is None:
         return replace(p, why=why)
-    regime, _ = last
-    premise = tuple(dict.fromkeys(regime.premise + p.premise)) if at is not None else ()
-    return replace(p, at=at, premise=premise, beyond=(), why=why)
+    return replace(p, at=at, premise=under, beyond=(), why=why)
 
 
 def _changed(regime: far_side.Regime, axis: str, side: str, before: Mapping | None,

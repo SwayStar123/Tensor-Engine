@@ -103,6 +103,9 @@ def _inconsistency(case: str):
     if case == "clean":
         (regime,) = far_side.chain(_b(), "width", "past").regimes
         return far_side.inconsistency(regime.derivation, ["norm"], "width", "past")
+    if case == "flat":      # an eps-dominated branch declared on a moment flat along width: on neither branch
+        return far_side.inconsistency(derive_for(eps._scaled_mlp(ONE, 1e-1, branch=EPS_DOMINATED), ADAM), ["norm"],
+                                      "width", "past")
     if case == "grows":
         grows = derive_for(eps._scaled_mlp(ONE, 1e-1, kind="l2", branch=EPS_DOMINATED), ADAM)
         return far_side.inconsistency(grows, ["norm"], "width", "past")
@@ -178,7 +181,8 @@ PLANTS = {
                                             Plant(lambda: _declared(1e-1), lambda: _declared(1e-4))),
     "tensor_engine.far_side:inconsistency": (Plant(lambda: _inconsistency("grows"), lambda: _inconsistency("clean")),
                                              Plant(lambda: _inconsistency("trained"), lambda: _inconsistency("clean")),
-                                             Plant(lambda: _inconsistency("earlier"), lambda: _inconsistency("later"))),
+                                             Plant(lambda: _inconsistency("earlier"), lambda: _inconsistency("later")),
+                                             Plant(lambda: _inconsistency("flat"), lambda: _inconsistency("clean"))),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
