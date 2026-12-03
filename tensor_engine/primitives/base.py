@@ -517,7 +517,8 @@ class Primitive:
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def divisor_groups_attained(self, op, read: RegimeRead, operand: Estimate) -> bool:
-        """Whether the operand's attained scale also gives a floor for each divisor the op executes."""
+        """Whether the operand's attained scale also gives a floor for each divisor the op executes.
+        Top: no floor, so the divisor is stated open (`solve._open_divisor_groups`)."""
         return False
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
