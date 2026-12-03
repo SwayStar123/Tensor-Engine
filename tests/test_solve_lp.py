@@ -721,7 +721,8 @@ def test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the
     solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
                      {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at,
                      desiderata=lambda necessary=False: (SimpleNamespace(upper=False),),
-                     violated=lambda d, weights, opened=(): ("probe",), opened=lambda necessary=False: (), bound=bound)
+                     violated=lambda d, weights, opened=(): ("probe",), open_rows=lambda necessary=False: (),
+                     bound=bound)
     unmet = {record.label: record.unresolved for record in bound if record.unresolved is not None}
     assert enforced and unmet
     assert all(u.why.startswith(f"order solution kept: {CAPPED}") and u.why.endswith(solve.NOT_SHOWN)

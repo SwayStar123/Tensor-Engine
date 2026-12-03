@@ -322,3 +322,22 @@ def test_a_joint_rays_failure_describes_the_returned_rules_only_where_they_take_
     solve._at_returned_rules(d.graph, d)
     assert not d.coupled and d.coupled_unmet == {"taken": unresolved}
     assert "non_lazy" not in d.bound     # the discarded joint solve bound nothing the product returns
+
+
+def test_an_exempt_tensors_opened_row_is_checked_at_its_change_bounds():
+    """An `exempt` tensor (no witnessed term reaches its change) is read by no desideratum, unless its non-lazy row is
+    opened: then at its change bounds, as every other tensor's, so a bound below its natural scale violates it."""
+    from tensor_engine import Mono
+    from tensor_engine.desiderata import violates
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.solve import _in_stream
+    graph = mlp()
+    name = next(t.name for t in graph.tensors.values() if t.producer is not None and not _in_stream(t.producer))
+    names = [t.name for t in graph.tensors.values()]
+    d = SimpleNamespace(graph=graph, forward={name: Mono()}, own=dict.fromkeys(names),
+                        delta={t: Mono.of(width=-1) if t == name else None for t in names})
+    row = Desideratum.of("non_lazy", f"{name}'s own change is not below its init scale",
+                         lower([upper_only(Affine.var(Var("mu", "w")))], name, unwitnessed=True), Below(), name)
+    assumptions, weights = SimpleNamespace(desiderata=("non_lazy",)), {"width": Fraction(1)}
+    assert violates(d, (), (name,), assumptions, weights) == ()
+    assert violates(d, (), (name,), assumptions, weights, (row,)) == ("non_lazy",)

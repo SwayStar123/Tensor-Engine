@@ -265,7 +265,7 @@ def test_a_binding_held_read_is_certified(monkeypatch):
         assert resolve({**known, name: low}).params["mid.down"].mu == mono_min([lowered, Mono.of(inner=-1)])
     opened = derive_for(readout_into_stack(), ADAM)
     assert not opened.desiderata_conflicts and not _stated(opened) and _rules(opened) == _rules(d)
-    assert not any(opening.moved for opening in opened.opened.values())
+    assert not opened.enforced and not any(opening.moved for opening in opened.opened.values())
     split = "split is Theta(1) in training (read by tanh(split))"
     own = "mid.norm's own change is not below its init scale"
     assert {ray: {item.why for item in opening.items} for ray, opening in opened.opened.items()} == {

@@ -418,8 +418,8 @@ def partly_witnessed_open(opened) -> Stated:
                   f"{'; '.join(sorted(opened))}: met only through upper-only terms (a claim term, an update whose "
                   "gradient is only an upper bound, a change's unattained part), where their net contribution reaches "
                   "the required threshold, which can lie below their bound; failed where it does not. On the "
-                  "coefficients the solve moves for them (against it without them), not on those a witness given up "
-                  "for them would have kept.")
+                  "coefficients the solve moves for these rows (against the solve without them; none on the order's "
+                  "point), not on those a witness the solve dropped would have kept.")
 
 
 def desiderata_unresolved(unmet) -> Stated:
