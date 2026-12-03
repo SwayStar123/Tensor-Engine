@@ -314,8 +314,6 @@ DEFECTS: tuple[Site, ...] = (
          'assert abs(np.mean(x[t] * zdot) - bt) < 0.005, (t, np.mean(x[t] * zdot), bt)', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_claims_rates_pair.py', 'test_pair_kernel_is_kernel2_and_lambda_bound',
          'np.allclose([s[0, 0], s[0, 1], s[1, 1]], [a, c, b], rtol=0.02)', 1, MC_TOL),
-    Site('bare-tolerance', 'tests/test_claims_step_constants.py', 'test_the_gamma_matched_root_mean',
-         'pytest.approx(sc.gamma_root(8, math.sqrt(ms), kurt), rel=0.01)', 1, MC_TOL),
     Site('bare-tolerance', 'tests/test_claims_trained_deep.py', 'test_propagated_change_cross_terms',
          'assert abs(indep) < 0.25 * (L - 1), (alpha, indep)', 1, NEW_TOL),
     Site('bare-tolerance', 'tests/test_claims_update_actions.py', 'test_adam_direction_bound_and_tightness',
