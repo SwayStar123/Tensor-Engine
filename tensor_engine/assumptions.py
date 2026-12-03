@@ -1931,6 +1931,16 @@ NORM_GAIN_UPDATE = Stated(
     consequence=("rms_norm_output", "l2_norm_output", "rms_norm_output_nonuniform"))
 
 
+NORM_CHANGE_RETAINED = Stated(
+    "norm change retained energy",
+    "At init and in training a norm's read output change keeps a scale-independent fraction of its read size: the "
+    "input change keeps a part orthogonal to its group's input (centred for LayerNorm) with at least a fixed fraction "
+    "of its RMS, and the gain update weighted by the post-change normalised entries keeps at least a fixed fraction "
+    "of the update RMS times the read normalised scale. A radial change dx = c x is erased at zero epsilon and "
+    "attenuated by eps / (m + eps) otherwise; an update supported where the normalised entries vanish is erased.",
+    consequence=("rms_norm_output", "l2_norm_output"))
+
+
 NORM_GAIN_GRADIENT_PRODUCT = Stated(
     "norm gain gradient weighted product",
     "At init and in training the per-use product of the executed normalised entries (including any fixed gain) "

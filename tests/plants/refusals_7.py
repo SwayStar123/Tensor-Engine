@@ -45,7 +45,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.tp import kappa, series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
-from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict, eps_free
+from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
 from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
@@ -669,13 +669,6 @@ def _misplaced():
     return Mix().trace(None, SimpleNamespace(name="m"), (weights, values))
 
 
-def _mhc_adam(case: str, free: bool = False):
-    """The mHC ``case``'s first step under Adam (``free``: with its normalisations eps-free: the radial share a
-    fluctuating divisor leaves unknown is derived, so the mix's oblique-gradient refusal is reached)."""
-    with eps_free(case) if free else contextlib.nullcontext():
-        return mhc_predict(case, "adam")
-
-
 MIX = {
     "tensor_engine.primitives.mix:Mix.first_step": guards(
         lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
@@ -687,8 +680,8 @@ MIX = {
         *guards(_mix_traced, ("clean",), [("position",), ("feature",)], FrontendError),
         Plant(_misplaced, lambda: _mix_traced("clean"), raises=FrontendError)),
     "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
-        _mhc_adam, ("gated_mix",), [("gated_mix_reshaped",), ("multi_stream",), ("gated_mix_normalised", True)],
-        UnsupportedFirstStepError),
+        lambda case: mhc_predict(case, "adam"), ("gated_mix",),
+        [("gated_mix_reshaped",), ("multi_stream",), ("gated_mix_normalised",)], UnsupportedFirstStepError),
 }
 
 

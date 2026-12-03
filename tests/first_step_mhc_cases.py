@@ -1,8 +1,6 @@
 """mHC first-step predictions and float64 execution checks at hashed seeds."""
 from tensor_engine.objectives import CROSS_ENTROPY
-import contextlib
 import math
-from unittest import mock
 
 import numpy as np
 
@@ -366,24 +364,6 @@ CASES = {
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
-
-
-@contextlib.contextmanager
-def eps_free(case):
-    """``case`` with every normalisation's epsilon 0: the divisor is exactly its statistic, so a backward's radial share
-    is derived where a fluctuating divisor with eps > 0 leaves it unknown."""
-    build, base, depth = CASES[case]
-
-    def free():
-        graph = build()
-        for op in graph.ops:
-            if op.kind == "norm":
-                # eps reaches an rms norm's build only as this attribute (an l2 norm's count check reads it)
-                assert op.attrs["norm_kind"] == "rms", op.output.name
-                op.attrs["eps"] = 0.0
-        return graph
-    with mock.patch.dict(CASES, {case: (free, base, depth)}):
-        yield
 
 
 def _case_derivation(case, optimizer):

@@ -9,11 +9,10 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, derive_for, rules, torch_ops
+from tensor_engine import Graph, Mono, rules, torch_ops
 from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
                                   RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.model_zoo.models import hdit_graph, transformer
-from tests.derivation_grid import derivation_cases
 from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
 
@@ -236,25 +235,6 @@ def test_rms_change_requires_positive_divisors_at_both_endpoints():
     dx = torch.tensor([-1.0, 1.0], dtype=x.dtype)
     before, after = (torch_ops.norm(z, (-1,), eps=0.0) for z in (x, x + dx))
     assert before.isfinite().all() and (after - before).isnan().all()
-
-
-@pytest.mark.parametrize("make, optimizer, assumptions", [
-    pytest.param(make, optimizer, assumptions, id=label)
-    for label, make, optimizer, assumptions, _ in derivation_cases()
-    if label.split(" / ")[0] in {"transformer", "transformer_heads_qk_glu"}
-])
-def test_transformer_grid_settles_with_norm_changes_upper_only(make, optimizer, assumptions):
-    d = derive_for(make(), optimizer, assumptions)
-    assert d.settled, d.unsettled
-    for op in d.graph.ops:
-        name = op.output.name
-        if op.kind == "attend":
-            assert d.attained_forward.get(name) == d.forward[name], name
-        if op.kind == "norm":
-            assert d.delta[name] is not None, name
-            assert name in d.exempt
-            assert d.attained_delta.get(name) is None, name
-            assert d.unattained_delta[name] == d.delta[name], name
 
 
 def test_rms_norm_can_erase_a_relative_input_change():

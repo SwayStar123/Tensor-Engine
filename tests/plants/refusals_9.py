@@ -57,7 +57,7 @@ from tensor_engine.tp.tape import Node
 from tensor_engine.update_norms import ADAMUON, Balanced
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import at_measurement
-from tests.first_step_mhc_cases import _predict, eps_free
+from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph, predict
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
@@ -203,20 +203,18 @@ SEEDED = {
 FEW = {"REPLICAS": 2, "POINTS": 1, "MAX_POINTS": 1, "GROUP": 4}    # a few draw groups: a cheap quadrature
 
 
-def _few(case: str = "written_whole", optimizer: str = "sgd", tolerance: float = 1.0, free: bool = False):
-    """`_predict` on a few of the latent's draw groups, its errors judged against ``tolerance`` (``free``: with the
-    case's normalisations eps-free, whose backward radial share is derived under a fluctuating divisor)."""
-    with mock.patch.multiple(latent, **FEW, TOLERANCE=tolerance), \
-            eps_free(case) if free else contextlib.nullcontext():
+def _few(case: str = "written_whole", optimizer: str = "sgd", tolerance: float = 1.0):
+    """`_predict` on a few of the latent's draw groups, its errors judged against ``tolerance``."""
+    with mock.patch.multiple(latent, **FEW, TOLERANCE=tolerance):
         return _predict(case, optimizer)
 
 
 @functools.cache
-def _latent_calls(name: str, owner=latent, case: str = "two_sources_shared", free: bool = False) -> list[tuple]:
+def _latent_calls(name: str, owner=latent, case: str = "two_sources_shared") -> list[tuple]:
     """Arguments of ``owner.name``'s calls in the first step of mHC ``case`` (two sources: refused at their values)."""
     def run():
         with contextlib.suppress(DerivationError):
-            _few(case, free=free)
+            _few(case)
     return [args for args, _ in calls(owner, name, run)]
 
 
@@ -258,7 +256,7 @@ def _sources(twice: bool):
 
 @functools.cache
 def _quadrature_call() -> tuple:
-    return _latent_calls("_quadrature", case="written_whole", free=True)[0]
+    return _latent_calls("_quadrature", case="written_whole")[0]
 
 
 def _quadrature(finite: bool):
@@ -303,18 +301,16 @@ LATENT = {
                                                   raises=UnsupportedFirstStepError),
     "tensor_engine.latent:Latent.executed.<locals>.backward": Plant(
         lambda: _executed(Stat(1.0)), lambda: _executed(Stat(1.0, along=Along(0.0))), raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:_fluctuating": Plant(lambda: _few("two_sources_shared", free=True),
-                                               lambda: latent._fluctuating(
-                                                   *_latent_calls("_fluctuating", free=True)[0]),
+    "tensor_engine.latent:_fluctuating": Plant(lambda: _few("two_sources_shared"),
+                                               lambda: latent._fluctuating(*_latent_calls("_fluctuating")[0]),
                                                raises=UnsupportedFirstStepError),
     "tensor_engine.latent:_vanishing": guards(latent._vanishing, (SINKHORN_LIKE, UNIT, UNIT, UNIT), [
         (SINKHORN_LIKE, UNIT, UNIT, np.full((2, 2), np.nan)), (SINKHORN_LIKE, UNIT, UNIT, np.diag([1.0, 0.0]))],
         raises=UnsupportedFirstStepError),
     "tensor_engine.latent:sources": Plant(lambda: _sources(True), lambda: _sources(False), raises=DerivationError),
     "tensor_engine.latent:_probe": guards(_probe, (), [("again",), ("sourceless",)], raises=DerivationError),
-    "tensor_engine.latent:conditioned": guards(
-        functools.partial(_few, free=True), (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
-        raises=DerivationError),
+    "tensor_engine.latent:conditioned": guards(_few, (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
+                                               raises=DerivationError),
     "tensor_engine.latent:_entries": guards(latent._entries, ([SimpleNamespace(entries={("W", 0): None})] * 2,), [
         ([SimpleNamespace(entries={("W", 0): None}), SimpleNamespace(entries={})],)], raises=DerivationError),
     "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),

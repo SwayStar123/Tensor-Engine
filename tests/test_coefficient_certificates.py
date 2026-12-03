@@ -1107,7 +1107,9 @@ def test_residual_reading_is_gaussian_only_with_a_centred_branch():
 
 @cache
 def _fixed_norm_exact(d, v, eps):
-    """E[ms / (ms + eps)] for ms = (v / d) chi^2_d, by numerical integration when eps is positive."""
+    """E[ms / (ms + eps)] for ms = (v / d) chi^2_d, as 1 - E[eps / (ms + eps)]: the integrated complement is
+    nonnegative (a nonnegative integrand, positive Gauss-Kronrod weights), so the value never rounds above 1 and its
+    quadrature error is relative to the complement, not to 1."""
     if eps == 0:
         return 1.0
     import warnings
@@ -1115,10 +1117,10 @@ def _fixed_norm_exact(d, v, eps):
     from scipy.stats import chi2
     scale = v / d
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")            # the 1 / sqrt(x) density at 0 for d = 1: accurate to ~1e-11
-        value, _ = quad(lambda x: x * scale / (x * scale + eps) * chi2.pdf(x, d), 0, float("inf"), epsabs=0,
-                        epsrel=1e-12, limit=500)
-    return value
+        warnings.simplefilter("ignore")            # the 1 / sqrt(x) density at 0 for d = 1
+        complement, _ = quad(lambda x: eps / (x * scale + eps) * chi2.pdf(x, d), 0, float("inf"), epsabs=0,
+                             epsrel=1e-12, limit=500)
+    return 1.0 - complement
 
 
 FIXED_NORM_POINT = {"gain[q_norm]": 1.0, "eps_norm": 1e-12, "size[head_dim]": 1.0, "std[W_q]": 1.0,
@@ -1143,7 +1145,7 @@ def test_fixed_norm_bound_lies_below_the_exact_expectation(d, v, eps, delta):
     t = eps * (1 - delta) / delta
     bound = (1 - delta) * (1 - math.sqrt(2 * d * t / (math.pi * v)))
     exact = _fixed_norm_exact(d, v, eps)
-    assert bound <= exact <= 1 + 1e-9
+    assert bound <= exact <= 1
     if delta == 0.1:
         query, norm = _fixed_norm_readings()
         point = FIXED_NORM_POINT | {"size[head_dim]": float(d), "eps_norm": eps}
@@ -1152,7 +1154,7 @@ def test_fixed_norm_bound_lies_below_the_exact_expectation(d, v, eps, delta):
         lower, upper = cc.value(norm.ms.e, point), cc.value(norm.ms_hi.e, point)
         assert lower == pytest.approx(bound, abs=1e-14, rel=0)
         assert upper == 1.0
-        assert lower <= exact <= upper + 1e-9
+        assert lower <= exact <= upper
 
 
 def test_fixed_norm_reading_is_the_certified_expression():
@@ -1163,7 +1165,7 @@ def test_fixed_norm_reading_is_the_certified_expression():
     assert "fixed_norm_output_lower" in r.cites and "rms_norm_output" in r.cites
     lower, upper = cc.value(r.ms.e, FIXED_NORM_POINT), cc.value(r.ms_hi.e, FIXED_NORM_POINT)
     assert upper == 1.0 and 0.89 < lower < 0.9
-    assert lower <= _fixed_norm_exact(1, 1.0, 1e-12) <= upper + 1e-9
+    assert lower <= _fixed_norm_exact(1, 1.0, 1e-12) <= upper
 
 
 def _autograd_norm_backward(n, c, seed, eps=1e-12):

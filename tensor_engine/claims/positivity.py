@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
-                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NORM_GAIN_GRADIENT_PRODUCT,
-                           NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, SYMMETRIC_ACT_INPUT,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NORM_CHANGE_RETAINED,
+                           NORM_GAIN_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -1192,25 +1192,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
-    **{('norm', 'delta', claim, 0, role):
-       ('upper_only: the change gain + dx at the floor (a divisor sqrt(eps)) is attained where the moment is below '
-        'eps; above it only by the tangential part of dx')
-       for claim in ('l2_norm_output', 'rms_norm_output') for role in ('dx0', 'dx0+sigma')},
-    **{('norm', 'delta', claim, 0, role):
-       'upper_only: the saturation cap is twice the output RMS cap and can be attained by a full rotation'
-       for claim in ('l2_norm_output', 'rms_norm_output') for role in ('1', 'sigma')},
-    **{('norm', 'delta', claim, 0, role):
-       ('upper_only: the relative change needs retained energy; an infinitesimal radial change vanishes at zero '
-        'epsilon and can be attenuated at positive epsilon')
-       for claim in ('l2_norm_output', 'rms_norm_output') for role in ('dx0-x0', 'dx0+sigma-x0')},
+    # the change readings: two-sided under the stated retained energy (a radial input change is erased at eps 0)
+    **{('norm', 'delta', claim, 0, role): f'conditional: {claim} given {NORM_CHANGE_RETAINED.name}'
+       for claim in ('l2_norm_output', 'rms_norm_output')
+       for role in ('dx0', 'dx0+sigma', '1', 'sigma', 'dx0-x0', 'dx0+sigma-x0')},
     **{('norm', 'delta', 'passthrough', 0, role):
        "upper_only: the norm gain update weighted product premise bounds the gain's own update"
        for role in ('mu', 'mu+x0')},
     # the gain update reads the L2 entries with their D^-1/2 factor
-    ('norm', 'delta', 'l2_norm_output', 0, 'mu'):
-        "upper_only: the norm gain update weighted product premise bounds the gain's own update",
-    ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
-        'upper_only: the norm gain update weighted product premise uses the floor-bound vector length',
+    **{('norm', 'delta', 'l2_norm_output', 0, role): f'conditional: l2_norm_output given {NORM_CHANGE_RETAINED.name}'
+       for role in ('mu', 'mu+x0')},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role):
        (f'conditional: {kind}_norm_backward given {shares}; '
         'floored divisor gradient at its mean moment at init'

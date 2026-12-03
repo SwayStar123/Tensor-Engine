@@ -65,7 +65,7 @@ from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primit
                            solve)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
-from tensor_engine.claims.core import attribution, shifted, unlogged
+from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -983,8 +983,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
-        # a symbolic re-run (`attainment.Symbolic`, e.g. solve's role typing) reads no concrete scales: no query
-        if (only is not None and only != (fn, op.kind)) or attribution() is not None:
+        if only is not None and only != (fn, op.kind):
             return
 
         def compute():

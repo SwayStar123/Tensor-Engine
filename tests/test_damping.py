@@ -220,7 +220,6 @@ def test_stream_memo_accounts_for_solver_context():
         "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
         "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
-        "solve._current_divisors": "The solver builds no derivation LP, whose saturations read held divisors.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
         "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
         "solve._row_log": "The solver builds no graph-derived rows or rule logs.",

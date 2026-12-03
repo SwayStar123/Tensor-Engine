@@ -981,7 +981,7 @@ def _admitted(residual: bool = True, init=None):
 _FAILED_CHECK = ("_verify_sampled_rules", raiser(solve.CertificateValidationError("planted")))
 
 DERIVE = {
-    "tensor_engine.solve:_derive_at_scales": (*guards(_derive, ("temperature",), [
+    "tensor_engine.solve:_derive_with": (*guards(_derive, ("temperature",), [
         ("lossless",), ("mlp", (), {"init": {"nope": "zero"}}),
         ("temperature", (), {"init": {"logit_scale": "zero"}}),
         ("temperature", (), {"init": {"logit_scale": Mono.of(width=1)}}),

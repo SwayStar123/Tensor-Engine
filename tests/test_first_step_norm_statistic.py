@@ -107,6 +107,50 @@ def test_gaussian_pair_vjp_leaves_the_radial_share_unknown():
     assert predicted.radial is None and predicted.projected
 
 
+def _radial_share_and_kept(rows, eps, cotangent):
+    """(n E(u . x^)^2 / E|u|^2, n E(dx . x^)^2 / E|dx|^2, E|dx|^2 / E|u|^2) of the executed RMS norm's VJP."""
+    rows = rows.detach().requires_grad_()
+    (dx,) = torch.autograd.grad(torch_ops.norm(rows, (-1,), eps=eps), rows, cotangent)
+    unit, n = F.normalize(rows.detach(), dim=-1), rows.shape[-1]
+
+    def share(t):
+        return (n * (t * unit).sum(-1).square().mean() / t.square().sum(-1).mean()).item()
+    return share(cotangent), share(dx), (dx.square().sum(-1).mean() / cotangent.square().sum(-1).mean()).item()
+
+
+@pytest.mark.parametrize("eps", [1e-3, 1e-6])
+def test_the_radial_floor_bounds_the_share_the_backward_leaves(eps):
+    """`norm.radial_floor_ratio`'s bound g.radial / ((1 + rho)^3 eps kept) holds on every sample whose groups keep
+    m >= rho eps (a deterministic inequality); one group below that floor breaks it."""
+    generator = torch.Generator().manual_seed(7)
+    rows = torch.randn(4096, 32, dtype=torch.float64, generator=generator)
+    cotangent = torch.randn(rows.shape, dtype=rows.dtype, generator=generator) + rows   # a radial part
+    rho = (rows.square().mean(-1).min() / eps).item()
+    radial, left, kept = _radial_share_and_kept(rows, eps, cotangent)
+    assert 0 < left <= radial / ((1 + rho) ** 3 * eps * kept)
+    rows[0] *= 1e-6
+    radial, left, kept = _radial_share_and_kept(rows, eps, cotangent)
+    assert left > radial / ((1 + rho) ** 3 * eps * kept)
+
+
+def test_a_fluctuating_divisor_reads_the_radial_share_at_its_mean_under_the_stated_floor():
+    graph = Graph()
+    x = graph.input("x", graph.dim("d", width=1, base_size=32), encoding="dense")
+    op = graph.norm(x, "norm", gain=False, eps=1e-12).producer
+    stated = []
+    sc = SimpleNamespace(ctx=SimpleNamespace(dtype=torch.float64, numel=lambda dims: 32), state=stated.append)
+    rule = Norm().first_step(op, [Stat(0.5)], None, sc)
+    (out,) = rule.backward(Stat(1.0, radial=1.0, projected=True))
+    r = 0.25 / (0.25 + 1e-12)
+    assert out.radial == pytest.approx((1 - r) ** 2)
+    (floor,) = [premise for premise in stated if premise.name == "normalisation radial floor"]
+    rho = norm_module.radial_floor_ratio(1e-12, (out.rms / 1.0) ** 2)
+    assert f"{rho:.3g} times its epsilon" in floor.statement and rho * 1e-12 < 0.25
+    # an epsilon not negligible against the moment leaves the share unknown
+    rule = Norm().first_step(graph.norm(x, "wide", gain=False, eps=0.1).producer, [Stat(0.5)], None, sc)
+    assert rule.backward(Stat(1.0, radial=1.0, projected=True))[0].radial is None
+
+
 def test_first_step_gaussian_forward_and_gain_input_average_the_attenuation():
     from tensor_engine.objectives import MSE
     from tensor_engine.step_constants import step_constants as report
