@@ -695,8 +695,8 @@ before they are relied on.
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 - **A use's change row led by its input's change** (2026-12-02): the replica routers' rows are their own step plus
   W0 dx, an n^-1/2 term whose base amplitude (the input's relative change) is not derived, so where the row meets its
-  exponent is measured (~12x the base width), not predicted; nor is the router's P_eff (a lookup's
-  token-collision count fits post hoc; the declared count misses the own step by 3-6 SE).
+  exponent is roughly extrapolated (~12x the base width), not predicted; nor is the router's P_eff (a lookup's
+  token-collision count fits post hoc; the declared count misses the own step by 2.6-8.9 SE).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 

@@ -54,8 +54,8 @@ def _coherent(rules):
 
 
 def _p_eff(action: float, fan_in: int) -> float:
-    """The P_eff at which the sign limit's action law, m1^2 n^2 / P_eff + V n at fan-in n, gives ``action``: the own
-    term's mean square over the entry step's and the input's."""
+    """The P_eff at which the sign limit's action law at fan-in n, (m1^2 n^2 + (m3 - m2 - m1^2) n) / P_eff + m2 n
+    (`SignAction.moments`), gives ``action``: the own term's mean square over the entry step's and the input's."""
     m1, m2, m3 = SignAction(declared(1.0, "the law's moments only")).moments
     return (m1 * m1 * fan_in ** 2 + (m3 - m2 - m1 * m1) * fan_in) / (action - m2 * fan_in)
 
