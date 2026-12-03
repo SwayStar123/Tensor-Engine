@@ -351,13 +351,13 @@ def test_the_orders_point_meeting_a_row_only_at_its_bound_opens_it(monkeypatch, 
 
 
 @pytest.mark.parametrize("axes, rays", RAYS)
-@pytest.mark.parametrize("opened", [True, False])
-def test_the_orders_point_meeting_a_partly_witnessed_row_only_at_its_bound_opens_it(monkeypatch, axes, rays, opened):
+@pytest.mark.parametrize("below", [True, False])
+def test_the_orders_point_meeting_a_partly_witnessed_row_only_at_its_bound_opens_it(monkeypatch, axes, rays, below):
     """w's own change attained at the axes' product^-1 (below its natural scale on every ray of them) beside an
     upper-only term bounded by 1: the exact check reads the change bound, so the order's point passes, yet it meets the
     row only through the upper-only term. It is opened at its necessary condition on every ray, moving no rule. With
     the attained change at 1 (`desiderata.attained`) the row is met outright: nothing is opened."""
-    change = Mono.of(**{axis: -1 for axis in axes}) if opened else Mono()
+    change = Mono.of(**{axis: -1 for axis in axes}) if below else Mono()
     row = _own_row([Affine(change, ())])
     assert row.partial
 
@@ -367,7 +367,7 @@ def test_the_orders_point_meeting_a_partly_witnessed_row_only_at_its_bound_opens
     d = _order_solve(monkeypatch, axes, ["w"], (row,), (), violates, lambda item, d, weights: _at_bound(d, weights),
                      ("non_lazy",), {"w": change})
     assert d.params["w"].mu == Mono() and not d.unmet() and not d.coupled_unmet and not d.enforced
-    if opened:
+    if below:
         _conditional(d, rays, row.at_bound)
     else:
         assert not d.opened
@@ -380,7 +380,7 @@ def test_a_kept_orders_point_still_reports_the_rows_it_meets_at_their_bound(monk
     failing read is unmet, not conditional."""
     row = _own_row()
     read = Desideratum.of("nondegenerate", "r read", lower([Affine.var(Var("mu", "r"))], "r read"), Below(),
-                          _Read(ONE, Mono.of(**{axis: -1 for axis in axes})))
+                          _Read(ONE, None))
 
     def violates(d, reads, exempt, assumptions, weights, opened=()):
         return ("nondegenerate",)

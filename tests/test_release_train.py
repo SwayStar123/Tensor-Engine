@@ -1354,18 +1354,16 @@ def _rays(d) -> dict[str, dict[str, Fraction]]:
 
 
 def _met_at_bound_only(d) -> dict[str, set[str]]:
-    """By ray, the desiderata met only at their bound, walked from the graph and read off the evaluated scales (no
-    desiderata build): each computed tensor outside the streams whose change no witnessed term reaches (its op's
-    parameter has a one-sided gradient, `Derivation.unattained_grads`, so its own change is an upper bound; or a
-    parameter-free op whose changed inputs are all streams, whose change has no attained form, or such ops), not exempt,
-    whose attained change misses its natural scale while its change bound reaches it (met by the order's point at its
-    bound); and the enforced reads whose attained scale vanishes along the ray while their upper bound holds (failed by
-    the order's point, met by the necessary system's only at their bound)."""
+    """By ray, the desiderata met only at their bound, without the desiderata build: own-change rows with no witnessed
+    term (an op whose parameter's gradient is one-sided, or a parameter-free op reading only streams, whose change has
+    no lower-bound form, or such ops; a structural reading of `build`, equal to it on both release graphs) whose
+    attained change misses the natural scale while the bound meets it; and the derivation's enforced reads whose
+    attained scale vanishes while their upper bound holds."""
     weak, exempt = set(d.unattained_grads[0]), set(d.exempt)
     own_bound, inherited = set(), set()
     for op in d.graph.ops:
         changed = [t for t in op.inputs if d.delta.get(t.name) is not None]
-        if op.param is not None and op.param.name in weak:
+        if op.param is not None and op.param.name in weak and not solve._in_stream(op):
             own_bound.add(op.output.name)
         elif op.param is None and not solve._in_stream(op) and changed and all(
                 t.name in inherited or t.producer is not None and solve._in_stream(t.producer) for t in changed):
@@ -1407,14 +1405,18 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
                                                       "unchecked", "vanishing"}, "\n".join(map(str, findings))
     opened = {ray: {item.why for item in opening.items} for ray, opening in derivation.opened.items()}
     assert opened == _met_at_bound_only(derivation)
-    own = {ray: [item for item in opening.items if item.family == "non_lazy"] for ray, opening in derivation.opened.items()}
-    reads = {ray: {item.why for item in opening.items if item.family == "nondegenerate"}
-             for ray, opening in derivation.opened.items()}
+    own = {ray: [item for item in opening.items if item.family == "non_lazy"]
+           for ray, opening in derivation.opened.items()}
+    held = {ray: {item.why for item in opening.items if item.family == "nondegenerate"}
+            for ray, opening in derivation.opened.items()}
     # DeepSeek: 50 own-change rows (one per init term) over 41 tensors on every ray; three reads on the width rays only
     assert {ray: (len(rows), len({item.why for item in rows})) for ray, rows in own.items()} == (
         dict.fromkeys(_rays(derivation), (50, 41)) if arch == "deepseek" else {})
-    assert {ray: len(rows) for ray, rows in reads.items() if rows} == (
-        {ray: 3 for ray in _rays(derivation) if "width" in ray} if arch == "deepseek" else {})
+    assert {ray: rows for ray, rows in held.items() if rows} == ({ray: {
+        f"{name} is Theta(1) in training (read by {op})" for name, op in (
+            ("enc.0.attn.body.wgate_c.weight", "pool"), ("enc.0.moe.body.router.weight", "sqrt_softplus"),
+            ("dec.0.moe.body.router.weight", "sqrt_softplus_1"))} for ray in _rays(derivation) if "width" in ray}
+        if arch == "deepseek" else {})
     conditional = {finding.reason.partition(": met only where")[0]: finding.scaling
                    for finding in findings if finding.kind == "conditional"}
     assert sum(finding.kind == "conditional" for finding in findings) == len(conditional)    # one per desideratum
