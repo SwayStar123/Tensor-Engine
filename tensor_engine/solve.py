@@ -8259,10 +8259,10 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         upstream_moments = tuple(dict.fromkeys(m for t in op.inputs for m in moments.get(t, ())))
         moments[op.output] = upstream_moments
         primitive = primitives.of(op)
-        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
-        if found is None:
-            continue
-        moment, eps, side = found
+        if primitive.eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is None:
+            continue        # no floored divisor (whatever its bases): no base value read
+        moment, eps, side = primitive.eps_moment(op, [fwd[t] for t in op.inputs],
+                                                 [declared_base(t, graph) for t in op.inputs])
         bound = floor_bound(op)
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)

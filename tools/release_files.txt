@@ -147,7 +147,9 @@ experiments/lr_power.py
 experiments/lr_transfer.py
 experiments/merge_split_diagnostic.py
 experiments/mhc_depth_checks.py
+experiments/mhc_gate_terms.py
 experiments/mhc_grown_coherence.py
+experiments/mhc_mixing_gradient.py
 experiments/models/__init__.py
 experiments/models/deepseek.py
 experiments/models/frontier.py

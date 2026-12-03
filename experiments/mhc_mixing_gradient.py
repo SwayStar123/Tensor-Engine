@@ -15,11 +15,15 @@ Collapse: the weight gradient <g_y, X_k> split into <g_y, mean X> and <g_y, D_k>
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.mhc_gate_terms import ALPHAS
 from experiments.models.deepseek import Collapse, HyperConnection, Sublayer

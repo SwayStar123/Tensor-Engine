@@ -13,12 +13,16 @@ derived lr (the planted fault). Every run, clean and planted, executes the open 
 from __future__ import annotations
 
 import argparse
+import sys
 import pickle
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.models.deepseek import HyperConnection
 from experiments.models.frontier import REPLICAS
