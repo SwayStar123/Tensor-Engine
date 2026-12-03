@@ -2613,9 +2613,9 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     assert found == pytest.approx(4 * root * norm(3.0, Stat(1.0, **sloped))[0] / gamma_root(16, 1.0, 3.0), rel=CHECKED)
     assert said >= {KURTOSIS_NORM, GAUSSIAN_USES, ISOLATED_VALUE}
     draws = np.linalg.norm(np.sqrt(profile) * rng.laplace(scale=math.sqrt(0.5), size=(200_000, 16)), axis=1)
-    gaussian = norm(Stat(1.0, profile=profile), 1.0)[0] / 4     # the same profile's Gaussian form, inputs fixed
+    form = norm(Stat(1.0, profile=profile), 1.0)[0] / 4     # the same profile's Gaussian form, the inputs fixed
     error = bands.z() * draws.std(ddof=1) / math.sqrt(draws.size)
-    assert abs(4 * root - draws.mean()) < abs(gaussian - draws.mean()) and abs(gaussian - draws.mean()) > error
+    assert abs(4 * root - draws.mean()) < abs(form - draws.mean()) and abs(form - draws.mean()) > error
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():
