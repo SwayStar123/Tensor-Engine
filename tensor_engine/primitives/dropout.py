@@ -197,7 +197,7 @@ class Dropout(Primitive):
         import numpy as np
 
         x = xs[0]
-        if not sc.ctx.training:
+        if not sc.ctx.training or rate(op, sc.ctx) == 0:      # executes as x, whatever the mask's kind
             return StepRule(lambda g: (g,), abs_mean=x.abs_mean, kurt=x.kurt, inherit=True)
         if op.attrs["per"] != "coordinate":
             raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
@@ -209,19 +209,16 @@ class Dropout(Primitive):
 
         def masked(stat):
             """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x| (q = 1: x itself, an undeclared one kept so); the covariance of
-            two uses is unchanged, so against the variances (each divided by q) it is multiplied by q, and each
-            position's variance stays its share."""
+            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
+            (each divided by q) it is multiplied by q, and each position's variance stays its share."""
             u = sc.uses_of(stat)
             within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
             across = q * u.across_matrix
-            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs_mean if q == 1 else stat.abs,
-                           kurt=stat.kurt / q, rho=q * stat.rho,
+            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        **({} if q == 1 else _dropped(xs[0], q)))
+        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, **_dropped(x, q))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its

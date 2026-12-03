@@ -1041,7 +1041,14 @@ ISOTROPIC_ACTION = Stated(
     "isotropic action ratio",
     "a transform without a rule for its step's action on a use's input (`Transform.action_ratio`) reads the step as "
     "independent of that input, ratio 1: not derived for it, and low wherever the step keeps the gradient's row "
-    "space (a row-normalised step on K uses of n inputs has 1 + (n - 1) / K)")
+    "space (a row-normalised step on K flat independent uses of n inputs has 1 + (n - 1) / K)")
+
+INDEPENDENT_INPUTS = Stated(
+    "independent input coordinates",
+    "an action ratio on one dense use of inputs not taken Gaussian reads their n coordinates as independent and of "
+    "one law, and nothing else of it: the sign step's, E (Sum_j |x_j|)^2 / (n E x^2), is 1 + (n - 1) (E|x|)^2 / "
+    "E x^2 at their declared E|x| (one magnitude: the RMS); SGD's, E ||x||^4 / (n (E x^2)^2), is n - 1 + kurt at "
+    "their kurtosis (a normalised vector's coordinates are not independent, at O(1 / n))")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1440,6 +1447,21 @@ def gaussian_sides(law: GradientLaw, reading: str, sides: tuple[int, ...] | None
         law.context.state(GAUSSIAN_USES)
 
 
+def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
+    """One dense use's inputs where an action ratio reads their declared statistics alone (`INDEPENDENT_INPUTS`,
+    stated): not taken Gaussian (`gaussian_sides` reads those), their coordinates their own (no probe spectrum, no
+    profile) and, for a reading of their ``magnitude``, an E|x| that is declared or one magnitude's. None otherwise."""
+    from .use_limit import GAUSSIAN
+    x = law.x
+    known = not magnitude or x.abs_mean is not None or math.isclose(x.kurt, 1.0)
+    mixed = x.spectrum is not None or x.profile is not None
+    if law.uses > 1 or not x.rms or not known or mixed or _uncontradicted(x) == GAUSSIAN:
+        return None
+    if law.context is not None:
+        law.context.state(INDEPENDENT_INPUTS)
+    return x
+
+
 def use_law(law: GradientLaw, side: int) -> str:
     """The signals' (``side`` 0) or the inputs' (1) use-vector law as `use_limit` takes it, from the dense law's
     statistics: `use_limit.CONSTANT` for entries of one magnitude (kurtosis 1: E x^4 = (E x^2)^2 only then) in their
@@ -1665,10 +1687,10 @@ class ParamStep:
                 * self.action_ratio)
 
 
-@dataclass(frozen=True)
-class Readings:
-    """`StepConstants.function_space`'s readings by name; one whose reading was refused (a refused action ratio)
-    holds the refusal and raises it when read."""
+@dataclass(frozen=True, eq=False)
+class Readings(Mapping):
+    """`StepConstants.function_space`'s readings by name: a mapping whose refused reading (a refused action ratio or
+    overlap) raises its refusal when read, by any access to its value."""
     _values: Mapping[str, float | FirstStepRefused]
 
     def __getitem__(self, name: str) -> float:
@@ -1676,6 +1698,15 @@ class Readings:
         if isinstance(value, FirstStepRefused):
             raise value
         return value
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def __contains__(self, name) -> bool:
+        return name in self._values
 
 
 @dataclass
@@ -1764,10 +1795,8 @@ class StepConstants:
         of p: (1 - E|p|^2) s rms^2, E|p|^2 from the loss gradient's mean square ((1 - 1/V) rms^2 at vanishing logits); a
         squared error's is 2 s / K, so 2 V s rms^2; an estimate as rms is. ``greedy``: gain / curvature, the lr that
         minimises this quadratic model: an estimate of the best one-step lr of the group alone (rms's error, and the
-        dropped term dL/df . d2f[u, u], have either sign). ``rms``, ``curvature`` and ``greedy`` read every
-        parameter's action ratio: where a transform refused one (or anything else they alone read is refused),
-        they refuse when read (`Readings`), ``gain`` and ``aligned`` do not; two parameters' refused overlap
-        (`ParamStep.cross_factor`) refuses the call."""
+        dropped term dL/df . d2f[u, u], have either sign). What ``rms``, ``curvature`` and ``greedy`` alone read (the
+        action ratios, two parameters' overlap) refuses them when read (`Readings`), not ``gain`` or ``aligned``."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
@@ -1784,10 +1813,10 @@ class StepConstants:
         aligned = {id(p): p.gain / math.sqrt(grad_sq) for p in mixed}
         # two parameters' coherent changes overlap through their templates (`ParamStep.cross_factor`) and through the part of
         # their paths to the logits they share, at least as anisotropic as the less anisotropic of the two
-        coherent = sum(aligned[id(p)] * aligned[id(q)] * p.paired(q, lambda a, b: a.cross_factor(b, k) * min(
-            a.logit_moment, b.logit_moment)) for p in mixed for q in mixed)
         first_order = dict(gain=gain, aligned=math.sqrt(aligned_sq))
         try:
+            coherent = sum(aligned[id(p)] * aligned[id(q)] * p.paired(q, lambda a, b: a.cross_factor(b, k) * min(
+                a.logit_moment, b.logit_moment)) for p in mixed for q in mixed)
             own = [max(k * p.over_draws(lambda s: s.incoherent(v) * (s.coupling if s.spectral else 1.0))
                        - (aligned[id(p)] ** 2 * p.over_draws(lambda s: s.shared_factor) * (v + 1) / p.law.rows
                           if id(p) in aligned else 0.0), 0.0)

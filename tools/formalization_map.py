@@ -1023,6 +1023,10 @@ ASSUMPTION_DISPOSITIONS = {
                                            "uncorrelated); the Gamma read at them and every law's moment lie "
                                            "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
                                            "in Lean"),
+    "independent input coordinates": ("conditional modelling assumption — the sign step's and SGD's action ratios "
+                                      "on one dense use of inputs not taken Gaussian, 1 + (n - 1) (E|x|)^2 / E x^2 "
+                                      "and n - 1 + kurt, take the inputs' coordinates independent and of one law; "
+                                      "exact under it, not in Lean"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction (Gaussian forms on "
                                             "any sides), to leading order "

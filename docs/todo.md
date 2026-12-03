@@ -255,11 +255,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       nonlinear models (Adam-mini, NorMuon, Adafactor, Sinkhorn at K > 1; a lookup's entries are read Gaussian). The
       sign step's and SGD's own action ratios are gated the same way: a refused ratio is raised by rms, curvature and
       the greedy lr, which read it, and leaves the gain (`Readings`), so those readings refuse on Adam, Lion and SGD
-      wherever a weight's inputs are not Gaussian; Shampoo, SOAP, Dual, grafting and a longer Sinkhorn balance have
-      no ratio rule and state the isotropic reading (`ISOTROPIC_ACTION`). On a 64-class cross-entropy readout at 8
-      uses the Gaussian reading is 2.1x the executed step and a Gamma match at the kurtosis 1.21x: the law must carry
-      the use vectors' law (two-point signals, shared means, atoms; an undeclared atom at kurtosis 3 passes unseen). A
-      row step's Gaussian inputs could be a width limit in the columns instead of a refusal. Until then no
+      wherever a weight's inputs are not Gaussian over several uses (one use reads the inputs' declared E|x| or
+      kurtosis, `INDEPENDENT_INPUTS`; several need the pairs' law across uses); Shampoo, SOAP, Dual,
+      grafting and a longer Sinkhorn balance have no ratio rule and state the isotropic reading
+      (`ISOTROPIC_ACTION`). On a 64-class cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed
+      step and a Gamma match at the kurtosis 1.21x: the law must carry the use vectors' law (two-point signals,
+      shared means, atoms; an undeclared atom at kurtosis 3 passes unseen). A row step's Gaussian inputs could be a
+      width limit in the columns instead of a refusal. Until then no
       shipped-path conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear
       squared-error MLP `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included:
       resolve that scale, then add the fixture).

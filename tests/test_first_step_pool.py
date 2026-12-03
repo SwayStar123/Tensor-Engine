@@ -117,8 +117,10 @@ def test_pool_gains_match_the_executed_first_step(optimizer, variant):
     assert {s.name for s in sc.stated} >= {"independent score rows", "pooled first-step law"}
     assert pool_module.POOLED_SHARED_INPUT not in sc.stated
     if VARIANTS[variant][1]:        # the bias is used at the T / r blocks, W_v and W_z at the T positions
+        readings = sc.function_space()
+        assert readings["gain"] == pytest.approx(sc.gain()) and readings["aligned"] > 0
         with pytest.raises(FirstStepRefused, match="needs both templates on the loss's positions"):
-            sc.function_space()
+            readings["rms"]
     else:
         assert_aligned(sc, ms, tol)
 
