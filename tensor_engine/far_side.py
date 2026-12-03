@@ -1,12 +1,6 @@
-"""The far side of floored divisors' crossovers along one axis: the regimes their moments move into, each derived with
-the crossing divisors' branches declared (`primitives.base.floor_bound`) and kept only where it is self-consistent.
-
-What it rests on (`assumptions.FAR_SIDE_CONTINUATION`): moving along the axis, the divisor with the earliest location
-flips first (several at one location together), and the branch its moment moves into is read. Its coefficients are the
-solver's lexicographically maximal solve with that branch declared; the branch condition is checked on it
-(`inconsistency`), not imposed. Where the condition is slack, that solve is the maximal one constrained to the branch,
-unique as the solver's maximal point is; where it binds, the far side is reported not derived. A later crossing is
-placed by continuity: each moment, at its value at the regime's start, moves at its order in the new regime.
+"""The far side of floored divisors' crossovers along one axis: the regimes their moments move into, in the order of
+their locations, each derived with the crossing divisors' branches declared (`primitives.base.floor_bound`) and kept
+only where `inconsistency` finds none. What a regime rests on and does not prove: `assumptions.FAR_SIDE_CONTINUATION`.
 """
 from __future__ import annotations
 
@@ -197,11 +191,9 @@ def _derived(d: Derivation, declared: dict[str, str]) -> Derivation | str:
 
 def inconsistency(far: Derivation, names: list[str], flipped: list[str], axis: str, side: str) -> str | None:
     """Why the regime ``far`` (``names``: every divisor whose branch it declares, a later flip upstream moving an
-    earlier one's orders; ``flipped``: those flipping into it) is not self-consistent along ``axis`` on ``side``; None:
-    it is. A declared branch ends at once there (its init moment heads back across its epsilon; or one just flipped,
-    at its epsilon there, stays at it, flat along the axis: neither branch holds past the crossover; an earlier one
-    flattened sits where its own regime moved it, on its branch); or, on the eps-dominated branch, an input's change
-    outgrows its init there, so the trained moment, at comparable base constants, leaves the branch."""
+    earlier one's orders; ``flipped``: those flipping into it) fails the slope checks
+    `assumptions.FAR_SIDE_CONTINUATION` names along ``axis`` on ``side``; None: it passes them. An earlier flip
+    flattened sits where its own regime moved it, on its branch."""
     step = SIDES[side]
     ops = {op.output.name: op for op in far.graph.ops}
     for name in names:

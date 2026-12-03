@@ -6,9 +6,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — Past a floored divisor's crossover: the other branch's own solve where its condition is slack; a binding condition is a mixed regime
 
 O25. The branch a floored divisor's rules read is now graph data, so the far side of its crossover is the same
-derivation with the other branch declared (`far_side`). The branch condition is checked on that maximal solve, not
-imposed: where it is slack the solve is also the branch-constrained maximal one, unique as the solver's maximal point
-is; where it binds nothing is derived. Control B (eps-free, ending at 100x its base width): past it only the norm
+derivation with the other branch declared (`far_side`): the solver's unique lexicographic maximum with that branch
+declared, its moment slopes checked consistent with the branch (`FAR_SIDE_CONTINUATION`). That proves neither that a
+finite build is on the branch nor that no other self-consistent solution exists; where the check fails nothing is
+derived. Control B (eps-free, ending at 100x its base width): past it only the norm
 gain's coefficients change (init n, lr n, eps n^-2, wd n^-1 against 1, 1, n^-1, 1); `W_in` and `W_out` keep theirs
 and are no longer refused there. Executed on the shipped path at 256x to 1024x, 12 seeds, every row of the
 declared-branch graph passes its band; the gain's gradient slope measures -2.07 (far side -2, near side -1). Two
@@ -18,8 +19,8 @@ order in the new regime (the transition's O(1) taken as 1, stated).
 past the crossover the trained moment is above eps while the init one is below: a mixed regime (init rows
 eps-dominated, trained rows eps-free) that a per-op branch cannot read. Reported undetermined with that
 reason.
-Several divisors crossing at underived locations (attnres along depth, `readout_stack_final_norm`): which crosses
-first is not derived, so nothing past them is. Open (todo O25): applying a far side, the mixed regime, joint moves.
+Several divisors crossing at underived locations (attnres along depth, `readout_stack_final_norm`), or where the
+earliest is located only by a bound: which crosses first is not derived, so nothing past them is. Open (todo O25): applying a far side, the mixed regime, joint moves.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

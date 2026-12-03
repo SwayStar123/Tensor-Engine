@@ -324,7 +324,8 @@ def _stopped(p: PastCrossover, last, why: str, at: float | None, under: tuple[st
 def _changed(regime: far_side.Regime, axis: str, side: str, before: Mapping | None,
              after: Mapping | None) -> list[PastCrossover]:
     """One key's crossovers at ``regime``'s start: its coefficients ``before`` it against ``after`` (None: no such
-    key on that side, every field the other side has undetermined)."""
+    key on that side, every field the other side has undetermined), compared as symbolic exponent expressions. A rule
+    still emits its base coefficient; ``beyond`` serves diagnostics and refusals only."""
     out = []
     for tensor, branch in regime.flipped:
         if before is None or after is None:
