@@ -8520,8 +8520,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
     not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
     `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose change rows another evaluation gives
-    (`Derivation.reach_on`) is probed on that evaluation's sweep; its rows that are not that evaluation's (a forward
-    row of another slope or other crossovers) are left mixed."""
+    (`Derivation.reach_on`) is probed on that evaluation's sweep; its forward rows, its parent's, are left mixed."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
                                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
@@ -8541,19 +8540,12 @@ def _reach(d: Derivation, axis: str) -> dict:
     if unreached:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle: {'; '.join(unreached)}")
 
-    def rows(e):
-        return {(q, name): None if v is None else v.at(ray)
-                for q, by in (("forward", e.forward), ("delta", e.delta)) for name, v in by.items()}
-
-    def claims(e, key):
-        return {(c.tensor, c.quantity, c.claim, c.leading, c.dropped) for c in e.crossovers.get(key, ())}
-
-    derived, own = rows(source), rows(d)
+    derived = {(q, name): None if v is None else v.at(ray)
+               for q, by in (("forward", source.forward), ("delta", source.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
-    # its rows the probed sweep does not give (a reading's change rows and their crossovers are its evaluation's)
-    foreign = {key for key in base if own.get(key) != derived.get(key)
-               or (key[0] == "forward" and claims(d, key) != claims(source, key))}
+    # a reading's forward rows are its parent's, another sweep's: no probe of its evaluation reads them
+    foreign = set() if d.reach_on is None else {key for key in base if key[0] == "forward"}
     out, start = {}, None
     for c in found:
         grown, sampled = set(), False
@@ -8589,8 +8581,8 @@ def _reach(d: Derivation, axis: str) -> dict:
             d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_PERSISTS,)))
         for key, slope in base.items():
             if key in foreign:
-                reached = (crossover.Reach(c, crossover.MIXED, None, "the row is not that of the evaluation probed "
-                                           "(its change rows'): no probe of it reads the row")
+                reached = (crossover.Reach(c, crossover.MIXED, None, "the row is not of the evaluation probed (its "
+                                           "change rows'): no probe of that sweep reads it")
                            if c in d.crossovers.get(key, ()) else None)
             elif failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
