@@ -413,15 +413,13 @@ DESIDERATA_UNRESOLVED = "desiderata unresolved"
 
 
 def partly_witnessed_open(opened) -> Stated:
-    """Desiderata met only at their necessary form (`solve._necessary_retry`); ``opened``: each
-    one's reason and rays."""
+    """Desiderata met only at their necessary form (`solve.Opening`); ``opened``: each one's reason and rays."""
     return Stated(PARTLY_WITNESSED_OPEN,
-                  f"{'; '.join(sorted(opened))}: asked at their necessary form (all their terms at their bound: every "
-                  "partly witnessed desideratum where stability and the desiderata are infeasible through the "
-                  "witnessed terms, and always those no witnessed term reaches), these hold only through their other "
-                  "terms (an upper-only claim term, an update whose gradient is only an upper bound, or a change's "
-                  "unattained part): each is met where those terms' net contribution reaches its bound, and fails "
-                  "where it does not; the coefficients moved for them rest on it.")
+                  f"{'; '.join(sorted(opened))}: met only through upper-only terms (a claim term, an update whose "
+                  "gradient is only an upper bound, a change's unattained part), where their net contribution reaches "
+                  "the required threshold, which can lie below their bound; failed where it does not. On the "
+                  "coefficients the solve moves for them (against it without them), not on those a witness given up "
+                  "for them would have kept.")
 
 
 def desiderata_unresolved(unmet) -> Stated:

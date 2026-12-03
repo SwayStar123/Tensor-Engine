@@ -417,7 +417,7 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     graph = SimpleNamespace(params={})
     variable = Var("mu", "weight")
-    unmet, conflicts = {}, {}
+    bound, conflicts = [], {}
 
     real_solver = solve._solve_axis
 
@@ -432,8 +432,9 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda necessary=False: (SimpleNamespace(upper=False),), lambda d, w, opened=(): ("non_lazy",),
-                     unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w, asked: solve._conflict(error, ""))
+                     lambda necessary=False: (), conflicts=conflicts,
+                     describe=lambda error, w, asked: solve._conflict(error, ""), bound=bound)
+    unmet = {record.label: record.unresolved for record in bound if record.unresolved is not None}
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
@@ -716,11 +717,12 @@ def test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the
         return SimpleNamespace(params={})
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    unmet = {}
+    bound = []
     solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
                      {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at,
                      desiderata=lambda necessary=False: (SimpleNamespace(upper=False),),
-                     violated=lambda d, weights, opened=(): ("probe",), unmet=unmet)
+                     violated=lambda d, weights, opened=(): ("probe",), opened=lambda necessary=False: (), bound=bound)
+    unmet = {record.label: record.unresolved for record in bound if record.unresolved is not None}
     assert enforced and unmet
     assert all(u.why.startswith(f"order solution kept: {CAPPED}") and u.why.endswith(solve.NOT_SHOWN)
                for u in unmet.values())

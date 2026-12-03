@@ -258,7 +258,7 @@ def _conditional(derivation) -> list[Finding]:
             rays.setdefault(item.why, []).append(ray)
             moved[item.why] = moved.get(item.why, frozenset()) | opening.moved
     return [Finding("conditional", _owners(derivation, moved[why]),
-                    f"{why}: met only where its upper-only terms' net contribution reaches its bound",
+                    f"{why}: met only where its upper-only terms' net contribution reaches the required threshold",
                     f"on the rays {'; '.join(found)}",
                     "give the requirement an attained term (a norm, a derived multiplier), or accept the premise")
             for why, found in rays.items()]

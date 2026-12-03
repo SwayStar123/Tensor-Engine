@@ -889,9 +889,10 @@ ASSUMPTION_DISPOSITIONS = {
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
                                       "(`solve._uncancelled_reads`)"),
-    "partly witnessed desiderata open": ("conditional modelling assumption — a requirement whose witnessed terms "
-                                         "cannot meet it is met at its upper-only terms' bound, assuming their net "
-                                         "contribution reaches it (`solve._necessary_retry`)"),
+    "partly witnessed desiderata open": ("conditional modelling assumption — a requirement with no witnessed term, or "
+                                         "whose witnessed system is infeasible, is met through its upper-only terms, "
+                                         "assuming their net contribution reaches the required threshold "
+                                         "(`solve.Opening`)"),
     "desiderata unresolved": ("not derived — enforcement kept the order's point on a ray, whose coefficients fail a "
                               "desideratum not shown unattainable (`solve.Unresolved`)"),
     "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "

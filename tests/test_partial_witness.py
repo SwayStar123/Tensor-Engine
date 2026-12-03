@@ -49,8 +49,10 @@ def test_the_necessary_conditions_are_the_feasibility_check_whatever_the_witness
 
     with pytest.raises(solve.Infeasible):
         solve._necessary_retry(solve_with, lambda system: {},
-                               lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows)
-    point, at_bound, opening = solve._necessary_retry(lambda system: {}, lambda system: {}, lambda necessary: rows[:1])
+                               lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows,
+                               lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows[1:])
+    point, at_bound, opening = solve._necessary_retry(lambda system: {}, lambda system: {}, lambda necessary: rows[:1],
+                                                      lambda necessary: ())
     assert not at_bound and opening is None
 
 
@@ -64,7 +66,8 @@ def test_a_requirement_no_witnessed_term_reaches_is_asked_and_conditional_on_the
     moved = {Var("mu", "w"): Fraction(1)}
     point, at_bound, opening = solve._necessary_retry(
         lambda system: moved if unwitnessed in system else {}, lambda system: moved if unwitnessed in system else {},
-        lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows)
+        lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows,
+        lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows[1:])
     assert (point, at_bound, opening) == (moved, False, solve.Opening((unwitnessed,), frozenset(moved)))
 
 
@@ -176,3 +179,146 @@ def test_streams_the_coupled_rules_grow_decide_the_op_order_shortcut_again(monke
     d = derive_for(_consensus_stream("expanded", 0.1), ADAM)
     assert d.assumptions.grown_starts == ("stream",)
     assert ("stream",) in [args[0].assumptions.grown_starts for args in calls]
+
+
+def test_rows_pruned_from_the_necessary_system_are_still_checked_at_it(monkeypatch):
+    """x, y, z <= 0 with each pair summing to at most -a; each row witnessed by its own exponent reaching 0, with an
+    upper-only term at 0. The witnessed forms are infeasible; the necessary forms are tautological, so pruned from
+    the LP, whose point is (0, -a, -a): y and z are met only at their bound. The exact check reads them there (their
+    unpruned identities), so the retry's point is returned, with y and z conditional."""
+    from tensor_engine import Graph, Mono
+    from tensor_engine.graph import Param
+    graph = Graph()
+    mu = {name: Var("mu", name) for name in "xyz"}
+    rows = [(Affine(Mono(), ((v, Fraction(1)),)), f"{v} <= 0") for v in mu.values()]
+    rows += [(Affine(Mono.of(a=1), ((mu[p], Fraction(1)), (mu[q], Fraction(1)))), f"{p} + {q} <= -a")
+             for p, q in ("xy", "yz", "xz")]
+    for name in mu:
+        graph.params[name] = Param(name, ())
+        sigma = Var("sigma", name)
+        rows += [(Affine(Mono(), ((sigma, Fraction(1)),)), "sigma <= 0"),
+                 (Affine(Mono(), ((sigma, Fraction(-1)),)), "sigma >= 0")]
+    witnessed = tuple(Desideratum.of("nondegenerate", f"{name} read", lower(
+        [Affine.var(v), upper_only(Affine(Mono(), ()))], f"{name} read"), Below(), name) for name, v in mu.items())
+    assert all(row.partial for row in witnessed)
+    assert not solve._pruned([row.at_bound for row in witnessed]).after     # every necessary form pruned
+    order = [*mu.values(), *(Var("sigma", name) for name in mu)]
+    built = solve.Build(rows=rows, stability=(), desiderata=witnessed, reads=(), exempt=(), divided=frozenset(),
+                        forward_attainment={}, imposed=(), pruning=solve.Pruning(witnessed, witnessed, ()), terms={},
+                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
+                        met={}, unwitnessed=())
+
+    def evaluated(g, scales, assumptions, factors, unsettled=False):
+        return solve.Derivation(g, assumptions, {name: SimpleNamespace(mu=scales[name].mu, grad=Mono())
+                                                 for name in mu}, {}, {}, {}, {})
+
+    def value(d, name, weights):
+        return d.params[name].mu.at(weights)
+
+    def violates(d, reads, exempt, assumptions, weights, opened=()):     # met at its witness or, opened, its bound
+        upper = {item.subject for item in opened}
+        return ("nondegenerate",) if any(value(d, name, weights) < 0 for name in mu if name not in upper) else ()
+
+    monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
+    monkeypatch.setattr(solve, "_violates", violates)
+    monkeypatch.setattr(solve, "_attained", lambda item, d, weights: value(d, item.subject, weights) >= 0)
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    d = solve._solve(graph, solve.Assumptions(desiderata=("nondegenerate",)), (), {}, set(), {}, {}, frozenset())
+    assert {name: d.params[name].mu for name in mu} == {"x": Mono(), "y": Mono.of(a=-1), "z": Mono.of(a=-1)}
+    assert not d.unmet() and not d.coupled_unmet
+    assert {item.subject for opening in d.opened.values() for item in opening.items} == {"y", "z"}
+
+
+def test_a_read_with_no_attained_scale_is_checked_at_its_upper_bound():
+    """An enforced read no attained alternative reaches still has a necessary condition: its upper bound falling below
+    the threshold violates it, so the order's point cannot pass on it."""
+    from tensor_engine import Graph, Mono
+    from tensor_engine.desiderata import violates
+
+    class Unattained:
+        enforced = True
+
+        def scale(self, d):
+            return Mono.of(a=-1)
+
+        def attained_scale(self, d):
+            return None
+
+    d = SimpleNamespace(graph=Graph())
+    assert violates(d, (Unattained(),), (), SimpleNamespace(desiderata=("nondegenerate",)), {"a": Fraction(1)}) == (
+        "nondegenerate",)
+
+
+@pytest.mark.parametrize("axes, rays", [(("a",), {"a=1"}), (("a", "b"), {"a=1", "b=1", "a=1, b=1"})])
+def test_the_orders_point_meeting_a_row_only_at_its_bound_opens_it(monkeypatch, axes, rays):
+    """A non-lazy row no witnessed term reaches (w's own change, an upper bound at its threshold) is met by the
+    order's point only where that bound is reached: checked there on every ray, the point is kept and the row opened
+    (moving no rule), so the premise and lint report it."""
+    from tensor_engine import Graph, Mono
+    from tensor_engine.graph import Param
+    graph = Graph()
+    graph.params["w"] = Param("w", ())
+    mu, sigma = Var("mu", "w"), Var("sigma", "w")
+    scale = Mono.of(**{axis: -1 for axis in axes})
+    rows = [(Affine(Mono(), ((mu, Fraction(1)),)), "mu <= 0"), (Affine(scale, ((mu, Fraction(-1)),)), "mu >= -axes"),
+            (Affine(Mono(), ((sigma, Fraction(1)),)), "sigma <= 0"),
+            (Affine(Mono(), ((sigma, Fraction(-1)),)), "sigma >= 0")]
+    row = Desideratum.of("non_lazy", "w's own change is not below its init scale",
+                         lower([upper_only(Affine.var(mu))], "w", unwitnessed=True), Below(), "w")
+    order = [mu, sigma]
+    built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=("w",), divided=frozenset(),
+                        forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
+                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
+                        met={}, unwitnessed=(row,))
+    checked = []
+
+    def evaluated(g, scales, assumptions, factors, unsettled=False):
+        return solve.Derivation(g, assumptions, {"w": SimpleNamespace(mu=scales["w"].mu, sigma=scales["w"].sigma,
+                                                                       grad=Mono())},
+                                {}, {}, {}, {})
+
+    def violates(d, reads, exempt, assumptions, weights, opened=()):    # read at its bound only where opened
+        checked.append(row in opened)
+        return () if row in opened and d.params["w"].mu.at(weights) >= 0 else ("non_lazy",)
+
+    monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
+    monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
+    monkeypatch.setattr(solve, "_violates", violates)
+    monkeypatch.setattr(solve, "_attained", lambda item, d, weights: False)
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    d = solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(desiderata=("non_lazy",)), (), {},
+                                                     set(), {}, {}, frozenset(), couplings=len(axes) > 1))
+    assert d.params["w"].mu == Mono() and all(checked)
+    assert not d.unmet() and not d.coupled_unmet and not d.enforced
+    assert set(d.opened) == rays and all(
+        opening == solve.Opening((row,), frozenset()) for opening in d.opened.values())
+    (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
+    assert not any(stated in premises for premises in d.param_stated.values())    # it moved no rule
+
+
+def test_a_joint_rays_failure_describes_the_returned_rules_only_where_they_take_its_point(monkeypatch):
+    """A joint ray kept at the order's point (`RayBinding.unresolved`) describes the returned rules only where they
+    take that point: the coupled rules failing their evaluation, the per-axis product is returned, the joint solves'
+    bindings are dropped, and their failure records kept only where the product takes their point."""
+    from tensor_engine.errors import ScaleTooComplex
+    d = derive_for(shared_free(ONE), ADAM, init={"W_s": ONE})
+    assert not d.coupled_unmet
+    rates = {axis: Fraction(1) for axis in d.graph.scaling_axes}
+    name = "W_v"
+    v = Var("mu", name)
+    kept, off = {v: d.params[name].mu.at(rates)}, {v: d.params[name].mu.at(rates) + 1}
+    unresolved = solve.Unresolved("order solution kept: the enforced solution still violates nondegenerate", None)
+    d.ray_binding = [solve.RayBinding("taken", rates, kept, {"non_lazy": frozenset({v})}, None, unresolved),
+                     solve.RayBinding("not taken", rates, off, {}, None, unresolved)]
+    d.coupled = {str(v): SimpleNamespace(owners=(name,))}     # fitted rules, which fail their evaluation
+
+    def fails(*args, **kwargs):
+        raise ScaleTooComplex("outgrew")
+
+    monkeypatch.setattr(solve, "_evaluated", fails)
+    solve._at_returned_rules(d.graph, d)
+    assert not d.coupled and d.coupled_unmet == {"taken": unresolved}
+    assert "non_lazy" not in d.bound     # the discarded joint solve bound nothing the product returns

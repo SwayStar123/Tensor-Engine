@@ -444,20 +444,21 @@ def _held(entries, point) -> bool:
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction],
              opened: tuple[Desideratum, ...] = ()) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
-    (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents, a read ``opened``
-    (`solve._necessary_retry`) at its upper bound (`Read.scale`), its necessary condition; `lazy` reads upper bounds
-    already."""
+    (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents; a row ``opened``
+    (`solve.Build.opened`) at its necessary condition: a read's upper bound (`Read.scale`), an `exempt` tensor's
+    change bounds as `lazy` reads every other tensor's. A read with no attained scale is read at its upper bound too."""
     from . import roles
     from .solve import _in_stream, _own_budget
     maps = roles.stream_maps(d.graph)
     upper = {item.subject for item in opened if item.family == "nondegenerate"}
+    bounded = {item.subject for item in opened if item.family == "non_lazy"}
 
     def at(m: Mono) -> Fraction:
         return m.at(weights)
 
     def lazy() -> bool:
         for t in d.graph.tensors.values():
-            if t.producer is None or _in_stream(t.producer) or t.name in exempt:
+            if t.producer is None or _in_stream(t.producer) or t.name in exempt and t.name not in bounded:
                 continue
             total, own = d.delta[t.name], d.own[t.name]
             if total is None:
@@ -467,9 +468,12 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
                 return True
         return False
 
-    def degenerate() -> bool:       # an open read (`Read.change_open`) with no attained alternative violates nothing
-        return any((s := r.scale(d) if r in upper else r.attained_scale(d)) is not None and at(s) < 0
-                   for r in reads if r.enforced)
+    def scale(r: Read):
+        attained = None if r in upper else r.attained_scale(d)
+        return r.scale(d) if attained is None else attained
+
+    def degenerate() -> bool:
+        return any((s := scale(r)) is not None and at(s) < 0 for r in reads if r.enforced)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())
