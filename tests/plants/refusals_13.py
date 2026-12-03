@@ -89,8 +89,8 @@ def _dense(act: str | None, dropout: bool = False):
     times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
     weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each;
     "shrink": a dense per-position gain over width / heads copied across 4 heads, times dense features over both,
-    regrouped to 32; "spread": a dense per-position gain over width copied across 4 heads (width), times dense features
-    over both, regrouped) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
+    regrouped to 32; "spread": a dense per-position gain over width copied across 4 copies growing with width, times
+    dense features over both, regrouped) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")

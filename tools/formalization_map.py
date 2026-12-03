@@ -1012,7 +1012,8 @@ ASSUMPTION_DISPOSITIONS = {
                                "(`effective_positions.WHITE_COTANGENTS` or "
                                "`effective_positions.ISOTROPIC_COTANGENTS`), not derived from the graph"),
     "declared data law": ("user declaration — an `assumptions.DataLaw` given to `finite_width.counted` declares its "
-                          "dense data inputs' positions i.i.d. (`effective_positions.DECLARED_DATA`), not derived"),
+                          "dense data inputs' positions i.i.d., coordinates weakly dependent within a position "
+                          "(`effective_positions.DECLARED_DATA`), not derived"),
     "isotropic cotangents": ("conditional modelling assumption, not proved — a read's cotangents are "
                              "rotation-invariant across its uses (an isotropic covariance alone is not enough), "
                              "independent of its inputs, their mean input energy independent of the uses' count, so "

@@ -226,7 +226,8 @@ WHITE_COTANGENTS = Stated(
     "count of uses; a routed count also needs their mean energy independent of it); a readout coefficient every use "
     "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
 DECLARED_DATA = Stated("declared data law", "declared by the user (`finite_width.counted`'s `DataLaw`): its dense data "
-                       "inputs' positions i.i.d.")
+                       "inputs' positions i.i.d., their coordinates weakly dependent within a position, so each "
+                       "position's energy concentrates along the ray (T is that limit's reading)")
 
 
 def uncorrelated(graph, op, init: dict) -> str | None:
@@ -234,9 +235,9 @@ def uncorrelated(graph, op, init: dict) -> str | None:
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
     distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
     fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
-    coordinates (`Primitive.carried`) and copies no input not growing along an axis across it (`_copies`: each
-    position's energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are
-    i.i.d., which a declared data law declares (`of_read`)."""
+    coordinates (`Primitive.carried`) and spreads no input across an axis it does not grow along (`_copies`: each
+    position's energy averages over its own coordinates, a common diagonal), so S -> cI along the ray where the data's
+    positions are i.i.d. and its coordinates weakly dependent, which a declared data law declares (`of_read`)."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
@@ -264,7 +265,7 @@ def uncorrelated(graph, op, init: dict) -> str | None:
 
 def _copies(op) -> bool:
     """Whether ``op`` spreads an input across an output dim it is not linked to (`Primitive.axis_links`) that grows
-    along an axis the input's total does not grow along but the output's outgrows: on that axis's ray the input's
+    along an axis along which the input's total does not grow and the output's total exceeds it: on its ray the input's
     independent entries stay few (or shrink) while each is copied across more coordinates, its share of each
     position's energy not averaging out (a regroup, split or merge keeps the totals; an input growing along the axis
     averages, however often copied). Per axis, as each law is read along one axis at a time. Conservative: a
