@@ -78,13 +78,14 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
-from tests.models_coverage import (dropout_both_kinds, memory_values_attention, rope_on_fixed_input,
+from tests.models_coverage import (dropout_both_kinds, fixed_heads_attention, rope_on_fixed_input,
                                    shared_qk_attention)
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.stream_map import conformance_graph as stream_map_graph
+from tensor_engine.primitives.base import whole_pairs
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
@@ -563,7 +564,8 @@ GRAPHS = {
     "mlp2_sqrt": sqrt_of_floored_graph,
     "upstream_tails": upstream_tails_graph,
     "shared_qk_attention": shared_qk_attention,
-    "memory_values_attention": memory_values_attention,
+    "fixed_heads_attention": fixed_heads_attention,
+    "memory_values_attention": lambda: fixed_heads_attention(memory_values=True),
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
 }
@@ -689,7 +691,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "normalize": "1" if at.get("normalize") else "0",
          "member_values": "1" if at.get("member_values") else "0",
          "selects_all": "1" if at.get("selects_all") else "0",
-         "whole_pairs": "1" if vocabulary.FLAGS["whole_pairs"](SimpleNamespace(op=op)) else "0",
+         "whole_pairs": "1" if whole_pairs(op) else "0",
          "axes_match": "1" if at.get("axes_match") else "0",
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
@@ -1852,25 +1854,27 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 
 @requires_lean
 def test_lean_takes_the_pair_flag_arms_python_takes():
-    """Lean reads a contraction's and an attend's `whole_pairs` and an attend's `axes_match` as Python does, true and
-    false. Under the guard the aligned and the two-term claims read alike (`rulelang.aligned_reading`), so no answer
-    tells either field's arms apart: only this does. Either field sent as 0 fails."""
-    graphs = ("shared_qk_attention", "memory_values_attention", "frontier_sink_softmax")
+    """Lean reads `whole_pairs` in a contraction's and an attend's backward rule and `axes_match` in an attend's as
+    Python does, true and false. Under the guard the aligned and the two-term claims give one exponent
+    (`rulelang.aligned_reading`), so no answer tells either field's arms apart: only this does. Either field sent as
+    0 fails on such a call."""
+    graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
+    reads = {"whole_pairs": ("contract", "attend"), "axes_match": ("attend",)}
+
+    def kind(query: str) -> str:
+        return re.search(r" kind=(\w+) ", query).group(1)
     queries = _flag_queries(graphs)
-    seen = {(flag, re.search(r" kind=(\w+) ", q).group(1), read[flag])
-            for q, (rule, read) in queries.items() if rule == "backward"
-            for flag in ("whole_pairs", "axes_match") if flag in read}
-    pairwise = {(flag, kind, value) for flag, kind, value in seen if kind in ("contract", "attend")}
-    assert pairwise == {(flag, kind, value) for flag, kind in (("whole_pairs", "contract"), ("whole_pairs", "attend"),
-                                                               ("axes_match", "attend")) for value in (False, True)}
+    seen = {(flag, kind(q), read[flag]) for q, (rule, read) in queries.items() if rule == "backward"
+            for flag in reads if flag in read}
+    assert seen == {(flag, k, value) for flag, kinds in reads.items() for k in kinds for value in (False, True)}
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
     module = importlib.import_module(__name__)
     real = _op_fields
-    for flag in ("whole_pairs", "axes_match"):
+    for flag, kinds in reads.items():
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
-            assert _flag_mismatches(_flag_queries(graphs)), flag
+            assert {kind(m) for m in _flag_mismatches(_flag_queries(graphs))} == set(kinds), flag
 
 
 @requires_lean
@@ -2862,7 +2866,7 @@ def _attribute_accesses(active_reads):
     collision = overlap_module.mean_collision
 
     def unrecorded(flag):
-        # a flag the protocol carries in one field, its arms' claims reading alike: its reads have no answer witness,
+        # a flag the protocol carries in one field, its arms giving one exponent: its reads have no answer witness,
         # its value is the witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`,
         # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_takes_the_pair_flag_arms_python_takes`)
         def read(env):

@@ -26,20 +26,22 @@ def shared_qk_attention() -> Graph:
     return g
 
 
-def memory_values_attention() -> Graph:
-    """`shared_qk_attention`'s shape with its own keys and values a memory input's, their position axis of no recorded
-    extent: the attend's key axes are not derived at one scale (`axes_match` false, where that graph has it true)."""
+def fixed_heads_attention(memory_values: bool = False) -> Graph:
+    """Unmasked attention over a fixed number of heads: its contraction and its attend sum whole pairs (`whole_pairs`
+    true; `shared_qk_attention`'s causal mask narrows them). ``memory_values``: the values are a memory input's, whose
+    position axis has no recorded extent, so the attend's key axes are not derived at one scale (`axes_match` false)."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     a = g.norm(h, "ln")
-    memory = g.input("memory", d, encoding="dense")
-    memory.layout = ("batch", ("input", "memory", 1), d)
-    q, k = g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k")
-    v = g.linear(memory, (heads, head_dim), "W_v")
+    values = a
+    if memory_values:
+        values = g.input("memory", d, encoding="dense")
+        values.layout = ("batch", ("input", "memory", 1), d)
+    q, k, v = (g.linear(x, (heads, head_dim), f"W_{name}") for name, x in (("q", a), ("k", a), ("v", values)))
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
-    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    o = g.reshape(g.attend(g.softmax(scores, "probs", mask="none"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
