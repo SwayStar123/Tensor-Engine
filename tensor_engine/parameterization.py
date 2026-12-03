@@ -571,10 +571,13 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         found = _rendered_rules(far, optimizer, gauge, training, decay_radius, run)
         return _rule_values(found), {name: rule.past_crossover for name, rule in found.items()}
 
-    past = _continued(d, {name: rule.past_crossover for name, rule in rules.items()}, _rule_values(rules), values)
+    entries = {name: rule.past_crossover for name, rule in rules.items()}
+    past = _continued(d, entries, _rule_values(rules), values)
     for name, rule in rules.items():
         rule.past_crossover = past[name]
-        if any(p.beyond for p in past[name]):
+        # a field the far side changes, or one it keeps and so admits there
+        if any(p.beyond for p in past[name]) or any(p.tail is None and far_side.chain(d, p.axis, p.side).regimes
+                                                    for p in entries[name]):
             rule.assumes = tuple(dict.fromkeys(rule.assumes + (FAR_SIDE_CONTINUATION,)))
     return rules
 

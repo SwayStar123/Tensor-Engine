@@ -460,3 +460,8 @@ def test_a_branch_declared_on_a_divisor_with_no_epsilon_is_refused():
     d = derive_for(graph(None), ADAM)
     assert d.forward["s"] != Mono() and d.forward["norm"] == Mono()
 
+
+def test_kept_fields_admitted_past_a_crossover_state_the_continuation():
+    """Control B: W_in's fields are kept past 100x, so its admission there rests on the far side too."""
+    rules = parameterize(derive_for(_scaled_mlp(B, 1e-1), ADAM), ADAM)
+    assert not rules["W_in"].past_crossover and FAR_SIDE_CONTINUATION in rules["W_in"].assumes
