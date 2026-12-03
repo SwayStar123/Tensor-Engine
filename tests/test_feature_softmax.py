@@ -2,6 +2,7 @@
 with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
 import math
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from fractions import Fraction as F
@@ -748,6 +749,8 @@ OWN_STEP_REFUSALS = {
     "logits on the loss": Refusal(lambda: own_step_router(_linear, _on_the_loss), "logits W are also read by the loss"),
     "weight tied": Refusal(tied_router, "its weight W_logits is read by 2 uses", base=SETTINGS["base"]),
     "weights on the loss": Refusal(_weights_on_the_loss, "its weights are read by the loss"),
+    "input not Gaussian": Refusal(lambda: own_step_router(lambda g, x, m: g.linear(g.act(x, "tanh"), m, "W")),
+                                  "its input is not Gaussian at init"),
     "weights selected on by a route": Refusal(lambda: moe_block("softmax", normalize=False),
                                               "its weights are read by route routed", axis="experts", base=MOE_BASE,
                                               softmax="scores"),
@@ -771,6 +774,13 @@ OWN_STEP_REFUSALS = {
 }
 
 
+def _own_step_refusal(case: Refusal) -> str | None:
+    """`feature_softmax._refusal` of ``case``'s softmax."""
+    d, models, _ = feature_softmax._built(case.graph(), case.optimizer, case.axis, base=case.base, ratios=case.ratios,
+                                          batch=2, seq=16)
+    return feature_softmax._refusal(d, case.optimizer, d.graph.tensors[case.softmax].producer, models, case.axis)
+
+
 def _own_step_offsets(case: Refusal):
     return change_factor(case.graph(), case.optimizer, case.softmax, case.axis, base=case.base, ratios=case.ratios,
                          batch=2, seq=16)
@@ -781,9 +791,9 @@ def test_the_own_step_change_is_refused_where_a_premise_of_its_law_fails(case):
     """Each premise of `OWN_CHANGE_LAW` that `feature_softmax._refusal` reads refuses, on the smallest graph breaking
     only it: logits read by anything but their softmax (their gradient is no longer its backward), a weight another
     use reads, weights a route selects on, a weight not stored as members x one fan-in dim, a use count growing
-    with the axis, a step on a sphere, weights the loss reads (their cotangent then depends on them)."""
-    with pytest.raises(DerivationError, match="own step is not derived: .*" + case.message):
-        _own_step_offsets(case)
+    with the axis, a step on a sphere, weights the loss reads (their cotangent then depends on them), an input not
+    Gaussian at init. `change_factor` raises each (`tests/plants/refusals_9.py`: the `_own_change` plants)."""
+    assert re.search(case.message, _own_step_refusal(case) or ""), _own_step_refusal(case)
 
 
 def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeypatch):
@@ -829,8 +839,8 @@ def test_a_sweep_that_moves_no_size_of_the_change_factor_derives_no_offset():
 
 
 def test_a_derived_offsets_numerical_error_widens_its_gate():
-    """A row just outside its derived offset's margin at the seeds' error alone passes once the offset's quadrature
-    error joins it in quadrature, and only then; only a derived offset carries one."""
+    """A row just outside its derived offset's margin (`Check.margin`: the seeds' error) passes once the offset's
+    quadrature error joins that error in quadrature in `Check.failure`; only a derived offset carries one."""
     dev = Deviation("delta", "p", UPPER, "test", offset=-0.3, derived=True)
     check = Check("delta", "p", engine=0.0, measured=0.0, se=0.02, seeds=24, expected=dev)
     outside = replace(check, measured=-0.3 - SMALL_SIZES - check.margin(ERROR_RATE) - 0.01)

@@ -516,6 +516,7 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
     """Why `OWN_CHANGE_LAW` does not apply to ``op``'s logits (the premises it states), None where it does."""
     from . import of
     from ..effective_positions import read_scope
+    from ..provenance import init_provenance
     from ..validate import param_uses
     logits, over = op.inputs[0], op.attrs["over"]
     producer = logits.producer
@@ -543,6 +544,8 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
     why = read_scope(d.graph, producer, {})[1]
     if why is not None:
         return why
+    if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
+        return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
     positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
     group = _own_group(models[0], optimizer, param)
     if positions.size.get(axis):
@@ -565,7 +568,7 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
     """The least-squares slope over ``ratios`` of the change factor the rules read at 1 under the own first step of the
     use producing the logits, and its quadrature SE (`change_factor_slope`), at each model's sizes and the logits'
     ``predicted`` RMS. None where nothing stepped produces the logits, the one member's weight is 1 or the factor's
-    sizes and RMS are fixed along the sweep (no slope); refused where `_refusal` finds a premise broken or the SE
+    sizes and RMS are fixed along the sweep (no slope, whatever the premises); refused where `_refusal` finds a premise broken or the SE
     exceeds `CHANGE_SE_BOUND`."""
     from ..effective_positions import read_scope
     producer, over = op.inputs[0].producer, op.attrs["over"]
@@ -575,11 +578,12 @@ def _own_change(d, optimizer, op, models, predicted, axis: str, ratios) -> tuple
     if producer is None or max(members) == 1 or param is not None and (rule is None or rule.lr is None
                                                                         or param.name in d.unstepped):
         return None
+    rms = _pooled(predicted, producer.output.name)
+    fan_in = None if param is None else [math.prod(model.ctx.size(dim) for dim in param.in_dims) for model in models]
+    if fan_in and len(set(members)) == len(set(fan_in)) == 1 and math.isclose(max(rms), min(rms), rel_tol=1e-12):
+        return None
     why = _refusal(d, optimizer, op, models, axis)
     if why is None:
-        rms, fan_in = _pooled(predicted, producer.output.name), [model.ctx.size(param.in_dims[0]) for model in models]
-        if len(set(members)) == len(set(fan_in)) == 1 and math.isclose(max(rms), min(rms), rel_tol=1e-12):
-            return None
         group, scope = _own_group(models[0], optimizer, param), read_scope(d.graph, producer, {})[0]
         found = change_factor_slope(tuple(members), tuple(rms), tuple(fan_in), scope.uses, scope.ids,
                                     group["transform"], group["betas"], tuple(ratios))
@@ -632,8 +636,9 @@ def change_draws(members: int, logit_rms: float, fan_in: int, positions: int, id
 def change_factor_slope(members, logit_rms, fan_in, positions: int, ids: int, transform, betas,
                         ratios) -> tuple[float, float]:
     """The mean over `change_draws` of each draw's least-squares slope over ``ratios`` of log F, F = N |dp| / |ds| over
-    one step's positions (draw k paired across the sizes), and its standard error: the estimator a measurement's mean
-    over seeds of per-seed slopes reads (`validate.seed_slopes`), one draw one seed's positions."""
+    one step's positions, and its standard error: the estimator a measurement's mean over seeds of per-seed slopes
+    reads (`validate.seed_slopes`), one draw one seed's positions. Draw k is seeded k at every size (its ids shared,
+    its logits and inputs not: their shapes change), so the SE is that of independent draws or smaller."""
     x = np.log(ratios)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     slopes = 0.0

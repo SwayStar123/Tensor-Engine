@@ -11,7 +11,7 @@ softmax's backward a = p (g - <p, g>), the weight gradient G = Sum over position
 first step carries a into ds (Adam: the elementwise sign of G; Muon: G whitened). The factor the rules read at 1,
 F = N rms(dp) / rms(ds), is evaluated by fixed-seed quadrature over Gaussian logits at their predicted RMS, uniform ids,
 Gaussian inputs and an i.i.d. weights' cotangent independent of p, the transform executed on the drawn G
-(`feature_softmax.change_factor`, `OWN_CHANGE_LAW`; 400 draws, draw k shared across sizes), on the measurement's
+(`feature_softmax.change_factor`, `OWN_CHANGE_LAW`; 400 draws, draw k's ids shared across sizes), on the measurement's
 estimator (the mean over draws of each draw's slope, one draw one seed's 32 positions). Audited against the logits'
 weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 seeds, no finite-size allowance):
 
@@ -27,7 +27,8 @@ weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 se
   whose share and law are not derived. So the change row carries the own-step factor only where nothing upstream of
   the logits' input steps (`sharpness_deviation`); `joint_router`'s embedding steps, so its rows stay as before: the
   width's an upper bound (Adam -0.49, Muon -0.47; the own-step factor alone gives -0.33 / -0.46, the rest unexplained),
-  the ray's gated at -1 with Muon's -0.57 a listed miss (Adam -0.82 passes; -0.70 by the own-step factor alone).
+  the ray's gated at -1 with Muon's a listed miss (-0.57 here at 24 seeds; listed at -0.61 ± 0.014 from 96 seeds,
+  2026-11-28) and Adam's -0.82 passing (-0.70 by the own-step factor alone).
 - A derived offset's quadrature SE is carried into its gate's margin (`Deviation.offset_se`).
 - Planted wrong law, the logits' gradient independent of p: about -0.16, rejected by the audit (its plants), as is a
   step not following its gradient.
@@ -36,8 +37,9 @@ weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 se
 - Refused, each with a test: logits another op reads (their gradient is no longer the softmax's backward), weights p
   the loss reads or anything but a matrix use W p reads (their cotangent then depends on p), a weight another use
   reads (tied logits measure -0.15 / -0.17 for the untied law's -0.34 / -0.47), a weight not stored as members x one
-  fan-in dim, uses per step growing with the axis, a step not the transform's raw one, a slope above the SE bound. The
-  cotangent's Gaussian law itself is stated, not checked.
+  fan-in dim, an input not Gaussian at init, uses per step growing with the axis, a step not the transform's raw one,
+  a slope above the SE bound. The cotangent's Gaussian law, independent of p, is stated, not checked (the readout's
+  cotangent depends on p through its logits).
 
 Scope: the feature softmax's own-step change factor only. The DeepSeek-V4.1 replica's router width slope does not share
 this cause: its router scores are sqrt(softplus) with a top-k, no softmax on its change row (separate PR).

@@ -201,7 +201,8 @@ class Deviation:
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
     tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes (a prediction, not a known
     miss); ``premises``: what it is derived under, applied only in runs stating every one (`expect`) and checked by
-    them, not by being seen (`stale`); ``offset_se``: its numerical error, carried into the gate's margin."""
+    them, not by being seen (`stale`); ``offset_se``: its numerical error, added to the margin of `Check.failure` only
+    (a seed count cannot shrink it, so `Check.margin`'s power and seed counts read the seeds' error alone)."""
     quantity: str
     name: str
     side: str
@@ -404,6 +405,7 @@ class Check:
         if dev is not None:
             size = (f", offset {dev.offset:+.2f}" if dev.offset is not None
                     else f", cap {dev.cap:.2f}" if dev.cap is not None else "")
+            size += f" ± {dev.offset_se:.3f}" if dev.offset_se else ""
             side = f" ({dev.side} deviation{size})"
         elif self.bound is not None:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")

@@ -317,7 +317,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `joint_router`'s whole-step rows keep their bound and Muon's ray miss. Refused: logits whose use reads no token
     lookup, logits, weights or a weight that another op, use or the loss reads, weights a route selects on (the MoE
     case's `delta scores` rows, `WEIGHTS_CHANGE`, O1, stay listed). Muon's own step sits 1.6 SE above its law on
-    width and ray (24 seeds).
+    width and ray (24 seeds); `joint_router`'s width row (Adam -0.49) sits -0.16 below its own-step factor, not
+    explained.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
