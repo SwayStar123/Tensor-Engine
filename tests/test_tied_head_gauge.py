@@ -194,16 +194,16 @@ def test_a_refused_held_use_choice_is_reported_beside_the_placements_found(monke
     the placement and an unchecked finding with the refused choice's reason."""
     model = trace(TwoReads, lambda _m: (torch.randint(0, V, (8, T)), torch.randn(8, T, 4)), (8, 16),
                   {"tokens": "BT", "x": "BTF"})
-    default, derive = derive_for(model.graph, ADAM), rescaling.derive_for
+    default, rederive = derive_for(model.graph, ADAM), rescaling._rederive_for
 
-    def refuse_holding_lm_1(graph, *args, **kwargs):
+    def refuse_holding_lm_1(d, optimizer, assumptions, graph):
         factors = {op.output.name: op.attrs.get("factor") for op in graph.ops if op.output.name in ("lm", "lm_1")}
         if factors["lm"] is None and factors["lm_1"] is not None:
             raise DerivationError("holding lm_1 refused")
-        return derive(graph, *args, **kwargs)
+        return rederive(d, optimizer, assumptions, graph)
 
     (whole,) = placements(default, ADAM).placements
-    monkeypatch.setattr(rescaling, "derive_for", refuse_holding_lm_1)
+    monkeypatch.setattr(rescaling, "_rederive_for", refuse_holding_lm_1)
     found = placements(default, ADAM)
     assert found.placements == (whole,) and [no.decided for no in found.undecided] == [False]
     assert "holding ['lm_1'] fixed" in found.undecided[0].reason and\
@@ -221,7 +221,7 @@ def test_a_failing_rederivation_propagates(monkeypatch):
 
     model = traced()
     default = derive_for(model.graph, ADAM)
-    monkeypatch.setattr("tensor_engine.rescaling.derive_for", fail)
+    monkeypatch.setattr("tensor_engine.rescaling._rederive_for", fail)
     with pytest.raises(RuntimeError, match="freed derivation failed"):
         lint(model, ADAM, derivation=default)
 
@@ -234,7 +234,7 @@ def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
 
     model = traced()
     default = derive_for(model.graph, ADAM)
-    monkeypatch.setattr("tensor_engine.rescaling.derive_for", refuse)
+    monkeypatch.setattr("tensor_engine.rescaling._rederive_for", refuse)
     found = placements(default, ADAM)
     assert isinstance(found, NoPlacement) and not found.decided and "freed derivation refused" in found.reason
     (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]

@@ -25,8 +25,8 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import (QUALIFYING_KINDS, Derivation, Violation, derive, eps_sized_for, gradient_coefficients,
-                    resolve_assumptions)
+from .solve import (QUALIFYING_KINDS, Derivation, Violation, _pretraining_runs, _rederive, eps_sized_for,
+                    gradient_coefficients, resolve_assumptions)
 from .verification import (Level, Outcome as Conformance, Part, Verification, charged, exists, follows, open_decisions,
                            verified, weakest)
 
@@ -436,17 +436,24 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
                 run: DecayRun | None) -> tuple[dict, dict]:
+    """By rule and coefficient, the knobs (`_ablations`) whose single-toggle ablation moves it, each applied to the
+    derivation and to each pretraining run's own resolved assumptions; and by knob, what its ablation could not derive.
+    Pretraining runs with runs of their own, which no ablation reaches, leave every coefficient's not computed."""
+    if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
+        why = f"not computed: the pretraining runs of {nested} have their own, which no ablation reaches"
+        return {name: {coefficient: [why] for coefficient in COEFFICIENTS} for name in rules}, {"pretraining": [why]}
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
-    independent, init = derivation.derived_with
+    init = derivation.derived_with[1]
+    in_runs = {key: dict(_ablations(sub)) for key, sub in _pretraining_runs(derivation)}
     for label, assumptions in _ablations(derivation):
+        runs = {key: found[label] for key, found in in_runs.items() if label in found}   # the same knob there
         try:
             with memoized(dict(init)):              # the derivation's zero set
                 resolved = resolve_assumptions(derivation.graph, assumptions)
-            if resolved == derivation.assumptions:
+            if resolved == derivation.assumptions and not runs:
                 continue
-            # the knob is the resolved outer assumptions'; the pretraining runs stay the derivation's
-            ablated = derive(derivation.source, assumptions, independent, init, optimizer, derivation.pretrain)
+            ablated = _rederive(derivation, assumptions, optimizer, runs=runs)
         except CertificateValidationError:
             raise
         except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency

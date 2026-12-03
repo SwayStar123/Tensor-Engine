@@ -11,7 +11,10 @@
   `derive` and `derive_for` alike, now resolve the caller's assumptions on the copy they train, not on the outer frozen
   graph: there the replicated reads are common copies of a trained weight, so frozen-pretrained parallel_block W_k / W_v
   and multi_stream W_post0 take init n^-1 (was n^-3/4), as the fully trainable graphs derive; a block pretrained with
-  Adam under SGD now infers its own grown streams (readout_into_stack derives instead of refusing).
+  Adam under SGD now infers its own grown streams (readout_into_stack derives instead of refusing). A derivation records
+  what its pretraining runs derive from (`Derivation.pretrain`); re-derivations (`solve._rederive`: uniqueness,
+  rescaling, depth law, provenance, exchange) reproduce them from it, and provenance ablations and depth-coherence
+  choices apply in each pretraining run's own resolved assumptions too (not computed where runs nest).
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

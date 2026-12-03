@@ -674,8 +674,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
 def report(derivation) -> UniquenessReport:
     """The uniqueness analysis of every lexicographic solve of ``derivation``'s final `_solve`: `derive` is re-run with
     the arguments it was called with (`Derivation.derived_with`) and its `_solve_axis` calls captured."""
-    calls = sc.capture(lambda: solve.derive(derivation.graph, derivation.assumptions, *derivation.derived_with,
-                                            pretrain=derivation.pretrain))
+    calls = sc.capture(lambda: solve._rederive(derivation, derivation.assumptions, graph=derivation.graph))
     solves = [analyse(call) for call in calls]
     # the evaluations read the derive's own zero set, and its init provenance once per graph, not once per op
     with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):

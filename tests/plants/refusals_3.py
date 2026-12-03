@@ -828,7 +828,7 @@ def _derive_with(patches=(), floated: bool = False):
     with contextlib.ExitStack() as stack:
         _patched(stack, [*patches, ("_solve", floating)])
         stack.enter_context(rule_memo.scope())
-        return solve._derive_with(graph, a, (), None, False, {}, (None, a), True, False)
+        return solve._derive_with(graph, a, (), None, False, {}, solve.Pretrain(None, a), True, False)
 
 
 def _starts_moving(real):
@@ -838,8 +838,7 @@ def _starts_moving(real):
 
 
 def _coupled(real):
-    """``real`` (`derive` or `derive_for`) with every update and multiplier a max over two axes (rules coupling
-    them)."""
+    """``real`` (a derive) with every update and multiplier a max over two axes (rules coupling them)."""
     coupled = Mono.of(width=1).max(Mono.of(depth=1))
 
     def derive(*args, **kwargs):
@@ -879,9 +878,12 @@ DERIVE = {
                                                                            DerivationError)),
     "tensor_engine.solve:_check_admitted": guards(_admitted, (), [(False,), (True, {"ln": "zero"})],
                                                   DerivationError),
+    "tensor_engine.solve:_pretrain_of": guards(
+        lambda recorded: solve._pretrain_of(_derive("mlp") if recorded else replace(_derive("mlp"), pretrain=None)),
+        (True,), [(False,)], ValueError),
     "tensor_engine.solve:_pretraining": guards(lambda kind, patches=(): _derive(_pretrained(kind), patches),
                                                ("weight",), [
-        ("cut",), *((kind, [("derive_for", _coupled(solve.derive_for))]) for kind in ("weight", "multiplier"))],
+        ("cut",), *((kind, [("_derived_for", _coupled(solve._derived_for))]) for kind in ("weight", "multiplier"))],
         DerivationError),
 }
 

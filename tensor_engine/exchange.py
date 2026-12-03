@@ -14,7 +14,7 @@ from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .parameterization import COEFFICIENTS, parameterize, refusal
 from .rescaling import moved_rule
-from .solve import Derivation, Exchange, decide, derive_uncertified, exchange_orders, rescalings
+from .solve import Derivation, Exchange, _pretrain_of, _uncertified, decide, exchange_orders, rescalings
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ def order_point(d: Derivation, optimizer, assumptions, init_independent_of, init
     maximal point instead of the mean."""
     token = exchange_orders.set({exchange.params: order})
     try:
-        return derive_uncertified(d.source, optimizer, assumptions, init_independent_of, init, d.pretrain)
+        return _uncertified(d.source, optimizer, assumptions, init_independent_of, init, _pretrain_of(d))
     finally:
         exchange_orders.reset(token)
 

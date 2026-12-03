@@ -221,7 +221,6 @@ def test_stream_memo_accounts_for_solver_context():
         "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
-        "solve._pretrained_true": "The solver derives no pretraining runs; constant within one outermost derivation.",
         "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
         "solve._row_log": "The solver builds no graph-derived rows or rule logs.",
         "solve._solve_certificates": "Cell feasibility uses `lp` directly, outside the derivation certificate machinery.",

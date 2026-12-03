@@ -8,12 +8,14 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
+from tensor_engine import solve
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
 from tensor_engine.model_zoo.models import mlp, multi_stream, parallel_block, readout_into_stack
+from tests.models_pretrained import pretrained_deep
 
 n = Mono.of
 
@@ -267,11 +269,10 @@ def _rederivations(build, optimizer):
     `rules_data._provenance`), from its resolved ones with that record."""
     if optimizer is None:
         d = derive(build())
-        return d, (derive(d.source, d.pretrain[1], *d.derived_with),
-                   derive(d.source, d.assumptions, *d.derived_with, pretrain=d.pretrain))
+        return d, (derive(d.source, d.pretrain.assumptions, *d.derived_with), solve._rederive(d, d.assumptions))
     d = derive_for(build(), optimizer)
-    return d, (derive_for(d.source, optimizer, d.pretrain[1], *d.derived_with),
-               derive_for(d.source, optimizer, d.assumptions, *d.derived_with, pretrain=d.pretrain))
+    return d, (derive_for(d.source, optimizer, d.pretrain.assumptions, *d.derived_with),
+               solve._rederive_for(d, optimizer, d.assumptions))
 
 
 @pytest.mark.parametrize("build, optimizer", [
@@ -283,6 +284,69 @@ def test_re_deriving_a_derivation_reproduces_it(build, optimizer):
     assumptions alone would pass the outer graph's values into the copy; from the recorded ones it reproduces it."""
     d, again = _rederivations(build, optimizer)
     assert all(_scales(found) == _scales(d) for found in again)
+
+
+INIT_COHERENT_K_REP = "assumption:init_coherent:k_rep"
+
+
+def _one_ablation(monkeypatch, label):
+    """`rules_data._ablations` restricted to ``label``, in the derivation and its pretraining runs alike."""
+    from tensor_engine import rules_data
+    every = rules_data._ablations
+    monkeypatch.setattr(rules_data, "_ablations", lambda d: [(k, a) for k, a in every(d) if k == label])
+
+
+def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch):
+    """The frozen W_q's init is the pretraining run's: toggling k_rep's init coherence there moves it, so its
+    provenance names the knob (never [] for a coefficient that rests on it)."""
+    from tensor_engine.parameterization import MultiplierFree
+    from tensor_engine.rules_data import _provenance
+    d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
+    _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
+    found, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    assert "assumption:init_coherent" in found["W_q"]["init_std"]
+
+
+def test_provenance_of_nested_pretraining_runs_is_not_computed():
+    """An ablation reaches the pretraining runs but not their own: every coefficient says so, none reads []."""
+    from tensor_engine.parameterization import MultiplierFree
+    from tensor_engine.rules_data import _provenance
+    graph = mlp(2, zero_bias=False)
+    graph.freeze("W_h1", "b_h1", pretrained=MUON)
+    graph.freeze("W_out", "b_out", pretrained=True)
+    d = derive_for(graph, ADAM)
+    found, requires = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    assert all(entry and entry[0].startswith("not computed") for rule in found.values() for entry in rule.values())
+    assert requires["pretraining"][0].startswith("not computed")
+
+
+def test_a_depth_coherence_choice_applies_in_the_pretraining_runs_too():
+    """`depth_law._solution` re-derives the pretraining runs under the choice as well."""
+    from tensor_engine.assumptions import Coherence
+    from tensor_engine.depth_law import _solution
+    from tensor_engine.parameterization import MultiplierFree
+    d = derive_for(pretrained_deep(), ADAM)
+    again, _ = _solution(d, ADAM, MultiplierFree(), Coherence.INDEPENDENT)
+    assert again.upstream and all(run.assumptions.depth_coherence is Coherence.INDEPENDENT for run in again.upstream)
+
+
+def test_uniqueness_and_rescaling_re_derive_a_frozen_pretrained_graph_as_it_was(monkeypatch):
+    """`uniqueness.report` and `rescaling.placements` re-derive from the derivation's own record: the pretrained
+    scales they read are the derivation's."""
+    from tensor_engine import rescaling, uniqueness
+    from tests.test_tied_head_gauge import traced
+    graph = traced().graph
+    graph.freeze("fc1.weight", "fc1.bias", pretrained=True)
+    d = derive_for(graph, ADAM)
+    seen = []
+
+    def recording(real):
+        return lambda *args, **kwargs: seen.append(real(*args, **kwargs)) or seen[-1]
+    monkeypatch.setattr(solve, "_rederive", recording(solve._rederive))
+    uniqueness.report(d)
+    monkeypatch.setattr(rescaling, "_rederive_for", recording(rescaling._rederive_for))
+    rescaling.placements(d, ADAM)
+    assert len(seen) >= 2 and all(found.pretraining == d.pretraining for found in seen)
 
 
 @pytest.mark.parametrize("outer", [None, SGD], ids=["derive", "sgd"])
@@ -298,6 +362,8 @@ def test_pretrained_true_inside_a_nested_run_is_the_outermost_derivation_s_optim
     assert muon_run.contract["W_h1"].optimizer == MUON.name
     assert nested.graph.params["W_out"].trainable
     assert (nested.contract is None) if outer is None else nested.contract["W_out"].optimizer == outer.name
+    assert muon_run.pretrain.optimizer is outer       # its record reproduces it outside the outer derivation
+    assert _scales(solve._rederive_for(muon_run, MUON, muon_run.assumptions)) == _scales(muon_run)
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():

@@ -40,7 +40,7 @@ from .primitives.base import PARAM
 from .roles import blocks
 from .sde import Undetermined
 from .errors import DerivationError
-from .solve import Unbounded, derive_for
+from .solve import Unbounded, _rederive_for
 
 Form = dict[str, Fraction]          # a log-scale: parameter -> coefficient of its log-factor
 LAYER, STREAM = "layer", "stream"   # a direction's scope (`Gauge.scopes`)
@@ -262,8 +262,7 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
         if op.output.name in fixed and op.output.name not in kept:
             op.attrs.update(factor=None, free_axes=None)
     try:
-        free = derive_for(freed, optimizer, derivation.assumptions, *derivation.derived_with,
-                          pretrain=derivation.pretrain)
+        free = _rederive_for(derivation, optimizer, derivation.assumptions, freed)
     except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization
         return NoPlacement(f"holding {sorted(kept)} fixed: {error}", True)
     except DerivationError as error:

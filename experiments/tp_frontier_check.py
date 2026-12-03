@@ -29,6 +29,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
+from tensor_engine.solve import _rederive_for
 from tensor_engine.tp.compare import compare
 
 from experiments.models.frontier import REPLICAS
@@ -88,7 +89,7 @@ def limit_rows(config: RunConfig):
         if p.zero_init and any(name.endswith(s) for s in config.randomize):
             p.zero_init = False
     d = derive_for(graph, opt)
-    at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"))
+    at_init = _rederive_for(d, opt, replace(d.assumptions, gradient_scale="init"))
     gauge = PRESETS[config.optimizer].gauge if config.optimizer in PRESETS else PRESETS["mup"].gauge
     rules = parameterize(d, opt, gauge)
     base = {name: t.base_sizes[name] for name in graph.dims}

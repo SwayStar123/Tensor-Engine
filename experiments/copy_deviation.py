@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import derive_for, roles
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
+from tensor_engine.solve import _rederive_for
 from tensor_engine.tp.compare import width_exp
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace
@@ -48,7 +49,7 @@ def gate_names(graph) -> set[str]:
 
 def derivations(t, opt):
     d = derive_for(t.graph, opt)
-    return d, derive_for(t.graph, opt, replace(d.assumptions, gradient_scale="init"))
+    return d, _rederive_for(d, opt, replace(d.assumptions, gradient_scale="init"))
 
 
 def measure(t, opt, d, ratios, seeds, steps, positions, base_lr, base_eps) -> dict:

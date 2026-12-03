@@ -277,7 +277,7 @@ RULES_DATA = {
     "tensor_engine.rules_data:_links": Plant(lambda: _verifications(True), _verifications, raises=ValueError),
     "tensor_engine.rules_data:_provenance": (
         Plant(lambda: _provenance(("ghost",)), _provenance, raises=ValueError),
-        Plant(mock.patch.object(rules_data, "derive", _invalid_certificate)(_provenance), _provenance,
+        Plant(mock.patch.object(rules_data, "_rederive", _invalid_certificate)(_provenance), _provenance,
               raises=CertificateValidationError)),
 }
 

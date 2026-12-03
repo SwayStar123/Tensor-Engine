@@ -198,7 +198,7 @@ def _scales(found):
 def _derived_by_derive(monkeypatch):
     """Every pretraining run from here on derived as `derive` derives it (`_pretraining` before it called
     `derive_for`): its optimizer's structures only, no optimizer pass."""
-    monkeypatch.setattr(solve, "derive_for", lambda g, optimizer, a, independent, init: solve.derive(
+    monkeypatch.setattr(solve, "_derived_for", lambda g, optimizer, a, independent, init, pretrain: solve.derive(
         g, solve._for(g, optimizer, a), independent, init))
 
 
