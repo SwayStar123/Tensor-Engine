@@ -2307,3 +2307,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`INDEPENDENT_COORDINATES`; SGD read 1 there); SGD's closed form over K uses is 1 + (n + 1) (rho^2 + (1 - rho^2) / K).
   Pass-throughs (bias, an eval or rate-0 dropout, expand, stream, stop-gradient, reshape, scale; a product or
   concatenation that is one factor's law) keep an undeclared E|x| undeclared, and `Stat.abs` is the RMS at kurtosis 1.
+- **Action ratios at the uses' covariance (2026-12-03).** `Coherence.sign_action` no longer holds `finite_width`'s
+  realised-correlation variance: the sign step's and SGD's ratios are exact at every n at the covariance, and read
+  it twice (SGD 4.05 for 3.125 on 8 white uses of 16 inputs; findings 2026-12-03).

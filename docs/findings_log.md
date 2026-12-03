@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-03 — The sign step's and SGD's action ratios read the uses' covariance, not the realised Gram
+
+`Coherence.sign_action` carried `use_kernels.finite_width`'s variance of the realised correlations into both ratios.
+`positions_sign_action` (1) is exact at every n at the covariance, and SGD's n + 1 holds the Gaussian fourth moment:
+the term was counted twice. It now reads only a spread the uses themselves carry.
+- **White uses, independent signals, sampled (16 rows):** n = 16, K = 8: SGD 3.128 +- 0.008 (formula 3.125; the
+  engine read 4.055), sign 2.194 +- 0.002 (2.194; 2.716). n = 8, K = 128: 1.069 +- 0.004 (1.070; 2.187) and
+  1.034 +- 0.001 (1.035; 1.588).
+- **Correlated uses (64 x 64, within 0.4 / across 0.2 at 4 positions, batch 2 and 16):** SGD 14.26 +- 0.07 and
+  4.99 +- 0.06 against 14.33 and 4.94 (15.30 and 5.99 before). The sign step 8.23 and 3.05 against 9.22 and 3.43
+  (9.82 and 4.08): what is left is the ratio of expectations (todo O33).
+- **Shipped path (linear MLP 4096-n-n-10, 16 seeds, Adam), rms read over measured:** the hidden matrix (inputs
+  exactly Gaussian) 0.95 / 1.00 / 1.01 at (n, K) = (16, 64), (16, 8), (64, 64) (1.06 / 1.05 / 1.04 before). The
+  readout 0.79 / 0.83 / 0.83 (0.97 / 0.93 / 0.98): its inputs have the realised covariance of the layer before, not
+  modelled, which the double count had partly hidden.
+- **The tests' GPT (2 layers, 8 x 16 uses, 3 seeds, Adam):** readout 0.93 (1.05 before), hidden 0.79 (0.79).
+
 ## 2026-12-02 — Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid
 
 The fixed-seed draw behind the spectral, block, factored, Sinkhorn and post-moment first steps is gone (O17 b).

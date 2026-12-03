@@ -359,8 +359,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     S within 0.4 / across 0.2 at 4 positions, Gamma = M within 0.3 / across 0.1): batch 2 executed per-use 10.13
     +- 0.03, M-weighted 19.58 +- 0.07, engine 24.5; batch 16: 5.57, 36.3, 49.7 (the ratio of expectations adds
     25-37% on its own definition, and `mixed_uses` is read as 1). At M = I the two agree (8.24 against the engine's
-    9.82). Decide the definition, then whether `function_space`'s own term counts tr(M S Gamma S) twice with
-    `shared_factor`.
+    9.22: the ratio of expectations; findings 2026-12-03). Decide the definition, then whether `function_space`'s
+    own term counts tr(M S Gamma S) twice with `shared_factor`. A dense weight's inputs also carry the realised
+    covariance of the layer before, in neither ratio (a narrow readout's rms reads 0.8 of the measured one).
   - **O34 Muon at finite sizes (owner, 2026-12-03).** The equivalent's error at the shape for Muon's gain, size and
     rank-cap count has a calibrated budget, no bound, and the count at the claim's cut on 12 uses of 12 x 12 refutes
     it (1.72 +- 0.04%, lower limit 1.59% against 1.57%; listed, `tests/known_misses.py`). A derivation (flat rows and

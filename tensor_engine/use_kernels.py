@@ -132,7 +132,9 @@ def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
 class Coherence:
     """What the use correlations do to a weight's step (see the module docstring)."""
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
-    sign_action: float          # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M
+    # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M, at the uses'
+    # covariance (not `finite_width`'s realised one: the action ratios that read it are exact at every n)
+    sign_action: float
     shared: float               # K tr(M S Gamma S) / tr(S Gamma)^2 (Gamma = M without a kernel), at least 1
     mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
     inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
@@ -196,6 +198,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     Jacobian isotropic over features, J_vu^T J_vu' = M_uu' I); so the coherent energy over the aligned one is
     K tr(M S Gamma S) / tr(S Gamma)^2, invariant to the scale of M and Gamma (both carried at unit mean diagonal, as every
     `Uses`)."""
+    model = s
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq
@@ -204,7 +207,10 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
     effective, zeroed = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
     sm = bs @ bm
-    yy, ysy_extra = _spread_terms(s, m, g, batch)
+    yy, _ = _spread_terms(s, m, g, batch)
+    # the action ratios are exact at the uses' covariance for every n (`positions_sign_action` (1); SGD's n + 1 holds
+    # the Gaussian fourth moment): they read no realised Gram matrix, only a spread the uses themselves carry
+    _, ysy_extra = _spread_terms(model, m, g, batch)
     tr_sm, zeroed_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
     rounded = zeroed or zeroed_sm
     tr_smsm = (sm @ sm).trace() + yy

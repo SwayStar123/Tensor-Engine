@@ -2408,6 +2408,27 @@ def test_sgds_action_ratio_reads_the_inputs_fourth_moment():
             ratio(x, uses)
 
 
+@pytest.mark.parametrize("n,uses", [(16, 8), (8, 64)])
+def test_the_action_ratios_over_several_uses_are_exact_at_the_inputs_width(n, uses):
+    """E ||dW x_u||^2 over its isotropic value on K white uses of n Gaussian inputs, sampled: SGD's 1 + (n + 1) / K
+    and the sign step's 1 + (n - 1) (2/pi) / K (`positions_sign_action` (1): exact at every n), also where K >> n
+    and under the coherence a dense weight carries, built at its inputs' width (`use_kernels.finite_width`'s realised
+    correlations are the coherent energy's, not the ratios')."""
+    from tensor_engine.calculus import Elementwise, Identity
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    from tensor_engine.use_kernels import Uses, coherence
+    rng, rows, draws = np.random.default_rng(0), 16, 4000
+    x = rng.standard_normal((draws, uses, n))
+    g = np.einsum("tum,tun->tmn", rng.standard_normal((draws, uses, rows)), x)
+    white = Uses(np.eye(1), 0.0)
+    for transform, step, isotropic in ((Identity(), g, uses * rows * n), (Elementwise(), np.sign(g), rows * n)):
+        sampled = (np.einsum("tmn,tun->tum", step, x) ** 2).sum(axis=2).mean(axis=1) / isotropic
+        for law in ({}, {"coherence": coherence(white, white, uses, inputs=n)}):
+            read = GradientLaw(rows, dense_columns(n, uses, Stat(1.0)), 1.0, Stat(1.0), float(uses), True, Stat(1.0), **law)
+            ratio = transform.action_ratio(read, DEFAULT_BETAS)
+            assert abs(sampled.mean() - ratio) < bands.z(4) * sampled.std(ddof=1) / math.sqrt(draws), (transform, law)
+
+
 def test_the_other_action_ratios_say_what_they_read():
     """SGD's ratio reads the Gaussian inputs' fourth moments: gated and stated as the sign step's. A transform without
     a rule reads its step isotropic and states it; a balance of one iteration is the row normalisation (side "out":
