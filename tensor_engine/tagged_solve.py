@@ -5,8 +5,8 @@ A shadow build reads every forward and change reading of a tagged quantity (`pre
 its own, under `solve.formal` (a branch, prune or proof not alike at every shift refuses). Stripped of those axes, its
 rows and requests must be the solve's; each row's shift is its tag's coefficient (``expr <= 0`` is
 ``form . x <= -const``: the constant's ``c θ`` is ``-c`` on the bound), on a tag of the row's own (one reading reaches
-several terms, which fail apart). Only a term acting on its use's tested input (`premise_tags.TESTED`) gets the
-reading's contract, and only where the op it is read at states the contract's prerequisites. A
+several terms, which fail apart). Only a term its rule marks as acting on its use's tested input
+(`rulelang.OnTestedInput`) gets the reading's contract, and only where its op states the contract's prerequisites. A
 release frees what every reading's failure names. Rows and pins read off another solve (`Frozen`
 rows, an attained stream pin, a pretrained multiplier) carry `TRANSITIVE`, which has no contract; every premise but the
 tagged group is kept (it holds in every world). The rows must not read a built share (`Assumptions.propagation`,

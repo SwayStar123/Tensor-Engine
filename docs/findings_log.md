@@ -6,11 +6,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — Tagged LP rows release the sign-gain premises on small graphs only
 
 With each whole sign gain carried into the rows on formal axes (`tagged_solve`, contract [½n, n] per axis), test B
-releases coherence and declared P_eff only on width-input, width-output MLPs without desiderata whose sign uses act on
-unchanging inputs: W0's init_std with W_out on SGD, both init_stds with W0 frozen. A contract covers a gain acting on its
-use's tested input only, where that op states the tested-use noncancellation it rests on: nothing bounds the grown part's
-action on dx from below (so a changing input keeps the solve), and a fixed fan-in states none. Each term a reading
-reaches fails on its own tag, and a form counts only if moving each scale along each axis confirms it. Re-derived at every vertex of the released tags' box (backward
+releases coherence and declared P_eff only where every tagged reading reaching the LP has a contract and the solve
+passes the structural refusals below. A contract covers a gain only where its rule marks it as acting on its tested
+input (`rulelang.OnTestedInput`: the update's action on x) and that op states the tested-use noncancellation it rests
+on: nothing bounds the grown part's action on dx from below, and a fixed fan-in states none. So the condition is that
+every sign-updated weight reads an input with no change and a growing fan-in: the layers before it frozen or detached
+(stop_gradient), tied uses of a fixed input, or the layers after a sign-trained input layer on SGD. Measured on
+width-input MLPs without desiderata: W0's init_std with W_out on SGD, both init_stds with W0 frozen, nothing with every
+layer on Adam. Each term a reading reaches fails on its own tag, and a form counts only if moving each scale along each
+axis confirms it. Re-derived at every vertex of the released tags' box (backward
 readings nominal, the shadow's model, or at the same ends), none renders differently, while the kept lr moves by the
 gain's fall (an executed planted law, mu ~ n^-1/2, shows that fall: gain exponent 1 to 1/2). An SGD lr is mu minus its
 gradient's peak, which the backward pass reads off the gains: every non-LP field is probed, so it keeps the solve.

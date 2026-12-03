@@ -99,13 +99,13 @@ TESTED = " on its tested input"     # a tag's variant where its quantity acts on
 
 
 def on_tested_input(terms: list) -> list:
-    """``terms`` of a parameter's update acting on its use's tested input (`rulelang.semantics._eval_Sum`): each tag
-    they carry moved to its `TESTED` variant, the only use a reading's contract covers (the tested use's
-    noncancellation bounds it; nothing bounds the same gain acting on a change, or anything else, from below)."""
-    found = _TAGGING.get()
-    if found is None or found.axes is None:
+    """``terms``, a reading marked as acting on its use's tested input (`rulelang.OnTestedInput`), with the tags of the
+    running use's own readings moved to their `TESTED` variant, the only use a reading's contract covers (the tested
+    use's noncancellation bounds it; nothing bounds the same gain acting on a change, or anything else, from below)."""
+    found, use = _TAGGING.get(), _USE.get()
+    if found is None or found.axes is None or use is None:
         return terms
-    names = {axis: variant for tag in found.axes.values()
+    names = {axis: variant for key, tag in found.axes.items() if (key[0], key[-1]) == use
              for axis, variant in zip(axis_pair(tag), axis_pair(tag + TESTED))}
 
     def moved(term):

@@ -317,10 +317,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
     meets; findings 2026-11-28).
   - **O32 Charge each coefficient only with what it rests on (2026-12-02).** Open, in order: (a) `tagged_solve` releases
-    only on small width-input MLPs without desiderata whose sign uses' inputs do not change (a gain's action on dx has no
-    lower bound); next the order choices' structural exclusion
-    (dense Llama's first refusal), frozen rows through the fixed point's formal system, the budget a tag per term costs,
-    and backward independence / product scale (read in the build's backward runs for typing; not yet instrumented); (b)
+    only where every sign-updated weight reads an input with no change (a gain's action on dx has no lower bound), on
+    small graphs without desiderata; next the order choices' structural exclusion (dense Llama's first refusal), frozen
+    rows through the fixed point's formal system, the budget a tag per term costs, and backward independence / product
+    scale (read in the build's backward runs for typing; not yet instrumented); (b)
     most contracts are one-sided and unbounded, which needs recession directions in test B; (c) moving prefixes
     (Fourier–Motzkin) and interval coefficients on decision variables are inconclusive; (d) a Lean checker for
     `NarrowingCertificate` (rational duals per stage and world, `Proofs/Solver/Check.lean`'s `combine` / `dualBound`,

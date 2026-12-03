@@ -135,7 +135,9 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
                    # random part of W @ dx; a random W rotates a shared change into a local one
                    Let("random", Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K),
                        Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
-                          Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
+                          # dW @ x: the gains on the tested input x, the reading `own_stated` states for
+                          Acting(Cat(Sum(Var("mu"), OnTestedInput(Ref("updates"), READS_M, fan_in=FAN_IN,
+                                                                  positions=POSITIONS), X),
                                      If(SHARED, NOTHING, Ref("random")),
                                      Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
                                  init=(1,), grown=(2,), decorrelates=True)))))

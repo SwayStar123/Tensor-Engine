@@ -284,7 +284,8 @@ class OnTestedInput(Expr):
     """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
     (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Given ``fan_in`` (and
     ``positions``, default 1), ``e`` is any reading of the parameter's update or grown part acting coherently on its
-    tested input over ``fan_in``, at the parameter's structure. Lean reads ``e``."""
+    tested input over ``fan_in``, at the parameter's structure; its use's tags get the contract there
+    (`premise_tags.on_tested_input`). Lean reads ``e``."""
     e: Expr
     routed: Cond | None = None
     fan_in: Expr | None = None

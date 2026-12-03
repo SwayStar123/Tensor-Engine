@@ -22,7 +22,7 @@ from tensor_engine.narrowing import Interval, TaggedLP, TaggedRow, release
 from tensor_engine.objectives import MSE
 from tensor_engine.premise_tags import TESTED, axis_pair
 from tensor_engine.primitives import linear
-from tensor_engine.rulelang import Expr, Ref, semantics
+from tensor_engine.rulelang import ONE_, UPDATE, X, Expr, Ref, Sub, Sum, semantics
 from tensor_engine.rules import SIGN_PREMISES
 from tests import bands
 
@@ -84,6 +84,32 @@ def test_a_reading_reaching_two_terms_shifts_each_on_a_tag_of_its_own():
     assert not on_dx.shifts.keys() & lp.contracts.keys()
     (note,) = rendered(d, ADAM)["W0"].verification["init_std"].value.narrowed
     assert note.startswith("whole solve: width: test B keeps") and note.endswith("which has no contract")
+
+
+def test_only_the_marked_tested_use_gets_a_contract():
+    """Regression: a gain gets its contract only where its rule marks it as acting on its tested input
+    (`rulelang.OnTestedInput`), not wherever a sum also holds the update and an input. Planted: the grown part's action on
+    dx summed with mu, x and its inverse (the same value), whose copy still has no contract."""
+    on_dx = _update_refs(linear.DELTA, [])[1]
+    acting = Sum(UPDATE, X)
+    planted = Sum(Ref("updates"), UPDATE, X, Sub(ONE_, acting))
+    evaluate = semantics._EVALUATORS[Ref]
+
+    def ref(node, env):
+        if node is on_dx and semantics.evaluate(acting, env):
+            return semantics.evaluate(planted, env)
+        return evaluate(node, env)
+    semantics._EVALUATORS[Ref] = ref
+    try:
+        with shifted(lambda claim, inputs, terms: terms):
+            d = derive_for(wide(1), ADAM, NO_DESIDERATA)
+            (axis,) = tagged_solve.tagged_lps(d)
+    finally:
+        semantics._EVALUATORS[Ref] = evaluate
+    (lp,) = axis.lps
+    names, mu = list(lp.names), lp.names.index("mu[W_out]")
+    on_dx = next(row for row in lp.rows if row.form.get(mu) and row.form.get(names.index("Dshared[relu(W0)]")))
+    assert on_dx.shifts and not on_dx.shifts.keys() & lp.contracts.keys()
 
 
 def test_a_shared_shift_certifies_what_independent_shifts_refuse():
@@ -237,8 +263,10 @@ def split_world(ends: dict[tuple[str, str], str]):
 def test_a_released_coefficient_renders_alike_at_every_box_vertex():
     """Each coefficient test B releases, rendered, is the same at every vertex of the readings' box, with the backward
     readings nominal (the shadow's model) and at the same ends (the physical failure), and wherever one gain fails
-    apart at its two terms, on Adam and on a mixed SGD / Adam assignment; a kept coefficient moves at one."""
-    for graph, optimizer in ((frozen_first, ADAM), (lambda: wide(1), mixed("W_out"))):
+    apart at its two terms, on Adam and on a mixed SGD / Adam assignment; exactly the kept lrs the gains size move at
+    one: W_out's on Adam, both with W_out on SGD (its lr reads its gradient's peak, which W0's gain moves)."""
+    for graph, optimizer, kept in ((frozen_first, ADAM, {("W_out", "lr")}),
+                                   (lambda: wide(1), mixed("W_out"), {("W0", "lr"), ("W_out", "lr")})):
         d = derive_for(graph(), optimizer, NO_DESIDERATA)
         rules = rendered(d, optimizer)
         released = [(name, c) for name, rule in rules.items() for c, v in rule.verification.items()
@@ -259,7 +287,7 @@ def test_a_released_coefficient_renders_alike_at_every_box_vertex():
             for ends in itertools.product(("lo", "hi"), repeat=2):
                 with split_world({(op, "x"): ends[0], (op, "dx"): ends[1]}):
                     check(derive_for(graph(), optimizer, NO_DESIDERATA), (op, ends))
-        assert moved and not moved & set(released), (graph, moved)
+        assert moved == kept, (graph, moved)
 
 
 def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
@@ -473,8 +501,8 @@ def test_each_gain_reading_s_prerequisite_is_what_its_own_use_states():
     states none, so its contract is never in force."""
     from tests.test_attnres_residual_reading import _derived
     read = premise_tags.read
-    for d in (derive_for(wide(2), ADAM, NO_DESIDERATA), derive_for(frozen_first(), ADAM), _derived(True),
-              derive_for(wide(1, fixed_input=True), ADAM)):
+    for d, fixed in ((derive_for(wide(2), ADAM, NO_DESIDERATA), set()), (derive_for(frozen_first(), ADAM), set()),
+                     (_derived(True), {"embed.weight"}), (derive_for(wide(1, fixed_input=True), ADAM), {"W0"})):
         found = []
 
         def recorded(key, terms, failure):
@@ -487,7 +515,7 @@ def test_each_gain_reading_s_prerequisite_is_what_its_own_use_states():
             tagged_solve._shadow(d.traced, a, None)       # the key pass, whatever `tagged_lps` refuses before it
         stated = {op.output.name: {s.name for s in primitives.of(op).stated(op, a)} for op in graph.ops}
         assert found and all((set(given) <= stated[op]) == growing(fan_in) for op, fan_in, given in found), found
-    assert {op for op, fan_in, _ in found if not growing(fan_in)} == {"W0"}
+        assert {op for op, fan_in, _ in found if not growing(fan_in)} == fixed, found
 
 
 class WidthPart(MultiplierFree):

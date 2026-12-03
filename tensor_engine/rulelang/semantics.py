@@ -16,7 +16,7 @@ from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, UPDATE, Under, Unit, UpdateGains, Var)
+               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
@@ -234,12 +234,7 @@ def _eval_Sum(node, env) -> list:
             parts = evaluate(part, env)
             out = [t + u for t in out for u in parts]
         return out
-    out = _used(terms)
-    # the parameter's update times a gain times the use's input: the gain acts on its tested input
-    if premise_tags.active() and any(isinstance(part, Input) for part in node.parts) and any(
-            part is UPDATE or isinstance(part, Var) and part.name == "mu" for part in node.parts):
-        return premise_tags.on_tested_input(out)
-    return out
+    return _used(terms)
 
 
 def _eval_Sub(node, env) -> list:
@@ -455,10 +450,10 @@ def _eval_OnTestedInput(node, env) -> list:
             positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
         read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
-        return evaluate(node.e, env)
+        return premise_tags.on_tested_input(evaluate(node.e, env))
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
     read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
-    return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
+    return premise_tags.on_tested_input(rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part))
 
 
 def _eval_SumGains(node, env) -> list:
