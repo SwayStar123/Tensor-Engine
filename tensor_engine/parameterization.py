@@ -74,9 +74,11 @@ class UnitInit(Gauge):
 
 
 # the gauges whose `reads_solve` (the rendered coefficients reading the solve's scales, hand-declared for the class's
-# own `multiplier` and every helper it calls) the probe of `tests/test_verification.py` executes (`solve_reads`)
+# own `multiplier`) the probe of `tests/test_verification.py` executes (`solve_reads`)
 PROBED_GAUGES = (MultiplierFree, UnitInit)
-PROBED_MULTIPLIERS = {kind: kind.multiplier for kind in PROBED_GAUGES}     # as imported: the functions the probe runs
+# their multiplier functions as imported, which the declaration is bound to: a function they called would not be
+# (they call none), so a replaced helper would go undetected
+PROBED_MULTIPLIERS = {kind: kind.multiplier for kind in PROBED_GAUGES}
 
 
 def _schedule_factor(base, factor):

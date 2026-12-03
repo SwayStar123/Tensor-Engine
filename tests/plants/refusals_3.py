@@ -828,7 +828,7 @@ def _derive_with(patches=(), floated: bool = False):
     with contextlib.ExitStack() as stack:
         _patched(stack, [*patches, ("_solve", floating)])
         stack.enter_context(rule_memo.scope())
-        return solve._derive_with(graph, a, (), None, a, {}, True, False)
+        return solve._derive_with(graph, a, (), None, False, {}, (None, a), True, False)
 
 
 def _starts_moving(real):

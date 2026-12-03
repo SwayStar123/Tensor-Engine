@@ -5,7 +5,7 @@ import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
@@ -13,7 +13,7 @@ from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
-from tensor_engine.model_zoo.models import mlp, readout_into_stack
+from tensor_engine.model_zoo.models import mlp, multi_stream, parallel_block, readout_into_stack
 
 n = Mono.of
 
@@ -235,6 +235,41 @@ def test_a_pretraining_run_applies_its_own_optimizer_s_defaults_to_the_caller_s_
         trained = adam.params[name]
         assert (run.params[name].sigma, run.params[name].mu) == (trained.sigma, trained.mu)
         assert d.given_inits.get(name) == trained.sigma and d.scales[name].grown == trained.mu
+
+
+def _pretrained_but(build, *kept):
+    """``build()`` with every parameter but ``kept`` frozen pretrained with the optimizer derived for."""
+    graph = build()
+    graph.freeze(*[name for name in graph.params if name not in kept], pretrained=True)
+    return graph
+
+
+@pytest.mark.parametrize("build, names", [(parallel_block, ("W_k", "W_v")), (multi_stream, ("W_post0",))],
+                         ids=["parallel_block", "multi_stream"])
+def test_derive_and_derive_for_resolve_a_pretraining_run_on_the_copy_it_trains(build, names):
+    """Both paths give the pretraining run the caller's unresolved assumptions, resolved on the copy it trains (there
+    the replicated reads are common copies of a trained weight): the pretrained inits agree, and are what the fully
+    trainable graph derives."""
+    full = derive(build())
+    optimizers = (SGD, ADAM, MUON) if build is parallel_block else (ADAM,)
+    for d in (derive(_pretrained_but(build, "embed")), *(derive_for(_pretrained_but(build, "embed"), optimizer)
+                                                         for optimizer in optimizers)):
+        assert {name: d.given_inits[name] for name in names} == {name: full.params[name].sigma for name in names}
+
+
+@pytest.mark.parametrize("outer", [None, SGD], ids=["derive", "sgd"])
+def test_pretrained_true_inside_a_nested_run_is_the_outermost_derivation_s_optimizer(outer):
+    """``pretrained=True`` names the optimizer derived for (none for `derive`), also in the pretraining run of a block
+    pretrained with Muon, which trains the head pretrained with True."""
+    graph = mlp(2, zero_bias=False)
+    graph.freeze("W_h1", "b_h1", pretrained=MUON)
+    graph.freeze("W_out", "b_out", pretrained=True)
+    d = derive(graph) if outer is None else derive_for(graph, outer)
+    (muon_run,) = [run for run in d.upstream if run.graph.params["W_h1"].trainable]
+    (nested,) = muon_run.upstream
+    assert muon_run.contract["W_h1"].optimizer == MUON.name
+    assert nested.graph.params["W_out"].trainable
+    assert (nested.contract is None) if outer is None else nested.contract["W_out"].optimizer == outer.name
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():
