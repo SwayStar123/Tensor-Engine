@@ -338,10 +338,15 @@ class _Uses(TorchDispatchMode):
         return found
 
 
+def _written(uses: _Uses, x: torch.Tensor, since: int) -> bool:
+    """Whether an op after position ``since`` wrote ``x``'s storage."""
+    return any(p > since and use == WRITTEN for p, use in uses.used.get(_storage(x), []))
+
+
 def _delivers(uses: _Uses, given, passed, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (at `_Uses` position ``since``) element for element: alike in
     structure, each tensor the passed one (a view alike in layout too) or a whole copy of it made since (`COPIES`), alike
-    in shape and strides, and the passed one not written since."""
+    in shape and strides, and neither's storage written since (the copy's: since its making)."""
     old, structure = pytree.tree_flatten(passed)
     new, delivered_structure = pytree.tree_flatten(given)
     if structure != delivered_structure:
@@ -354,10 +359,10 @@ def _delivers(uses: _Uses, given, passed, since: int) -> bool:
                 return False
         elif _storage(a) is None or _storage(b) is None or (a.shape, a.stride()) != (b.shape, b.stride()):
             return False
-        elif any(p > since and use == WRITTEN for p, use in uses.used.get(_storage(a), [])):
+        elif _written(uses, a, since):
             return False
         elif (_storage(a), _view(a), a.dtype) != (_storage(b), _view(b), b.dtype) and not any(
-                p > since and (copy, source, made) == (_storage(b), _view(a), _view(b))
+                p > since and (copy, source, made) == (_storage(b), _view(a), _view(b)) and not _written(uses, b, p)
                 for p, copy, _, _, source, made in uses.carried.get(_storage(a), [])):
             return False
     return True

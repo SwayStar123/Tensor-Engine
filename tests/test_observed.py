@@ -144,6 +144,7 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
               "transposed_copy": lambda x: x.transpose(1, 2).contiguous(),
               "copied_transposed": lambda x: torch.empty_like(x).copy_(x.transpose(1, 2)),
               "written": lambda x: x.mul_(2), "written_copy": lambda x: x.mul_(2).clone(),
+              "copy_written": lambda x: x.clone().mul_(2),
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -153,7 +154,7 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     """Codex's case: a pre-hook gave the norm its operand transposed along equal-sized axes (its calls are no node's,
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
     other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
-    view of it alike in shape and strides, or a copy of it written first. The tensor passed, a view of it alike in
+    view of it alike in shape and strides, or a copy of it written before or after. The tensor passed, a view of it alike in
     layout (an autograd function's, as FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
@@ -203,6 +204,26 @@ def test_an_op_writing_a_narrower_operand_rounds_what_it_reads():
     another (a foreach copy into BF16): its written operands are results too, so the read is unread."""
     forward = _read(_ForeachCopied(), torch.randn(1, 4), {"keep"})
     assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+
+
+class _EmptyCopy(nn.Module):
+    """The kept input copied into a buffer of no elements beside its use by a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        x = self.keep(x)
+        torch.empty(0, 4).copy_(x)
+        return self.lin(x)
+
+
+def test_a_copy_into_no_elements_is_no_copy():
+    """Reviewer's case: a copy op into an empty destination gives no result to carry its operand into (it crashed the
+    observer); its operand is read as passed."""
+    forward = _read(_EmptyCopy(), torch.randn(1, 4), {"keep"})
+    assert forward.values["keep"].dtype == torch.float32, forward.unread
 
 
 class _Ordered(nn.Module):

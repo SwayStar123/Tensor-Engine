@@ -697,9 +697,10 @@ def authorizer(root):
     def premise_recipes():
         """The recipes of the premise runs (`sweep.premise_runs`) of every run any variant registers now, as it trains
         (`sweep.trained_configs`)."""
-        def trained(variant, stage):     # parity's run is listed here alone (`parity_recipes`)
-            return configs(variant, stage) if stage == "parity" else sweep.trained_configs(root, variant, stage,
-                                                                                          rows(variant))
+        def trained(variant, stage):
+            if stage == "parity":     # its configs are `parity_recipes`, which the sweep does not list
+                return configs(variant, stage)
+            return sweep.trained_configs(root, variant, stage, rows(variant))
         return once("premise", lambda: {sweep.recipe_id(run) for variant in STAGES
                                         for stage in (*GATED_STAGES, *sweep.DIAGNOSTIC_PHASES)
                                         for c in trained(variant, stage) for run in sweep.premise_runs(c)})
