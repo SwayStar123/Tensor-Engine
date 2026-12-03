@@ -5757,7 +5757,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 values[v][axis] = x
         derivation = evaluate_at(values, unsettled=True)
         if not derivation.settled:      # returned with `unsettled`; no desideratum or stream pin is read off it
-            return derivation
+            enforced = [axis for axis in axes if mode[axis] == "enforced"]
+            # the evaluation is joint: every enforced axis keeps the order's point, as an unsettled joint ray does
+            for axis in enforced:
+                abandoned[axis] = (f"order solution kept: the enforced solution's evaluation does not settle "
+                                   f"({'; '.join(derivation.unsettled)}){NOT_SHOWN}")
+                mode[axis] = "rejected"
+            return None if enforced else derivation
         lowered = False
         for axis in axes:
             failing = violated(derivation, {axis: Fraction(1)}, opened[axis]) if mode[axis] != "rejected" else ()
