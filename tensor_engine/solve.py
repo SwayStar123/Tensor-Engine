@@ -1170,8 +1170,11 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
 
 def _divisor_consumers(graph: Graph, names) -> set[str]:
     """The parameters a divisor's lower side reaches: every one upstream of it (its scale, and each gradient lowered
-    through its reciprocal)."""
-    return upstream_params([graph.tensors[t] for t in names])
+    through its reciprocal) and every one reading a tensor computed from it (the quotient's upper side)."""
+    tensors = [graph.tensors[t] for t in names]
+    reached = {id(t) for t in graph.downstream_tensors(tensors)}
+    return upstream_params(tensors) | {op.param.name for op in graph.ops
+                                       if op.param is not None and any(id(t) in reached for t in op.inputs)}
 
 
 def _state_divisor_premises(d: Derivation, premised: dict[str, frozenset]) -> None:

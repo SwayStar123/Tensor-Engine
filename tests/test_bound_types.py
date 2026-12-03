@@ -125,6 +125,17 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 
+def test_dropping_a_tag_keeps_every_other_tag_issued_after_it():
+    """`_fresh` tags are prefix-free, so `_dropped` of the second tag leaves the twelfth (`?upper1#`, `?upper11#`)."""
+    from tensor_engine.bound_types import _dropped, _fresh
+    from tensor_engine.exponents import Affine, Mono
+    issued = []
+    for _ in range(12):
+        _fresh(issued)
+    term = Affine(Mono.of(**{"width": 1, issued[1]: 1, issued[11]: 1}))
+    assert _dropped(term, [issued[1]]).const == Mono.of(**{"width": 1, issued[11]: 1})
+
+
 def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     """A nondegenerate or non-lazy row needs a `Lowered` (`bound_types.lower`), the only maker of one, which drops an
     upper-only tagged term and refuses where a consumer requires a witness and none is left."""

@@ -832,16 +832,17 @@ def test_a_one_sided_slice_gradient_refuses_the_coupled_row_block_step(mhc_muon,
         assert issue in d.unresolved
 
 
-@pytest.mark.parametrize("manifold", [None, Manifold()], ids=["adam", "adam-sphere"])
+@pytest.mark.parametrize("manifold", [None, Manifold(per="row"), Manifold()], ids=["adam", "adam-row-sphere",
+                                                                               "adam-sphere"])
 def test_a_one_sided_slice_gradient_leaves_an_own_row_eps_unsized_unless_a_manifold_couples_the_rows(mhc_muon,
                                                                                                      manifold):
     """Adam's own-row step reads the one-sided slices only through its eps: unsized, `EPS_DAMPED_ONSET` stated, no
-    issue. A whole-matrix manifold's retraction couples the rows: refused."""
+    issue, also on a per-row sphere. A whole-matrix manifold's retraction couples the rows: refused."""
     d, split = mhc_muon
     optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold)], "adam_manifold")
     steps = parts.row_block_steps(d, optimizer, split)
     issues = [i for i in steps.issues if i.params == (MHC_FUSED,)]
-    if manifold is None:
+    if manifold is None or manifold.per == "row":
         assert issues == [] and steps.eps_gradients[MHC_FUSED] is None
         assert EPS_DAMPED_ONSET in steps.param_stated[MHC_FUSED]
     else:

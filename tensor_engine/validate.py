@@ -46,8 +46,7 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT,
-                          EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+                          EXACT_CANCELLATION, FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts

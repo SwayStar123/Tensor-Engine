@@ -695,6 +695,21 @@ def test_tp_forward_comparison_flags_a_smaller_order_the_relu_premise_excludes()
     assert (row.verdict, row.kind) == ("TP smaller", "real")
 
 
+@pytest.mark.parametrize("upstream", [False, True])
+def test_a_divisor_premise_reaches_the_parameters_on_both_sides_of_it(upstream):
+    """The relu forward premise a divisor's floor rests on reaches the parameter reading its quotient (V, downstream)
+    as well as any parameter its reciprocal's gradient lowers (W, upstream)."""
+    g = Graph()
+    x = g.input("x", g.dim("features", width=1), encoding="dense")
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W") if upstream else x, "relu", "a")
+    g.loss(g.linear(g.norm(h, "rms", gain=False, eps=0), g.dim("out"), "V"))
+    d = derive_for(g, SGD)
+    divisors = next(s for s in d.stated if s.name == "attained divisors")
+    assert "a" in d.divisor_needs
+    for name in d.params:
+        assert {ATTAINED_ACT_FORWARD, divisors} <= set(d.param_stated[name])
+
+
 def test_fixed_scale_divisor_audit_reuses_forward_evidence(monkeypatch):
     from tensor_engine import solve
 
