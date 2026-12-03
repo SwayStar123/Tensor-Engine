@@ -90,7 +90,8 @@ def _dense(act: str | None, dropout: bool = False):
     weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each;
     "shrink": a dense per-position gain over width / heads copied across 4 heads, times dense features over both,
     regrouped to 32; "spread": a dense per-position gain over width copied across 4 copies growing with width, times
-    dense features over both, regrouped) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
+    dense features over both, regrouped; "duplicated": x copied into 2 fixed heads, W read over width at each) -> W
+    (width) -> (``dropout``) -> head, 128 uses per step (times W's broadcast heads), derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -125,11 +126,14 @@ def _dense(act: str | None, dropout: bool = False):
         gain = g.expand(g.input("s", w, encoding="dense"), (h, w), "copied", new=(0,))
         x = g.reshape(g.mul(gain, g.input("v", (h, w), encoding="dense"), "gained"),
                       (g.dim("hw", width=2, base_size=32),), "regrouped")
+    elif act == "duplicated":
+        x = g.expand(x, (g.dim("h", base_size=2), d), "copied", new=(0,))
     elif act == "linear":
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:
         x = g.act(x, act, "act")
-    h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128,
+                 over=(d,) if act == "duplicated" else None)
     h = g.dropout(h, name="drop") if dropout else h
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
     return derive_for(g, ADAM)
@@ -140,8 +144,8 @@ def _downstream(dropout: bool):
     return ep._downstream(d.graph, _op(d, "W"))
 
 
-def _uncorrelated(d):
-    return ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
+def _refuted(d):
+    return ep.refuted(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
 def _of_read(tokens: int, cotangents=None, skewed: bool = False):
@@ -163,15 +167,14 @@ PLANTS = {
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
-    # on a heads axis copied across a width axis or over width / heads copied across heads, or a mix weighting dense
-    # values by dense weights over 4 (orthogonal uses, unequal variances), of tanh of a random linear map of it (S its
-    # sample Gram); clean: of dense data itself
-    "tensor_engine.effective_positions:uncorrelated": tuple(
-        Plant(lambda d=d: _uncorrelated(d()), lambda: _uncorrelated(_dense(None)))
+    # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense
+    # values by dense weights over 4, of tanh of a random linear map of it, of x copied into fixed heads W reads at
+    # each (duplicated uses); clean: of dense data itself
+    "tensor_engine.effective_positions:refuted": tuple(
+        Plant(lambda d=d: _refuted(d()), lambda: _refuted(_dense(None)))
         for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
                   lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("shrink"),
-                  lambda: _dense("linear"),
-                  lambda: _dense("mix"))),
+                  lambda: _dense("linear"), lambda: _dense("mix"), lambda: _dense("duplicated"))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,

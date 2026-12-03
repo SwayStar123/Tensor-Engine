@@ -980,7 +980,7 @@ def _dense(batch: int, seq: int):
     traced = trace(_Dense, example, None, {"x": "BTF"}, axes={"width": (64, 128), "granularity": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     (use,) = (op.output.name for op in param_uses(d.graph, "w.weight"))
-    positions = finite_width.counted(d, DataLaw())[use]     # its data's positions declared i.i.d.
+    positions = finite_width.counted(d, DataLaw(concentrated=(use,)))[use]     # its Gram concentration declared
     assert positions.inverse == routed(batch * seq, 1.0).inverse        # its uses per step, a dense read's exposure
     return example, traced, d, parameterize(d, ADAM), positions, finite_width.declare(d, ADAM, positions, damping=0.0)
 

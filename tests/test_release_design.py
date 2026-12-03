@@ -272,7 +272,8 @@ def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
     for span in ((0.25, 0.5), (0.25, math.inf)):
         derivation = SimpleNamespace(delta={"dec.stream": Mono.of()})
         record = design._row("engine", derivation, ("delta", "dec.stream"), (reach(span),), WIDTHS, {})
-        assert record["span"] == span and record["premises"] == [premise.name] and record["largest"] == span[1]
+        assert record["span"] == span and record["premises"] == [premise.name] and record["largest"] == (
+            None if span[1] == math.inf else span[1])
         unbounded = span[1] == math.inf
         undetermined = ("law undetermined: a step-one crossover's interval has no upper end (a premise undeclared; it "
                         "rests on declared cotangent law)")
@@ -285,8 +286,8 @@ def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
 
 def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
     """A crossover with no declared interval, certified past the largest float (inf, `Crossover.crossover`), has no
-    finite ratio, above or below: its row is refused as saturated, not as at or above a width, and it proposes no count
-    (no division by inf); beside an interval without an upper end (a premise undeclared) the row's first reason is
+    finite ratio, above or below (none printed): its row is refused as saturated, not as at or above a width, and it
+    proposes no count (no division by inf); beside an interval without an upper end (a premise undeclared) the row's first reason is
     that one, undetermined."""
     from types import SimpleNamespace
     from tensor_engine import Mono
@@ -309,6 +310,9 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
 
     for holds in ("above", "below"):
         assert row(reach(holds)) == ["1 of 1 crossovers saturated (past the float range, no ratio), first claim at w"]
+        record = design._row("engine", SimpleNamespace(delta={"dec.stream": Mono.of()}), ("delta", "dec.stream"),
+                             (reach(holds),), WIDTHS, {})
+        assert record["largest"] is None and "max ratio       ?" in design.table([record])[0]
         found, why = proposed(reach(holds))
         assert found is None and why.startswith("saturated crossovers (past the float range")
     unbounded = reach("above", None, (0.0, math.inf), (Stated("declared cotangent law", "a test's"),))

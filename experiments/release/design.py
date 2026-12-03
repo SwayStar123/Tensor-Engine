@@ -159,7 +159,7 @@ def _row(arm, derivation, key, reached, widths, cache):
     spanned = [r.crossover for r in reached if r.crossover.span is not None]     # a declared law's step-one interval
     record = {"arm": arm, "quantity": key[0], "tensor": key[1], "derived": True, "reaches": len(reached),
               "gaps": len(gaps),
-              "largest": max((_ratio(r) for r in reached if _ratio(r) is not None), default=None),
+              "largest": max((_ratio(r) for r in reached if _ratio(r) not in (None, math.inf)), default=None),
               "span": (min(c.span[0] for c in spanned), max(c.span[1] for c in spanned)) if spanned else None,
               "premises": list(dict.fromkeys(s.name for c in spanned for s in c.under)),
               "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": []}

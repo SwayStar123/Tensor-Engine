@@ -25,6 +25,7 @@ from .errors import DerivationError
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
+from . import lineage
 from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
 from .primitives.base import PARAM
 
@@ -225,25 +226,30 @@ WHITE_COTANGENTS = Stated(
     "`collisions` evaluates, rotation-invariant where the target law is uniform (`ISOTROPIC_COTANGENTS` for a fixed "
     "count of uses; a routed count also needs their mean energy independent of it); a readout coefficient every use "
     "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
-DECLARED_DATA = Stated("declared data law", "declared by the user (`finite_width.counted`'s `DataLaw`): its dense data "
-                       "inputs' positions i.i.d., their coordinates weakly dependent within a position, so each "
-                       "position's energy concentrates along the ray (T is that limit's reading)")
+GRAM_CONCENTRATION = Stated(
+    "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
+    "its uses' normalized input Gram concentrates on the identity along the ray (equal energy at every use, vanishing "
+    "cross terms, no duplicated uses), so P_eff is the routed count T; structure only refutes it (`refuted`)")
 
 
-def uncorrelated(graph, op, init: dict) -> str | None:
-    """Why structure does not establish `UNCORRELATED_INPUTS` for the read ``op`` at init ``init`` (`derive`'s zero
-    set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
-    distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
-    fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
-    coordinates (`Primitive.carried`) and spreads no input across an axis it does not grow along (`_copies`: each
-    position's energy averages over its own coordinates, a common diagonal), so S -> cI along the ray where the data's
-    positions are i.i.d. and its coordinates weakly dependent, which a declared data law declares (`of_read`)."""
+def refuted(graph, op, init: dict) -> str | None:
+    """Why structure refutes the read ``op``'s declarable Gram concentration (`GRAM_CONCENTRATION`) at init ``init``
+    (`derive`'s zero set), or None: necessary conditions (no mean its uses share, `provenance.position_mean`; no source
+    entry read at several uses along an axis the parameter is broadcast on, `lineage.repeated_along`; no per-position
+    gain the graph introduces: a table, a position index, an entry copied across coordinates, `_copies`) and
+    conservative ones (a position-wise map, `PositionMap.rows` 1, of sign-symmetric data alone through ops carrying
+    every input's coordinates, `Primitive.carried`). Passing certifies nothing: the premise is the user's."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
     if found != ZERO:
         what = "share a mean" if found == SHARED else "are not shown orthogonal (ids, positions or fixed tables)"
         return f"its uses' inputs ({', '.join(inputs) or 'no data input'}) {what} (`provenance.position_mean` {found})"
+    read, indexed = out.lineage[x.name], {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
+    if repeated := next(((dim, shared) for k, dim in enumerate(x.dims) if dim not in indexed
+                         and (shared := lineage.repeated_along(read, k, dim.extent))), None):
+        return (f"its uses along {repeated[0].name} read one entry of {repeated[1][0]} at several of them "
+                "(`lineage.repeated_along`): duplicated uses, blocks of the Gram not the identity")
     upstream = list(Graph.upstream_ops((x,)))
     if tabled := [o.output.name for o in upstream if position_map(o).rows != 1]:
         return (f"{tabled[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): the uses' "
@@ -286,7 +292,7 @@ def _copies(op) -> bool:
 def correlated(positions: int, exposure: float, why: str, against: str | None = None,
                declaration: Stated | None = None) -> EffectivePositions:
     """P_eff of a read over ``positions`` uses per step at ``exposure`` (`routed`'s) whose uses structure does not
-    establish uncorrelated (``why``, `uncorrelated`): 1/P_eff <= 1 always (P_eff >= 1); >= E[1/M] (P_eff <= the
+    establish uncorrelated (``why``: undeclared or `refuted`): 1/P_eff <= 1 always (P_eff >= 1); >= E[1/M] (P_eff <= the
     routed count) under `ISOTROPIC_COTANGENTS`, which ``against`` says structure does not establish. Certified:
     [1, the routed count] where ``declaration`` (the user's) declares that premise, else only [1, inf], the routed
     count's interval `conditional`; no value inside derived."""
@@ -326,8 +332,9 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
             cotangents: Stated | None = None) -> EffectivePositions:
     """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s) from structure and the
     user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
-    covered lookup read's collision count (`collisions`) or bracket, an `uncorrelated` dense read's T, else
-    `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s zero set."""
+    covered lookup read's collision count (`collisions`) or bracket, a dense read's T where its Gram concentration is
+    declared and not `refuted`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
+    zero set."""
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
     targets = None if data is None or data.targets_filled else data.targets
@@ -351,12 +358,14 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
                           "its router's read of the input", against, isotropic)
     lookup, rejected = _lookup(op, zero_params(graph, init))
     if lookup is None:
-        found = uncorrelated(graph, op, init)
-        if found is None and data is not None:
+        declared = data is not None and op.output.name in data.concentrated
+        found = refuted(graph, op, init)
+        if declared and found is None:
             law = routed(positions, 1.0)
-            return dataclasses.replace(law, stated=(*law.stated, DECLARED_DATA))
-        why = f"{found}; no collision law: {rejected}" if found else "no data law is declared (i.i.d. positions)"
-        return correlated(positions, 1.0, why, against, isotropic)
+            return dataclasses.replace(law, stated=(*law.stated, GRAM_CONCENTRATION))
+        why = (f"its declared Gram concentration refuted by structure: {found}" if declared else
+               f"Gram concentration not declared (`DataLaw.concentrated`){f'; refuted: {found}' if found else ''}")
+        return correlated(positions, 1.0, f"{why}; no collision law: {rejected}", against, isotropic)
     dims = lookup.inputs[0].dims
     if any(d.base_size is None for d in dims):
         return correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown", against,

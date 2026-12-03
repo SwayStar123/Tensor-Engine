@@ -568,87 +568,78 @@ def test_a_shared_readout_coefficient_moves_p_eff_off_the_white_closure_inside_t
     assert all(1 / 3 <= x <= 2 / 3 for x in (shared, white))
 
 
-def test_uncorrelated_needs_a_common_diagonal_beside_orthogonal_uses():
-    """A per-position gain (dense data times a position embedding's row) keeps distinct uses orthogonal
-    (`provenance.position_mean` ZERO) but not their variances equal (S = diag(g^2), P_eff < T even at white
-    cotangents): `uncorrelated` refuses it, naming the position input, and a fixed per-position table (a scale's), and
-    accepts the dense data alone."""
+def _refuted(kind):
     from tensor_engine import provenance
-    from tensor_engine.provenance import ZERO, init_provenance, position_mean
-    from tests.plants.refusals_13 import _dense
-
-    def read(d):
-        op = next(o for o in d.graph.ops if o.output.name == "W")
-        init = provenance.zero_set(d)
-        return op, init, ep.uncorrelated(d.graph, op, init)
-    op, init, why = read(_dense("gain"))
-    assert position_mean((op.inputs[0],), init_provenance(_dense("gain").graph, init))[0] == ZERO
-    assert "read pos, not sign-symmetric data" in why
-    assert "tabled reads another position, a table or fresh randomness" in read(_dense("table"))[2]
-    assert read(_dense(None))[2] is None
-    assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)    # the gain (1, 2)'s P_eff
+    from tests.plants.refusals_13 import _dense, _op
+    d = _dense(kind)
+    return ep.refuted(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def test_a_dense_reads_routed_count_decides_only_at_a_declared_data_law():
-    """Dense data's positions i.i.d. is the user's declaration (`DataLaw` given to `finite_width.counted`): without it
-    the uncorrelated read W is correlated, [1, inf] deciding and its routed T = 128 conditional; with it, T itself,
-    the declaration stated."""
+def _read(kind, concentrated=True):
+    """``_dense(kind)``'s read W at a data law declaring its Gram concentration (``concentrated``) or not."""
     from tensor_engine import finite_width
     from tensor_engine.assumptions import DataLaw
     from tests.plants.refusals_13 import _dense
-    d = _dense(None)
-    undeclared, declared = (finite_width.counted(d, data)["W"] for data in (None, DataLaw()))
-    assert undeclared.span == (0.0, 1.0) and not undeclared.bounded
-    assert "no data law is declared" in next(s for s in undeclared.stated if s.name == "correlated uses").statement
-    assert undeclared.conditional.span == (1 / 128, 1.0)
+    return finite_width.counted(_dense(kind), DataLaw(concentrated=("W",) if concentrated else ()))["W"]
+
+
+def test_a_dense_reads_routed_count_decides_only_at_its_declared_gram_concentration():
+    """Structure does not establish a dense read's T: i.i.d. positions leave each position's energy free (x_pj =
+    a_p z_pj, a_p uniform on {1, 2}: S = diag(a_p^2), 1/P_eff = E[1 / P_eff | a] = 11/20 at white cotangents over two
+    positions, not 1/2), so undeclared, or at a data law declaring positions alone, the read decides P_eff >= 1 and T
+    is conditional; its declared Gram concentration (`DataLaw.concentrated`) gives T, stated."""
+    from tensor_engine import finite_width
+    from tests.plants.refusals_13 import _dense
+    gains = [ep.gaussian(np.diag([a * a, b * b])).inverse for a in (1.0, 2.0) for b in (1.0, 2.0)]
+    assert np.mean(gains) == pytest.approx(11 / 20, rel=1e-9)
+    for undeclared in (finite_width.counted(_dense(None))["W"], _read(None, concentrated=False)):
+        assert undeclared.span == (0.0, 1.0) and not undeclared.bounded
+        assert undeclared.conditional.span == (1 / 128, 1.0) and ep.GRAM_CONCENTRATION not in undeclared.stated
+        assert "Gram concentration not declared" in next(
+            s for s in undeclared.stated if s.name == "correlated uses").statement
+    declared = _read(None)
     assert declared.span == (1 / 128, 1 / 128) and declared.conditional is None
-    assert ep.DECLARED_DATA in declared.stated and ep.DECLARED_DATA not in undeclared.stated
+    assert ep.GRAM_CONCENTRATION in declared.stated
 
 
-def test_uncorrelated_needs_every_upstream_op_to_carry_every_input():
-    """A position-wise mix of dense values by dense weights is odd in the data and carries the values' coordinates but
-    not the weights' (`Primitive.carried`): `uncorrelated` refuses it, so `counted` at a declared data law gives the
-    correlated bracket, not T."""
-    from tensor_engine import finite_width, provenance
-    from tensor_engine.assumptions import DataLaw
+def test_refuted_refuses_a_declared_concentration_through_a_per_position_gain_or_mixed_weights():
+    """A per-position gain the graph introduces keeps distinct uses orthogonal (`provenance.position_mean` ZERO) but
+    not their energies equal (S = diag(g^2): gains (1, 2) give P_eff 5/3, not 2): a position embedding's row, a fixed
+    per-position table, a dense scalar copied across x's coordinates; so does a position-wise mix by dense weights
+    (`Primitive.carried`). Each refutes a declared concentration: the read decides P_eff >= 1 only."""
+    from tensor_engine import provenance
+    from tensor_engine.provenance import ZERO, init_provenance, position_mean
     from tests.plants.refusals_13 import _dense, _op
-    d = _dense("mix")
-    assert "mixed does not carry every input's coordinates" in ep.uncorrelated(d.graph, _op(d, "W"),
-                                                                                 provenance.zero_set(d))
-    assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
-
-
-def test_uncorrelated_needs_no_entry_copied_across_coordinates():
-    """A dense per-position scalar g copied across x's coordinates (`expand`) times dense x: position-wise, carrying
-    every input, odd in the data, yet given g its Gram is S = diag(g^2) (gains (1, 2): P_eff 5/3 at white cotangents,
-    not T = 2). `uncorrelated` refuses the copy (`Primitive.axis_links`); a declared data law gives no T. A merge of
-    dense heads or a split of x into heads, copying nothing, keeps T, and so does a gain over width copied across
-    heads growing with width: its entries grow along width, so each position's energy still averages."""
-    from tensor_engine import finite_width, provenance
-    from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense, _op
-    d = _dense("expand")
-    assert "copied spreads an input" in ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
-    assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
+    d = _dense("gain")
+    assert position_mean((_op(d, "W").inputs[0],), init_provenance(d.graph, provenance.zero_set(d)))[0] == ZERO
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
-    for kind in ("regroup", "split", "spread"):     # each position's energy still averages over growing entries
-        d = _dense(kind)
-        assert ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d)) is None
-        assert finite_width.counted(d, DataLaw())["W"].span == (1 / 128, 1 / 128)
+    for kind, why in (("gain", "read pos, not sign-symmetric data"),
+                      ("table", "tabled reads another position, a table or fresh randomness"),
+                      ("expand", "copied spreads an input"), ("mix", "mixed does not carry every input's")):
+        assert why in _refuted(kind), kind
+        read = _read(kind)
+        assert read.span == (0.0, 1.0) and "its declared Gram concentration refuted by structure" in next(
+            s for s in read.stated if s.name == "correlated uses").statement, kind
 
 
-def test_uncorrelated_checks_a_copy_along_each_axis_its_output_grows_on():
-    """A per-position gain on a heads axis (base 1) copied across a width axis, times dense features over both: the
-    gain grows along heads, but a law is read along one axis at a time, and along width (heads held) one gain scales
-    every feature at a position (S = diag(g^2) given the data, as for the scalar copy beside it, not cI). So too a
-    gain over width / heads copied across heads: along heads (width held) its entries shrink to one. Both refused."""
-    from tensor_engine import finite_width, provenance
-    from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense, _op
+def test_refuted_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
+    """A gain on a heads axis (base 1) copied across width scales every feature along width (heads held), and a gain
+    over width / heads copied across heads shrinks to one entry along heads: both refute. A merge of heads, a split
+    of width into heads (bijective) and a gain over width copied across heads growing with width copy nothing that
+    stays few along an axis: a declared concentration gives T."""
     for kind in ("heads", "shrink"):
-        d = _dense(kind)
-        assert "copied spreads an input" in ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
-        assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
+        assert "copied spreads an input" in _refuted(kind) and _read(kind).span == (0.0, 1.0)
+    for kind in ("regroup", "split", "spread"):
+        assert _refuted(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
+
+
+def test_refuted_refuses_duplicated_uses_across_a_fixed_axis():
+    """x copied into two fixed heads, one Linear over width at each: W's uses (positions x heads) read each entry of
+    x twice, so the Gram has all-ones 2 x 2 blocks (two positions: P_eff 2, not T = 4) whatever is declared: refuted
+    (`lineage.repeated_along`), the read deciding P_eff >= 1 only."""
+    assert "its uses along h read one entry of x at several of them" in _refuted("duplicated")
+    assert ep.gaussian(np.kron(np.eye(2), np.ones((2, 2)))).value == pytest.approx(2, rel=1e-9)
+    assert _read("duplicated").span == (0.0, 1.0)
 
 
 def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():
