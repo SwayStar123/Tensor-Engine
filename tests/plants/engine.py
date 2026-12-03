@@ -39,7 +39,8 @@ from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives import softmax
-from tensor_engine.primitives.softmax import causal_narrows, check_rows, row_count, sink_count, sink_noise_count
+from tensor_engine.primitives.softmax import (causal_narrows, check_rows, row_count, sink_count, sink_mean_count,
+                                              sink_noise_count)
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine.rulelang import NOTHING, ONE_, Attr, Input, Need, RuleSet, Under, semantics
@@ -607,6 +608,20 @@ def _rows_on_ray(queries: Mono):
     return check_rows(_shaped(queries).along({"seq": Fraction(-1)}))
 
 
+def _rows_recorded(queries: tuple[int, Mono]):
+    """`check_rows` on square causal attention (`_shaped`) with its queries' extent recorded again after build."""
+    graph = _shaped(Mono.of(seq=1))
+    graph.position_extents[("query", 1)] = queries
+    return check_rows(graph)
+
+
+def _rows_blind(axes: frozenset):
+    """`check_rows` on square causal attention (`_shaped`) whose ``axes`` no trace read (`Graph.blind_axes`)."""
+    graph = _shaped(Mono.of(seq=1))
+    graph.blind_axes = axes
+    return check_rows(graph)
+
+
 def _stated_over(count):
     """A linear use's input, read under an assumption about a sum over ``count``."""
     g = Graph()
@@ -648,9 +663,16 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.softmax:sink_noise_count": Plant(
         lambda: _unproved(sink_noise_count, "causal_sink_noise"),
         lambda: sink_noise_count("causal", Mono.of(seq=1), ONE), raises=DerivationError),
-    # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray
-    "tensor_engine.primitives.softmax:check_rows": Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)),
-                                                        raises=DerivationError),
+    "tensor_engine.primitives.softmax:sink_mean_count": Plant(
+        lambda: _unproved(sink_mean_count, "causal_sink_mean"),
+        lambda: sink_mean_count("causal", Mono.of(seq=1), ONE), raises=DerivationError),
+    # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray; two queries recorded
+    # after a build over T of them; the sequence axis one no trace read
+    "tensor_engine.primitives.softmax:check_rows": (
+        Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)), raises=DerivationError),
+        Plant(lambda: _rows_recorded((2, ONE)), lambda: _rows_recorded((4, Mono.of(seq=1))), raises=DerivationError),
+        Plant(lambda: _rows_blind(frozenset({"seq"})), lambda: _rows_blind(frozenset({"tokens"})),
+              raises=DerivationError)),
     # extents neither derived nor declared; a declaration other than the executed queries
     "tensor_engine.primitives.softmax:executed_pairs": (
         Plant(lambda: _underived(lambda: _shaped(ONE)), lambda: _underived(lambda: _shaped(ONE, declared_keys=Mono.of(seq=1))),

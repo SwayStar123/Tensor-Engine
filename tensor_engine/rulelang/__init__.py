@@ -270,7 +270,7 @@ class Do(Expr):
 @dataclass(frozen=True, eq=False)
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`), or on those a function of
-    the op returns where they depend on its attributes, where ``where`` holds (default: everywhere); ``over`` (one
+    the op's attributes (read-only, `semantics.premises`) returns, where ``where`` holds (default: everywhere); ``over`` (one
     term): the count of the sum they are statements about, if they are. Lean reads ``e``: its model states no
     assumptions."""
     stated: tuple | Callable

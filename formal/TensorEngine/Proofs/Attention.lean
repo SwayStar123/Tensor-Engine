@@ -369,6 +369,34 @@ theorem softmax_row_count_causal_sink_noise_holds : softmax_row_count_causal_sin
       _ = D * (Real.exp (-(8 * M)) / 16 * S3) := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_left hge hD
 
+theorem softmax_row_count_causal_sink_mean_holds : softmax_row_count_causal_sink_mean := by
+  intro Tq Tk r hq hr s b M hM hb
+  have hle : ∑ i, (∑ k, causalSinkRow (r i) (s i) b k * causalSinkWeight (r i) (s i) b) ^ 2
+      ≤ Real.exp (4 * M) * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun i _ => ?_
+    rw [← div_eq_mul_one_div]
+    exact AttnCalc.sink_mean_row_le (r i) (s i) b M fun j hj => (hb i j hj).1
+  have hge : Real.exp (-(8 * M)) / 16 * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2
+      ≤ ∑ i, (∑ k, causalSinkRow (r i) (s i) b k * causalSinkWeight (r i) (s i) b) ^ 2 := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun i _ => ?_
+    refine le_trans (le_of_eq ?_) (AttnCalc.sink_mean_row_ge (r i) (s i) b M (hM i) (hb i))
+    field_simp
+  obtain ⟨hlo, hhi⟩ := AttnCalc.rows_square_count r hq hr
+  set C := min (Tq : ℝ) (((min Tq Tk : ℕ) : ℝ) ^ 2)
+  have hC : 0 ≤ C := le_min (Nat.cast_nonneg _) (by positivity)
+  set S2 := ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2
+  refine ⟨?_, ?_⟩
+  · calc C * _ ≤ C * (Real.exp (4 * M) * S2) := mul_le_mul_of_nonneg_left hle hC
+      _ = Real.exp (4 * M) * (C * S2) := by ring
+      _ ≤ Real.exp (4 * M) * (3 * Tq) := mul_le_mul_of_nonneg_left hhi (Real.exp_pos _).le
+      _ = _ := by ring
+  · calc Real.exp (-(8 * M)) / 16 * Tq ≤ Real.exp (-(8 * M)) / 16 * (C * S2) :=
+          mul_le_mul_of_nonneg_left hlo (by positivity)
+      _ = C * (Real.exp (-(8 * M)) / 16 * S2) := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left hge hC
+
 theorem softmax_row_count_causal_coverage_holds : softmax_row_count_causal_coverage :=
   fun _ _ r hq hr hk => AttnCalc.rows_coverage r hq hr hk
 
@@ -377,7 +405,8 @@ theorem softmax_row_count_identity_holds : softmax_row_count_identity := by
     fun R T r s v b pmax hP => ?_, fun T q s b M hM k hk => AttnCalc.sink_row_le q s b M hM k hk,
     fun T q c hq => ?_, fun T => ⟨AttnCalc.harmonic_fin_le T, AttnCalc.sum_fin_succ_real T⟩,
     softmax_row_count_causal_rows_holds, softmax_row_count_causal_sink_rows_holds,
-    softmax_row_count_causal_sink_noise_holds, softmax_row_count_causal_coverage_holds⟩
+    softmax_row_count_causal_sink_noise_holds, softmax_row_count_causal_coverage_holds,
+    softmax_row_count_causal_sink_mean_holds⟩
   · refine (softmax_row_count_rows_le R T r s v M hM).trans (le_of_eq ?_)
     rw [Finset.mul_sum]
   · exact Finset.sum_le_sum fun i _ => AttnCalc.sink_back_sq_le (r i) (s i) b (v i) (pmax i) (hP i)

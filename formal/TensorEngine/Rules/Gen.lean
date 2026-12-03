@@ -528,10 +528,6 @@ def shortconvDelta : Expr :=
 def shortconvBackward : Expr :=
   (.letE "taps" (.var .kernelSize) (.cat (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 1 none) .none) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.ref "taps") (.cons "x" (.var .grad) .nil))) false) 0 none) .none)))
 
-/-- `primitives.sink_softmax.WEIGHT` -/
-def sinkSoftmaxWeight : Expr :=
-  (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
-
 /-- `primitives.sink_softmax.SINK_KEYS` -/
 def sinkSoftmaxSinkKeys : Expr :=
   (.need (.attr .sinkKeys) "attrs[sink_keys]")
@@ -547,6 +543,14 @@ def sinkSoftmaxSinkNoise : Expr :=
 /-- `primitives.sink_softmax.NOISE_WEIGHT` -/
 def sinkSoftmaxNoiseWeight : Expr :=
   (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" sinkSoftmaxSinkNoise .nil) false) 0 (some 1))
+
+/-- `primitives.sink_softmax.SINK_MEAN` -/
+def sinkSoftmaxSinkMean : Expr :=
+  (.need (.attr .sinkMean) "attrs[sink_mean]")
+
+/-- `primitives.sink_softmax.MEAN_WEIGHT` -/
+def sinkSoftmaxMeanWeight : Expr :=
+  (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" sinkSoftmaxSinkMean .nil) false) 0 (some 1))
 
 /-- `act` -/
 @[simp] def act : RuleSet where
@@ -784,7 +788,7 @@ def sinkSoftmaxNoiseWeight : Expr :=
   forward := (.seq (.regime (.input 0) .unit true) (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
   delta := (.cat (.seq (.require (.change 0) .unit) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none) .unit) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sinkSoftmaxSinkWeight) sinkSoftmaxSinkWeight)))
   backward := .inputs [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" softmaxVisible .nil)) false)]
-  paramActivation := some (.ite (.flag .initCoherent) (.term (.cat (.sum sinkSoftmaxWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 0 none) (.ite (.absent (.var .broadcastMean)) (.term (.cat (.sum sinkSoftmaxWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 1 none) (.maxOf (.cat (.sum (.term (.cat (.sum sinkSoftmaxWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 0 none) (.var .broadcastMean)) (.term (.cat (.sum sinkSoftmaxWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 1 none)))))
+  paramActivation := some (.ite (.flag .initCoherent) (.term (.cat (.sum sinkSoftmaxMeanWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkMean (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 0 none) (.ite (.absent (.var .broadcastMean)) (.term (.cat (.sum sinkSoftmaxMeanWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkMean (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 1 none) (.maxOf (.cat (.sum (.term (.cat (.sum sinkSoftmaxMeanWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkMean (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 0 none) (.var .broadcastMean)) (.term (.cat (.sum sinkSoftmaxMeanWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkMean (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none)) (.sum sinkSoftmaxNoiseWeight (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" sinkSoftmaxSinkNoise (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))) 1 none)))))
 
 /-- `sinkhorn` -/
 @[simp] def sinkhorn : RuleSet where

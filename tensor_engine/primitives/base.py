@@ -2689,10 +2689,13 @@ def executed(positioned, graph: Graph, inputs, counts: PairCounts, building: boo
 def retake(graph: Graph) -> None:
     """The records `whole_pairs` reads, taken again on the finished ``graph``'s own scales: every op's `executed`
     and every consumer's ``narrowed`` mark, as a graph built at those scales has them. A builder's record can differ
-    either way: an extent recorded after the op, or (after `Graph.along`) a count comparison. A refusal
-    (`contracted_axes`) leaves the graph's records as they were."""
+    either way: an extent recorded after the op, or (after `Graph.along`) a count comparison. A causal softmax's counts
+    are not retaken: one that differs refuses (`softmax.check_rows`). A refusal leaves the graph's records as they
+    were."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     from . import of
+    from .softmax import check_rows
+    check_rows(graph)
     with rule_memo.scope():
         records = [(op, executed(of(op).positioned, graph, op.inputs, own_counts(op)))
                    for op in graph.ops if of(op).positioned]

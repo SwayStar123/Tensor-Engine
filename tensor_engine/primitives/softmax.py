@@ -73,39 +73,45 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
 
 ROW_LAW = Stated(
     "row cotangent law",
-    "a causal mask's rows, of different key counts K_q, read at their aggregate m = min(queries, keys) (`row_count`, "
-    "its 2 (2 + log queries) dropped), an upper bound: rho^2, the largest of the rows' visible cotangent mean squares, "
-    "is within a constant of the cotangent's mean square over the visible pairs (claims.SOFTMAX_ROW_COUNT "
-    "`causal_rows`). A cotangent concentrated on the first rows breaks it (tests/test_claims_attention.py)",
+    "a causal mask's rows, of different key counts K_q, read at their aggregates (`row_pairs`): rho^2, the largest of "
+    "the rows' visible cotangent mean squares, is within a constant of the cotangent's mean square over the visible "
+    "pairs. The score gradient's reading at m = min(queries, keys) is then an upper bound, its 2 (2 + log queries) "
+    "dropped (claims.SOFTMAX_ROW_COUNT `causal_rows`), and a sink gradient's per-query parts are read per unit row "
+    "noise (`causal_sink_noise`, `causal_sink_mean`). A cotangent concentrated on the first rows breaks it "
+    "(tests/test_claims_attention.py, tests/test_causal_rows.py)",
     consequence=("softmax_row_count", "softmax_derivative"))
 
 
-def causal_rows(op) -> bool:
-    """Whether ``op``'s own causal mask gives its rows different key counts that grow (`ROW_LAW`)."""
-    return _mask(op) == "causal" and provenance.count_grows(op.attrs["keys"])
+def causal_rows(attrs) -> bool:
+    """Whether an op of ``attrs`` has a causal mask of its own giving its rows different key counts that grow
+    (`ROW_LAW`)."""
+    return attrs["mask"] == "causal" and provenance.count_grows(attrs["keys"])
 
 
 DECLARED_EXTENTS = Stated(
     "declared causal extents",
-    "a causal mask's key or query extent the graph does not derive (`base.pair_scale`) is the declared one, unchecked "
-    "(a trace's executed sizes): its rows' counts are proved for the executed shape only (claims.SOFTMAX_ROW_COUNT)",
+    "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
+    "a trace's, the power law over the traced axes of the sizes its scores executed at (`frontend`, held at each "
+    "axis's third build); its rows' counts are proved for that shape (claims.SOFTMAX_ROW_COUNT) and read only along "
+    "the traced axes (an axis no trace read refuses, `check_rows`). A graph builder's declaration is its own law, "
+    "not checked against an execution",
     consequence=("softmax_row_count",))
 
 
-def declared_stated(op) -> tuple[Stated, ...]:
-    """`DECLARED_EXTENTS` where `executed_pairs` read ``op``'s extents as declared."""
-    return (DECLARED_EXTENTS,) if op.attrs.get("declared_extents") else ()
+def declared_stated(attrs) -> tuple[Stated, ...]:
+    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared."""
+    return (DECLARED_EXTENTS,) if attrs.get("declared_extents") else ()
 
 
-def row_stated(op) -> tuple[Stated, ...]:
+def row_stated(attrs) -> tuple[Stated, ...]:
     """`ROW_LAW` over `causal_rows`, and `declared_stated`."""
-    return ((ROW_LAW,) if causal_rows(op) else ()) + declared_stated(op)
+    return ((ROW_LAW,) if causal_rows(attrs) else ()) + declared_stated(attrs)
 
 
-def row_premises(op) -> tuple[Stated, ...]:
+def row_premises(attrs) -> tuple[Stated, ...]:
     """What a softmax-like op's derivative reading rests on (logged where its rows' count grows, `rulelang.Under`):
     spread attention and `row_stated`."""
-    return (SPREAD_ATTENTION,) + row_stated(op)
+    return (SPREAD_ATTENTION,) + row_stated(attrs)
 
 
 class Softmax(Primitive):
@@ -150,11 +156,11 @@ class Softmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + row_stated(op)
+        return super().own_stated(op, assumptions) + row_stated(op.attrs)
 
     def unattained_inputs(self, op, claim, graph):
         """`ROW_LAW`'s reading of `causal_rows` is an upper bound."""
-        return frozenset({0}) if claim.name == SOFTMAX_DERIVATIVE.name and causal_rows(op) else frozenset()
+        return frozenset({0}) if claim.name == SOFTMAX_DERIVATIVE.name and causal_rows(op.attrs) else frozenset()
 
     def narrows(self, op, own):
         return causal_narrows(op, own)
@@ -437,12 +443,37 @@ def sink_noise_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     return _causal_min(queries, _causal_min(keys, queries) * 3) / 3
 
 
+def sink_mean_count(mask: str, keys: Mono, queries: Mono) -> Mono:
+    """The count C whose C^-1 a sink gradient's coherent part, p_sink (1 - p_sink) per row, reads per query: C^2 =
+    queries / sum_q 1/K_q^2. Unmasked: ``keys``. The executed causal rows: claims.SOFTMAX_ROW_COUNT's
+    `causal_sink_mean` puts C^2 within a constant of min(queries, m^2), m = min(queries, keys)."""
+    if mask == "none":
+        return keys
+    if "causal_sink_mean" not in SOFTMAX_ROW_COUNT.facts:
+        raise DerivationError("the executed causal sink gradient's coherent aggregate is unproved "
+                              "(claims.SOFTMAX_ROW_COUNT)")
+    return _causal_min(queries, _causal_min(keys, queries) * 2) / 2
+
+
 def check_rows(graph: Graph) -> None:
-    """Refuse a causal softmax whose counts (`row_pairs`) on ``graph``'s own scales (after `Graph.along`)
-    are not its mapped ones: its readers (an attend) took them at build."""
+    """Refuse a causal softmax whose counts are not those of the finished ``graph``'s own scales, which its readers (an
+    attend) took at build: its extents derived again (`base.pair_scale`; a declared one where `executed_pairs` read
+    it so), no axis of the graph's scales one no trace read (`Graph.blind_axes`: its extents' laws do not cover it),
+    and its counts (`row_pairs`) those of its extents (after `Graph.along`, their mapped ones)."""
+    blind = graph.blind_axes & graph.scaling_axes
     for op in graph.ops:
         if "key_extent" not in op.attrs:
             continue
+        if blind:
+            raise DerivationError(f"{op.output.name}: its causal rows' counts are read from its extents' laws over the "
+                                  f"traced axes, and the graph scales along {sorted(blind)}, which no trace read: "
+                                  "trace along them")
+        declared = op.attrs.get("declared_extents", ())
+        for field, held in (("keys", op.attrs["key_extent"]), ("queries", op.attrs["queries"])):
+            scale = pair_scale(graph, op.inputs[0], field)
+            if (scale is None and field not in declared) or (scale is not None and scale != held):
+                raise DerivationError(f"{op.output.name}: its causal rows' {field} extent on the finished graph is "
+                                      f"{scale}, not the {held} its readers took at build")
         counts = row_pairs(_mask(op), op.attrs["key_extent"], op.attrs["queries"], "sink_keys" in op.attrs)
         if any(op.attrs[name] != value for name, value in counts.items()):
             raise DerivationError(f"{op.output.name}: its causal rows' counts (`row_pairs`) on this ray (`Graph.along`) "
@@ -450,11 +481,11 @@ def check_rows(graph: Graph) -> None:
 
 
 def row_pairs(mask: str, keys: Mono, queries: Mono, sink: bool) -> dict:
-    """A softmax-like op's row counts over ``keys`` x ``queries`` pairs (`row_count`; with a ``sink``, `sink_count` and
-    `sink_noise_count`)."""
+    """A softmax-like op's row counts over ``keys`` x ``queries`` pairs (`row_count`; with a ``sink``, `sink_count`,
+    `sink_noise_count` and `sink_mean_count`)."""
     out = {"keys": row_count(mask, keys, queries)}
-    return out | ({"sink_keys": sink_count(mask, keys, queries),
-                   "sink_noise": sink_noise_count(mask, keys, queries)} if sink else {})
+    return out | ({"sink_keys": sink_count(mask, keys, queries), "sink_noise": sink_noise_count(mask, keys, queries),
+                   "sink_mean": sink_mean_count(mask, keys, queries)} if sink else {})
 
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None,
@@ -470,12 +501,13 @@ def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries
         return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries}
     shown, declared = executed_pairs(graph, x, keys, queries)
     return {**row_pairs(mask, shown.keys, shown.queries, sink), "queries": shown.queries, "key_extent": shown.keys,
-            **({"declared_extents": True} if declared else {})}
+            **({"declared_extents": declared} if declared else {})}
 
 
-def executed_pairs(graph: Graph, x: Tensor, keys: Mono | None, queries: Mono | None) -> tuple[PairCounts, bool]:
-    """The key and query extents a causal mask over ``x`` executes (`base.pair_scale`), and whether one is read as
-    declared (`DECLARED_EXTENTS`, where not derived): its rows' counts are proved for that shape only
+def executed_pairs(graph: Graph, x: Tensor, keys: Mono | None, queries: Mono | None
+                   ) -> tuple[PairCounts, tuple[str, ...]]:
+    """The key and query extents a causal mask over ``x`` executes (`base.pair_scale`), and those read as declared
+    (`DECLARED_EXTENTS`, where not derived): its rows' counts are proved for that shape only
     (claims.SOFTMAX_ROW_COUNT `causal_rows`), so an extent neither derived nor declared, or declared otherwise,
     refuses."""
     derived = PairCounts(pair_scale(graph, x, "keys", True), pair_scale(graph, x, "queries", True))
@@ -487,7 +519,7 @@ def executed_pairs(graph: Graph, x: Tensor, keys: Mono | None, queries: Mono | N
             raise DerivationError(f"causal softmax of {x.name}: {field} declared {declared}, executed {scale}")
     executed = PairCounts(*(declared if scale is None else scale
                             for declared, scale in zip((keys, queries), derived)))
-    return executed, None in derived
+    return executed, tuple(field for field, scale in zip(("keys", "queries"), derived) if scale is None)
 
 
 def causal_softmax(scores):

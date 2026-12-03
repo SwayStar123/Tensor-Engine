@@ -746,12 +746,18 @@ _SINK_NOISE = f"""{_EXECUTED}
       (∀ i j, j ≤ r i → b - s i j ≤ 2 * M ∧ s i j - b ≤ 2 * M) →
       min (Tq : ℝ) ({_M} ^ 3) * ∑ i, ∑ k, {_SINK_CHANGE} ^ 2 ≤ 3 * Real.exp (8 * M) * Tq ∧
       Real.exp (-(8 * M)) / 16 * Tq ≤ min (Tq : ℝ) ({_M} ^ 3) * ∑ i, ∑ k, {_SINK_CHANGE} ^ 2"""
+_SINK_MEAN_ROW = "(∑ k, Ops.causalSinkRow (r i) (s i) b k * Ops.causalSinkWeight (r i) (s i) b)"
+_SINK_MEAN = f"""{_EXECUTED}
+    ∀ (s : Fin Tq → Fin Tk → ℝ) (b M : ℝ), {_RANGE} →
+      (∀ i j, j ≤ r i → b - s i j ≤ 2 * M ∧ s i j - b ≤ 2 * M) →
+      min (Tq : ℝ) ({_M} ^ 2) * ∑ i, {_SINK_MEAN_ROW} ^ 2 ≤ 3 * Real.exp (4 * M) * Tq ∧
+      Real.exp (-(8 * M)) / 16 * Tq ≤ min (Tq : ℝ) ({_M} ^ 2) * ∑ i, {_SINK_MEAN_ROW} ^ 2"""
 _COVERAGE = f"""{_EXECUTED} Tk ≤ Tq →
     (Tq : ℝ) * Tk / 2 ≤ ∑ i, {_K} ∧ ∑ i, {_K} ≤ (Tq : ℝ) * Tk"""
 
 SOFTMAX_ROW_COUNT = Claim(
     name="softmax_row_count",
-    used_by=("primitives.softmax.row_count, sink_count, sink_noise_count and causal_narrows (the counts a causal "
+    used_by=("primitives.softmax.row_count, sink_count, sink_noise_count, sink_mean_count and causal_narrows (the counts a causal "
              "softmax's or sink softmax's rules read, and its contraction's coverage)"),
     statement=("Rows of the executed causal softmax indexed by a row map r : Fin R -> Fin T (row i sees the K_i = "
                "r i + 1 keys k <= r i). (i) At constant scores the weights' energy is exactly sum_i 1/K_i. (ii) At "
@@ -777,10 +783,13 @@ SOFTMAX_ROW_COUNT = Claim(
                "mean over the queries lies in [e^{-8M} / 16, 3 e^{8M}] / min(Tq, m^3): the rules read sink_noise = "
                "min(Tq, m^3)^1/3. (x) `causal_coverage`: keys no more than queries, the visible pairs are between "
                "half and all of the Tq Tk, so their mean squares and the whole tensors' agree within 2: the "
-               "contraction behind such rows stays whole (`softmax.causal_narrows`)."),
+               "contraction behind such rows stays whole (`softmax.causal_narrows`). (xi) `causal_sink_mean`: the sink "
+               "gradient's coherent part, -p_sink (1 - p_sink) c on a row-constant unit cotangent c, has a squared "
+               "row coefficient whose mean over the queries lies in [e^{-8M} / 16, 3 e^{4M}] / min(Tq, m^2): the "
+               "rules read sink_mean = min(Tq, m^2)^1/2, sum_i 1/K_i^2 being Theta(max(1, Tq / m^2))."),
     terms=(),
     facts={"row_law_aggregate": _ROW_LAW_AGGREGATE, "causal_rows": _CAUSAL_ROWS, "causal_sink_rows": _CAUSAL_SINK_ROWS,
-           "causal_sink_noise": _SINK_NOISE, "causal_coverage": _COVERAGE},
+           "causal_sink_noise": _SINK_NOISE, "causal_coverage": _COVERAGE, "causal_sink_mean": _SINK_MEAN},
     lean_identity="""
 (∀ (R T : ℕ) (r : Fin R → Fin T) (c : ℝ),
     ∑ i, ∑ k, Ops.causalSoftmaxRow (r i) (fun _ => c) k ^ 2 = ∑ i, 1 / (((r i : ℕ) : ℝ) + 1)) ∧
@@ -804,7 +813,8 @@ SOFTMAX_ROW_COUNT = Claim(
   (""" + _CAUSAL_ROWS + """) ∧
   (""" + _CAUSAL_SINK_ROWS + """) ∧
   (""" + _SINK_NOISE + """) ∧
-  (""" + _COVERAGE + """)
+  (""" + _COVERAGE + """) ∧
+  (""" + _SINK_MEAN + """)
 """,
 )
 

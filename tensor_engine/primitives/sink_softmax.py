@@ -4,19 +4,16 @@ to the denominator only:
     p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)),    p_sink = exp(b) / (sum_j exp(s_j) + exp(b)) = 1 - sum_k p_k
 
 so an attention row can put weight on "nothing" and shrink its output (GPT-OSS's per-head sink, DeepSeek-V4's
-``attn_sink``, StreamingLLM's fixed-zero ``Zero Sink`` special case, "off-by-one" softmax with b fixed). It is the block softmax
-over the keys and one more slot whose weight is discarded.
+``attn_sink``, StreamingLLM's ``Zero Sink``, "off-by-one" softmax with b fixed): the block softmax over the keys and
+one more slot whose weight is discarded.
 
-
-Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE): with a bounded sink logit every weight is
-~ 1/(keys + 1), so the forward reading is softmax's, -keys; the scores' gradient and the weights' change from a score
-change are the softmax derivative (v - keys); a sink change moves each weight by -p_k p_sink db (db - 2 keys unmasked; causal rows aggregate at
-`softmax.sink_count`). The sink
-logit's gradient is -p_sink times the weights' gradient averaged with the weights over the keys (a convex-like
-combination, claims.CONVEX_MEAN_PLUS_NOISE); its mean is resolved with the other broadcast parameter sums. The sink is
-a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
-Spread attention is assumed (`assumptions.SPREAD_ATTENTION`, its remainder beside it); a dominant sink (p_sink -> 1)
-is the regime the readings do not cover.
+Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE), every reading under `SINK_RANGE`: each
+weight is ~ 1/(keys + 1), so the forward and the score derivative are softmax's; a sink change moves each weight by
+-p_k p_sink db. The sink logit's gradient, -p_sink sum_k p_k g_k per row, has a coherent part p_sink (1 - p_sink) times
+the row's mean gradient and an independent part of variance p_sink^2 sum_k p_k^2 (claims.CONVEX_MEAN_PLUS_NOISE), each
+read per query. Unmasked rows read every count at the keys; causal rows read each at its own aggregate
+(`softmax.row_pairs`: `sink_keys`, `sink_noise`, `sink_mean`). The sink is a vector parameter (no fan-in), a logit:
+O(1) at init and O(1) per step at most.
 
 First step (`first_step`): softmax's score rows with the sink slot in each row's normaliser (`SINK_ROWS`); the sink
 logit's gradient is a bias on the per-query signals -p_sink <p, dP> (`sink_moments`) plus its population part (the sink
@@ -47,7 +44,6 @@ from .softmax import (MASKS, Mask, RowLaw, readable, row_premises, row_stated, r
 from .attend import mean_cosine
 
 
-WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 # a row's p_k and p_sink at the count its sink change's rows aggregate to (`softmax.sink_count`)
 SINK_KEYS = Need(Attr("sink_keys"), "attrs[sink_keys]")
 SINK_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_KEYS), 0, 1)
@@ -55,19 +51,28 @@ SINK_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_KEYS), 0, 1)
 # (`softmax.sink_noise_count`)
 SINK_NOISE = Need(Attr("sink_noise"), "attrs[sink_noise]")
 NOISE_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_NOISE), 0, 1)
+# a row's p_sink at the count the sink gradient's coherent part aggregates to (`softmax.sink_mean_count`)
+SINK_MEAN = Need(Attr("sink_mean"), "attrs[sink_mean]")
+MEAN_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_MEAN), 0, 1)
 
 SINK_RANGE = Stated(
     "sink logit range",
     "a sink logit within a bound independent of the scaling axes of every visible score of its rows (|b - s_k| <= 2M): "
-    "every p_sink and p_k is then within e^{+-2M} of 1/(K + 1), as the sink change's and the sink gradient's readings "
-    "need (claims.SOFTMAX_ROW_COUNT `causal_sink_rows`, `causal_sink_noise`). A bounded score spread does not give it: "
-    "rows whose scores all sit log T below the sink put p_sink near 1",
+    "every p_sink and p_k is then within e^{+-2M} of 1/(K + 1), as every sink reading needs, at any count "
+    "(claims.SOFTMAX_ROW_COUNT `causal_sink_rows`, `causal_sink_noise`, `causal_sink_mean`). A bounded score spread "
+    "does not give it: rows whose scores all sit log T below the sink put p_sink near 1 and every p_k near 1/T",
     consequence=("softmax_row_count", "sink_softmax_normalisation"))
 
 
-def sink_premises(op) -> tuple[Stated, ...]:
-    """What the sink's readings rest on: spread attention, `SINK_RANGE` and, where read, the declared extents."""
-    return (SPREAD_ATTENTION, SINK_RANGE) + softmax.declared_stated(op)
+def sink_premises(attrs) -> tuple[Stated, ...]:
+    """What a sink change's aggregate rests on (logged where it grows): spread attention and, where read, the declared
+    extents."""
+    return (SPREAD_ATTENTION,) + softmax.declared_stated(attrs)
+
+
+def in_range(e):
+    """``e``, read under `SINK_RANGE` at any count."""
+    return Under((SINK_RANGE,), e)
 
 
 class SinkSoftmax(Primitive):
@@ -115,7 +120,7 @@ class SinkSoftmax(Primitive):
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + row_stated(op)
+        return super().own_stated(op, assumptions) + row_stated(op.attrs)
 
     def narrows(self, op, own):
         return softmax.causal_narrows(op, own)
@@ -126,23 +131,23 @@ class SinkSoftmax(Primitive):
     rule_set = rulelang.RuleSet(
         "sink_softmax",
         forward=Do(Regime(0, "input"),
-                   Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
+                   Do(Regime(None, "sink logit"), in_range(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE)))),
         # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
         # p_sink db (claims.SINK_SOFTMAX_NORMALISATION), its rows aggregated at `SINK_KEYS`
         delta=Cat(Do(Require(DX, BOUNDED_CHANGE),
                      Under(row_premises, present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE),
                            softmax.VISIBLE)),
                   Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
-                     Under(sink_premises, Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS))),
+                     in_range(Under(sink_premises, Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS)))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         backward=(Under(row_premises, claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE), softmax.VISIBLE),),
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
-        # sink's copies, one per key's weight): its common part p_sink (1 - p_sink) g at the rows' count, its
-        # independent part, of variance p_sink^2 sum_k p_k^2, at its own aggregate `SINK_NOISE`
-        param_activation=Under(sink_premises, broadcast_pick(Cat(
-            Sum(WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_), 0)),
+        # sink's copies, one per key's weight): its coherent part p_sink (1 - p_sink) g at its aggregate `SINK_MEAN`,
+        # its independent part, of variance p_sink^2 sum_k p_k^2, at `SINK_NOISE`, each per unit row noise (`ROW_LAW`)
+        param_activation=in_range(Under(row_premises, broadcast_pick(Cat(
+            Sum(MEAN_WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=SINK_MEAN, mean=ONE_, noise=ONE_), 0)),
             Sum(NOISE_WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=SINK_NOISE, mean=ONE_, noise=ONE_), 1))),
-            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE), softmax.VISIBLE))
+            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE), softmax.VISIBLE)))
     claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

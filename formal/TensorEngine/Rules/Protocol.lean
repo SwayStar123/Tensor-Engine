@@ -287,7 +287,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
            defect := ← opt f "defect", sinkKeys := ← opt f "sink_keys",
-           sinkNoise := ← opt f "sink_noise" }
+           sinkNoise := ← opt f "sink_noise", sinkMean := ← opt f "sink_mean" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none

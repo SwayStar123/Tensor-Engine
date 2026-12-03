@@ -298,17 +298,61 @@ def test_the_sink_gradient_reads_its_independent_parts_aggregate():
         assert 1 / 16 <= per_use * T ** (-2 * e) <= 3 < per_use * T ** 3
 
 
-def test_extents_the_graph_does_not_derive_are_read_as_declared_and_stated():
-    """A traced GPT's causal softmax, its keys split into heads through layout reshapes the index maps do not follow,
-    reads the extents the trace executed under `softmax.DECLARED_EXTENTS`; a graph that derives them states nothing."""
+def _traced_gpt(length, **kwargs):
+    """A GPT traced at widths 32 and 64 (third build 128) over ``length(width)`` tokens."""
     from tensor_engine.frontend import trace
     from tensor_engine.model_zoo.torch_models import GPT
+    return trace(GPT, lambda m: (torch.randint(0, 64, (2, length(m.wte.weight.shape[1]))),), (32, 64), {"idx": "BT"},
+                 **kwargs)
+
+
+@pytest.mark.parametrize("length, keys", [(lambda w: 16, ONE), (lambda w: w // 4, Mono.of(width=1))],
+                         ids=["fixed_length", "length_with_width"])
+def test_extents_the_graph_does_not_derive_are_read_as_declared_and_stated(length, keys):
+    """A traced GPT's causal softmax, its keys split into heads through layout reshapes the index maps do not follow,
+    reads the extents its scores executed at, their law over the traced widths (fixed, or T = width / 4 held at the
+    third build), under `softmax.DECLARED_EXTENTS`; the derivation reads its rows at that law. A graph that derives
+    them states nothing."""
     from tensor_engine.primitives.softmax import DECLARED_EXTENTS
     from tensor_engine.solve import derive
-    traced = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    assert all(op.attrs["declared_extents"] for op in traced.graph.ops if op.kind == "softmax")
+    traced = _traced_gpt(length)
+    ops = [op for op in traced.graph.ops if op.kind == "softmax"]
+    assert ops and all(op.attrs["declared_extents"] == ("keys", "queries") for op in ops)
+    assert all(op.attrs["key_extent"] == op.attrs["queries"] == op.attrs["keys"] == keys for op in ops)
     assert DECLARED_EXTENTS in derive(traced.graph).stated
     assert DECLARED_EXTENTS not in derive(_causal_attention("softmax")).stated
+
+
+def test_extents_are_read_only_along_the_axes_their_laws_cover():
+    """A trace at a fixed length of 16 tokens with a runtime-only sequence axis (`Graph.blind_axes`): its extents' law
+    says nothing along it, so a derivation along width alone reads them, and one along width and that axis (T grows
+    with width, where the square causal backward reads T^-1) refuses rather than read the fixed length."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.solve import derive
+    graph = _traced_gpt(lambda w: 16, scale_bases={"seq": 16}).graph
+    along_width = derive(graph.along({"width": Fraction(1)}))
+    assert {op.attrs["keys"] for op in along_width.graph.ops if op.kind == "softmax"} == {ONE}
+    with pytest.raises(DerivationError, match="no trace read"):
+        graph.along({"width": Fraction(1), "seq": Fraction(1)})
+
+
+def _with_loss(graph: Graph) -> Graph:
+    graph.loss(graph.linear(graph.tensors["out"], graph.dim("vocab"), "unembed"), CROSS_ENTROPY)
+    return graph
+
+
+def test_a_causal_count_left_stale_by_an_extent_recorded_after_build_refuses():
+    """Square causal attention built over T queries, then two fixed query positions recorded (`Graph.position_extents`)
+    before the derivation: the refreshed contraction sees two queries while the softmax would still read its build's
+    T^-1 for rows of at most two keys (a two-key row's (1, -1) cotangent keeps gain 1/2 at any T,
+    `test_causal_counts_are_read_from_the_executed_shape`). The derivation re-derives the extents and refuses."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.solve import derive
+    graph = _with_loss(_shaped(Mono.of(seq=1)))
+    derive(graph)
+    graph.position_extents[("query", 1)] = (2, ONE)
+    with pytest.raises(DerivationError, match="queries extent on the finished graph is 1, not the seq"):
+        derive(graph)
 
 
 def test_a_derived_extent_is_read_as_derived_beside_a_declared_one():
@@ -321,4 +365,124 @@ def test_a_derived_extent_is_read_as_derived_beside_a_declared_one():
                            pair_scale(graph, t, count, building)):
         probs = next(op for op in _shaped(Mono.of(seq=2), declared=Mono.of(seq=2)).ops if op.kind == "softmax")
     assert probs.attrs["key_extent"] == Mono.of(seq=1) and probs.attrs["queries"] == Mono.of(seq=2)
-    assert softmax.row_stated(probs) == (softmax.ROW_LAW, softmax.DECLARED_EXTENTS)
+    assert probs.attrs["declared_extents"] == ("queries",)
+    assert softmax.row_stated(probs.attrs) == (softmax.ROW_LAW, softmax.DECLARED_EXTENTS)
+
+
+def _regimes(read) -> set:
+    """The regimes ``read()`` logs (`claims.core.regimes_read`, its forward and change readings')."""
+    from tensor_engine.claims.core import regimes_read
+    with regimes_read(None) as log:
+        read()
+    return {regime for _, regime in log}
+
+
+def test_every_sink_reading_logs_the_sink_logit_range_at_any_count():
+    """Four fixed queries over T keys: every count the sink's rules read is fixed, and still each reading (its weights,
+    the sink change's, the sink gradient's) rests on `SINK_RANGE`. Executed for two queries, visible scores -log T,
+    hidden scores 0 and sink logit 0 (no visible spread, the scores' RMS below 1): the weights and the sink change per
+    unit db are Theta(T^-1), not the fixed counts' T^0."""
+    from tensor_engine import rules
+    from tensor_engine.primitives.sink_softmax import SINK_RANGE, sink_softmax
+    from tensor_engine.provenance import own_reading
+    from tensor_engine.solve import derive
+    from tests.test_claims_attention import _Ctx
+    graph = _with_loss(_shaped(ONE, kind="sink_softmax"))
+    op = next(op for op in graph.ops if op.kind == "sink_softmax")
+    scales = rules.ParamScales(ONE, ONE, ONE)
+    assert SINK_RANGE in _regimes(lambda: rules.forward(op, [ONE], scales, _Ctx()))
+    assert SINK_RANGE in _regimes(lambda: rules.delta(op, [ONE], [None], scales, _Ctx()))
+    d = derive(graph)
+    assert SINK_RANGE in own_reading(next(op for op in d.graph.ops if op.kind == "sink_softmax"), d.assumptions)[1]
+    assert op.attrs["keys"] == op.attrs["sink_keys"] == op.attrs["sink_noise"] == op.attrs["sink_mean"] == ONE
+    for T in (16, 64, 256):
+        scores = torch.zeros(1, 1, 2, T, dtype=torch.float64)
+        scores[..., 0, 0] = scores[..., 1, :2] = -math.log(T)
+        assert float(scores.square().mean()) < 1
+        sink = torch.zeros(1, dtype=torch.float64)
+        weights = sink_softmax(scores, sink, causal=True)
+        visible = weights[weights > 0]
+        assert 0.5 <= float(visible.square().mean().sqrt()) * T <= 1
+        assert 0.5 <= float(_sink_change(scores, sink)[weights > 0].square().mean().sqrt()) * T <= 1
+
+
+def _sink_gradient(cotangent) -> torch.Tensor:
+    """The sink logit's gradient from each query row of square causal sink rows at zero scores and sink, under
+    ``cotangent`` (..., queries, keys)."""
+    T = cotangent.shape[-1]
+    change = _sink_change(torch.zeros(1, 1, T, T, dtype=torch.float64), torch.zeros(1, dtype=torch.float64))[0, 0]
+    return (change * cotangent).sum(-1)
+
+
+def test_the_sink_gradients_coherent_part_reads_its_own_aggregate():
+    """The sink gradient's coherent part over square causal rows: a unit cotangent identical across each row's keys
+    gives row q the coefficient p_sink (1 - p_sink) = K_q / (K_q + 1)^2, whose mean square over the queries is
+    `causal_sink_mean`'s min(T, T^2)^-1 = T^-1 within its band [1/16, 3]: the rule's coherent arm reads it per query
+    (`sink_mean`, T^-1/2), and the rows' count m (T^-1, the reading before) leaves the band. Unmasked rows read T^-1.
+    The gradient's mean grows as T, so the coherent arm, shifted by it, is the larger of the two the rule reads."""
+    from dataclasses import replace
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions, BroadcastMean
+    from tests.test_claims_attention import _op, _sequence_attention
+    reads = {}
+    for mask in ("causal", "none"):
+        op = _op(_sequence_attention(mask=mask, sink=True), "sink_softmax")
+        mean = Mono.of(seq=1)
+        a = replace(Assumptions(), broadcast_means=((op.output.name, BroadcastMean(mean, "row-constant gradients")),))
+        reads[mask] = rules.param_activation(op, [ONE], a) - mean
+    assert reads["none"] == Mono.of(seq=-1)
+    e = reads["causal"].get("seq")
+    for T in (16, 64, 256):
+        per_query = float(_sink_gradient(torch.ones(T, T, dtype=torch.float64)).square().mean())
+        assert 1 / 16 <= per_query * T ** (-2 * e) <= 3 < per_query * T ** 2
+
+
+def test_the_sink_gradient_rests_on_the_row_law():
+    """The sink gradient's per-query reading takes each row's noise at the cotangent's visible-pair mean square
+    (`ROW_LAW`, logged on the sink's gradient). Square causal rows at zero scores, independent unit signs with the
+    first row's at amplitude T: the visible-pair mean square stays O(1) while the per-query sink gradient's mean
+    square grows as T, against the T^-1 the rule reads; unit amplitude everywhere stays at T^-1."""
+    from tensor_engine.provenance import own_reading
+    from tensor_engine.solve import derive
+    d = derive(_causal_attention("sink_softmax"))
+    assert ROW_LAW in own_reading(next(op for op in d.graph.ops if op.kind == "sink_softmax"), d.assumptions)[1]
+    g = torch.Generator().manual_seed(0)
+    for T in (16, 64, 256):
+        visible = torch.ones(T, T, dtype=torch.bool).tril()
+        signs = (torch.randint(0, 2, (64, T, T), generator=g).double() * 2 - 1) * visible
+        concentrated = signs.clone()
+        concentrated[:, 0] *= T
+        assert float(concentrated.square().sum((1, 2)).mean()) / float(visible.sum()) <= 3
+        uniform, loaded = (float(_sink_gradient(c).square().mean()) for c in (signs, concentrated))
+        assert uniform * T <= 3 and loaded / T >= 1 / 32
+
+
+def test_premises_are_selected_from_read_only_attributes():
+    """A premise function (`rulelang.Under`) sees the op's attributes read-only (`semantics.premises`): one that writes
+    the keys fails instead of changing the count the rule reads, and flipping the declared-extents flag changes what
+    the readings state, never their answer."""
+    from types import SimpleNamespace
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.primitives.softmax import DECLARED_EXTENTS
+    from tensor_engine.rulelang import NOTHING, Attr, Need, RuleSet, Under, semantics
+    from tests.test_claims_attention import _Ctx
+
+    def hostile(view):
+        getattr(view, "attrs", view)["keys"] = Mono.of(seq=7)
+        return ()
+    op = next(op for op in _shaped(Mono.of(seq=1)).ops if op.kind == "softmax")
+    rule = RuleSet("t", Under(hostile, Need(Attr("keys"), "keys")), NOTHING, ())
+    with pytest.raises(TypeError):
+        semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
+    assert op.attrs["keys"] == Mono.of(seq=1)
+    for kind in ("softmax", "sink_softmax"):
+        op = next(op for op in _shaped(Mono.of(seq=1), kind=kind).ops if op.kind == kind)
+        scales = rules.ParamScales(ONE, ONE, ONE)
+        reads = {}
+        for flag in ((), ("keys",)):
+            op.attrs["declared_extents"] = flag
+            reads[flag] = (rules.delta(op, [ONE], [ONE], scales, _Ctx()), rules.backward(op, [ONE], ONE, scales, None,
+                           Assumptions()), _regimes(lambda: rules.delta(op, [ONE], [ONE], scales, _Ctx())))
+        assert reads[()][:2] == reads[("keys",)][:2]
+        assert DECLARED_EXTENTS in reads[("keys",)][2] - reads[()][2]

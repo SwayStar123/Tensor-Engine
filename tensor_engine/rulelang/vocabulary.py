@@ -213,7 +213,7 @@ VARS: dict[str, Callable] = {
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
-         "memory", "defect", "sink_keys", "sink_noise")
+         "memory", "defect", "sink_keys", "sink_noise", "sink_mean")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, env.op, env.a),

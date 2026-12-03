@@ -668,12 +668,13 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
                                        "unverified and its error bound eps_K is not derived"),
-    "declared causal extents": ("conditional modelling assumption — the extents a trace executed (`frontend`) where "
-                                "the graph's index maps do not carry them through its layout reshapes; a derived "
-                                "extent that differs refuses (`softmax.executed_pairs`)"),
+    "declared causal extents": ("conditional modelling assumption — the power law a trace fitted to the extents it "
+                                "executed (`frontend`) where the graph's index maps do not carry them through its "
+                                "layout reshapes, read only along the traced axes; a derived extent that differs, or "
+                                "one left stale on the finished graph, refuses (`softmax.check_rows`)"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
-    "sink logit range": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (viii), (ix) bound a "
-                         "causal sink row's change and its sink gradient's independent part at their aggregates; rows "
+    "sink logit range": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (viii), (ix), (xi) bound a "
+                         "causal sink row's change and its sink gradient's parts at their aggregates; rows "
                          "of zero spread sitting log T below the sink break it (tests/test_causal_rows.py)"),
     "row cotangent law": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (iii) bounds a causal "
                           "softmax's score gradient by its rows' aggregate; a cotangent concentrated on a short row "

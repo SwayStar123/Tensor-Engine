@@ -6,6 +6,7 @@ import contextlib
 import functools
 from dataclasses import dataclass, field
 from fractions import Fraction
+from types import MappingProxyType
 from typing import Any, Callable
 
 from .. import claims as claims_package
@@ -428,8 +429,9 @@ def unrecorded():
 
 
 def premises(node: Under, env) -> tuple:
-    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``."""
-    return node.stated(env.op) if callable(node.stated) else node.stated
+    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``; a function of the op's attributes reads
+    them read-only, so it cannot change what the rule reads."""
+    return node.stated(MappingProxyType(env.op.attrs)) if callable(node.stated) else node.stated
 
 
 @contextlib.contextmanager

@@ -107,6 +107,7 @@ structure OpInfo where
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
   sinkKeys : Option Exp := none      -- attrs.get("sink_keys"): a sink row's count for its sink change
   sinkNoise : Option Exp := none     -- attrs.get("sink_noise"): a sink row's count for its gradient's independent part
+  sinkMean : Option Exp := none      -- attrs.get("sink_mean"): a sink row's count for its gradient's coherent part
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier

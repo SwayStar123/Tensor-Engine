@@ -1,6 +1,7 @@
 /- Lemmas of the `softmax_row_count` claim's executed causal rows (`Proofs/Attention.lean` assembles them): Tq query
    rows over Tk keys, top-left as `primitives.softmax.causal_softmax`'s `tril` (row i sees K_i = min(i + 1, Tk) keys);
-   the sums of K_i, 1/K_i and 1/K_i^3 against m = min(Tq, Tk); a sink row's slot weight and its change -p_k p_sink. -/
+   the sums of K_i, 1/K_i, 1/K_i^2 and 1/K_i^3 against m = min(Tq, Tk); a sink row's slot weight, its change
+   -p_k p_sink and its coefficient on a row-constant cotangent, p_sink (1 - p_sink). -/
 import TensorEngine.Proofs.AttnCalc.RowCount
 
 open Finset
@@ -19,6 +20,19 @@ theorem sum_inv_cube_le (n : ℕ) : ∑ i ∈ Finset.range n, 1 / ((i : ℝ) + 1
     have key : 1 / ((n : ℝ) + 1) ^ 3 ≤ 2 / ((n : ℝ) + 1) - 2 / ((n : ℝ) + 1 + 1) := by
       rw [div_sub_div _ _ h1.ne' (by positivity), div_le_div_iff₀ (by positivity) (by positivity)]
       nlinarith [sq_nonneg (n : ℝ), mul_pos h1 h1, pow_pos h1 3]
+    push_cast
+    linarith
+
+/-- Σ_{i<n} 1/(i+1)² ≤ 2 - 2/(n+1). -/
+theorem sum_inv_sq_le (n : ℕ) : ∑ i ∈ Finset.range n, 1 / ((i : ℝ) + 1) ^ 2 ≤ 2 - 2 / ((n : ℝ) + 1) := by
+  induction n with
+  | zero => norm_num
+  | succ n ih =>
+    rw [Finset.sum_range_succ]
+    have h1 : (0 : ℝ) < (n : ℝ) + 1 := by positivity
+    have key : 1 / ((n : ℝ) + 1) ^ 2 ≤ 2 / ((n : ℝ) + 1) - 2 / ((n : ℝ) + 1 + 1) := by
+      rw [div_sub_div _ _ h1.ne' (by positivity), div_le_div_iff₀ (by positivity) (by positivity)]
+      nlinarith [sq_nonneg (n : ℝ), mul_pos h1 h1]
     push_cast
     linarith
 
@@ -335,6 +349,67 @@ theorem sink_change_row_ge {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (b M : ℝ)
         rw [Finset.sum_congr rfl fun k _ => hc k, ← Finset.mul_sum, sum_ite_le_one q]
     _ ≤ _ := Finset.sum_le_sum fun k _ => hpt k
 
+/-- One sink row's coefficient on a row-constant cotangent, Σ_k p_k p_sink = p_sink (1 - p_sink): its square is at
+most e^{4M}/(q+1)² when the sink logit is at most 2M above every visible score. -/
+theorem sink_mean_row_le {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (b M : ℝ) (hb : ∀ j, j ≤ q → b - s j ≤ 2 * M) :
+    (∑ k, causalSinkRow q s b k * causalSinkWeight q s b) ^ 2 ≤ Real.exp (4 * M) / (((q : ℕ) : ℝ) + 1) ^ 2 := by
+  obtain ⟨h0, h1⟩ := sink_row_facts q s b
+  have hW := sink_weight_le q s b M hb
+  have hW0 : 0 ≤ causalSinkWeight q s b := by
+    simp only [causalSinkWeight, causalSinkDenom, sumFin_eq_sum, exp_real]
+    apply div_nonneg (Real.exp_pos _).le
+    apply add_nonneg (Finset.sum_nonneg fun j _ => by split_ifs <;> positivity) (Real.exp_pos _).le
+  rw [← Finset.sum_mul]
+  have hx : (∑ k, causalSinkRow q s b k) * causalSinkWeight q s b ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1) :=
+    calc (∑ k, causalSinkRow q s b k) * causalSinkWeight q s b ≤ 1 * causalSinkWeight q s b :=
+          mul_le_mul_of_nonneg_right h1 hW0
+      _ ≤ _ := by rw [one_mul]; exact hW
+  have hx0 : 0 ≤ (∑ k, causalSinkRow q s b k) * causalSinkWeight q s b :=
+    mul_nonneg (Finset.sum_nonneg fun k _ => h0 k) hW0
+  have h4 : Real.exp (4 * M) = Real.exp (2 * M) ^ 2 := by rw [← Real.exp_nat_mul]; ring_nf
+  rw [h4, ← div_pow]
+  exact pow_le_pow_left₀ hx0 hx 2
+
+/-- One sink row's coefficient on a row-constant cotangent: its square is at least e^{-8M}/(16 (q+1)²) when the
+visible scores and the sink logit lie within 2M of each other. -/
+theorem sink_mean_row_ge {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (b M : ℝ)
+    (hM : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) (hb : ∀ j, j ≤ q → b - s j ≤ 2 * M ∧ s j - b ≤ 2 * M) :
+    Real.exp (-(8 * M)) / (16 * (((q : ℕ) : ℝ) + 1) ^ 2)
+      ≤ (∑ k, causalSinkRow q s b k * causalSinkWeight q s b) ^ 2 := by
+  have hM0 : 0 ≤ M := by linarith [hM q q le_rfl le_rfl]
+  have hK : 0 < ((q : ℕ) : ℝ) + 1 := by positivity
+  set e := Real.exp (-(2 * M)) / (((q : ℕ) : ℝ) + 2) with he
+  have he0 : 0 ≤ e := by positivity
+  have hW := sink_weight_ge q s b M hM0 fun j hj => (hb j hj).2
+  have hc : ∀ k : Fin T, (if k ≤ q then e else 0) = e * (if k ≤ q then (1 : ℝ) else 0) := fun k => by
+    split_ifs <;> simp
+  have hS : e * (((q : ℕ) : ℝ) + 1) ≤ ∑ k, causalSinkRow q s b k :=
+    calc e * (((q : ℕ) : ℝ) + 1) = ∑ k : Fin T, (if k ≤ q then e else 0) := by
+          rw [Finset.sum_congr rfl fun k _ => hc k, ← Finset.mul_sum, sum_ite_le_one q]
+      _ ≤ _ := Finset.sum_le_sum fun k _ => by
+          by_cases hk : k ≤ q
+          · rw [if_pos hk]
+            exact sink_row_ge q s b M k hk (fun j hj => hM j k hj hk) (hb k hk).1
+          · rw [if_neg hk]
+            exact (sink_row_facts q s b).1 k
+  have hx : e * (((q : ℕ) : ℝ) + 1) * e ≤ ∑ k, causalSinkRow q s b k * causalSinkWeight q s b := by
+    rw [← Finset.sum_mul]
+    exact mul_le_mul hS hW he0 (le_trans (by positivity) hS)
+  have hx0 : 0 ≤ e * (((q : ℕ) : ℝ) + 1) * e := by positivity
+  have h8 : Real.exp (-(8 * M)) = Real.exp (-(2 * M)) ^ 4 := by rw [← Real.exp_nat_mul]; ring_nf
+  have hq2 : (0 : ℝ) < ((q : ℕ) : ℝ) + 2 := by positivity
+  calc Real.exp (-(8 * M)) / (16 * (((q : ℕ) : ℝ) + 1) ^ 2)
+      ≤ Real.exp (-(2 * M)) ^ 4 * (((q : ℕ) : ℝ) + 1) ^ 2 / (((q : ℕ) : ℝ) + 2) ^ 4 := by
+        rw [h8, div_le_div_iff₀ (by positivity) (by positivity)]
+        have hx4 : (((q : ℕ) : ℝ) + 2) ^ 4 ≤ 16 * (((q : ℕ) : ℝ) + 1) ^ 4 := by
+          have : ((q : ℕ) : ℝ) + 2 ≤ 2 * (((q : ℕ) : ℝ) + 1) := by linarith
+          calc (((q : ℕ) : ℝ) + 2) ^ 4 ≤ (2 * (((q : ℕ) : ℝ) + 1)) ^ 4 := pow_le_pow_left₀ (by positivity) this 4
+            _ = 16 * (((q : ℕ) : ℝ) + 1) ^ 4 := by ring
+        have hE : 0 ≤ Real.exp (-(2 * M)) ^ 4 := by positivity
+        nlinarith [mul_le_mul_of_nonneg_left hx4 hE]
+    _ = (e * (((q : ℕ) : ℝ) + 1) * e) ^ 2 := by rw [he]; field_simp
+    _ ≤ _ := pow_le_pow_left₀ hx0 hx 2
+
 section aggregate
 variable {Tq Tk : ℕ} (r : Fin Tq → Fin Tk) (hq : 0 < Tq) (hr : ∀ i, (r i : ℕ) = min (i : ℕ) (Tk - 1))
 include hq hr
@@ -435,6 +510,66 @@ theorem rows_cube_count :
         _ = Tq := by field_simp
     have hmin0 : 0 ≤ min (Tq : ℝ) (m ^ 3) := le_min hTq.le (by positivity)
     calc min (Tq : ℝ) (m ^ 3) * S3 ≤ min (Tq : ℝ) (m ^ 3) * (2 + Tq / m ^ 3) := mul_le_mul_of_nonneg_left h7 hmin0
+      _ ≤ 3 * Tq := by linarith
+
+/-- Σ 1/K_i² over the executed rows, scaled by min(Tq, m²), lies in [Tq, 3 Tq]. -/
+theorem rows_square_count :
+    (Tq : ℝ) ≤ min (Tq : ℝ) (((min Tq Tk : ℕ) : ℝ) ^ 2) * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 ∧
+    min (Tq : ℝ) (((min Tq Tk : ℕ) : ℝ) ^ 2) * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 ≤ 3 * Tq := by
+  have hTk : 0 < Tk := lt_of_le_of_lt (Nat.zero_le _) (r ⟨0, hq⟩).isLt
+  have hm0 : (0 : ℝ) < ((min Tq Tk : ℕ) : ℝ) := by exact_mod_cast lt_min hq hTk
+  have hmk : ((min Tq Tk : ℕ) : ℝ) ≤ Tk := by exact_mod_cast Nat.min_le_right _ _
+  have hTq : (0 : ℝ) < Tq := by exact_mod_cast hq
+  have hK0 : ∀ i, (0 : ℝ) < ((r i : ℕ) : ℝ) + 1 := fun i => by positivity
+  have h5 : 1 ≤ ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 := by
+    have h0 : ((r ⟨0, hq⟩ : ℕ) : ℝ) + 1 = 1 := by rw [hr ⟨0, hq⟩]; simp
+    calc (1 : ℝ) = 1 / (((r ⟨0, hq⟩ : ℕ) : ℝ) + 1) ^ 2 := by rw [h0]; norm_num
+      _ ≤ ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 :=
+          Finset.single_le_sum (f := fun i => 1 / (((r i : ℕ) : ℝ) + 1) ^ 2)
+            (fun i _ => by have := hK0 i; positivity) (Finset.mem_univ _)
+  have h6 : (Tq : ℝ) / ((min Tq Tk : ℕ) : ℝ) ^ 2 ≤ ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 :=
+    calc (Tq : ℝ) / ((min Tq Tk : ℕ) : ℝ) ^ 2 = ∑ _i : Fin Tq, 1 / ((min Tq Tk : ℕ) : ℝ) ^ 2 := by
+          simp [div_eq_mul_inv]
+      _ ≤ _ := Finset.sum_le_sum fun i _ => one_div_le_one_div_of_le (pow_pos (hK0 i) 2)
+          (pow_le_pow_left₀ (hK0 i).le (rows_basic r hr i).2.1 2)
+  have hinv2 : ∀ i : Fin Tq,
+      1 / (((r i : ℕ) : ℝ) + 1) ^ 2 ≤ 1 / (((i : ℕ) : ℝ) + 1) ^ 2 + 1 / (Tk : ℝ) ^ 2 := fun i => by
+    rcases (rows_basic r hr i).2.2.2 with h | h
+    · rw [h]
+      have : (0 : ℝ) ≤ 1 / (Tk : ℝ) ^ 2 := by positivity
+      linarith
+    · rw [h]
+      have : (0 : ℝ) ≤ 1 / (((i : ℕ) : ℝ) + 1) ^ 2 := by positivity
+      linarith
+  have h7 : ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2 ≤ 2 + (Tq : ℝ) / ((min Tq Tk : ℕ) : ℝ) ^ 2 :=
+    calc ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2
+        ≤ ∑ i : Fin Tq, (1 / (((i : ℕ) : ℝ) + 1) ^ 2 + 1 / (Tk : ℝ) ^ 2) := Finset.sum_le_sum fun i _ => hinv2 i
+      _ = (∑ i ∈ Finset.range Tq, 1 / ((i : ℝ) + 1) ^ 2) + Tq / (Tk : ℝ) ^ 2 := by
+          rw [Finset.sum_add_distrib,
+            Fin.sum_univ_eq_sum_range (fun n : ℕ => 1 / ((n : ℝ) + 1) ^ 2) Tq]
+          simp [div_eq_mul_inv]
+      _ ≤ 2 + Tq / ((min Tq Tk : ℕ) : ℝ) ^ 2 := by
+          have h2 := sum_inv_sq_le Tq
+          have h3 : (Tq : ℝ) / (Tk : ℝ) ^ 2 ≤ Tq / ((min Tq Tk : ℕ) : ℝ) ^ 2 :=
+            div_le_div_of_nonneg_left hTq.le (pow_pos hm0 2) (pow_le_pow_left₀ hm0.le hmk 2)
+          have h4 : (0 : ℝ) ≤ 2 / ((Tq : ℝ) + 1) := by positivity
+          linarith
+  set m := ((min Tq Tk : ℕ) : ℝ)
+  set S2 := ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 2
+  refine ⟨?_, ?_⟩
+  · rcases le_total (Tq : ℝ) (m ^ 2) with h | h
+    · rw [min_eq_left h]
+      nlinarith
+    · rw [min_eq_right h]
+      calc (Tq : ℝ) = m ^ 2 * (Tq / m ^ 2) := by field_simp
+        _ ≤ m ^ 2 * S2 := mul_le_mul_of_nonneg_left h6 (by positivity)
+  · have ha : min (Tq : ℝ) (m ^ 2) * 2 ≤ 2 * Tq := by nlinarith [min_le_left (Tq : ℝ) (m ^ 2)]
+    have hb : min (Tq : ℝ) (m ^ 2) * (Tq / m ^ 2) ≤ Tq := by
+      calc min (Tq : ℝ) (m ^ 2) * (Tq / m ^ 2) ≤ m ^ 2 * (Tq / m ^ 2) :=
+            mul_le_mul_of_nonneg_right (min_le_right _ _) (by positivity)
+        _ = Tq := by field_simp
+    have hmin0 : 0 ≤ min (Tq : ℝ) (m ^ 2) := le_min hTq.le (by positivity)
+    calc min (Tq : ℝ) (m ^ 2) * S2 ≤ min (Tq : ℝ) (m ^ 2) * (2 + Tq / m ^ 2) := mul_le_mul_of_nonneg_left h7 hmin0
       _ ≤ 3 * Tq := by linarith
 
 /-- With keys no more than queries the executed rows cover between half and all of the Tq Tk pairs. -/
