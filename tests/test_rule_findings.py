@@ -1564,13 +1564,26 @@ def _row_weighted_reader() -> Graph:
 ADAM_W = calculus.Assignment([(lambda p, _: p.name == "W", ADAM, None), (lambda p, _: True, SGD, None)], "Adam W")
 
 
-@pytest.mark.parametrize("optimizer,init", [(SGD, None), (ADAM_W, None), (SGD, {"W": "zero"})],
-                         ids=["sgd", "adam-reader", "zero-sgd-reader"])
-def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
+@pytest.mark.parametrize("optimizer", [SGD, ADAM_W], ids=["sgd", "adam-reader"])
+def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer):
     """W preserves the joined rows, so their downstream weights concentrate the cotangent in the fixed part."""
     graph = _row_weighted_reader()
-    d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
     _assert_row_weighted_step(graph, optimizer, d)
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+
+
+def test_a_zero_init_reader_under_reads_the_joined_cotangent():
+    """W zero-init on SGD: y's cotangent is W's grown part, whose coherent row sum measures above the engine's y
+    gradient by about n^1/2 (`docs/todo.md` O6), so W_c's step outgrows its delta though the slice
+    reads its envelope over y."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, SGD, init_independent_of=("depth",), init={"W": "zero"})
+    assert (d.grad["W_c"] - d.grad["y"]).get("width") == Fraction(1, 2)
+    grown = _gradient_slopes(_gradient_slices(graph, SGD, d))[1, 0]
+    assert grown > float(d.grad["y"].get("width")) + 0.3, grown
+    slopes = _step_change_slope_draws(graph, SGD, d, "W_c")
+    assert np.mean(slopes) - bands.mean(slopes) > float(d.delta["W_c"].get("width")), slopes
     assert INPUT_PROPORTIONAL_UPDATE in d.stated
 
 
