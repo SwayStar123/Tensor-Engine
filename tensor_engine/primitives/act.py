@@ -22,6 +22,7 @@ from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
+from ..scalar_integrals import GaussianImage
 from ..uniform_value import ZERO_VALUE
 from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue, Dependence,
@@ -538,8 +539,11 @@ class Act(BaseValue, Primitive):
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         uses, along = mapped_uses(z, h), _forward_along(xs[0].along, correlation, h, mean)
+        form = ACTIVATIONS[fn]          # a declared form of a Gaussian input: the output's entry law (`Stat.law`)
+        exact = xs[0].gaussian and form.gaussian_form is not None and r > 0
+        law = GaussianImage(form.gaussian_form, form.magnitude, r) if exact else None
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=uses, structured=True,
-                        along=along, atom=atom, row_atom=row_atom)
+                        along=along, atom=atom, row_atom=row_atom, law=law)
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r; a kinked one records how far the step takes its input toward a kink

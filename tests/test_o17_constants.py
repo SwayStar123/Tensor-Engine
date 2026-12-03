@@ -352,6 +352,29 @@ def test_norm_root_reads_a_declared_law_exactly_and_drops_it_with_the_moments():
     assert abs(draws.mean() - matched) > bands.mean(draws, tests=2)      # moments do not determine it either
 
 
+@pytest.mark.parametrize("fn,exact", [("relu", True), ("relu6", True), ("gelu", False), ("hardswish", False)])
+def test_an_activation_of_a_gaussian_declares_its_law_for_the_norms(fn, exact):
+    """`Act.first_step` declares f(rZ) on a Gaussian input: a piecewise-linear f's norm is the Laplace value, unstated;
+    a smooth or quadratic piece's stays the stated Gamma match. A non-Gaussian input declares nothing."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.step_constants import declared, vector_norm
+    from tensor_engine.use_kernels import Uses
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d", width=1)), fn, name=fn).producer
+    sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0), state=lambda s: None)
+    rule = PRIMITIVES["act"].first_step(op, [Stat(1.5)], None, sc)
+    assert rule.law == GaussianImage(ACTIVATIONS[fn].gaussian_form, ACTIVATIONS[fn].magnitude, 1.5)
+    rms = math.sqrt(float(gaussian_forms.moment(rule.law.form, rule.law.bound, 1.5, gaussian_forms.SQUARE).mid()))
+    context = StepContext(None, 1, 1, frozenset())
+    norm = vector_norm(declared(Stat(rms, abs_mean=rule.abs_mean, kurt=rule.kurt), rule.law), 4, context)
+    assert rule.law.enclosed == exact
+    assert list(context.stated) == ([] if exact else [MOMENT_MATCHED_NORM])
+    if exact:
+        assert norm == rms * laplace_root(rule.law, 4)
+    assert PRIMITIVES["act"].first_step(op, [Stat(1.5, abs_mean=0.9, kurt=4.0)], None, sc).law is None
+
+
 def test_zero_energy_variance_determines_norms_without_a_gaussian_declaration():
     x, d = Stat(2.0, abs_mean=2.0, kurt=1), Stat(3.0, abs_mean=3.0, kurt=1)
     sc = StepContext(None, 1, 1, frozenset())
