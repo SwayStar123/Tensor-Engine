@@ -76,7 +76,7 @@ def test_no_llama_design_certifies_while_its_sign_reads_step_one_law_is_undeterm
 
 def test_a_gram_concentration_declared_through_the_design_is_refused_by_structure_on_every_llama_read(registered):
     """`--concentrated` declares the dense reads' Gram concentration (`design.declared`), which `trace_arms` carries to
-    each sign read's step-one law; on Llama structure refuses it on every read (their inputs' shared mean undecided,
+    each sign read's step-one law; on Llama structure refuses it on every read in every arm (their inputs' shared mean undecided,
     `effective_positions.refused`), so every row stays undetermined until #556 derives P_eff."""
     from tensor_engine import finite_width
     held = registered["sp"][1]
@@ -86,6 +86,10 @@ def test_a_gram_concentration_declared_through_the_design_is_refused_by_structur
     design.declaring(parser)
     data = design.declared(parser.parse_args(["--concentrated", *dense]))
     assert dense and data.concentrated == dense and design.declared(parser.parse_args([])) is None
+    for arm, held, _ in design._derivations(registered):
+        found = finite_width.counted(held, data)
+        assert all("its declared Gram concentration refused by structure" in found[name].stated[0].statement
+                   for name in dense), arm
     derived = design.trace_arms(ARGS, "llama", WIDTHS, data=data)
     for arm, derivation, _ in design._derivations(derived):
         assert any("its declared Gram concentration refused by structure" in s.statement

@@ -668,24 +668,26 @@ def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
 
 def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
     """A layer norm's ones gain over growing width and a one-entry gain drawn at random scale every use's Gram G by g^2,
-    keeping S: not refused, the declared read certifying T = 128; a gain over width drawn at random is (`_rescales`)."""
+    which the scale-free premise does not see: not refused, the declared read certifying T = 128; a gain over width
+    drawn at random is refused (`_rescales`)."""
     for kind in ("layernorm", "scalar"):
         assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
     assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
     assert _read("drawn").span == (0.0, 1.0)
 
 
-def test_the_gram_premise_asks_l1_concentration_as_the_law_reads_trace_weighted_means():
-    """Two uses, G = I but diag(1, n) with probability 1/n, the cotangent on the second: 2 G / tr G tends to I in
-    probability, yet 1/P_eff = E[G_22] / E tr G tends to 2/3 (P_eff 3/2, not T = 2). S = 2 G / E tr G does not tend to I
-    in L1 (tr G / E tr G is not uniformly integrable), which the premise asks."""
+def test_the_gram_premise_is_trace_weighted_as_the_law_reads_trace_weighted_means():
+    """The premise's text against its counterexample (arithmetic, no engine computation): two uses, G = I but
+    diag(1, n) with probability 1/n, the cotangent on the second: G / tr G tends to I / 2 in probability, yet
+    1/P_eff = E[G_22] / E tr G tends to 2/3 (P_eff 3/2, not T = 2), as the rare step keeps Q-mass near 1/3 under
+    dQ = tr G / E tr G dP, where G / tr G stays near diag(0, 1): the premise asks Q-probability."""
     n = 10**6
     weights, grams = np.array([1 - 1 / n, 1 / n]), np.array([[1.0, 1.0], [1.0, n]])     # diagonals of G
     assert weights @ grams[:, 1] / (weights @ grams.sum(1)) == pytest.approx(2 / 3, rel=1e-5)
-    s = 2 * grams / (weights @ grams.sum(1))
-    assert weights @ np.abs(s - 1).sum(1) > 0.6
+    q = weights * grams.sum(1) / (weights @ grams.sum(1))
+    assert q[1] == pytest.approx(1 / 3, rel=1e-5) and grams[1, 1] / grams[1].sum() == pytest.approx(1, rel=1e-5)
     statement = ep.GRAM_CONCENTRATION.statement
-    assert "S = M G / E tr G" in statement and "in L1" in statement and "uniformly integrable" in statement
+    assert "dQ = tr G / E tr G dP" in statement and "in P-probability alone does not suffice" in statement
 
 
 def test_refused_catches_duplicated_uses_across_a_fixed_axis():

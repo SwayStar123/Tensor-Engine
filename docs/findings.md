@@ -381,9 +381,10 @@ before they are relied on.
   their mean energy independent of the count); its selection follows its input, so [1, that count] decides only where
   they are declared, else only P_eff >= 1 (findings 2026-12-03). Balanced exposure stays a stated premise of every
   routed rule, not a per-read declaration.
-- A dense read's exact T needs its normalized input Gram to tend to I in L1 along the ray (in probability is not
-  enough); graph structure cannot establish it (six rule rounds, each with a counterexample), so it is a per-read user
-  declaration that structure can only refuse; on every Llama read it does (findings 2026-12-03).
+- A dense read's exact T needs its normalized input Gram to tend to I / M along the ray under the trace-weighted
+  law (plain probability is not enough); graph structure cannot establish it (five rule rounds, each with a
+  counterexample), so it is a per-read user declaration that structure can only refuse; on every Llama read it does
+  (findings 2026-12-03).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising

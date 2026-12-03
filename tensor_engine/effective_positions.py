@@ -230,12 +230,12 @@ WHITE_COTANGENTS = Stated(
     "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
 GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
-    "the Gram G of its M uses' inputs per step, normalized by its mean energy (S = M G / E tr G), tends to the "
-    "identity in L1 along the ray (E|S_ij - I_ij| to 0 as the scaled axes grow: in probability, with tr G / E tr G "
-    "uniformly integrable; equal energy at every use, vanishing cross terms, no duplicated uses), so 1/P_eff = "
-    "E[d'S^2d / d'Sd] / E tr S, its ratio between S's extreme eigenvalues and below tr S, tends to 1/T (T the routed "
-    "count); concentration in probability alone does not suffice (a rare large use moves E[d'S^2d / d'Sd]); "
-    "structure can only refuse it (`refused`)")
+    "for its fixed count M of uses per step, the Gram G of their inputs, normalized G / tr G, tends to I / M in "
+    "probability along the ray under the trace-weighted law dQ = tr G / E tr G dP (equal energy at every use, "
+    "vanishing cross terms, no duplicated uses, and no rare high-energy steps carrying the mean energy), so 1/P_eff = "
+    "E_Q[d'G^2d / (d'Gd tr G)], bounded and continuous at I / M, tends to 1/T (T the routed count); in P-probability "
+    "alone does not suffice (G = diag(1, n) with probability 1/n carries Q-mass near 1/3: P_eff 3/2 for T = 2); "
+    "scale-free, so a gain uniform across the uses keeps it; structure can only refuse it (`refused`)")
 
 
 def refused(graph, op, init: dict) -> str | None:
@@ -300,16 +300,15 @@ def _rescales(op) -> str | None:
 
 
 def _uniform_gain(op) -> bool:
-    """Whether ``op``'s parameter multiplies inputs entrywise (`Primitive.parameter_multiplied_inputs`) and is one
-    nonzero value across its entries at init, from its declared init: a single entry, or a constant start (a traced
-    "const" law, else the primitive's `constant_param` ones) neither zero, pretrained nor read through a map. It scales
-    the Gram G to g^2 G, keeping S."""
+    """Whether ``op`` multiplies its one input entrywise by its parameter (`Primitive.parameter_multiplied_inputs`), one
+    nonzero value across its entries at init from its declared init: a single entry or a constant start (a traced
+    "const" law, else the primitive's `constant_param` ones), neither zero, pretrained nor read through a map. It scales
+    G by g^2, which `GRAM_CONCENTRATION` (scale-free) does not see."""
     p, rule = op.param, of(op)
-    if not rule.parameter_multiplied_inputs(op) or p.is_matrix or p.zero_init or p.pretrained is not None:
+    if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.zero_init
+            or p.pretrained is not None or "parameter_map" in op.attrs):
         return False
-    single = all(d.extent == 1 for d in p.shape)
-    constant = p.init_law == "const" or p.init_law is None and rule.constant_param
-    return single or constant and "parameter_map" not in op.attrs
+    return all(d.extent == 1 for d in p.shape) or p.init_law == "const" or (p.init_law is None and rule.constant_param)
 
 
 def _copies(op) -> bool:

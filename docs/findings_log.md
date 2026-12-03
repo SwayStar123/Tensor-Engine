@@ -17,18 +17,17 @@ Now `effective_positions.of_read` returns per read what holds without undeclared
 `conditional` (reported only); `counted` declares nothing unless given a `DataLaw` (a token law bound to `tokens_of`,
 unfilled targets, reads whose Gram concentration is declared) or a cotangent law. Lookup reads: [1/T, 1], `ceiling`'s
 [1/T, E c_max / T] at a declared token law, the collision count with white cotangents and both laws. Dense reads: T only
-where the user declares the read's normalized input Gram (S = M G / E tr G) tends to I in L1 along the ray
-(`DataLaw.concentrated`, `GRAM_CONCENTRATION`; in probability alone is not enough: G = diag(1, n) with probability 1/n
-gives P_eff 3/2, not 2); six rounds of structural sufficiency rules each had a counterexample (a heads gain copied across
-width; x copied into fixed heads read by one Linear, Gram blocks of ones, P_eff 2 not 4; i.i.d. positions with
+where the user declares the read's normalized input Gram G / tr G tends to I / M along the ray under the trace-weighted
+law (`DataLaw.concentrated`, `GRAM_CONCENTRATION`; plain probability is not enough: G = diag(1, n) with probability 1/n
+gives P_eff 3/2, not 2); five rounds of structural sufficiency rules each had a counterexample (a heads gain copied
+across width; x copied into fixed heads read by one Linear, Gram blocks of ones, P_eff 2 not 4; i.i.d. positions with
 per-position energy a_p z_p, P_eff 20/11 not 2; fixed heads the graph doubles by slice, scale and concat, P_eff 5/3 not
 2), so structure only refuses (`effective_positions.refused`: a shared mean, duplicated uses, a gain the graph
-introduces other than a proven nonzero uniform one such as a norm's ones gain, plus conservative checks); a read
-whose own share moves along the ray is a routed member whatever its base value (a tied weight's reads each at their
-own share, their joint step undetermined). Other
-reads, routed members included: P_eff >= 1, the interval up to the routed count deciding under declared isotropy
-(correlated cotangents give P_eff 20 > T = 2); white cotangents give a routed member no cap, its energy across the use
-count open (energies 1, 4 at M = 1, 2: P_eff 5/3 > cap 4/3).
+introduces other than a proven nonzero uniform one such as a norm's ones gain, plus conservative checks); a read whose
+own share moves along the ray is a routed member whatever its base value (a tied weight's reads each at their own share,
+their joint step undetermined). Other reads, routed members included: P_eff >= 1, the interval up to the routed count
+deciding under declared isotropy (correlated cotangents give P_eff 20 > T = 2); white cotangents give a routed member no
+cap, its energy across the use count open (energies 1, 4 at M = 1, 2: P_eff 5/3 > cap 4/3).
 Meetings (base fan multiples): dense Llama block 0 [0.018, 6.25]x undeclared, 4.19x fully declared; other reads
 [0.018, inf), [0.018, 6.25]x under declared isotropy. Replica: every read correlated, [~0, inf), its gate's verdicts
 on them undetermined; their isotropic scenario reaches the old meetings (3.13x for the 64-fan dense reads), reported
