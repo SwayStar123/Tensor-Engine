@@ -2411,6 +2411,7 @@ def test_a_premise_is_confirmed_only_at_the_build_its_reading_was_taken_at():
     other it confirms none (read as not derived and refused past the base); a bare frozenset keeps the caller's
     obligation and confirms at any build. Equal readings are equal only at one build."""
     import pickle
+    from dataclasses import replace
     from tensor_engine.parameterization import Confirmed, PastCrossover
     onset = PastCrossover(("lr",), "q", "width", "past", 100.0, "eps-dominated", Fraction(-1),
                           (("width", Fraction(-2)),), premise=("h",))
@@ -2418,6 +2419,8 @@ def test_a_premise_is_confirmed_only_at_the_build_its_reading_was_taken_at():
     assert crossings([onset], {"width": 2}, Confirmed({"h"}, {"width": 4}))[0]
     assert not crossings([onset], {"width": 2}, frozenset({"h"}))[0]
     assert crossings([onset], {"width": 2})[0]
+    unpremised = replace(onset, premise=())      # no premise: a reading taken elsewhere leaves its location standing
+    assert not crossings([unpremised], {"width": 2}, Confirmed({"h"}, {"width": 4}))[0]
     held = Confirmed({"h"}, {"width": 2, "depth": 1})
     assert held == Confirmed({"h"}, {"width": 2.0}) and hash(held) == hash(Confirmed({"h"}, {"width": 2.0}))
     assert held != Confirmed({"h"}, {"width": 4}) and held != frozenset({"h"})

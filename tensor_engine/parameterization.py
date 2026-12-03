@@ -180,8 +180,8 @@ class PastCrossover:
         moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
-        held = not isinstance(confirmed, Confirmed) or confirmed.confirms(ratios)
-        at = self.at if held and set(self.premise) <= confirmed else None
+        read_here = not isinstance(confirmed, Confirmed) or confirmed.confirms(ratios)
+        at = self.at if not self.premise or (read_here and set(self.premise) <= confirmed) else None
         if at is None:
             return self.side != "past" or certified.sign_of_log(moved) > 0
         if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
