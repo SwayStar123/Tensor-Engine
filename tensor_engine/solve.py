@@ -81,7 +81,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
-                                operand_names, sym)
+                                operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -2646,29 +2646,35 @@ def downstream(graph: Graph, starts) -> set[Tensor]:
 
 
 def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
-    """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys: its forward or change row (a change
-    entry only where each change its role reads is live: input K's (``dxK``), the parameter's (``mu``)), the gradient
-    of the input its backward role names (``inK:``; every input's without one), its parameter's row."""
-    direction, role, out = key[1], key[4], op.output.name
+    """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys, its role read as `attainment.symbols`
+    names operands: its forward row; its change row where each change it reads (``dx<name>``, ``mu``) is live; the
+    gradient of the input its backward role names (``in<name>:``; every input's without one); its parameter's row."""
+    direction, out, names = key[1], op.output.name, operand_names(op)
+    role = key[4].removeprefix(role_prefix(op))
     if direction == "forward":
         return [("forward", out)]
     if direction == "param_activation":
         return [] if op.param is None else [("param", op.param.name)]
     if direction == "backward":
-        named = role.split(":")[0]
-        return [("grad", t.name) for i, t in enumerate(op.inputs) if not named.startswith("in") or named == f"in{i}"]
-    live = all(d.delta.get(op.inputs[int(token[2:])].name) is not None if token.startswith("dx")
-               else op.param is not None and op.param.trainable if token == "mu" else True
-               for token in role.split("+"))
-    return [("delta", out)] if live else []
+        head, named, _ = role.partition(": ")
+        return [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
+    operands = rules.operands(op)
+
+    def live(token: str) -> bool:
+        token = token.rpartition("*")[2]
+        if token == "mu":
+            return op.param is not None and op.param.trainable
+        if token.startswith("dx"):
+            return d.delta.get(operands[names.index(token[2:])].name) is not None
+        return True
+    return [("delta", out)] if all(live(token) for token in role.split("+")) else []
 
 
 def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
-    """Per trainable parameter, the premises the rows its rule reads rest on (`rests_on` at the training gradient
-    scale, a superset of the init one's reads): the readings of the ATTAINS entries charged (`InitStructure.charged`)
-    and each op's `Primitive.row_stated` premises, on the rows they sit on; its rule reads the forward rows its uses
-    feed, their change rows and its own gradient row (as `parameterization.past_crossovers`). Over-inclusive: a row
-    read is not one a coefficient's exponent depends on (exact: per-row premise provenance, todo O32)."""
+    """Per trainable parameter, the premises under the rows its rule reads, the forward and change rows its uses feed
+    and its gradient row (`rests_on` at the training gradient scale, a superset of the init one's reads): the charged
+    entries' readings (`InitStructure.charged`) and each op's `Primitive.row_stated`. Over-inclusive: a row read need
+    not move an exponent (exact: per-row premise provenance, todo O32)."""
     own: dict[tuple[str, str], tuple] = {}
     for reading, charging in structure.charged().items():
         for key, op in charging:
@@ -2681,9 +2687,8 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), d.gradient_sized)
     found = {}
     for name, p in d.graph.params.items():
-        uses = [op.output for op in d.graph.ops if op.param is p]
-        rows = ([("forward", t.name) for t in downstream(d.graph, uses)] + [("delta", t.name) for t in uses]
-                + [("param", name)])
+        fed = downstream(d.graph, [op.output for op in d.graph.ops if op.param is p])
+        rows = [(quantity, t.name) for t in fed for quantity in ("forward", "delta")] + [("param", name)]
         if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows))):
             found[name] = premises
     return found

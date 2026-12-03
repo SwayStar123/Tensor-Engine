@@ -1058,9 +1058,9 @@ def test_normalized_residual_lower_matches_the_rule():
 @pytest.mark.parametrize("case", ["members", "fixed members", "grouped", "one member", "untraced"])
 def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_its_spread(case):
     """The block softmax's derivative rows rest on `SPREAD_MEMBERS_DERIVATIVE` where the op states its spread over
-    members known to be
-    several (growing, or a fixed count above one) and read upper only, charging nothing, where it does not state it (a
-    grouped softmax over a position axis) or has one member (weight 1, J = 0) or an untraced fixed count."""
+    members known to be several (growing, or a fixed count above one) and read upper only, charging nothing, where it
+    does not state it (a grouped softmax over a position axis) or has one member (weight 1, J = 0) or an untraced
+    fixed count."""
     g = Graph()
     if case == "grouped":
         x = g.input("x", g.dim("feature"), encoding="dense")
@@ -1109,6 +1109,18 @@ def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation
            CROSS_ENTROPY)
     found = parameterize(derive_for(g, ADAM, init={"W_a": "zero", "W_b": "zero"}), ADAM)
     for name in ("W_a", "W_b", "W_out"):
+        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
+
+
+def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():
+    """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
+    premise its change charges."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    g.loss(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM, init={"W_a": "zero", "W_b": "zero"}), ADAM)
+    for name in ("W_a", "W_b"):
         assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
 
 

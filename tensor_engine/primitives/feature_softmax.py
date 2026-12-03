@@ -49,7 +49,7 @@ class FeatureSoftmax(Primitive):
     first_step_excluded = (
         "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
         "covariance across positions are not derived")
-    assumes = (SPREAD_MEMBERS,)
+    assumes = row_assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
     def keeps_entries(self, op):
@@ -77,9 +77,6 @@ class FeatureSoftmax(Primitive):
             return coupled_examples(op)
         joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
         return super().own_stated(op, assumptions) + ((JOINT_RAY_READING,) if joint else ())
-
-    def row_stated(self, op):
-        return tuple(s for s in self.own_stated(op) if s is SPREAD_MEMBERS)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None

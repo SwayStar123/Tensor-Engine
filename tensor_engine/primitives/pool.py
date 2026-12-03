@@ -100,6 +100,7 @@ class Pool(Primitive):
         return links
 
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
+    row_assumes = (SPREAD_POOLING,)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
@@ -126,9 +127,6 @@ class Pool(Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
-
-    def row_stated(self, op):
-        return (SPREAD_POOLING,)
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
