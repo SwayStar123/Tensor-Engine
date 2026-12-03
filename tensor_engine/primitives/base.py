@@ -1827,8 +1827,10 @@ def lower_premises(op: Op, graph) -> frozenset:
 
 
 def introduced_premises(t: Tensor, graph) -> frozenset:
-    """The premises ``t``'s `premised_base` rests on through its producer's own rule: those the rule gives on its
-    inputs' premised readings stripped of theirs (not one an input's value carries forward)."""
+    """The premises ``t``'s own `premised_base` value is an obligation of: those its producer's rule gives on its
+    inputs' premised readings stripped of theirs, or all of them where the rule places no value without them (a
+    value placed only on an input's premise, as a hyper-residual's carried stream is, `HyperResidual.base_value`);
+    not one an input's value carries forward through a rule that holds without it."""
     from . import of
     base, op = premised_base(t, graph), t.producer
     rule = None if op is None else of(op)
@@ -1836,7 +1838,7 @@ def introduced_premises(t: Tensor, graph) -> frozenset:
         return frozenset()
     read = [premised_base(x, graph) for x in op.inputs]
     own = rule.base_value(op, [None if b is None else b._replace(premises=frozenset()) for b in read], graph)
-    return frozenset() if own is None else base.premises & own.premises
+    return base.premises if own is None else base.premises & own.premises
 
 
 def _input_base(t: Tensor) -> Base | None:
