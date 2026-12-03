@@ -1143,8 +1143,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   period run on a free count of periods) or not, and read sampled only where the hop's map is not extractable: then
   every reach read off the hops, growing row or settled, rests on `crossover.CYCLE_PERSISTS`, and so does every
   row of that derivation (which rows a crossover reaches is read off the sample: each row's `stated`, each design
-  record's and the design's arm record, which states it even with no low-side row; the fuzz gate leaves unresolved the rows
-  of each step whose own reading sampled). One the exact solve refuses or derives to jump, or
+  record's and the design's arm record, which states it even with no low-side row; the fuzz gate leaves unresolved the
+  rows of each step whose own reading sampled). One the exact solve refuses or derives to jump, or
   whose hops are not certified, grow no row periodically, or leave a settled row's slope differing between the
   period's hops, gives no reading: the crossover's rows are mixed, naming the reason. A row
   lowered by all its crossovers is one-sided above, raised by all one-sided below with the mirrored law (negative
