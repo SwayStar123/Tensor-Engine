@@ -176,8 +176,8 @@ class Pool(BaseValue, Primitive):
         """One slot a block (n = 1): its values'. Else, where the values and the logits are fresh maps of one input
         (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at values and logits of
         RMS `LOGIT_SHARE` times their base values', `PREMISED` on the executed output keeping it (`Premise`): the bound is
-        a population moment over the maps' Gaussian draws, not linear in the logit map's constant. A bound that
-        underflows (zero or subnormal) places nothing: None."""
+        a population moment over the maps' Gaussian draws, not linear in the logit map's constant. A logit floor or
+        a bound that underflows (zero or subnormal) places nothing: None."""
         block = op.attrs["block"].base_size
         if block is None:
             return None
@@ -190,6 +190,8 @@ class Pool(BaseValue, Primitive):
             return None
         factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
         floor = LOGIT_SHARE * z.value
+        if floor < sys.float_info.min:
+            return None
         low = factor_v / factor_z * tail_mean(floor, math.log(n)) / math.sqrt(n)
         if not sys.float_info.min <= low < math.inf:
             return None
