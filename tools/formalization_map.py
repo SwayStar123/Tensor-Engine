@@ -1010,7 +1010,8 @@ ASSUMPTION_DISPOSITIONS = {
                                   "of its declared form, checked against the executor on a grid, not proved "
                                   "(`constants.DECLARED_FORMS`)"),
     "moment-matched norm": ("approximation with a stated bound — a non-Gaussian norm mean read from the Gamma law with "
-                            "its energy's mean and variance; relative error below nu / (2k) (`step_constants.norm_root`)"),
+                            "its energy's mean and variance; relative error below 1 - (1 + nu / k)^-1/2 "
+                            "(`step_constants.norm_root`)"),
     "scale-mixture signal": ("conditional modelling assumption, no error bound — a non-Gaussian signal read as a "
                              "Gaussian scale mixture (`step_constants.expected_l1`)"),
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
