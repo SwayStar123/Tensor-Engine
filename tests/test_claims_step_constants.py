@@ -201,7 +201,9 @@ def test_the_norm_mean():
 
 def test_the_norm_root_readings():
     """E sqrt(sum of K i.i.d. energies) for a heavy-tailed entry (a gelu output, kurtosis 7), Gamma-matched and stated:
-    within 1% of Monte Carlo; the Gaussian case is the chi mean and constant energies give sqrt(K), both unstated."""
+    off Monte Carlo by at most the stated bound (`MOMENT_MATCHED_NORM`: both lie in [sqrt(E S / (1 + nu / K)),
+    sqrt(E S)]) plus the draws' band; the Gaussian case is the chi mean and constant energies give sqrt(K), both
+    unstated."""
     from tensor_engine import constants
     r = 1.0
     ms = constants.act_rms("gelu", r) ** 2
@@ -211,7 +213,9 @@ def test_the_norm_root_readings():
     x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
     context = sc.StepContext(None, 1, 1, frozenset())
     heavy = sc.Stat(math.sqrt(ms), abs_mean=constants.act_abs("gelu", r), kurt=kurt)
-    assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.vector_norm(heavy, 8, context), rel=0.01)
+    draws = x.pow(2).sum(1).sqrt().numpy()
+    bound = math.sqrt(8 * ms) * (1 - (1 + (kurt - 1) / 8) ** -0.5)
+    assert abs(draws.mean() - sc.vector_norm(heavy, 8, context)) <= bound + bands.mean(draws)
     assert list(context.stated) == [sc.MOMENT_MATCHED_NORM]
     exact = sc.StepContext(None, 1, 1, frozenset())
     assert sc.vector_norm(sc.Stat(1.0), 8, exact) == sc.chi_mean(8)
