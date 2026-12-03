@@ -73,12 +73,11 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
 
 ROW_LAW = Stated(
     "row cotangent law",
-    "a causal mask's rows, of different key counts K_q, read at their aggregates (`row_pairs`): rho^2, the largest of "
-    "the rows' visible cotangent mean squares, is within a constant of the cotangent's mean square over the visible "
-    "pairs. The score gradient's reading at m = min(queries, keys) is then an upper bound, its 2 (2 + log queries) "
-    "dropped (claims.SOFTMAX_ROW_COUNT `causal_rows`), and a sink gradient's per-query parts are read per unit row "
-    "noise (`causal_sink_noise`, `causal_sink_mean`). A cotangent concentrated on the first rows breaks it "
-    "(tests/test_claims_attention.py, tests/test_causal_rows.py)",
+    "a causal mask's rows (key counts K_q) read at their aggregates (`row_pairs`): the largest row's visible "
+    "cotangent mean square is within a constant of the visible pairs'. The score gradient's reading at m = "
+    "min(queries, keys) is then an upper bound (claims.SOFTMAX_ROW_COUNT `causal_rows`, its log dropped) and a sink "
+    "gradient's parts read per unit row noise (`causal_sink_noise`, `causal_sink_mean`); a cotangent concentrated on "
+    "the first rows breaks it (tests/test_claims_attention.py, tests/test_causal_rows.py)",
     consequence=("softmax_row_count", "softmax_derivative"))
 
 
@@ -91,10 +90,9 @@ def causal_rows(attrs) -> bool:
 DECLARED_EXTENTS = Stated(
     "declared causal extents",
     "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
-    "a trace's, the power law over the traced axes of the sizes its scores executed at (`frontend`, held at each "
-    "axis's third build); its rows' counts are proved for that shape (claims.SOFTMAX_ROW_COUNT) and read only along "
-    "the traced axes (an axis no trace read refuses, `check_rows`). A graph builder's declaration is its own law, "
-    "not checked against an execution",
+    "a trace's power law, over its swept axes, of the sizes its scores executed at (`frontend`); a runtime-only axis "
+    "no trace read refuses (`check_rows`) and a stack axis, never built, reads the law's constant. A graph builder's "
+    "declaration is its own law, unchecked",
     consequence=("softmax_row_count",))
 
 
@@ -399,6 +397,13 @@ def _causal_min(keys: Mono, queries: Mono) -> Mono:
     return count
 
 
+def _proved_min(fact: str, keys: Mono, queries: Mono) -> Mono:
+    """`_causal_min` for a sink aggregate whose ``fact`` claims.SOFTMAX_ROW_COUNT proves."""
+    if fact not in SOFTMAX_ROW_COUNT.facts:
+        raise DerivationError(f"the causal sink rows' `{fact}` aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
+    return _causal_min(keys, queries)
+
+
 def causal_narrows(op, own: PairCounts) -> Fired:
     """Whether a causal mask leaves the rows of a contraction of ``own`` counts other than whole (`Primitive.narrows`):
     whole only where its keys do not outgrow its queries, the visible pairs then covering between half and all of the
@@ -426,9 +431,7 @@ def sink_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     `causal_sink_rows` puts C^4 within a constant of min(queries m, m^4), m = min(queries, keys)."""
     if mask == "none":
         return keys
-    if "causal_sink_rows" not in SOFTMAX_ROW_COUNT.facts:
-        raise DerivationError("the executed causal sink rows' aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
-    m = _causal_min(keys, queries)
+    m = _proved_min("causal_sink_rows", keys, queries)
     return _causal_min(queries + m, m * 4) / 4
 
 
@@ -438,9 +441,7 @@ def sink_noise_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     `causal_sink_noise` puts D^3 within a constant of min(queries, m^3), m = min(queries, keys)."""
     if mask == "none":
         return keys
-    if "causal_sink_noise" not in SOFTMAX_ROW_COUNT.facts:
-        raise DerivationError("the executed causal sink gradient's aggregate is unproved (claims.SOFTMAX_ROW_COUNT)")
-    return _causal_min(queries, _causal_min(keys, queries) * 3) / 3
+    return _causal_min(queries, _proved_min("causal_sink_noise", keys, queries) * 3) / 3
 
 
 def sink_mean_count(mask: str, keys: Mono, queries: Mono) -> Mono:
@@ -449,25 +450,20 @@ def sink_mean_count(mask: str, keys: Mono, queries: Mono) -> Mono:
     `causal_sink_mean` puts C^2 within a constant of min(queries, m^2), m = min(queries, keys)."""
     if mask == "none":
         return keys
-    if "causal_sink_mean" not in SOFTMAX_ROW_COUNT.facts:
-        raise DerivationError("the executed causal sink gradient's coherent aggregate is unproved "
-                              "(claims.SOFTMAX_ROW_COUNT)")
-    return _causal_min(queries, _causal_min(keys, queries) * 2) / 2
+    return _causal_min(queries, _proved_min("causal_sink_mean", keys, queries) * 2) / 2
 
 
 def check_rows(graph: Graph) -> None:
-    """Refuse a causal softmax whose counts are not those of the finished ``graph``'s own scales, which its readers (an
-    attend) took at build: its extents derived again (`base.pair_scale`; a declared one where `executed_pairs` read
-    it so), no axis of the graph's scales one no trace read (`Graph.blind_axes`: its extents' laws do not cover it),
-    and its counts (`row_pairs`) those of its extents (after `Graph.along`, their mapped ones)."""
+    """Refuse a causal softmax whose counts its readers took at build are not the finished ``graph``'s: the graph
+    scales along an axis no trace read (`Graph.blind_axes`), an extent derives to another scale (`base.pair_scale`),
+    or its counts are not its extents' (`row_pairs`)."""
     blind = graph.blind_axes & graph.scaling_axes
     for op in graph.ops:
         if "key_extent" not in op.attrs:
             continue
         if blind:
-            raise DerivationError(f"{op.output.name}: its causal rows' counts are read from its extents' laws over the "
-                                  f"traced axes, and the graph scales along {sorted(blind)}, which no trace read: "
-                                  "trace along them")
+            raise DerivationError(f"{op.output.name}: its causal rows' counts rest on extents traced along the graph's "
+                                  f"axes, and it scales along {sorted(blind)}, which no trace read: trace along them")
         declared = op.attrs.get("declared_extents", ())
         for field, held in (("keys", op.attrs["key_extent"]), ("queries", op.attrs["queries"])):
             scale = pair_scale(graph, op.inputs[0], field)

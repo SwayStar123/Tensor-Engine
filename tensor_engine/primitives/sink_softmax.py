@@ -135,12 +135,13 @@ class SinkSoftmax(Primitive):
         # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
         # p_sink db (claims.SINK_SOFTMAX_NORMALISATION), its rows aggregated at `SINK_KEYS`
         delta=Cat(Do(Require(DX, BOUNDED_CHANGE),
-                     Under(row_premises, present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE),
-                           softmax.VISIBLE)),
+                     in_range(Under(row_premises, present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE),
+                                    softmax.VISIBLE))),
                   Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
                      in_range(Under(sink_premises, Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS)))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
-        backward=(Under(row_premises, claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE), softmax.VISIBLE),),
+        backward=(in_range(Under(row_premises, claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),
+                                 softmax.VISIBLE)),),
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
         # sink's copies, one per key's weight): its coherent part p_sink (1 - p_sink) g at its aggregate `SINK_MEAN`,
         # its independent part, of variance p_sink^2 sum_k p_k^2, at `SINK_NOISE`, each per unit row noise (`ROW_LAW`)

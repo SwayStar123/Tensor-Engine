@@ -757,8 +757,8 @@ _COVERAGE = f"""{_EXECUTED} Tk ≤ Tq →
 
 SOFTMAX_ROW_COUNT = Claim(
     name="softmax_row_count",
-    used_by=("primitives.softmax.row_count, sink_count, sink_noise_count, sink_mean_count and causal_narrows (the counts a causal "
-             "softmax's or sink softmax's rules read, and its contraction's coverage)"),
+    used_by=("primitives.softmax.row_count, sink_count, sink_noise_count, sink_mean_count and causal_narrows (the "
+             "counts a causal softmax's or sink softmax's rules read, and its contraction's coverage)"),
     statement=("Rows of the executed causal softmax indexed by a row map r : Fin R -> Fin T (row i sees the K_i = "
                "r i + 1 keys k <= r i). (i) At constant scores the weights' energy is exactly sum_i 1/K_i. (ii) At "
                "scores whose range on each row's visible keys is at most 2M the score gradient's energy is at most "

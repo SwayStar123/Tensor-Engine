@@ -369,17 +369,18 @@ def test_a_derived_extent_is_read_as_derived_beside_a_declared_one():
     assert softmax.row_stated(probs.attrs) == (softmax.ROW_LAW, softmax.DECLARED_EXTENTS)
 
 
-def _regimes(read) -> set:
-    """The regimes ``read()`` logs (`claims.core.regimes_read`, its forward and change readings')."""
+def _regimes(read, inputs: int | None = None) -> set:
+    """The regimes ``read()`` logs (`claims.core.regimes_read`: forward and change readings', or with ``inputs`` a
+    backward's)."""
     from tensor_engine.claims.core import regimes_read
-    with regimes_read(None) as log:
+    with regimes_read(inputs) as log:
         read()
     return {regime for _, regime in log}
 
 
 def test_every_sink_reading_logs_the_sink_logit_range_at_any_count():
     """Four fixed queries over T keys: every count the sink's rules read is fixed, and still each reading (its weights,
-    the sink change's, the sink gradient's) rests on `SINK_RANGE`. Executed for two queries, visible scores -log T,
+    an input's and the sink's change, the score and sink gradients) rests on `SINK_RANGE`. Executed for two queries, visible scores -log T,
     hidden scores 0 and sink logit 0 (no visible spread, the scores' RMS below 1): the weights and the sink change per
     unit db are Theta(T^-1), not the fixed counts' T^0."""
     from tensor_engine import rules
@@ -392,8 +393,13 @@ def test_every_sink_reading_logs_the_sink_logit_range_at_any_count():
     scales = rules.ParamScales(ONE, ONE, ONE)
     assert SINK_RANGE in _regimes(lambda: rules.forward(op, [ONE], scales, _Ctx()))
     assert SINK_RANGE in _regimes(lambda: rules.delta(op, [ONE], [None], scales, _Ctx()))
+    prop = _Ctx()
+    prop.channel = "prop"
+    assert SINK_RANGE in _regimes(lambda: rules.delta(op, [ONE], [ONE], rules.ParamScales(ONE, None, ONE), prop))
     d = derive(graph)
-    assert SINK_RANGE in own_reading(next(op for op in d.graph.ops if op.kind == "sink_softmax"), d.assumptions)[1]
+    derived = next(op for op in d.graph.ops if op.kind == "sink_softmax")
+    assert SINK_RANGE in _regimes(lambda: rules.backward(derived, [ONE], ONE, scales, None, d.assumptions), 1)
+    assert SINK_RANGE in own_reading(derived, d.assumptions)[1]
     assert op.attrs["keys"] == op.attrs["sink_keys"] == op.attrs["sink_noise"] == op.attrs["sink_mean"] == ONE
     for T in (16, 64, 256):
         scores = torch.zeros(1, 1, 2, T, dtype=torch.float64)
@@ -407,10 +413,10 @@ def test_every_sink_reading_logs_the_sink_logit_range_at_any_count():
 
 
 def _sink_gradient(cotangent) -> torch.Tensor:
-    """The sink logit's gradient from each query row of square causal sink rows at zero scores and sink, under
-    ``cotangent`` (..., queries, keys)."""
-    T = cotangent.shape[-1]
-    change = _sink_change(torch.zeros(1, 1, T, T, dtype=torch.float64), torch.zeros(1, dtype=torch.float64))[0, 0]
+    """The sink logit's gradient from each query row of causal sink rows at zero scores and sink, under ``cotangent``
+    (..., queries, keys)."""
+    scores = torch.zeros(1, 1, *cotangent.shape[-2:], dtype=torch.float64)
+    change = _sink_change(scores, torch.zeros(1, dtype=torch.float64))[0, 0]
     return (change * cotangent).sum(-1)
 
 
@@ -437,6 +443,21 @@ def test_the_sink_gradients_coherent_part_reads_its_own_aggregate():
         assert 1 / 16 <= per_query * T ** (-2 * e) <= 3 < per_query * T ** 2
 
 
+def test_rectangular_sink_rows_coherent_part_reads_its_own_aggregate():
+    """Queries T^3/2 over keys T (min(Tq, m^2) = Tq, the rows' first T a vanishing share): the coherent coefficient's
+    executed mean square per query, sum_q 1/K_q^2 / Tq, is `sink_mean_count`'s C^-2 = T^-3/2 within its band, not
+    the m^-2 = T^-2 of the rows' count."""
+    from tensor_engine.primitives.softmax import sink_mean_count
+    C = sink_mean_count("causal", Mono.of(seq=1), Mono.of(seq=Fraction(3, 2)))
+    assert C == Mono.of(seq=Fraction(3, 4))
+    at_m = []
+    for T in (16, 64, 256):
+        per_query = float(_sink_gradient(torch.ones(int(T ** 1.5), T, dtype=torch.float64)).square().mean())
+        assert 1 / 16 <= per_query * T ** (2 * C.get("seq")) <= 3
+        at_m.append(per_query * T ** 2)
+    assert at_m[-1] > 3 and at_m[-1] > 3 * at_m[0]
+
+
 def test_the_sink_gradient_rests_on_the_row_law():
     """The sink gradient's per-query reading takes each row's noise at the cotangent's visible-pair mean square
     (`ROW_LAW`, logged on the sink's gradient). Square causal rows at zero scores, independent unit signs with the
@@ -460,10 +481,11 @@ def test_the_sink_gradient_rests_on_the_row_law():
 def test_premises_are_selected_from_read_only_attributes():
     """A premise function (`rulelang.Under`) sees the op's attributes read-only (`semantics.premises`): one that writes
     the keys fails instead of changing the count the rule reads, and flipping the declared-extents flag changes what
-    the readings state, never their answer."""
+    the readings state, never their answer. The view is shallow: an attribute's own contents are not frozen."""
+    from dataclasses import replace
     from types import SimpleNamespace
     from tensor_engine import rules
-    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.assumptions import Assumptions, BroadcastMean
     from tensor_engine.primitives.softmax import DECLARED_EXTENTS
     from tensor_engine.rulelang import NOTHING, Attr, Need, RuleSet, Under, semantics
     from tests.test_claims_attention import _Ctx
@@ -482,7 +504,10 @@ def test_premises_are_selected_from_read_only_attributes():
         reads = {}
         for flag in ((), ("keys",)):
             op.attrs["declared_extents"] = flag
-            reads[flag] = (rules.delta(op, [ONE], [ONE], scales, _Ctx()), rules.backward(op, [ONE], ONE, scales, None,
-                           Assumptions()), _regimes(lambda: rules.delta(op, [ONE], [ONE], scales, _Ctx())))
-        assert reads[()][:2] == reads[("keys",)][:2]
-        assert DECLARED_EXTENTS in reads[("keys",)][2] - reads[()][2]
+            ctx = _Ctx(replace(Assumptions(), broadcast_means=((op.output.name, BroadcastMean(ONE, "unit")),)))
+            reads[flag] = ((rules.forward(op, [ONE], scales, ctx), rules.delta(op, [ONE], [ONE], scales, ctx),
+                            rules.backward(op, [ONE], ONE, scales, None, ctx.assumptions),
+                            rules.param_activation(op, [ONE], ctx.assumptions) if kind == "sink_softmax" else None),
+                           _regimes(lambda: rules.delta(op, [ONE], [ONE], scales, ctx)))
+        assert reads[()][0] == reads[("keys",)][0]
+        assert DECLARED_EXTENTS in reads[("keys",)][1] - reads[()][1]

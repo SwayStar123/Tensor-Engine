@@ -18,18 +18,17 @@ and now reads queries, its contraction narrowed (visible-pair and whole-tensor R
 [e^{-8M} / 16, 6 e^{8M}]): square rms T^-1, not the T^-2 of reading the count twice (`softmax.sink_count`).
 Causal rows over queries and keys scaled on independent axes now refuse (min of two power laws differs by ray).
 Round 2: the counts are read from the executed shape where the graph derives it (`softmax.executed_pairs`: two
-executed queries with default counts read T, off by a power; a declaration other than the derived extents refuses);
-an extent it does not derive is read as declared and stated (`declared causal extents`), unchecked against execution. The sink gradient's
+executed queries with default counts read T, off by a power; a declaration other than the derived extents refuses).
+An extent it does not derive is read as declared and stated (`declared causal extents`). The sink gradient's
 independent part has its own aggregate, D^3 = Tq / sum K_q^-3 ~ min(Tq, m^3) (`causal_sink_noise`; square rms
 T^-1/2, not T^-3/2), and the sink readings state `sink logit range` (rows of zero spread log T below the sink have
 p_sink = 1/2). Square rows stay whole on `causal_coverage` (visible pairs between half and all of Tq Tk).
-Round 3: a count is read only from an extent law over the axes the derivation runs along: a trace's declaration is its
-fitted law over the traced axes (a fixed-length trace declares T = Θ(1), not reusable along T ∝ width), a graph scaling
-along an axis no trace read refuses, and every finished graph re-derives its extents (`base.retake` ->
-`softmax.check_rows`; queries recorded after build left the counts at Θ(1)). The sink gradient's coherent part
--p_sink sum_k p_k g_k reads its own aggregate, sum 1/K_q^2 ~ 1 + Tq / m^2 (`causal_sink_mean`, within
-[e^{-8M} / 16, 3 e^{4M}]): square rms T^-1/2 per query, not the m^-1 read before; both sink-gradient parts rest on the
-row law, and every sink reading, the forward included, logs `sink logit range` at any count.
+Round 3: a trace declares its fitted law over its swept axes (fixed length: T = Θ(1)); a graph scaling along an axis
+no trace read refuses, and every finished graph re-derives its extents (`softmax.check_rows`, from `base.retake`:
+queries recorded after build had left the counts at Θ(1)). A stack axis, never built, reads the law's constant
+(stated). The sink gradient's coherent part reads its own aggregate, sum 1/K_q^2 ~ 1 + Tq / m^2 (`causal_sink_mean`):
+per query T^-1/2 on square rows, not m^-1. Both its parts rest on the row law; every sink reading logs `sink logit
+range`.
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
