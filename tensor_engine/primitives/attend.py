@@ -16,8 +16,8 @@ from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
-from ..graph import Graph, Tensor, total_size
-from ..lipschitz import OpBound, extent, least, spread
+from ..graph import Graph, Tensor, same_count, total_size
+from ..lipschitz import OpBound, extent, layout_of, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
@@ -61,6 +61,17 @@ class Attend(Primitive):
 
     def keeps_entries(self, op):
         return False
+
+    def output_layout(self, op):
+        """`attend` sums (lead, queries, keys, *probs dims) against (lead, keys, *value dims) over the keys."""
+        probs, values = op.inputs
+        p, v = layout_of(probs), layout_of(values)
+        refs = op.graph.position_extents
+        if (p is None or v is None or len(p) != 3 + len(probs.dims) or p[3:] != probs.dims
+                or len(v) != 2 + len(values.dims) or v[2:] != values.dims
+                or not same_count(p[0], v[0], refs) or not same_count(p[2], v[1], refs)):
+            return None
+        return (p[0], p[1], *values.dims)
 
     def key_consumed(self, op):
         return (0,)                         # the weights' keys summed against the values

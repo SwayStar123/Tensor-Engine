@@ -16,6 +16,7 @@ from tensor_engine.counts import Positions, position_counts
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives import of
+from tensor_engine.primitives.reshape import effective_selection
 from tensor_engine.primitives.base import visible_keys
 from tensor_engine.rulelang.lean import dispatch
 from tensor_engine.torch_ops import indexed_bias
@@ -305,6 +306,28 @@ def test_a_slice_that_can_become_empty_has_no_rms_rule():
     empty = model.execute(op, [torch.ones(1, 8, 3)], 0)
     assert empty.shape == (1, 0, 3) and empty.square().mean().isnan()
     _assert_selection_rms_undetermined(graph, op)
+
+
+def test_a_crop_empty_only_at_small_extents_derives_and_the_executor_refuses_them():
+    """slice(2, None) keeps n - 2 >= n / 3 of every nonempty extent: its rule reads the extent's growth, and an execution
+    at an extent it empties is refused; a crop empty at every extent has no rule."""
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    op = graph.slice(x, (d,), "tail", position_index=(1, slice(2, None))).producer
+    for base, n in ((8, 8), (2, 2)):
+        model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}, base_seq=base))
+        if n > 2:
+            assert model.execute(op, [torch.ones(1, n, 3)], 0).shape == (1, n - 2, 3)
+            continue
+        with pytest.raises(ValueError, match="reshape RMS requires a nonempty output"):
+            model.execute(op, [torch.ones(1, n, 3)], 0)
+    selection = effective_selection(op)
+    assert selection is not None and selection.input == selection.output == Mono.of(width=1) + d.size
+    empty = Graph(seq=Mono.of(width=1))
+    e = empty.dim("d", base_size=3)
+    never = empty.slice(empty.input("x", e, encoding="dense"), (e,), "never", position_index=(1, slice(3, 2))).producer
+    _assert_selection_rms_undetermined(empty, never)
 
 
 def test_selection_uses_its_fixed_traced_reference_extent():

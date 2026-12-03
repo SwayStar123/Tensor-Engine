@@ -373,6 +373,9 @@ class HyperResidual(Primitive):
                        r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
                        also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
 
+    def output_layout(self, op):
+        return self.common_lead_layout(op)       # `hyper_update` mixes and writes on the inputs' common lead
+
     def run(self, op, xs, w, ctx):
         from ..torch_ops import hyper_update
         return hyper_update(*xs, factor=ctx.factor(op))

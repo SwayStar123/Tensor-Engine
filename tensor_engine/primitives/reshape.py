@@ -923,8 +923,8 @@ def _selected_size(index, source: Mono, exact: int | None, extent):
         start, stop = index.start, index.stop
         if start is not None and start < 0 and stop is not None and stop >= 0:
             return None      # a negative start can overtake a fixed stop
-        if not range(1)[index]:
-            return None
+        if not range(1 + max(abs(start or 0), abs(stop or 0)))[index]:
+            return None      # empty at every large extent; an empty crop at a small one is refused by `run`
         grows = (start is None or start >= 0) and (stop is None or stop < 0)
         if not grows and (limit := len(range(1)[index])) == len(range(max(2, abs(start or 0), abs(stop or 0)))[index]):
             count = limit

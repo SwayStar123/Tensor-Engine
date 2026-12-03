@@ -685,6 +685,9 @@ class Route(Primitive):
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def output_layout(self, op):
+        return self.common_lead_layout(op)       # `torch_ops.route` gathers members on the inputs' common lead
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),

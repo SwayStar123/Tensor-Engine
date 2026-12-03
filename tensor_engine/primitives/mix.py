@@ -31,8 +31,8 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOM
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, extent, factor, least
+from ..graph import Dim, Graph, Tensor, as_dims, same_layout
+from ..lipschitz import OpBound, extent, factor, layout_of, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
@@ -322,6 +322,23 @@ class Mix(Primitive):
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies)
 
+    def output_layout(self, op):
+        """`mix_values`' axes: (lead[, keys], *targets, *rest) from the weights' (lead, *over, *targets) and the values'
+        (lead[, keys], *over, *rest), in ``values_order``."""
+        weights, values = op.inputs
+        w, x = layout_of(weights), layout_of(values)
+        if w is None or x is None:
+            return None
+        if "values_order" in op.attrs:
+            x = tuple(x[k] for k in op.attrs["values_order"])
+        lead_w, lead_x = len(w) - len(weights.dims), len(x) - len(values.dims)
+        keyed = op.attrs.get("keys") is not None
+        refs = op.graph.position_extents
+        if (w[lead_w:] != weights.dims or x[lead_x:] != values.dims or lead_x != lead_w + keyed
+                or not same_layout(w[:lead_w], x[:2] + x[2 + keyed:lead_x] if keyed else x[:lead_x], refs)):
+            return None
+        return (*x[:lead_x], *op.attrs["targets"], *values.dims[len(op.attrs["over"]):])
+
     def capture_law(self, op, laws, scales):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
         return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]
@@ -587,6 +604,7 @@ class Mix(Primitive):
         order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(values.axes) if axis.role == role]
         if roles != [roles[k] for k in order]:
             y.producer.attrs["values_order"] = tuple(order)
+            y.layout = self.output_layout(y.producer)
         return Value(y, list(values.axes[:lead]) + list(values.axes[lead + 1:]))
 
     # ----- validation ----------------------------------------------------------------------------------------------

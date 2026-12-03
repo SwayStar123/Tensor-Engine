@@ -121,6 +121,52 @@ def exact_count(expr: CountExpr, position_extents=None) -> int | None:
         return None
 
 
+def same_count(a: CountExpr, b: CountExpr, position_extents=None) -> bool:
+    """Whether two count expressions are equal at every shape: equal fixed values, or one polynomial normal form."""
+    if a == b:
+        return True
+    fixed = exact_count(a, position_extents), exact_count(b, position_extents)
+    if None not in fixed:
+        return fixed[0] == fixed[1]
+    return _polynomial(a, position_extents) == _polynomial(b, position_extents)
+
+
+def _polynomial(expr: CountExpr, position_extents) -> frozenset:
+    """``expr`` as {monomial: coefficient}, a monomial a frozenset of (atom, power): sums and products expanded, fixed
+    parts folded, every other node an atom over its arguments' normal forms."""
+    one = frozenset()
+    if (fixed := exact_count(expr, position_extents)) is not None:
+        return frozenset({(one, fixed)} if fixed else ())
+    if isinstance(expr, tuple) and expr[0] in ("add", "mul"):
+        terms = {one: 0 if expr[0] == "add" else 1}
+        for arg in expr[1:]:
+            part = dict(_polynomial(arg, position_extents))
+            if expr[0] == "add":
+                for key, coefficient in part.items():
+                    terms[key] = terms.get(key, 0) + coefficient
+            else:
+                product = {}
+                for (left, x), (right, y) in itertools.product(terms.items(), part.items()):
+                    powers = dict(left)
+                    for atom, power in right:
+                        powers[atom] = powers.get(atom, 0) + power
+                    key = frozenset(powers.items())
+                    product[key] = product.get(key, 0) + x * y
+                terms = product
+        return frozenset((key, coefficient) for key, coefficient in terms.items() if coefficient)
+    if isinstance(expr, tuple) and expr[0] != "input":
+        expr = (expr[0], *(arg if arg is None or isinstance(arg, (bool, float)) else _polynomial(arg, position_extents)
+                           for arg in expr[1:]))
+    return frozenset({(frozenset({(expr, 1)}), 1)})
+
+
+def same_layout(a: tuple | None, b: tuple | None, position_extents=None) -> bool:
+    """Whether two physical layouts place the same feature dims and equal counts (`same_count`) on every axis."""
+    return (a is not None and b is not None and len(a) == len(b)
+            and all(x == y or not isinstance(x, Dim) and not isinstance(y, Dim) and same_count(x, y, position_extents)
+                    for x, y in zip(a, b)))
+
+
 def least_count(expr: CountExpr) -> int:
     """A lower bound on ``expr`` at every shape: its sums and products of fixed values, any other leaf a count >= 0."""
     if isinstance(expr, tuple) and expr[0] in ("add", "mul"):
@@ -692,8 +738,7 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        extent_graph = self if kind in ("reshape", "concat", "contract") else None
-        op = Op(kind, inputs, None, param, attrs, graph=extent_graph)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, graph=self)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

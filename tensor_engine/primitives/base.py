@@ -75,7 +75,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
+from ..graph import AVERAGED, DENSE, Dim, same_layout
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -468,9 +468,21 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         if self.layout_preserving:
             layouts = [tensor.physical_layout for tensor in op.inputs]
-            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+            refs = None if op.graph is None else op.graph.position_extents
+            if layouts and layouts[0] is not None and all(same_layout(layout, layouts[0], refs) for layout in layouts[1:]):
                 return layouts[0]
         return None
+
+    def common_lead_layout(self, op):
+        """(lead, *output dims) where every input executes as (lead, *its dims): an op broadcasting on a common lead."""
+        from ..lipschitz import layout_of
+        layouts = [layout_of(t) for t in op.inputs]
+        if any(layout is None or layout[len(layout) - len(t.dims):] != t.dims for layout, t in zip(layouts, op.inputs)):
+            return None
+        leads = [layout[:len(layout) - len(t.dims)] for layout, t in zip(layouts, op.inputs)]
+        if not all(same_layout(lead, leads[0], op.graph.position_extents) for lead in leads[1:]):
+            return None
+        return (*leads[0], *op.output.dims)
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
@@ -480,7 +492,8 @@ class Primitive:
         from ..lipschitz import layout_of
         positions = position_map(op)
         kept = positions.gathers or positions.keeps
-        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
+        refs = None if op.graph is None else op.graph.position_extents
+        return layout if kept and all(same_layout(layout_of(x), layout, refs) for x in op.inputs[1:]) else None
 
     def index_map(self, op: Op) -> IndexMap:
         """How each output entry reads each input's positions and features (`index_maps.IndexMap`), whence each tensor's
