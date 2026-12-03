@@ -1305,10 +1305,10 @@ CONCAT_BACKWARD_SLICE = Claim(
     statement=("An injective slice of a cotangent of n entries into m positive entries has mean square at most "
                "C times that of the cotangent when n <= C m. A uniform count ratio gives upper exponent g. "
                "A nonzero cotangent supported on the slice attains C = n/m. A small part can violate the count "
-               "premise as sizes grow, and its entries can lack energy at init or in training."),
+               "premise as sizes grow, and its entries can lack energy at init or in training: the lower side is "
+               "`concat part energy`, stated."),
     terms=((('x', F(1)),),),
     terms_kind="bound",
-    unattained="a part's slice can have no gradient energy even when its count is proportional",
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → ℝ) (C : ℝ), 0 < (m : ℝ) →
   Function.Injective σ → (n : ℝ) ≤ C * m →
@@ -1380,7 +1380,7 @@ CONCAT_BACKWARD_SCATTER = Claim(
                "attains the bound. The slice can have no energy or its copies can cancel at init or in training."),
     terms=((("g", F(1)), ("gain_count", F(1, 2))),),
     terms_kind="bound",
-    unattained="a part's gradient can vanish or its broadcast copies can cancel",
+    unattained="a diluted part's slice need not reach the bound, and broadcast copies can cancel",
     lean_identity="""
 ∀ (m n p r : ℕ) (slice : Fin m → Fin n) (copy : Fin m → Fin p) (g : Fin n → ℝ),
   Function.Injective slice → (∀ j, (Finset.univ.filter fun i => copy i = j).card ≤ r) →

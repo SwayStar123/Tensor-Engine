@@ -8,7 +8,8 @@ from typing import Literal, NamedTuple, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import CONCAT_SCATTER_COUNTS, CONCAT_SLICE_COUNTS, INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated
+from ..assumptions import (CONCAT_PART_ENERGY, CONCAT_SCATTER_COUNTS, CONCAT_SLICE_COUNTS, INPUT_PROPORTIONAL_UPDATE,
+                           GradientScale, Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
 from ..counts import CountAnalysis
@@ -81,6 +82,28 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
         if not any(slot[0] == "param" for slot in linked) or any(slot[0] == "out" for slot in linked):
             return False
     return True
+
+
+def alike_slices(op: Op, graph: Graph) -> bool:
+    """Whether a feature concat's parts get alike cotangent slices at init: it has readers, all contracting the joined
+    axis against a weight random at init (a zero-init reader's grown rows follow each part's activation; the loss
+    weighs the parts as its targets do). A positions concat's slices rest on `CONCAT_PART_ENERGY` alone."""
+    if op.attrs["along"] == "positions":
+        return True
+    readers = [r for r in graph.ops if op.output in r.inputs]
+    return bool(readers) and op.output not in graph.loss_inputs and contracts_joined_axis(op, readers) and \
+        not any(r.param is not None and provenance.zero_at_init(r.param) for r in readers)
+
+
+def _attained_scatter(op: Op, graph: Graph) -> frozenset[int]:
+    """The parts whose scatter reads g attained: at alike slices, neither diluted (gain count 1) nor broadcast (its
+    copies' cotangents could cancel)."""
+    if not alike_slices(op, graph):
+        return frozenset()
+    geometry = concat_layout(op) if op.attrs["along"] == "features" else None
+    fibres = geometry.fibres if geometry is not None else ((),) * len(op.inputs)
+    return frozenset(i for i, (gain, fibre) in enumerate(zip(concat_counts(op).gain_counts, fibres))
+                     if gain == ONE and not fibre)
 
 
 class Concat(Gather, Primitive):
@@ -171,11 +194,13 @@ class Concat(Gather, Primitive):
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis, joined=axes[0])
 
     def own_stated(self, op, assumptions=None):
-        # The consumer-built slice diagnostic applies to feature concat in training.
+        # The consumer-built slice diagnostic applies to feature concat in training; a scatter read attained
+        # (`unattained_inputs`) rests on its part's energy.
+        energy = (CONCAT_PART_ENERGY,) if not concat_counts(op).slice and _attained_scatter(op, op.graph) else ()
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
-            return ()
-        return self.assumes
+            return energy
+        return self.assumes + energy
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
@@ -225,6 +250,10 @@ class Concat(Gather, Primitive):
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
                                             f"{along}")
+
+    def unattained_inputs(self, op, claim, graph):
+        # the scatter attains g (`CONCAT_PART_ENERGY`) only at alike slices, for a part neither diluted nor broadcast
+        return frozenset(range(len(op.inputs))) - _attained_scatter(op, graph)
 
     def reads_visible_entries(self, op):
         # joined along keys, a masked part's share is its visible keys' (`concat_counts`)

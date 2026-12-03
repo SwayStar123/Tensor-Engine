@@ -486,7 +486,7 @@ def routeFlip : Expr :=
 
 /-- `primitives.route.PRODUCT` -/
 def routeProduct : Expr :=
-  (.sum routeDaDb routeTop)
+  (.sum routeDaDb routeGain)
 
 /-- `primitives.route.HELD` -/
 def routeHeld : Expr :=

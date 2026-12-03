@@ -308,17 +308,18 @@ def test_a_slice_that_can_become_empty_has_no_rms_rule():
     _assert_selection_rms_undetermined(graph, op)
 
 
-def test_a_crop_empty_only_at_small_extents_derives_and_the_executor_refuses_them():
-    """slice(2, None) keeps n - 2 >= n / 3 of every nonempty extent: its rule reads the extent's growth, and an execution
-    at an extent it empties is refused; a crop empty at every extent has no rule."""
+@pytest.mark.parametrize("index,small", [(slice(2, None), 2), (slice(2, -1), 3)], ids=["tail", "inner"])
+def test_a_position_slice_empty_only_at_small_extents_derives_and_the_executor_refuses_them(index, small):
+    """slice(2, None) and slice(2, -1) keep n - 2 and n - 3 of n positions: their rule reads the extent's growth, and
+    an execution at an extent they empty is refused; a slice empty at every extent has no rule."""
     graph = Graph(seq=Mono.of(width=1))
     d = graph.dim("d", base_size=3)
     x = graph.input("x", d, encoding="dense")
-    op = graph.slice(x, (d,), "tail", position_index=(1, slice(2, None))).producer
-    for base, n in ((8, 8), (2, 2)):
-        model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}, base_seq=base))
-        if n > 2:
-            assert model.execute(op, [torch.ones(1, n, 3)], 0).shape == (1, n - 2, 3)
+    op = graph.slice(x, (d,), "tail", position_index=(1, index)).producer
+    for n in (8, small):
+        model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}, base_seq=n))
+        if n > small:
+            assert model.execute(op, [torch.ones(1, n, 3)], 0).shape == (1, len(range(n)[index]), 3)
             continue
         with pytest.raises(ValueError, match="reshape RMS requires a nonempty output"):
             model.execute(op, [torch.ones(1, n, 3)], 0)

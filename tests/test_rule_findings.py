@@ -21,7 +21,8 @@ from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSI
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import orders
 from tensor_engine.calculus import Elementwise, transform_rule_data
-from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
+from tensor_engine.claims import (CONCAT_BACKWARD_SCATTER, CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA,
+                                  SDE_MOMENT_CANDIDATE)
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.grades import MARK
@@ -35,6 +36,8 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import matched_horizon, schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.bounds import UPPER
+from tensor_engine.solve import unattained_reasons
 from tensor_engine.validate import conformance, fired, off, powered_seeds
 from tests import bands
 from tests import references as ref
@@ -1150,10 +1153,17 @@ def _concat_checks(monkeypatch, c_axes: dict, c_base: int, frozen=None, **kwargs
                          ids=["equal", "quarter", "fixed"])
 def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
     """Parts n and n (null), n and n/4, n and a fixed k (a conditioning embedding): forward, per-part gradients,
-    parameter gradients and one-step changes all at the engine's exponents."""
+    parameter gradients and one-step changes all at the engine's exponents. The fixed part's slice reads its proved
+    envelope (claims.CONCAT_BACKWARD_SCATTER), which a diluted part need not reach: its eps alone stays undetermined."""
     checks = _concat_checks(monkeypatch, c_axes, c_base)
     assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
-    assert off(list(checks.values()), CONCAT_SIZES) == []
+    left = off(list(checks.values()), CONCAT_SIZES)
+    if not c_axes:
+        (damped,) = left
+        assert damped.startswith("damped  W_c") and "UNDETERMINED" in damped
+        assert damped.endswith(f"the unattained `{CONCAT_BACKWARD_SCATTER.name}`")
+        left = []
+    assert left == []
 
 
 def test_the_concat_gate_fires_on_a_mutated_init(monkeypatch):
@@ -1175,10 +1185,16 @@ def test_concat_dilution_is_size_weighted(monkeypatch):
     for key in (("forward", "y"), ("delta", "y")):
         assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(null[key].engine) < 1e-9
         assert off([diluted[key], null[key]], CONCAT_SIZES) == []
-        # the reading the dilution refutes (0) is missed by its gap from the engine's, less the allowance
-        refuted = {**diluted, key: replace(diluted[key], engine=0.0)}
-        miss = abs(diluted[key].engine) - CONCAT_SIZES
-        assert any(f.startswith(str(refuted[key])) for f in fired(list(refuted.values()), miss))
+    # the reading the dilution refutes (0) is missed by its gap from the engine's, less the allowance
+    key = ("forward", "y")
+    refuted = {**diluted, key: replace(diluted[key], engine=0.0)}
+    miss = abs(diluted[key].engine) - CONCAT_SIZES
+    assert any(f.startswith(str(refuted[key])) for f in fired(list(refuted.values()), miss))
+    # the trained part c is diluted: its gradient reads the envelope only (claims.CONCAT_BACKWARD_SCATTER), so y's
+    # change, sized on it, is an upper bound the refuted reading does not violate
+    assert diluted[("delta", "y")].side == UPPER
+    d = derive_for(_concat_graph({}, "W_h"), ADAM)
+    assert unattained_reasons(d, "W_c") == (CONCAT_BACKWARD_SCATTER.name,)
 
 
 def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:
@@ -1445,9 +1461,9 @@ def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int 
     return [log_slope(CONCAT_RATIOS, np.sqrt(energy[:, col])) for col in range(len(names))]
 
 
-def _step_change_slope_draws(graph, optimizer, d, name: str) -> list[float]:
+def _step_change_slope_draws(graph, optimizer, d, name: str, steps: int = 4) -> list[float]:
     """The width slope of ``name``'s rms change (`_step_change_energy`), one per seed: independent slope draws."""
-    return [log_slope(CONCAT_RATIOS, np.sqrt(_step_change_energy(graph, optimizer, d, (name,), seed)[:, 0]))
+    return [log_slope(CONCAT_RATIOS, np.sqrt(_step_change_energy(graph, optimizer, d, (name,), seed, steps)[:, 0]))
             for seed in range(SETS)]
 
 
@@ -1504,7 +1520,9 @@ MUON_HEAD = calculus.Assignment([(lambda p, _: p.name == "W_out", MUON, None), (
 
 
 def test_a_diluted_part_under_a_deciding_head_is_reported():
-    """The slice envelope allows all the cotangent energy in c. The zero-init SGD head builds a proportional slice."""
+    """The slice envelope allows all the cotangent energy in c. The zero-init SGD head builds a proportional slice.
+    Measured after 8 steps: the zero-init head's grown part takes them to reach the built slice (slopes at 4, 8 and 16
+    steps on seeds 100-: -0.87, -0.99, -1.00, a plateau from 8)."""
     graph = _trained_diluted_part()
     d = derive_for(graph, SGD, init_independent_of=("depth",), init={"W_out": "zero"})
     op = d.graph.tensors["y"].producer
@@ -1514,7 +1532,7 @@ def test_a_diluted_part_under_a_deciding_head_is_reported():
     assert (built - whole).get("width") == Fraction(-1, 2)
     gap = float((envelope - built).get("width"))
     assert INPUT_PROPORTIONAL_UPDATE not in d.stated and _concat_gaps(d) == [("W_c",)]
-    slopes = _step_change_slope_draws(graph, SGD, d, "W_c")
+    slopes = _step_change_slope_draws(graph, SGD, d, "W_c", steps=8)
     assert abs(np.mean(slopes) - (float(d.delta["W_c"].get("width")) - gap)) < bands.mean(slopes), slopes
 
 

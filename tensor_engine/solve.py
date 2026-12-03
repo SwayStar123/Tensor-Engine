@@ -4168,7 +4168,10 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
             if read is None or not above_somewhere(read, slice_):
                 continue
-            params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
+            params = tuple(sorted(name for name in upstream_params([t])
+                                  if name in d.params and _gradient_sized(d, optimizer, geometry, name)))
+            if not params:      # no coefficient upstream reads the over-read gradient
+                continue
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
                 f"above the {slice_} its readers build (their updates' columns alike or proportional to the parts', "

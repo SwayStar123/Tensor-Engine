@@ -771,7 +771,7 @@ def reshape_backward_repeated_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
-/-- An injective slice of a cotangent of n entries into m positive entries has mean square at most C times that of the cotangent when n <= C m. A uniform count ratio gives upper exponent g. A nonzero cotangent supported on the slice attains C = n/m. A small part can violate the count premise as sizes grow, and its entries can lack energy at init or in training.
+/-- An injective slice of a cotangent of n entries into m positive entries has mean square at most C times that of the cotangent when n <= C m. A uniform count ratio gives upper exponent g. A nonzero cotangent supported on the slice attains C = n/m. A small part can violate the count premise as sizes grow, and its entries can lack energy at init or in training: the lower side is `concat part energy`, stated.
     Used by: rules.backward (concat: each part gets its slice of the output gradient).
     Read by (generated): primitives.concat.Concat.rule_set.backward. -/
 def concat_backward_slice_identity : Prop :=

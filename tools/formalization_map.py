@@ -482,6 +482,8 @@ ASSUMPTION_DISPOSITIONS = {
     "selection energy": "conditional modelling assumption — the selection retains a uniform positive fraction of the input energy",
     "concat slice counts": "structural count premise — each unbroadcast part has the whole output's count exponent",
     "concat scatter counts": "conditional count premise — the model's gain count bounds the executed r M / P",
+    "concat part energy": ("conditional modelling assumption — a part's cotangent slice keeps a uniform positive "
+                           "fraction of the whole's mean square"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "

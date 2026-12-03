@@ -218,15 +218,17 @@ class Unattained:
 
     def inputs(self, op: Op, used, direction: str) -> frozenset[int]:
         """The inputs of op whose results rest on an unattained reading among ``used``: those its claims' backward
-        keys flow to (``in<name>: ``; every one for an unlisted term), every one for another direction."""
+        keys flow to (``in<name>: ``; every one for an unlisted term or exchangeable inputs), every one for another
+        direction."""
         found: set[int] = set()
         every = frozenset(range(max(1, len(op.inputs))))
         names = input_names(op)
+        exchangeable = primitives.of(op).rule_set.exchangeable     # every input's slot is role input 0
         for claim in dict.fromkeys(used):        # (a claim's hash reads all its terms)
             if claim.unattained:
                 found |= primitives.of(op).unattained_inputs(op, claim, self.graph)
             for key in self.upper(claim, op, direction):
-                if direction != "backward" or key.role is None:
+                if direction != "backward" or key.role is None or exchangeable:
                     found |= every
                 else:
                     found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))

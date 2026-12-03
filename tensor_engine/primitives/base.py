@@ -469,7 +469,8 @@ class Primitive:
         if self.layout_preserving:
             layouts = [tensor.physical_layout for tensor in op.inputs]
             refs = None if op.graph is None else op.graph.position_extents
-            if layouts and layouts[0] is not None and all(same_layout(layout, layouts[0], refs) for layout in layouts[1:]):
+            if layouts and layouts[0] is not None and \
+                    all(same_layout(layout, layouts[0], refs) for layout in layouts[1:]):
                 return layouts[0]
         return None
 
