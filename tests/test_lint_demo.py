@@ -182,7 +182,8 @@ EXPECTED = {
     "hf_vit": [*VIT_GAUGES, VIT_REDUNDANT],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
-    "hf_vit_fixed_heads": [*unresolved(WIDTH_RAYS), ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
+    "hf_vit_fixed_heads": [*unresolved(WIDTH_RAYS),
+                           ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2], VIT_REDUNDANT],
     "timm_vit": [*TIMM_GAUGES, TIMM_REDUNDANT],
@@ -191,14 +192,16 @@ EXPECTED = {
                                "2.5e-07 over the probe builds, a power law width^-1")
                               for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), *TIMM_GAUGES, TIMM_REDUNDANT],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
-    "timm_vit_fixed_heads": [*unresolved(WIDTH_RAYS), ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
+    "timm_vit_fixed_heads": [*unresolved(WIDTH_RAYS), ("vanishing", ("model.blocks.0.attn.qkv.weight",)),
+                             TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:],
                              TIMM_REDUNDANT],
     "hf_gpt2": [GPT2_REDUNDANT],
-    "hf_mixtral": [*unresolved(WIDTH_RAYS), MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
-        "input_layernorm.weight", "mlp.experts.down_proj",
-        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
+    "hf_mixtral": [*unresolved(WIDTH_RAYS), MARGIN, MOE_GAUGES[0], ("gauge", (
+        MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+            "input_layernorm.weight", "mlp.experts.down_proj",
+            *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
     "hf_qwen3_moe": [*unresolved(WIDTH_RAYS), MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, *unresolved(WIDTH_RAYS), MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_qwen3_moe_experts": [*unresolved(EXPERT_RAYS), *raw_experts(QK_NORM_ONE_SIDED)],
@@ -241,7 +244,7 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", EXPECTED)
-def test_lint_demo(name):
+def test_lint_demo(name, monkeypatch):
     require_pinned(PACKAGES[name.split("_")[0]])
     expected = EXPECTED[name]
     if isinstance(expected, str):
@@ -253,11 +256,18 @@ def test_lint_demo(name):
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
     else:
-        model = traced(name)
+        model, derived = traced(name), []
+        derive = solve.derive_for
+        monkeypatch.setattr(solve, "derive_for", lambda *args, **kwargs: derived.append(derive(*args, **kwargs))
+                            or derived[-1])
         found = lint(model, **CASES[name].lint)
+        (derivation,) = derived
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
-    every = set(model.graph.params)
-    assert [(f.kind, EVERY if f.kind == "unresolved" and every <= set(f.params) else f.params)
+    # `EVERY`: the rays kept at the order's point with no rule moved, whose findings name every parameter and factor
+    every = tuple(sorted(solve._moved_owners(derivation, None)))
+    unmoved = {ray for ray, unresolved in derivation.coupled_unmet.items() if unresolved.moved is None}
+    assert [(f.kind, EVERY if f.kind == "unresolved" and f.params == every
+             and f.scaling.removeprefix("the order's point kept on the ray ") in unmoved else f.params)
             for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
         assert any("3.14x the base width" in f.reason and f.reason.endswith("may lie before it") for f in found)

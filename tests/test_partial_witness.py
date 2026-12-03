@@ -36,8 +36,8 @@ def test_the_point_does_not_hang_on_the_order_the_desiderata_are_asked_in(monkey
 
 def test_the_necessary_conditions_are_the_feasibility_check_whatever_the_witnesses():
     """A requirement with no witnessed term is asked at its necessary condition in both systems: infeasible there, the
-    desiderata are refuted (a conflict) though the other rows' witnessed forms are feasible, so adding a witness
-    cannot create the only check; with no row asked only at its bound, nothing is opened."""
+    desiderata are refuted (a conflict) whatever the witnessed rows admit, so adding a witness cannot create the only
+    check; with no row asked only at its bound, nothing is opened."""
     unwitnessed = Desideratum.of("nondegenerate", "w read", lower([upper_only(Affine.var(Var("mu", "w")))], "w read",
                                                                   unwitnessed=True), Below(), None)
     rows = (_row("x"), unwitnessed)

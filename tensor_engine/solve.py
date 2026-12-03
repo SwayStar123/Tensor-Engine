@@ -298,12 +298,10 @@ class Build:
         which suffice, or, ``necessary``, every one at its necessary condition (`Desideratum.at_bound`), which a stable
         point meeting them must meet whatever the witnesses; both with those no witnessed term reaches (`unwitnessed`)
         at their necessary condition, the most any point can be asked of them."""
-        if not necessary:
-            rows = self.desiderata + self.unwitnessed
-            return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
-        # pruned again from the built rows: a necessary condition no longer implies what its witnessed form pruned
+        # necessary: pruned again from the built rows, a necessary condition no longer implying what its witnessed
+        # form pruned
         rows = _pruned([item.at_bound if item.partial else item for item in self.pruning.before]
-                       + list(self.unwitnessed)).after
+                       + list(self.unwitnessed)).after if necessary else self.desiderata + self.unwitnessed
         return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
 
 
@@ -358,9 +356,9 @@ class HeldCheck:
 
 
 class Opening(NamedTuple):
-    """The desiderata an enforced solve, its witnessed forms infeasible, asked at their necessary condition
-    (`_necessary_retry`) that its point meets only there (`_left_open`), and the rule variables it moves off the solve
-    without those rows (at least those they moved)."""
+    """The desiderata an enforced solve asked at their necessary condition (`_necessary_retry`: all, its witnessed forms
+    infeasible, else those with no witnessed term) that its point meets only there (`_left_open`), and the rule
+    variables it moves off the solve without those rows (none: the rules do not rest on them, only their being met)."""
     items: tuple[Desideratum, ...]
     moved: frozenset[Var]
 
@@ -517,8 +515,7 @@ class Derivation(DesiderataReport):
     # ray (an axis or sampled) -> why enforcement kept the order's point (stated: `_state_left`)
     coupled_unmet: dict[str, Unresolved] = field(default_factory=dict)
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
-    # ray -> the partly witnessed desiderata met there only at their necessary form (`_necessary_retry`, stated:
-    # `_state_left`)
+    # ray -> the desiderata met there only at their necessary form (`Opening`, stated: `_state_left`)
     opened: dict[str, Opening] = field(default_factory=dict)
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
@@ -6523,7 +6520,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     for along, hold, record in records:
         if bound is not None and returned_from(along, hold):
             kept = {family: moved - rejected for family, moved in record.moved.items() if moved - rejected}
-            opening = record.opening and record.opening._replace(moved=record.opening.moved - rejected)
+            opening = None if record.opening is None else record.opening._replace(moved=record.opening.moved - rejected)
             if kept or opening is not None:
                 bound.append(record._replace(moved=kept, opening=opening))
     if unmet is not None:
