@@ -39,7 +39,8 @@ def _built(router: str, normalize: bool, axis: str) -> tuple:
 
 def _energies(scores, k: int, normalize: bool, eps: float, sigma: float, members: int) -> np.ndarray:
     """(Sum_e a_e^2 / N, Sum_e w_e^2 / N) per drawn row of N(0, sigma^2) logits: a the logits' gradient and w the
-    members' weights (the cotangent's gradient) of the shipped route's output paired with an i.i.d. cotangent."""
+    members' weights (the cotangent's gradient) of the shipped route's output paired with an i.i.d. cotangent. Seeded 0
+    on every call: every score map reads the same draws, which `law_groups`' paired contrasts rely on."""
     g = torch.Generator().manual_seed(0)
     s = (torch.randn(DRAWS, members, generator=g, dtype=torch.float64) * sigma).requires_grad_(True)
     u = torch.randn(DRAWS, members, 1, generator=g, dtype=torch.float64).requires_grad_(True)
