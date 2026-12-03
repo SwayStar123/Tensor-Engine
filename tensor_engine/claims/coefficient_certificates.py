@@ -947,14 +947,14 @@ class Config:
 
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
-def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavailable | None:
-    """Why a norm has no reading under the certificate's RMS operation and constants."""
+def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> str | None:
+    """Why a norm has no reading under the certificate's RMS operation and constants, or None."""
     from ..lipschitz import feature_axes, trailing
     from ..primitives.norm import uniform_gain_at_init
     from ..provenance import grows
 
     def refuse(reason):
-        return Unavailable(f"{op.output.name}: {reason} (no reading)")
+        return f"{op.output.name}: {reason} (no reading)"
 
     kind = op.attrs["norm_kind"]
     if kind != "rms":
@@ -1043,7 +1043,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
 
         x = xs[0]
         if unsupported := _unsupported_norm(op, cfg):
-            return unsupported
+            return Unavailable(unsupported)
         if not grows(op.attrs["over"].extents):
             return _fixed_norm_forward(op, x, cfg)
         m = _norm_ratio(x)
@@ -1322,7 +1322,7 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     those moment enclosures on the executed statistic group."""
     x = fwd[op.inputs[0].name]
     if unsupported := _unsupported_norm(op, cfg, growing=True):
-        return Unavailable(f"backward through {unsupported.reason}")
+        return Unavailable(f"backward through {unsupported}")
     if isinstance(x, Unavailable):
         return Unavailable(f"backward through {op.output.name}: input: {x.reason}")
     if g.law != "gaussian" or g.ms_hi is None:
@@ -1521,7 +1521,7 @@ def _norm_input_reading(op: Op, x, cfg: Config):
     """The reading of x_hat, the normalised input of a norm op (what its gain multiplies): ms = ms(x) / (ms(x) +
     eps_norm) (`rms_norm_output`), a centred Gaussian coordinate if x is."""
     if unsupported := _unsupported_norm(op, cfg, growing=True):
-        return unsupported
+        return Unavailable(unsupported)
     if isinstance(x, Unavailable):
         return x
     m = _norm_ratio(x)

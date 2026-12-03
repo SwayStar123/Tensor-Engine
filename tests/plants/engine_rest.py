@@ -195,11 +195,12 @@ def _terms(after, output_after=1):
     return _forward_term_problem(op, _ramp(0, 1), after, Mono.of(t=0), Mono.of(t=output_after))
 
 
-def _norm(kind: str = "rms", executed: bool = False):
+def _norm(kind: str = "rms", executed: bool = False, **options):
+    """`_unsupported_norm` of a gainless ``kind`` norm over a growing width (with no certificate config)."""
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     over = Reduction.of(g, x.dims, "n", executed=((1,), 2)) if executed else None
-    return _unsupported_norm(_op(g, g.norm(x, "n", gain=False, over=over, kind=kind).name))
+    return _unsupported_norm(_op(g, g.norm(x, "n", gain=False, over=over, kind=kind, **options).name), None)
 
 
 def _unit(**change) -> _Unit:
@@ -325,7 +326,8 @@ PLANTS = {
         for optimizer in (SHAMPOO, MUON, ADAM_MINI, ADAFACTOR)),
     "tensor_engine.claims.coefficient_certificates:_unsupported_norm": tuple(
         Plant(fault=fault, clean=_norm) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
-                                                      lambda: _norm(executed=True))),
+                                                      lambda: _norm(executed=True), lambda: _norm(constant_gain=2.0),
+                                                      lambda: _norm(eps=1.0))),
     "tensor_engine.parametric_verify:_check_family_part": tuple(
         Plant(fault=fault, clean=_part) for fault in (
             lambda: _part(rows=(replace(ROW, form={2: Fraction(1)}),)),
