@@ -23,7 +23,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
-from ..parameterization import Gauge, MultiplierFree
+from ..parameterization import Gauge, MultiplierFree, gauge_multiplier
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation, DerivationError
@@ -216,7 +216,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     if cut is not None:
         run = Undetermined(f"the run's transient gradients are not derived: onset's recurrence ({cut})")
     for name, r in d.params.items():
-        alpha = gauge.multiplier(r)
+        alpha = gauge_multiplier(gauge, r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
         effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma, Regime.TRAINED: weight_scale(d, name)}
         for regime, scale in effective.items():

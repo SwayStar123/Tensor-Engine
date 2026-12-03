@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import json
+from unittest import mock
 from dataclasses import replace
 
 import pytest
@@ -18,7 +19,8 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
+from tensor_engine.parameterization import (PROBED_MULTIPLIERS, MultiplierFree, UnitInit, check_probed,
+                                            coefficient_premises, factor_branches, refusal, unit_rules)
 from tensor_engine.rules_data import (PART, _load_part, _load_verification, _require_charged, _require_exists,
                                       base_gains)
 from tensor_engine.sde import TrainingScale, horizon_bound_record
@@ -35,6 +37,33 @@ FIXED_MEMORY = Chain(Elementwise(memory_class="fixed"))
 SKEWED = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration", innovations=None)
 HORIZON = Chain(Elementwise())
 COUPLED = Chain(Elementwise(), gradient_coupled_l2=True, coupled_decay=0.01)
+
+
+class _Subclassed(MultiplierFree):
+    """A gauge class not identical to a probed one, holding its multiplier unchanged."""
+
+
+def _stateful() -> MultiplierFree:
+    gauge = MultiplierFree()
+    gauge.unit = True        # instance state shadowing the class's
+    return gauge
+
+
+def _probed_with(attribute: str, value):
+    """`check_probed` of a `MultiplierFree` whose class has ``attribute`` set to ``value`` (restored after)."""
+    with mock.patch.object(MultiplierFree, attribute, value):
+        return check_probed(MultiplierFree())
+
+
+def _probed_with_code():
+    """`check_probed` of a `MultiplierFree` whose recorded multiplier's code is replaced (restored after)."""
+    function = PROBED_MULTIPLIERS[MultiplierFree]
+    code = function.__code__
+    function.__code__ = (lambda self, r: Mono.of(width=-1)).__code__
+    try:
+        return check_probed(MultiplierFree())
+    finally:
+        function.__code__ = code
 
 
 @functools.cache
@@ -285,6 +314,12 @@ PLANTS = {
         Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
                                      for name, r in _adam()[1].items()}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError)),
+    "tensor_engine.parameterization:check_probed": tuple(
+        Plant(fault=fault, clean=lambda: check_probed(MultiplierFree()), fired=lambda found: found is None,
+              silent=lambda found: found is MultiplierFree)
+        for fault in (lambda: check_probed(_Subclassed()), lambda: check_probed(_stateful()),
+                      lambda: _probed_with("__getattribute__", lambda self, name: object.__getattribute__(self, name)),
+                      lambda: _probed_with("multiplier", lambda self, r: Mono.of(width=-1)), _probed_with_code)),
     "tensor_engine.parameterization:refusal": Plant(
         fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
         clean=lambda: refusal(_adam()[0], ADAM)),

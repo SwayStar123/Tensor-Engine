@@ -14,7 +14,7 @@ from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PA
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_READS, PRODUCT_COEFFICIENTS,
-                                            Gauge, MultiplierFree, _rendered, probed_gauge, solve_reads)
+                                            Gauge, MultiplierFree, _rendered, check_probed, solve_reads)
 from tensor_engine.rules_data import PART
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
@@ -335,7 +335,7 @@ def test_a_gauge_the_probe_does_not_run_is_charged_in_full(adam_mlp):
                        for c in GAUGED if c in rule.verification)
 
 
-def test_a_probed_gauge_whose_multiplier_is_replaced_on_the_class_is_charged_in_full(adam_mlp, monkeypatch):
+def test_a_check_probed_whose_multiplier_is_replaced_on_the_class_is_charged_in_full(adam_mlp, monkeypatch):
     """The declaration is bound to the function the probe ran (`PROBED_MULTIPLIERS`), not to whatever the class holds:
     replaced there by one reading sigma, the multiplier is charged."""
     monkeypatch.setattr(MultiplierFree, "multiplier", lambda self, r: ONE if r.sigma is None else r.sigma)
@@ -378,12 +378,12 @@ def _overridden() -> MultiplierFree:
 
 @pytest.mark.parametrize("make", [_overridden, _spoofed], ids=["copied_func", "spoofed_class"])
 def test_a_gauge_dressed_as_a_probed_one_is_charged_in_full(adam_mlp, make):
-    """Only the exact probed class (by identity) rendering by the probed function itself is honoured (`probed_gauge`):
+    """Only the exact probed class (by identity) rendering by the probed function itself is honoured (`check_probed`):
     an instance override carrying the probed function as its ``__func__``, and a class whose metaclass makes it equal
     (and hash) to `MultiplierFree`, both reading the solve, are charged, and render by their own multiplier."""
     gauge = make()
-    assert probed_gauge(gauge) is None and solve_reads(gauge) == GAUGED
-    assert probed_gauge(MultiplierFree()) is MultiplierFree                 # the clean case
+    assert check_probed(gauge) is None and solve_reads(gauge) == GAUGED
+    assert check_probed(MultiplierFree()) is MultiplierFree                 # the clean case
     d, _ = adam_mlp
     lp = verification.exists(d)
     rules = parameterize(d, ADAM, gauge)
