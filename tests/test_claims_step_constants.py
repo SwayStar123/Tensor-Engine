@@ -326,6 +326,18 @@ def test_uncorrelated_uses_have_no_coherence():
     assert coh.sign_action == pytest.approx(1.0 / 8.0)
 
 
+def test_the_sign_action_holds_the_uses_own_spread_and_not_the_widths():
+    """`Coherence.sign_action` adds a spread the uses carry, Sum_{a != b} Var(S_ab) (1 + M_ab Gamma_ab) over
+    K tr(Gamma S), and nothing of `finite_width`'s, which the coherent energy reads."""
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    s, g = Uses(equicorrelated(3, 0.4), 0.2), Uses(equicorrelated(3, 0.3), 0.1)
+    random = Uses(s.within, s.across, 0.05 * (1 - np.eye(3)), 0.02)
+    flat, own, wide = coherence(s, g, 2), coherence(random, g, 2), coherence(random, g, 2, inputs=16)
+    pairs = 2 * 6 * 0.05 * (1 + 0.3 ** 2) + 2 * 9 * 0.02 * (1 + 0.1 ** 2)       # within two sequences, across both orders
+    assert own.sign_action == pytest.approx(flat.sign_action + pairs / (6 * flat.effective_uses))
+    assert wide.sign_action == own.sign_action and wide.shared > own.shared
+
+
 def test_the_coherent_energy_factor_reads_its_claim(monkeypatch):
     from tensor_engine.claims.step_constants import STEP_FUNCTION_SPACE_COHERENT
     from tensor_engine.use_kernels import Coherence

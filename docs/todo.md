@@ -113,7 +113,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     head 2.3x too high (findings 2026-11-23).
     Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
     depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
-    Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
+    Jacobian mixing, so it is not the own-output 1/P_eff.
   - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
     conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
@@ -357,11 +357,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `Transform.action_ratio` documents the per-use E ||dW x_u||^2 / (||dW||_F^2 E x^2), which the `use_limit` readers
     and `Orthogonal` return; all multiply into `ParamStep.incoherent`. Counterexample (64 x 64, U = sign(Delta^T X),
     S within 0.4 / across 0.2 at 4 positions, Gamma = M within 0.3 / across 0.1): batch 2 executed per-use 10.13
-    +- 0.03, M-weighted 19.58 +- 0.07, engine 24.5; batch 16: 5.57, 36.3, 49.7 (the ratio of expectations adds
-    25-37% on its own definition, and `mixed_uses` is read as 1). At M = I the two agree (8.24 against the engine's
-    9.22: the ratio of expectations; findings 2026-12-03). Decide the definition, then whether `function_space`'s
-    own term counts tr(M S Gamma S) twice with `shared_factor`. A dense weight's inputs also carry the realised
-    covariance of the layer before, in neither ratio (a narrow readout's rms reads 0.8 of the measured one).
+    +- 0.03, M-weighted 19.58 +- 0.07, engine 24.1; batch 16: 5.57, 36.3, 49.4 (the ratio of expectations adds
+    23-36% on its own definition, and `mixed_uses` is read as 1). At M = I the two definitions agree (8.23), and the
+    engine reads 9.22: the ratio of expectations (findings 2026-12-03). Decide the definition, then whether
+    `function_space`'s own term counts tr(M S Gamma S) twice with `shared_factor`. A dense weight's inputs also carry
+    the realised covariance of the layer before, in neither ratio (a narrow readout's rms reads 0.8 of the measured one).
   - **O34 Muon at finite sizes (owner, 2026-12-03).** The equivalent's error at the shape for Muon's gain, size and
     rank-cap count has a calibrated budget, no bound, and the count at the claim's cut on 12 uses of 12 x 12 refutes
     it (1.72 +- 0.04%, lower limit 1.59% against 1.57%; listed, `tests/known_misses.py`). A derivation (flat rows and

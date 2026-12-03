@@ -114,18 +114,14 @@ class Template:
     trace: float
 
 
-def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
-    """The excess of E tr(S M S M) and E tr(M S G S) over their values at the mean correlations, when the pairs' correlations
-    S_ab are random (variance ``spread``) and equal to themselves: Sum_{a != b} Var(S_ab) (M_aa M_bb + M_ab^2) and
-    Sum_{a != b} Var(S_ab) (1 + M_ab G_ab)."""
+def _spread(s: Uses, m: Uses, g: Uses, batch: int) -> float:
+    """The excess of E tr(M S G S) over its value at the mean correlations, when the pairs' correlations S_ab are random
+    (variance ``spread``) and equal to themselves: Sum_{a != b} Var(S_ab) (1 + M_ab G_ab) (G = M: E tr(S M S M)'s,
+    M_aa M_bb + M_ab^2 at unit diagonals)."""
     if s.spread_within is None:
-        return 0.0, 0.0
-    cross_pairs = batch * (batch - 1)
-    yy = (batch * float((s.spread_within * (1.0 + m.within ** 2)).sum())
-          + cross_pairs * float((s.spread_across_matrix * (1.0 + m.across_matrix ** 2)).sum()))
-    ysy = (batch * float((s.spread_within * (1.0 + m.within * g.within)).sum())
-           + cross_pairs * float((s.spread_across_matrix * (1.0 + m.across_matrix * g.across_matrix)).sum()))
-    return yy, ysy
+        return 0.0
+    return (batch * float((s.spread_within * (1.0 + m.within * g.within)).sum())
+            + batch * (batch - 1) * float((s.spread_across_matrix * (1.0 + m.across_matrix * g.across_matrix)).sum()))
 
 
 @dataclass(frozen=True)
@@ -133,7 +129,7 @@ class Coherence:
     """What the use correlations do to a weight's step (see the module docstring)."""
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
     # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M, at the uses'
-    # covariance (not `finite_width`'s realised one: the action ratios that read it are exact at every n)
+    # covariance (not `finite_width`'s realised one: the action ratios that read it hold n's terms themselves)
     sign_action: float
     shared: float               # K tr(M S Gamma S) / tr(S Gamma)^2 (Gamma = M without a kernel), at least 1
     mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
@@ -147,8 +143,9 @@ class Coherence:
 
 def finite_width(s: Uses, n: float) -> Uses:
     """The realised correlation of two uses' inputs over n coordinates, r_ab = x_a . x_b / (n ms), is random around the
-    correlation of the model with variance (1 + S_ab^2) / n (Gaussian coordinates): the step depends on the realised Gram
-    matrix, whose fluctuation (a step on K >> n uses is dominated by it) the limit n -> infinity at fixed K drops."""
+    correlation of the model with variance (1 + S_ab^2) / n (Gaussian coordinates): the step's coherent energy
+    (`Coherence.shared`) depends on the realised Gram matrix, whose fluctuation (a step on K >> n uses is dominated by
+    it) the limit n -> infinity at fixed K drops."""
     t = s.seq
     off = np.ones((t, t)) - np.eye(t)
     spread = off * (1.0 + s.within ** 2) / n
@@ -207,14 +204,12 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
     effective, zeroed = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
     sm = bs @ bm
-    yy, _ = _spread_terms(s, m, g, batch)
-    # the action ratios are exact at the uses' covariance for every n (`positions_sign_action` (1); SGD's n + 1 holds
-    # the Gaussian fourth moment): they read no realised Gram matrix, only a spread the uses themselves carry
-    _, ysy_extra = _spread_terms(model, m, g, batch)
     tr_sm, zeroed_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
     rounded = zeroed or zeroed_sm
-    tr_smsm = (sm @ sm).trace() + yy
-    ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
+    tr_smsm = (sm @ sm).trace() + _spread(s, m, m, batch)
+    # the action ratios hold their own terms in n at the uses' covariance (`positions_sign_action` (1); SGD's n + 1 is
+    # the Gaussian fourth moment): they read no realised Gram matrix, only a spread the uses themselves carry
+    ysy = (bm @ bs @ bg @ bs).trace() + _spread(model, m, g, batch)
     sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
@@ -225,10 +220,9 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
         tr_t, zeroed_t = _variance(weights.trace(), s, gamma, batch, "tr(S Gamma)")
         template = Template(weights, sm, tr_t)
         rounded = rounded or zeroed_t
-        _, kernel_extra = _spread_terms(s, m, gamma, batch)
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
-        shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
+        shared = float(k * ((bm @ bs @ bk @ bs).trace() + _spread(s, m, gamma, batch)) / tr_t ** 2) if tr_t > 0 else 1.0
     return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, rounded)
 
 
