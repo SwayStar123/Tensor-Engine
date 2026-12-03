@@ -588,8 +588,8 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         return out
 
     def evaluated(g, scales, assumptions, factors, unsettled=False):
-        return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
-                                {}, {}, {}, {})
+        return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(
+            mu=scales["weight"].mu, sigma=scales["weight"].sigma, grad=Mono())}, {}, {}, {}, {})
 
     def violates(d, reads, exempt, assumptions, weights, opened=()):
         rates = getattr(d.graph, "rates", weights)

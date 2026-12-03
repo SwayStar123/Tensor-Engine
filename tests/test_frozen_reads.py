@@ -245,12 +245,13 @@ def _pinned_conflicts(d) -> set:
 def test_a_binding_held_read_is_certified(monkeypatch):
     """readout_into_stack (ADAM, pure order): the final solve holds mid.res's trained stream read at 1, and it binds:
     re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
-    (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
-    certified, not stated. With the desiderata, the tanh reads of W_a and split (their changes, through tanh(W_in)
-    and the summed stream, only upper bounds) and mid.norm's non-laziness (no witnessed term) cannot be met from
-    witnessed terms: every row is asked at its necessary condition (`solve._necessary_retry`), no ray refused, the
-    same rules, stated (an opened row reads the held reads uncertified). Left open: split's read and mid.norm's own
-    change; W_a's read is met through attained terms at the returned point (`desiderata.attained`)."""
+    (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the
+    point: certified, not stated. With the desiderata, the tanh reads of W_a and split (their changes, through
+    tanh(W_in) and the summed stream, only upper bounds) and mid.norm's non-laziness (no witnessed term) cannot be
+    met from witnessed terms: every row is asked at its necessary condition (`solve._necessary_retry`), no ray
+    refused, the same rules, certified (the opened rows move no rule; one moving rules would read the held reads
+    uncertified). Left open: split's read and mid.norm's own change; W_a's read is met through attained terms at the
+    returned point (`desiderata.attained`)."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
@@ -263,7 +264,8 @@ def test_a_binding_held_read_is_certified(monkeypatch):
                                                                            Mono.of(depth="1/2", inner=-1, outer=-1))):
         assert resolve({**known, name: low}).params["mid.down"].mu == mono_min([lowered, Mono.of(inner=-1)])
     opened = derive_for(readout_into_stack(), ADAM)
-    assert not opened.desiderata_conflicts and _stated(opened) and _rules(opened) == _rules(d)
+    assert not opened.desiderata_conflicts and not _stated(opened) and _rules(opened) == _rules(d)
+    assert not any(opening.moved for opening in opened.opened.values())
     split = "split is Theta(1) in training (read by tanh(split))"
     own = "mid.norm's own change is not below its init scale"
     assert {ray: {item.why for item in opening.items} for ray, opening in opened.opened.items()} == {
