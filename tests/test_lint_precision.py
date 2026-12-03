@@ -6,8 +6,8 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.exponents import mono_max, mono_min
-from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS)
+from tensor_engine.assumptions import (ACT_ENERGY_PREMISES, ACT_EXECUTION_ARITHMETIC, BOUNDED_PARTIAL_SUMS,
+                                       MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN, TRAINED_GAIN_READING, UNIFORM_IDS)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
@@ -72,7 +72,9 @@ def test_stagnation_of_the_hidden_weight_only():
     assert stall.scaling == "step / weight RMS like n^(-1/2), shrinking along width"
     assert "bf16 (u = 2^-8)" in stall.reason
     assert stall.fix.startswith("fp32 master weights; Kahan-compensated update; stochastic rounding")
-    assert stall.assumes == (DOMINANT_PART,) and str(stall).endswith("; assumes: dominant weight part")
+    # the step reads the hidden layer's gradient through its activation: their premises travel with the finding
+    assert stall.assumes == (DOMINANT_PART, ACT_EXECUTION_ARITHMETIC, *ACT_ENERGY_PREMISES)
+    assert str(stall).endswith("; assumes: " + ", ".join(s.name for s in stall.assumes))
 
 
 def test_stagnation_needs_round_to_nearest():
@@ -87,23 +89,26 @@ def test_range_follows_the_gauge():
     binades within a size ratio 2^(W/|p|): fp16 spans 30 binades, so n^-1/2 leaves it within 2^60."""
     mup = _mlp_findings(Precision(FP16, FP16))
     unit = _mlp_findings(Precision(FP16, FP16, gauge=UnitInit()))
-    weight = [f for f in of_kind(mup, "range") if f.reason.startswith("stored weight entries (init, trained) drift")
-              and "W_h1" in f.params]
-    assert [f.params for f in weight] == [("W_h1",)]
-    assert [f.scaling for f in weight] == ["entries like n^(-1/2): toward underflow along width; out of any fixed "
-                                           "scale within a size ratio of 2^60.0 along width"]
+    # the trained rows rest on the activation premises the init rows do not: two findings, one per regime
+    weight = [f for f in of_kind(mup, "range") if f.reason.startswith("stored weight entries") and "W_h1" in f.params]
+    assert [(f.params, f.reason.split(" drift")[0]) for f in weight] == [
+        (("W_h1",), "stored weight entries (init)"), (("W_h1",), "stored weight entries (trained)")]
+    assert {f.scaling for f in weight} == {"entries like n^(-1/2): toward underflow along width; out of any fixed "
+                                           "scale within a size ratio of 2^60.0 along width"}
     assert not [f for f in of_kind(unit, "range") if f.reason.startswith("stored weight entries")
                 and "W_h1" in f.params]
     assert not [f for f in of_kind(mup, "range") if f.reason.startswith("stored effective weight")]
-    (effective,) = [f for f in of_kind(unit, "range") if f.reason.startswith("stored effective weight")
-                    and "W_h1" in f.params]
-    assert effective.scaling.startswith("entries like n^(-1/2): toward underflow along width;")
+    effective = [f for f in of_kind(unit, "range") if f.reason.startswith("stored effective weight")
+                 and "W_h1" in f.params]
+    assert [f.reason.split(" drift")[0] for f in effective] == [
+        "stored effective weight entries (init)", "stored effective weight entries (trained)"]
+    assert all(f.scaling.startswith("entries like n^(-1/2): toward underflow along width;") for f in effective)
     (mup_grad,) = [f for f in of_kind(mup, "range") if f.reason.startswith("stored gradient") and "W_h1" in f.params]
     (unit_grad,) = [f for f in of_kind(unit, "range") if f.reason.startswith("stored gradient") and "W_h1" in f.params]
     assert mup_grad.scaling.startswith("entries like n^-1: toward underflow along width;")
     assert mup_grad.scaling.endswith("within a size ratio of 2^30.0 along width")       # fp16: 30 binades
     assert unit_grad.scaling.startswith("entries like n^(-3/2): toward underflow along width;")
-    assert "in fp16 over" in mup_grad.reason and "in fp16 over" in effective.reason
+    assert "in fp16 over" in mup_grad.reason and all("in fp16 over" in f.reason for f in effective)
 
 
 def test_range_toward_overflow():

@@ -10,8 +10,8 @@ from fractions import Fraction
 from functools import partial
 
 from . import lineage, solve
-from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
-                          with_held)
+from .assumptions import (EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name,
+                          held, name_fields, with_held)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
@@ -109,7 +109,7 @@ class RowBlockSteps:
     # parameter -> slice -> its update over the rule (moved slices only)
     shifts: dict[str, dict[str, Scale]] = field(default_factory=dict)
     # parameter -> its smallest slice's gradient, at or above its eps size (`solve.size_eps` lowers it further)
-    eps_gradients: dict[str, Mono | Envelope] = field(default_factory=dict)
+    eps_gradients: dict[str, Mono | Envelope | None] = field(default_factory=dict)     # None: unsized
     issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
     stated: tuple[Stated, ...] = ()
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)   # the statements each rests on
@@ -313,7 +313,13 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
             if part.param in params and name in evaluated.params
             and (read := evaluated.gradient_read(name)) is not None and read.status != "exact"}
     for name in sorted(weak):
-        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s row-block gradient is one-sided", (name,)))
+        transform = optimizer.transform_for(d.params[name].param, d.params[name].geometry)
+        if transform.row_blocks is RowBlocks.OWN and _reads_no_scale(transform):    # only its eps reads the slices
+            steps.eps_gradients[name] = None
+            _state(steps, EPS_DAMPED_ONSET, [name])
+        else:
+            steps.issues.append(NotDerived(f"coefficients not derived: {name}'s row-block gradient is one-sided",
+                                           (name,)))
     coupled -= weak
     at = _by_slice(slices, readings[0][0])
     at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None

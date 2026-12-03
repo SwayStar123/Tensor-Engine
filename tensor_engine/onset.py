@@ -1099,14 +1099,16 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
                 or all(r.grad_peak is not None for r in linear.values())
                 else {p: g.value for p, g in peak_gradients(derivation, optimizer).items()})
     sized = tuple(sorted(peak.items()))
-    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
+    ids = (*map(id, read[:6]), derivation.stated, derivation.unattained_grads, *map(id, read[8:]))  # rebound, not changed
+    key, memo = (*ids, damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
     if key not in memo:
         free = None
-        if damping:     # the undamped recurrence, as memoised if read already (not memoised here)
-            free_key = (*map(id, read), False, _eps_key(derivation, optimizer, False), sized)
+        if damping:     # the undamped recurrence, memoised under its own key
+            free_key = (*ids, False, _eps_key(derivation, optimizer, False), sized)
             try:
-                free = (memo[free_key][1] if free_key in memo
-                        else _scoped(derivation, optimizer, False, reading, peak))
+                if free_key not in memo:
+                    memo[free_key] = read, _scoped(derivation, optimizer, False, reading, peak)
+                free = memo[free_key][1]
             except DerivationError:
                 free = None
         slices = _slice_eps_reads(derivation, optimizer, reading) if damping else {}

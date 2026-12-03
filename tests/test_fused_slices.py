@@ -807,16 +807,53 @@ def _slice_ratios(d, optimizer, split, name):
     return ratios, readings.param_stated.get(name, ())
 
 
-def test_polar_branch_moves_each_slice_at_the_rule_under_its_band_premise(mhc_muon):
+MHC_ONE_SIDED = [MUON, Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), Chain(Balanced()),
+                 Assignment([(is_vector, MUON, None), (is_matrix, MUON, Manifold(per="row"))], "row_sphere")]
+
+
+@pytest.mark.parametrize("optimizer", MHC_ONE_SIDED, ids=["polar", "exact-polar", "balanced", "row-sphere"])
+def test_a_one_sided_slice_gradient_refuses_the_coupled_row_block_step(mhc_muon, optimizer):
+    """The coefficient projection's split evaluation bounds a slice's gradient above only, so no share that reads the
+    slices' gradient ratios is derived: refused, no slice moved, no band premise stated."""
     d, split = mhc_muon
-    _, premises = _slice_ratios(d, MUON, split, MHC_FUSED)
+    evaluated = parts._split_evaluation(d, split, None)
+    one_sided = [name for name, part in split.parts.items() if part.param == MHC_FUSED and name in evaluated.params
+                 and evaluated.gradient_read(name).status != "exact"]
+    # every slice: the stream's change, built by the upper-only Sinkhorn and hyper-residual writes, reaches each
+    assert one_sided == [name for name, part in split.parts.items() if part.param == MHC_FUSED and name in evaluated.params]
+    readings = parts.RowBlockSteps()
+    assert MHC_FUSED not in dict(parts._slice_gradients(d, optimizer, split, {MHC_FUSED}, readings))
+    steps = parts.row_block_steps(d, optimizer, split)
+    (issue,) = [i for i in steps.issues if i.params == (MHC_FUSED,)]
+    assert isinstance(issue, NotDerived) and issue == (f"coefficients not derived: {MHC_FUSED}'s row-block gradient "
+                                                       "is one-sided")
+    assert MHC_FUSED not in steps.shifts and ROW_BLOCK_SATURATION not in steps.param_stated.get(MHC_FUSED, ())
+    if optimizer is MUON:
+        assert issue in d.unresolved
+
+
+def _planted(monkeypatch, d, split):
+    """Plants exact readings of the coefficient projection's slices (the first L^-2, the rest L^-1: the orders its
+    split evaluation gave before sidedness was carried), so each share is read at its geometry (fixed rows, growing
+    fan-in: Newton-Schulz's unit rows)."""
+    readers = [part.reader for part in split.parts.values() if part.param == MHC_FUSED]
+    rows = d.params[MHC_FUSED].param.fan_out
+    blocks = {reader: (Mono.of(depth=-2 if i == 0 else -1), rows) for i, reader in enumerate(readers)}
+    monkeypatch.setattr(parts, "_slice_gradients", lambda *args: [(MHC_FUSED, blocks)])
+
+
+def test_polar_branch_moves_planted_exact_slices_at_the_rule_under_its_band_premise(monkeypatch, mhc_muon):
+    """Under the planted exact readings (the real ones are one-sided: refused above) Newton-Schulz's band moves every
+    slice at the rule, stated as `ROW_BLOCK_SATURATION`."""
+    d, split = mhc_muon
+    _planted(monkeypatch, d, split)
+    _slice_ratios(d, MUON, split, MHC_FUSED)
     r = d.params[MHC_FUSED]
     assert MUON.transform_for(r.param, r.geometry).unit_rows(r.geometry)
-    steps = d.row_steps[1]
-    assert not [issue for issue in d.unresolved if isinstance(issue, NotDerived) and MHC_FUSED in issue.params]
+    steps = parts.row_block_steps(d, MUON, split)
+    assert not [issue for issue in steps.issues if MHC_FUSED in issue.params]
     assert MHC_FUSED not in steps.shifts
-    assert set(steps.param_stated[MHC_FUSED]) - set(premises) == {ROW_BLOCK_SATURATION}
-    assert ROW_BLOCK_SATURATION in parameterize(d, MUON)[MHC_FUSED].assumes
+    assert ROW_BLOCK_SATURATION in steps.param_stated[MHC_FUSED]
 
 
 def test_linear_branch_moves_each_slice_by_its_gradient_ratio(tied_muon):
@@ -832,8 +869,10 @@ def test_linear_branch_moves_each_slice_by_its_gradient_ratio(tied_muon):
     assert steps.param_stated.get(name, ()) == premises
 
 
-def test_exact_polar_brackets_unequal_slices(mhc_muon):
+def test_exact_polar_brackets_unequal_slices(monkeypatch, mhc_muon):
+    """On the planted exact readings (`_planted`)."""
     d, split = mhc_muon
+    _planted(monkeypatch, d, split)
     optimizer = Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))
     ratios, _ = _slice_ratios(d, optimizer, split, MHC_FUSED)
     steps = parts.row_block_steps(d, optimizer, split)
@@ -845,8 +884,10 @@ def test_exact_polar_brackets_unequal_slices(mhc_muon):
     assert ROW_BLOCK_SATURATION not in steps.param_stated.get(MHC_FUSED, ())
 
 
-def test_balanced_reports_the_slices_zeroed_in_the_limit(mhc_muon):
+def test_balanced_reports_the_slices_zeroed_in_the_limit(monkeypatch, mhc_muon):
+    """On the planted exact readings (`_planted`)."""
     d, split = mhc_muon
+    _planted(monkeypatch, d, split)
     optimizer = Chain(Balanced())
     ratios, _ = _slice_ratios(d, optimizer, split, MHC_FUSED)
     steps = parts.row_block_steps(d, optimizer, split)
@@ -976,9 +1017,12 @@ def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
 
 
 @pytest.mark.parametrize("step", [MUON, Chain(Orthogonal(branch="linear"))], ids=["polar", "linear"])
-def test_a_per_row_sphere_keeps_the_newton_schulz_bracket(request, step):
+def test_a_per_row_sphere_keeps_the_newton_schulz_bracket(request, monkeypatch, step):
+    """Polar on the planted exact readings (`_planted`), linear on the tied halves' own."""
     d, split = request.getfixturevalue("mhc_muon" if step is MUON else "tied_muon")
     name = MHC_FUSED if step is MUON else "W_p"
+    if step is MUON:
+        _planted(monkeypatch, d, split)
     optimizer = Assignment([(is_vector, step, None), (is_matrix, step, Manifold(per="row"))], "row_sphere")
     ratios, _ = _slice_ratios(d, optimizer, split, name)
     steps = parts.row_block_steps(d, optimizer, split)

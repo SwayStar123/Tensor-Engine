@@ -16,7 +16,7 @@ from experiments.tp_reference import _entry
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine import onset
-from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, EXACT_CANCELLATION
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.graph import Count, Reduction
@@ -506,20 +506,20 @@ def _cited_from_the_fixed_point(d, ahead, kwargs) -> set:
 
 def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real():
     """fuzz 34's minimal recipe (`experiments.onset_attainment`): a depth read whose query gradient rests on the
-    training-scale alignment (`Orders.trained_alignment`). Its eps sits at the smallest reading of both brackets
-    (`solve.size_eps`), so its update does not: the alignment is stated on the orders, not on the parameter (Adam's
-    step reads no other gradient), and no row cites it. With eps forced to the training-scale gradient (negative
-    control) the unaligned bracket's step is damped: the update rests on the alignment, the limit keeps it r^-1/2
-    below the engine's from onset's fixed point, and exactly the real rows from there resting on it cite it."""
+    training-scale alignment (`Orders.trained_alignment`). Its unaligned bracket's gradient is an upper bound only, so
+    no eps is sized from it (`solve.size_eps`): the eps-damped onset is stated and the update rests on the alignment.
+    With eps forced to the training-scale gradient (negative control) the unaligned bracket's step is damped: the limit
+    keeps it r^-1/2 below the engine's from onset's fixed point, and exactly the real rows from there resting on it
+    cite it."""
     optimizer, parts = RECIPES["fuzz 34"]
     recipe = Recipe.from_json("".join(parts))
     graph, kwargs = build_recipe(recipe), measure_kwargs(recipe)
     d = derive_for(graph, optimizer)
     ahead = orders(d, optimizer)
     assert TRAINED_ALIGNMENT in ahead.stated and ahead.rests_on_alignment("grad", "read_out30")
-    assert not ahead.rests_on_alignment("update", "read_out30")
-    assert TRAINED_ALIGNMENT not in d.param_stated["read_out30"]
-    assert not _cited_from_the_fixed_point(d, ahead, kwargs)
+    assert ahead.lower.estimate("grad", "read_out30", 1).status == "upper_bound"
+    assert d.params["read_out30"].eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["read_out30"]
+    assert ahead.rests_on_alignment("update", "read_out30")
     forced = copy.copy(d)
     forced.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
     forced.orders_memo = {}
@@ -598,12 +598,12 @@ def test_an_unsettled_derivation_is_a_refusal_not_a_crash():
 
 
 def test_orders_are_memoised_on_what_they_read():
-    """`derive_for`'s orders (`onset.alignment_params`) are the ones `orders` returns after; a copy with other scales,
-    or another damping, reads anew."""
+    """One recurrence per read: SGD damps nothing, so the damped and free reads are one object; an entry `derive_for`
+    left differs in what it read (premises stated after it); a copy with other scales, or another peak, reads anew."""
     d = derive_for(mlp(), SGD)
     ahead = orders(d, SGD)
     assert orders(d, SGD) is ahead and orders(d, SGD, damping=False) is ahead     # SGD damps nothing: one recurrence
-    assert {id(out) for _, out in d.orders_memo.values()} == {id(ahead)}
+    assert all(read[6] != d.stated for read, out in d.orders_memo.values() if out is not ahead)
     assert orders(d, SGD, peak={}) is not ahead                 # sized otherwise: read anew
     moved = replace(d, scales={**d.scales})
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
@@ -797,9 +797,8 @@ def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
     """The q-norm gain's stated broadcast mean is tested where the tape sums the gain's gradient over the heads: a
     tensor-kind node ``q_norm__layer`` (`LimitModel._param_key`; ``.map`` appended through a parameter map). That floor
     makes its update, TP-smaller at the mean-zero reading's order (SGD: linear in the gradient), open; the norm's output
-    tensor of the same name, another gain's sum or another step leaves it real. Under Adam the mean-zero gradient is
-    above its eps (sized at the smallest reading, `solve.size_eps`): the update keeps its order, so that floor
-    explains no smaller update and the row stays real."""
+    tensor of the same name, another gain's sum or another step leaves it real. Under Adam the same holds: eps is
+    unsized behind the gain's one-sided training gradient, so the mean-zero step is damped to the same order."""
     def read(optimizer):
         d = derive_for(GRAPHS["transformer"][0](), optimizer)
         (part,) = [p for p in common_parts(d) if p.stated == f"{BROADCAST_MEAN_PREFIX}q_norm"]
@@ -819,8 +818,10 @@ def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
     assert judged({("tensor", "k_norm__0", 1): 0.81}, tp).kind == "real"
     assert judged({("tensor", "q_norm__0", 2): 0.81}, tp).kind == "real"
     adam, adam_zero_mean, judged = read(ADAM)
-    assert adam_zero_mean == adam == engine
-    assert judged({("tensor", "q_norm__0", 1): 0.81}, tp).kind == "real"
+    # q_norm's training gradient is an upper bound only, so Adam's eps is unsized (`EPS_DAMPED_ONSET`): the mean-zero
+    # gradient's step is damped to TP's order, and the floor explains it as under SGD
+    assert adam == engine and adam_zero_mean == tp
+    assert judged({("tensor", "q_norm__0", 1): 0.81}, tp).kind == "nondegeneracy"
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
@@ -917,7 +918,12 @@ def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shar
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
     assert downstream <= set(found)
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in found[key].note for key in downstream)
-    assert {(r.quantity, r.step) for r in rows if r.kind == "real"} == {("delta", 1), ("grad", 1), ("update", 2)}
+    # step 2's changes follow the damped step: read as upper bounds, a TP-smaller row there is no claim the engine
+    # derived exactly, so it stays real and says so
+    assert {(r.quantity, r.step) for r in rows if r.kind == "real"} == {("delta", 1), ("delta", 2), ("grad", 1),
+                                                                        ("update", 2)}
+    assert all("the engine's step order is upper bound" in r.note for r in rows
+               if r.kind == "real" and (r.quantity, r.step) == ("delta", 2))
 
 
 @pytest.mark.slow
@@ -1307,6 +1313,7 @@ def test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains():
 
 
 @pytest.mark.slow
+@pytest.mark.corpus
 @pytest.mark.parametrize("name", ["hf_gemma", "hf_gemma3"])
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_gemmas_init_logits_agree_with_the_limit(name, optimizer):

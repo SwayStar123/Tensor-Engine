@@ -438,12 +438,6 @@ def act_forward_attainment_identity : Prop :=
   ∀ (output input target share : ℝ), 0 < target → 0 < share → target ≤ input →
     share * input ≤ output → share * target ≤ output
 
-/-- The mean square of an output preserving the entries in (0, 6] dominates their share of the input mean square at each read state. A positive fraction can fail at init or in training. Unit inputs and outputs witness equality.
-    Used by: claims.positivity.READINGS (ReLU6 forward). -/
-def act_relu6_forward_attainment_identity : Prop :=
-  ∀ (n : ℕ) (x y : Fin n → ℝ), (∀ i, 0 < x i → x i ≤ 6 → y i = x i) →
-    Ops.meanSquare n (fun i => if 0 < x i ∧ x i ≤ 6 then x i else 0) ≤ Ops.meanSquare n y
-
 /-- Each read executed change's mean square bounds its witnessed input-change energy times the stated share. Flat secants can lose the share at either phase. Unit changes and share witness equality.
     Used by: claims.positivity.READINGS (activation change). -/
 def act_change_attainment_identity : Prop :=

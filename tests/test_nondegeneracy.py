@@ -193,12 +193,13 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 with the attained-change variable and its bound of each op whose
-    change rests on an upper-only row, `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer, depth solve)."""
+    """The plan's prototype: 22 / 52 rows (MLPs; 66 with the attained-change variable and its bound of each op whose
+    change rests on an upper-only or premised row, `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer,
+    depth solve)."""
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 62 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 66 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
@@ -279,7 +280,7 @@ def test_row_status_reads_the_attains_table(results):
     table = {key: values[key[:4]] for r in mu for key in r.cited if key[:4] in values}
     status = {r.why: nd.row_status(r, table) for r in mu}
     assert status["term of F[W_h1]"] == ("attained", ["linear_init_forward"])
-    assert status["term of F[h1]"] == ("attained", ["some_lower_claim"])
+    assert status["term of F[h1]"] == ("conditional", [f"some_lower_claim given {ATTAINED_ACT_FORWARD.name}"])
     assert status["term of Dshared[W_out]"] == ("upper_only", ["sign_update_coherence#0: P_eff assumption"])
     assert status["W_out changes by O(1) per step"] == ("target", [])
     bias = next(r for r in mu if r.why == "term of F[b_h1]")       # a key the table lacks: flagged, by name

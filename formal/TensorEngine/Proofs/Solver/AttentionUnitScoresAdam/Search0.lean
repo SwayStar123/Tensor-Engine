@@ -5,226 +5,229 @@ namespace TensorEngine.Solver.AttentionUnitScoresAdam
 
 open TensorEngine.Solver
 
-/-- Selected piece; union maximality uses unique_checks. Axis search0Leaf0: 188 rows, 91 variables, 23 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis search0Leaf0: 191 rows, 92 variables, 23 steps. -/
 def search0Leaf0 : Certificate where
-  names := ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"]
-  baseRowCount := 187
+  names := ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[act]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"]
+  baseRowCount := 190
   rows := [
-    ⟨[(57, (-1)), (86, 1)], 0⟩,  -- 0: term of F[embed]
-    ⟨[(57, 1)], 0⟩,  -- 1: embed is O(1) at init
-    ⟨[(39, (-1)), (75, 1)], 0⟩,  -- 2: term of Dshared[embed]
-    ⟨[(39, 1)], 0⟩,  -- 3: embed changes by O(1) per step
-    ⟨[(58, (-1)), (87, 1)], 0⟩,  -- 4: term of F[ln_attn]
-    ⟨[(58, 1)], 0⟩,  -- 5: ln_attn is O(1) at init
-    ⟨[(39, (-1)), (67, 1), (86, 1), (87, (-1))], 0⟩,  -- 6: saturated change of ln_attn
-    ⟨[(67, 1), (87, (-1))], 0⟩,  -- 7: saturated change of ln_attn
-    ⟨[(40, (-1)), (67, 1)], 0⟩,  -- 8: term of Dshared[ln_attn]
-    ⟨[(40, (-1)), (76, 1)], 0⟩,  -- 9: term of Dshared[ln_attn]
-    ⟨[(40, 1)], 0⟩,  -- 10: ln_attn changes by O(1) per step
-    ⟨[(52, (-1)), (58, 1), (83, 1)], (-1/2)⟩,  -- 11: term of F[W_q]
-    ⟨[(52, 1)], 0⟩,  -- 12: W_q is O(1) at init
-    ⟨[(34, (-1)), (58, 1), (72, 1)], (-1)⟩,  -- 13: term of Dshared[W_q]
-    ⟨[(34, (-1)), (40, 1), (72, 1)], (-1)⟩,  -- 14: term of Dshared[W_q]
-    ⟨[(34, 1)], 0⟩,  -- 15: W_q changes by O(1) per step
-    ⟨[(18, (-1)), (40, 1), (83, 1)], (-1/2)⟩,  -- 16: term of Dlocal[W_q]
-    ⟨[(18, 1)], 0⟩,  -- 17: W_q changes by O(1) per step
-    ⟨[(3, (-1)), (58, 1), (72, 1)], (-1)⟩,  -- 18: term of Ashared[W_q]
-    ⟨[(3, (-1)), (40, 1), (72, 1)], (-1)⟩,  -- 19: term of Ashared[W_q]
+    ⟨[(58, (-1)), (87, 1)], 0⟩,  -- 0: term of F[embed]
+    ⟨[(58, 1)], 0⟩,  -- 1: embed is O(1) at init
+    ⟨[(40, (-1)), (76, 1)], 0⟩,  -- 2: term of Dshared[embed]
+    ⟨[(40, 1)], 0⟩,  -- 3: embed changes by O(1) per step
+    ⟨[(59, (-1)), (88, 1)], 0⟩,  -- 4: term of F[ln_attn]
+    ⟨[(59, 1)], 0⟩,  -- 5: ln_attn is O(1) at init
+    ⟨[(40, (-1)), (68, 1), (87, 1), (88, (-1))], 0⟩,  -- 6: saturated change of ln_attn
+    ⟨[(68, 1), (88, (-1))], 0⟩,  -- 7: saturated change of ln_attn
+    ⟨[(41, (-1)), (68, 1)], 0⟩,  -- 8: term of Dshared[ln_attn]
+    ⟨[(41, (-1)), (77, 1)], 0⟩,  -- 9: term of Dshared[ln_attn]
+    ⟨[(41, 1)], 0⟩,  -- 10: ln_attn changes by O(1) per step
+    ⟨[(53, (-1)), (59, 1), (84, 1)], (-1/2)⟩,  -- 11: term of F[W_q]
+    ⟨[(53, 1)], 0⟩,  -- 12: W_q is O(1) at init
+    ⟨[(35, (-1)), (59, 1), (73, 1)], (-1)⟩,  -- 13: term of Dshared[W_q]
+    ⟨[(35, (-1)), (41, 1), (73, 1)], (-1)⟩,  -- 14: term of Dshared[W_q]
+    ⟨[(35, 1)], 0⟩,  -- 15: W_q changes by O(1) per step
+    ⟨[(19, (-1)), (41, 1), (84, 1)], (-1/2)⟩,  -- 16: term of Dlocal[W_q]
+    ⟨[(19, 1)], 0⟩,  -- 17: W_q changes by O(1) per step
+    ⟨[(3, (-1)), (59, 1), (73, 1)], (-1)⟩,  -- 18: term of Ashared[W_q]
+    ⟨[(3, (-1)), (41, 1), (73, 1)], (-1)⟩,  -- 19: term of Ashared[W_q]
     ⟨[(3, 1)], 0⟩,  -- 20: W_q's attained change is O(1) per step
-    ⟨[(50, (-1)), (58, 1), (81, 1)], (-1/2)⟩,  -- 21: term of F[W_k]
-    ⟨[(50, 1)], 0⟩,  -- 22: W_k is O(1) at init
-    ⟨[(32, (-1)), (58, 1), (70, 1)], (-1)⟩,  -- 23: term of Dshared[W_k]
-    ⟨[(32, (-1)), (40, 1), (70, 1)], (-1)⟩,  -- 24: term of Dshared[W_k]
-    ⟨[(32, 1)], 0⟩,  -- 25: W_k changes by O(1) per step
-    ⟨[(16, (-1)), (40, 1), (81, 1)], (-1/2)⟩,  -- 26: term of Dlocal[W_k]
-    ⟨[(16, 1)], 0⟩,  -- 27: W_k changes by O(1) per step
-    ⟨[(1, (-1)), (58, 1), (70, 1)], (-1)⟩,  -- 28: term of Ashared[W_k]
-    ⟨[(1, (-1)), (40, 1), (70, 1)], (-1)⟩,  -- 29: term of Ashared[W_k]
+    ⟨[(51, (-1)), (59, 1), (82, 1)], (-1/2)⟩,  -- 21: term of F[W_k]
+    ⟨[(51, 1)], 0⟩,  -- 22: W_k is O(1) at init
+    ⟨[(33, (-1)), (59, 1), (71, 1)], (-1)⟩,  -- 23: term of Dshared[W_k]
+    ⟨[(33, (-1)), (41, 1), (71, 1)], (-1)⟩,  -- 24: term of Dshared[W_k]
+    ⟨[(33, 1)], 0⟩,  -- 25: W_k changes by O(1) per step
+    ⟨[(17, (-1)), (41, 1), (82, 1)], (-1/2)⟩,  -- 26: term of Dlocal[W_k]
+    ⟨[(17, 1)], 0⟩,  -- 27: W_k changes by O(1) per step
+    ⟨[(1, (-1)), (59, 1), (71, 1)], (-1)⟩,  -- 28: term of Ashared[W_k]
+    ⟨[(1, (-1)), (41, 1), (71, 1)], (-1)⟩,  -- 29: term of Ashared[W_k]
     ⟨[(1, 1)], 0⟩,  -- 30: W_k's attained change is O(1) per step
-    ⟨[(54, (-1)), (58, 1), (85, 1)], (-1/2)⟩,  -- 31: term of F[W_v]
-    ⟨[(54, 1)], 0⟩,  -- 32: W_v is O(1) at init
-    ⟨[(36, (-1)), (58, 1), (74, 1)], (-1)⟩,  -- 33: term of Dshared[W_v]
-    ⟨[(36, (-1)), (40, 1), (74, 1)], (-1)⟩,  -- 34: term of Dshared[W_v]
-    ⟨[(36, 1)], 0⟩,  -- 35: W_v changes by O(1) per step
-    ⟨[(20, (-1)), (40, 1), (85, 1)], (-1/2)⟩,  -- 36: term of Dlocal[W_v]
-    ⟨[(20, 1)], 0⟩,  -- 37: W_v changes by O(1) per step
-    ⟨[(5, (-1)), (58, 1), (74, 1)], (-1)⟩,  -- 38: term of Ashared[W_v]
-    ⟨[(5, (-1)), (40, 1), (74, 1)], (-1)⟩,  -- 39: term of Ashared[W_v]
+    ⟨[(55, (-1)), (59, 1), (86, 1)], (-1/2)⟩,  -- 31: term of F[W_v]
+    ⟨[(55, 1)], 0⟩,  -- 32: W_v is O(1) at init
+    ⟨[(37, (-1)), (59, 1), (75, 1)], (-1)⟩,  -- 33: term of Dshared[W_v]
+    ⟨[(37, (-1)), (41, 1), (75, 1)], (-1)⟩,  -- 34: term of Dshared[W_v]
+    ⟨[(37, 1)], 0⟩,  -- 35: W_v changes by O(1) per step
+    ⟨[(21, (-1)), (41, 1), (86, 1)], (-1/2)⟩,  -- 36: term of Dlocal[W_v]
+    ⟨[(21, 1)], 0⟩,  -- 37: W_v changes by O(1) per step
+    ⟨[(5, (-1)), (59, 1), (75, 1)], (-1)⟩,  -- 38: term of Ashared[W_v]
+    ⟨[(5, (-1)), (41, 1), (75, 1)], (-1)⟩,  -- 39: term of Ashared[W_v]
     ⟨[(5, 1)], 0⟩,  -- 40: W_v's attained change is O(1) per step
-    ⟨[(68, (-1)), (81, (-1)), (83, (-1)), (87, (-2))], (3/2)⟩,  -- 41: scores is exactly unit scale at init
-    ⟨[(50, 1), (52, 1), (65, (-1)), (68, 1)], (-1/2)⟩,  -- 42: term of F[scores]
-    ⟨[(65, 1)], 0⟩,  -- 43: scores is O(1) at init
-    ⟨[(34, 1), (47, (-1)), (50, 1), (68, 1)], (-1)⟩,  -- 44: term of Dshared[scores]
-    ⟨[(32, 1), (47, (-1)), (52, 1), (68, 1)], (-1)⟩,  -- 45: term of Dshared[scores]
-    ⟨[(32, 1), (34, 1), (47, (-1)), (68, 1)], (-1)⟩,  -- 46: term of Dshared[scores]
-    ⟨[(47, 1)], 0⟩,  -- 47: scores changes by O(1) per step
-    ⟨[(18, 1), (29, (-1)), (50, 1), (68, 1)], (-1)⟩,  -- 48: term of Dlocal[scores]
-    ⟨[(16, 1), (29, (-1)), (52, 1), (68, 1)], (-1)⟩,  -- 49: term of Dlocal[scores]
-    ⟨[(16, 1), (18, 1), (29, (-1)), (68, 1)], (-1)⟩,  -- 50: term of Dlocal[scores]
-    ⟨[(29, 1)], 0⟩,  -- 51: scores changes by O(1) per step
-    ⟨[(3, 1), (13, (-1)), (50, 1), (68, 1)], (-1)⟩,  -- 52: term of Ashared[scores]
-    ⟨[(1, 1), (13, (-1)), (52, 1), (68, 1)], (-1)⟩,  -- 53: term of Ashared[scores]
-    ⟨[(1, 1), (3, 1), (13, (-1)), (68, 1)], (-1)⟩,  -- 54: term of Ashared[scores]
-    ⟨[(13, 1)], 0⟩,  -- 55: scores's attained change is O(1) per step
-    ⟨[(65, 1)], 0⟩,  -- 56: input of softmax probs must be O(1)
-    ⟨[(68, 1), (81, 1), (83, 1), (87, 2)], (-3/2)⟩,  -- 57: input of softmax probs must be O(1)
-    ⟨[(62, (-1))], 0⟩,  -- 58: term of F[probs]
-    ⟨[(62, 1)], 0⟩,  -- 59: probs is O(1) at init
-    ⟨[(47, 1)], 0⟩,  -- 60: input change of softmax probs must be O(1)
-    ⟨[(29, 1)], 0⟩,  -- 61: input change of softmax probs must be O(1)
-    ⟨[(44, (-1)), (47, 1)], 0⟩,  -- 62: term of Dshared[probs]
-    ⟨[(44, 1)], 0⟩,  -- 63: probs changes by O(1) per step
-    ⟨[(26, (-1)), (29, 1)], 0⟩,  -- 64: term of Dlocal[probs]
-    ⟨[(26, 1)], 0⟩,  -- 65: probs changes by O(1) per step
-    ⟨[(10, (-1)), (13, 1)], 0⟩,  -- 66: term of Ashared[probs]
-    ⟨[(10, 1)], 0⟩,  -- 67: probs's attained change is O(1) per step
-    ⟨[(54, 1), (56, (-1)), (62, 1)], 0⟩,  -- 68: term of F[attn]
-    ⟨[(56, 1)], 0⟩,  -- 69: attn is O(1) at init
-    ⟨[(38, (-1)), (44, 1), (54, 1)], 0⟩,  -- 70: term of Dshared[attn]
-    ⟨[(36, 1), (38, (-1)), (62, 1)], 0⟩,  -- 71: term of Dshared[attn]
-    ⟨[(36, 1), (38, (-1)), (44, 1)], 0⟩,  -- 72: term of Dshared[attn]
-    ⟨[(38, 1)], 0⟩,  -- 73: attn changes by O(1) per step
-    ⟨[(22, (-1)), (26, 1), (54, 1)], 0⟩,  -- 74: term of Dlocal[attn]
-    ⟨[(20, 1), (22, (-1)), (62, 1)], 0⟩,  -- 75: term of Dlocal[attn]
-    ⟨[(20, 1), (22, (-1)), (26, 1)], 0⟩,  -- 76: term of Dlocal[attn]
-    ⟨[(22, 1)], 0⟩,  -- 77: attn changes by O(1) per step
-    ⟨[(5, 1), (6, (-1)), (10, 1)], 0⟩,  -- 78: term of Ashared[attn]
-    ⟨[(6, 1)], 0⟩,  -- 79: attn's attained change is O(1) per step
-    ⟨[(56, 1), (61, (-1))], 0⟩,  -- 80: term of F[merge]
-    ⟨[(61, 1)], 0⟩,  -- 81: merge is O(1) at init
-    ⟨[(38, 1), (43, (-1))], 0⟩,  -- 82: term of Dshared[merge]
-    ⟨[(43, 1)], 0⟩,  -- 83: merge changes by O(1) per step
-    ⟨[(22, 1), (25, (-1))], 0⟩,  -- 84: term of Dlocal[merge]
-    ⟨[(25, 1)], 0⟩,  -- 85: merge changes by O(1) per step
-    ⟨[(6, 1), (9, (-1))], 0⟩,  -- 86: term of Ashared[merge]
-    ⟨[(9, 1)], 0⟩,  -- 87: merge's attained change is O(1) per step
-    ⟨[(51, (-1)), (61, 1), (82, 1)], (-1/2)⟩,  -- 88: term of F[W_o]
-    ⟨[(51, 1)], 0⟩,  -- 89: W_o is O(1) at init
-    ⟨[(33, (-1)), (61, 1), (71, 1)], (-1)⟩,  -- 90: term of Dshared[W_o]
-    ⟨[(33, (-1)), (43, 1), (71, 1)], (-1)⟩,  -- 91: term of Dshared[W_o]
-    ⟨[(33, 1)], 0⟩,  -- 92: W_o changes by O(1) per step
-    ⟨[(17, (-1)), (25, 1), (82, 1)], (-1/2)⟩,  -- 93: term of Dlocal[W_o]
-    ⟨[(17, (-1)), (25, 1), (71, 1)], (-1)⟩,  -- 94: term of Dlocal[W_o]
-    ⟨[(17, (-1)), (43, 1), (82, 1)], (-1/2)⟩,  -- 95: term of Dlocal[W_o]
-    ⟨[(17, 1)], 0⟩,  -- 96: W_o changes by O(1) per step
-    ⟨[(2, (-1)), (61, 1), (71, 1)], (-1)⟩,  -- 97: term of Ashared[W_o]
-    ⟨[(2, (-1)), (9, 1), (71, 1)], (-1)⟩,  -- 98: term of Ashared[W_o]
+    ⟨[(69, (-1)), (82, (-1)), (84, (-1)), (88, (-2))], (3/2)⟩,  -- 41: scores is exactly unit scale at init
+    ⟨[(51, 1), (53, 1), (66, (-1)), (69, 1)], (-1/2)⟩,  -- 42: term of F[scores]
+    ⟨[(66, 1)], 0⟩,  -- 43: scores is O(1) at init
+    ⟨[(35, 1), (48, (-1)), (51, 1), (69, 1)], (-1)⟩,  -- 44: term of Dshared[scores]
+    ⟨[(33, 1), (48, (-1)), (53, 1), (69, 1)], (-1)⟩,  -- 45: term of Dshared[scores]
+    ⟨[(33, 1), (35, 1), (48, (-1)), (69, 1)], (-1)⟩,  -- 46: term of Dshared[scores]
+    ⟨[(48, 1)], 0⟩,  -- 47: scores changes by O(1) per step
+    ⟨[(19, 1), (30, (-1)), (51, 1), (69, 1)], (-1)⟩,  -- 48: term of Dlocal[scores]
+    ⟨[(17, 1), (30, (-1)), (53, 1), (69, 1)], (-1)⟩,  -- 49: term of Dlocal[scores]
+    ⟨[(17, 1), (19, 1), (30, (-1)), (69, 1)], (-1)⟩,  -- 50: term of Dlocal[scores]
+    ⟨[(30, 1)], 0⟩,  -- 51: scores changes by O(1) per step
+    ⟨[(3, 1), (14, (-1)), (51, 1), (69, 1)], (-1)⟩,  -- 52: term of Ashared[scores]
+    ⟨[(1, 1), (14, (-1)), (53, 1), (69, 1)], (-1)⟩,  -- 53: term of Ashared[scores]
+    ⟨[(1, 1), (3, 1), (14, (-1)), (69, 1)], (-1)⟩,  -- 54: term of Ashared[scores]
+    ⟨[(14, 1)], 0⟩,  -- 55: scores's attained change is O(1) per step
+    ⟨[(66, 1)], 0⟩,  -- 56: input of softmax probs must be O(1)
+    ⟨[(69, 1), (82, 1), (84, 1), (88, 2)], (-3/2)⟩,  -- 57: input of softmax probs must be O(1)
+    ⟨[(63, (-1))], 0⟩,  -- 58: term of F[probs]
+    ⟨[(63, 1)], 0⟩,  -- 59: probs is O(1) at init
+    ⟨[(48, 1)], 0⟩,  -- 60: input change of softmax probs must be O(1)
+    ⟨[(30, 1)], 0⟩,  -- 61: input change of softmax probs must be O(1)
+    ⟨[(45, (-1)), (48, 1)], 0⟩,  -- 62: term of Dshared[probs]
+    ⟨[(45, 1)], 0⟩,  -- 63: probs changes by O(1) per step
+    ⟨[(27, (-1)), (30, 1)], 0⟩,  -- 64: term of Dlocal[probs]
+    ⟨[(27, 1)], 0⟩,  -- 65: probs changes by O(1) per step
+    ⟨[(11, (-1)), (14, 1)], 0⟩,  -- 66: term of Ashared[probs]
+    ⟨[(11, 1)], 0⟩,  -- 67: probs's attained change is O(1) per step
+    ⟨[(55, 1), (57, (-1)), (63, 1)], 0⟩,  -- 68: term of F[attn]
+    ⟨[(57, 1)], 0⟩,  -- 69: attn is O(1) at init
+    ⟨[(39, (-1)), (45, 1), (55, 1)], 0⟩,  -- 70: term of Dshared[attn]
+    ⟨[(37, 1), (39, (-1)), (63, 1)], 0⟩,  -- 71: term of Dshared[attn]
+    ⟨[(37, 1), (39, (-1)), (45, 1)], 0⟩,  -- 72: term of Dshared[attn]
+    ⟨[(39, 1)], 0⟩,  -- 73: attn changes by O(1) per step
+    ⟨[(23, (-1)), (27, 1), (55, 1)], 0⟩,  -- 74: term of Dlocal[attn]
+    ⟨[(21, 1), (23, (-1)), (63, 1)], 0⟩,  -- 75: term of Dlocal[attn]
+    ⟨[(21, 1), (23, (-1)), (27, 1)], 0⟩,  -- 76: term of Dlocal[attn]
+    ⟨[(23, 1)], 0⟩,  -- 77: attn changes by O(1) per step
+    ⟨[(5, 1), (7, (-1)), (11, 1)], 0⟩,  -- 78: term of Ashared[attn]
+    ⟨[(7, 1)], 0⟩,  -- 79: attn's attained change is O(1) per step
+    ⟨[(57, 1), (62, (-1))], 0⟩,  -- 80: term of F[merge]
+    ⟨[(62, 1)], 0⟩,  -- 81: merge is O(1) at init
+    ⟨[(39, 1), (44, (-1))], 0⟩,  -- 82: term of Dshared[merge]
+    ⟨[(44, 1)], 0⟩,  -- 83: merge changes by O(1) per step
+    ⟨[(23, 1), (26, (-1))], 0⟩,  -- 84: term of Dlocal[merge]
+    ⟨[(26, 1)], 0⟩,  -- 85: merge changes by O(1) per step
+    ⟨[(7, 1), (10, (-1))], 0⟩,  -- 86: term of Ashared[merge]
+    ⟨[(10, 1)], 0⟩,  -- 87: merge's attained change is O(1) per step
+    ⟨[(52, (-1)), (62, 1), (83, 1)], (-1/2)⟩,  -- 88: term of F[W_o]
+    ⟨[(52, 1)], 0⟩,  -- 89: W_o is O(1) at init
+    ⟨[(34, (-1)), (62, 1), (72, 1)], (-1)⟩,  -- 90: term of Dshared[W_o]
+    ⟨[(34, (-1)), (44, 1), (72, 1)], (-1)⟩,  -- 91: term of Dshared[W_o]
+    ⟨[(34, 1)], 0⟩,  -- 92: W_o changes by O(1) per step
+    ⟨[(18, (-1)), (26, 1), (83, 1)], (-1/2)⟩,  -- 93: term of Dlocal[W_o]
+    ⟨[(18, (-1)), (26, 1), (72, 1)], (-1)⟩,  -- 94: term of Dlocal[W_o]
+    ⟨[(18, (-1)), (44, 1), (83, 1)], (-1/2)⟩,  -- 95: term of Dlocal[W_o]
+    ⟨[(18, 1)], 0⟩,  -- 96: W_o changes by O(1) per step
+    ⟨[(2, (-1)), (62, 1), (72, 1)], (-1)⟩,  -- 97: term of Ashared[W_o]
+    ⟨[(2, (-1)), (10, 1), (72, 1)], (-1)⟩,  -- 98: term of Ashared[W_o]
     ⟨[(2, 1)], 0⟩,  -- 99: W_o's attained change is O(1) per step
-    ⟨[(57, 1), (63, (-1))], 0⟩,  -- 100: term of F[res_attn]
-    ⟨[(51, 1), (63, (-1))], 0⟩,  -- 101: term of F[res_attn]
-    ⟨[(63, 1)], 0⟩,  -- 102: res_attn is O(1) at init
-    ⟨[(39, 1), (45, (-1))], 0⟩,  -- 103: term of Dshared[res_attn]
-    ⟨[(33, 1), (45, (-1))], 0⟩,  -- 104: term of Dshared[res_attn]
-    ⟨[(45, 1)], 0⟩,  -- 105: res_attn changes by O(1) per step
-    ⟨[(17, 1), (27, (-1))], 0⟩,  -- 106: term of Dlocal[res_attn]
-    ⟨[(27, 1)], 0⟩,  -- 107: res_attn changes by O(1) per step
-    ⟨[(11, (-1)), (39, 1)], 0⟩,  -- 108: term of Ashared[res_attn]
-    ⟨[(2, 1), (11, (-1))], 0⟩,  -- 109: term of Ashared[res_attn]
-    ⟨[(11, 1)], 0⟩,  -- 110: res_attn's attained change is O(1) per step
-    ⟨[(60, (-1)), (89, 1)], 0⟩,  -- 111: term of F[ln_mlp]
-    ⟨[(60, 1)], 0⟩,  -- 112: ln_mlp is O(1) at init
-    ⟨[(42, (-1)), (45, 1), (89, 1)], 0⟩,  -- 113: term of Dshared[ln_mlp]
-    ⟨[(42, (-1)), (78, 1)], 0⟩,  -- 114: term of Dshared[ln_mlp]
-    ⟨[(42, 1)], 0⟩,  -- 115: ln_mlp changes by O(1) per step
-    ⟨[(24, (-1)), (27, 1), (89, 1)], 0⟩,  -- 116: term of Dlocal[ln_mlp]
-    ⟨[(24, 1)], 0⟩,  -- 117: ln_mlp changes by O(1) per step
-    ⟨[(8, (-1)), (11, 1), (89, 1)], 0⟩,  -- 118: term of Ashared[ln_mlp]
-    ⟨[(8, (-1)), (78, 1)], 0⟩,  -- 119: term of Ashared[ln_mlp]
-    ⟨[(8, 1)], 0⟩,  -- 120: ln_mlp's attained change is O(1) per step
-    ⟨[(53, (-1)), (60, 1), (84, 1)], (-1/2)⟩,  -- 121: term of F[W_up]
-    ⟨[(53, 1)], 0⟩,  -- 122: W_up is O(1) at init
-    ⟨[(35, (-1)), (60, 1), (73, 1)], (-1)⟩,  -- 123: term of Dshared[W_up]
-    ⟨[(35, (-1)), (42, 1), (73, 1)], (-1)⟩,  -- 124: term of Dshared[W_up]
-    ⟨[(35, 1)], 0⟩,  -- 125: W_up changes by O(1) per step
-    ⟨[(19, (-1)), (24, 1), (84, 1)], (-1/2)⟩,  -- 126: term of Dlocal[W_up]
-    ⟨[(19, (-1)), (24, 1), (73, 1)], (-1)⟩,  -- 127: term of Dlocal[W_up]
-    ⟨[(19, (-1)), (42, 1), (84, 1)], (-1/2)⟩,  -- 128: term of Dlocal[W_up]
-    ⟨[(19, 1)], 0⟩,  -- 129: W_up changes by O(1) per step
-    ⟨[(4, (-1)), (60, 1), (73, 1)], (-1)⟩,  -- 130: term of Ashared[W_up]
-    ⟨[(4, (-1)), (8, 1), (73, 1)], (-1)⟩,  -- 131: term of Ashared[W_up]
+    ⟨[(58, 1), (64, (-1))], 0⟩,  -- 100: term of F[res_attn]
+    ⟨[(52, 1), (64, (-1))], 0⟩,  -- 101: term of F[res_attn]
+    ⟨[(64, 1)], 0⟩,  -- 102: res_attn is O(1) at init
+    ⟨[(40, 1), (46, (-1))], 0⟩,  -- 103: term of Dshared[res_attn]
+    ⟨[(34, 1), (46, (-1))], 0⟩,  -- 104: term of Dshared[res_attn]
+    ⟨[(46, 1)], 0⟩,  -- 105: res_attn changes by O(1) per step
+    ⟨[(18, 1), (28, (-1))], 0⟩,  -- 106: term of Dlocal[res_attn]
+    ⟨[(28, 1)], 0⟩,  -- 107: res_attn changes by O(1) per step
+    ⟨[(12, (-1)), (40, 1)], 0⟩,  -- 108: term of Ashared[res_attn]
+    ⟨[(2, 1), (12, (-1))], 0⟩,  -- 109: term of Ashared[res_attn]
+    ⟨[(12, 1)], 0⟩,  -- 110: res_attn's attained change is O(1) per step
+    ⟨[(61, (-1)), (90, 1)], 0⟩,  -- 111: term of F[ln_mlp]
+    ⟨[(61, 1)], 0⟩,  -- 112: ln_mlp is O(1) at init
+    ⟨[(43, (-1)), (46, 1), (90, 1)], 0⟩,  -- 113: term of Dshared[ln_mlp]
+    ⟨[(43, (-1)), (79, 1)], 0⟩,  -- 114: term of Dshared[ln_mlp]
+    ⟨[(43, 1)], 0⟩,  -- 115: ln_mlp changes by O(1) per step
+    ⟨[(25, (-1)), (28, 1), (90, 1)], 0⟩,  -- 116: term of Dlocal[ln_mlp]
+    ⟨[(25, 1)], 0⟩,  -- 117: ln_mlp changes by O(1) per step
+    ⟨[(9, (-1)), (12, 1), (90, 1)], 0⟩,  -- 118: term of Ashared[ln_mlp]
+    ⟨[(9, (-1)), (79, 1)], 0⟩,  -- 119: term of Ashared[ln_mlp]
+    ⟨[(9, 1)], 0⟩,  -- 120: ln_mlp's attained change is O(1) per step
+    ⟨[(54, (-1)), (61, 1), (85, 1)], (-1/2)⟩,  -- 121: term of F[W_up]
+    ⟨[(54, 1)], 0⟩,  -- 122: W_up is O(1) at init
+    ⟨[(36, (-1)), (61, 1), (74, 1)], (-1)⟩,  -- 123: term of Dshared[W_up]
+    ⟨[(36, (-1)), (43, 1), (74, 1)], (-1)⟩,  -- 124: term of Dshared[W_up]
+    ⟨[(36, 1)], 0⟩,  -- 125: W_up changes by O(1) per step
+    ⟨[(20, (-1)), (25, 1), (85, 1)], (-1/2)⟩,  -- 126: term of Dlocal[W_up]
+    ⟨[(20, (-1)), (25, 1), (74, 1)], (-1)⟩,  -- 127: term of Dlocal[W_up]
+    ⟨[(20, (-1)), (43, 1), (85, 1)], (-1/2)⟩,  -- 128: term of Dlocal[W_up]
+    ⟨[(20, 1)], 0⟩,  -- 129: W_up changes by O(1) per step
+    ⟨[(4, (-1)), (61, 1), (74, 1)], (-1)⟩,  -- 130: term of Ashared[W_up]
+    ⟨[(4, (-1)), (9, 1), (74, 1)], (-1)⟩,  -- 131: term of Ashared[W_up]
     ⟨[(4, 1)], 0⟩,  -- 132: W_up's attained change is O(1) per step
-    ⟨[(53, 1)], 0⟩,  -- 133: input of act act must be O(1)
-    ⟨[(53, 1), (55, (-1))], 0⟩,  -- 134: term of F[act]
-    ⟨[(55, 1)], 0⟩,  -- 135: act is O(1) at init
-    ⟨[(35, 1)], 0⟩,  -- 136: input change of act act must be O(1)
-    ⟨[(19, 1)], 0⟩,  -- 137: input change of act act must be O(1)
-    ⟨[(35, 1), (37, (-1))], 0⟩,  -- 138: term of Dshared[act]
-    ⟨[(37, 1)], 0⟩,  -- 139: act changes by O(1) per step
-    ⟨[(19, 1), (21, (-1))], 0⟩,  -- 140: term of Dlocal[act]
-    ⟨[(21, 1)], 0⟩,  -- 141: act changes by O(1) per step
-    ⟨[(49, (-1)), (55, 1), (80, 1)], (-1/2)⟩,  -- 142: term of F[W_down]
-    ⟨[(49, 1)], 0⟩,  -- 143: W_down is O(1) at init
-    ⟨[(31, (-1)), (55, 1), (69, 1)], (-1)⟩,  -- 144: term of Dshared[W_down]
-    ⟨[(31, (-1)), (37, 1), (69, 1)], (-1)⟩,  -- 145: term of Dshared[W_down]
-    ⟨[(31, 1)], 0⟩,  -- 146: W_down changes by O(1) per step
-    ⟨[(15, (-1)), (21, 1), (80, 1)], (-1/2)⟩,  -- 147: term of Dlocal[W_down]
-    ⟨[(15, (-1)), (21, 1), (69, 1)], (-1)⟩,  -- 148: term of Dlocal[W_down]
-    ⟨[(15, (-1)), (37, 1), (80, 1)], (-1/2)⟩,  -- 149: term of Dlocal[W_down]
-    ⟨[(15, 1)], 0⟩,  -- 150: W_down changes by O(1) per step
-    ⟨[(0, (-1)), (55, 1), (69, 1)], (-1)⟩,  -- 151: term of Ashared[W_down]
-    ⟨[(0, 1)], 0⟩,  -- 152: W_down's attained change is O(1) per step
-    ⟨[(63, 1), (64, (-1))], 0⟩,  -- 153: term of F[res_mlp]
-    ⟨[(49, 1), (64, (-1))], 0⟩,  -- 154: term of F[res_mlp]
-    ⟨[(64, 1)], 0⟩,  -- 155: res_mlp is O(1) at init
-    ⟨[(45, 1), (46, (-1))], 0⟩,  -- 156: term of Dshared[res_mlp]
-    ⟨[(31, 1), (46, (-1))], 0⟩,  -- 157: term of Dshared[res_mlp]
-    ⟨[(46, 1)], 0⟩,  -- 158: res_mlp changes by O(1) per step
-    ⟨[(27, 1), (28, (-1))], 0⟩,  -- 159: term of Dlocal[res_mlp]
-    ⟨[(15, 1), (28, (-1))], 0⟩,  -- 160: term of Dlocal[res_mlp]
-    ⟨[(28, 1)], 0⟩,  -- 161: res_mlp changes by O(1) per step
-    ⟨[(11, 1), (12, (-1))], 0⟩,  -- 162: term of Ashared[res_mlp]
-    ⟨[(0, 1), (12, (-1))], 0⟩,  -- 163: term of Ashared[res_mlp]
-    ⟨[(12, 1)], 0⟩,  -- 164: res_mlp's attained change is O(1) per step
-    ⟨[(59, (-1)), (88, 1)], 0⟩,  -- 165: term of F[ln_f]
-    ⟨[(59, 1)], 0⟩,  -- 166: ln_f is O(1) at init
-    ⟨[(41, (-1)), (46, 1), (88, 1)], 0⟩,  -- 167: term of Dshared[ln_f]
-    ⟨[(41, (-1)), (77, 1)], 0⟩,  -- 168: term of Dshared[ln_f]
-    ⟨[(41, 1)], 0⟩,  -- 169: ln_f changes by O(1) per step
-    ⟨[(23, (-1)), (28, 1), (88, 1)], 0⟩,  -- 170: term of Dlocal[ln_f]
-    ⟨[(23, 1)], 0⟩,  -- 171: ln_f changes by O(1) per step
-    ⟨[(7, (-1)), (12, 1), (88, 1)], 0⟩,  -- 172: term of Ashared[ln_f]
-    ⟨[(7, (-1)), (77, 1)], 0⟩,  -- 173: term of Ashared[ln_f]
-    ⟨[(7, 1)], 0⟩,  -- 174: ln_f's attained change is O(1) per step
-    ⟨[(59, 1), (66, (-1)), (90, 1)], (-1/2)⟩,  -- 175: term of F[unembed]
-    ⟨[(66, 1)], 0⟩,  -- 176: unembed is O(1) at init
-    ⟨[(48, (-1)), (59, 1), (79, 1)], (-1)⟩,  -- 177: term of Dshared[unembed]
-    ⟨[(41, 1), (48, (-1)), (79, 1)], (-1)⟩,  -- 178: term of Dshared[unembed]
-    ⟨[(48, 1)], 0⟩,  -- 179: unembed changes by O(1) per step
-    ⟨[(23, 1), (30, (-1)), (90, 1)], (-1)⟩,  -- 180: term of Dlocal[unembed]
-    ⟨[(23, 1), (30, (-1)), (79, 1)], (-1)⟩,  -- 181: term of Dlocal[unembed]
-    ⟨[(30, (-1)), (41, 1), (90, 1)], (-1)⟩,  -- 182: term of Dlocal[unembed]
-    ⟨[(30, 1)], 0⟩,  -- 183: unembed changes by O(1) per step
-    ⟨[(14, (-1)), (59, 1), (79, 1)], (-1)⟩,  -- 184: term of Ashared[unembed]
-    ⟨[(7, 1), (14, (-1)), (79, 1)], (-1)⟩,  -- 185: term of Ashared[unembed]
-    ⟨[(14, 1)], 0⟩,  -- 186: unembed's attained change is O(1) per step
-    ⟨[(39, 1), (67, (-1)), (86, (-1)), (87, 1)], 0⟩  -- 187: saturated change of ln_attn
+    ⟨[(54, 1)], 0⟩,  -- 133: input of act act must be O(1)
+    ⟨[(54, 1), (56, (-1))], 0⟩,  -- 134: term of F[act]
+    ⟨[(56, 1)], 0⟩,  -- 135: act is O(1) at init
+    ⟨[(36, 1)], 0⟩,  -- 136: input change of act act must be O(1)
+    ⟨[(20, 1)], 0⟩,  -- 137: input change of act act must be O(1)
+    ⟨[(36, 1), (38, (-1))], 0⟩,  -- 138: term of Dshared[act]
+    ⟨[(38, 1)], 0⟩,  -- 139: act changes by O(1) per step
+    ⟨[(20, 1), (22, (-1))], 0⟩,  -- 140: term of Dlocal[act]
+    ⟨[(22, 1)], 0⟩,  -- 141: act changes by O(1) per step
+    ⟨[(4, 1), (6, (-1))], 0⟩,  -- 142: term of Ashared[act]
+    ⟨[(6, 1)], 0⟩,  -- 143: act's attained change is O(1) per step
+    ⟨[(50, (-1)), (56, 1), (81, 1)], (-1/2)⟩,  -- 144: term of F[W_down]
+    ⟨[(50, 1)], 0⟩,  -- 145: W_down is O(1) at init
+    ⟨[(32, (-1)), (56, 1), (70, 1)], (-1)⟩,  -- 146: term of Dshared[W_down]
+    ⟨[(32, (-1)), (38, 1), (70, 1)], (-1)⟩,  -- 147: term of Dshared[W_down]
+    ⟨[(32, 1)], 0⟩,  -- 148: W_down changes by O(1) per step
+    ⟨[(16, (-1)), (22, 1), (81, 1)], (-1/2)⟩,  -- 149: term of Dlocal[W_down]
+    ⟨[(16, (-1)), (22, 1), (70, 1)], (-1)⟩,  -- 150: term of Dlocal[W_down]
+    ⟨[(16, (-1)), (38, 1), (81, 1)], (-1/2)⟩,  -- 151: term of Dlocal[W_down]
+    ⟨[(16, 1)], 0⟩,  -- 152: W_down changes by O(1) per step
+    ⟨[(0, (-1)), (56, 1), (70, 1)], (-1)⟩,  -- 153: term of Ashared[W_down]
+    ⟨[(0, (-1)), (6, 1), (70, 1)], (-1)⟩,  -- 154: term of Ashared[W_down]
+    ⟨[(0, 1)], 0⟩,  -- 155: W_down's attained change is O(1) per step
+    ⟨[(64, 1), (65, (-1))], 0⟩,  -- 156: term of F[res_mlp]
+    ⟨[(50, 1), (65, (-1))], 0⟩,  -- 157: term of F[res_mlp]
+    ⟨[(65, 1)], 0⟩,  -- 158: res_mlp is O(1) at init
+    ⟨[(46, 1), (47, (-1))], 0⟩,  -- 159: term of Dshared[res_mlp]
+    ⟨[(32, 1), (47, (-1))], 0⟩,  -- 160: term of Dshared[res_mlp]
+    ⟨[(47, 1)], 0⟩,  -- 161: res_mlp changes by O(1) per step
+    ⟨[(28, 1), (29, (-1))], 0⟩,  -- 162: term of Dlocal[res_mlp]
+    ⟨[(16, 1), (29, (-1))], 0⟩,  -- 163: term of Dlocal[res_mlp]
+    ⟨[(29, 1)], 0⟩,  -- 164: res_mlp changes by O(1) per step
+    ⟨[(12, 1), (13, (-1))], 0⟩,  -- 165: term of Ashared[res_mlp]
+    ⟨[(0, 1), (13, (-1))], 0⟩,  -- 166: term of Ashared[res_mlp]
+    ⟨[(13, 1)], 0⟩,  -- 167: res_mlp's attained change is O(1) per step
+    ⟨[(60, (-1)), (89, 1)], 0⟩,  -- 168: term of F[ln_f]
+    ⟨[(60, 1)], 0⟩,  -- 169: ln_f is O(1) at init
+    ⟨[(42, (-1)), (47, 1), (89, 1)], 0⟩,  -- 170: term of Dshared[ln_f]
+    ⟨[(42, (-1)), (78, 1)], 0⟩,  -- 171: term of Dshared[ln_f]
+    ⟨[(42, 1)], 0⟩,  -- 172: ln_f changes by O(1) per step
+    ⟨[(24, (-1)), (29, 1), (89, 1)], 0⟩,  -- 173: term of Dlocal[ln_f]
+    ⟨[(24, 1)], 0⟩,  -- 174: ln_f changes by O(1) per step
+    ⟨[(8, (-1)), (13, 1), (89, 1)], 0⟩,  -- 175: term of Ashared[ln_f]
+    ⟨[(8, (-1)), (78, 1)], 0⟩,  -- 176: term of Ashared[ln_f]
+    ⟨[(8, 1)], 0⟩,  -- 177: ln_f's attained change is O(1) per step
+    ⟨[(60, 1), (67, (-1)), (91, 1)], (-1/2)⟩,  -- 178: term of F[unembed]
+    ⟨[(67, 1)], 0⟩,  -- 179: unembed is O(1) at init
+    ⟨[(49, (-1)), (60, 1), (80, 1)], (-1)⟩,  -- 180: term of Dshared[unembed]
+    ⟨[(42, 1), (49, (-1)), (80, 1)], (-1)⟩,  -- 181: term of Dshared[unembed]
+    ⟨[(49, 1)], 0⟩,  -- 182: unembed changes by O(1) per step
+    ⟨[(24, 1), (31, (-1)), (91, 1)], (-1)⟩,  -- 183: term of Dlocal[unembed]
+    ⟨[(24, 1), (31, (-1)), (80, 1)], (-1)⟩,  -- 184: term of Dlocal[unembed]
+    ⟨[(31, (-1)), (42, 1), (91, 1)], (-1)⟩,  -- 185: term of Dlocal[unembed]
+    ⟨[(31, 1)], 0⟩,  -- 186: unembed changes by O(1) per step
+    ⟨[(15, (-1)), (60, 1), (80, 1)], (-1)⟩,  -- 187: term of Ashared[unembed]
+    ⟨[(8, 1), (15, (-1)), (80, 1)], (-1)⟩,  -- 188: term of Ashared[unembed]
+    ⟨[(15, 1)], 0⟩,  -- 189: unembed's attained change is O(1) per step
+    ⟨[(40, 1), (68, (-1)), (87, (-1)), (88, 1)], 0⟩  -- 190: saturated change of ln_attn
   ]
   pins := []
-  point := [0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, (-1/2), (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), (-1/2), (-1), (-3/2), (-1), (-3/2), (-1), (-1), (-1/2), (-1/2), 0, 0, (-1), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, 0, (-1)]
+  point := [0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, (-1/2), (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), (-1/2), (-1), (-3/2), (-1), (-3/2), (-1), (-1), (-1/2), (-1/2), 0, 0, (-1), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, 0, (-1)]
   steps := [
-    ⟨86, [(0, 1), (1, 1)]⟩,  -- max sigma[embed] = 0
-    ⟨75, [(0, 1), (1, 1), (2, 1), (4, 1), (8, 1), (16, 1), (21, 1), (41, 1), (48, 1), (51, 1), (187, 1)]⟩,  -- max mu[embed] = -1/2
-    ⟨87, [(4, 1), (5, 1)]⟩,  -- max sigma[ln_attn] = 0
-    ⟨76, [(4, 2), (5, 1), (9, 1), (16, 1), (21, 1), (41, 1), (48, 1), (51, 1)]⟩,  -- max mu[ln_attn] = -1/2
-    ⟨83, [(4, 1), (11, 1), (12, 1)]⟩,  -- max sigma[W_q] = -1/2
-    ⟨72, [(4, 3), (11, 1), (12, 1), (18, 1), (21, 1), (41, 1), (52, 1), (55, 1)]⟩,  -- max mu[W_q] = -3/2
-    ⟨81, [(4, 1), (21, 1), (22, 1)]⟩,  -- max sigma[W_k] = -1/2
-    ⟨70, [(4, 3), (11, 1), (21, 1), (22, 1), (28, 1), (41, 1), (53, 1), (55, 1)]⟩,  -- max mu[W_k] = -3/2
-    ⟨85, [(4, 1), (31, 1), (32, 1)]⟩,  -- max sigma[W_v] = -1/2
-    ⟨74, [(4, 1), (38, 1), (40, 1)]⟩,  -- max mu[W_v] = -1
-    ⟨68, [(4, 2), (18, 1), (21, 1), (52, 1), (55, 1)]⟩,  -- max alpha[scores] = -1/2
-    ⟨82, [(4, 1), (33, 1), (58, 1), (71, 1), (82, 1), (95, 1), (96, 1)]⟩,  -- max sigma[W_o] = -1/2
-    ⟨71, [(4, 1), (33, 1), (58, 1), (71, 1), (82, 1), (91, 1), (92, 1)]⟩,  -- max mu[W_o] = -1
-    ⟨89, [(111, 1), (112, 1)]⟩,  -- max sigma[ln_mlp] = 0
-    ⟨78, [(119, 1), (120, 1)]⟩,  -- max mu[ln_mlp] = 0
-    ⟨84, [(114, 1), (128, 1), (129, 1)]⟩,  -- max sigma[W_up] = -1/2
-    ⟨73, [(119, 1), (131, 1), (132, 1)]⟩,  -- max mu[W_up] = -1
-    ⟨80, [(114, 1), (128, 1), (140, 1), (147, 1), (150, 1)]⟩,  -- max sigma[W_down] = -1/2
-    ⟨69, [(114, 1), (128, 1), (140, 1), (148, 1), (150, 1)]⟩,  -- max mu[W_down] = -1
-    ⟨88, [(165, 1), (166, 1)]⟩,  -- max sigma[ln_f] = 0
-    ⟨77, [(173, 1), (174, 1)]⟩,  -- max mu[ln_f] = 0
-    ⟨90, [(168, 1), (182, 1), (183, 1)]⟩,  -- max sigma[unembed] = -1
-    ⟨79, [(173, 1), (185, 1), (186, 1)]⟩  -- max mu[unembed] = -1
+    ⟨87, [(0, 1), (1, 1)]⟩,  -- max sigma[embed] = 0
+    ⟨76, [(0, 1), (1, 1), (2, 1), (4, 1), (8, 1), (16, 1), (21, 1), (41, 1), (48, 1), (51, 1), (190, 1)]⟩,  -- max mu[embed] = -1/2
+    ⟨88, [(4, 1), (5, 1)]⟩,  -- max sigma[ln_attn] = 0
+    ⟨77, [(4, 2), (5, 1), (9, 1), (16, 1), (21, 1), (41, 1), (48, 1), (51, 1)]⟩,  -- max mu[ln_attn] = -1/2
+    ⟨84, [(4, 1), (11, 1), (12, 1)]⟩,  -- max sigma[W_q] = -1/2
+    ⟨73, [(4, 3), (11, 1), (12, 1), (18, 1), (21, 1), (41, 1), (52, 1), (55, 1)]⟩,  -- max mu[W_q] = -3/2
+    ⟨82, [(4, 1), (21, 1), (22, 1)]⟩,  -- max sigma[W_k] = -1/2
+    ⟨71, [(4, 3), (11, 1), (21, 1), (22, 1), (28, 1), (41, 1), (53, 1), (55, 1)]⟩,  -- max mu[W_k] = -3/2
+    ⟨86, [(4, 1), (31, 1), (32, 1)]⟩,  -- max sigma[W_v] = -1/2
+    ⟨75, [(4, 1), (38, 1), (40, 1)]⟩,  -- max mu[W_v] = -1
+    ⟨69, [(57, 1)]⟩,  -- max alpha[scores] = -1/2
+    ⟨83, [(4, 1), (33, 1), (58, 1), (71, 1), (82, 1), (95, 1), (96, 1)]⟩,  -- max sigma[W_o] = -1/2
+    ⟨72, [(4, 1), (33, 1), (58, 1), (71, 1), (82, 1), (91, 1), (92, 1)]⟩,  -- max mu[W_o] = -1
+    ⟨90, [(111, 1), (112, 1)]⟩,  -- max sigma[ln_mlp] = 0
+    ⟨79, [(119, 1), (120, 1)]⟩,  -- max mu[ln_mlp] = 0
+    ⟨85, [(114, 1), (128, 1), (129, 1)]⟩,  -- max sigma[W_up] = -1/2
+    ⟨74, [(119, 1), (131, 1), (132, 1)]⟩,  -- max mu[W_up] = -1
+    ⟨81, [(114, 1), (128, 1), (140, 1), (149, 1), (152, 1)]⟩,  -- max sigma[W_down] = -1/2
+    ⟨70, [(119, 1), (131, 1), (142, 1), (154, 1), (155, 1)]⟩,  -- max mu[W_down] = -1
+    ⟨89, [(168, 1), (169, 1)]⟩,  -- max sigma[ln_f] = 0
+    ⟨78, [(176, 1), (177, 1)]⟩,  -- max mu[ln_f] = 0
+    ⟨91, [(171, 1), (185, 1), (186, 1)]⟩,  -- max sigma[unembed] = -1
+    ⟨80, [(176, 1), (188, 1), (189, 1)]⟩  -- max mu[unembed] = -1
   ]
 
 namespace search0Leaf0.col
@@ -235,297 +238,301 @@ abbrev «Ashared[W_o]» : ℕ := 2
 abbrev «Ashared[W_q]» : ℕ := 3
 abbrev «Ashared[W_up]» : ℕ := 4
 abbrev «Ashared[W_v]» : ℕ := 5
-abbrev «Ashared[attn]» : ℕ := 6
-abbrev «Ashared[ln_f]» : ℕ := 7
-abbrev «Ashared[ln_mlp]» : ℕ := 8
-abbrev «Ashared[merge]» : ℕ := 9
-abbrev «Ashared[probs]» : ℕ := 10
-abbrev «Ashared[res_attn]» : ℕ := 11
-abbrev «Ashared[res_mlp]» : ℕ := 12
-abbrev «Ashared[scores]» : ℕ := 13
-abbrev «Ashared[unembed]» : ℕ := 14
-abbrev «Dlocal[W_down]» : ℕ := 15
-abbrev «Dlocal[W_k]» : ℕ := 16
-abbrev «Dlocal[W_o]» : ℕ := 17
-abbrev «Dlocal[W_q]» : ℕ := 18
-abbrev «Dlocal[W_up]» : ℕ := 19
-abbrev «Dlocal[W_v]» : ℕ := 20
-abbrev «Dlocal[act]» : ℕ := 21
-abbrev «Dlocal[attn]» : ℕ := 22
-abbrev «Dlocal[ln_f]» : ℕ := 23
-abbrev «Dlocal[ln_mlp]» : ℕ := 24
-abbrev «Dlocal[merge]» : ℕ := 25
-abbrev «Dlocal[probs]» : ℕ := 26
-abbrev «Dlocal[res_attn]» : ℕ := 27
-abbrev «Dlocal[res_mlp]» : ℕ := 28
-abbrev «Dlocal[scores]» : ℕ := 29
-abbrev «Dlocal[unembed]» : ℕ := 30
-abbrev «Dshared[W_down]» : ℕ := 31
-abbrev «Dshared[W_k]» : ℕ := 32
-abbrev «Dshared[W_o]» : ℕ := 33
-abbrev «Dshared[W_q]» : ℕ := 34
-abbrev «Dshared[W_up]» : ℕ := 35
-abbrev «Dshared[W_v]» : ℕ := 36
-abbrev «Dshared[act]» : ℕ := 37
-abbrev «Dshared[attn]» : ℕ := 38
-abbrev «Dshared[embed]» : ℕ := 39
-abbrev «Dshared[ln_attn]» : ℕ := 40
-abbrev «Dshared[ln_f]» : ℕ := 41
-abbrev «Dshared[ln_mlp]» : ℕ := 42
-abbrev «Dshared[merge]» : ℕ := 43
-abbrev «Dshared[probs]» : ℕ := 44
-abbrev «Dshared[res_attn]» : ℕ := 45
-abbrev «Dshared[res_mlp]» : ℕ := 46
-abbrev «Dshared[scores]» : ℕ := 47
-abbrev «Dshared[unembed]» : ℕ := 48
-abbrev «F[W_down]» : ℕ := 49
-abbrev «F[W_k]» : ℕ := 50
-abbrev «F[W_o]» : ℕ := 51
-abbrev «F[W_q]» : ℕ := 52
-abbrev «F[W_up]» : ℕ := 53
-abbrev «F[W_v]» : ℕ := 54
-abbrev «F[act]» : ℕ := 55
-abbrev «F[attn]» : ℕ := 56
-abbrev «F[embed]» : ℕ := 57
-abbrev «F[ln_attn]» : ℕ := 58
-abbrev «F[ln_f]» : ℕ := 59
-abbrev «F[ln_mlp]» : ℕ := 60
-abbrev «F[merge]» : ℕ := 61
-abbrev «F[probs]» : ℕ := 62
-abbrev «F[res_attn]» : ℕ := 63
-abbrev «F[res_mlp]» : ℕ := 64
-abbrev «F[scores]» : ℕ := 65
-abbrev «F[unembed]» : ℕ := 66
-abbrev «M[ln_attn:shared]» : ℕ := 67
-abbrev «alpha[scores]» : ℕ := 68
-abbrev «mu[W_down]» : ℕ := 69
-abbrev «mu[W_k]» : ℕ := 70
-abbrev «mu[W_o]» : ℕ := 71
-abbrev «mu[W_q]» : ℕ := 72
-abbrev «mu[W_up]» : ℕ := 73
-abbrev «mu[W_v]» : ℕ := 74
-abbrev «mu[embed]» : ℕ := 75
-abbrev «mu[ln_attn]» : ℕ := 76
-abbrev «mu[ln_f]» : ℕ := 77
-abbrev «mu[ln_mlp]» : ℕ := 78
-abbrev «mu[unembed]» : ℕ := 79
-abbrev «sigma[W_down]» : ℕ := 80
-abbrev «sigma[W_k]» : ℕ := 81
-abbrev «sigma[W_o]» : ℕ := 82
-abbrev «sigma[W_q]» : ℕ := 83
-abbrev «sigma[W_up]» : ℕ := 84
-abbrev «sigma[W_v]» : ℕ := 85
-abbrev «sigma[embed]» : ℕ := 86
-abbrev «sigma[ln_attn]» : ℕ := 87
-abbrev «sigma[ln_f]» : ℕ := 88
-abbrev «sigma[ln_mlp]» : ℕ := 89
-abbrev «sigma[unembed]» : ℕ := 90
+abbrev «Ashared[act]» : ℕ := 6
+abbrev «Ashared[attn]» : ℕ := 7
+abbrev «Ashared[ln_f]» : ℕ := 8
+abbrev «Ashared[ln_mlp]» : ℕ := 9
+abbrev «Ashared[merge]» : ℕ := 10
+abbrev «Ashared[probs]» : ℕ := 11
+abbrev «Ashared[res_attn]» : ℕ := 12
+abbrev «Ashared[res_mlp]» : ℕ := 13
+abbrev «Ashared[scores]» : ℕ := 14
+abbrev «Ashared[unembed]» : ℕ := 15
+abbrev «Dlocal[W_down]» : ℕ := 16
+abbrev «Dlocal[W_k]» : ℕ := 17
+abbrev «Dlocal[W_o]» : ℕ := 18
+abbrev «Dlocal[W_q]» : ℕ := 19
+abbrev «Dlocal[W_up]» : ℕ := 20
+abbrev «Dlocal[W_v]» : ℕ := 21
+abbrev «Dlocal[act]» : ℕ := 22
+abbrev «Dlocal[attn]» : ℕ := 23
+abbrev «Dlocal[ln_f]» : ℕ := 24
+abbrev «Dlocal[ln_mlp]» : ℕ := 25
+abbrev «Dlocal[merge]» : ℕ := 26
+abbrev «Dlocal[probs]» : ℕ := 27
+abbrev «Dlocal[res_attn]» : ℕ := 28
+abbrev «Dlocal[res_mlp]» : ℕ := 29
+abbrev «Dlocal[scores]» : ℕ := 30
+abbrev «Dlocal[unembed]» : ℕ := 31
+abbrev «Dshared[W_down]» : ℕ := 32
+abbrev «Dshared[W_k]» : ℕ := 33
+abbrev «Dshared[W_o]» : ℕ := 34
+abbrev «Dshared[W_q]» : ℕ := 35
+abbrev «Dshared[W_up]» : ℕ := 36
+abbrev «Dshared[W_v]» : ℕ := 37
+abbrev «Dshared[act]» : ℕ := 38
+abbrev «Dshared[attn]» : ℕ := 39
+abbrev «Dshared[embed]» : ℕ := 40
+abbrev «Dshared[ln_attn]» : ℕ := 41
+abbrev «Dshared[ln_f]» : ℕ := 42
+abbrev «Dshared[ln_mlp]» : ℕ := 43
+abbrev «Dshared[merge]» : ℕ := 44
+abbrev «Dshared[probs]» : ℕ := 45
+abbrev «Dshared[res_attn]» : ℕ := 46
+abbrev «Dshared[res_mlp]» : ℕ := 47
+abbrev «Dshared[scores]» : ℕ := 48
+abbrev «Dshared[unembed]» : ℕ := 49
+abbrev «F[W_down]» : ℕ := 50
+abbrev «F[W_k]» : ℕ := 51
+abbrev «F[W_o]» : ℕ := 52
+abbrev «F[W_q]» : ℕ := 53
+abbrev «F[W_up]» : ℕ := 54
+abbrev «F[W_v]» : ℕ := 55
+abbrev «F[act]» : ℕ := 56
+abbrev «F[attn]» : ℕ := 57
+abbrev «F[embed]» : ℕ := 58
+abbrev «F[ln_attn]» : ℕ := 59
+abbrev «F[ln_f]» : ℕ := 60
+abbrev «F[ln_mlp]» : ℕ := 61
+abbrev «F[merge]» : ℕ := 62
+abbrev «F[probs]» : ℕ := 63
+abbrev «F[res_attn]» : ℕ := 64
+abbrev «F[res_mlp]» : ℕ := 65
+abbrev «F[scores]» : ℕ := 66
+abbrev «F[unembed]» : ℕ := 67
+abbrev «M[ln_attn:shared]» : ℕ := 68
+abbrev «alpha[scores]» : ℕ := 69
+abbrev «mu[W_down]» : ℕ := 70
+abbrev «mu[W_k]» : ℕ := 71
+abbrev «mu[W_o]» : ℕ := 72
+abbrev «mu[W_q]» : ℕ := 73
+abbrev «mu[W_up]» : ℕ := 74
+abbrev «mu[W_v]» : ℕ := 75
+abbrev «mu[embed]» : ℕ := 76
+abbrev «mu[ln_attn]» : ℕ := 77
+abbrev «mu[ln_f]» : ℕ := 78
+abbrev «mu[ln_mlp]» : ℕ := 79
+abbrev «mu[unembed]» : ℕ := 80
+abbrev «sigma[W_down]» : ℕ := 81
+abbrev «sigma[W_k]» : ℕ := 82
+abbrev «sigma[W_o]» : ℕ := 83
+abbrev «sigma[W_q]» : ℕ := 84
+abbrev «sigma[W_up]» : ℕ := 85
+abbrev «sigma[W_v]» : ℕ := 86
+abbrev «sigma[embed]» : ℕ := 87
+abbrev «sigma[ln_attn]» : ℕ := 88
+abbrev «sigma[ln_f]» : ℕ := 89
+abbrev «sigma[ln_mlp]» : ℕ := 90
+abbrev «sigma[unembed]» : ℕ := 91
 
 end search0Leaf0.col
 
 set_option maxRecDepth 100000 in
 /-- Each `search0Leaf0.col` constant is its name's index in `search0Leaf0.names`. -/
-theorem search0Leaf0.col_idxOf : [search0Leaf0.col.«Ashared[W_down]», search0Leaf0.col.«Ashared[W_k]», search0Leaf0.col.«Ashared[W_o]», search0Leaf0.col.«Ashared[W_q]», search0Leaf0.col.«Ashared[W_up]», search0Leaf0.col.«Ashared[W_v]», search0Leaf0.col.«Ashared[attn]», search0Leaf0.col.«Ashared[ln_f]», search0Leaf0.col.«Ashared[ln_mlp]», search0Leaf0.col.«Ashared[merge]», search0Leaf0.col.«Ashared[probs]», search0Leaf0.col.«Ashared[res_attn]», search0Leaf0.col.«Ashared[res_mlp]», search0Leaf0.col.«Ashared[scores]», search0Leaf0.col.«Ashared[unembed]», search0Leaf0.col.«Dlocal[W_down]», search0Leaf0.col.«Dlocal[W_k]», search0Leaf0.col.«Dlocal[W_o]», search0Leaf0.col.«Dlocal[W_q]», search0Leaf0.col.«Dlocal[W_up]», search0Leaf0.col.«Dlocal[W_v]», search0Leaf0.col.«Dlocal[act]», search0Leaf0.col.«Dlocal[attn]», search0Leaf0.col.«Dlocal[ln_f]», search0Leaf0.col.«Dlocal[ln_mlp]», search0Leaf0.col.«Dlocal[merge]», search0Leaf0.col.«Dlocal[probs]», search0Leaf0.col.«Dlocal[res_attn]», search0Leaf0.col.«Dlocal[res_mlp]», search0Leaf0.col.«Dlocal[scores]», search0Leaf0.col.«Dlocal[unembed]», search0Leaf0.col.«Dshared[W_down]», search0Leaf0.col.«Dshared[W_k]», search0Leaf0.col.«Dshared[W_o]», search0Leaf0.col.«Dshared[W_q]», search0Leaf0.col.«Dshared[W_up]», search0Leaf0.col.«Dshared[W_v]», search0Leaf0.col.«Dshared[act]», search0Leaf0.col.«Dshared[attn]», search0Leaf0.col.«Dshared[embed]», search0Leaf0.col.«Dshared[ln_attn]», search0Leaf0.col.«Dshared[ln_f]», search0Leaf0.col.«Dshared[ln_mlp]», search0Leaf0.col.«Dshared[merge]», search0Leaf0.col.«Dshared[probs]», search0Leaf0.col.«Dshared[res_attn]», search0Leaf0.col.«Dshared[res_mlp]», search0Leaf0.col.«Dshared[scores]», search0Leaf0.col.«Dshared[unembed]», search0Leaf0.col.«F[W_down]», search0Leaf0.col.«F[W_k]», search0Leaf0.col.«F[W_o]», search0Leaf0.col.«F[W_q]», search0Leaf0.col.«F[W_up]», search0Leaf0.col.«F[W_v]», search0Leaf0.col.«F[act]», search0Leaf0.col.«F[attn]», search0Leaf0.col.«F[embed]», search0Leaf0.col.«F[ln_attn]», search0Leaf0.col.«F[ln_f]», search0Leaf0.col.«F[ln_mlp]», search0Leaf0.col.«F[merge]», search0Leaf0.col.«F[probs]», search0Leaf0.col.«F[res_attn]», search0Leaf0.col.«F[res_mlp]», search0Leaf0.col.«F[scores]», search0Leaf0.col.«F[unembed]», search0Leaf0.col.«M[ln_attn:shared]», search0Leaf0.col.«alpha[scores]», search0Leaf0.col.«mu[W_down]», search0Leaf0.col.«mu[W_k]», search0Leaf0.col.«mu[W_o]», search0Leaf0.col.«mu[W_q]», search0Leaf0.col.«mu[W_up]», search0Leaf0.col.«mu[W_v]», search0Leaf0.col.«mu[embed]», search0Leaf0.col.«mu[ln_attn]», search0Leaf0.col.«mu[ln_f]», search0Leaf0.col.«mu[ln_mlp]», search0Leaf0.col.«mu[unembed]», search0Leaf0.col.«sigma[W_down]», search0Leaf0.col.«sigma[W_k]», search0Leaf0.col.«sigma[W_o]», search0Leaf0.col.«sigma[W_q]», search0Leaf0.col.«sigma[W_up]», search0Leaf0.col.«sigma[W_v]», search0Leaf0.col.«sigma[embed]», search0Leaf0.col.«sigma[ln_attn]», search0Leaf0.col.«sigma[ln_f]», search0Leaf0.col.«sigma[ln_mlp]», search0Leaf0.col.«sigma[unembed]»] = ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"].map search0Leaf0.names.idxOf := by decide +kernel
+theorem search0Leaf0.col_idxOf : [search0Leaf0.col.«Ashared[W_down]», search0Leaf0.col.«Ashared[W_k]», search0Leaf0.col.«Ashared[W_o]», search0Leaf0.col.«Ashared[W_q]», search0Leaf0.col.«Ashared[W_up]», search0Leaf0.col.«Ashared[W_v]», search0Leaf0.col.«Ashared[act]», search0Leaf0.col.«Ashared[attn]», search0Leaf0.col.«Ashared[ln_f]», search0Leaf0.col.«Ashared[ln_mlp]», search0Leaf0.col.«Ashared[merge]», search0Leaf0.col.«Ashared[probs]», search0Leaf0.col.«Ashared[res_attn]», search0Leaf0.col.«Ashared[res_mlp]», search0Leaf0.col.«Ashared[scores]», search0Leaf0.col.«Ashared[unembed]», search0Leaf0.col.«Dlocal[W_down]», search0Leaf0.col.«Dlocal[W_k]», search0Leaf0.col.«Dlocal[W_o]», search0Leaf0.col.«Dlocal[W_q]», search0Leaf0.col.«Dlocal[W_up]», search0Leaf0.col.«Dlocal[W_v]», search0Leaf0.col.«Dlocal[act]», search0Leaf0.col.«Dlocal[attn]», search0Leaf0.col.«Dlocal[ln_f]», search0Leaf0.col.«Dlocal[ln_mlp]», search0Leaf0.col.«Dlocal[merge]», search0Leaf0.col.«Dlocal[probs]», search0Leaf0.col.«Dlocal[res_attn]», search0Leaf0.col.«Dlocal[res_mlp]», search0Leaf0.col.«Dlocal[scores]», search0Leaf0.col.«Dlocal[unembed]», search0Leaf0.col.«Dshared[W_down]», search0Leaf0.col.«Dshared[W_k]», search0Leaf0.col.«Dshared[W_o]», search0Leaf0.col.«Dshared[W_q]», search0Leaf0.col.«Dshared[W_up]», search0Leaf0.col.«Dshared[W_v]», search0Leaf0.col.«Dshared[act]», search0Leaf0.col.«Dshared[attn]», search0Leaf0.col.«Dshared[embed]», search0Leaf0.col.«Dshared[ln_attn]», search0Leaf0.col.«Dshared[ln_f]», search0Leaf0.col.«Dshared[ln_mlp]», search0Leaf0.col.«Dshared[merge]», search0Leaf0.col.«Dshared[probs]», search0Leaf0.col.«Dshared[res_attn]», search0Leaf0.col.«Dshared[res_mlp]», search0Leaf0.col.«Dshared[scores]», search0Leaf0.col.«Dshared[unembed]», search0Leaf0.col.«F[W_down]», search0Leaf0.col.«F[W_k]», search0Leaf0.col.«F[W_o]», search0Leaf0.col.«F[W_q]», search0Leaf0.col.«F[W_up]», search0Leaf0.col.«F[W_v]», search0Leaf0.col.«F[act]», search0Leaf0.col.«F[attn]», search0Leaf0.col.«F[embed]», search0Leaf0.col.«F[ln_attn]», search0Leaf0.col.«F[ln_f]», search0Leaf0.col.«F[ln_mlp]», search0Leaf0.col.«F[merge]», search0Leaf0.col.«F[probs]», search0Leaf0.col.«F[res_attn]», search0Leaf0.col.«F[res_mlp]», search0Leaf0.col.«F[scores]», search0Leaf0.col.«F[unembed]», search0Leaf0.col.«M[ln_attn:shared]», search0Leaf0.col.«alpha[scores]», search0Leaf0.col.«mu[W_down]», search0Leaf0.col.«mu[W_k]», search0Leaf0.col.«mu[W_o]», search0Leaf0.col.«mu[W_q]», search0Leaf0.col.«mu[W_up]», search0Leaf0.col.«mu[W_v]», search0Leaf0.col.«mu[embed]», search0Leaf0.col.«mu[ln_attn]», search0Leaf0.col.«mu[ln_f]», search0Leaf0.col.«mu[ln_mlp]», search0Leaf0.col.«mu[unembed]», search0Leaf0.col.«sigma[W_down]», search0Leaf0.col.«sigma[W_k]», search0Leaf0.col.«sigma[W_o]», search0Leaf0.col.«sigma[W_q]», search0Leaf0.col.«sigma[W_up]», search0Leaf0.col.«sigma[W_v]», search0Leaf0.col.«sigma[embed]», search0Leaf0.col.«sigma[ln_attn]», search0Leaf0.col.«sigma[ln_f]», search0Leaf0.col.«sigma[ln_mlp]», search0Leaf0.col.«sigma[unembed]»] = ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[act]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"].map search0Leaf0.names.idxOf := by decide +kernel
 
-/-- Selected piece; union maximality uses unique_checks. Axis search0Leaf1: 188 rows, 91 variables, 0 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis search0Leaf1: 191 rows, 92 variables, 0 steps. -/
 def search0Leaf1 : Certificate where
-  names := ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"]
-  baseRowCount := 187
+  names := ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[act]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"]
+  baseRowCount := 190
   rows := [
-    ⟨[(57, (-1)), (86, 1)], 0⟩,  -- 0: term of F[embed]
-    ⟨[(57, 1)], 0⟩,  -- 1: embed is O(1) at init
-    ⟨[(39, (-1)), (75, 1)], 0⟩,  -- 2: term of Dshared[embed]
-    ⟨[(39, 1)], 0⟩,  -- 3: embed changes by O(1) per step
-    ⟨[(58, (-1)), (87, 1)], 0⟩,  -- 4: term of F[ln_attn]
-    ⟨[(58, 1)], 0⟩,  -- 5: ln_attn is O(1) at init
-    ⟨[(39, (-1)), (67, 1), (86, 1), (87, (-1))], 0⟩,  -- 6: saturated change of ln_attn
-    ⟨[(67, 1), (87, (-1))], 0⟩,  -- 7: saturated change of ln_attn
-    ⟨[(40, (-1)), (67, 1)], 0⟩,  -- 8: term of Dshared[ln_attn]
-    ⟨[(40, (-1)), (76, 1)], 0⟩,  -- 9: term of Dshared[ln_attn]
-    ⟨[(40, 1)], 0⟩,  -- 10: ln_attn changes by O(1) per step
-    ⟨[(52, (-1)), (58, 1), (83, 1)], (-1/2)⟩,  -- 11: term of F[W_q]
-    ⟨[(52, 1)], 0⟩,  -- 12: W_q is O(1) at init
-    ⟨[(34, (-1)), (58, 1), (72, 1)], (-1)⟩,  -- 13: term of Dshared[W_q]
-    ⟨[(34, (-1)), (40, 1), (72, 1)], (-1)⟩,  -- 14: term of Dshared[W_q]
-    ⟨[(34, 1)], 0⟩,  -- 15: W_q changes by O(1) per step
-    ⟨[(18, (-1)), (40, 1), (83, 1)], (-1/2)⟩,  -- 16: term of Dlocal[W_q]
-    ⟨[(18, 1)], 0⟩,  -- 17: W_q changes by O(1) per step
-    ⟨[(3, (-1)), (58, 1), (72, 1)], (-1)⟩,  -- 18: term of Ashared[W_q]
-    ⟨[(3, (-1)), (40, 1), (72, 1)], (-1)⟩,  -- 19: term of Ashared[W_q]
+    ⟨[(58, (-1)), (87, 1)], 0⟩,  -- 0: term of F[embed]
+    ⟨[(58, 1)], 0⟩,  -- 1: embed is O(1) at init
+    ⟨[(40, (-1)), (76, 1)], 0⟩,  -- 2: term of Dshared[embed]
+    ⟨[(40, 1)], 0⟩,  -- 3: embed changes by O(1) per step
+    ⟨[(59, (-1)), (88, 1)], 0⟩,  -- 4: term of F[ln_attn]
+    ⟨[(59, 1)], 0⟩,  -- 5: ln_attn is O(1) at init
+    ⟨[(40, (-1)), (68, 1), (87, 1), (88, (-1))], 0⟩,  -- 6: saturated change of ln_attn
+    ⟨[(68, 1), (88, (-1))], 0⟩,  -- 7: saturated change of ln_attn
+    ⟨[(41, (-1)), (68, 1)], 0⟩,  -- 8: term of Dshared[ln_attn]
+    ⟨[(41, (-1)), (77, 1)], 0⟩,  -- 9: term of Dshared[ln_attn]
+    ⟨[(41, 1)], 0⟩,  -- 10: ln_attn changes by O(1) per step
+    ⟨[(53, (-1)), (59, 1), (84, 1)], (-1/2)⟩,  -- 11: term of F[W_q]
+    ⟨[(53, 1)], 0⟩,  -- 12: W_q is O(1) at init
+    ⟨[(35, (-1)), (59, 1), (73, 1)], (-1)⟩,  -- 13: term of Dshared[W_q]
+    ⟨[(35, (-1)), (41, 1), (73, 1)], (-1)⟩,  -- 14: term of Dshared[W_q]
+    ⟨[(35, 1)], 0⟩,  -- 15: W_q changes by O(1) per step
+    ⟨[(19, (-1)), (41, 1), (84, 1)], (-1/2)⟩,  -- 16: term of Dlocal[W_q]
+    ⟨[(19, 1)], 0⟩,  -- 17: W_q changes by O(1) per step
+    ⟨[(3, (-1)), (59, 1), (73, 1)], (-1)⟩,  -- 18: term of Ashared[W_q]
+    ⟨[(3, (-1)), (41, 1), (73, 1)], (-1)⟩,  -- 19: term of Ashared[W_q]
     ⟨[(3, 1)], 0⟩,  -- 20: W_q's attained change is O(1) per step
-    ⟨[(50, (-1)), (58, 1), (81, 1)], (-1/2)⟩,  -- 21: term of F[W_k]
-    ⟨[(50, 1)], 0⟩,  -- 22: W_k is O(1) at init
-    ⟨[(32, (-1)), (58, 1), (70, 1)], (-1)⟩,  -- 23: term of Dshared[W_k]
-    ⟨[(32, (-1)), (40, 1), (70, 1)], (-1)⟩,  -- 24: term of Dshared[W_k]
-    ⟨[(32, 1)], 0⟩,  -- 25: W_k changes by O(1) per step
-    ⟨[(16, (-1)), (40, 1), (81, 1)], (-1/2)⟩,  -- 26: term of Dlocal[W_k]
-    ⟨[(16, 1)], 0⟩,  -- 27: W_k changes by O(1) per step
-    ⟨[(1, (-1)), (58, 1), (70, 1)], (-1)⟩,  -- 28: term of Ashared[W_k]
-    ⟨[(1, (-1)), (40, 1), (70, 1)], (-1)⟩,  -- 29: term of Ashared[W_k]
+    ⟨[(51, (-1)), (59, 1), (82, 1)], (-1/2)⟩,  -- 21: term of F[W_k]
+    ⟨[(51, 1)], 0⟩,  -- 22: W_k is O(1) at init
+    ⟨[(33, (-1)), (59, 1), (71, 1)], (-1)⟩,  -- 23: term of Dshared[W_k]
+    ⟨[(33, (-1)), (41, 1), (71, 1)], (-1)⟩,  -- 24: term of Dshared[W_k]
+    ⟨[(33, 1)], 0⟩,  -- 25: W_k changes by O(1) per step
+    ⟨[(17, (-1)), (41, 1), (82, 1)], (-1/2)⟩,  -- 26: term of Dlocal[W_k]
+    ⟨[(17, 1)], 0⟩,  -- 27: W_k changes by O(1) per step
+    ⟨[(1, (-1)), (59, 1), (71, 1)], (-1)⟩,  -- 28: term of Ashared[W_k]
+    ⟨[(1, (-1)), (41, 1), (71, 1)], (-1)⟩,  -- 29: term of Ashared[W_k]
     ⟨[(1, 1)], 0⟩,  -- 30: W_k's attained change is O(1) per step
-    ⟨[(54, (-1)), (58, 1), (85, 1)], (-1/2)⟩,  -- 31: term of F[W_v]
-    ⟨[(54, 1)], 0⟩,  -- 32: W_v is O(1) at init
-    ⟨[(36, (-1)), (58, 1), (74, 1)], (-1)⟩,  -- 33: term of Dshared[W_v]
-    ⟨[(36, (-1)), (40, 1), (74, 1)], (-1)⟩,  -- 34: term of Dshared[W_v]
-    ⟨[(36, 1)], 0⟩,  -- 35: W_v changes by O(1) per step
-    ⟨[(20, (-1)), (40, 1), (85, 1)], (-1/2)⟩,  -- 36: term of Dlocal[W_v]
-    ⟨[(20, 1)], 0⟩,  -- 37: W_v changes by O(1) per step
-    ⟨[(5, (-1)), (58, 1), (74, 1)], (-1)⟩,  -- 38: term of Ashared[W_v]
-    ⟨[(5, (-1)), (40, 1), (74, 1)], (-1)⟩,  -- 39: term of Ashared[W_v]
+    ⟨[(55, (-1)), (59, 1), (86, 1)], (-1/2)⟩,  -- 31: term of F[W_v]
+    ⟨[(55, 1)], 0⟩,  -- 32: W_v is O(1) at init
+    ⟨[(37, (-1)), (59, 1), (75, 1)], (-1)⟩,  -- 33: term of Dshared[W_v]
+    ⟨[(37, (-1)), (41, 1), (75, 1)], (-1)⟩,  -- 34: term of Dshared[W_v]
+    ⟨[(37, 1)], 0⟩,  -- 35: W_v changes by O(1) per step
+    ⟨[(21, (-1)), (41, 1), (86, 1)], (-1/2)⟩,  -- 36: term of Dlocal[W_v]
+    ⟨[(21, 1)], 0⟩,  -- 37: W_v changes by O(1) per step
+    ⟨[(5, (-1)), (59, 1), (75, 1)], (-1)⟩,  -- 38: term of Ashared[W_v]
+    ⟨[(5, (-1)), (41, 1), (75, 1)], (-1)⟩,  -- 39: term of Ashared[W_v]
     ⟨[(5, 1)], 0⟩,  -- 40: W_v's attained change is O(1) per step
-    ⟨[(68, (-1)), (81, (-1)), (83, (-1)), (87, (-2))], (3/2)⟩,  -- 41: scores is exactly unit scale at init
-    ⟨[(50, 1), (52, 1), (65, (-1)), (68, 1)], (-1/2)⟩,  -- 42: term of F[scores]
-    ⟨[(65, 1)], 0⟩,  -- 43: scores is O(1) at init
-    ⟨[(34, 1), (47, (-1)), (50, 1), (68, 1)], (-1)⟩,  -- 44: term of Dshared[scores]
-    ⟨[(32, 1), (47, (-1)), (52, 1), (68, 1)], (-1)⟩,  -- 45: term of Dshared[scores]
-    ⟨[(32, 1), (34, 1), (47, (-1)), (68, 1)], (-1)⟩,  -- 46: term of Dshared[scores]
-    ⟨[(47, 1)], 0⟩,  -- 47: scores changes by O(1) per step
-    ⟨[(18, 1), (29, (-1)), (50, 1), (68, 1)], (-1)⟩,  -- 48: term of Dlocal[scores]
-    ⟨[(16, 1), (29, (-1)), (52, 1), (68, 1)], (-1)⟩,  -- 49: term of Dlocal[scores]
-    ⟨[(16, 1), (18, 1), (29, (-1)), (68, 1)], (-1)⟩,  -- 50: term of Dlocal[scores]
-    ⟨[(29, 1)], 0⟩,  -- 51: scores changes by O(1) per step
-    ⟨[(3, 1), (13, (-1)), (50, 1), (68, 1)], (-1)⟩,  -- 52: term of Ashared[scores]
-    ⟨[(1, 1), (13, (-1)), (52, 1), (68, 1)], (-1)⟩,  -- 53: term of Ashared[scores]
-    ⟨[(1, 1), (3, 1), (13, (-1)), (68, 1)], (-1)⟩,  -- 54: term of Ashared[scores]
-    ⟨[(13, 1)], 0⟩,  -- 55: scores's attained change is O(1) per step
-    ⟨[(65, 1)], 0⟩,  -- 56: input of softmax probs must be O(1)
-    ⟨[(68, 1), (81, 1), (83, 1), (87, 2)], (-3/2)⟩,  -- 57: input of softmax probs must be O(1)
-    ⟨[(62, (-1))], 0⟩,  -- 58: term of F[probs]
-    ⟨[(62, 1)], 0⟩,  -- 59: probs is O(1) at init
-    ⟨[(47, 1)], 0⟩,  -- 60: input change of softmax probs must be O(1)
-    ⟨[(29, 1)], 0⟩,  -- 61: input change of softmax probs must be O(1)
-    ⟨[(44, (-1)), (47, 1)], 0⟩,  -- 62: term of Dshared[probs]
-    ⟨[(44, 1)], 0⟩,  -- 63: probs changes by O(1) per step
-    ⟨[(26, (-1)), (29, 1)], 0⟩,  -- 64: term of Dlocal[probs]
-    ⟨[(26, 1)], 0⟩,  -- 65: probs changes by O(1) per step
-    ⟨[(10, (-1)), (13, 1)], 0⟩,  -- 66: term of Ashared[probs]
-    ⟨[(10, 1)], 0⟩,  -- 67: probs's attained change is O(1) per step
-    ⟨[(54, 1), (56, (-1)), (62, 1)], 0⟩,  -- 68: term of F[attn]
-    ⟨[(56, 1)], 0⟩,  -- 69: attn is O(1) at init
-    ⟨[(38, (-1)), (44, 1), (54, 1)], 0⟩,  -- 70: term of Dshared[attn]
-    ⟨[(36, 1), (38, (-1)), (62, 1)], 0⟩,  -- 71: term of Dshared[attn]
-    ⟨[(36, 1), (38, (-1)), (44, 1)], 0⟩,  -- 72: term of Dshared[attn]
-    ⟨[(38, 1)], 0⟩,  -- 73: attn changes by O(1) per step
-    ⟨[(22, (-1)), (26, 1), (54, 1)], 0⟩,  -- 74: term of Dlocal[attn]
-    ⟨[(20, 1), (22, (-1)), (62, 1)], 0⟩,  -- 75: term of Dlocal[attn]
-    ⟨[(20, 1), (22, (-1)), (26, 1)], 0⟩,  -- 76: term of Dlocal[attn]
-    ⟨[(22, 1)], 0⟩,  -- 77: attn changes by O(1) per step
-    ⟨[(5, 1), (6, (-1)), (10, 1)], 0⟩,  -- 78: term of Ashared[attn]
-    ⟨[(6, 1)], 0⟩,  -- 79: attn's attained change is O(1) per step
-    ⟨[(56, 1), (61, (-1))], 0⟩,  -- 80: term of F[merge]
-    ⟨[(61, 1)], 0⟩,  -- 81: merge is O(1) at init
-    ⟨[(38, 1), (43, (-1))], 0⟩,  -- 82: term of Dshared[merge]
-    ⟨[(43, 1)], 0⟩,  -- 83: merge changes by O(1) per step
-    ⟨[(22, 1), (25, (-1))], 0⟩,  -- 84: term of Dlocal[merge]
-    ⟨[(25, 1)], 0⟩,  -- 85: merge changes by O(1) per step
-    ⟨[(6, 1), (9, (-1))], 0⟩,  -- 86: term of Ashared[merge]
-    ⟨[(9, 1)], 0⟩,  -- 87: merge's attained change is O(1) per step
-    ⟨[(51, (-1)), (61, 1), (82, 1)], (-1/2)⟩,  -- 88: term of F[W_o]
-    ⟨[(51, 1)], 0⟩,  -- 89: W_o is O(1) at init
-    ⟨[(33, (-1)), (61, 1), (71, 1)], (-1)⟩,  -- 90: term of Dshared[W_o]
-    ⟨[(33, (-1)), (43, 1), (71, 1)], (-1)⟩,  -- 91: term of Dshared[W_o]
-    ⟨[(33, 1)], 0⟩,  -- 92: W_o changes by O(1) per step
-    ⟨[(17, (-1)), (25, 1), (82, 1)], (-1/2)⟩,  -- 93: term of Dlocal[W_o]
-    ⟨[(17, (-1)), (25, 1), (71, 1)], (-1)⟩,  -- 94: term of Dlocal[W_o]
-    ⟨[(17, (-1)), (43, 1), (82, 1)], (-1/2)⟩,  -- 95: term of Dlocal[W_o]
-    ⟨[(17, 1)], 0⟩,  -- 96: W_o changes by O(1) per step
-    ⟨[(2, (-1)), (61, 1), (71, 1)], (-1)⟩,  -- 97: term of Ashared[W_o]
-    ⟨[(2, (-1)), (9, 1), (71, 1)], (-1)⟩,  -- 98: term of Ashared[W_o]
+    ⟨[(69, (-1)), (82, (-1)), (84, (-1)), (88, (-2))], (3/2)⟩,  -- 41: scores is exactly unit scale at init
+    ⟨[(51, 1), (53, 1), (66, (-1)), (69, 1)], (-1/2)⟩,  -- 42: term of F[scores]
+    ⟨[(66, 1)], 0⟩,  -- 43: scores is O(1) at init
+    ⟨[(35, 1), (48, (-1)), (51, 1), (69, 1)], (-1)⟩,  -- 44: term of Dshared[scores]
+    ⟨[(33, 1), (48, (-1)), (53, 1), (69, 1)], (-1)⟩,  -- 45: term of Dshared[scores]
+    ⟨[(33, 1), (35, 1), (48, (-1)), (69, 1)], (-1)⟩,  -- 46: term of Dshared[scores]
+    ⟨[(48, 1)], 0⟩,  -- 47: scores changes by O(1) per step
+    ⟨[(19, 1), (30, (-1)), (51, 1), (69, 1)], (-1)⟩,  -- 48: term of Dlocal[scores]
+    ⟨[(17, 1), (30, (-1)), (53, 1), (69, 1)], (-1)⟩,  -- 49: term of Dlocal[scores]
+    ⟨[(17, 1), (19, 1), (30, (-1)), (69, 1)], (-1)⟩,  -- 50: term of Dlocal[scores]
+    ⟨[(30, 1)], 0⟩,  -- 51: scores changes by O(1) per step
+    ⟨[(3, 1), (14, (-1)), (51, 1), (69, 1)], (-1)⟩,  -- 52: term of Ashared[scores]
+    ⟨[(1, 1), (14, (-1)), (53, 1), (69, 1)], (-1)⟩,  -- 53: term of Ashared[scores]
+    ⟨[(1, 1), (3, 1), (14, (-1)), (69, 1)], (-1)⟩,  -- 54: term of Ashared[scores]
+    ⟨[(14, 1)], 0⟩,  -- 55: scores's attained change is O(1) per step
+    ⟨[(66, 1)], 0⟩,  -- 56: input of softmax probs must be O(1)
+    ⟨[(69, 1), (82, 1), (84, 1), (88, 2)], (-3/2)⟩,  -- 57: input of softmax probs must be O(1)
+    ⟨[(63, (-1))], 0⟩,  -- 58: term of F[probs]
+    ⟨[(63, 1)], 0⟩,  -- 59: probs is O(1) at init
+    ⟨[(48, 1)], 0⟩,  -- 60: input change of softmax probs must be O(1)
+    ⟨[(30, 1)], 0⟩,  -- 61: input change of softmax probs must be O(1)
+    ⟨[(45, (-1)), (48, 1)], 0⟩,  -- 62: term of Dshared[probs]
+    ⟨[(45, 1)], 0⟩,  -- 63: probs changes by O(1) per step
+    ⟨[(27, (-1)), (30, 1)], 0⟩,  -- 64: term of Dlocal[probs]
+    ⟨[(27, 1)], 0⟩,  -- 65: probs changes by O(1) per step
+    ⟨[(11, (-1)), (14, 1)], 0⟩,  -- 66: term of Ashared[probs]
+    ⟨[(11, 1)], 0⟩,  -- 67: probs's attained change is O(1) per step
+    ⟨[(55, 1), (57, (-1)), (63, 1)], 0⟩,  -- 68: term of F[attn]
+    ⟨[(57, 1)], 0⟩,  -- 69: attn is O(1) at init
+    ⟨[(39, (-1)), (45, 1), (55, 1)], 0⟩,  -- 70: term of Dshared[attn]
+    ⟨[(37, 1), (39, (-1)), (63, 1)], 0⟩,  -- 71: term of Dshared[attn]
+    ⟨[(37, 1), (39, (-1)), (45, 1)], 0⟩,  -- 72: term of Dshared[attn]
+    ⟨[(39, 1)], 0⟩,  -- 73: attn changes by O(1) per step
+    ⟨[(23, (-1)), (27, 1), (55, 1)], 0⟩,  -- 74: term of Dlocal[attn]
+    ⟨[(21, 1), (23, (-1)), (63, 1)], 0⟩,  -- 75: term of Dlocal[attn]
+    ⟨[(21, 1), (23, (-1)), (27, 1)], 0⟩,  -- 76: term of Dlocal[attn]
+    ⟨[(23, 1)], 0⟩,  -- 77: attn changes by O(1) per step
+    ⟨[(5, 1), (7, (-1)), (11, 1)], 0⟩,  -- 78: term of Ashared[attn]
+    ⟨[(7, 1)], 0⟩,  -- 79: attn's attained change is O(1) per step
+    ⟨[(57, 1), (62, (-1))], 0⟩,  -- 80: term of F[merge]
+    ⟨[(62, 1)], 0⟩,  -- 81: merge is O(1) at init
+    ⟨[(39, 1), (44, (-1))], 0⟩,  -- 82: term of Dshared[merge]
+    ⟨[(44, 1)], 0⟩,  -- 83: merge changes by O(1) per step
+    ⟨[(23, 1), (26, (-1))], 0⟩,  -- 84: term of Dlocal[merge]
+    ⟨[(26, 1)], 0⟩,  -- 85: merge changes by O(1) per step
+    ⟨[(7, 1), (10, (-1))], 0⟩,  -- 86: term of Ashared[merge]
+    ⟨[(10, 1)], 0⟩,  -- 87: merge's attained change is O(1) per step
+    ⟨[(52, (-1)), (62, 1), (83, 1)], (-1/2)⟩,  -- 88: term of F[W_o]
+    ⟨[(52, 1)], 0⟩,  -- 89: W_o is O(1) at init
+    ⟨[(34, (-1)), (62, 1), (72, 1)], (-1)⟩,  -- 90: term of Dshared[W_o]
+    ⟨[(34, (-1)), (44, 1), (72, 1)], (-1)⟩,  -- 91: term of Dshared[W_o]
+    ⟨[(34, 1)], 0⟩,  -- 92: W_o changes by O(1) per step
+    ⟨[(18, (-1)), (26, 1), (83, 1)], (-1/2)⟩,  -- 93: term of Dlocal[W_o]
+    ⟨[(18, (-1)), (26, 1), (72, 1)], (-1)⟩,  -- 94: term of Dlocal[W_o]
+    ⟨[(18, (-1)), (44, 1), (83, 1)], (-1/2)⟩,  -- 95: term of Dlocal[W_o]
+    ⟨[(18, 1)], 0⟩,  -- 96: W_o changes by O(1) per step
+    ⟨[(2, (-1)), (62, 1), (72, 1)], (-1)⟩,  -- 97: term of Ashared[W_o]
+    ⟨[(2, (-1)), (10, 1), (72, 1)], (-1)⟩,  -- 98: term of Ashared[W_o]
     ⟨[(2, 1)], 0⟩,  -- 99: W_o's attained change is O(1) per step
-    ⟨[(57, 1), (63, (-1))], 0⟩,  -- 100: term of F[res_attn]
-    ⟨[(51, 1), (63, (-1))], 0⟩,  -- 101: term of F[res_attn]
-    ⟨[(63, 1)], 0⟩,  -- 102: res_attn is O(1) at init
-    ⟨[(39, 1), (45, (-1))], 0⟩,  -- 103: term of Dshared[res_attn]
-    ⟨[(33, 1), (45, (-1))], 0⟩,  -- 104: term of Dshared[res_attn]
-    ⟨[(45, 1)], 0⟩,  -- 105: res_attn changes by O(1) per step
-    ⟨[(17, 1), (27, (-1))], 0⟩,  -- 106: term of Dlocal[res_attn]
-    ⟨[(27, 1)], 0⟩,  -- 107: res_attn changes by O(1) per step
-    ⟨[(11, (-1)), (39, 1)], 0⟩,  -- 108: term of Ashared[res_attn]
-    ⟨[(2, 1), (11, (-1))], 0⟩,  -- 109: term of Ashared[res_attn]
-    ⟨[(11, 1)], 0⟩,  -- 110: res_attn's attained change is O(1) per step
-    ⟨[(60, (-1)), (89, 1)], 0⟩,  -- 111: term of F[ln_mlp]
-    ⟨[(60, 1)], 0⟩,  -- 112: ln_mlp is O(1) at init
-    ⟨[(42, (-1)), (45, 1), (89, 1)], 0⟩,  -- 113: term of Dshared[ln_mlp]
-    ⟨[(42, (-1)), (78, 1)], 0⟩,  -- 114: term of Dshared[ln_mlp]
-    ⟨[(42, 1)], 0⟩,  -- 115: ln_mlp changes by O(1) per step
-    ⟨[(24, (-1)), (27, 1), (89, 1)], 0⟩,  -- 116: term of Dlocal[ln_mlp]
-    ⟨[(24, 1)], 0⟩,  -- 117: ln_mlp changes by O(1) per step
-    ⟨[(8, (-1)), (11, 1), (89, 1)], 0⟩,  -- 118: term of Ashared[ln_mlp]
-    ⟨[(8, (-1)), (78, 1)], 0⟩,  -- 119: term of Ashared[ln_mlp]
-    ⟨[(8, 1)], 0⟩,  -- 120: ln_mlp's attained change is O(1) per step
-    ⟨[(53, (-1)), (60, 1), (84, 1)], (-1/2)⟩,  -- 121: term of F[W_up]
-    ⟨[(53, 1)], 0⟩,  -- 122: W_up is O(1) at init
-    ⟨[(35, (-1)), (60, 1), (73, 1)], (-1)⟩,  -- 123: term of Dshared[W_up]
-    ⟨[(35, (-1)), (42, 1), (73, 1)], (-1)⟩,  -- 124: term of Dshared[W_up]
-    ⟨[(35, 1)], 0⟩,  -- 125: W_up changes by O(1) per step
-    ⟨[(19, (-1)), (24, 1), (84, 1)], (-1/2)⟩,  -- 126: term of Dlocal[W_up]
-    ⟨[(19, (-1)), (24, 1), (73, 1)], (-1)⟩,  -- 127: term of Dlocal[W_up]
-    ⟨[(19, (-1)), (42, 1), (84, 1)], (-1/2)⟩,  -- 128: term of Dlocal[W_up]
-    ⟨[(19, 1)], 0⟩,  -- 129: W_up changes by O(1) per step
-    ⟨[(4, (-1)), (60, 1), (73, 1)], (-1)⟩,  -- 130: term of Ashared[W_up]
-    ⟨[(4, (-1)), (8, 1), (73, 1)], (-1)⟩,  -- 131: term of Ashared[W_up]
+    ⟨[(58, 1), (64, (-1))], 0⟩,  -- 100: term of F[res_attn]
+    ⟨[(52, 1), (64, (-1))], 0⟩,  -- 101: term of F[res_attn]
+    ⟨[(64, 1)], 0⟩,  -- 102: res_attn is O(1) at init
+    ⟨[(40, 1), (46, (-1))], 0⟩,  -- 103: term of Dshared[res_attn]
+    ⟨[(34, 1), (46, (-1))], 0⟩,  -- 104: term of Dshared[res_attn]
+    ⟨[(46, 1)], 0⟩,  -- 105: res_attn changes by O(1) per step
+    ⟨[(18, 1), (28, (-1))], 0⟩,  -- 106: term of Dlocal[res_attn]
+    ⟨[(28, 1)], 0⟩,  -- 107: res_attn changes by O(1) per step
+    ⟨[(12, (-1)), (40, 1)], 0⟩,  -- 108: term of Ashared[res_attn]
+    ⟨[(2, 1), (12, (-1))], 0⟩,  -- 109: term of Ashared[res_attn]
+    ⟨[(12, 1)], 0⟩,  -- 110: res_attn's attained change is O(1) per step
+    ⟨[(61, (-1)), (90, 1)], 0⟩,  -- 111: term of F[ln_mlp]
+    ⟨[(61, 1)], 0⟩,  -- 112: ln_mlp is O(1) at init
+    ⟨[(43, (-1)), (46, 1), (90, 1)], 0⟩,  -- 113: term of Dshared[ln_mlp]
+    ⟨[(43, (-1)), (79, 1)], 0⟩,  -- 114: term of Dshared[ln_mlp]
+    ⟨[(43, 1)], 0⟩,  -- 115: ln_mlp changes by O(1) per step
+    ⟨[(25, (-1)), (28, 1), (90, 1)], 0⟩,  -- 116: term of Dlocal[ln_mlp]
+    ⟨[(25, 1)], 0⟩,  -- 117: ln_mlp changes by O(1) per step
+    ⟨[(9, (-1)), (12, 1), (90, 1)], 0⟩,  -- 118: term of Ashared[ln_mlp]
+    ⟨[(9, (-1)), (79, 1)], 0⟩,  -- 119: term of Ashared[ln_mlp]
+    ⟨[(9, 1)], 0⟩,  -- 120: ln_mlp's attained change is O(1) per step
+    ⟨[(54, (-1)), (61, 1), (85, 1)], (-1/2)⟩,  -- 121: term of F[W_up]
+    ⟨[(54, 1)], 0⟩,  -- 122: W_up is O(1) at init
+    ⟨[(36, (-1)), (61, 1), (74, 1)], (-1)⟩,  -- 123: term of Dshared[W_up]
+    ⟨[(36, (-1)), (43, 1), (74, 1)], (-1)⟩,  -- 124: term of Dshared[W_up]
+    ⟨[(36, 1)], 0⟩,  -- 125: W_up changes by O(1) per step
+    ⟨[(20, (-1)), (25, 1), (85, 1)], (-1/2)⟩,  -- 126: term of Dlocal[W_up]
+    ⟨[(20, (-1)), (25, 1), (74, 1)], (-1)⟩,  -- 127: term of Dlocal[W_up]
+    ⟨[(20, (-1)), (43, 1), (85, 1)], (-1/2)⟩,  -- 128: term of Dlocal[W_up]
+    ⟨[(20, 1)], 0⟩,  -- 129: W_up changes by O(1) per step
+    ⟨[(4, (-1)), (61, 1), (74, 1)], (-1)⟩,  -- 130: term of Ashared[W_up]
+    ⟨[(4, (-1)), (9, 1), (74, 1)], (-1)⟩,  -- 131: term of Ashared[W_up]
     ⟨[(4, 1)], 0⟩,  -- 132: W_up's attained change is O(1) per step
-    ⟨[(53, 1)], 0⟩,  -- 133: input of act act must be O(1)
-    ⟨[(53, 1), (55, (-1))], 0⟩,  -- 134: term of F[act]
-    ⟨[(55, 1)], 0⟩,  -- 135: act is O(1) at init
-    ⟨[(35, 1)], 0⟩,  -- 136: input change of act act must be O(1)
-    ⟨[(19, 1)], 0⟩,  -- 137: input change of act act must be O(1)
-    ⟨[(35, 1), (37, (-1))], 0⟩,  -- 138: term of Dshared[act]
-    ⟨[(37, 1)], 0⟩,  -- 139: act changes by O(1) per step
-    ⟨[(19, 1), (21, (-1))], 0⟩,  -- 140: term of Dlocal[act]
-    ⟨[(21, 1)], 0⟩,  -- 141: act changes by O(1) per step
-    ⟨[(49, (-1)), (55, 1), (80, 1)], (-1/2)⟩,  -- 142: term of F[W_down]
-    ⟨[(49, 1)], 0⟩,  -- 143: W_down is O(1) at init
-    ⟨[(31, (-1)), (55, 1), (69, 1)], (-1)⟩,  -- 144: term of Dshared[W_down]
-    ⟨[(31, (-1)), (37, 1), (69, 1)], (-1)⟩,  -- 145: term of Dshared[W_down]
-    ⟨[(31, 1)], 0⟩,  -- 146: W_down changes by O(1) per step
-    ⟨[(15, (-1)), (21, 1), (80, 1)], (-1/2)⟩,  -- 147: term of Dlocal[W_down]
-    ⟨[(15, (-1)), (21, 1), (69, 1)], (-1)⟩,  -- 148: term of Dlocal[W_down]
-    ⟨[(15, (-1)), (37, 1), (80, 1)], (-1/2)⟩,  -- 149: term of Dlocal[W_down]
-    ⟨[(15, 1)], 0⟩,  -- 150: W_down changes by O(1) per step
-    ⟨[(0, (-1)), (55, 1), (69, 1)], (-1)⟩,  -- 151: term of Ashared[W_down]
-    ⟨[(0, 1)], 0⟩,  -- 152: W_down's attained change is O(1) per step
-    ⟨[(63, 1), (64, (-1))], 0⟩,  -- 153: term of F[res_mlp]
-    ⟨[(49, 1), (64, (-1))], 0⟩,  -- 154: term of F[res_mlp]
-    ⟨[(64, 1)], 0⟩,  -- 155: res_mlp is O(1) at init
-    ⟨[(45, 1), (46, (-1))], 0⟩,  -- 156: term of Dshared[res_mlp]
-    ⟨[(31, 1), (46, (-1))], 0⟩,  -- 157: term of Dshared[res_mlp]
-    ⟨[(46, 1)], 0⟩,  -- 158: res_mlp changes by O(1) per step
-    ⟨[(27, 1), (28, (-1))], 0⟩,  -- 159: term of Dlocal[res_mlp]
-    ⟨[(15, 1), (28, (-1))], 0⟩,  -- 160: term of Dlocal[res_mlp]
-    ⟨[(28, 1)], 0⟩,  -- 161: res_mlp changes by O(1) per step
-    ⟨[(11, 1), (12, (-1))], 0⟩,  -- 162: term of Ashared[res_mlp]
-    ⟨[(0, 1), (12, (-1))], 0⟩,  -- 163: term of Ashared[res_mlp]
-    ⟨[(12, 1)], 0⟩,  -- 164: res_mlp's attained change is O(1) per step
-    ⟨[(59, (-1)), (88, 1)], 0⟩,  -- 165: term of F[ln_f]
-    ⟨[(59, 1)], 0⟩,  -- 166: ln_f is O(1) at init
-    ⟨[(41, (-1)), (46, 1), (88, 1)], 0⟩,  -- 167: term of Dshared[ln_f]
-    ⟨[(41, (-1)), (77, 1)], 0⟩,  -- 168: term of Dshared[ln_f]
-    ⟨[(41, 1)], 0⟩,  -- 169: ln_f changes by O(1) per step
-    ⟨[(23, (-1)), (28, 1), (88, 1)], 0⟩,  -- 170: term of Dlocal[ln_f]
-    ⟨[(23, 1)], 0⟩,  -- 171: ln_f changes by O(1) per step
-    ⟨[(7, (-1)), (12, 1), (88, 1)], 0⟩,  -- 172: term of Ashared[ln_f]
-    ⟨[(7, (-1)), (77, 1)], 0⟩,  -- 173: term of Ashared[ln_f]
-    ⟨[(7, 1)], 0⟩,  -- 174: ln_f's attained change is O(1) per step
-    ⟨[(59, 1), (66, (-1)), (90, 1)], (-1/2)⟩,  -- 175: term of F[unembed]
-    ⟨[(66, 1)], 0⟩,  -- 176: unembed is O(1) at init
-    ⟨[(48, (-1)), (59, 1), (79, 1)], (-1)⟩,  -- 177: term of Dshared[unembed]
-    ⟨[(41, 1), (48, (-1)), (79, 1)], (-1)⟩,  -- 178: term of Dshared[unembed]
-    ⟨[(48, 1)], 0⟩,  -- 179: unembed changes by O(1) per step
-    ⟨[(23, 1), (30, (-1)), (90, 1)], (-1)⟩,  -- 180: term of Dlocal[unembed]
-    ⟨[(23, 1), (30, (-1)), (79, 1)], (-1)⟩,  -- 181: term of Dlocal[unembed]
-    ⟨[(30, (-1)), (41, 1), (90, 1)], (-1)⟩,  -- 182: term of Dlocal[unembed]
-    ⟨[(30, 1)], 0⟩,  -- 183: unembed changes by O(1) per step
-    ⟨[(14, (-1)), (59, 1), (79, 1)], (-1)⟩,  -- 184: term of Ashared[unembed]
-    ⟨[(7, 1), (14, (-1)), (79, 1)], (-1)⟩,  -- 185: term of Ashared[unembed]
-    ⟨[(14, 1)], 0⟩,  -- 186: unembed's attained change is O(1) per step
-    ⟨[(67, (-1)), (87, 1)], 0⟩  -- 187: saturated change of ln_attn
+    ⟨[(54, 1)], 0⟩,  -- 133: input of act act must be O(1)
+    ⟨[(54, 1), (56, (-1))], 0⟩,  -- 134: term of F[act]
+    ⟨[(56, 1)], 0⟩,  -- 135: act is O(1) at init
+    ⟨[(36, 1)], 0⟩,  -- 136: input change of act act must be O(1)
+    ⟨[(20, 1)], 0⟩,  -- 137: input change of act act must be O(1)
+    ⟨[(36, 1), (38, (-1))], 0⟩,  -- 138: term of Dshared[act]
+    ⟨[(38, 1)], 0⟩,  -- 139: act changes by O(1) per step
+    ⟨[(20, 1), (22, (-1))], 0⟩,  -- 140: term of Dlocal[act]
+    ⟨[(22, 1)], 0⟩,  -- 141: act changes by O(1) per step
+    ⟨[(4, 1), (6, (-1))], 0⟩,  -- 142: term of Ashared[act]
+    ⟨[(6, 1)], 0⟩,  -- 143: act's attained change is O(1) per step
+    ⟨[(50, (-1)), (56, 1), (81, 1)], (-1/2)⟩,  -- 144: term of F[W_down]
+    ⟨[(50, 1)], 0⟩,  -- 145: W_down is O(1) at init
+    ⟨[(32, (-1)), (56, 1), (70, 1)], (-1)⟩,  -- 146: term of Dshared[W_down]
+    ⟨[(32, (-1)), (38, 1), (70, 1)], (-1)⟩,  -- 147: term of Dshared[W_down]
+    ⟨[(32, 1)], 0⟩,  -- 148: W_down changes by O(1) per step
+    ⟨[(16, (-1)), (22, 1), (81, 1)], (-1/2)⟩,  -- 149: term of Dlocal[W_down]
+    ⟨[(16, (-1)), (22, 1), (70, 1)], (-1)⟩,  -- 150: term of Dlocal[W_down]
+    ⟨[(16, (-1)), (38, 1), (81, 1)], (-1/2)⟩,  -- 151: term of Dlocal[W_down]
+    ⟨[(16, 1)], 0⟩,  -- 152: W_down changes by O(1) per step
+    ⟨[(0, (-1)), (56, 1), (70, 1)], (-1)⟩,  -- 153: term of Ashared[W_down]
+    ⟨[(0, (-1)), (6, 1), (70, 1)], (-1)⟩,  -- 154: term of Ashared[W_down]
+    ⟨[(0, 1)], 0⟩,  -- 155: W_down's attained change is O(1) per step
+    ⟨[(64, 1), (65, (-1))], 0⟩,  -- 156: term of F[res_mlp]
+    ⟨[(50, 1), (65, (-1))], 0⟩,  -- 157: term of F[res_mlp]
+    ⟨[(65, 1)], 0⟩,  -- 158: res_mlp is O(1) at init
+    ⟨[(46, 1), (47, (-1))], 0⟩,  -- 159: term of Dshared[res_mlp]
+    ⟨[(32, 1), (47, (-1))], 0⟩,  -- 160: term of Dshared[res_mlp]
+    ⟨[(47, 1)], 0⟩,  -- 161: res_mlp changes by O(1) per step
+    ⟨[(28, 1), (29, (-1))], 0⟩,  -- 162: term of Dlocal[res_mlp]
+    ⟨[(16, 1), (29, (-1))], 0⟩,  -- 163: term of Dlocal[res_mlp]
+    ⟨[(29, 1)], 0⟩,  -- 164: res_mlp changes by O(1) per step
+    ⟨[(12, 1), (13, (-1))], 0⟩,  -- 165: term of Ashared[res_mlp]
+    ⟨[(0, 1), (13, (-1))], 0⟩,  -- 166: term of Ashared[res_mlp]
+    ⟨[(13, 1)], 0⟩,  -- 167: res_mlp's attained change is O(1) per step
+    ⟨[(60, (-1)), (89, 1)], 0⟩,  -- 168: term of F[ln_f]
+    ⟨[(60, 1)], 0⟩,  -- 169: ln_f is O(1) at init
+    ⟨[(42, (-1)), (47, 1), (89, 1)], 0⟩,  -- 170: term of Dshared[ln_f]
+    ⟨[(42, (-1)), (78, 1)], 0⟩,  -- 171: term of Dshared[ln_f]
+    ⟨[(42, 1)], 0⟩,  -- 172: ln_f changes by O(1) per step
+    ⟨[(24, (-1)), (29, 1), (89, 1)], 0⟩,  -- 173: term of Dlocal[ln_f]
+    ⟨[(24, 1)], 0⟩,  -- 174: ln_f changes by O(1) per step
+    ⟨[(8, (-1)), (13, 1), (89, 1)], 0⟩,  -- 175: term of Ashared[ln_f]
+    ⟨[(8, (-1)), (78, 1)], 0⟩,  -- 176: term of Ashared[ln_f]
+    ⟨[(8, 1)], 0⟩,  -- 177: ln_f's attained change is O(1) per step
+    ⟨[(60, 1), (67, (-1)), (91, 1)], (-1/2)⟩,  -- 178: term of F[unembed]
+    ⟨[(67, 1)], 0⟩,  -- 179: unembed is O(1) at init
+    ⟨[(49, (-1)), (60, 1), (80, 1)], (-1)⟩,  -- 180: term of Dshared[unembed]
+    ⟨[(42, 1), (49, (-1)), (80, 1)], (-1)⟩,  -- 181: term of Dshared[unembed]
+    ⟨[(49, 1)], 0⟩,  -- 182: unembed changes by O(1) per step
+    ⟨[(24, 1), (31, (-1)), (91, 1)], (-1)⟩,  -- 183: term of Dlocal[unembed]
+    ⟨[(24, 1), (31, (-1)), (80, 1)], (-1)⟩,  -- 184: term of Dlocal[unembed]
+    ⟨[(31, (-1)), (42, 1), (91, 1)], (-1)⟩,  -- 185: term of Dlocal[unembed]
+    ⟨[(31, 1)], 0⟩,  -- 186: unembed changes by O(1) per step
+    ⟨[(15, (-1)), (60, 1), (80, 1)], (-1)⟩,  -- 187: term of Ashared[unembed]
+    ⟨[(8, 1), (15, (-1)), (80, 1)], (-1)⟩,  -- 188: term of Ashared[unembed]
+    ⟨[(15, 1)], 0⟩,  -- 189: unembed's attained change is O(1) per step
+    ⟨[(68, (-1)), (88, 1)], 0⟩  -- 190: saturated change of ln_attn
   ]
   pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
   ]
-  infeasible := [(4, 2), (8, 2), (16, 2), (21, 2), (41, 2), (48, 2), (51, 2), (187, 2)]
+  infeasible := [(4, 2), (8, 2), (16, 2), (21, 2), (41, 2), (48, 2), (51, 2), (190, 2)]
 
 namespace search0Leaf1.col
 
@@ -535,106 +542,107 @@ abbrev «Ashared[W_o]» : ℕ := 2
 abbrev «Ashared[W_q]» : ℕ := 3
 abbrev «Ashared[W_up]» : ℕ := 4
 abbrev «Ashared[W_v]» : ℕ := 5
-abbrev «Ashared[attn]» : ℕ := 6
-abbrev «Ashared[ln_f]» : ℕ := 7
-abbrev «Ashared[ln_mlp]» : ℕ := 8
-abbrev «Ashared[merge]» : ℕ := 9
-abbrev «Ashared[probs]» : ℕ := 10
-abbrev «Ashared[res_attn]» : ℕ := 11
-abbrev «Ashared[res_mlp]» : ℕ := 12
-abbrev «Ashared[scores]» : ℕ := 13
-abbrev «Ashared[unembed]» : ℕ := 14
-abbrev «Dlocal[W_down]» : ℕ := 15
-abbrev «Dlocal[W_k]» : ℕ := 16
-abbrev «Dlocal[W_o]» : ℕ := 17
-abbrev «Dlocal[W_q]» : ℕ := 18
-abbrev «Dlocal[W_up]» : ℕ := 19
-abbrev «Dlocal[W_v]» : ℕ := 20
-abbrev «Dlocal[act]» : ℕ := 21
-abbrev «Dlocal[attn]» : ℕ := 22
-abbrev «Dlocal[ln_f]» : ℕ := 23
-abbrev «Dlocal[ln_mlp]» : ℕ := 24
-abbrev «Dlocal[merge]» : ℕ := 25
-abbrev «Dlocal[probs]» : ℕ := 26
-abbrev «Dlocal[res_attn]» : ℕ := 27
-abbrev «Dlocal[res_mlp]» : ℕ := 28
-abbrev «Dlocal[scores]» : ℕ := 29
-abbrev «Dlocal[unembed]» : ℕ := 30
-abbrev «Dshared[W_down]» : ℕ := 31
-abbrev «Dshared[W_k]» : ℕ := 32
-abbrev «Dshared[W_o]» : ℕ := 33
-abbrev «Dshared[W_q]» : ℕ := 34
-abbrev «Dshared[W_up]» : ℕ := 35
-abbrev «Dshared[W_v]» : ℕ := 36
-abbrev «Dshared[act]» : ℕ := 37
-abbrev «Dshared[attn]» : ℕ := 38
-abbrev «Dshared[embed]» : ℕ := 39
-abbrev «Dshared[ln_attn]» : ℕ := 40
-abbrev «Dshared[ln_f]» : ℕ := 41
-abbrev «Dshared[ln_mlp]» : ℕ := 42
-abbrev «Dshared[merge]» : ℕ := 43
-abbrev «Dshared[probs]» : ℕ := 44
-abbrev «Dshared[res_attn]» : ℕ := 45
-abbrev «Dshared[res_mlp]» : ℕ := 46
-abbrev «Dshared[scores]» : ℕ := 47
-abbrev «Dshared[unembed]» : ℕ := 48
-abbrev «F[W_down]» : ℕ := 49
-abbrev «F[W_k]» : ℕ := 50
-abbrev «F[W_o]» : ℕ := 51
-abbrev «F[W_q]» : ℕ := 52
-abbrev «F[W_up]» : ℕ := 53
-abbrev «F[W_v]» : ℕ := 54
-abbrev «F[act]» : ℕ := 55
-abbrev «F[attn]» : ℕ := 56
-abbrev «F[embed]» : ℕ := 57
-abbrev «F[ln_attn]» : ℕ := 58
-abbrev «F[ln_f]» : ℕ := 59
-abbrev «F[ln_mlp]» : ℕ := 60
-abbrev «F[merge]» : ℕ := 61
-abbrev «F[probs]» : ℕ := 62
-abbrev «F[res_attn]» : ℕ := 63
-abbrev «F[res_mlp]» : ℕ := 64
-abbrev «F[scores]» : ℕ := 65
-abbrev «F[unembed]» : ℕ := 66
-abbrev «M[ln_attn:shared]» : ℕ := 67
-abbrev «alpha[scores]» : ℕ := 68
-abbrev «mu[W_down]» : ℕ := 69
-abbrev «mu[W_k]» : ℕ := 70
-abbrev «mu[W_o]» : ℕ := 71
-abbrev «mu[W_q]» : ℕ := 72
-abbrev «mu[W_up]» : ℕ := 73
-abbrev «mu[W_v]» : ℕ := 74
-abbrev «mu[embed]» : ℕ := 75
-abbrev «mu[ln_attn]» : ℕ := 76
-abbrev «mu[ln_f]» : ℕ := 77
-abbrev «mu[ln_mlp]» : ℕ := 78
-abbrev «mu[unembed]» : ℕ := 79
-abbrev «sigma[W_down]» : ℕ := 80
-abbrev «sigma[W_k]» : ℕ := 81
-abbrev «sigma[W_o]» : ℕ := 82
-abbrev «sigma[W_q]» : ℕ := 83
-abbrev «sigma[W_up]» : ℕ := 84
-abbrev «sigma[W_v]» : ℕ := 85
-abbrev «sigma[embed]» : ℕ := 86
-abbrev «sigma[ln_attn]» : ℕ := 87
-abbrev «sigma[ln_f]» : ℕ := 88
-abbrev «sigma[ln_mlp]» : ℕ := 89
-abbrev «sigma[unembed]» : ℕ := 90
+abbrev «Ashared[act]» : ℕ := 6
+abbrev «Ashared[attn]» : ℕ := 7
+abbrev «Ashared[ln_f]» : ℕ := 8
+abbrev «Ashared[ln_mlp]» : ℕ := 9
+abbrev «Ashared[merge]» : ℕ := 10
+abbrev «Ashared[probs]» : ℕ := 11
+abbrev «Ashared[res_attn]» : ℕ := 12
+abbrev «Ashared[res_mlp]» : ℕ := 13
+abbrev «Ashared[scores]» : ℕ := 14
+abbrev «Ashared[unembed]» : ℕ := 15
+abbrev «Dlocal[W_down]» : ℕ := 16
+abbrev «Dlocal[W_k]» : ℕ := 17
+abbrev «Dlocal[W_o]» : ℕ := 18
+abbrev «Dlocal[W_q]» : ℕ := 19
+abbrev «Dlocal[W_up]» : ℕ := 20
+abbrev «Dlocal[W_v]» : ℕ := 21
+abbrev «Dlocal[act]» : ℕ := 22
+abbrev «Dlocal[attn]» : ℕ := 23
+abbrev «Dlocal[ln_f]» : ℕ := 24
+abbrev «Dlocal[ln_mlp]» : ℕ := 25
+abbrev «Dlocal[merge]» : ℕ := 26
+abbrev «Dlocal[probs]» : ℕ := 27
+abbrev «Dlocal[res_attn]» : ℕ := 28
+abbrev «Dlocal[res_mlp]» : ℕ := 29
+abbrev «Dlocal[scores]» : ℕ := 30
+abbrev «Dlocal[unembed]» : ℕ := 31
+abbrev «Dshared[W_down]» : ℕ := 32
+abbrev «Dshared[W_k]» : ℕ := 33
+abbrev «Dshared[W_o]» : ℕ := 34
+abbrev «Dshared[W_q]» : ℕ := 35
+abbrev «Dshared[W_up]» : ℕ := 36
+abbrev «Dshared[W_v]» : ℕ := 37
+abbrev «Dshared[act]» : ℕ := 38
+abbrev «Dshared[attn]» : ℕ := 39
+abbrev «Dshared[embed]» : ℕ := 40
+abbrev «Dshared[ln_attn]» : ℕ := 41
+abbrev «Dshared[ln_f]» : ℕ := 42
+abbrev «Dshared[ln_mlp]» : ℕ := 43
+abbrev «Dshared[merge]» : ℕ := 44
+abbrev «Dshared[probs]» : ℕ := 45
+abbrev «Dshared[res_attn]» : ℕ := 46
+abbrev «Dshared[res_mlp]» : ℕ := 47
+abbrev «Dshared[scores]» : ℕ := 48
+abbrev «Dshared[unembed]» : ℕ := 49
+abbrev «F[W_down]» : ℕ := 50
+abbrev «F[W_k]» : ℕ := 51
+abbrev «F[W_o]» : ℕ := 52
+abbrev «F[W_q]» : ℕ := 53
+abbrev «F[W_up]» : ℕ := 54
+abbrev «F[W_v]» : ℕ := 55
+abbrev «F[act]» : ℕ := 56
+abbrev «F[attn]» : ℕ := 57
+abbrev «F[embed]» : ℕ := 58
+abbrev «F[ln_attn]» : ℕ := 59
+abbrev «F[ln_f]» : ℕ := 60
+abbrev «F[ln_mlp]» : ℕ := 61
+abbrev «F[merge]» : ℕ := 62
+abbrev «F[probs]» : ℕ := 63
+abbrev «F[res_attn]» : ℕ := 64
+abbrev «F[res_mlp]» : ℕ := 65
+abbrev «F[scores]» : ℕ := 66
+abbrev «F[unembed]» : ℕ := 67
+abbrev «M[ln_attn:shared]» : ℕ := 68
+abbrev «alpha[scores]» : ℕ := 69
+abbrev «mu[W_down]» : ℕ := 70
+abbrev «mu[W_k]» : ℕ := 71
+abbrev «mu[W_o]» : ℕ := 72
+abbrev «mu[W_q]» : ℕ := 73
+abbrev «mu[W_up]» : ℕ := 74
+abbrev «mu[W_v]» : ℕ := 75
+abbrev «mu[embed]» : ℕ := 76
+abbrev «mu[ln_attn]» : ℕ := 77
+abbrev «mu[ln_f]» : ℕ := 78
+abbrev «mu[ln_mlp]» : ℕ := 79
+abbrev «mu[unembed]» : ℕ := 80
+abbrev «sigma[W_down]» : ℕ := 81
+abbrev «sigma[W_k]» : ℕ := 82
+abbrev «sigma[W_o]» : ℕ := 83
+abbrev «sigma[W_q]» : ℕ := 84
+abbrev «sigma[W_up]» : ℕ := 85
+abbrev «sigma[W_v]» : ℕ := 86
+abbrev «sigma[embed]» : ℕ := 87
+abbrev «sigma[ln_attn]» : ℕ := 88
+abbrev «sigma[ln_f]» : ℕ := 89
+abbrev «sigma[ln_mlp]» : ℕ := 90
+abbrev «sigma[unembed]» : ℕ := 91
 
 end search0Leaf1.col
 
 set_option maxRecDepth 100000 in
 /-- Each `search0Leaf1.col` constant is its name's index in `search0Leaf1.names`. -/
-theorem search0Leaf1.col_idxOf : [search0Leaf1.col.«Ashared[W_down]», search0Leaf1.col.«Ashared[W_k]», search0Leaf1.col.«Ashared[W_o]», search0Leaf1.col.«Ashared[W_q]», search0Leaf1.col.«Ashared[W_up]», search0Leaf1.col.«Ashared[W_v]», search0Leaf1.col.«Ashared[attn]», search0Leaf1.col.«Ashared[ln_f]», search0Leaf1.col.«Ashared[ln_mlp]», search0Leaf1.col.«Ashared[merge]», search0Leaf1.col.«Ashared[probs]», search0Leaf1.col.«Ashared[res_attn]», search0Leaf1.col.«Ashared[res_mlp]», search0Leaf1.col.«Ashared[scores]», search0Leaf1.col.«Ashared[unembed]», search0Leaf1.col.«Dlocal[W_down]», search0Leaf1.col.«Dlocal[W_k]», search0Leaf1.col.«Dlocal[W_o]», search0Leaf1.col.«Dlocal[W_q]», search0Leaf1.col.«Dlocal[W_up]», search0Leaf1.col.«Dlocal[W_v]», search0Leaf1.col.«Dlocal[act]», search0Leaf1.col.«Dlocal[attn]», search0Leaf1.col.«Dlocal[ln_f]», search0Leaf1.col.«Dlocal[ln_mlp]», search0Leaf1.col.«Dlocal[merge]», search0Leaf1.col.«Dlocal[probs]», search0Leaf1.col.«Dlocal[res_attn]», search0Leaf1.col.«Dlocal[res_mlp]», search0Leaf1.col.«Dlocal[scores]», search0Leaf1.col.«Dlocal[unembed]», search0Leaf1.col.«Dshared[W_down]», search0Leaf1.col.«Dshared[W_k]», search0Leaf1.col.«Dshared[W_o]», search0Leaf1.col.«Dshared[W_q]», search0Leaf1.col.«Dshared[W_up]», search0Leaf1.col.«Dshared[W_v]», search0Leaf1.col.«Dshared[act]», search0Leaf1.col.«Dshared[attn]», search0Leaf1.col.«Dshared[embed]», search0Leaf1.col.«Dshared[ln_attn]», search0Leaf1.col.«Dshared[ln_f]», search0Leaf1.col.«Dshared[ln_mlp]», search0Leaf1.col.«Dshared[merge]», search0Leaf1.col.«Dshared[probs]», search0Leaf1.col.«Dshared[res_attn]», search0Leaf1.col.«Dshared[res_mlp]», search0Leaf1.col.«Dshared[scores]», search0Leaf1.col.«Dshared[unembed]», search0Leaf1.col.«F[W_down]», search0Leaf1.col.«F[W_k]», search0Leaf1.col.«F[W_o]», search0Leaf1.col.«F[W_q]», search0Leaf1.col.«F[W_up]», search0Leaf1.col.«F[W_v]», search0Leaf1.col.«F[act]», search0Leaf1.col.«F[attn]», search0Leaf1.col.«F[embed]», search0Leaf1.col.«F[ln_attn]», search0Leaf1.col.«F[ln_f]», search0Leaf1.col.«F[ln_mlp]», search0Leaf1.col.«F[merge]», search0Leaf1.col.«F[probs]», search0Leaf1.col.«F[res_attn]», search0Leaf1.col.«F[res_mlp]», search0Leaf1.col.«F[scores]», search0Leaf1.col.«F[unembed]», search0Leaf1.col.«M[ln_attn:shared]», search0Leaf1.col.«alpha[scores]», search0Leaf1.col.«mu[W_down]», search0Leaf1.col.«mu[W_k]», search0Leaf1.col.«mu[W_o]», search0Leaf1.col.«mu[W_q]», search0Leaf1.col.«mu[W_up]», search0Leaf1.col.«mu[W_v]», search0Leaf1.col.«mu[embed]», search0Leaf1.col.«mu[ln_attn]», search0Leaf1.col.«mu[ln_f]», search0Leaf1.col.«mu[ln_mlp]», search0Leaf1.col.«mu[unembed]», search0Leaf1.col.«sigma[W_down]», search0Leaf1.col.«sigma[W_k]», search0Leaf1.col.«sigma[W_o]», search0Leaf1.col.«sigma[W_q]», search0Leaf1.col.«sigma[W_up]», search0Leaf1.col.«sigma[W_v]», search0Leaf1.col.«sigma[embed]», search0Leaf1.col.«sigma[ln_attn]», search0Leaf1.col.«sigma[ln_f]», search0Leaf1.col.«sigma[ln_mlp]», search0Leaf1.col.«sigma[unembed]»] = ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"].map search0Leaf1.names.idxOf := by decide +kernel
+theorem search0Leaf1.col_idxOf : [search0Leaf1.col.«Ashared[W_down]», search0Leaf1.col.«Ashared[W_k]», search0Leaf1.col.«Ashared[W_o]», search0Leaf1.col.«Ashared[W_q]», search0Leaf1.col.«Ashared[W_up]», search0Leaf1.col.«Ashared[W_v]», search0Leaf1.col.«Ashared[act]», search0Leaf1.col.«Ashared[attn]», search0Leaf1.col.«Ashared[ln_f]», search0Leaf1.col.«Ashared[ln_mlp]», search0Leaf1.col.«Ashared[merge]», search0Leaf1.col.«Ashared[probs]», search0Leaf1.col.«Ashared[res_attn]», search0Leaf1.col.«Ashared[res_mlp]», search0Leaf1.col.«Ashared[scores]», search0Leaf1.col.«Ashared[unembed]», search0Leaf1.col.«Dlocal[W_down]», search0Leaf1.col.«Dlocal[W_k]», search0Leaf1.col.«Dlocal[W_o]», search0Leaf1.col.«Dlocal[W_q]», search0Leaf1.col.«Dlocal[W_up]», search0Leaf1.col.«Dlocal[W_v]», search0Leaf1.col.«Dlocal[act]», search0Leaf1.col.«Dlocal[attn]», search0Leaf1.col.«Dlocal[ln_f]», search0Leaf1.col.«Dlocal[ln_mlp]», search0Leaf1.col.«Dlocal[merge]», search0Leaf1.col.«Dlocal[probs]», search0Leaf1.col.«Dlocal[res_attn]», search0Leaf1.col.«Dlocal[res_mlp]», search0Leaf1.col.«Dlocal[scores]», search0Leaf1.col.«Dlocal[unembed]», search0Leaf1.col.«Dshared[W_down]», search0Leaf1.col.«Dshared[W_k]», search0Leaf1.col.«Dshared[W_o]», search0Leaf1.col.«Dshared[W_q]», search0Leaf1.col.«Dshared[W_up]», search0Leaf1.col.«Dshared[W_v]», search0Leaf1.col.«Dshared[act]», search0Leaf1.col.«Dshared[attn]», search0Leaf1.col.«Dshared[embed]», search0Leaf1.col.«Dshared[ln_attn]», search0Leaf1.col.«Dshared[ln_f]», search0Leaf1.col.«Dshared[ln_mlp]», search0Leaf1.col.«Dshared[merge]», search0Leaf1.col.«Dshared[probs]», search0Leaf1.col.«Dshared[res_attn]», search0Leaf1.col.«Dshared[res_mlp]», search0Leaf1.col.«Dshared[scores]», search0Leaf1.col.«Dshared[unembed]», search0Leaf1.col.«F[W_down]», search0Leaf1.col.«F[W_k]», search0Leaf1.col.«F[W_o]», search0Leaf1.col.«F[W_q]», search0Leaf1.col.«F[W_up]», search0Leaf1.col.«F[W_v]», search0Leaf1.col.«F[act]», search0Leaf1.col.«F[attn]», search0Leaf1.col.«F[embed]», search0Leaf1.col.«F[ln_attn]», search0Leaf1.col.«F[ln_f]», search0Leaf1.col.«F[ln_mlp]», search0Leaf1.col.«F[merge]», search0Leaf1.col.«F[probs]», search0Leaf1.col.«F[res_attn]», search0Leaf1.col.«F[res_mlp]», search0Leaf1.col.«F[scores]», search0Leaf1.col.«F[unembed]», search0Leaf1.col.«M[ln_attn:shared]», search0Leaf1.col.«alpha[scores]», search0Leaf1.col.«mu[W_down]», search0Leaf1.col.«mu[W_k]», search0Leaf1.col.«mu[W_o]», search0Leaf1.col.«mu[W_q]», search0Leaf1.col.«mu[W_up]», search0Leaf1.col.«mu[W_v]», search0Leaf1.col.«mu[embed]», search0Leaf1.col.«mu[ln_attn]», search0Leaf1.col.«mu[ln_f]», search0Leaf1.col.«mu[ln_mlp]», search0Leaf1.col.«mu[unembed]», search0Leaf1.col.«sigma[W_down]», search0Leaf1.col.«sigma[W_k]», search0Leaf1.col.«sigma[W_o]», search0Leaf1.col.«sigma[W_q]», search0Leaf1.col.«sigma[W_up]», search0Leaf1.col.«sigma[W_v]», search0Leaf1.col.«sigma[embed]», search0Leaf1.col.«sigma[ln_attn]», search0Leaf1.col.«sigma[ln_f]», search0Leaf1.col.«sigma[ln_mlp]», search0Leaf1.col.«sigma[unembed]»] = ["Ashared[W_down]", "Ashared[W_k]", "Ashared[W_o]", "Ashared[W_q]", "Ashared[W_up]", "Ashared[W_v]", "Ashared[act]", "Ashared[attn]", "Ashared[ln_f]", "Ashared[ln_mlp]", "Ashared[merge]", "Ashared[probs]", "Ashared[res_attn]", "Ashared[res_mlp]", "Ashared[scores]", "Ashared[unembed]", "Dlocal[W_down]", "Dlocal[W_k]", "Dlocal[W_o]", "Dlocal[W_q]", "Dlocal[W_up]", "Dlocal[W_v]", "Dlocal[act]", "Dlocal[attn]", "Dlocal[ln_f]", "Dlocal[ln_mlp]", "Dlocal[merge]", "Dlocal[probs]", "Dlocal[res_attn]", "Dlocal[res_mlp]", "Dlocal[scores]", "Dlocal[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[ln_attn]", "Dshared[ln_f]", "Dshared[ln_mlp]", "Dshared[merge]", "Dshared[probs]", "Dshared[res_attn]", "Dshared[res_mlp]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[ln_attn]", "F[ln_f]", "F[ln_mlp]", "F[merge]", "F[probs]", "F[res_attn]", "F[res_mlp]", "F[scores]", "F[unembed]", "M[ln_attn:shared]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[ln_attn]", "mu[ln_f]", "mu[ln_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[ln_attn]", "sigma[ln_f]", "sigma[ln_mlp]", "sigma[unembed]"].map search0Leaf1.names.idxOf := by decide +kernel
 
 def search0 : SearchCertificate where
-  rows := [⟨[(57, (-1)), (86, 1)], 0⟩, ⟨[(57, 1)], 0⟩, ⟨[(39, (-1)), (75, 1)], 0⟩, ⟨[(39, 1)], 0⟩, ⟨[(58, (-1)), (87, 1)], 0⟩, ⟨[(58, 1)], 0⟩, ⟨[(39, (-1)), (67, 1), (86, 1), (87, (-1))], 0⟩, ⟨[(67, 1), (87, (-1))], 0⟩, ⟨[(40, (-1)), (67, 1)], 0⟩, ⟨[(40, (-1)), (76, 1)], 0⟩, ⟨[(40, 1)], 0⟩, ⟨[(52, (-1)), (58, 1), (83, 1)], (-1/2)⟩, ⟨[(52, 1)], 0⟩, ⟨[(34, (-1)), (58, 1), (72, 1)], (-1)⟩, ⟨[(34, (-1)), (40, 1), (72, 1)], (-1)⟩, ⟨[(34, 1)], 0⟩, ⟨[(18, (-1)), (40, 1), (83, 1)], (-1/2)⟩, ⟨[(18, 1)], 0⟩, ⟨[(3, (-1)), (58, 1), (72, 1)], (-1)⟩, ⟨[(3, (-1)), (40, 1), (72, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(50, (-1)), (58, 1), (81, 1)], (-1/2)⟩, ⟨[(50, 1)], 0⟩, ⟨[(32, (-1)), (58, 1), (70, 1)], (-1)⟩, ⟨[(32, (-1)), (40, 1), (70, 1)], (-1)⟩, ⟨[(32, 1)], 0⟩, ⟨[(16, (-1)), (40, 1), (81, 1)], (-1/2)⟩, ⟨[(16, 1)], 0⟩, ⟨[(1, (-1)), (58, 1), (70, 1)], (-1)⟩, ⟨[(1, (-1)), (40, 1), (70, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(54, (-1)), (58, 1), (85, 1)], (-1/2)⟩, ⟨[(54, 1)], 0⟩, ⟨[(36, (-1)), (58, 1), (74, 1)], (-1)⟩, ⟨[(36, (-1)), (40, 1), (74, 1)], (-1)⟩, ⟨[(36, 1)], 0⟩, ⟨[(20, (-1)), (40, 1), (85, 1)], (-1/2)⟩, ⟨[(20, 1)], 0⟩, ⟨[(5, (-1)), (58, 1), (74, 1)], (-1)⟩, ⟨[(5, (-1)), (40, 1), (74, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(68, (-1)), (81, (-1)), (83, (-1)), (87, (-2))], (3/2)⟩, ⟨[(50, 1), (52, 1), (65, (-1)), (68, 1)], (-1/2)⟩, ⟨[(65, 1)], 0⟩, ⟨[(34, 1), (47, (-1)), (50, 1), (68, 1)], (-1)⟩, ⟨[(32, 1), (47, (-1)), (52, 1), (68, 1)], (-1)⟩, ⟨[(32, 1), (34, 1), (47, (-1)), (68, 1)], (-1)⟩, ⟨[(47, 1)], 0⟩, ⟨[(18, 1), (29, (-1)), (50, 1), (68, 1)], (-1)⟩, ⟨[(16, 1), (29, (-1)), (52, 1), (68, 1)], (-1)⟩, ⟨[(16, 1), (18, 1), (29, (-1)), (68, 1)], (-1)⟩, ⟨[(29, 1)], 0⟩, ⟨[(3, 1), (13, (-1)), (50, 1), (68, 1)], (-1)⟩, ⟨[(1, 1), (13, (-1)), (52, 1), (68, 1)], (-1)⟩, ⟨[(1, 1), (3, 1), (13, (-1)), (68, 1)], (-1)⟩, ⟨[(13, 1)], 0⟩, ⟨[(65, 1)], 0⟩, ⟨[(68, 1), (81, 1), (83, 1), (87, 2)], (-3/2)⟩, ⟨[(62, (-1))], 0⟩, ⟨[(62, 1)], 0⟩, ⟨[(47, 1)], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(44, (-1)), (47, 1)], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(26, (-1)), (29, 1)], 0⟩, ⟨[(26, 1)], 0⟩, ⟨[(10, (-1)), (13, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(54, 1), (56, (-1)), (62, 1)], 0⟩, ⟨[(56, 1)], 0⟩, ⟨[(38, (-1)), (44, 1), (54, 1)], 0⟩, ⟨[(36, 1), (38, (-1)), (62, 1)], 0⟩, ⟨[(36, 1), (38, (-1)), (44, 1)], 0⟩, ⟨[(38, 1)], 0⟩, ⟨[(22, (-1)), (26, 1), (54, 1)], 0⟩, ⟨[(20, 1), (22, (-1)), (62, 1)], 0⟩, ⟨[(20, 1), (22, (-1)), (26, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(5, 1), (6, (-1)), (10, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(56, 1), (61, (-1))], 0⟩, ⟨[(61, 1)], 0⟩, ⟨[(38, 1), (43, (-1))], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(22, 1), (25, (-1))], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(6, 1), (9, (-1))], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(51, (-1)), (61, 1), (82, 1)], (-1/2)⟩, ⟨[(51, 1)], 0⟩, ⟨[(33, (-1)), (61, 1), (71, 1)], (-1)⟩, ⟨[(33, (-1)), (43, 1), (71, 1)], (-1)⟩, ⟨[(33, 1)], 0⟩, ⟨[(17, (-1)), (25, 1), (82, 1)], (-1/2)⟩, ⟨[(17, (-1)), (25, 1), (71, 1)], (-1)⟩, ⟨[(17, (-1)), (43, 1), (82, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(2, (-1)), (61, 1), (71, 1)], (-1)⟩, ⟨[(2, (-1)), (9, 1), (71, 1)], (-1)⟩, ⟨[(2, 1)], 0⟩, ⟨[(57, 1), (63, (-1))], 0⟩, ⟨[(51, 1), (63, (-1))], 0⟩, ⟨[(63, 1)], 0⟩, ⟨[(39, 1), (45, (-1))], 0⟩, ⟨[(33, 1), (45, (-1))], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(17, 1), (27, (-1))], 0⟩, ⟨[(27, 1)], 0⟩, ⟨[(11, (-1)), (39, 1)], 0⟩, ⟨[(2, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(60, (-1)), (89, 1)], 0⟩, ⟨[(60, 1)], 0⟩, ⟨[(42, (-1)), (45, 1), (89, 1)], 0⟩, ⟨[(42, (-1)), (78, 1)], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(24, (-1)), (27, 1), (89, 1)], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(8, (-1)), (11, 1), (89, 1)], 0⟩, ⟨[(8, (-1)), (78, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(53, (-1)), (60, 1), (84, 1)], (-1/2)⟩, ⟨[(53, 1)], 0⟩, ⟨[(35, (-1)), (60, 1), (73, 1)], (-1)⟩, ⟨[(35, (-1)), (42, 1), (73, 1)], (-1)⟩, ⟨[(35, 1)], 0⟩, ⟨[(19, (-1)), (24, 1), (84, 1)], (-1/2)⟩, ⟨[(19, (-1)), (24, 1), (73, 1)], (-1)⟩, ⟨[(19, (-1)), (42, 1), (84, 1)], (-1/2)⟩, ⟨[(19, 1)], 0⟩, ⟨[(4, (-1)), (60, 1), (73, 1)], (-1)⟩, ⟨[(4, (-1)), (8, 1), (73, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(53, 1)], 0⟩, ⟨[(53, 1), (55, (-1))], 0⟩, ⟨[(55, 1)], 0⟩, ⟨[(35, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(35, 1), (37, (-1))], 0⟩, ⟨[(37, 1)], 0⟩, ⟨[(19, 1), (21, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(49, (-1)), (55, 1), (80, 1)], (-1/2)⟩, ⟨[(49, 1)], 0⟩, ⟨[(31, (-1)), (55, 1), (69, 1)], (-1)⟩, ⟨[(31, (-1)), (37, 1), (69, 1)], (-1)⟩, ⟨[(31, 1)], 0⟩, ⟨[(15, (-1)), (21, 1), (80, 1)], (-1/2)⟩, ⟨[(15, (-1)), (21, 1), (69, 1)], (-1)⟩, ⟨[(15, (-1)), (37, 1), (80, 1)], (-1/2)⟩, ⟨[(15, 1)], 0⟩, ⟨[(0, (-1)), (55, 1), (69, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(63, 1), (64, (-1))], 0⟩, ⟨[(49, 1), (64, (-1))], 0⟩, ⟨[(64, 1)], 0⟩, ⟨[(45, 1), (46, (-1))], 0⟩, ⟨[(31, 1), (46, (-1))], 0⟩, ⟨[(46, 1)], 0⟩, ⟨[(27, 1), (28, (-1))], 0⟩, ⟨[(15, 1), (28, (-1))], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(11, 1), (12, (-1))], 0⟩, ⟨[(0, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(59, (-1)), (88, 1)], 0⟩, ⟨[(59, 1)], 0⟩, ⟨[(41, (-1)), (46, 1), (88, 1)], 0⟩, ⟨[(41, (-1)), (77, 1)], 0⟩, ⟨[(41, 1)], 0⟩, ⟨[(23, (-1)), (28, 1), (88, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(7, (-1)), (12, 1), (88, 1)], 0⟩, ⟨[(7, (-1)), (77, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(59, 1), (66, (-1)), (90, 1)], (-1/2)⟩, ⟨[(66, 1)], 0⟩, ⟨[(48, (-1)), (59, 1), (79, 1)], (-1)⟩, ⟨[(41, 1), (48, (-1)), (79, 1)], (-1)⟩, ⟨[(48, 1)], 0⟩, ⟨[(23, 1), (30, (-1)), (90, 1)], (-1)⟩, ⟨[(23, 1), (30, (-1)), (79, 1)], (-1)⟩, ⟨[(30, (-1)), (41, 1), (90, 1)], (-1)⟩, ⟨[(30, 1)], 0⟩, ⟨[(14, (-1)), (59, 1), (79, 1)], (-1)⟩, ⟨[(7, 1), (14, (-1)), (79, 1)], (-1)⟩, ⟨[(14, 1)], 0⟩]
+  rows := [⟨[(58, (-1)), (87, 1)], 0⟩, ⟨[(58, 1)], 0⟩, ⟨[(40, (-1)), (76, 1)], 0⟩, ⟨[(40, 1)], 0⟩, ⟨[(59, (-1)), (88, 1)], 0⟩, ⟨[(59, 1)], 0⟩, ⟨[(40, (-1)), (68, 1), (87, 1), (88, (-1))], 0⟩, ⟨[(68, 1), (88, (-1))], 0⟩, ⟨[(41, (-1)), (68, 1)], 0⟩, ⟨[(41, (-1)), (77, 1)], 0⟩, ⟨[(41, 1)], 0⟩, ⟨[(53, (-1)), (59, 1), (84, 1)], (-1/2)⟩, ⟨[(53, 1)], 0⟩, ⟨[(35, (-1)), (59, 1), (73, 1)], (-1)⟩, ⟨[(35, (-1)), (41, 1), (73, 1)], (-1)⟩, ⟨[(35, 1)], 0⟩, ⟨[(19, (-1)), (41, 1), (84, 1)], (-1/2)⟩, ⟨[(19, 1)], 0⟩, ⟨[(3, (-1)), (59, 1), (73, 1)], (-1)⟩, ⟨[(3, (-1)), (41, 1), (73, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(51, (-1)), (59, 1), (82, 1)], (-1/2)⟩, ⟨[(51, 1)], 0⟩, ⟨[(33, (-1)), (59, 1), (71, 1)], (-1)⟩, ⟨[(33, (-1)), (41, 1), (71, 1)], (-1)⟩, ⟨[(33, 1)], 0⟩, ⟨[(17, (-1)), (41, 1), (82, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(1, (-1)), (59, 1), (71, 1)], (-1)⟩, ⟨[(1, (-1)), (41, 1), (71, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(55, (-1)), (59, 1), (86, 1)], (-1/2)⟩, ⟨[(55, 1)], 0⟩, ⟨[(37, (-1)), (59, 1), (75, 1)], (-1)⟩, ⟨[(37, (-1)), (41, 1), (75, 1)], (-1)⟩, ⟨[(37, 1)], 0⟩, ⟨[(21, (-1)), (41, 1), (86, 1)], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(5, (-1)), (59, 1), (75, 1)], (-1)⟩, ⟨[(5, (-1)), (41, 1), (75, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(69, (-1)), (82, (-1)), (84, (-1)), (88, (-2))], (3/2)⟩, ⟨[(51, 1), (53, 1), (66, (-1)), (69, 1)], (-1/2)⟩, ⟨[(66, 1)], 0⟩, ⟨[(35, 1), (48, (-1)), (51, 1), (69, 1)], (-1)⟩, ⟨[(33, 1), (48, (-1)), (53, 1), (69, 1)], (-1)⟩, ⟨[(33, 1), (35, 1), (48, (-1)), (69, 1)], (-1)⟩, ⟨[(48, 1)], 0⟩, ⟨[(19, 1), (30, (-1)), (51, 1), (69, 1)], (-1)⟩, ⟨[(17, 1), (30, (-1)), (53, 1), (69, 1)], (-1)⟩, ⟨[(17, 1), (19, 1), (30, (-1)), (69, 1)], (-1)⟩, ⟨[(30, 1)], 0⟩, ⟨[(3, 1), (14, (-1)), (51, 1), (69, 1)], (-1)⟩, ⟨[(1, 1), (14, (-1)), (53, 1), (69, 1)], (-1)⟩, ⟨[(1, 1), (3, 1), (14, (-1)), (69, 1)], (-1)⟩, ⟨[(14, 1)], 0⟩, ⟨[(66, 1)], 0⟩, ⟨[(69, 1), (82, 1), (84, 1), (88, 2)], (-3/2)⟩, ⟨[(63, (-1))], 0⟩, ⟨[(63, 1)], 0⟩, ⟨[(48, 1)], 0⟩, ⟨[(30, 1)], 0⟩, ⟨[(45, (-1)), (48, 1)], 0⟩, ⟨[(45, 1)], 0⟩, ⟨[(27, (-1)), (30, 1)], 0⟩, ⟨[(27, 1)], 0⟩, ⟨[(11, (-1)), (14, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(55, 1), (57, (-1)), (63, 1)], 0⟩, ⟨[(57, 1)], 0⟩, ⟨[(39, (-1)), (45, 1), (55, 1)], 0⟩, ⟨[(37, 1), (39, (-1)), (63, 1)], 0⟩, ⟨[(37, 1), (39, (-1)), (45, 1)], 0⟩, ⟨[(39, 1)], 0⟩, ⟨[(23, (-1)), (27, 1), (55, 1)], 0⟩, ⟨[(21, 1), (23, (-1)), (63, 1)], 0⟩, ⟨[(21, 1), (23, (-1)), (27, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(5, 1), (7, (-1)), (11, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(57, 1), (62, (-1))], 0⟩, ⟨[(62, 1)], 0⟩, ⟨[(39, 1), (44, (-1))], 0⟩, ⟨[(44, 1)], 0⟩, ⟨[(23, 1), (26, (-1))], 0⟩, ⟨[(26, 1)], 0⟩, ⟨[(7, 1), (10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(52, (-1)), (62, 1), (83, 1)], (-1/2)⟩, ⟨[(52, 1)], 0⟩, ⟨[(34, (-1)), (62, 1), (72, 1)], (-1)⟩, ⟨[(34, (-1)), (44, 1), (72, 1)], (-1)⟩, ⟨[(34, 1)], 0⟩, ⟨[(18, (-1)), (26, 1), (83, 1)], (-1/2)⟩, ⟨[(18, (-1)), (26, 1), (72, 1)], (-1)⟩, ⟨[(18, (-1)), (44, 1), (83, 1)], (-1/2)⟩, ⟨[(18, 1)], 0⟩, ⟨[(2, (-1)), (62, 1), (72, 1)], (-1)⟩, ⟨[(2, (-1)), (10, 1), (72, 1)], (-1)⟩, ⟨[(2, 1)], 0⟩, ⟨[(58, 1), (64, (-1))], 0⟩, ⟨[(52, 1), (64, (-1))], 0⟩, ⟨[(64, 1)], 0⟩, ⟨[(40, 1), (46, (-1))], 0⟩, ⟨[(34, 1), (46, (-1))], 0⟩, ⟨[(46, 1)], 0⟩, ⟨[(18, 1), (28, (-1))], 0⟩, ⟨[(28, 1)], 0⟩, ⟨[(12, (-1)), (40, 1)], 0⟩, ⟨[(2, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(61, (-1)), (90, 1)], 0⟩, ⟨[(61, 1)], 0⟩, ⟨[(43, (-1)), (46, 1), (90, 1)], 0⟩, ⟨[(43, (-1)), (79, 1)], 0⟩, ⟨[(43, 1)], 0⟩, ⟨[(25, (-1)), (28, 1), (90, 1)], 0⟩, ⟨[(25, 1)], 0⟩, ⟨[(9, (-1)), (12, 1), (90, 1)], 0⟩, ⟨[(9, (-1)), (79, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(54, (-1)), (61, 1), (85, 1)], (-1/2)⟩, ⟨[(54, 1)], 0⟩, ⟨[(36, (-1)), (61, 1), (74, 1)], (-1)⟩, ⟨[(36, (-1)), (43, 1), (74, 1)], (-1)⟩, ⟨[(36, 1)], 0⟩, ⟨[(20, (-1)), (25, 1), (85, 1)], (-1/2)⟩, ⟨[(20, (-1)), (25, 1), (74, 1)], (-1)⟩, ⟨[(20, (-1)), (43, 1), (85, 1)], (-1/2)⟩, ⟨[(20, 1)], 0⟩, ⟨[(4, (-1)), (61, 1), (74, 1)], (-1)⟩, ⟨[(4, (-1)), (9, 1), (74, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(54, 1)], 0⟩, ⟨[(54, 1), (56, (-1))], 0⟩, ⟨[(56, 1)], 0⟩, ⟨[(36, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(36, 1), (38, (-1))], 0⟩, ⟨[(38, 1)], 0⟩, ⟨[(20, 1), (22, (-1))], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(4, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(50, (-1)), (56, 1), (81, 1)], (-1/2)⟩, ⟨[(50, 1)], 0⟩, ⟨[(32, (-1)), (56, 1), (70, 1)], (-1)⟩, ⟨[(32, (-1)), (38, 1), (70, 1)], (-1)⟩, ⟨[(32, 1)], 0⟩, ⟨[(16, (-1)), (22, 1), (81, 1)], (-1/2)⟩, ⟨[(16, (-1)), (22, 1), (70, 1)], (-1)⟩, ⟨[(16, (-1)), (38, 1), (81, 1)], (-1/2)⟩, ⟨[(16, 1)], 0⟩, ⟨[(0, (-1)), (56, 1), (70, 1)], (-1)⟩, ⟨[(0, (-1)), (6, 1), (70, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(64, 1), (65, (-1))], 0⟩, ⟨[(50, 1), (65, (-1))], 0⟩, ⟨[(65, 1)], 0⟩, ⟨[(46, 1), (47, (-1))], 0⟩, ⟨[(32, 1), (47, (-1))], 0⟩, ⟨[(47, 1)], 0⟩, ⟨[(28, 1), (29, (-1))], 0⟩, ⟨[(16, 1), (29, (-1))], 0⟩, ⟨[(29, 1)], 0⟩, ⟨[(12, 1), (13, (-1))], 0⟩, ⟨[(0, 1), (13, (-1))], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(60, (-1)), (89, 1)], 0⟩, ⟨[(60, 1)], 0⟩, ⟨[(42, (-1)), (47, 1), (89, 1)], 0⟩, ⟨[(42, (-1)), (78, 1)], 0⟩, ⟨[(42, 1)], 0⟩, ⟨[(24, (-1)), (29, 1), (89, 1)], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(8, (-1)), (13, 1), (89, 1)], 0⟩, ⟨[(8, (-1)), (78, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(60, 1), (67, (-1)), (91, 1)], (-1/2)⟩, ⟨[(67, 1)], 0⟩, ⟨[(49, (-1)), (60, 1), (80, 1)], (-1)⟩, ⟨[(42, 1), (49, (-1)), (80, 1)], (-1)⟩, ⟨[(49, 1)], 0⟩, ⟨[(24, 1), (31, (-1)), (91, 1)], (-1)⟩, ⟨[(24, 1), (31, (-1)), (80, 1)], (-1)⟩, ⟨[(31, (-1)), (42, 1), (91, 1)], (-1)⟩, ⟨[(31, 1)], 0⟩, ⟨[(15, (-1)), (60, 1), (80, 1)], (-1)⟩, ⟨[(8, 1), (15, (-1)), (80, 1)], (-1)⟩, ⟨[(15, 1)], 0⟩]
   pins := []
   pinValues := []
-  objectives := [86, 75, 87, 76, 83, 72, 81, 70, 85, 74, 68, 82, 71, 89, 78, 84, 73, 80, 69, 88, 77, 90, 79]
-  disjunctions := [[⟨[(39, 1), (67, (-1)), (86, (-1)), (87, 1)], 0⟩, ⟨[(67, (-1)), (87, 1)], 0⟩]]
+  objectives := [87, 76, 88, 77, 84, 73, 82, 71, 86, 75, 69, 83, 72, 90, 79, 85, 74, 81, 70, 89, 78, 91, 80]
+  disjunctions := [[⟨[(40, 1), (68, (-1)), (87, (-1)), (88, 1)], 0⟩, ⟨[(68, (-1)), (88, 1)], 0⟩]]
   tree := SearchTree.split [0] [SearchTree.leaf search0Leaf0, SearchTree.leaf search0Leaf1]
-  result := some [0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, (-1/2), (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), (-1/2), (-1), (-3/2), (-1), (-3/2), (-1), (-1), (-1/2), (-1/2), 0, 0, (-1), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, 0, (-1)]
+  result := some [0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, (-1/2), 0, 0, 0, 0, (-1/2), (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), (-1/2), (-1), (-3/2), (-1), (-3/2), (-1), (-1), (-1/2), (-1/2), 0, 0, (-1), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, 0, (-1)]
 
 set_option maxRecDepth 100000 in
 theorem search0_check : searchCheck search0 = true := by decide +kernel

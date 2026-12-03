@@ -3866,8 +3866,10 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
             sizes[name] = mono_min(g.value for g in readings)
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
-    regimes = ReadRegimes({
-        name: tuple(dict.fromkeys(s for r in found[name] if r.estimate is not None for s in r.estimate.stated))
+    from .onset import TRAINED_ALIGNMENT       # cycle: onset imports solve
+    regimes = ReadRegimes({     # both brackets read: the minimum rests on neither's alignment
+        name: tuple(dict.fromkeys(s for r in found[name] if r.estimate is not None for s in r.estimate.stated
+                                  if r.bracket is None or s != TRAINED_ALIGNMENT))
         for name in names
     }).merged(regimes)
     at_scale = replace(other.assumptions, gradient_scale=scale)
@@ -4519,7 +4521,7 @@ def _state_consumer_sums(d: Derivation) -> None:
         g = incoming.value
         p = d.scales.get(op.param.name) if op.param is not None else None
         factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else None
-        inputs = (*[scale(t.name) for t in op.inputs], *_param_orders(p))
+        inputs = (*_floored(op, tuple(scale(t.name) for t in op.inputs)), *_param_orders(p))
         n = len(op.inputs)
         xs = [None if r is None else r.value for r in inputs[:n]]
 
@@ -9635,7 +9637,7 @@ def _change_attainment(op, xs, inputs, partial, blurred, param, frozen, ctx, typ
     exact = {t: v if t not in kept else kept[t] if carried else NO_CHANGE for t, v in inputs.items()}
 
     update = param if update_ok else frozen
-    orders = (*forward_reads, *_param_orders(update))
+    orders = (*_floored(op, forward_reads), *_param_orders(update))
     if not forward_reads:
         orders = (*[Estimate(x) for x in xs], *_param_orders(update))
 

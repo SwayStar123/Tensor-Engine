@@ -16,8 +16,8 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
 from tensor_engine.solve import Estimate, evaluate_resolved
-from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
-                                      NESTED_BUILT_SHARE, Propagation, nested_share)
+from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, EPS_DAMPED_ONSET,
+                                      MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Propagation, nested_share)
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
@@ -69,7 +69,8 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
 
     assert cached == plain
     assert vars(cached.derivation) == vars(plain.derivation)
-    assert cached.change[-1]["stream"] == Estimate(d.delta["stream"])
+    stream = cached.change[-1]["stream"]        # its premises travel with it (`onset` readings)
+    assert (stream.value, stream.status) == (d.delta["stream"], "exact")
     assert observed and observed[0] > 0
 
 
@@ -248,8 +249,9 @@ def test_retained_attention_gradient_damps_the_first_step_only():
     assert r.damped == {"W_q": [1], "W_k": [1]}
     for p in ("W_q", "W_k"):
         first, second = r.steps[p][:2]
-        assert (first.grad, first.built, first.deficit) == (Mono.of(width=Fraction(-3, 2)), False, HALF)
-        assert (second.grad, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
+        assert (first.grad.value, first.built, first.deficit) == (Mono.of(width=Fraction(-3, 2)), False, HALF)
+        assert (second.grad.value, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
+        assert first.grad.status == second.grad.status == "exact"
         assert r.update(p, 1).value == r.derivation.params[p].mu - HALF
         assert r.update(p, 1).status == "exact"
 
@@ -298,7 +300,8 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
         assert FALLING_STEP not in d.stated and not any(FALLING_STEP in s for s in d.param_stated.values())
     assert r.training["W_q"].value - r.retained["W_q"].value == HALF
     assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
-    assert r.retained["W_v"] == r.training["W_v"] and r.steps["W_v"][0].deficit == ONE
+    retained, training = r.retained["W_v"], r.training["W_v"]     # the retained read adds its init premises
+    assert (retained.value, retained.status) == (training.value, training.status) and r.steps["W_v"][0].deficit == ONE
 
 
 def test_an_undamped_normaliser_takes_the_full_step():
@@ -471,26 +474,33 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
 
 
 @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
-def test_qk_norm_gains_take_the_full_first_step(tied):
+def test_qk_norm_gains_leave_eps_unsized_behind_their_one_sided_training_gradient(tied):
     """Their init gradient sums independent heads (measured r^-0.49 untied; tied, a Stein term through ln_f gives r^0
-    that the INIT reading misses: todo item 5, findings 2026-10-25): eps sized at it (`solve.size_eps`) damps
-    neither."""
+    that the INIT reading misses: todo item 5, findings 2026-10-25). Their training gradient is an upper bound only, so
+    the run's smallest gradient has no lower bound: eps is unsized (`solve.size_eps`), the eps-damped onset stated and
+    the first step read damped."""
     r = _report(deep_transformer(tied=tied), ADAM)
-    assert r.damped == {}
+    assert r.damped == {"q_norm": [1], "k_norm": [1]}
     for gain in ("q_norm", "k_norm"):
-        assert r.retained[gain].value == r.derivation.params[gain].eps_gradient
-        assert r.retained[gain].value.strictly_below(r.training[gain].value)
+        assert r.derivation.params[gain].eps_gradient is None and EPS_DAMPED_ONSET in r.derivation.param_stated[gain]
+        assert r.training[gain].status == "upper_bound" and r.retained[gain].status == "exact"
+        retained, training = r.retained[gain].value, r.training[gain].value
+        assert retained.le(training) and retained != training
 
 
-def test_a_gradient_built_only_by_damped_changes_stays_damped():
-    """Self-built gradients remain damped (SGD: its lr is sized by the training gradient)."""
+def test_a_gradient_built_only_by_damped_changes_is_bounded_between_its_alignment_brackets():
+    """A self-built gradient from step 2 reads n^-1 at the init-scale coherence and the training n^-1/2 once its
+    alignment is built (`TRAINED_ALIGNMENT`, `Orders.lower`): at least the damped order, so only step 1 is read damped
+    (SGD: its lr is sized by the training gradient) and the later steps' changes have no upper bound."""
     graph = attention_graph(scale_heads=False)
     for name, p in graph.params.items():
         p.trainable = name in ("W_q", "W_k")
     r = _report(graph, SGD)
-    assert r.damped == {"W_q": [1, 2, 3], "W_k": [1, 2, 3]}
-    assert r.update("W_q", 2).status == "exact"
-    assert r.change[1]["scores"].status == "exact"
+    assert r.damped == {"W_q": [1], "W_k": [1]}
+    for step in r.steps["W_q"][1:]:
+        assert (step.grad.value, step.grad.status) == (Mono.of(width=-1), "lower_bound")
+        assert step.grad.value.strictly_below(r.training["W_q"].value)
+    assert r.change[1]["scores"].status == "undetermined"
 
 
 def test_uncertain_updates_do_not_taint_an_independent_branch():
@@ -539,7 +549,7 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
     assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
     orders(d, ADAM, reading=d.assumptions)
-    assert calls == [provenance.zero_params(graph, init)]
+    assert calls and set(calls) == {provenance.zero_params(graph, init)}
 
 
 def _never_settling(monkeypatch):
@@ -648,9 +658,10 @@ WHY = "a reduced scale of 33 monomials (more than 32)"
 
 
 def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):
-    """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and every
-    change read off it is an upper bound, never exact. Step 3's built gradient, bounded by those, does not lead W_q's
-    retained one (it is at most that), so its update stays exact (SGD: damped by its gradient, not by an eps)."""
+    """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and no
+    change read off it is exact (none has an upper bound: the step-2 gradient is bounded below only, see
+    `test_a_gradient_built_only_by_damped_changes_is_bounded_between_its_alignment_brackets`). Step 3's gradient is
+    not built and reads W_q's retained order as a lower bound, so its update does too."""
     real, calls = step_damping.evaluate_with_shares, []
 
     def capped(*args):
@@ -672,6 +683,7 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         f"step damping at step 2: built share of W_k: its evaluation is past a tractability bound ({WHY}): "
         f"{WHOLE_CHANGE_READ}"]
     assert r.change[0]["scores"].status == "exact"
-    assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
+    assert {c.status for c in r.change[1].values() if c is not None} == {"undetermined"}
     step = r.steps["W_q"][2]
-    assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"
+    assert not step.built and step.grad.value == r.retained["W_q"].value and step.grad.status == "lower_bound"
+    assert r.update("W_q", 3).status == "lower_bound"
