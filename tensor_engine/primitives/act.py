@@ -539,7 +539,8 @@ class Act(BaseValue, Primitive):
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         uses, along = mapped_uses(z, h), _forward_along(xs[0].along, correlation, h, mean)
-        form = ACTIVATIONS[fn]          # a declared form of a Gaussian input: the output's entry law (`Stat.law`)
+        # a declared form of an input whose law is Gaussian (`Stat.law`, assumption (1)): the output's entry law
+        form = ACTIVATIONS[fn]
         exact = xs[0].gaussian and form.gaussian_form is not None and r > 0
         law = GaussianImage(form.gaussian_form, form.magnitude, r) if exact else None
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=uses, structured=True,

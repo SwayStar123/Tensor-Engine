@@ -391,6 +391,22 @@ def test_an_activation_of_a_gaussian_declares_its_law_for_the_norms(fn, exact):
     assert PRIMITIVES["act"].first_step(op, [Stat(1.5, abs_mean=0.9, kurt=4.0)], None, sc).law is None
 
 
+def test_atoms_and_per_use_factors_are_not_read_as_gaussian():
+    """Kurtosis 3 alone does not make the Gaussian law of assumption (1): entries with an atom, a row atom or per-use
+    factors (a fixed-size sum's scale mixture, `Stat.gated`) carry no law, so an activation of them declares none."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.step_constants import PointMass
+    from tensor_engine.use_kernels import Uses
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d", width=1)), "relu", name="relu").producer
+    sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0), state=lambda s: None)
+    assert Stat(1.0).gaussian
+    for stat in (Stat(1.0, atom=PointMass(0.5, zero=True)), Stat(1.0, row_atom=PointMass(0.1)), Stat(1.0, gated=True)):
+        assert not stat.gaussian
+        assert PRIMITIVES["act"].first_step(op, [stat], None, sc).law is None
+
+
 @pytest.mark.parametrize("kind", ["stream", "stop_gradient"])
 def test_an_identity_keeps_its_input_s_law(kind):
     """An op that copies its entries declares its input's law (a Gaussian's, or an activation's), so a norm downstream

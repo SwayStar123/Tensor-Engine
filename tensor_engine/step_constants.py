@@ -235,8 +235,9 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
-    # its entries' law up to scale, which a norm reads (`norm_root`; None: moments only): GAUSSIAN by default (assumption
-    # (1)) while no rule derives other moments (kurt 3, abs_mean None); else as a rule declares it (`declared`), at the
+    # its entries' law up to scale, which a norm reads (`norm_root`; None: moments only): GAUSSIAN by default, resting on
+    # assumption (1), while no rule derives other moments (kurt 3, abs_mean None) and the entries carry no atom, row atom
+    # or per-use factors (`gated`: a fixed-size sum's scale mixture); else as a rule declares it (`declared`), at the
     # (kurt, abs_mean, rms) of ``law_at``. Any change of those drops it (`__post_init__`): a law is never carried
     # through a rule that changed the entries' moments
     law: GaussianImage | None = field(default=GAUSSIAN, compare=False, repr=False)
@@ -247,7 +248,8 @@ class Stat:
             uses = np.asarray(self.key_uses).view(_KeyUses)
             uses.source = key_source
             object.__setattr__(self, "key_uses", uses)
-        default = self.law_at is None and self.law == GAUSSIAN and (self.kurt, self.abs_mean) == (3.0, None)
+        default = (self.law_at is None and self.law == GAUSSIAN and (self.kurt, self.abs_mean) == (3.0, None)
+                   and self.atom is None and self.row_atom is None and not self.gated)
         if not default and self.law_at != (self.kurt, self.abs_mean, self.rms):
             object.__setattr__(self, "law", None)
 
@@ -510,7 +512,8 @@ EFFECTIVE_USES_NORM = Stated(
 def norm_root(k: float, nu: float, law: GaussianImage | None, context: StepContext | None) -> float:
     """E sqrt(Sum_{u <= k} w_u) for k i.i.d. unit-mean energies w of variance ``nu`` and entry law ``law`` (`Stat.law`;
     None: not derived): sqrt(k) for constant energies (nu = 0), the chi mean (claim `step_norm_mean`) for a Gaussian, and
-    for an integer k of an enclosed law its Laplace integral (`scalar_integrals.laplace_root`), exactly; otherwise the
+    for an integer k of an enclosed law its Laplace integral (`scalar_integrals.laplace_root`), exactly given that law
+    (a Gaussian's, and an activation's of a Gaussian input, rest on the module's assumption (1)); otherwise the
     Gamma-matched sqrt(nu) Gamma(k / nu + 1/2) / Gamma(k / nu), stated in ``context`` (`MOMENT_MATCHED_NORM`)."""
     if k <= 0:
         return 0.0
