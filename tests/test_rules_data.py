@@ -23,7 +23,7 @@ from tensor_engine import rules_data
 from tensor_engine.rules_data import (PART, PROVENANCE_METHOD, SCHEMA_VERSION, _ablations, _diagnostics, _load_stated,
                                       _stated)
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import MultiplierFree, Status
+from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -694,24 +694,12 @@ def test_mlp_entry_provenance():
                for coefficient, entry in parameter["entries"].items()}
         for name, parameter in mlp_data["parameters"].items()
     }
-    # out's init-coherence alternative is not derived cleanly (`requires`): every coefficient rests on that knob
-    coherent = {"assumption:init_coherent"}
-    # the alignments move the built share the solve derives again under them, and so what reads it
-    shares = {"assumption:propagation", "assumption:update_alignment", "assumption:structures"}
-    assert mlp_dependencies == {
-        "in": {
-            "init_std": coherent, "multiplier": coherent, "lr": coherent,
-            # eps at the run's smallest reading (`solve.size_eps`): the init one, at the built share
-            "eps": coherent | shares,
-            "weight_decay": coherent, "one_minus_beta1": coherent, "one_minus_beta2": coherent,
-        },
-        "out": {
-            "init_std": coherent | shares, "multiplier": coherent,
-            "lr": coherent | {"assumption:update_alignment", "assumption:structures"}, "eps": coherent,
-            "weight_decay": coherent | {"assumption:update_alignment", "assumption:structures"},
-            "one_minus_beta1": coherent, "one_minus_beta2": coherent,
-        },
-    }
+    # every knob here changes the premises the shared existence part names (its own statement, or the claims the solve
+    # reads), which every coefficient's verification rests on (no LP narrowing): each rests on every knob; out's
+    # init-coherence alternative is not derived cleanly (`requires`), so it is charged to every coefficient as well
+    every = {"assumption:copy_common", "assumption:gradient_scale", "assumption:init_coherent",
+             "assumption:propagation", "assumption:structures", "assumption:update_alignment", "desideratum:non_lazy"}
+    assert mlp_dependencies == {name: dict.fromkeys(COEFFICIENTS, every) for name in ("in", "out")}
     loaded = load_rules(json.loads(json.dumps(mlp_data)))
     assert {name: {coefficient: set(dependencies) for coefficient, dependencies in entries.items()}
             for name, entries in loaded.provenance.items()} == mlp_dependencies
@@ -798,8 +786,9 @@ def test_depth_read_structure_override_provenance():
     assert rules["read"].weight_decay == Mono.of(width=1)
     data = export_rules(derivation, rules, optimizer=ADAM,
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
-    assert data["parameters"]["read"]["entries"]["lr"]["depends_on"] == ["assumption:structures"]
-    assert data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"] == ["assumption:structures"]
+    # the override moves lr and decay; every knob changing the shared premises reaches them too
+    assert "assumption:structures" in data["parameters"]["read"]["entries"]["lr"]["depends_on"]
+    assert "assumption:structures" in data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"]
 
 
 def test_a_derive_for_derivation_ablates_each_parameters_structure_not_the_unread_fallback():
@@ -883,8 +872,10 @@ def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     dependencies = {coefficient: set(entry["depends_on"])
                     for coefficient, entry in data["parameters"]["block"]["entries"].items()}
     # No coefficient lists the grown-map assumption in `depends_on` (derived and Stated, not an `Assumptions` field):
-    # eps rests on no ablatable assumption, not on the tie, and carries the grown map in `derivation_rests_on` only.
-    assert dependencies["eps"] == set()
+    # eps carries it in `derivation_rests_on` only. It rests on the tie, as every coefficient does: untying changes the
+    # premises the shared existence part names.
+    assert "assumption:depth_tied" in dependencies["eps"]
+    assert not any(GROWN_MAP_NEAR_IDENTITY.name in labels for labels in dependencies.values())
     assert data["parameters"]["block"]["entries"]["eps"]["expression"]["exponents"] == {"depth": "-1"}
     assert GROWN_MAP_NEAR_IDENTITY.name in {item["name"] for item in data["derivation_rests_on"]}
 
@@ -903,7 +894,11 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     graph = _hand_graph()
     derivation = derive(graph)
 
+    rederive = rules_data._rederive
+
     def impossible(*args, **kwargs):
+        if "runs" not in kwargs:        # the baseline's own re-derivation, which the alternatives are compared with
+            return rederive(*args, **kwargs)
         raise DerivationError("impossible alternative")
 
     monkeypatch.setattr("tensor_engine.rules_data._rederive", impossible)
@@ -956,7 +951,8 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
 
 
 def _one_ablation(monkeypatch, d, label) -> list:
-    """`rules_data._ablations` restricted to ``label``, one of ``d``'s; returns what `_provenance` re-derives."""
+    """`rules_data._ablations` restricted to ``label``, one of ``d``'s; returns the alternatives `_provenance`
+    re-derives (after its first, the baseline's own re-derivation)."""
     every = rules_data._ablations
     assert label in dict(every(d))
     monkeypatch.setattr(rules_data, "_ablations", lambda x: [(k, a) for k, a in every(x) if k == label])
@@ -968,12 +964,12 @@ def _one_ablation(monkeypatch, d, label) -> list:
 
 def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
     """two_stage_stack's derivation holds merge's init (an issue every alternative inherits): a knob whose alternative
-    moves nothing and adds no diagnostic of its own is charged to no coefficient."""
-    label = "assumption:structures:b.up:0"
+    changes nothing it exports and adds no diagnostic of its own is charged to no coefficient."""
+    label = "assumption:structures:merge:0"
     d = derive_for(two_stage_stack(), ADAM)
     derived = _one_ablation(monkeypatch, d, label)
     found, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    (ablated,) = derived
+    (ablated,) = derived[1:]
     assert _diagnostics(ablated) and set(_diagnostics(ablated)) <= set(_diagnostics(d))     # inherited, and only that
     assert label not in requires and not any(labels for entries in found.values() for labels in entries.values())
 
@@ -986,18 +982,56 @@ def test_a_knob_changing_an_entry_s_status_is_charged_where_no_value_moves(monke
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:propagation:merge:None")
     found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
-    (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived)
-    assert rules["merge"].qualified_by and not changed.qualified_by and changed.lr == rules["merge"].lr
+    (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived[1:])
+    assert rules["merge"].qualified_by and not changed.qualified_by
+    assert all(getattr(changed, c) == getattr(rules["merge"], c) for c in ("lr", "eps", "weight_decay"))
     assert all("assumption:propagation" in found["merge"][c] for c in ("multiplier", "lr", "eps", "weight_decay"))
+
+
+def test_a_knob_changing_only_what_coefficients_rest_on_is_charged(monkeypatch):
+    """`copy_common` of `in`: no value moves, but the alternative states a premise more (the copy sum's common part),
+    which every coefficient's verification rests on (the shared existence part): every coefficient rests on the
+    knob."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    derived = _one_ablation(monkeypatch, d, "assumption:copy_common:in")
+    found, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    (changed,) = (parameterize(ablated, ADAM) for ablated in derived[1:])
+    assert not requires and all(getattr(changed[n], c) == getattr(rule, c) for n, rule in rules.items()
+                                for c in COEFFICIENTS)
+    assert all("assumption:copy_common" in found[n][c] for n, rule in rules.items() for c in COEFFICIENTS
+               if getattr(rule, c) is not None)
+
+
+def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkeypatch):
+    """A rule's exported block (here its refusals, planted on the alternative's `out`) reaches every coefficient of that
+    rule, and no other rule's: `structures:in:flat` otherwise changes nothing exported."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:structures:in:flat")
+    calls, real = [], rules_data.parameterize
+
+    def refusing(derivation, *args, **kwargs):
+        rendered = real(derivation, *args, **kwargs)
+        calls.append(derivation)
+        if len(calls) > 1:              # an alternative, not the baseline's own re-derivation
+            rendered["out"] = replace(rendered["out"], refused=("planted",))
+        return rendered
+    monkeypatch.setattr(rules_data, "parameterize", refusing)
+    found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS if getattr(rules["out"], c) is not None)
+    assert not any(found["in"].values())
 
 
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
     derivation = derive(_hand_graph())
     rules = parameterize(derivation, ADAM)
     # each alternative with the derivation's derived shares left to derive again (`solve._shares_rederived`)
+    # (first the baseline's own re-derivation, which the alternatives are compared with)
     expected = [resolve_assumptions(derivation.graph, _shares_rederived(derivation, assumptions))
-                for _, assumptions in _ablations(derivation)
-                if resolve_assumptions(derivation.graph, assumptions) != derivation.assumptions]
+                for assumptions in (derivation.assumptions, *(a for _, a in _ablations(derivation)
+                                                               if resolve_assumptions(derivation.graph, a)
+                                                               != derivation.assumptions))]
     assert len(expected) == len(set(expected))
     calls = []
 
