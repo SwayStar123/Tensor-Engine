@@ -2,8 +2,8 @@
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=aligned
   param W_a: sigma=outer^(-1/2) mu=outer^-1 grad=outer^-1 struct=aligned
   param merge: sigma=outer^-1 mu=outer^-1 grad=inner^-1 struct=aligned
-  param mid.up: sigma=inner^(-1/2) mu=inner^-1 grad=L^-1 inner^-1 outer^(-1/2) struct=aligned
-  param mid.down: sigma=None mu=inner^-1 outer^(-1/2) grad=L^-1 inner^-1 struct=aligned
+  param mid.up: sigma=inner^(-1/2) mu=inner^-1 grad=min(L^-1 inner^-1, L^(-1/2) inner^-1 outer^(-1/2)) struct=aligned
+  param mid.down: sigma=None mu=min(L^(1/2) inner^-1 outer^(-1/2), inner^-1) grad=L^-1 inner^-1 struct=aligned
   param split: sigma=inner^-1 mu=inner^-1 grad=outer^-1 struct=aligned
   param W_out: sigma=outer^-1 mu=outer^-1 grad=1 struct=aligned
   forward x: 1
@@ -16,7 +16,7 @@
   forward mid.norm: 1
   forward mid.up: 1
   forward gelu(mid.up): 1
-  forward mid.down: outer^(-1/2)
+  forward mid.down: min(1, L^(1/2) outer^(-1/2))
   forward mid.res: outer^(-1/2)
   forward split: inner^(-1/2) outer^(-1/2)
   forward tanh(split): inner^(-1/2) outer^(-1/2)
@@ -31,7 +31,7 @@
   delta mid.norm: 1
   delta mid.up: 1
   delta gelu(mid.up): 1
-  delta mid.down: outer^(-1/2)
+  delta mid.down: min(1, L^(1/2) outer^(-1/2))
   delta mid.res: 1
   delta split: 1
   delta tanh(split): 1
@@ -46,7 +46,7 @@
   own mid.norm: None
   own mid.up: 1
   own gelu(mid.up): 1
-  own mid.down: outer^(-1/2)
+  own mid.down: min(1, L^(1/2) outer^(-1/2))
   own mid.res: None
   own split: outer^(-1/2)
   own tanh(split): outer^(-1/2)
@@ -56,9 +56,9 @@
   grad split: outer^-1
   grad mid.res: inner^-1
   grad mid.down: L^-1 inner^-1
-  grad gelu(mid.up): L^-1 inner^-1 outer^(-1/2)
-  grad mid.up: L^-1 inner^-1 outer^(-1/2)
-  grad mid.norm: L^-1 inner^-1 outer^(-1/2)
+  grad gelu(mid.up): min(L^-1 inner^-1, L^(-1/2) inner^-1 outer^(-1/2))
+  grad mid.up: min(L^-1 inner^-1, L^(-1/2) inner^-1 outer^(-1/2))
+  grad mid.norm: min(L^-1 inner^-1, L^(-1/2) inner^-1 outer^(-1/2))
   grad mid: inner^-1
   grad merge: inner^-1
   grad tanh(W_a): outer^-1
@@ -67,21 +67,21 @@
   grad W_in: outer^-1
   grad x: 1
   issues=["merge's init is held at outer^-1, the product of its per-axis rules (merge: every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(inner^(1/2) outer^-1, outer^(-1/2)) (`solve._crossed_fans`), by at most min(inner^(1/2), outer^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived", "split's init is held at inner^-1, the product of its per-axis rules (split: every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(inner^-1 outer^(1/2), inner^(-1/2)) (`solve._crossed_fans`), by at most min(inner^(1/2), outer^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"]
-  stated=['uniform ids', 'update-input alignment', 'bounded radial share', 'bounded radial share beyond the sample', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', 'unit crossover constant', 'canonical built part', 'tanh input moments', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'nested built share', 'inits held on joint rays', 'per-axis product kept', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'one-sided gradient coefficients', 'consumer-sum noncancellation', "streams not read at their start's change", 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'attainment step undetermined', 'exact zero products', 'grown update operator: decay', 'readout coherence', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation execution arithmetic', 'update-input alignment', 'bounded radial share', 'bounded radial share beyond the sample', 'normalisation execution floor', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', 'unit crossover constant', 'canonical built part', 'attained activation forward', 'attained activation VJP', 'attained divisors', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'nested built share', 'inits held on joint rays', 'per-axis product kept', 'coupled rules sampled', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', "streams not read at their start's change", 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'attainment step undetermined', 'exact zero products', 'grown update operator: decay', 'readout coherence', 'readout coherence, generic constants', 'one-sided gradient coefficients']
   crossover mid.norm forward: floored divisor's exponent -1 along outer holds below unknown, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   factors={'mid.res': L^-1}
-  coupled=[]
-  joint_optimality_unchecked=['every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked', 'mu[merge]: depth, inner, outer coupled but pieces not identified; per-axis product kept, joint optimality is not checked', 'mu[mid.down]: depth, inner, outer coupled but pieces not identified; per-axis product kept, joint optimality is not checked', 'mu[split]: depth, inner, outer coupled but pieces not identified; per-axis product kept, joint optimality is not checked']
+  coupled=['mu[mid.down]: composed rule in (depth, outer), certificate-checked on the samples: min(L^(1/2) inner^-1 outer^(-1/2), inner^-1); (depth, outer): sampled-on-budget: budget exhausted after 256 work units (inits held)']
+  joint_optimality_unchecked=['every sigma over (depth, inner, outer): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
 --- rules mup None
-param       shape    multiplier  init std      lr              eps  wd                 1-beta1  1-beta2
-----------  -------  ----------  ------------  --------------  ---  -----------------  -------  -------
-W_in^       a x in   1           1             outer           -    outer^-1           1        1
-W_a^        a x a    1           outer^(-1/2)  1               -    1                  1        1
-merge*^     b x a    1           outer^-1      inner outer^-1  -    inner^-1 outer     1        1
-mid.up^     f x b    1           inner^(-1/2)  L outer^(1/2)   -    L^-1 outer^(-1/2)  1        1
-mid.down*^  b x f    1           0             L outer^(-1/2)  -    L^-1 outer^(1/2)   1        1
-split*^     a x b    1           inner^-1      inner^-1 outer  -    inner outer^-1     1        1
-W_out^      out x a  1           outer^-1      outer^-1        -    outer              1        1
+param      shape    multiplier  init std      lr                            eps  wd                                1-beta1  1-beta2
+---------  -------  ----------  ------------  ----------------------------  ---  --------------------------------  -------  -------
+W_in^      a x in   1           1             outer                         -    outer^-1                          1        1
+W_a^       a x a    1           outer^(-1/2)  1                             -    1                                 1        1
+merge*^    b x a    1           outer^-1      inner outer^-1                -    inner^-1 outer                    1        1
+mid.up^    f x b    1           inner^(-1/2)  max(L^(1/2) outer^(1/2), L)   -    min(L^-1, L^(-1/2) outer^(-1/2))  1        1
+mid.down^  b x f    1           0             min(L, L^(3/2) outer^(-1/2))  -    max(L^(-3/2) outer^(1/2), L^-1)   1        1
+split*^    a x b    1           inner^-1      inner^-1 outer                -    inner outer^-1                    1        1
+W_out^     out x a  1           outer^-1      outer^-1                      -    outer                             1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -90,18 +90,20 @@ W_out^      out x a  1           outer^-1      outer^-1        -    outer       
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
-uncredited: aligned_update_action 41, equicorrelated_sum 41, forced_response_near_identity 41, linear_backward_aligned 41, linear_backward_random 41, linear_init_forward 41, linear_lookup_rows 41, linear_zero_init_grown 41, propagation_split 41, residual_depth_bound 41, rms_norm_backward 41, sgd_momentum 41, weight_decay_equilibrium 41, stream rules 41
+uncredited: act_backward 41, act_bounded_forward 41, act_lipschitz 41, aligned_update_action 41, equicorrelated_sum 41, forced_response_near_identity 41, linear_backward_aligned 41, linear_backward_random 41, linear_init_forward 41, linear_lookup_rows 41, linear_zero_init_grown 41, propagation_split 41, residual_depth_bound 41, rms_norm_backward 41, sgd_momentum 41, weight_decay_equilibrium 41, stream rules 41
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param       shape    multiplier  init std      lr                           eps  wd                              1-beta1  1-beta2
-----------  -------  ----------  ------------  ---------------------------  ---  ------------------------------  -------  -------
-W_in^       a x in   1           1             B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-W_a^        a x a    1           outer^(-1/2)  B^2 D^(-3/2)                 -    B^-1 D^(1/2)                    B D^-1   B D^-1
-merge*^     b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)  -    B^-1 inner^-1 outer D^(1/2)     B D^-1   B D^-1
-mid.up^     f x b    1           inner^(-1/2)  B^2 L outer^(1/2) D^(-3/2)   -    B^-1 L^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
-mid.down*^  b x f    1           0             B^2 L outer^(-1/2) D^(-3/2)  -    B^-1 L^-1 outer^(1/2) D^(1/2)   B D^-1   B D^-1
-split*^     a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)  -    B^-1 inner outer^-1 D^(1/2)     B D^-1   B D^-1
-W_out^      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)              B D^-1   B D^-1
+param      shape    multiplier  init std      lr                                                      eps  wd                                                          1-beta1  1-beta2
+---------  -------  ----------  ------------  ------------------------------------------------------  ---  ----------------------------------------------------------  -------  -------
+W_in^      a x in   1           1             B^2 outer D^(-3/2)                                      -    B^-1 outer^-1 D^(1/2)                                       B D^-1   B D^-1
+W_a^       a x a    1           outer^(-1/2)  B^2 D^(-3/2)                                            -    B^-1 D^(1/2)                                                B D^-1   B D^-1
+merge*^    b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)                             -    B^-1 inner^-1 outer D^(1/2)                                 B D^-1   B D^-1
+mid.up^    f x b    1           inner^(-1/2)  max(B^2 L^(1/2) outer^(1/2) D^(-3/2), B^2 L D^(-3/2))   -    min(B^-1 L^-1 D^(1/2), B^-1 L^(-1/2) outer^(-1/2) D^(1/2))  B D^-1   B D^-1
+mid.down^  b x f    1           0             min(B^2 L D^(-3/2), B^2 L^(3/2) outer^(-1/2) D^(-3/2))  -    max(B^-1 L^(-3/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))   B D^-1   B D^-1
+split*^    a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)                             -    B^-1 inner outer^-1 D^(1/2)                                 B D^-1   B D^-1
+W_out^     out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)                                   -    B^-1 outer D^(1/2)                                          B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -110,17 +112,19 @@ W_out^      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -   
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param       shape    multiplier  init std      lr                           eps  wd                              1-beta1  1-beta2
-----------  -------  ----------  ------------  ---------------------------  ---  ------------------------------  -------  -------
-W_in^       a x in   1           1             B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-W_a^        a x a    1           outer^(-1/2)  B^2 D^(-3/2)                 -    B^-1 D^(1/2)                    B D^-1   B D^-1
-merge*^     b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)  -    B^-1 inner^-1 outer D^(1/2)     B D^-1   B D^-1
-mid.up^     f x b    1           inner^(-1/2)  B^2 L outer^(1/2) D^(-3/2)   -    B^-1 L^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
-mid.down*^  b x f    1           0             B^2 L outer^(-1/2) D^(-3/2)  -    B^-1 L^-1 outer^(1/2) D^(1/2)   B D^-1   B D^-1
-split*^     a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)  -    B^-1 inner outer^-1 D^(1/2)     B D^-1   B D^-1
-W_out^      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)              B D^-1   B D^-1
+param      shape    multiplier  init std      lr                                                      eps  wd                                                          1-beta1  1-beta2
+---------  -------  ----------  ------------  ------------------------------------------------------  ---  ----------------------------------------------------------  -------  -------
+W_in^      a x in   1           1             B^2 outer D^(-3/2)                                      -    B^-1 outer^-1 D^(1/2)                                       B D^-1   B D^-1
+W_a^       a x a    1           outer^(-1/2)  B^2 D^(-3/2)                                            -    B^-1 D^(1/2)                                                B D^-1   B D^-1
+merge*^    b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)                             -    B^-1 inner^-1 outer D^(1/2)                                 B D^-1   B D^-1
+mid.up^    f x b    1           inner^(-1/2)  max(B^2 L^(1/2) outer^(1/2) D^(-3/2), B^2 L D^(-3/2))   -    min(B^-1 L^-1 D^(1/2), B^-1 L^(-1/2) outer^(-1/2) D^(1/2))  B D^-1   B D^-1
+mid.down^  b x f    1           0             min(B^2 L D^(-3/2), B^2 L^(3/2) outer^(-1/2) D^(-3/2))  -    max(B^-1 L^(-3/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))   B D^-1   B D^-1
+split*^    a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)                             -    B^-1 inner outer^-1 D^(1/2)                                 B D^-1   B D^-1
+W_out^     out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)                                   -    B^-1 outer D^(1/2)                                          B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -129,17 +133,19 @@ W_out^      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -   
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param       shape    multiplier  init std      lr                           eps  wd                              1-beta1  1-beta2
-----------  -------  ----------  ------------  ---------------------------  ---  ------------------------------  -------  -------
-W_in^       a x in   1           1             B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-W_a^        a x a    1           outer^(-1/2)  B^2 D^(-3/2)                 -    B^-1 D^(1/2)                    B D^-1   B D^-1
-merge*^     b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)  -    B^-1 inner^-1 outer D^(1/2)     B D^-1   B D^-1
-mid.up^     f x b    1           inner^(-1/2)  B^2 L outer^(1/2) D^(-3/2)   -    B^-1 L^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
-mid.down*^  b x f    1           0             B^2 L outer^(-1/2) D^(-3/2)  -    B^-1 L^-1 outer^(1/2) D^(1/2)   B D^-1   B D^-1
-split*^     a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)  -    B^-1 inner outer^-1 D^(1/2)     B D^-1   B D^-1
-W_out^      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)              B D^-1   B D^-1
+param      shape    multiplier  init std      lr                                                      eps  wd                                                          1-beta1  1-beta2
+---------  -------  ----------  ------------  ------------------------------------------------------  ---  ----------------------------------------------------------  -------  -------
+W_in^      a x in   1           1             B^2 outer D^(-3/2)                                      -    B^-1 outer^-1 D^(1/2)                                       B D^-1   B D^-1
+W_a^       a x a    1           outer^(-1/2)  B^2 D^(-3/2)                                            -    B^-1 D^(1/2)                                                B D^-1   B D^-1
+merge*^    b x a    1           outer^-1      B^2 inner outer^-1 D^(-3/2)                             -    B^-1 inner^-1 outer D^(1/2)                                 B D^-1   B D^-1
+mid.up^    f x b    1           inner^(-1/2)  max(B^2 L^(1/2) outer^(1/2) D^(-3/2), B^2 L D^(-3/2))   -    min(B^-1 L^-1 D^(1/2), B^-1 L^(-1/2) outer^(-1/2) D^(1/2))  B D^-1   B D^-1
+mid.down^  b x f    1           0             min(B^2 L D^(-3/2), B^2 L^(3/2) outer^(-1/2) D^(-3/2))  -    max(B^-1 L^(-3/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))   B D^-1   B D^-1
+split*^    a x b    1           inner^-1      B^2 inner^-1 outer D^(-3/2)                             -    B^-1 inner outer^-1 D^(1/2)                                 B D^-1   B D^-1
+W_out^     out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)                                   -    B^-1 outer D^(1/2)                                          B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -148,17 +154,19 @@ W_out^      out x a  1           outer^-1      B^2 outer^-1 D^(-3/2)        -   
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
-param       shape    multiplier    init std  lr                   eps  wd                          1-beta1  1-beta2
-----------  -------  ------------  --------  -------------------  ---  --------------------------  -------  -------
-W_in^       a x in   1             1         outer                -    outer^-1                    1        1
-W_a^        a x a    outer^(-1/2)  1         outer                -    outer^-1                    1        1
-merge*^     b x a    outer^-1      1         inner outer          -    inner^-1 outer^-1           1        1
-mid.up^     f x b    inner^(-1/2)  1         L inner outer^(1/2)  -    L^-1 inner^-1 outer^(-1/2)  1        1
-mid.down*^  b x f    1             0         L outer^(-1/2)       -    L^-1 outer^(1/2)            1        1
-split*^     a x b    inner^-1      1         inner outer          -    inner^-1 outer^-1           1        1
-W_out^      out x a  outer^-1      1         outer                -    outer^-1                    1        1
+param      shape    multiplier    init std  lr                                       eps  wd                                                  1-beta1  1-beta2
+---------  -------  ------------  --------  ---------------------------------------  ---  --------------------------------------------------  -------  -------
+W_in^      a x in   1             1         outer                                    -    outer^-1                                            1        1
+W_a^       a x a    outer^(-1/2)  1         outer                                    -    outer^-1                                            1        1
+merge*^    b x a    outer^-1      1         inner outer                              -    inner^-1 outer^-1                                   1        1
+mid.up^    f x b    inner^(-1/2)  1         max(L^(1/2) inner outer^(1/2), L inner)  -    min(L^-1 inner^-1, L^(-1/2) inner^-1 outer^(-1/2))  1        1
+mid.down^  b x f    1             0         min(L, L^(3/2) outer^(-1/2))             -    max(L^(-3/2) outer^(1/2), L^-1)                     1        1
+split*^    a x b    inner^-1      1         inner outer                              -    inner^-1 outer^-1                                   1        1
+W_out^     out x a  outer^-1      1         outer                                    -    outer^-1                                            1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -167,17 +175,19 @@ W_out^      out x a  outer^-1      1         outer                -    outer^-1 
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param       shape    multiplier    init std  lr                                eps  wd                                       1-beta1  1-beta2
-----------  -------  ------------  --------  --------------------------------  ---  ---------------------------------------  -------  -------
-W_in^       a x in   1             1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
-W_a^        a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
-merge*^     b x a    outer^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-mid.up^     f x b    inner^(-1/2)  1         B^2 L inner outer^(1/2) D^(-3/2)  -    B^-1 L^-1 inner^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
-mid.down*^  b x f    1             0         B^2 L outer^(-1/2) D^(-3/2)       -    B^-1 L^-1 outer^(1/2) D^(1/2)            B D^-1   B D^-1
-split*^     a x b    inner^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-W_out^      out x a  outer^-1      1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+param      shape    multiplier    init std  lr                                                                 eps  wd                                                                            1-beta1  1-beta2
+---------  -------  ------------  --------  -----------------------------------------------------------------  ---  ----------------------------------------------------------------------------  -------  -------
+W_in^      a x in   1             1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
+W_a^       a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
+merge*^    b x a    outer^-1      1         B^2 inner outer D^(-3/2)                                           -    B^-1 inner^-1 outer^-1 D^(1/2)                                                B D^-1   B D^-1
+mid.up^    f x b    inner^(-1/2)  1         max(B^2 L^(1/2) inner outer^(1/2) D^(-3/2), B^2 L inner D^(-3/2))  -    min(B^-1 L^-1 inner^-1 D^(1/2), B^-1 L^(-1/2) inner^-1 outer^(-1/2) D^(1/2))  B D^-1   B D^-1
+mid.down^  b x f    1             0         min(B^2 L D^(-3/2), B^2 L^(3/2) outer^(-1/2) D^(-3/2))             -    max(B^-1 L^(-3/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))                     B D^-1   B D^-1
+split*^    a x b    inner^-1      1         B^2 inner outer D^(-3/2)                                           -    B^-1 inner^-1 outer^-1 D^(1/2)                                                B D^-1   B D^-1
+W_out^     out x a  outer^-1      1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -186,17 +196,19 @@ W_out^      out x a  outer^-1      1         B^2 outer D^(-3/2)                -
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param       shape    multiplier    init std  lr                                eps  wd                                       1-beta1  1-beta2
-----------  -------  ------------  --------  --------------------------------  ---  ---------------------------------------  -------  -------
-W_in^       a x in   1             1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
-W_a^        a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
-merge*^     b x a    outer^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-mid.up^     f x b    inner^(-1/2)  1         B^2 L inner outer^(1/2) D^(-3/2)  -    B^-1 L^-1 inner^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
-mid.down*^  b x f    1             0         B^2 L outer^(-1/2) D^(-3/2)       -    B^-1 L^-1 outer^(1/2) D^(1/2)            B D^-1   B D^-1
-split*^     a x b    inner^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-W_out^      out x a  outer^-1      1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+param      shape    multiplier    init std  lr                                                                 eps  wd                                                                            1-beta1  1-beta2
+---------  -------  ------------  --------  -----------------------------------------------------------------  ---  ----------------------------------------------------------------------------  -------  -------
+W_in^      a x in   1             1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
+W_a^       a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
+merge*^    b x a    outer^-1      1         B^2 inner outer D^(-3/2)                                           -    B^-1 inner^-1 outer^-1 D^(1/2)                                                B D^-1   B D^-1
+mid.up^    f x b    inner^(-1/2)  1         max(B^2 L^(1/2) inner outer^(1/2) D^(-3/2), B^2 L inner D^(-3/2))  -    min(B^-1 L^-1 inner^-1 D^(1/2), B^-1 L^(-1/2) inner^-1 outer^(-1/2) D^(1/2))  B D^-1   B D^-1
+mid.down^  b x f    1             0         min(B^2 L D^(-3/2), B^2 L^(3/2) outer^(-1/2) D^(-3/2))             -    max(B^-1 L^(-3/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))                     B D^-1   B D^-1
+split*^    a x b    inner^-1      1         B^2 inner outer D^(-3/2)                                           -    B^-1 inner^-1 outer^-1 D^(1/2)                                                B D^-1   B D^-1
+W_out^     out x a  outer^-1      1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -205,17 +217,19 @@ W_out^      out x a  outer^-1      1         B^2 outer D^(-3/2)                -
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param       shape    multiplier    init std  lr                                eps  wd                                       1-beta1  1-beta2
-----------  -------  ------------  --------  --------------------------------  ---  ---------------------------------------  -------  -------
-W_in^       a x in   1             1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
-W_a^        a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
-merge*^     b x a    outer^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-mid.up^     f x b    inner^(-1/2)  1         B^2 L inner outer^(1/2) D^(-3/2)  -    B^-1 L^-1 inner^-1 outer^(-1/2) D^(1/2)  B D^-1   B D^-1
-mid.down*^  b x f    1             0         B^2 L outer^(-1/2) D^(-3/2)       -    B^-1 L^-1 outer^(1/2) D^(1/2)            B D^-1   B D^-1
-split*^     a x b    inner^-1      1         B^2 inner outer D^(-3/2)          -    B^-1 inner^-1 outer^-1 D^(1/2)           B D^-1   B D^-1
-W_out^      out x a  outer^-1      1         B^2 outer D^(-3/2)                -    B^-1 outer^-1 D^(1/2)                    B D^-1   B D^-1
+param      shape    multiplier    init std  lr                                                                 eps  wd                                                                            1-beta1  1-beta2
+---------  -------  ------------  --------  -----------------------------------------------------------------  ---  ----------------------------------------------------------------------------  -------  -------
+W_in^      a x in   1             1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
+W_a^       a x a    outer^(-1/2)  1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
+merge*^    b x a    outer^-1      1         B^2 inner outer D^(-3/2)                                           -    B^-1 inner^-1 outer^-1 D^(1/2)                                                B D^-1   B D^-1
+mid.up^    f x b    inner^(-1/2)  1         max(B^2 L^(1/2) inner outer^(1/2) D^(-3/2), B^2 L inner D^(-3/2))  -    min(B^-1 L^-1 inner^-1 D^(1/2), B^-1 L^(-1/2) inner^-1 outer^(-1/2) D^(1/2))  B D^-1   B D^-1
+mid.down^  b x f    1             0         min(B^2 L D^(-3/2), B^2 L^(3/2) outer^(-1/2) D^(-3/2))             -    max(B^-1 L^(-3/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))                     B D^-1   B D^-1
+split*^    a x b    inner^-1      1         B^2 inner outer D^(-3/2)                                           -    B^-1 inner^-1 outer^-1 D^(1/2)                                                B D^-1   B D^-1
+W_out^     out x a  outer^-1      1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
 ^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
@@ -224,6 +238,8 @@ W_out^      out x a  outer^-1      1         B^2 outer D^(-3/2)                -
 ^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up: its lr's branch depends on the build's sizes, which no declared input decides
+mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 === readout_stack / adam / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -294,7 +310,7 @@ verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
   grad W_in: outer^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'bounded radial share', 'bounded radial share beyond the sample', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'tanh input moments', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'one-sided gradient coefficients', 'consumer-sum noncancellation', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'grown update operator: sign', 'grown update operator: decay', 'readout coherence', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation execution arithmetic', 'tested-use noncancellation', 'declared P_eff', 'bounded radial share', 'bounded radial share beyond the sample', 'normalisation execution floor', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained activation forward', 'attained activation VJP', 'attained divisors', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'grown update operator: sign', 'grown update operator: decay', 'readout coherence', 'readout coherence, generic constants', 'one-sided gradient coefficients']
   crossover mid.norm forward: floored divisor's exponent -1 along outer holds below unknown, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   factors={'mid.res': L^-1}
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
@@ -317,7 +333,7 @@ W_out^     out x a  1           outer^-1                                 outer^-
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
-uncredited: adam_damping 48, adam_step_bound 48, equicorrelated_sum 48, forced_response_near_identity 48, linear_backward_random 48, linear_init_forward 48, linear_lookup_rows 48, linear_zero_init_grown 48, propagation_split 48, residual_depth_bound 48, rms_norm_backward 48, sign_update_coherence 48, weight_decay_equilibrium 48, stream rules 48
+uncredited: act_backward 48, act_bounded_forward 48, act_lipschitz 48, adam_damping 48, adam_step_bound 48, equicorrelated_sum 48, forced_response_near_identity 48, linear_backward_random 48, linear_init_forward 48, linear_lookup_rows 48, linear_zero_init_grown 48, propagation_split 48, residual_depth_bound 48, rms_norm_backward 48, sign_update_coherence 48, weight_decay_equilibrium 48, stream rules 48
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param      shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
@@ -521,7 +537,7 @@ verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
   grad W_in: outer^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'tanh input moments', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'one-sided gradient coefficients', 'consumer-sum noncancellation', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'full_rank_gradient', 'grown update operator: decay', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'dictionary frame gap', 'readout coherence', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation execution arithmetic', 'bounded radial share', 'bounded radial share beyond the sample', 'normalisation execution floor', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained activation forward', 'attained activation VJP', 'attained divisors', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'full_rank_gradient', 'grown update operator: decay', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'dictionary frame gap', 'readout coherence', 'readout coherence, generic constants', 'one-sided gradient coefficients']
   crossover mid.norm forward: floored divisor's exponent -1 along outer holds below unknown, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   factors={'mid.res': L^-1}
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
@@ -544,7 +560,7 @@ W_out^     out x a  1           outer^-1                                 outer^(
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
-uncredited: capture_descent 48, equicorrelated_sum 48, forced_response_near_identity 48, linear_backward_random 48, linear_init_forward 48, linear_lookup_rows 48, linear_zero_init_grown 48, newton_schulz_band 48, orthogonal_damping 48, propagation_split 48, rank_one_frobenius 48, residual_depth_bound 48, rms_norm_backward 48, spectral_entry_scale 48, weight_decay_equilibrium 48, stream rules 48
+uncredited: act_backward 48, act_bounded_forward 48, act_lipschitz 48, capture_descent 48, equicorrelated_sum 48, forced_response_near_identity 48, linear_backward_random 48, linear_init_forward 48, linear_lookup_rows 48, linear_zero_init_grown 48, newton_schulz_band 48, orthogonal_damping 48, propagation_split 48, rank_one_frobenius 48, residual_depth_bound 48, rms_norm_backward 48, spectral_entry_scale 48, weight_decay_equilibrium 48, stream rules 48
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param      shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -744,7 +760,7 @@ verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 21 undetermined
   grad W_in: outer^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'tested-use noncancellation', 'declared P_eff', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'tanh input moments', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'one-sided gradient coefficients', 'consumer-sum noncancellation', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'exact zero products', 'grown update operator: retraction', 'orthogonal input-covariance capture', 'grown update operator: decay', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation execution arithmetic', 'bounded radial share', 'bounded radial share beyond the sample', 'normalisation execution floor', 'tested-use noncancellation', 'declared P_eff', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained activation forward', 'attained activation VJP', 'attained divisors', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment unknown: recurrence refused', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'exact zero products', 'grown update operator: retraction', 'orthogonal input-covariance capture', 'grown update operator: decay', 'row-space share', 'damped normalisation floor', 'depth residual-support share', 'depth cone geometry', 'readout coherence, generic constants', 'one-sided gradient coefficients']
   crossover mid.norm forward: floored divisor's exponent -1 along outer holds below unknown, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   factors={'mid.res': L^-1}
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
@@ -767,7 +783,7 @@ W_out^     out x a  1           outer^-1                                 1   1  
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 0 undetermined
-uncredited: adam_damping 43, adam_step_bound 43, capture_descent 43, equicorrelated_sum 43, forced_response_near_identity 43, linear_backward_random 43, linear_init_forward 43, linear_lookup_rows 43, linear_zero_init_grown 43, newton_schulz_band 43, orthogonal_damping 43, propagation_split 43, rank_one_frobenius 43, residual_depth_bound 43, rms_norm_backward 43, sign_update_coherence 43, spectral_entry_scale 43, weight_decay_equilibrium 43, stream rules 43
+uncredited: act_backward 43, act_bounded_forward 43, act_lipschitz 43, adam_damping 43, adam_step_bound 43, capture_descent 43, equicorrelated_sum 43, forced_response_near_identity 43, linear_backward_random 43, linear_init_forward 43, linear_lookup_rows 43, linear_zero_init_grown 43, newton_schulz_band 43, orthogonal_damping 43, propagation_split 43, rank_one_frobenius 43, residual_depth_bound 43, rms_norm_backward 43, sign_update_coherence 43, spectral_entry_scale 43, weight_decay_equilibrium 43, stream rules 43
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param      shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -963,7 +979,7 @@ verified: 0 proved, 0 derived, 30 stated, 0 conformance-failed, 13 undetermined
   grad W_in: outer^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'tested-use noncancellation', 'declared P_eff', 'bounded radial share', 'bounded radial share beyond the sample', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'tanh input moments', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'previous-solve fixed point', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'one-sided gradient coefficients', 'consumer-sum noncancellation', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'grown update operator: sign', 'grown update operator: retraction', 'grown update operator: decay', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation execution arithmetic', 'tested-use noncancellation', 'declared P_eff', 'bounded radial share', 'bounded radial share beyond the sample', 'normalisation execution floor', 'trained depth coherence', 'grown-map near identity', 'grown-map attainment', "streams read at their start's change", 'unit crossover constant', 'canonical built part', 'attained activation forward', 'attained activation VJP', 'attained divisors', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'nested built share', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor base branch', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'attainment step undetermined', 'exact zero products', 'grown update operator: sign', 'grown update operator: retraction', 'grown update operator: decay', 'readout coherence, generic constants', 'one-sided gradient coefficients']
   crossover mid.norm forward: floored divisor's exponent -1 along outer holds below unknown, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   factors={'mid.res': L^-1}
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
@@ -986,7 +1002,7 @@ W_out^     out x a  1           outer^-1                                 outer^-
 ^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 ^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
-uncredited: adam_damping 42, adam_step_bound 42, equicorrelated_sum 42, forced_response_near_identity 42, linear_backward_random 42, linear_init_forward 42, linear_lookup_rows 42, linear_zero_init_grown 42, propagation_split 42, residual_depth_bound 42, rms_norm_backward 42, sign_update_coherence 42, weight_decay_equilibrium 42, stream rules 42
+uncredited: act_backward 42, act_bounded_forward 42, act_lipschitz 42, adam_damping 42, adam_step_bound 42, equicorrelated_sum 42, forced_response_near_identity 42, linear_backward_random 42, linear_init_forward 42, linear_lookup_rows 42, linear_zero_init_grown 42, propagation_split 42, residual_depth_bound 42, rms_norm_backward 42, sign_update_coherence 42, weight_decay_equilibrium 42, stream rules 42
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param      shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
