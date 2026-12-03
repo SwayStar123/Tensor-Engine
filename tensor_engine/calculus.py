@@ -1869,7 +1869,7 @@ def _scaled(base, ratios: I, exponent: Fraction) -> I:
     """base ratio^exponent over ``ratios`` (finite, positive), enclosed outward (`certified.bound`); refused past the
     float range, where the bound saturates and a comparison of counts no longer holds."""
     ends = [certified.bound([(Fraction(base), 1), (Fraction(end), exponent)], up) for end in ratios for up in (0, 1)]
-    if math.inf in ends:
+    if math.inf in ends:        # boundary: float — `certified.bound` saturates to inf past the float range
         raise DerivationError(f"count {base} x^{exponent} over ratios {ratios}: past the float range")
     return I(Decimal(min(ends)), Decimal(max(ends)))
 
