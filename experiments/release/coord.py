@@ -906,6 +906,15 @@ def arms_stated(stated: dict) -> str:
     return "".join(f"; {arm} stated: {', '.join(names)}" for arm, names in stated.items() if names)
 
 
+def unstated_arms(result: dict) -> list[str]:
+    """The gated arms (`ARMS` and ``result``'s ``gated``) a published result's ``arms_stated`` gives no list of names:
+    what a pass of theirs rests on is unknown."""
+    stated = result.get("arms_stated")
+    stated = stated if isinstance(stated, dict) else {}
+    return [arm for arm in dict.fromkeys((*ARMS, *result.get("gated", {})))
+            if not (isinstance(stated.get(arm), list) and all(isinstance(name, str) for name in stated[arm]))]
+
+
 
 def row_law(reached) -> tuple:
     """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
@@ -1501,6 +1510,9 @@ def main() -> int:
     output = Path(args.out)
     if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
         published = json.loads(output.read_text())
+        if unstated := unstated_arms(published):
+            parser.error(f"{output} states nothing for its arms {unstated} (`arm_stated`): it is not a complete "
+                         "result; remove it to rerun")
         return _exit_code(published["verdict"], published["skip_conformance"])
     widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
     if args.gate and args.arch in LOOKS_PENDING:

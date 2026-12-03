@@ -405,8 +405,8 @@ def _coord_result(drop: bool = False, row: dict | None = None, **changes) -> dic
     rows = [{"arm": arm, "quantity": q, "tensor": "t", "passed": True} for arm in coord.ARMS for q in coord.QUANTITIES]
     rows[0].update(row or {})
     return {"passed": True, "conformance_failures": [], "conformance_underpowered": [],
-            "gated": {arm: ["t"] for arm in coord.ARMS}, "criteria": rows[:-1] if drop else rows, "arms_stated": {},
-            **changes}
+            "gated": {arm: ["t"] for arm in coord.ARMS}, "criteria": rows[:-1] if drop else rows,
+            "arms_stated": {arm: [] for arm in coord.ARMS}, **changes}
 
 
 COORD_PASS_FAULTS = ({"drop": True}, {"passed": False}, {"conformance_failures": ["a check off"]},
@@ -590,8 +590,9 @@ def _largest_micro(row: dict) -> bool:
 
 def _coord_json(arch: str, **changes) -> dict:
     """A coord JSON of ``arch``'s registered gate on a GPU from a committed checkout, passing."""
-    return {**_coord_result(drop=False), "commit": "abc", "edits": NO_EDITS, "kind": "gate", "device": "cuda",
-            "schedule": coord.look_schedule(*coord.LOOKS[arch]), "widths": list(coord.WIDTHS[arch]), **changes}
+    return {**_coord_result(drop=False), "arch": arch, "commit": "abc", "edits": NO_EDITS, "kind": "gate",
+            "device": "cuda", "schedule": coord.look_schedule(*coord.LOOKS[arch]), "widths": list(coord.WIDTHS[arch]),
+            **changes}
 
 
 def _coord_dir(missing: bool = False, **changes) -> Path:
@@ -614,7 +615,8 @@ def _refused(found) -> bool:
 
 COORD_FAULTS = {"uncommitted": {"commit": None}, "edited": {"edits": "a diff"}, "another schedule": {"schedule": [8]},
                 "other widths": {"widths": [128, 256]}, "a check": {"kind": "check"}, "no device": {"device": None},
-                "a CPU": {"device": "cpu"}}
+                "a CPU": {"device": "cpu"}, "no statements": {"arms_stated": None},
+                "an arm unstated": {"arms_stated": {"sp": [], "mup": []}}}
 
 
 def _tiny(drop: bool = False, duplicate: bool = False) -> tuple[list[dict], list[dict]]:

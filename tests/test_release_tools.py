@@ -37,7 +37,7 @@ from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
 from tensor_engine import crossover
-from tests import release_fixtures
+from tests import release_coord, release_fixtures
 from tests.release_fixtures import due_looks, planted_optimum, planted_result, write_planted, write_run
 from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data, tiny_registry
 
@@ -704,7 +704,7 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
             "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2],
-            "commit": "0" * 40, "edits": NO_EDITS, "arms_stated": {}}
+            "commit": "0" * 40, "edits": NO_EDITS, "arms_stated": {arm: [] for arm in ("sp", "mup", "engine")}}
 
 
 def _write_coord(root, arch, result):
@@ -727,14 +727,40 @@ def test_gate_1a1_passes_on_the_premise_an_arm_states(tmp_path):
     premise: the gate row's criterion names it beside its PASS, per model and arm."""
     premise = crossover.CYCLE_PERSISTS.name
     _write_coord(tmp_path, "llama", _coord_result())
-    _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"), "arms_stated": {"mup": [], "engine": [premise]}})
+    _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"),
+                                        "arms_stated": {"sp": [], "mup": [], "engine": [premise]}})
     line = _gate_line(tmp_path)
     assert line.endswith(f"; deepseek engine stated: {premise} | **PASS** |") and "mup stated" not in line
-    unstated = _coord_result("deepseek")
-    del unstated["arms_stated"]
-    _write_coord(tmp_path, "deepseek", unstated)     # a result that does not say what its arms state is no pass
-    with pytest.raises(KeyError, match="arms_stated"):
-        _gate_line(tmp_path)
+
+
+@pytest.mark.parametrize("stated", [None, {"sp": [], "engine": []}], ids=["legacy", "an arm missing"])
+def test_gate_1a1_fails_a_result_not_stating_every_gated_arm(tmp_path, stated):
+    """A result without what its arms state (a legacy one) or missing a gated arm's list (`coord.unstated_arms`) is a
+    failed coordinate result, named in the criterion; the other model's is still read."""
+    _write_coord(tmp_path, "llama", {**_coord_result(), "arms_stated": {"sp": [], "mup": [], "engine": ["premise"]}})
+    result = _coord_result("deepseek")
+    if stated is None:
+        del result["arms_stated"]
+    else:
+        result["arms_stated"] = stated
+    _write_coord(tmp_path, "deepseek", result)
+    line = _gate_line(tmp_path)
+    unstated = ["sp", "mup", "engine"] if stated is None else ["mup"]
+    assert line.endswith(f"; deepseek: its result states nothing for its gated arms {unstated} (`coord.arm_stated`), "
+                         "so what their pass rests on is unknown; llama engine stated: premise | **FAIL** |"), line
+
+
+def test_coord_refuses_an_existing_output_not_stating_every_gated_arm(tmp_path):
+    """An existing output is replayed only once it states every gated arm (`coord.unstated_arms`): a legacy one is
+    refused, not taken as complete."""
+    result = {**_coord_result(), "skip_conformance": False}
+    del result["arms_stated"]
+    (tmp_path / "coord.json").write_text(json.dumps(result))
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])
+    assert exit_info.value.code == 2
+    (tmp_path / "coord.json").write_text(json.dumps({**result, "arms_stated": {arm: [] for arm in coord.ARMS}}))
+    assert release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])[0] == 0
 
 
 @pytest.mark.parametrize("schedule", [None, [8, 12, 16], [8, 12, 16, 23, 32, 46, 64, 91, 128, 182, 256, 363]])

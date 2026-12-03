@@ -16,7 +16,8 @@ from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from tensor_engine.checks import Passed, Record
 from . import sweep
-from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, arms_stated, look_schedule, on_gpu
+from .coord import (ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, arms_stated, look_schedule, on_gpu,
+                    unstated_arms)
 from .data import Order
 from .train import NO_EDITS, digest, next_logged
 
@@ -301,8 +302,8 @@ def coord_passed(result) -> Passed:
 def _coord_result(directory, arch) -> Record:
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
     run from a committed checkout without uncommitted edits (`train.git_edits` of an empty diff), at ``arch``'s
-    registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a GPU (PROTOCOL 1a.1
-    never uses a CPU number)."""
+    registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), not the registered gate on a GPU (PROTOCOL 1a.1
+    never uses a CPU number), or stating nothing for some gated arm (`coord.unstated_arms`)."""
     path = directory / f"{arch}.json"
     if not path.exists():
         return None
@@ -321,6 +322,9 @@ def _coord_result(directory, arch) -> Record:
     if result.get("kind") != "gate" or device is None or not on_gpu(device):
         return {"passed": False, "reason": f"{arch}: not the gate on a GPU (kind {result.get('kind')}, device "
                                            f"{device})"}
+    if unstated := unstated_arms(result):
+        return {"passed": False, "reason": f"{arch}: its result states nothing for its gated arms {unstated} "
+                                           "(`coord.arm_stated`), so what their pass rests on is unknown"}
     return result
 
 
