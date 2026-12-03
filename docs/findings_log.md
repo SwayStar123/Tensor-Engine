@@ -27,10 +27,10 @@ misses by 2.6-8.9 SE, and the count that fits is a post-hoc approximation. The l
   occurrences of one token reach the router after attention with different contexts, so their inputs are not equal and
   the router's P_eff is not established by it (derived separately, task b7785f41). `finite_width.counted` declares 128
   under `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
-- **Not O30's cause, at the scope tested.** The own term carries the scores' backward and the top-k order statistic at
-  fixed dx; a changed backward could also move upstream gradients and so dx, not isolated here. At the routers' init x
-  0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls to it (-0.256, -0.268,
-  -0.260, -0.257). The excess is linear in the init logits.
+- **Not O30's cause, at the scope tested.** With dx held as measured, the own term is where the scores' backward and the
+  top-k order statistic enter; a changed backward could also move upstream gradients and so dx, which is not isolated
+  here. At the routers' init x 0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls
+  to it (-0.256, -0.268, -0.260, -0.257). The excess is linear in the init logits.
 - **Planted fault** (`--plant q`: the routers' lr x ratio^q). Every router planted, the own term moves by q exactly and
   the total by less: dec.0 -0.447 to -0.195 ± 0.036 (q = 1/2) and -0.561 ± 0.041 (q = -1/2). An upstream router's step
   reaches a later router's dx through its selected weights, so W0 dx's sensitivity was measured, not assumed (the lr
