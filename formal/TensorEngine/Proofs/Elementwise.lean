@@ -23,14 +23,6 @@ theorem act_forward_attainment_identity_holds : act_forward_attainment_identity 
   intro output input target share _ hs ht h
   exact (mul_le_mul_of_nonneg_left ht hs.le).trans h
 
-theorem act_relu6_forward_attainment_identity_holds : act_relu6_forward_attainment_identity := by
-  intro n x y same
-  have h := meanSquare_le_mul (fun i => if 0 < x i ∧ x i ≤ 6 then x i else 0) y 1 (fun i => by
-    by_cases active : 0 < x i ∧ x i ≤ 6
-    · simp [active, same i active.1 active.2]
-    · simp [active, sq_nonneg])
-  simpa only [one_mul] using h
-
 theorem act_change_attainment_identity_holds : act_change_attainment_identity :=
   act_forward_attainment_identity_holds
 

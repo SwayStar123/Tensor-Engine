@@ -76,6 +76,16 @@ from .errors import DerivationError
 SCALE_CLASSES = ("homogeneous", "bounded_input")
 
 
+def covers_line(pieces) -> bool:
+    """Whether open ``pieces`` (low, high) cover R up to finitely many points."""
+    end = -math.inf
+    for low, high in sorted(pieces):
+        if low > end:
+            return False
+        end = max(end, high)
+    return end == math.inf
+
+
 def _identity(x):
     return x
 

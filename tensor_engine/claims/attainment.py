@@ -338,10 +338,13 @@ class InitStructure:
                    and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in ops)))
 
 
-def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:
-    """Whether a forward term is attained (`attained`): its readings are the terms of ``found`` (`Symbolic.run` of the
-    op's forward rule) equal to ``role`` (the term over symbolic inputs) at ``values``; none, or a key the table lacks,
-    raises, as does a rule refusing the symbolic configuration (``found`` None)."""
+def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict,
+                     init: InitStructure) -> frozenset | None:
+    """The premises under which a forward term is attained (`attained`), None where it is not: its readings are the
+    terms of ``found`` (`Symbolic.run` of the op's forward rule) equal to ``role`` (the term over symbolic inputs) at
+    ``values``. A conditional key counts as lower given its `positivity.READINGS` premise, returned for the caller to
+    record on the term's consumers; none is returned where the unconditional keys attain it. No reading, or a key the
+    table lacks, raises, as does a rule refusing the symbolic configuration (``found`` None)."""
     if found is None:
         raise DerivationError(f"{op.output.name}: {op.kind}'s forward rule refuses its symbolic re-run")
     readings, wholes = [], {}
@@ -358,7 +361,13 @@ def forward_attained(op: Op, role: Affine, values: dict, found: list | None, tab
     if not readings or lacking:
         raise DerivationError(f"{op.output.name}: {op.kind} forward term {role} has no positivity classification "
                               f"({lacking or 'no rule term of that value'})")
-    return attained((tuple(readings),), {key: gated(key, table[key], lambda: init.met(op)) for key in keys})
+    entries = {key: gated(key, table[key], lambda: init.met(op)) for key in keys}
+    premises = {key: READINGS[key] for key, (how, _) in entries.items() if how == "conditional" and key in READINGS}
+    unconditional = {key: entry for key, entry in entries.items() if key not in premises}
+    if attained((tuple(readings),), unconditional):
+        return frozenset()
+    granted = unconditional | {key: ("lower", entries[key][1]) for key in premises}
+    return frozenset(premises.values()) if attained((tuple(readings),), granted) else None
 
 
 def whole(parts: list[Reading]) -> Reading:

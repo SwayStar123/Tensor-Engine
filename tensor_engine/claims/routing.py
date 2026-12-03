@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import TIES_CONDITIONAL
+from .positivity import TIES_CONDITIONAL, act_lower
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -420,9 +420,6 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the attainment bookkeeping of the terms the grouped / route rules and the softplus activations return
 # (`positivity.ATTAINS`, merged by `claims/__init__.py`)
-_LIPSCHITZ = ("upper_only: Lipschitz bound (softplus: where no entry straddles its threshold, stated); attained where "
-              "the derivative is bounded below on the input's range")
-_DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bounded below on the input's range"
 _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
                  "(stated: aligned members)")
@@ -440,9 +437,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
        for fn in ("softplus", "sqrt_softplus")},
-    **{("act", "delta", "act_softplus_lipschitz", 0, f"{fn}: dx0"): _LIPSCHITZ for fn in ("softplus", "sqrt_softplus")},
-    **{("act", "backward", "act_softplus_backward", 0, f"{fn}: in0: g"): _DERIVATIVE
-       for fn in ("softplus", "sqrt_softplus")},
+    **{("act", "delta", "act_softplus_lipschitz", 0, role): act_lower("delta", role)
+       for role in ("softplus: dx0", "sqrt_softplus: dx0")},
+    **{("act", "backward", "act_softplus_backward", 0, role): act_lower("backward", role)
+       for role in ("softplus: in0: g", "sqrt_softplus: in0: g")},
     # ----- linear: a routed fan-out (the router) -----
     ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     ("linear", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,

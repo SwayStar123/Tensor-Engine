@@ -22,8 +22,8 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, ATTAINED_SCORE_SCALE,
                            COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
-                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, RELU6_FORWARD_ENERGY,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, VALUES_GRADIENT_INDEPENDENCE)
+from ..activations import ACTIVATIONS, covers_line
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
@@ -768,79 +768,79 @@ COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equico
                "coherence: activation_alignment, value_independence or gradient_coherence), is an assumption")
 _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the weight, its grown part and a rank-one "
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
-_LIPSCHITZ = "upper_only: Lipschitz bound; a lower bound needs a secant floor on a fixed share of change energy"
-_NO_BACKWARD_LOWER = "upper_only: a lower bound needs a slope floor on a fixed share of cotangent energy"
-_ACT_FORWARD = "conditional: " + ATTAINED_ACT_FORWARD.name
-_ACT_CHANGE = "conditional: " + ATTAINED_ACT_CHANGE.name
-_ACT_VJP = "conditional: " + ATTAINED_ACT_VJP.name
+_ACT_PREMISES = {"forward": ATTAINED_ACT_FORWARD, "delta": ATTAINED_ACT_CHANGE, "backward": ATTAINED_ACT_VJP}
+
+
+def act_lower(direction: str, role: str) -> str:
+    """An activation row with no unconditional lower claim, read off its function's shape (`Activation.flat`): attained
+    given its direction's energy-share premise, which yields a lower bound unless phi (forward) or every slope and
+    secant (change, VJP) vanishes on all of R; upper_only there."""
+    activation = ACTIVATIONS[role.split(":")[0].split(" (")[0]]
+    if covers_line(activation.zero_pieces if direction == "forward" else activation.flat):
+        return "upper_only: the activation is constant on R, so no share of energy survives it"
+    return "conditional: " + _ACT_PREMISES[direction].name
+
+
+# the activation rows with no unconditional lower claim (`act_lower`)
+_ACT_ROWS = (
+    ('forward', 'act_bounded_forward', 'gelu: x0'),
+    ('forward', 'act_bounded_forward', 'hardswish: x0'),
+    ('forward', 'act_bounded_forward', 'relu6: x0'),
+    ('forward', 'act_bounded_forward', 'silu: x0'),
+    ('forward', 'act_bounded_forward', 'tanh: x0'),
+    ('forward', 'act_hardsigmoid_forward', 'hardsigmoid: 1'),
+    ('forward', 'act_relu_forward', 'relu: x0'),
+    ('forward', 'act_leaky_relu_forward', 'leaky_relu: x0'),
+    ('forward', 'act_sigmoid_forward', 'sigmoid: 1'),
+    ('forward', 'act_exp_forward', 'exp: 1'),
+    ('forward', 'act_exp_subgaussian_forward', 'exp (subgaussian): 1'),
+    ('forward', 'act_exp_nonpositive_forward', 'exp (nonpositive): 1'),
+    ('forward', 'passthrough', 'gelu_tanh: x0'),
+    ('forward', 'passthrough', 'sin: x0'),
+    ('delta', 'act_lipschitz', 'abs: dx0'),
+    ('delta', 'act_lipschitz', 'gelu: dx0'),
+    ('delta', 'act_lipschitz', 'gelu_tanh: dx0'),
+    ('delta', 'act_lipschitz', 'hardsigmoid: dx0'),
+    ('delta', 'act_lipschitz', 'hardswish: dx0'),
+    ('delta', 'act_identity_change', 'identity: dx0'),
+    ('delta', 'act_lipschitz', 'leaky_relu: dx0'),
+    ('delta', 'act_lipschitz', 'bounded_decay: dx0'),
+    ('delta', 'act_lipschitz', 'relu: dx0'),
+    ('delta', 'act_lipschitz', 'relu6: dx0'),
+    ('delta', 'act_lipschitz', 'sigmoid: dx0'),
+    ('delta', 'act_lipschitz', 'silu: dx0'),
+    ('delta', 'act_lipschitz', 'sin: dx0'),
+    ('delta', 'act_lipschitz', 'tanh: dx0'),
+    ('delta', 'act_exp_lipschitz', 'exp: dx0'),
+    ('delta', 'act_exp_subgaussian_change', 'exp (subgaussian): dx0'),
+    ('delta', 'act_exp_nonpositive_change', 'exp (nonpositive): dx0'),
+    ('delta', 'act_sqrt_lipschitz', 'sqrt: dx0'),
+    ('backward', 'act_backward', 'gelu: in0: g'),
+    ('backward', 'act_backward', 'abs: in0: g'),
+    ('backward', 'act_backward', 'gelu_tanh: in0: g'),
+    ('backward', 'act_backward', 'hardsigmoid: in0: g'),
+    ('backward', 'act_backward', 'hardswish: in0: g'),
+    ('backward', 'act_backward', 'leaky_relu: in0: g'),
+    ('backward', 'act_backward', 'relu: in0: g'),
+    ('backward', 'act_backward', 'relu6: in0: g'),
+    ('backward', 'act_backward', 'sigmoid: in0: g'),
+    ('backward', 'act_backward', 'silu: in0: g'),
+    ('backward', 'act_backward', 'sin: in0: g'),
+    ('backward', 'act_backward', 'tanh: in0: g'),
+    ('backward', 'act_backward', 'bounded_decay: in0: g'),
+    ('backward', 'act_exp_backward', 'exp: in0: g'),
+    ('backward', 'act_exp_subgaussian_backward', 'exp (subgaussian): in0: g'),
+    ('backward', 'act_exp_nonpositive_backward', 'exp (nonpositive): in0: g'),
+    ('backward', 'act_sqrt_backward', 'sqrt: in0: g'),
+)
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
-    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): _ACT_FORWARD,
-    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): _ACT_FORWARD,
-    ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'):
-        f'conditional: {RELU6_FORWARD_ENERGY.name}',
-    ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): _ACT_FORWARD,
-    ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): _ACT_FORWARD,
-    ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'):
-        _ACT_FORWARD,
-    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'):
-        "upper_only: ReLU can remove all input energy if every entry is nonpositive",
+    **{('act', direction, claim, 0, role): act_lower(direction, role) for direction, claim, role in _ACT_ROWS},
     ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
-    ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'):
-        _ACT_FORWARD,
-    ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): _ACT_FORWARD,
-    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): _ACT_FORWARD,
-    ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
-        _ACT_FORWARD,
-    ('act', 'forward', 'act_exp_nonpositive_forward', 0, 'exp (nonpositive): 1'):
-        _ACT_FORWARD,
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
-    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): _ACT_FORWARD,
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
-    ('act', 'forward', 'passthrough', 0, 'sin: x0'): _ACT_FORWARD,
-    ('act', 'delta', 'act_lipschitz', 0, 'abs: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
-    ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
-    ('act', 'delta', 'act_identity_change', 0, 'identity: dx0'): _ACT_CHANGE,
-    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): _ACT_CHANGE,
-    ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'): _ACT_CHANGE,
-    ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
-    ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
-    ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): _ACT_CHANGE,
-    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'):
-        _ACT_CHANGE,
-    ('act', 'delta', 'act_exp_nonpositive_change', 0, 'exp (nonpositive): dx0'):
-        "upper_only: 1-Lipschitz on (-inf, 0]; exp' = exp has no positive floor there (an entry sinking to -inf stops)",
-    ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
-        "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
-    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): _ACT_VJP,
     ('act', 'backward', 'act_identity_backward', 0, 'identity: in0: g'): 'exact',
-    ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'): _NO_BACKWARD_LOWER,
-    ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): _ACT_VJP,
-    ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
-        _ACT_VJP,
-    ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
-        _ACT_VJP,
-    ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
-        "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
@@ -1398,7 +1398,10 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-_ACT_PREMISES = {p.name: p for p in (ATTAINED_ACT_FORWARD, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP, RELU6_FORWARD_ENERGY)}
+def act_readings(entries: dict) -> dict:
+    """The READINGS of ``entries``' conditional activation rows (`act_lower`): attained under their direction's premise."""
+    return {key: _ACT_PREMISES[key[1]] for key, how in entries.items()
+            if key[0] == "act" and how.startswith("conditional: ")}
 
 
 def tie_readings(entries: dict) -> dict:
@@ -1407,9 +1410,7 @@ def tie_readings(entries: dict) -> dict:
 
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: _ACT_PREMISES[how.removeprefix("conditional: ")] for key, how in ATTAINS.items()
-               if how.removeprefix("conditional: ") in _ACT_PREMISES},
-            **tie_readings(ATTAINS),
+            **act_readings(ATTAINS), **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
 
 # conditional: the stated lower evidence, possibly a lower-bound claim given a premise

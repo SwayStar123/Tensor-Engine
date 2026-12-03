@@ -701,18 +701,6 @@ ACT_FORWARD_ATTAINMENT = Claim(
     lean_identity=_ENERGY_TRANSFER,
 )
 
-ACT_RELU6_FORWARD_ATTAINMENT = Claim(
-    name="act_relu6_forward_attainment", bounds=Bounds.LOWER, terms_kind="lower", terms=(),
-    used_by="claims.positivity.READINGS (ReLU6 forward)",
-    statement=("The mean square of an output preserving the entries in (0, 6] dominates their share of the input "
-               "mean square at each read state. A positive fraction can fail at init or in training. Unit inputs "
-               "and outputs witness equality."),
-    lean_identity="""
-∀ (n : ℕ) (x y : Fin n → ℝ), (∀ i, 0 < x i → x i ≤ 6 → y i = x i) →
-  Ops.meanSquare n (fun i => if 0 < x i ∧ x i ≤ 6 then x i else 0) ≤ Ops.meanSquare n y
-""",
-)
-
 ACT_CHANGE_ATTAINMENT = Claim(
     name="act_change_attainment", bounds=Bounds.LOWER, terms_kind="lower", terms=(),
     used_by="claims.positivity.READINGS (activation change)",
@@ -1417,7 +1405,7 @@ CLAIMS: tuple[Claim, ...] = (
     ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
     ACT_EXP_NONPOSITIVE_FORWARD, ACT_EXP_NONPOSITIVE_CHANGE, ACT_EXP_NONPOSITIVE_BACKWARD,
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
-    ACT_BACKWARD_ADJOINT, ACT_BACKWARD, ACT_FORWARD_ATTAINMENT, ACT_RELU6_FORWARD_ATTAINMENT,
+    ACT_BACKWARD_ADJOINT, ACT_BACKWARD, ACT_FORWARD_ATTAINMENT,
     ACT_CHANGE_ATTAINMENT, ACT_VJP_ATTAINMENT, ACT_EXECUTION_UPPER,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,

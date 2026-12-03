@@ -1119,9 +1119,12 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
 
 
 def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
-    """Divisors whose maximal forward envelope has no attained alternative in some region; records the attained
-    envelopes it finds (`Derivation.attained_forward`)."""
+    """Divisors whose maximal forward envelope has no attained alternative in some region (``alternatives``: per
+    tensor, (term, the premises it is attained under or None), `_forward_witnesses`); records the attained envelopes it
+    finds (`Derivation.attained_forward`), and the premises an attained divisor's alternatives rest on on its nearest
+    parameters (the coefficients its reciprocal reads)."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
+    premised: dict[str, frozenset] = {name: frozenset() for name in attained}
     trained_streams = _trained_stream_reads(d.graph, d)
 
     def value(variable: Var, use_attained: bool):
@@ -1143,21 +1146,36 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             continue
         all_terms = []
         attained_terms = []
-        for term, locally_attained in alternatives[op.output]:
+        premises = frozenset()
+        for term, local in alternatives[op.output]:
             all_terms.append(substitute(term, {v: value(v, False) for v, _ in term.coeffs}).const)
             dependencies = [v for v, coefficient in term.coeffs if v.kind == "F" and coefficient]
-            if (locally_attained and all(v.owner in attained for v in dependencies)
+            if (local is not None and all(v.owner in attained for v in dependencies)
                     and all(attained[v.owner] == d.forward[v.owner]
                             for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
                 attained_terms.append(substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
+                premises |= local.union(*(premised[v.owner] for v in dependencies))
         full = mono_max(all_terms)
         if full != d.forward[op.output.name]:
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
         if attained_terms:
             attained[op.output.name] = mono_max(attained_terms)
+            premised[op.output.name] = premises
     d.attained_forward = attained
-    return frozenset(name for name in divided if attained.get(name) != d.forward[name]
-                     or (reading := d.forward_read(name)) is None or reading.status != "exact")
+    missing = frozenset(name for name in divided if attained.get(name) != d.forward[name]
+                        or (reading := d.forward_read(name)) is None or reading.status != "exact")
+    _state_divisor_premises(d, {name: premised[name] for name in divided - missing})
+    return missing
+
+
+def _state_divisor_premises(d: Derivation, premised: dict[str, frozenset]) -> None:
+    """Each attained divisor's premises (`_unattained_divisors`) on its nearest parameters and the derivation."""
+    from .findings import nearest_params
+    for name, premises in premised.items():
+        ordered = tuple(sorted(premises, key=lambda s: s.name))
+        d.stated += tuple(s for s in ordered if s not in d.stated)
+        for param in nearest_params(d.graph, name):
+            d.param_stated[param] = tuple(dict.fromkeys((*d.param_stated.get(param, ()), *ordered)))
 
 
 def _reciprocal_reads(graph: Graph):
@@ -1221,10 +1239,11 @@ def _forward_witnesses(ctx, live, metadata, own_of, means_of, typing):
         op, terms, claims_attained, typed_terms = metadata[out]
         p = live.get(op.param.name) if op.param is not None else None
         readings = _symbolic_readings(op, p, ctx.assumptions, ctx, own_of.get(out), means_of.get(out))
-        witnessed = [any(forward_attained(op, role, values, found, positivity, structure)
-                         for values, found in _readings_of(role, readings)) for role in roles]
-        result[out] = [(term, value and claims_attained and not marked(t))
-                       for term, value, t in zip(terms, witnessed, typed_terms, strict=True)]
+        witnessed = [next((premises for values, found in _readings_of(role, readings)
+                           if (premises := forward_attained(op, role, values, found, positivity, structure)) is not None),
+                          None) for role in roles]
+        result[out] = [(term, premises if claims_attained and not marked(t) else None)
+                       for term, premises, t in zip(terms, witnessed, typed_terms, strict=True)]
     return result
 
 

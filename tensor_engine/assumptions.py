@@ -2036,13 +2036,6 @@ ATTAINED_ACT_FORWARD = Stated(
     "The fraction is uniform along the scaling axes.",
     consequence=("act_forward_attainment",), state_read=True)
 
-RELU6_FORWARD_ENERGY = Stated(
-    "ReLU6 forward energy",
-    "at every state where the solver reads a realized activation, including init and each trained step and layer "
-    "even under init-scale coherence, entries of the realized input in (0, 6] carry a fixed positive fraction "
-    "of its squared energy, uniformly along the scaling axes. ReLU6 preserves those entries exactly.",
-    consequence=("act_relu6_forward_attainment",), state_read=True)
-
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "the terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
@@ -2080,7 +2073,7 @@ ATTAINED_ACT_VJP = Stated(
                    "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"),
     state_read=True)
 
-ACT_ENERGY_PREMISES = (ATTAINED_ACT_FORWARD, RELU6_FORWARD_ENERGY, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)
+ACT_ENERGY_PREMISES = (ATTAINED_ACT_FORWARD, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)
 
 ACT_EXECUTION_ARITHMETIC = Stated(
     "activation execution arithmetic",

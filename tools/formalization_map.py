@@ -905,7 +905,6 @@ ASSUMPTION_DISPOSITIONS = {
     "attained activation VJP": "the executed VJP retains a fixed share of every realized cotangent's energy",
     "attained activation forward": "the executed output retains a fixed share of the realized forward energy reading",
     "activation execution arithmetic": "conditional numerical assumption — finite, uniformly bounded relative RMS errors",
-    "ReLU6 forward energy": "entries in (0, 6] carry a fixed share of realized input energy",
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),
