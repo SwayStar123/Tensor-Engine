@@ -364,6 +364,26 @@ def test_the_norm_rule_check_fails_for_a_rule_of_six_nodes(monkeypatch):
     assert norm_rule_error(0.5) > NORM_RULE_ACCURACY
 
 
+@pytest.mark.parametrize("shape", NORM_SHAPES)
+def test_two_moments_enclose_every_laws_moment(shape):
+    """`moment_bounds`: the law on {0, 1 + 1 / shape} of mean 1 and variance 1 / shape attains the end away from 1,
+    a Gamma's moment lies strictly inside off the two fixed orders, and a fixed x has both ends 1 at any order."""
+    top = 1 + 1 / shape
+    atoms = ((0.0, 1 - 1 / top), (top, 1 / top))
+
+    def moment(power):
+        return sum(mass * value ** power for value, mass in atoms)
+    assert (moment(1), moment(2)) == pytest.approx((1.0, top), rel=1e-12)       # variance 1 / shape
+    for power in (0.25, 0.5, 1.5):
+        lower, upper = SL.moment_bounds(shape, power)
+        assert moment(power) == pytest.approx(lower if power < 1 else upper, rel=1e-12)
+        assert (upper if power < 1 else lower) == 1.0 and lower < SL._gamma_moment(shape, power) < upper
+    assert SL.moment_bounds(shape, 1.0) == (1.0, 1.0) and SL.moment_bounds(shape, 2.0) == (1.0, top)
+    assert SL.moment_bounds(math.inf, 3.0) == (1.0, 1.0)
+    with pytest.raises(ValueError, match=r"p in \[0, 2\] only"):
+        SL.moment_bounds(shape, 2.5)
+
+
 def rank_one(*sizes: int) -> SL.SpectralLaw:
     """One population eigenvalue, once, and flat Gaussian factors of the given sizes."""
     return spectral_law(Spectrum.of([1.0]), tuple(flat(size) for size in sizes))

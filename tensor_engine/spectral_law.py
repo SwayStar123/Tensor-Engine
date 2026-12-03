@@ -109,6 +109,7 @@ class SpectralLaw:
     # the Gamma shapes of the independent Gaussian quadratic forms whose product a single value's square moves as
     norms: tuple[float, ...]
     # whether a single value's motion is an approximation (`values`): anything but a rank-one gradient of flat forms
+    # (one whose norms a caller reads on its sides' own coordinates carries that reading's statement instead)
     matched: bool
 
     def values(self, f, power: float = 0.0) -> np.ndarray:
@@ -171,7 +172,9 @@ def _gamma_moment(shape: float, power: float) -> float:
 def moment_bounds(shape: float, power: float) -> tuple[float, float]:
     """The ends of E x^power over every law on x >= 0 of mean 1 and variance 1 / shape, ``power`` in [0, 2]: 1 and
     (1 + 1 / shape)^(power - 1), log E x^p being convex in p (Lyapunov) and fixed at p = 1 and 2. A Gamma's moment
-    lies between them; two moments give no ends outside [0, 2]."""
+    lies between them; two moments give no ends outside [0, 2], but for a fixed x (an infinite shape: 1)."""
+    if math.isinf(shape):
+        return 1.0, 1.0
     if not 0 <= power <= 2:
         raise ValueError(f"a mean and a variance enclose E x^p for p in [0, 2] only, not p = {power:g}")
     ends = (1.0, (1 + 1 / shape) ** (power - 1))
