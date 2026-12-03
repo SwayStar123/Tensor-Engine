@@ -414,8 +414,8 @@ def test_slot_polynomials_are_the_explicit_coefficients_moments():
 
     def gamma(n):
         return n * unit / (1 - n * unit)
-    # explicit (positive terms): c = p_s (delta - p_k) sigma_k, its square and fourth, the sum over k, the fourth moment's
-    # formula, the sum over slots
+    # explicit (positive terms): c = p_s (delta - p_k) sigma_k, its square and fourth, the sum over k, the fourth
+    # moment's formula, the sum over slots
     explicit_ops = 3 + 2 + (slots - 1) + 4 + (slots - 1)
     for row, pair in zip(explicit, polynomials):
         for value, poly in zip(row, pair):

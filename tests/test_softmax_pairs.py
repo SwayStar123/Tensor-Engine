@@ -92,7 +92,8 @@ def test_a_reading_beyond_its_reach_refuses():
 
 @pytest.mark.parametrize("sigma", [1e-300, 1e-30])
 def test_a_vanishing_logit_rms_is_the_uniform_rows_within_their_spread(sigma):
-    """Logits within a rounding unit of equal: the uniform rows' 1/n^2, enclosed by the derived spread bound (`flat`)."""
+    """Logits within a rounding unit of equal: the uniform rows' 1/n^2, enclosed by the derived spread bound
+    (`flat`)."""
     found = pair_moment(8, sigma, 0.3, OVERLAP)
     assert found.lo <= 1 / 64 <= found.hi and found.bound <= BUDGET * found.value
 
@@ -118,8 +119,8 @@ def _forgetful():
 
 
 def _history_free(read, before) -> bool:
-    """Whether ``read()`` gives the same interval bit for bit fresh and after each of ``before``'s calls (ones sharing its
-    tables)."""
+    """Whether ``read()`` gives the same interval bit for bit fresh and after each of ``before``'s calls (ones sharing
+    its tables)."""
     _forgetful()
     fresh = read()
     found = []
@@ -132,7 +133,8 @@ def _history_free(read, before) -> bool:
 
 HISTORIES = [
     (lambda: softmax_pairs.pair_moment(4, 0.3, 0.9, OVERLAP),
-     (lambda: softmax_pairs.pair_moment(256, 0.3, 0.9, OVERLAP), lambda: softmax_pairs.pair_moment(2, 0.3, 0.9, OVERLAP),
+     (lambda: softmax_pairs.pair_moment(256, 0.3, 0.9, OVERLAP),
+      lambda: softmax_pairs.pair_moment(2, 0.3, 0.9, OVERLAP),
       lambda: softmax_pairs.pair_moment(4, 0.3, -0.5, OVERLAP))),
     (lambda: softmax_moments.moment(Row(4, 0, 1.3), (2, 1)),
      (lambda: softmax_moments.moment(Row(256, 0, 1.3), (2,)), lambda: softmax_moments.moment(Row(2, 0, 1.3), (1,)))),

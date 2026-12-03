@@ -121,8 +121,8 @@ def _log_sum(a, b) -> np.ndarray:
 
 def _enclosed(log_terms: Box, h, log_outside: np.ndarray, strip: Box) -> tuple[Box, np.ndarray]:
     """(log of the integral, per row whether the left-out nodes are within `TAIL` of the sum) from the kept nodes'
-    trapezoid sum (terms e^log_terms, rows along axis 0), the left-out nodes' log bound and the strip bound: [T / (1 + s),
-    (T + h outside) / (1 - s)], scaled by each row's largest term."""
+    trapezoid sum (terms e^log_terms, rows along axis 0), the left-out nodes' log bound and the strip bound: [T / (1 +
+    s), (T + h outside) / (1 - s)], scaled by each row's largest term."""
     top = np.max(log_terms.hi, axis=-1)
     total = positive_sum((log_terms - top[..., None]).exp()) * h
     outside = up((Box.of(log_outside) - top).exp().hi * h)
@@ -134,8 +134,8 @@ def _enclosed(log_terms: Box, h, log_outside: np.ndarray, strip: Box) -> tuple[B
 
 
 def _per_row(rows: int, attempt, what: str) -> Box:
-    """Each row's enclosure from ``attempt(rows, count)`` at the first node count (`NODES`, doubling) whose left-out nodes
-    fit that row: a function of the row's own arguments, whatever rows it is computed beside."""
+    """Each row's enclosure from ``attempt(rows, count)`` at the first node count (`NODES`, doubling) whose left-out
+    nodes fit that row: a function of the row's own arguments, whatever rows it is computed beside."""
     lo, hi = np.empty(rows), np.empty(rows)
     pending, count = np.arange(rows), NODES
     while pending.size:
@@ -162,10 +162,10 @@ def _rms(sigma) -> tuple[Box, float]:
 def _tilted(sigma, u: np.ndarray, l: int, scale: Box | None = None) -> Box:
     """log phi_l(e^u S) enclosed, log S = ``scale`` (None: 0), ``sigma`` a float or an enclosure. Shifting z = w + c:
     phi_l = e^(c (l sigma - c / 2)) J, J = E exp(-a w - e^(y + sigma w)), a = c - l sigma, y = u + sigma c, the shift c
-    near the Jensen optimum. Strip: |integrand(w + i d)| integrates to e^(d^2/2) J(y + log cos sigma d) <= e^R J, R = d^2/2
-    + b (sigma^2/2 - log(1 - sigma^2 d^2 / 2)) + (a + sigma b)^2 / 2, b = e^(y + sigma^2/2): J(y') <= e^(-b (1 + y' - log
-    b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log b), cos x >= 1 - x^2/2, and J >= e^-b by Jensen. At
-    sigma 0, x = 1: phi_l = e^(-e^u S)."""
+    near the Jensen optimum. Strip: |integrand(w + i d)| integrates to e^(d^2/2) J(y + log cos sigma d) <= e^R J, R =
+    d^2/2 + b (sigma^2/2 - log(1 - sigma^2 d^2 / 2)) + (a + sigma b)^2 / 2, b = e^(y + sigma^2/2): J(y') <= e^(-b (1 +
+    y' - log b) + (a + sigma b)^2 / 2) under the tangent e^s >= b (1 + s - log b), cos x >= 1 - x^2/2, and J >= e^-b by
+    Jensen. At sigma 0, x = 1: phi_l = e^(-e^u S)."""
     s_box, sf = _rms(sigma)
     shift = Box.of(0.0) if scale is None else scale
     if s_box.hi == 0:
@@ -211,8 +211,9 @@ def _tilted(sigma, u: np.ndarray, l: int, scale: Box | None = None) -> Box:
 
 def _complement(sigma, u: np.ndarray) -> Box:
     """log(1 - F(u)) = E[1 - exp(-e^(u + sigma z))] enclosed, ``sigma`` a float or an enclosure. Strip: |1 - e^-c| <=
-    min(|c|, 2) for Re c >= 0 (|sigma d| < pi/2), so |integrand(z + i d)| integrates to <= e^(d^2/2) E min(2, e^(u + sigma
-    z)) <= rho (1 - F), rho = 2 e^(d^2/2) / (1 - 1/e), as 1 - e^-y >= (1 - 1/e) min(1, y). At sigma 0: log(1 - e^(-e^u))."""
+    min(|c|, 2) for Re c >= 0 (|sigma d| < pi/2), so |integrand(z + i d)| integrates to <= e^(d^2/2) E min(2, e^(u +
+    sigma z)) <= rho (1 - F), rho = 2 e^(d^2/2) / (1 - 1/e), as 1 - e^-y >= (1 - 1/e) min(1, y). At sigma 0: log(1 -
+    e^(-e^u))."""
     s_box, sf = _rms(sigma)
     if s_box.hi == 0:
         return one_minus_exp(Box.of(u).exp()).log()
@@ -304,10 +305,11 @@ def _closed(row: Row, m: int) -> Certified:
 
 
 def flat(point: Box, first: float, second: float, sigma: float) -> Certified | None:
-    """A moment f(s) whose log moves at most ``slope`` |s_i| per score, ``point`` its value at equal scores, enclosed over
-    the scores' law by E e^(-L) and E e^L, L = Sum_i slope sigma |z_i| (z i.i.d. standard normal): E e^(t |z|) = 2 e^(t^2/2)
-    Phi(t) <= e^(t sqrt(2/pi) + t^2/2) (log Phi concave), E e^(-t |z|) >= e^(-t sqrt(2/pi)) (Jensen); ``first`` = Sum of
-    the slopes, ``second`` the bound's Sum of their squares over 2. None unless log E e^L is within a rounding unit."""
+    """A moment f(s) whose log moves at most ``slope`` |s_i| per score, ``point`` its value at equal scores, enclosed
+    over the scores' law by E e^(-L) and E e^L, L = Sum_i slope sigma |z_i| (z i.i.d. standard normal): E e^(t |z|) = 2
+    e^(t^2/2) Phi(t) <= e^(t sqrt(2/pi) + t^2/2) (log Phi concave), E e^(-t |z|) >= e^(-t sqrt(2/pi)) (Jensen);
+    ``first`` = Sum of the slopes, ``second`` the bound's Sum of their squares over 2. None unless log E e^L is within a
+    rounding unit."""
     spread = Box.of(float(first)) * sigma * (2.0 / PI).sqrt()
     log_high = spread + Box.of(float(second)) * Box.of(sigma).square()
     if not log_high.hi <= UNIT:

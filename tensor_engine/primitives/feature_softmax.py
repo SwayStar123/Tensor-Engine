@@ -392,7 +392,8 @@ LOGIT_LAW = Stated(
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
     "Moments exact over that law (`member_moments`; two rows' by `softmax_pairs`) but E Sum sqrt(w), the logits' "
-    "gradient's mean absolute value: no exact route derived (O17 open), read by fixed-seed Monte Carlo (`_sampled_root`)")
+    "gradient's mean absolute value: no exact route derived (O17 open), read by fixed-seed Monte Carlo "
+    "(`_sampled_root`)")
 
 
 @dataclass(frozen=True)

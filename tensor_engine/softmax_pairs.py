@@ -2,21 +2,21 @@
 rho entry by entry, enclosed: the forward overlap E Sum_e p_e q_e and the backward cross moment E Sum_e p_e q_e (1 - p_e -
 q_e + <p, q>) = E Sum_e p_e q_e (2 Sum_{f != e} p_f q_f + Sum_{f != g, both != e} p_f q_g), a positive combination.
 
-Route: s_e = a c_e + b z_e, s'_e = +-a c_e + b z'_e (a = sigma sqrt|rho|, b = sigma sqrt(1 - |rho|), the sign rho's; c, z,
-z' independent standard normals). The Gamma identity once per row, Z_p^-A Z_q^-B = (Gamma(A) Gamma(B))^-1 int int e^(A u +
-B u' - e^u Z_p - e^u' Z_q) du du', factorises over the entries into X_ij(u, u') = E[(e^u x)^i e^(-e^u x) (e^u' x')^j
-e^(-e^u' x')] (x = e^s, x' = e^s'), and given c the rows are independent: X_ij = E_c[Psi_i(u + a c) Psi_j(u' +- a c)],
-Psi_i(w) = e^(i w) phi_i(e^w) the single row's inner integral at score RMS b (`softmax_moments.inner`). The c-integral is
-a trapezoid sum whose nodes a c_k fall on one lattice with the outer nodes (`_c_rule`), so X is a product of tabulated
-matrices (`positive_inner`). In the strip |Im c| < eta, cos(a eta) >= e^-D, D = `DROP` (Trefethen & Weideman 2014, Thm
-5.1, s = 2 / (e^(2 pi eta / h_c) - 1)): |Psi_i(w)| <= e^(i D) Psi_i(Re w - D), so (Cauchy-Schwarz, Jensen) X_ij is within s
-e^(eta^2/2 + (i + j) D) sqrt(P_i(u - D) P_j(u' - D)) of the full trapezoid sum, P_i(v) = E[(e^v Y)^2i e^(-2 e^v
-Y)], Y = e^(sigma z); and 1 - X_00 = E_c[q(u + a c) + q(u' +- a c) F(u + a c)] (q = 1 - F) within 4 e^(eta^2/2) s / (1 -
-1/e) of itself, as |q(w)| <= 2 q(Re w) / (1 - 1/e) and |F(w)| <= 1 there, and 1 - X_00 is at least either row's own 1 -
-F. The c-nodes left out lie under Psi_i <= min((i/e)^i, e^(i w + i^2 b^2 / 2)) and q <= min(1, e^(w + b^2/2)): Gaussian
-tails (`_gaussian_tail`). The outer double integral is a product trapezoid (each variable with the single row's strip
-bound, (1 - d^2 / 2)^-A); its left-out nodes lie under the product majorant X_ab(u, u') <= sqrt(P_a(u) P_b(u')). All in
-`float_intervals`."""
+Route: s_e = a c_e + b z_e, s'_e = +-a c_e + b z'_e (a = sigma sqrt|rho|, b = sigma sqrt(1 - |rho|), the sign rho's; c,
+z, z' independent standard normals). The Gamma identity once per row, Z_p^-A Z_q^-B = (Gamma(A) Gamma(B))^-1 int int
+e^(A u + B u' - e^u Z_p - e^u' Z_q) du du', factorises over the entries into X_ij(u, u') = E[(e^u x)^i e^(-e^u x) (e^u'
+x')^j e^(-e^u' x')] (x = e^s, x' = e^s'), and given c the rows are independent: X_ij = E_c[Psi_i(u + a c) Psi_j(u' +- a
+c)], Psi_i(w) = e^(i w) phi_i(e^w) the single row's inner integral at score RMS b (`softmax_moments.inner`). The
+c-integral is a trapezoid sum whose nodes a c_k fall on one lattice with the outer nodes (`_c_rule`), so X is a product
+of tabulated matrices (`positive_inner`). In the strip |Im c| < eta, cos(a eta) >= e^-D, D = `DROP` (Trefethen &
+Weideman 2014, Thm 5.1, s = 2 / (e^(2 pi eta / h_c) - 1)): |Psi_i(w)| <= e^(i D) Psi_i(Re w - D), so (Cauchy-Schwarz,
+Jensen) X_ij is within s e^(eta^2/2 + (i + j) D) sqrt(P_i(u - D) P_j(u' - D)) of the full trapezoid sum, P_i(v) = E[(e^v
+Y)^2i e^(-2 e^v Y)], Y = e^(sigma z); and 1 - X_00 = E_c[q(u + a c) + q(u' +- a c) F(u + a c)] (q = 1 - F) within 4
+e^(eta^2/2) s / (1 - 1/e) of itself, as |q(w)| <= 2 q(Re w) / (1 - 1/e) and |F(w)| <= 1 there, and 1 - X_00 is at least
+either row's own 1 - F. The c-nodes left out lie under Psi_i <= min((i/e)^i, e^(i w + i^2 b^2 / 2)) and q <= min(1, e^(w
++ b^2/2)): Gaussian tails (`_gaussian_tail`). The outer double integral is a product trapezoid (each variable with the
+single row's strip bound, (1 - d^2 / 2)^-A); its left-out nodes lie under the product majorant X_ab(u, u') <=
+sqrt(P_a(u) P_b(u')). All in `float_intervals`."""
 from __future__ import annotations
 
 import math
@@ -27,8 +27,8 @@ import numpy as np
 
 from .errors import QuadratureRefused
 from .float_intervals import PI, Box, LOG1P_REACH, log_one_minus, one_minus_exp, positive_inner, positive_sum, up
-from .softmax_moments import (INNER, MAX_RMS, TAIL, Certified, Row, Table, _complement, _log_sum, _relative_strip, _tail,
-                              _tilted, _upper_log_f, flat, inner, power_sum)
+from .softmax_moments import (INNER, MAX_RMS, TAIL, Certified, Row, Table, _complement, _log_sum, _relative_strip,
+                              _tail, _tilted, _upper_log_f, flat, inner, power_sum)
 
 STEP = 1 / 4                        # the outer lattice's step in u = log t (strip bound below 1e-11)
 DROP = 8                            # the c-strip's majorant read D = DROP outer steps below (cos(a eta) >= e^-2)
@@ -88,7 +88,8 @@ def _c_rule(sigma: float, rho: float) -> _CRule:
 
 
 def _independent_variance(sigma: float, rho: float) -> Box:
-    """b^2 = sigma^2 (1 - |rho|), enclosed (1 - |rho| exact from |rho| = 1/2 on, Sterbenz: b = 0 exactly at |rho| = 1)."""
+    """b^2 = sigma^2 (1 - |rho|), enclosed (1 - |rho| exact from |rho| = 1/2 on, Sterbenz: b = 0 exactly at |rho| =
+    1)."""
     if abs(rho) == 1:
         return Box.of(0.0)
     rest = Box.of(1.0 - abs(rho)) if abs(rho) >= 0.5 else 1.0 - Box.of(abs(rho))
@@ -124,7 +125,8 @@ def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
     u = Box.of(j * STEP)
     b2 = _independent_variance(sigma, rho)
     # sqrt P_i at v = u - D: P_i(v) = e^(2 i v) phi_2i(2 e^v)
-    root = {i: ((outer.read(2 * i, j - DROP) + Box.of((j - DROP) * STEP) * float(2 * i)) * 0.5).exp().hi for i in (0, 1)}
+    below = j - DROP
+    root = {i: ((outer.read(2 * i, below) + Box.of(below * STEP) * float(2 * i)) * 0.5).exp().hi for i in (0, 1)}
     found = {}
     for i in (0, 1):
         for jj in (0, 1):
@@ -133,7 +135,8 @@ def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
                        * np.outer(root[i], root[jj]))
             crude = rule.tails[0] * (math.exp(-i) * math.exp(-jj) if i or jj else 1.0)
             tilt = i + jj if rho >= 0 else abs(i - jj)
-            scaled = (u[:, None] * float(i) + u[None, :] * float(jj) + b2 * float((i + jj) / 2)).exp() * rule.tails[tilt]
+            scaled = (u[:, None] * float(i) + u[None, :] * float(jj) + b2 * float((i + jj) / 2)).exp() \
+                * rule.tails[tilt]
             left_out = np.minimum(up(crude.hi), scaled.hi)
             found[i, jj] = Box(np.maximum(total.lo - strip, 0.0), up(up(total.hi + strip) + left_out)).log()
     # 1 - X_00 by its positive complement, accurate where X_00 is near 1
@@ -143,7 +146,8 @@ def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
     left_out = np.minimum(rule.tails[0].hi, ((u + b2 * 0.5).exp() * rule.tails[1]).hi)
     s_q = up(rule.strip * up((Box.of(4.0) * Box.of(rule.eta ** 2 / 2).exp() / ONE_MINUS_E).hi))
     if not s_q < 1:
-        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}, correlation {rho:g}: a c-strip bound of 1 or more")
+        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}, correlation {rho:g}: a c-strip bound of 1 or "
+                                "more")
     complement = Box(complement.lo / up(1.0 + s_q),
                      up(up(complement.hi + up(np.add.outer(left_out, left_out))) / (1.0 - s_q)))
     small = complement.hi <= LOG1P_REACH

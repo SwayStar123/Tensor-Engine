@@ -2,8 +2,8 @@
 an ulp of the exact result (subnormals included; past the largest float it is inf), so one `np.nextafter` step outward
 encloses it. Plain floats and arrays taken as operands are exact values. exp, log and 1 - e^-y are enclosed by series
 with proved remainders evaluated in this arithmetic (directed rounding for series of positive terms), never by libm's
-accuracy; their argument reductions are exact (`np.ldexp`, `np.frexp`, Sterbenz) or enclosed. Round-to-nearest is checked
-at import (`check_round_to_nearest`)."""
+accuracy; their argument reductions are exact (`np.ldexp`, `np.frexp`, Sterbenz) or enclosed. Round-to-nearest is
+checked at import (`check_round_to_nearest`)."""
 from __future__ import annotations
 
 import operator
@@ -165,8 +165,8 @@ def positive_sum(x: Box, axis: int = -1) -> Box:
 
 def positive_inner(a: Box, b: Box) -> Box:
     """The matrix of inner products of a's rows with b's rows, boxes of non-negative values (a lower end below 0 read as
-    0): each end's float sum of products within gamma_k of its exact one (Higham 2002, eq. 3.13; any order), plus k halves
-    of the least subnormal for underflowing products (a subnormal sum is exact). numpy's own loops, not BLAS."""
+    0): each end's float sum of products within gamma_k of its exact one (Higham 2002, eq. 3.13; any order), plus k
+    halves of the least subnormal for underflowing products (a subnormal sum is exact). numpy's own loops, not BLAS."""
     k = a.lo.shape[-1]
     gamma = k * UNIT * (1 + 1e-6)
     with np.errstate(over="ignore", under="ignore"):

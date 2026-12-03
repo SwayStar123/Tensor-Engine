@@ -283,8 +283,8 @@ def test_the_sink_claim_is_the_executed_ops_backward():
 
 
 def _diagonal(visible, keep=None):
-    """`sink_moments`' M_tt at independent unit values, the row law's moment tables kept at the keys ``keep`` (None: all)
-    and zero elsewhere."""
+    """`sink_moments`' M_tt at independent unit values, the row law's moment tables kept at the keys ``keep`` (None:
+    all) and zero elsewhere."""
     tables = softmax.row_moments.__wrapped__
 
     def kept(*args):
