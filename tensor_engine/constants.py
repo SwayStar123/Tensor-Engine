@@ -2,7 +2,7 @@
 
 The exponent engine says how scales grow; exact unit scaling also needs constants such as the RMS of ``silu(z)`` for a
 Gaussian ``z``. An activation's are read from its declared form (`Activation.gaussian_form`): closed forms, or arb
-enclosures (`gaussian_forms`) whose midpoint is returned once the ball is within `gaussian_forms.RADIUS`, else refused.
+enclosures (`gaussian_forms`), each read as the float it determines (`scalar_integrals.determined`), else refused.
 """
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
 from .assumptions import Stated
 from .errors import DerivationError
-from .gaussian_forms import ABSOLUTE, FOURTH, MEAN, RADIUS, SQUARE, correlation, moment
+from .gaussian_forms import ABSOLUTE, FOURTH, MEAN, PRECISION, SQUARE, correlation, moment
+from .scalar_integrals import determined
 
 ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
 
@@ -53,23 +54,30 @@ def _named(fn: str, derivative: bool) -> str:
     return f"{fn}'" if derivative else fn
 
 
-def _value(ball, what: str, scale=lambda: 0.0) -> float:
-    """The ball's midpoint, refused where it is not a finite float or its radius exceeds RADIUS times
-    max(|midpoint|, ``scale()``)."""
-    mid, rad = float(ball.mid()), float(ball.rad())
-    if not (math.isfinite(mid) and math.isfinite(rad)):
+def _value(ball, what: str, scale: float | None = None) -> float:
+    """The float the ball determines (`scalar_integrals.determined`, to the spacing at ``scale``, else at the value);
+    refused where it is not finite or, read at its own value, is not a normal float (an under- or overflow, not 0)."""
+    from flint import arb
+    if not ball.is_finite():
         raise DerivationError(f"{what}: {ball.str(6, radius=True)} is not a finite float")
-    if rad > RADIUS * abs(mid) and rad > RADIUS * scale():
-        raise DerivationError(f"{what}: its enclosure {ball.str(6, radius=True)} is wider than the budget "
-                              f"{RADIUS:.3g} (`gaussian_forms.RADIUS`, `TERMS`)")
-    return mid
+    if scale is None and ball != 0 and not (2.2250738585072014e-308 <= abs(float(ball.mid())) < math.inf):
+        raise DerivationError(f"{what}: {ball.str(6, radius=True)} is not a normal float")
+    return determined(arb(ball), what, scale)
+
+
+def _ball(fn: str, r: float, h, derivative: bool = False, root: bool = False):
+    """The enclosure of E h(fn(x)) (or of fn'), x ~ N(0, r^2), r > 0, or (``root``) of its square root."""
+    from flint import ctx
+    with ctx.workprec(PRECISION):
+        value = moment(*_form(fn, derivative), r, h)
+        return value.sqrt() if root else value
 
 
 def _moment(fn: str, r: float, h, derivative: bool = False) -> float:
-    form, bound = _form(fn, derivative)
-    def scale():
-        return math.sqrt(_moment(fn, r, SQUARE, derivative)) if h is MEAN else 0.0
-    return _value(moment(form, bound, abs(r), h), f"{_named(fn, derivative)} moment at input RMS {r}", scale)
+    what = f"{_named(fn, derivative)} moment at input RMS {r}"
+    if h is MEAN:      # read to the spacing at the RMS: a mean may be 0
+        return _value(_ball(fn, r, h, derivative), what, _value(_ball(fn, r, SQUARE, derivative, root=True), what))
+    return _value(_ball(fn, r, h, derivative), what)
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
@@ -83,10 +91,12 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2): an activation's declared second moment (`Activation.second_moment_claim`,
     e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2), else `act_moment`."""
-    claim = _gaussian(fn).second_moment_claim
+    claim, r = _gaussian(fn).second_moment_claim, abs(input_rms)
     if claim is not None:
-        return abs(input_rms) * math.sqrt(float(getattr(claims, claim).value("second_moment")))
-    return math.sqrt(act_moment(fn, 2, input_rms))
+        return r * math.sqrt(float(getattr(claims, claim).value("second_moment")))
+    if r == 0:
+        return abs(float(_numpy(fn)(np.array(0.0))))
+    return _value(_ball(fn, r, SQUARE, root=True), f"{fn} RMS at input RMS {r}")
 
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
@@ -111,10 +121,10 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
     if declared.linear_halves is not None:
         return _halves_corr(declared.linear_halves, rho, derivative)
     form, bound = _form(fn, derivative)
-    if _moment(fn, r, SQUARE, derivative) == 0:
+    if _ball(fn, r, SQUARE, derivative) == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: its second moment is zero")
     return _value(correlation(form, bound, r, rho), f"{_named(fn, derivative)} correlation at input RMS {r}, "
-                  f"rho {rho}", lambda: 1.0)
+                  f"rho {rho}", 1.0)
 
 
 def _halves_corr(slopes, rho: float, derivative: bool) -> float:
@@ -183,19 +193,36 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     return _derivative_moment(fn, input_rms, 1, ABSOLUTE)
 
 
+def _kurtosis(fn: str, r: float, derivative: bool) -> float:
+    """E f^4 / (E f^2)^2 of fn or fn' at input RMS r > 0, the ratio of the enclosures; refused where f is 0 a.s."""
+    from flint import ctx
+    if _ball(fn, r, SQUARE, derivative) == 0:
+        raise DerivationError(f"{_named(fn, derivative)}: no kurtosis at input RMS {r}: it is 0 almost surely")
+    with ctx.workprec(PRECISION):
+        ratio = _ball(fn, r, FOURTH, derivative) / _ball(fn, r, SQUARE, derivative) ** 2
+    return _value(ratio, f"{_named(fn, derivative)} kurtosis at input RMS {r}")
+
+
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
-    """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity)."""
-    if input_rms == 0:
+    """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the
+    identity); at zero input RMS a constant's, 1, and a Gaussian's, 3, for the constant 0 (the convention of an
+    all-zero statistic)."""
+    r = abs(input_rms)
+    if r == 0:
         return 1.0 if float(_numpy(fn)(np.array(0.0))) else 3.0
-    m2 = act_moment(fn, 2, input_rms)
-    return act_moment(fn, 4, input_rms) / m2 ** 2 if m2 > 0 else 3.0
+    return _kurtosis(fn, r, False)
 
 
 def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
-    """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back through
-    an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
-    m2 = _derivative_moment(fn, input_rms, 2, SQUARE)
-    return _derivative_moment(fn, input_rms, 4, FOURTH) / m2 ** 2 if m2 > 0 else 1.0
+    """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back
+    through an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2); at zero input RMS a
+    constant's, 1."""
+    declared, r = _gaussian(fn), abs(input_rms)
+    if r == 0:
+        return 1.0
+    if declared.linear_halves is not None:
+        return _derivative_moment(fn, r, 4, FOURTH) / _derivative_moment(fn, r, 2, SQUARE) ** 2
+    return _kurtosis(fn, r, True)
 
 
 # A draw above this is not kept (a large vocabulary's would hold gigabytes): above ~400 classes at the default samples.
