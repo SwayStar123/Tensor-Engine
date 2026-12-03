@@ -65,7 +65,7 @@ def _layout_agrees(*acts) -> bool:
 
 
 def _corresponds(base: tuple, built: tuple) -> None:
-    V._corresponds(_gm(*built), STACKS, V._node_layout(_gm(*base), STACKS)[1], "the plant's build")
+    V._corresponds(V._node_layout(_gm(*built), STACKS)[1], V._node_layout(_gm(*base), STACKS)[1], "the plant's build")
 
 
 KEY = ("param", "W")

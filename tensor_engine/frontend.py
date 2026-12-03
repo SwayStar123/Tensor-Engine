@@ -732,6 +732,8 @@ class Traced:
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
     # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
     executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    # engine tensor -> the dim the trace tracked along each torch axis of that value (None: a batch or position axis)
+    axis_dims: dict[str, tuple] = field(default_factory=dict)
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
@@ -8339,10 +8341,12 @@ class _Builder:
         return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
 
     def record_layout(self, x: Value) -> None:
-        """`Traced.executed_layouts` of ``x``'s tensor, where each torch axis is one executed axis."""
+        """`Traced.executed_layouts` and `Traced.axis_dims` of ``x``'s tensor, where each torch axis is one executed
+        axis."""
         roles = [axis.role for axis in x.axes]
         if list(x.part_roles()) == roles and sorted(x.physical_axes or x.storage_axes) == sorted(roles):
             self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
+            self.traced.axis_dims[x.tensor.name] = tuple(axis.dim if axis.role == "feat" else None for axis in x.axes)
 
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:

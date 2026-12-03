@@ -1,0 +1,154 @@
+"""An engine run's premise evidence: what its own first training forwards give the premised sites at init (the
+wrapped model, its autocast and executors, its first windows: `validate.RunModule`), recorded with its provenance,
+and the gate it passes before its first optimizer step. A premise this cannot read is unread: its locations refuse."""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+
+import torch
+import torch.distributed as dist
+
+from experiments.release import arms
+from tensor_engine import factor_branches
+from tensor_engine.observed import Observation
+from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
+from tensor_engine.validate import CheckReading, RunModule, build_readings, merged, run_reader, transferable
+
+RECORD = "premises.json"
+
+
+def init_digest(model: torch.nn.Module) -> str:
+    """A digest of ``model``'s state as drawn: every parameter and buffer (non-persistent ones too) under each name it
+    has, by dtype, shape, layout and bytes, and which names share storage."""
+    found, storages = hashlib.sha256(), {}
+    tensors = [*model.named_parameters(remove_duplicate=False), *model.named_buffers(remove_duplicate=False)]
+    for name, value in sorted(tensors, key=lambda item: item[0]):
+        value = value.detach()
+        alias = storages.setdefault(value.untyped_storage().data_ptr(), name)
+        found.update(f"{name}|{value.dtype}|{tuple(value.shape)}|{tuple(value.stride())}|{value.storage_offset()}|"
+                     f"{alias}".encode())
+        found.update(value.cpu().contiguous().view(-1).view(torch.uint8).numpy().tobytes())
+    return found.hexdigest()
+
+
+def built(cfg, scale) -> dict:
+    """The sizes of ``scale`` the engine's builder takes (`Traced.build_axes`)."""
+    traced = arms.engine(cfg)[0]
+    return {axis: size for axis, size in scale.items() if axis in traced.build_axes}
+
+
+def base_build(cfg) -> dict:
+    """The trace's base build, which places a base value's location."""
+    traced = arms.engine(cfg)[0]
+    return {axis: traced.bases[axis] for axis in built(cfg, arms.target_scale(cfg))}
+
+
+@dataclass
+class Reader:
+    """The run's premise reads: the `RunModule` of its own model and where its eager forward shows each site read;
+    ``readings``: per observed forward, its `validate.build_readings`."""
+    run: RunModule
+    found: Observation
+    readings: list = field(default_factory=list)
+
+    def read(self, forward) -> None:
+        """Read the observed ``forward`` (`observed.observed`), then free it."""
+        k = len(self.readings)
+        self.run.forwards[k] = forward
+        try:
+            self.readings.append(build_readings(self.run, seeds=1, first_seed=k))
+        finally:
+            del self.run.forwards[k]
+
+
+def reader(cfg, model: torch.nn.Module, device) -> Reader | None:
+    """The `Reader` of ``model`` (initialised, on ``device``, not yet wrapped) for ``cfg``'s engine arm; None where no
+    location rests on a premise. Its graph is the model's own canonical trace, checked against the base build's."""
+    traced, derivation, rules = arms.engine(cfg)
+    if not arms.premised(derivation):
+        return None
+    builder, example = arms._builders(arms._engine_key(cfg))
+    with arms.reference_executors(model):     # the traced function's graph
+        return Reader(*run_reader(builder, example, traced, derivation, rules, model,
+                                  tuple(x.to(device) for x in example(model)), built(cfg, arms.target_scale(cfg)),
+                                  str(device)))
+
+
+def gathered(readings: list, world: int) -> dict[str, CheckReading]:
+    """Every rank's per-forward readings, merged per check (a site holds where it holds on every forward)."""
+    every = [None] * world
+    if world > 1:
+        dist.all_gather_object(every, readings)
+    else:
+        every = [readings]
+    labelled = [(f"rank {r} forward {k}", found) for r, forwards in enumerate(every) for k, found in enumerate(forwards)]
+    checks = sorted({check for _, found in labelled for check in found})
+    return {check: merged([(label, found[check]) for label, found in labelled]) for check in checks}
+
+
+def _encoded(readings) -> dict:
+    return {check: {part: dict(getattr(found, part)) for part in ("margins", "unmeasured", "partial", "failures")}
+            for check, found in readings.items()}
+
+
+def _decoded(readings) -> dict[str, CheckReading]:
+    return {check: CheckReading(**{part: {site: tuple(v) if part == "margins" else v for site, v in values.items()}
+                                   for part, values in found.items()})
+            for check, found in readings.items()}
+
+
+def source(cfg, commit: str, edits: str) -> dict:
+    """What two runs share for one's reading to be evidence for the other's coefficients: the engine (its key), the
+    code, the seed and init, the data and its order."""
+    return {"engine": repr(arms._engine_key(cfg)), "commit": commit, "edits": edits, "seed": cfg.seed,
+            "nested_init": cfg.nested_init, "data": str(cfg.data_dir)}
+
+
+def same(found: dict | None, of: dict) -> bool:
+    """Whether provenance ``found`` is ``of``'s: equal, with the code known (a checkout git cannot read has none)."""
+    return found == of and None not in (of["commit"], of["edits"])
+
+
+def _record_at(root, of: dict, sizes: dict) -> dict | None:
+    """The readings of the run of source ``of`` at the build ``sizes`` (`RECORD`); None: no such run read."""
+    for path in sorted((root / "runs").glob(f"*/{RECORD}")):
+        record = json.loads(path.read_text())
+        if same(record["source"], of) and record["built"] == sizes:
+            return _decoded(record["readings"])
+    return None
+
+
+def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> tuple:
+    """(confirmed, reference_confirmed, the run's `RECORD`: its readings ``at_build`` with their provenance): what each
+    build may pass (`validate.transferable`): a base value's premise off the base build also needs the base build's
+    run's readings (same source), and the reference build's evidence is its own run's (none recorded: none
+    confirmed)."""
+    target, base = built(cfg, arms.target_scale(cfg)), base_build(cfg)
+    tuned = built(cfg, arms.tuned_scale(cfg))
+    record = {"source": of, "built": target, "init_digest": digest, "windows": windows,
+              "readings": _encoded(at_build)}
+    at_base = at_build if target == base else _record_at(root, of, base)
+    at_tuned = at_build if target == tuned else _record_at(root, of, tuned)
+
+    def held(found, sizes) -> frozenset[str]:
+        if found is None:
+            return frozenset()
+        readings = transferable(found, at_base, sizes != base)
+        return frozenset().union(*(reading.held for reading in readings.values()))
+    return held(at_build, target), held(at_tuned, tuned), record
+
+
+def require_premises(cfg, info, confirmed: frozenset[str], reference_confirmed: frozenset[str]) -> None:
+    """Raise (`DerivationError`) where ``cfg``'s coefficients rest on a premise its evidence does not hold: every
+    branch check its draw (`arms._draw`: init and multipliers, factors) and its groups (`arms.make_groups`: step fields at
+    the target and at the reference) make, at these confirmed sets."""
+    traced, derivation, rules = info["traced"], info["derivation"], info["rules"]
+    ratios = traced.ratios(arms.target_scale(cfg))
+    tuned = traced.ratios(arms.tuned_scale(cfg), set())
+    for rule in rules.values():
+        require_branch(rule, ratios, ("init_std", "multiplier"), confirmed)
+        require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+        require_branch(rule, ratios, STEP_FIELDS, confirmed, tuned, arms.reference_run(cfg))
+    require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios, confirmed)

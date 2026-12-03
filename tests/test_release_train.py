@@ -10,6 +10,7 @@ from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -25,7 +26,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import MIXERS, Llama
-from experiments.release import arms, gates, sweep, train
+from experiments.release import arms, gates, premises, sweep, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -189,7 +190,7 @@ def _fsdp_save_and_load(rank, port, directory):
     assert all(parameter not in optimizer.state for parameter in model.unused.parameters())
     _save(Path(directory), model, optimizer, 1, 2.0, 5, rank, 2)
     restored, restored_optimizer = _sharded_branches()
-    assert _load(Path(directory), restored, restored_optimizer, rank, 2) == (1, 2.0, 5)
+    assert _load(Path(directory), restored, restored_optimizer, rank, 2) == (1, 2.0, 5, None)
     assert all(parameter not in restored_optimizer.state for parameter in restored.unused.parameters())
     local = lambda value: value.to_local() if isinstance(value, DTensor) else value    # Adam's step is not sharded
     for before, after in zip(model.used.parameters(), restored.used.parameters()):
@@ -903,7 +904,7 @@ def test_checkpoint_preserves_absent_optimizer_state_and_rejects_incomplete(tmp_
     _save(tmp_path, model, optimizer, 1, 2.0, 5, 0, 1)
     restored = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
     restored_optimizer = torch.optim.AdamW(restored.parameters())
-    assert _load(tmp_path, restored, restored_optimizer, 0, 1) == (1, 2.0, 5)
+    assert _load(tmp_path, restored, restored_optimizer, 0, 1) == (1, 2.0, 5, None)
     assert restored[1].weight not in restored_optimizer.state
     torch.testing.assert_close(restored[0].weight, model[0].weight)
     for before, after in zip(model[0].parameters(), restored[0].parameters()):
@@ -1682,78 +1683,132 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
-@pytest.mark.parametrize("check", [None, "no data", *PREMISE_CHECKS])
-def test_deepseek_applies_its_width_target_once_the_harness_confirms_its_premises(tmp_path, monkeypatch, check):
+def _deepseek_run(root, name, **changes):
+    """Train a tiny DeepSeek-V4.1 engine run (the trace's base width 64 unless ``changes`` say); its config."""
+    cfg, path = _tiny_config(root, name, "deepseek", **changes)
+    assert train_main(path) == 0
+    return cfg
+
+
+@pytest.mark.parametrize("check", [None, "no base run", *PREMISE_CHECKS])
+def test_deepseek_applies_its_width_target_once_its_own_runs_confirm_its_premises(tmp_path, monkeypatch, check):
     """DeepSeek-V4.1's kv, c and global kv norms read the mHC streams and the compressor pool: each eps-free end is
-    located under its premises (`PastCrossover.premise`). The harness reads every premise check they name on its builds
-    (`arms.premises_confirmed`) on the run's token windows (here declared: drawn ids), so the width target applies;
-    without data the premises downstream of the token mixing are unread and the build refuses; one check's reading
-    refuted (``check``, planted on its real reading) refuses it, naming the sites it refutes."""
+    located under its premises (`PastCrossover.premise`). A run reads every premise check they name on its own first
+    forwards at init, step 0's micro-batches as trained (`premises`), and records them with its provenance; at 2x the
+    base width a base value's premise also needs the base build's run's reading (the sweep's base run, same seed and
+    code): with it the target applies; without it the run refuses before its first step; one check's reading refuted
+    (``check``, planted on its real reading) refuses the base run itself, naming its sites."""
     from tensor_engine import validate
     from tensor_engine.validate import CheckReading
-    cfg, _ = _tiny_config(tmp_path, f"deepseek-premises-{check}", "deepseek", width=128)
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-target", "deepseek", width=128)
     traced, _, rules = arms.engine(cfg)
     ends = [p for rule in rules.values() for p in rule.past_crossover if p.tail is None]
     assert {p.tensor for p in ends} == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight",
                                         "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
     assert all(p.at is not None and p.premise for p in ends)
-    data = torch.randint(0, cfg.vocab, (arms.TRACE_BATCH, cfg.seq), generator=torch.Generator().manual_seed(0))
-    if check is None:
-        _, _, info = build(cfg, data=data)
-        assert {s for p in ends for s in p.premise} <= info["confirmed"] & info["reference_confirmed"]
-        return
-    if check == "no data":
+    sites = {s for p in ends for s in p.premise}
+    if check == "no base run":
         with pytest.raises(DerivationError, match="located under the premises of"):
-            build(cfg)
+            train_main(path)
+        assert not _records(tmp_path, cfg.name, "train")
+        logged = _records(tmp_path, cfg.name, "premises")
+        assert len(logged) == 1 and not sites <= set(logged[0]["confirmed"])
         return
-    real, refuted = validate.PREMISE_READINGS[check], []
+    if check is not None:
+        real, refuted = validate.PREMISE_READINGS[check], []
 
-    def planted(model, **options):
-        reading = real[0](model, **options)
-        refuted.extend(reading.margins)
-        return CheckReading({site: (0.0,) for site in reading.margins}, reading.unmeasured, reading.partial)
-    monkeypatch.setitem(validate.PREMISE_READINGS, check, (planted, real[1]))
-    with pytest.raises(DerivationError, match="located under the premises of") as error:
-        build(cfg, data=data)
-    assert refuted and any(site in str(error.value) for site in refuted), (refuted, error.value)
+        def planted(model, **options):
+            reading = real[0](model, **options)
+            refuted.extend(reading.margins)
+            return CheckReading({site: (0.0,) for site in reading.margins}, reading.unmeasured, reading.partial)
+        monkeypatch.setitem(validate.PREMISE_READINGS, check, (planted, real[1]))
+        with pytest.raises(DerivationError, match="located under the premises of") as error:
+            _deepseek_run(tmp_path, "deepseek-base")
+        assert refuted and any(site in str(error.value) for site in refuted), (refuted, error.value)
+        assert not _records(tmp_path, "deepseek-base", "train")
+        return
+    base = _deepseek_run(tmp_path, "deepseek-base")
+    assert train_main(path) == 0
+    for run in (base, cfg):
+        logged = _records(tmp_path, run.name, "premises")
+        assert len(logged) == 1 and sites <= set(logged[0]["confirmed"]) & set(logged[0]["reference_confirmed"])
+        assert "step 0's 2 micro-batches of 4 windows" in logged[0]["windows"]
+        model = arms.run_model(run)
+        arms.initialize(run, model)
+        assert logged[0]["init_digest"] == premises.init_digest(model)     # the run's own draw
+
+
+def test_the_premises_are_read_on_the_trained_forward(tmp_path, monkeypatch):
+    """The trainer's sparse MoE executor matches the traced dense path in float64 only (BF16 rounding makes them
+    differ): a run reads its premises on the forward it trains on, so a routed output going non-finite outside float64
+    refuses the run before its first step, where reading the traced reference path would have passed it."""
+    from experiments.models import deepseek
+    real = deepseek.sparse_swiglu_route
+
+    def drifting(x, *args, **kwargs):
+        out = real(x, *args, **kwargs)
+        return out if x.dtype == torch.float64 else out * math.nan
+    monkeypatch.setattr(deepseek, "sparse_swiglu_route", drifting)
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    with pytest.raises((DerivationError, FloatingPointError)):
+        _deepseek_run(tmp_path, "deepseek-drift")
+    assert not _records(tmp_path, "deepseek-drift", "train")
+    assert not list((tmp_path / "runs" / "deepseek-drift").glob("ckpt/step_*"))
+
+
+@pytest.mark.parametrize("seed", [7, 8])
+def test_a_resume_carries_only_its_own_draws_evidence(tmp_path, monkeypatch, seed):
+    """A checkpoint carries its run's init read with its provenance (seed, code, init digest): a run of the same draw
+    resumes from it; one at another seed (whose draw the evidence is not about) refuses before training on it."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    _deepseek_run(tmp_path, "deepseek-first")
+    cfg, path = _tiny_config(tmp_path, f"deepseek-resumed-{seed}", "deepseek", seed=seed)
+    shutil.copytree(tmp_path / "runs" / "deepseek-first" / "ckpt", tmp_path / "runs" / cfg.name / "ckpt")
+    if seed == 7:
+        assert train_main(path) == 0
+        return
+    with pytest.raises(DerivationError, match="carries no premise evidence of this run's draw"):
+        train_main(path)
+
+
+@pytest.mark.parametrize("held", ["both", "target only", "reference only", "neither"])
+def test_the_premise_gate_refuses_where_the_draw_and_groups_would(tmp_path, held):
+    """`premises.require_premises` makes the branch checks of the draw (`arms._draw`) and the groups
+    (`arms.make_groups`) at the run's confirmed sets: it refuses exactly where either of them would."""
+    cfg = _tiny_config(tmp_path, f"deepseek-gate-{held}", "deepseek", width=128)[0]
+    every = arms.premised(arms.engine(cfg)[1])
+    confirmed = every if held in ("both", "target only") else frozenset()
+    reference = every if held in ("both", "reference only") else frozenset()
+    model = arms.construct(cfg)
+    try:
+        info = arms._draw(cfg, model, confirmed)
+        arms.make_groups(cfg, model, {**info, "reference_confirmed": reference})
+    except DerivationError:
+        built = False
+    else:
+        built = True
+    assert built == (held == "both")
+    info = arms.initialize(cfg, arms.construct(cfg))
+    if built:
+        premises.require_premises(cfg, info, confirmed, reference)
+    else:
+        with pytest.raises(DerivationError, match="located under the premises of"):
+            premises.require_premises(cfg, info, confirmed, reference)
 
 
 @pytest.mark.parametrize("arm", ["sp", "engine"])
 def test_a_four_window_run_of_one_batch_trains(tmp_path, monkeypatch, arm):
     """A run needing every one of its four windows reads no window past them: SP reads no premise; Llama's engine arm
-    has no location resting on one, and its evidence says none is read."""
+    has no location resting on one, so it reads and records none."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=4)
     cfg, path = _tiny_config(tmp_path, f"four-windows-{arm}", "llama", arm, batch_seqs=4, micro_seqs=4,
                              tokens=4 * 128, eval_tokens=128, final_eval_tokens=128)
     assert train_main(path) == 0
     assert _records(tmp_path, cfg.name, "train")
-    evidence = _records(tmp_path, cfg.name, "start")[0]["engine"].get("premise_evidence")
-    assert evidence == (None if arm == "sp" else "no location rests on a premise: none read")
-
-
-@pytest.mark.parametrize("nested", [False, True])
-def test_the_premises_are_read_on_the_runs_own_draw(tmp_path, monkeypatch, nested):
-    """The harness reads DeepSeek-V4.1's premises once (seeds=1) on the run's own initialised weights at its seed,
-    nested init included, and the base build drawn at that seed, under the trainer's autocast; the evidence names
-    that scope."""
-    from tensor_engine.validate import premise_readings
-    read = []
-
-    def recorded(model, base=None, **options):
-        read.append((model, base, options))
-        return premise_readings(model, base, **options)
-    monkeypatch.setattr(arms, "premise_readings", recorded)
-    cfg, _ = _tiny_config(tmp_path, f"deepseek-draw-{nested}", "deepseek", width=128, nested_init=nested)
-    data = torch.randint(0, cfg.vocab, (arms.TRACE_BATCH, cfg.seq), generator=torch.Generator().manual_seed(0))
-    model, _, info = build(cfg, data=data)
-    target = [model_ for model_, _, _ in read if model_.scale.get("width") == cfg.width]
-    assert target and all(options == {"seeds": 1} for _, _, options in read)
-    assert all(isinstance(model_.execution(), torch.autocast) for model_, _, _ in read)
-    stored = {name: value.detach().cpu() for name, value in target[0].instance.state_dict().items()}
-    assert stored.keys() == model.state_dict().keys()
-    assert all(torch.equal(stored[name], value) for name, value in model.state_dict().items())
-    width = info["traced"].bases["width"]
-    assert all(base.instance is not None and base.scale.get("width") == width for _, base, _ in read)
-    assert f"seed {cfg.seed}{', nested' if nested else ''}" in info["premise_evidence"]
-    assert f"the run's first {arms.TRACE_BATCH} training windows" in info["premise_evidence"]
+    assert not _records(tmp_path, cfg.name, "premises")
+    assert not (tmp_path / "runs" / cfg.name / "premises.json").exists()

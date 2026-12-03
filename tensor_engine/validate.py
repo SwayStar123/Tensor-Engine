@@ -36,10 +36,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from functools import cache, cached_property, partial, reduce
 from types import MappingProxyType
-from typing import Callable, Collection, ContextManager, Iterator, Mapping, NamedTuple, Sequence
+from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
@@ -2686,16 +2686,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
         self.ids = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
+        self.unread = {}            # an executed graph reads every node
         self.positions = _node_positions(self.module, stacks)
-        self.blocks = {prefix: [] for prefix in stacks}             # per stack, its blocks in execution order
-        for node in self.module.graph.nodes:
-            if (found := node_block(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
-                self.blocks[found[0]].append(found[1])
-        try:
-            self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: node_block(n, stacks),
-                                               traced.stream_carried)
-        except FrontendError as exc:
-            raise UnsupportedMeasurementError(str(exc)) from exc
+        self.blocks, self.stream_inputs = _stacks_of(self.module, traced)
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
@@ -2741,10 +2734,12 @@ class _ModuleRecorder(torch.fx.Interpreter):
         """The node of the stream value entering each block of stack ``prefix``, in execution order."""
         blocks = self.blocks[prefix]
         nodes = [self.stream_inputs.get((prefix, block)) for block in blocks]
-        if missing := [block for block, node in zip(blocks, nodes) if node is None or node.name not in self.values]:
+        if unread := [node for node in nodes if node in self.unread]:
+            raise UnsupportedMeasurementError(self.unread[unread[0]])
+        if missing := [block for block, node in zip(blocks, nodes) if node not in self.values]:
             raise UnsupportedMeasurementError(f"stack {prefix!r}: no floating stream value is identified entering "
                                               f"blocks {missing}")
-        return [node.name for node in nodes]
+        return nodes
 
     def streams(self, prefix: str) -> list:
         """The stream value entering each block of stack ``prefix``, in execution order."""
@@ -2836,7 +2831,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():
-            if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
+            if node.name in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
                 value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             elif id(value) in self.recorded:
                 # a recorded tensor again (a pass-through's input: nn.Identity, eval dropout; a returned container's
@@ -2913,11 +2908,25 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
     return positions, structure
 
 
-def _corresponds(gm, stacks, base: Mapping, what: str) -> None:
-    """Raise unless ``gm``'s nodes are the base build's (`_node_layout`): every position, and each node outside the
-    stacks or in a block both builds have, with the same op, target and operand edges (a reordered node or swapped
-    operand would put one tensor's reading on another)."""
-    found = _node_layout(gm, stacks)[1]
+def _stacks_of(gm, traced) -> tuple[dict, dict]:
+    """(per stack of ``gm``, its blocks in execution order; per block, the name of the node entering it as its stream,
+    `stream_inputs`)."""
+    stacks = traced.stack_outside
+    blocks = {prefix: [] for prefix in stacks}
+    for node in gm.graph.nodes:
+        if (found := node_block(node, stacks)) is not None and found[1] not in blocks[found[0]]:
+            blocks[found[0]].append(found[1])
+    try:
+        found = stream_inputs(gm.graph.nodes, lambda n: node_block(n, stacks), traced.stream_carried)
+    except FrontendError as exc:
+        raise UnsupportedMeasurementError(str(exc)) from exc
+    return blocks, {key: node.name for key, node in found.items()}
+
+
+def _corresponds(found: Mapping, base: Mapping, what: str) -> None:
+    """Raise unless the nodes of signatures ``found`` (`_node_layout`) are the base build's: every position, and each
+    node outside the stacks or in a block both builds have, with the same op, target and operand edges (a reordered
+    node or swapped operand would put one tensor's reading on another)."""
     if {p for p, _ in found} != {p for p, _ in base}:
         raise UnsupportedMeasurementError(f"{what}: its node positions differ from the traced build's: "
                                           f"{sorted({p for p, _ in found} ^ {p for p, _ in base}, key=str)[:3]}")
@@ -3086,7 +3095,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                 train_graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
                 traced.hold_modes(model.eval())
                 for built, mode in ((graph, "eval"), (train_graph, "training")):     # each graph read, each seed
-                    _corresponds(built, traced.stack_outside, base_structure,
+                    _corresponds(_node_layout(built, traced.stack_outside)[1], base_structure,
                                  f"{axis} at ratio {ratio}, seed {seed}, {mode} mode")
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
@@ -4341,6 +4350,12 @@ class ShippedModel:
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
+    @staticmethod
+    def executed_dims(t) -> tuple:
+        """Per axis of ``t`` as the executor lays it out (`layout_of`), the dim placed there (None: a batch or position
+        axis)."""
+        return tuple(d if isinstance(d, Dim) else None for d in layout_of(t) or ("batch", "positions", *t.dims))
+
     def dim_size(self, d) -> int | None:
         """Dim ``d``'s size at the base build the checks execute (None: there is no base build)."""
         found = self._base_build()
@@ -4450,9 +4465,7 @@ class UserModule:
     ``inputs_are_data`` as `ShippedModel`'s. Off the base, as `module_conformance` runs its sizes, its rules and
     factors run past every crossover (executing there is the check), its nodes must correspond to the base build's,
     and no gradient is read (its objective is seeded at the base); a check of the base build (`floor_branch`) reads an
-    unscaled one. ``instance``: one module already initialised and multiplied as a run executes it, read in place at
-    seed 0 (its modes changed) instead of fresh instances; ``execution``: the context its forward runs in (a run's
-    autocast)."""
+    unscaled one."""
     build: Callable
     example: Callable
     traced: object
@@ -4463,8 +4476,6 @@ class UserModule:
     inputs_are_data: bool = False
     data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
     scale: Mapping[str, float] | None = None
-    instance: torch.nn.Module | None = None
-    execution: Callable[[], ContextManager] = nullcontext
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -4510,6 +4521,14 @@ class UserModule:
     def dim_size(self, d) -> int:
         """Dim ``d``'s size at the build the checks execute."""
         return self._sizes[d.name]
+
+    def executed_dims(self, t) -> tuple | str:
+        """Per axis of ``t`` as executed (`_executed`), the dim the trace tracked along the torch axis laid there (None:
+        a batch or position axis); why not, where the trace recorded no layout for it."""
+        layout, dims = self.traced.executed_layouts.get(t.name), self.traced.axis_dims.get(t.name)
+        if layout is None or dims is None:
+            return f"{t.name}: the trace recorded no layout of its axes"
+        return tuple(dims[layout.index(axis)] for axis in range(len(layout)))
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the build (`Traced.engine_model`); for a
@@ -4568,26 +4587,19 @@ class UserModule:
         return found
 
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
-        """(a fresh instance at ``seed`` (or the ``instance``) run on its example, cast to ``dtype`` (None: as built),
-        its recorder, the marker multipliers it ran with); with ``backward`` the mean loss's backward has run
-        (`_ModuleRecorder.loss`; why not, where its loss is not located) and every node keeps its value
-        (`_ModuleRecorder.rerun`). Why not, where the frontend refuses the instance (`Traced.init_`) or eval mode
-        changes what it checked (`_checked_mode`)."""
+        """(a fresh instance at ``seed`` run on its example, cast to ``dtype`` (None: as built), its recorder, the
+        marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`; why
+        not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`). Why not, where
+        the frontend refuses the instance (`Traced.init_`) or eval mode changes what it checked (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
-        if self.instance is not None and (seed or dtype is not None):
-            raise ValueError(f"an instance is one draw, read as it is at seed 0, not cast or at seed {seed}")
         layout = self._base_layout          # built before seeding: its draws are no part of this seed's
         with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
             d, rules = self._run
             try:
-                if self.instance is None:
-                    model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
-                                                 rules, self._at, self.device, self.init_law)
-                else:
-                    model = self.instance
-                    inputs = tuple(x.to(self.device) if isinstance(x, torch.Tensor) else x for x in self.example(model))
+                model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
+                                             rules, self._at, self.device, self.init_law)
                 if dtype is not None:
                     model = model.to(dtype)
                     inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
@@ -4600,11 +4612,12 @@ class UserModule:
                 _checked_mode(_configuration(graph), checked)
                 _canonical(graph, model, inputs)
                 if self.ratios:
-                    _corresponds(graph, self.traced.stack_outside, layout[1], f"the build at {self.scale}")
+                    _corresponds(_node_layout(graph, self.traced.stack_outside)[1], layout[1],
+                                 f"the build at {self.scale}")
             except (FrontendError, UnsupportedMeasurementError) as error:
                 return f"the build at seed {seed} is refused: {error}"
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
-            with torch.set_grad_enabled(backward), self.execution():
+            with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
             if backward:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
@@ -4630,6 +4643,8 @@ class UserModule:
             return str(error)
         if unread := [t.name for t, names in zip(tensors, nodes) if not names]:
             return f"{unread[0]}: no integer FX node at its position recorded its ids"
+        if unread := [n for names in nodes for n in names if n in recorder.unread]:
+            return recorder.unread[unread[0]]
         dense = [(t, names, layout) for t, names, (_, layout) in zip(tensors, nodes, found) if layout is not None]
         if missing := [n for _, names, _ in dense for n in names if n not in recorder.values]:
             raise ValueError(f"FX nodes {missing} did not produce floating tensors")
@@ -4706,6 +4721,117 @@ class UserModule:
         generator = torch.Generator().manual_seed(0)
         return _live(model, {name: torch.randn(shape, dtype=torch.float64, generator=generator)
                              for name, shape in shapes.items()})
+
+
+@dataclass(frozen=True)
+class RunGraph:
+    """What reading a run's forwards needs of its canonical graph (`run_graph`): each node's structural position
+    (`_node_positions`), per stack its blocks in order and per block its stream's node (`_stacks_of`), and each node's
+    signature (`_node_layout`), checked against the base build's."""
+    positions: Mapping[str, tuple]
+    blocks: Mapping[str, list]
+    stream_inputs: Mapping[tuple, str]
+    signatures: Mapping[tuple, tuple]
+
+
+def run_graph(gm, traced) -> RunGraph:
+    """The `RunGraph` of ``gm``, a run's model's canonical graph (`frontend.canonical_graph`) on ``traced``'s trace."""
+    positions, signatures = _node_layout(gm, traced.stack_outside)
+    return RunGraph(positions, *_stacks_of(gm, traced), signatures)
+
+
+class _RunRecorder:
+    """A `_ModuleRecorder`'s reads of one observed forward of a run (`observed.Forward`): its floating ``values`` and
+    other tensors (``ids``) by node, and why a node read has none (``unread``)."""
+
+    def __init__(self, graph: RunGraph, forward) -> None:
+        self.positions, self.blocks, self.stream_inputs = graph.positions, graph.blocks, graph.stream_inputs
+        self.values = {name: x for name, x in forward.values.items() if x.is_floating_point()}
+        self.ids = {name: x for name, x in forward.values.items() if not x.is_floating_point()}
+        self.unread = forward.unread
+
+    stream_nodes = _ModuleRecorder.stream_nodes
+
+
+@dataclass(frozen=True)
+class RunModule(UserModule):
+    """A training run's own model ``instance`` read on its own forwards: forward ``seed`` is the `observed.Forward`
+    its training path (wrapper, autocast, executors) gave the nodes `premise_nodes` names, on its own batch;
+    ``graph``: the `RunGraph` of the instance's canonical graph, whose positions place each tensor (checked against
+    the base build's). No backward, recast or other draw is read."""
+    instance: torch.nn.Module | None = None
+    graph: RunGraph | None = None
+    forwards: dict = field(default_factory=dict)
+    inputs_are_data: bool = True
+    inputs_read = "the run's own training windows"
+
+    def __post_init__(self) -> None:
+        self._sizes, self._base_layout      # read from the instance before a wrapper shards it
+
+    @cached_property
+    def _sizes(self) -> dict:
+        size = _built_size(self.traced, self.instance, self._at)
+        return {name: size(dim) for name, dim in self.traced.graph.dims.items()}
+
+    def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
+        if backward or dtype is not None:
+            return "a run's forwards are read as executed: no backward or recast"
+        if (forward := self.forwards.get(seed)) is None:
+            return f"the run made no observed forward {seed}"
+        try:
+            _corresponds(self.graph.signatures, self._base_layout[1], "the run's model")
+        except UnsupportedMeasurementError as error:
+            return str(error)
+        return self.instance, _RunRecorder(self.graph, forward), {}
+
+    def needed(self, ops) -> set[str]:
+        """The nodes holding the inputs of ``ops`` (`_located`; one not located: none, it stays unread)."""
+        nodes = set()
+        for op in ops:
+            for position, layout in [] if isinstance(found := self._located(op.inputs), str) else found:
+                if position[0] == "stream":
+                    nodes.update(self.graph.stream_inputs.get((position[1], b), "")
+                                 for b in self.graph.blocks[position[1]])
+                else:
+                    at = position[1] if layout is None else position
+                    nodes.update(n for n, p in self.graph.positions.items() if p == at)
+        return nodes - {""}
+
+
+class _Planned:
+    """A model whose executions read nothing, recording the ops asked for (`premise_nodes`)."""
+
+    def __init__(self, model) -> None:
+        self.model, self.asked = model, []
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def executions(self, ops, seed: int) -> dict:
+        self.asked += ops
+        return {op: "planned" for op in ops}
+
+
+def premise_nodes(run: RunModule) -> set[str]:
+    """The nodes of ``run``'s graph whose values `build_readings` reads."""
+    planned = _Planned(run)
+    build_readings(planned, seeds=1, first_seed=0)
+    return run.needed(planned.asked)
+
+
+def run_reader(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
+               instance: torch.nn.Module, inputs: tuple, scale: Mapping[str, float] | None = None,
+               device: str = "cpu") -> tuple[RunModule, "Observation"]:
+    """(the `RunModule` of ``instance``, initialised as its run draws it and not yet wrapped, at build ``scale``; where
+    its eager forward shows each node `premise_nodes` names, `observed.observation`), from its canonical graph on
+    ``inputs`` (the RNG kept)."""
+    from .observed import observation
+    with torch.random.fork_rng(devices=[]):
+        raw = _symbolic_trace(instance, inputs, use_export=traced.use_export)
+        canonical = canonical_graph(instance, inputs, use_export=traced.use_export)[0]
+        run = RunModule(build, example, traced, derivation, rules, device=device, scale=scale, instance=instance,
+                        graph=run_graph(canonical, traced))
+    return run, observation(instance, raw, canonical, premise_nodes(run))
 
 
 def _live(model: GraphModel, inputs: Mapping) -> Liveness | str:
@@ -4949,34 +5075,54 @@ PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RAN
                     POOL_OUTPUT_CHECK: (pool_output_floor, True)}
 
 
-def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
-                     seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
-    """Per check a premised location of ``model``'s derivation names (`_premised`), its reading at ``model``'s build,
-    and, for a base value's (`PREMISE_READINGS`), also at ``base`` (the base build, which places the location; None:
-    ``model``'s is it): a site holds only where it holds at both. Their held sites are what ``model``'s build may pass
-    as ``confirmed`` (`parameterization.require_branch`)."""
+def build_readings(model, *, seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
+    """Per check a premised location of ``model``'s derivation names (`_premised`), its reading at ``model``'s build
+    alone: evidence for that build, not for a base value's premise off the base build (`transferable`)."""
     checks = sorted({p.check for found in _premised(model.derivation).values() for p in found})
+    return {check: PREMISE_READINGS[check][0](model, seeds=seeds, first_seed=first_seed) for check in checks}
+
+
+def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, CheckReading] | None,
+                 off_base: bool) -> dict[str, CheckReading]:
+    """Per check of ``at_build`` (`build_readings` at the build applying the locations), what that build may pass as
+    ``confirmed`` (`parameterization.require_branch`): off the base build (``off_base``), a base value's premise
+    (`PREMISE_READINGS`) holds only where it also holds at the base build, which places the location (``at_base``:
+    its `build_readings`; None: not read there, so every site is unmeasured)."""
     out = {}
-    for check in checks:
-        read, on_base = PREMISE_READINGS[check]
-        found = read(model, seeds=seeds, first_seed=first_seed)
-        out[check] = _both(read(base, seeds=seeds, first_seed=first_seed), found) \
-            if on_base and base is not None and base is not model else found
+    for check, found in at_build.items():
+        if not (off_base and PREMISE_READINGS[check][1]):
+            out[check] = found
+            continue
+        base = (at_base or {}).get(check)
+        if base is None:
+            sites = set(found.margins) | set(found.unmeasured)
+            base = CheckReading({}, {site: "not read at the base build" for site in sites})
+        out[check] = merged([("base build", base), ("target build", found)])
     return out
 
 
-def _both(at_base: CheckReading, at_build: CheckReading) -> CheckReading:
-    """One reading of a premise from its readings at the base build and at the build applying its location: each
-    site's margins from both, unmeasured, partial or failing where either is, named by build."""
+def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
+                     seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
+    """`transferable` of ``model``'s `build_readings`, a base value's premise also read at ``base`` (the base build;
+    None: not read, so off the base build it holds nowhere): their held sites are what ``model``'s build may pass as
+    ``confirmed``."""
+    at_base = None if base is None else build_readings(base, seeds=seeds, first_seed=first_seed)
+    return transferable(build_readings(model, seeds=seeds, first_seed=first_seed), at_base,
+                        bool(getattr(model, "ratios", None)))
+
+
+def merged(labelled) -> CheckReading:
+    """One reading of a premise from its (label, reading)s, e.g. per build, forward or rank: each site's margins from
+    every one, unmeasured, partial or failing where any is, named by label."""
     def named(part: str) -> dict[str, str]:
         found = {}
-        for where, reading in (("base build", at_base), ("target build", at_build)):
+        for where, reading in labelled:
             for site, why in getattr(reading, part).items():
                 found[site] = f"{found[site]}; " if site in found else ""
                 found[site] += f"{where}: {why}"
         return found
-    sites = set(at_base.margins) | set(at_build.margins)
-    return CheckReading({site: at_base.margins.get(site, ()) + at_build.margins.get(site, ()) for site in sites},
+    sites = {site for _, reading in labelled for site in reading.margins}
+    return CheckReading({site: sum((reading.margins.get(site, ()) for _, reading in labelled), ()) for site in sites},
                         named("unmeasured"), named("partial"), named("failures"))
 
 
@@ -4986,10 +5132,10 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     executes, of the executed RMS to its premised value (off the base build moved there by the tensor's derived
     forward exponent, the location's own extrapolation), and of the RMS of the mean over the dims the reading keeps a
     mean over (its ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the
-    tensor's first consumer. Unmeasured: one with no consumer, a mean over a dim its layout does not place, or over
-    an executed axis not of that dim's size or sharing it with another feature axis (a swap of equal-sized axes keeps
-    rank and shape, so only a unique size identifies it), or a value with no single factor to the build. An execution of
-    another rank than its layout, or a non-finite one, refutes (NaN)."""
+    tensor's first consumer, each mean over the executed axis the trace tracked its dim along (`executed_dims`: shape
+    alone cannot tell two equal-sized axes apart). Unmeasured: one with no consumer, no such provenance, a mean dim not
+    along exactly one axis or along one of another size, or a value with no single factor to the build. An execution
+    of another rank than its layout, or a non-finite one, refutes (NaN)."""
     graph = model.derivation.graph
     ratios = getattr(model, "ratios", {})
     sources = sorted({p for found in _premised(model.derivation).values() for p in found if p.check == check})
@@ -4999,11 +5145,13 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
         base = premised_base(t, graph)
         for p in set(sources) & introduced_premises(t, graph):
             consumer = next((op for op in graph.ops if t in op.inputs), None)
-            layout = layout_of(t) or ("batch", "positions", *t.dims)     # the executor's (`layout_of`)
+            dims = model.executed_dims(t)
+            along = [] if isinstance(dims, str) else [None if d is None else d.name for d in dims]
             exponent = model.derivation.forward[t.name]
-            why = (f"{t.name}: no op reads it" if consumer is None else
-                   f"{t.name}: its layout places no axis of {', '.join(d.name for d in base.mean_over)}"
-                   if not set(base.mean_over) <= set(layout) else None)
+            why = (f"{t.name}: no op reads it" if consumer is None else dims if isinstance(dims, str) else
+                   f"{t.name}: no single executed axis is tracked along each of "
+                   f"{', '.join(d.name for d in base.mean_over)}"
+                   if any(along.count(d.name) != 1 for d in base.mean_over) else None)
             try:
                 value = moved(exponent, {axis: ratios.get(axis, 1) for axis in exponent.axes}, t.name, base.value)
             except OpenBranchConstants as error:
@@ -5013,22 +5161,19 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
             if why is not None:
                 unmeasured[p.source] = why
                 continue
-            means = tuple((layout.index(d), model.dim_size(d)) for d in base.mean_over)
-            features = tuple(k for k, d in enumerate(layout) if isinstance(d, Dim))
-            reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), value, len(layout), means,
-                                                             features))
+            means = tuple((along.index(d.name), model.dim_size(d)) for d in base.mean_over)
+            reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), value, len(along), means))
     margins: dict[str, tuple[float, ...]] = {}
     for source, found in reads.items():
         def margin(op, xs, found=found) -> float | str:
             ratios = []
-            for i, value, rank, means, features in found[op]:
+            for i, value, rank, means in found[op]:
                 x = xs[i].double()
                 if x.ndim != rank or not bool(x.isfinite().all()):
                     return math.nan
-                sizes = [x.shape[k] for k in features]
-                if unverified := [k for k, size in means if x.shape[k] != size or sizes.count(size) != 1]:
-                    return (f"{op.inputs[i].name}: its axis {unverified[0]} of {tuple(x.shape)} is not identified as "
-                            "the one its mean is over (another feature axis of its size could be swapped with it)")
+                if unsized := [k for k, size in means if x.shape[k] != size]:
+                    return (f"{op.inputs[i].name}: its axis {unsized[0]} of {tuple(x.shape)}, tracked along its mean's "
+                            "dim, is not that dim's size at the build")
                 axes = tuple(k for k, _ in means)
                 ratios += [_scaled_rms(y) / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
             return math.nan if any(map(math.isnan, ratios)) else min(ratios)    # a NaN refutes; min() would skip it

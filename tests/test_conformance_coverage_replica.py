@@ -12,6 +12,7 @@ import math
 from fractions import Fraction
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, finite_width
 from tensor_engine.assumptions import BALANCED_EXPOSURE
@@ -255,18 +256,35 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
 WIDTH_TARGETS = (8, 16, 32)     # the release demo's width targets over the base
 
 
+def _run_readings(target) -> dict:
+    """`build_readings` of ``target``'s build read as a run reads its own: its seed-0 draw (`UserModule._recorded`)
+    traced as a `RunModule` and observed on one eager forward of its example (`observed.observed`)."""
+    from tensor_engine.observed import observed
+    from tensor_engine.validate import _held_multipliers, build_readings, run_reader
+    instance, _, multipliers = target._recorded(0, False)
+    inputs = target.example(instance)
+    with _held_multipliers(multipliers):
+        run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules,
+                                instance, inputs, target.scale)
+        with torch.no_grad(), observed(found) as forward:
+            instance(*inputs)
+    run.forwards[0] = forward
+    return build_readings(run, seeds=1, first_seed=0)
+
+
 @functools.cache
 def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict, frozenset, frozenset]:
-    """``model``'s premise readings at ``ratio`` x the base width (`premise_readings`, base values' on the base build,
-    the example's ids declared the data), the premises they hold, and each divisor's own rows held there
-    (`divisor_rows`: evidence placing the build on a branch without its location). ``planted``: that check's reading
-    refuting its first site (margins 0)."""
-    from tensor_engine.validate import CheckReading, UserModule, divisor_rows, premise_readings
+    """``model``'s premise readings at ``ratio`` x the base width through a run's own reader (`_run_readings`, a base
+    value's also at the base build, `transferable`; the example's ids declared the data): a test of that machinery,
+    not evidence for a release run. The premises they hold, and each divisor's own rows held there (`divisor_rows`:
+    evidence placing the build on a branch without its location). ``planted``: that check's reading refuting its
+    first site (margins 0)."""
+    from tensor_engine.validate import CheckReading, UserModule, divisor_rows, transferable
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
     target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
                         inputs_are_data=True, scale={"width": traced.bases["width"] * ratio})
-    readings = premise_readings(target, dataclasses.replace(target, scale=None))
+    readings = transferable(_run_readings(target), _run_readings(dataclasses.replace(target, scale=None)), True)
     if planted is not None:
         reading = readings[planted]
         site = min(reading.margins)
@@ -295,7 +313,7 @@ def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
 @pytest.mark.parametrize("ratio", WIDTH_TARGETS)
 def test_width_targets_apply_once_their_premises_hold(model, ratio):
     """At ``ratio`` x the base width (every other axis at its base) each premise check the derivation's located
-    crossovers name holds (`premise_readings`, on the example's ids declared the data), and with that evidence and each
+    crossovers name holds (`_evidence`, on the example's ids declared the data), and with that evidence and each
     divisor's own rows every rule applies every coefficient (`require_branch`); without it some rule refuses."""
     readings, premises, rows = _evidence(model, ratio)
     assert all(r.confirmed for r in readings.values()), {check: (r.refuted, dict(r.unmeasured), dict(r.partial))

@@ -32,7 +32,10 @@ from torch.distributed.checkpoint.state_dict import (
 )
 import torch.nn.functional as F
 
-from . import arms, sweep
+from tensor_engine.errors import DerivationError
+from tensor_engine.observed import observed
+
+from . import arms, premises, sweep
 from .config import RunConfig
 from .data import Order, Shards
 
@@ -227,11 +230,12 @@ def _keep(path, names):
             shutil.rmtree(old)
 
 
-def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world, ema=None):
+def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world, ema=None, evidence=None):
     """Write ``step_N`` atomically: every rank writes into ``step_N.tmp``, which rank 0 renames once all files exist.
 
     ``log_bytes`` is the length of ``log.jsonl`` that belongs to this checkpoint; a resume truncates the log to it.
-    ``ema`` is the weight EMA ({name: fp32 tensor}), replicated like the DDP model, or None.
+    ``ema`` is the weight EMA ({name: fp32 tensor}), replicated like the DDP model, or None. ``evidence``: the run's
+    premise evidence from its own init read, with its provenance (`premises`), or None.
     """
     target = path / f"step_{step}"
     partial = path / f"{target.name}.tmp"
@@ -260,6 +264,7 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world, ema
             partial / "meta.json",
             json.dumps({
                 "step": step, "gpu_seconds": gpu_seconds, "world": world, "log_bytes": log_bytes, "stateless": stateless,
+                "premises": evidence,
             }),
         )
         _sync(partial)
@@ -325,13 +330,14 @@ def _unusable(candidate):
 
 
 def _load(path, model, optimizer, rank, world, ema=None):
-    """Restore the newest usable checkpoint; returns its step, GPU seconds and log length (zeros without one).
+    """Restore the newest usable checkpoint; returns its step, GPU seconds, log length and premise evidence (zeros and
+    None without one).
 
     ``ema`` is filled in place from the checkpoint; without a checkpoint it keeps its step-0 value.
     """
     names = _manifest(path)
     if not names:
-        return 0, 0.0, 0
+        return 0, 0.0, 0, None
     target = None
     for name in names:
         reason = _unusable(path / name)
@@ -371,7 +377,7 @@ def _load(path, model, optimizer, rank, world, ema=None):
         torch.cuda.set_rng_state(rng["cuda"])
     np.random.set_state(rng["numpy"])
     random.setstate(rng["python"])
-    return meta["step"], meta["gpu_seconds"], meta["log_bytes"]
+    return meta["step"], meta["gpu_seconds"], meta["log_bytes"], meta["premises"]
 
 
 def _final_config(cfg):
@@ -397,6 +403,23 @@ def topology(cfg, world):
         return (f"{cfg.name} names {cfg.nodes} nodes of {cfg.ranks_per_node} ranks; the job has {nodes} nodes, "
                 f"{local} ranks per node and {world} in all")
     return None
+
+
+def _require(cfg, info, evidence, missing=""):
+    """Refuse the run where its coefficients rest on a premise ``evidence`` does not hold (None: none, ``missing``
+    says why)."""
+    found = ({}, {}) if evidence is None else (evidence["confirmed"], evidence["reference_confirmed"])
+    try:
+        premises.require_premises(cfg, info, frozenset(found[0]), frozenset(found[1]))
+    except DerivationError as error:
+        raise DerivationError(f"{error}{f' ({missing})' if evidence is None else ''}") from error
+
+
+def _compile(cfg, stacks):
+    """``stacks`` compiled where ``cfg`` says."""
+    if cfg.compile:
+        for block in stacks:
+            block.compile()
 
 
 def main(path):
@@ -455,13 +478,16 @@ def main(path):
         )
     order = Order(train.windows(cfg.seq), cfg.seed)
     model = arms.run_model(cfg)
-    # an engine arm's premise checks read the run's first windows in its order (`arms.premises_confirmed`)
-    data = None if cfg.arm in {"sp", "mup"} else torch.from_numpy(np.stack(
-        [train.window(order.index(k), cfg.seq)[:-1] for k in range(min(arms.TRACE_BATCH, train.windows(cfg.seq)))]))
-    info = arms.initialize(cfg, model, data, device, arms.param_dtype(cfg, world, device))
+    info = arms.initialize(cfg, model)
+    engine_arm = cfg.arm not in {"sp", "mup"}
+    drawn = premises.init_digest(model) if engine_arm else None     # the draw, before any forward
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
+    # an engine arm's premises are read on its own first forwards (`premises`), before any wrapper shards the model
+    reader = premises.reader(cfg, model, device) if engine_arm else None
+    commit, edits = git_commit(), git_edits()
+    source = premises.source(cfg, commit, edits) if engine_arm else None
     # the groups before the wrappers below add hooks (setup checks the traced forward), kept by parameter name
     names = {id(parameter): name for name, parameter in model.named_parameters()}
     groups = [{**group, "params": [names[id(parameter)] for parameter in group["params"]]}
@@ -472,9 +498,8 @@ def main(path):
 
         for block in stacks:
             checkpoint(block)
-    if cfg.compile:
-        for block in stacks:
-            block.compile()
+    if reader is None:     # a read forward runs eager: its observers see each call
+        _compile(cfg, stacks)
     if world > 1:
         if cfg.parallel == "fsdp":
             from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
@@ -504,7 +529,15 @@ def main(path):
     params = {name: p for name, p in group_model.named_parameters() if p.requires_grad}
     ema = {name: p.detach().float().clone() for name, p in params.items()} if cfg.ema_halflife else {}
     decay = 2 ** (-1 / cfg.ema_halflife) if cfg.ema_halflife else None
-    start_step, elapsed, log_bytes = _load(run / "ckpt", model, optimizer, rank, world, ema)
+    start_step, elapsed, log_bytes, carried = _load(run / "ckpt", model, optimizer, rank, world, ema)
+    evidence = None
+    if reader is not None and start_step:     # resumed: the evidence is this draw's own init read, carried
+        evidence = carried if carried is not None and premises.same(carried["source"], source) \
+            and carried["init_digest"] == drawn else None
+        _require(cfg, info, evidence, "the checkpoint carries no premise evidence of this run's draw (seed, code, "
+                 "init digest)")
+        reader = None
+        _compile(cfg, stacks)     # no forward is read any more
     log_path = run / "log.jsonl"
     if rank == 0:
         _rewind(log_path, log_bytes)
@@ -522,7 +555,7 @@ def main(path):
             _log(log_path, {"kind": "ckpt", "step": step, "reason": reason})
             _sync(log_path)
         log_length = log_path.stat().st_size if rank == 0 else None
-        _save(run / "ckpt", model, optimizer, step, gpu_seconds, log_length, rank, world, ema)
+        _save(run / "ckpt", model, optimizer, step, gpu_seconds, log_length, rank, world, ema, evidence)
         last_saved = step
 
     total_params, nonembedding = arms.parameter_counts(model)
@@ -535,14 +568,14 @@ def main(path):
                 "flops_per_token": arms.flops_per_token(cfg, model),
                 "params": total_params,
                 "nonembedding_params": nonembedding,
-                "git_commit": git_commit(),
+                "git_commit": commit,
                 "torch": torch.__version__,
                 "cuda": torch.version.cuda,
                 "device": str(device),
                 "world": world,
                 "parallel_runtime": cfg.parallel if world > 1 else "single",
                 "engine": {
-                    key: info[key] for key in ("stated", "groups", "premise_evidence") if key in info
+                    key: info[key] for key in ("stated", "groups") if key in info
                 },
                 "resumed_from": start_step or None,
                 "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
@@ -569,6 +602,7 @@ def main(path):
             local_indices = Order.rank_slice(indices, rank, world)
             losses = []
             indexer_losses = []
+            read = reader is not None and step == 0
             for micro in range(accumulation):
                 part = local_indices[micro * cfg.micro_seqs : (micro + 1) * cfg.micro_seqs]
                 inputs, targets = _batch(train, order, part, cfg.seq, device)
@@ -582,12 +616,29 @@ def main(path):
                     sync,
                     arms.autocast(device),
                 ):
-                    logits = model(inputs)
+                    with observed(reader.found) if read else nullcontext() as forward:
+                        logits = model(inputs)
                     loss, indexer_terms = training_loss(model, logits, targets)
                     indexer_loss = sum(indexer_terms, logits.new_zeros(()))
                 ((loss + indexer_loss) / accumulation).backward()
                 losses.append(loss.detach())
                 indexer_losses.append(indexer_loss.detach())
+                if read:
+                    reader.read(forward)
+            if read:    # the gate, before the first optimizer step
+                windows = (f"step 0's {accumulation} micro-batches of {cfg.micro_seqs} windows on each of {world} "
+                           f"ranks, {device.type}{' under BF16 autocast' if device.type == 'cuda' else ''}, "
+                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained")
+                confirmed, reference_confirmed, record = premises.evidence(
+                    cfg, root, source, drawn, premises.gathered(reader.readings, world), windows)
+                evidence = {"source": source, "init_digest": drawn, "confirmed": sorted(confirmed),
+                            "reference_confirmed": sorted(reference_confirmed)}
+                if rank == 0:
+                    _write_durable(run / premises.RECORD, json.dumps(record, indent=1))
+                    _log(log_path, {"kind": "premises", **evidence, "windows": windows})
+                _require(cfg, info, evidence)
+                reader = None
+                _compile(cfg, stacks)     # no forward is read any more
             mean_loss = torch.stack(losses).mean()
             mean_indexer_loss = torch.stack(indexer_losses).mean()
             if world > 1:

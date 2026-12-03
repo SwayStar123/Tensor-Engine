@@ -342,7 +342,7 @@ PLANTS = {
                                                             lambda: _held()(LOGITS, 1, 2), raises=U),
     "tensor_engine.validate:_HeldObjective._draw": Plant(lambda: _held(MSE)._draw(LOGITS),
                                                          lambda: _held(MSE, TARGETS)._draw(LOGITS), raises=ValueError),
-    "tensor_engine.validate:_ModuleRecorder.__init__": Plant(lambda: _recorder(torch.relu, torch.relu),
+    "tensor_engine.validate:_stacks_of": Plant(lambda: _recorder(torch.relu, torch.relu),
                                                              lambda: _recorder(None, None), raises=U),
     "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, (), [(None, None), (1,)], U),
     "tensor_engine.validate:_ModuleRecorder.laid_out": guards(_laid_out, (ROLES,), [(("batch", "pos", "other"),)], U),

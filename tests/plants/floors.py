@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from torch import fx
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import FLOOR_ROWS_CHECK, floor_attained, lower_premise
+from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, floor_attained, lower_premise
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
@@ -21,8 +21,9 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
                                             require_factor_branch)
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (CheckReading, ShippedModel, UserModule, _both, _checked_mode, _configuration, _Entries, _on_build,
-                                   _Same, divisor_rows, floor_branch, premise_readings, upstream_floor_rows)
+from tensor_engine.validate import (CheckReading, ShippedModel, UserModule, _checked_mode, _configuration, _Entries,
+                                   _on_build, _Same, build_readings, divisor_rows, floor_branch, merged,
+                                   premise_readings, transferable, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
@@ -112,17 +113,19 @@ def _floor_bound() -> ShippedModel:
     return ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4)
 
 
-def _upstream(input_factor: float):
+def _upstream_model(input_factor: float) -> ShippedModel:
+    """h's floored rows below its epsilon at ``input_factor`` 1e-5."""
     d = derive_for(eps._premised(input_factor), ADAM)
-    return upstream_floor_rows(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
-                               seeds=eps.SEEDS)
+    return ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True)
+
+
+def _upstream(input_factor: float):
+    return upstream_floor_rows(_upstream_model(input_factor), seeds=eps.SEEDS)
 
 
 def _readings(input_factor: float):
-    """`premise_readings` of `_upstream`'s model: h's rows refute its premise at ``input_factor`` 1e-5."""
-    d = derive_for(eps._premised(input_factor), ADAM)
-    return premise_readings(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
-                            seeds=eps.SEEDS)
+    """`premise_readings` of `_upstream_model`: h's rows refute its premise at ``input_factor`` 1e-5."""
+    return premise_readings(_upstream_model(input_factor), seeds=eps.SEEDS)
 
 
 def _logit_range(**options):
@@ -220,12 +223,14 @@ def _scaled_branch(width: int):
     return floor_branch(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale=scale), seeds=1)
 
 
-def _reread(seed: int):
-    """`UserModule._recorded` of `_LatentModule`'s own seed-0 draw, read in place at ``seed`` (an instance is one draw:
-    refused off seed 0)."""
-    build, example, traced, d, rules = eps._latent_traced(None)
-    drawn = UserModule(build, example, traced, d, rules)._recorded(0, False)[0]
-    return UserModule(build, example, traced, d, rules, instance=drawn)._recorded(seed, False)
+def _merged(at_base: CheckReading, at_build: CheckReading) -> CheckReading:
+    return merged([("base build", at_base), ("target build", at_build)])
+
+
+def _transferable(at_base: CheckReading | None):
+    """A Sinkhorn's reading at a target off the base build, with ``at_base`` its base build's (None: unread)."""
+    return transferable({SINKHORN_RANGE_CHECK: CheckReading({"s": (2.0,)}, {})},
+                        None if at_base is None else {SINKHORN_RANGE_CHECK: at_base}, True)
 
 
 def _unexecuted():
@@ -292,15 +297,24 @@ PLANTS = {
         lambda: _readings(1e-5), lambda: _readings(1.0),
         fired=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].refuted == ("h",),
         silent=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].confirmed),
-    "tensor_engine.validate:UserModule._recorded": Plant(lambda: _reread(1), lambda: _reread(0), raises=ValueError),
     # a premise holds only where it holds at both builds: a refusal or a gap at either one stands
-    "tensor_engine.validate:_both": (
-        Plant(lambda: _both(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (0.5,)}, {})),
-              lambda: _both(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
+    "tensor_engine.validate:merged": (
+        Plant(lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (0.5,)}, {})),
+              lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
               fired=lambda found: found.refuted == ("s",)),
-        Plant(lambda: _both(CheckReading({}, {"s": "no consumer"}), CheckReading({"s": (1.5,)}, {})),
-              lambda: _both(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
+        Plant(lambda: _merged(CheckReading({}, {"s": "no consumer"}), CheckReading({"s": (1.5,)}, {})),
+              lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
               fired=lambda found: found.unmeasured == {"s": "base build: no consumer"})),
+    # off the base build a base value's premise needs the base build's reading: none read holds nowhere
+    "tensor_engine.validate:transferable": Plant(
+        lambda: _transferable(None), lambda: _transferable(CheckReading({"s": (2.0,)}, {})),
+        fired=lambda found: "not read at the base build" in found[SINKHORN_RANGE_CHECK].unmeasured["s"],
+        silent=lambda found: found[SINKHORN_RANGE_CHECK].confirmed),
+    "tensor_engine.validate:build_readings": Plant(
+        lambda: build_readings(_upstream_model(1e-5), seeds=eps.SEEDS),
+        lambda: build_readings(_upstream_model(1.0), seeds=eps.SEEDS),
+        fired=lambda found: found[FLOOR_ROWS_CHECK].refuted == ("h",),
+        silent=lambda found: found[FLOOR_ROWS_CHECK].confirmed),
     "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
                                                    raises=ValueError),
     "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),

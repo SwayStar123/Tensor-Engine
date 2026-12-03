@@ -259,11 +259,10 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: floored norms
-    by `validate.upstream_floor_rows` on the build at ``ratios`` (a reading of another build confirms nothing here),
-    Sinkhorns by `validate.sinkhorn_logit_range` and pools by `validate.pool_output_floor` on the base build (their
-    premise is about the base value the location is placed from); only these confirm a premised location
-    (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
+    ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: each premise
+    read at the build at ``ratios`` (a reading of another build confirms nothing here), a base value's (Sinkhorns,
+    pools) also at the base build, which places the location (`validate.transferable`: both required); only these
+    confirm a premised location (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`)."""

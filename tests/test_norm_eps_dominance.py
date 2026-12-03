@@ -179,6 +179,8 @@ class Replayed:
     def dim_size(self, d):
         return d.base_size
 
+    executed_dims = staticmethod(ShippedModel.executed_dims)
+
 
 def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
     shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
@@ -2559,15 +2561,42 @@ def _premised_mhc(write: str = "sigmoid", **options):
     return derive_for(g, ADAM)
 
 
-def test_a_mean_over_copies_is_unread_where_a_channel_axis_has_the_copies_size():
-    """Four copies of a width-4 stream: copies and channels have one size, so a swap of the two keeps rank and shape
-    (copies [+1, -1] per channel average to 0 over copies, not over channels). The mean's axis is not identified: the
-    Sinkhorn's premise is unmeasured, not held; at width 32 it is read."""
+@pytest.mark.parametrize("provenance", ["executor", "swapped", "none"])
+def test_a_mean_over_copies_is_read_along_the_axis_its_provenance_places_the_copies(provenance):
+    """Four copies of a width-4 stream, each +-1e3 alternating over copies and constant over channels: copies and
+    channels have one size, so shape cannot tell the two axes apart. The mean over copies (zero here) is read along
+    the axis the model's provenance places the copies dim (`executed_dims`): the executor's layout refutes; a
+    provenance naming the channel axis reads a mean of 1e3 there; none leaves the premise unread."""
+    from tensor_engine.validate import _base_blocks, sinkhorn_logit_range
     g = _mhc(eps=1e-6, final="l2", width=4)
     g.base_depths["stream"] = BLOCKS
-    reading = _logit_range(derive_for(g, ADAM))
-    assert "B" not in reading.held and "is not identified as the one its mean is over" in reading.unmeasured["B"]
-    assert "B" in _logit_range(_premised_mhc(logit_scale=0.05)).held
+    d = derive_for(g, ADAM)
+    copies = d.graph.tensors["stream"].dims[-2]
+
+    def laid_out(t):
+        dims = ShippedModel.executed_dims(t)
+        x = torch.full([4 if dim is None else dim.base_size for dim in dims], 1e3, dtype=torch.float64)
+        if copies in dims:
+            k = dims.index(copies)
+            x = x * (-1.0) ** torch.arange(copies.base_size).reshape([-1] + [1] * (x.ndim - k - 1))
+        return torch.zeros_like(x) if t is d.graph.tensors["B"].producer.inputs[0] else x
+
+    class Provenance(Replayed):
+        def executed_dims(self, t):
+            found = list(ShippedModel.executed_dims(t))
+            if provenance == "none":
+                return f"{t.name}: the trace recorded no layout of its axes"
+            if provenance == "swapped" and copies in found:
+                k = found.index(copies)
+                found[k], found[k + 1] = found[k + 1], found[k]
+            return tuple(found)
+    found = sinkhorn_logit_range(Provenance(d, lambda ops, seed: {
+        op: [(tuple(laid_out(t) for t in op.inputs), None, None)] * _base_blocks(d.graph, op) for op in ops}), seeds=1)
+    if provenance == "none":
+        assert "B" not in found.held and "recorded no layout" in found.unmeasured["B"]
+    else:
+        assert ("B" in found.held) == (provenance == "swapped"), found
+        assert ("B" in found.refuted) == (provenance == "executor"), found
 
 
 def _logit_range(d):
@@ -3093,24 +3122,32 @@ def _clipped_to_a_floor_premise():
     return derive_for(g, ADAM)
 
 
-def test_premise_readings_read_each_check_on_the_build_its_premise_is_about(monkeypatch):
-    """Every premise check is read (`assumptions.PREMISE_CHECKS`): floored rows on the target's own build, a Sinkhorn's
-    and a pool's on the base build (their premise is about the base value, `parameterization.require_branch`)."""
+@pytest.mark.parametrize("base", ["none", "held", "refuted"])
+def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeypatch, base):
+    """Every premise check is read (`assumptions.PREMISE_CHECKS`) at the target's build; off the base build a
+    Sinkhorn's or a pool's (a premise about the base value, `parameterization.require_branch`) holds only where the
+    base build's reading holds it too: without one it is unmeasured, not held; floored rows need the target's alone."""
     from types import SimpleNamespace
 
     from tensor_engine import validate
-    from tensor_engine.assumptions import FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK, PREMISE_CHECKS, SINKHORN_RANGE_CHECK
+    from tensor_engine.assumptions import PREMISE_CHECKS
     assert set(validate.PREMISE_READINGS) == set(PREMISE_CHECKS)
-    seen = {}
+    target = SimpleNamespace(derivation=None, ratios={"width": 2})
+    at_base = SimpleNamespace(derivation=None, ratios={})
     for check, (_, on_base) in list(validate.PREMISE_READINGS.items()):
-        def read(model, check=check, **options):
-            seen[check] = model
-            return validate.CheckReading({}, {})
+        def read(model, **options):
+            return validate.CheckReading({"s": (0.5 if model is at_base and base == "refuted" else 2.0,)}, {})
         monkeypatch.setitem(validate.PREMISE_READINGS, check, (read, on_base))
     monkeypatch.setattr(validate, "_premised", lambda d: {None: [SimpleNamespace(check=c) for c in PREMISE_CHECKS]})
-    target, base = SimpleNamespace(derivation=None), SimpleNamespace(derivation=None)
-    assert set(validate.premise_readings(target, base)) == set(PREMISE_CHECKS)
-    assert seen == {FLOOR_ROWS_CHECK: target, SINKHORN_RANGE_CHECK: base, POOL_OUTPUT_CHECK: base}
+    found = validate.premise_readings(target, None if base == "none" else at_base)
+    assert set(found) == set(PREMISE_CHECKS)
+    for check, reading in found.items():
+        on_base = validate.PREMISE_READINGS[check][1]
+        assert (reading.held == {"s"}) == (not on_base or base == "held"), (check, reading)
+        if on_base and base == "none":
+            assert "not read at the base build" in reading.unmeasured["s"]
+    on_base = validate.premise_readings(at_base)      # the base build is its own evidence
+    assert all(r.held == (set() if base == "refuted" else {"s"}) for r in on_base.values()), on_base
 
 
 def test_a_refuted_inherited_floor_premise_is_not_held_over():
