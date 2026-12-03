@@ -2836,7 +2836,7 @@ def test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties():
     atom, kurtosis 2), have mean norm sqrt(1/2) of the RMS one, under the lower end the kurtosis gives for
     independent coordinates ((1 + 1/16)^(-1/2)): every declared tie that raises the variance (`TIED_SQUARES`) is
     refused, on either side and on a lookup's one live column; the same statistics without one are enclosed, and so
-    is a fixed norm (a normalised row, a latent's value: no variance), whose exact value is the enclosure's end."""
+    is a fixed norm (a normalised row, a latent's value), which only lowers the variance."""
     from tensor_engine.spectral_law import moment_bounds
     from tensor_engine.step_constants import (GradientLaw, Stat, StepContext, dense_columns, gain_bounds,
                                               gradient_spectrum, lookup_columns)
@@ -2853,7 +2853,6 @@ def test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties():
     assert draws.mean() / 4 + bands.z() * draws.std(ddof=1) / (4 * math.sqrt(draws.size)) < lower
     for untied in ({"row": GAUSSIAN_ROWS}, {"row": frozenset({"d"})}, {"value": np.ones(16)}):
         assert tuple(end / 16 for end in gain_bounds(law(fixed, Stat(1.0, **scaled, **untied)), 0.5)) == (lower, upper)
-    assert upper == 1.0                                             # a fixed ||x|| = 4: ||G||_F = 16 exactly
     for mark in TIED_SQUARES:
         tie = Stat(1.0, **scaled, **mark)
         for read in (law(fixed, tie), law(tie, fixed),

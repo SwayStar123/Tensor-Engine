@@ -1126,10 +1126,8 @@ KURTOSIS_NORM = Stated(
     "(`spectral_law.moment_bounds`), n the side's effective size. A fixed norm or a latent's value only lowers the "
     "variance. Refused where the law declares what raises it: a scale the coordinates share (a rows' atom, rows of "
     "a shared scale, a gate; on a signal, a product with a tensor with a gate or a rows' atom) or a covariance "
-    "along fixed axes. Not carried, so outside the enclosure: what a signal's other rules multiply it by without "
-    "declaring it (a normalisation's 1 / ||x|| over n' entries and the direction it removes, a factor with rows of "
-    "a shared scale: O(1 / n') of the squared norm's mean square against the kurtosis's (kurt - 1) / n; a "
-    "position-wise map's derivative at a gated input)")
+    "along fixed axes. Outside the enclosure: scales a signal's other rules multiply it by without declaring them "
+    "(O(1 / n') of the mean square, n' a normalisation's entries; todo O17 b)")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
 
