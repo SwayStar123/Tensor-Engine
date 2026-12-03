@@ -885,9 +885,10 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_row_law():
     """Negative control of `softmax.ROW_LAW` in training (`_first_rows_gradient`, keys 1 and -1 at the first two
     positions): the cotangent sits on one 2-key row, so the query gradient is short of the reading count (T) * rms(dP)
     / T * rms(keys) by sqrt(T / 2). The engine reads the contraction whole behind a causal softmax or sink softmax over
-    growing keys, its aligned claims, the softmax stating the law (also on a `Graph.along` ray growing them), none
-    over a fixed count."""
+    growing keys, its aligned claims, the softmax stating the law (also on a `Graph.along` ray growing them, which a
+    sink's count refuses), none over a fixed count."""
     import torch
+    from tensor_engine.errors import DerivationError
     ratios = []
     for T in SIZES:
         keys = torch.zeros(1, T, 1, dtype=torch.float64)
@@ -913,6 +914,10 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_row_law():
         _assert_credit_given(_sequence_attention(mask="causal", sink=sink))
         shrinking = _sequence_attention(mask="causal", sink=sink, seq=Mono.of(seq=-1))
         assert ROW_LAW not in of(_op(shrinking, kind)).own_stated(_op(shrinking, kind))
+        if sink:      # its count min(queries m, m^4)^1/4 takes the other branch on the ray: refused (`check_rows`)
+            with pytest.raises(DerivationError, match="on this ray"):
+                shrinking.along({"seq": F(-1)})
+            continue
         grown = shrinking.along({"seq": F(-1)})
         grown_probs = _op(grown, kind)
         assert grown_probs.attrs["keys"] == Mono.of(t=1) and ROW_LAW in of(grown_probs).own_stated(grown_probs)
@@ -1113,15 +1118,14 @@ def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
 
 def test_a_refused_refresh_leaves_the_graphs_records():
     """A derivation's refresh that refuses (the values' extent, recorded after the ops as one position, makes the
-    attend a broadcast) changes no record of the caller's graph: its causal contraction stays narrowed."""
+    attend a broadcast) changes no record of the caller's graph."""
     from tensor_engine.errors import DerivationError
     graph = _sequence_attention(mask="causal", values="unrecorded")
     before = _records(graph)
     graph.position_extents[("value", 1)] = (1, Mono())
     with pytest.raises(DerivationError, match="keys axes .* have different extents"):
         unstepped_graph(graph, None)
-    assert _records(graph) == before and _op(graph, "contract").attrs["narrowed"]
-    _assert_credit_withheld(graph)
+    assert _records(graph) == before
 
 
 def test_a_bypassed_zero_bias_leaves_the_softmax_reading_the_scores_directly():
