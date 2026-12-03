@@ -216,21 +216,21 @@ def test_a_readings_forward_rows_take_the_reach_of_the_derivation_they_come_from
     the coordinate check's law for the write are derived (1e2cd51: mixed, unbounded)."""
     _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
     reading = validate.first_step_reading(d, ADAM)[1] if step == 1 else validate.held_reading(d)
-    parent, evaluation = reading.reach_on
-    assert reading is not d and parent is d
+    assert reading is not d
     reached, sampled = reading.crossover_reach("width"), crossover.CYCLE_PERSISTS in reading.stated
     assert crossover.CROSSOVER_PROBE in reading.stated and crossover.CROSSOVER_PROBE not in d.stated
     assert gate.step_reach(d, ADAM, "width", step) == (reached, sampled)
-    own, theirs = d.crossover_reach("width"), evaluation.crossover_reach("width")
-    assert {key: found for key, found in reached.items() if key[0] == "forward"} == {
-        key: found for key, found in own.items() if key[0] == "forward"}
-    assert {key: found for key, found in reached.items() if key[0] == "delta"} == {
-        key: found for key, found in theirs.items() if key[0] == "delta"}
-    assert [(r.direction, r.crossover.crossover < RATIOS[0]) for r in reached[WRITE]] == [(LOWERS, True)]
     x = tuple(np.log(np.array(RATIOS, dtype=float)))
     low, high = gate._shift(reached[WRITE], RATIOS, x, sampled)
     assert math.isfinite(low) and low < 0 and high == 0
     assert coord.row_law(reached[WRITE])[0] == LOWERS and coord.row_law(reached[WRITE])[3] is None
+    assert [(r.direction, r.crossover.crossover < RATIOS[0]) for r in reached[WRITE]] == [(LOWERS, True)]
+    parent, evaluation = reading.reach_on
+    own, theirs = parent.crossover_reach("width"), evaluation.crossover_reach("width")
+    assert parent is d and {key: found for key, found in reached.items() if key[0] == "forward"} == {
+        key: found for key, found in own.items() if key[0] == "forward"}
+    assert {key: found for key, found in reached.items() if key[0] == "delta"} == {
+        key: found for key, found in theirs.items() if key[0] == "delta"}
 
 
 def test_a_readings_forward_probe_states_its_premises_on_the_reading(monkeypatch):
