@@ -3,6 +3,8 @@ streams (mHC) has its second moments along the stream axis and unit scaling's op
 (the AttnRes stack, which has no such read, is checked the same way).
 Every expectation is the engine's prediction against the executed `GraphModel`, within the sampling band of the inits
 (`tests.bands.mean_rel`, Bonferroni over the tensors compared)."""
+import itertools
+import math
 from dataclasses import replace
 from fractions import Fraction
 
@@ -22,7 +24,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives import norm
 from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS, STREAM_MOMENTS, Mix
-from tensor_engine.primitives.reshape import Reshape
+from tensor_engine.primitives.reshape import Reshape, _function_of
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -241,6 +243,18 @@ def _centred_unread(kind: str) -> Graph:
     return g
 
 
+def _folded() -> Graph:
+    """Gates reading a fresh map's d outputs sliced into (n, d) without a selection: positions folded into a fixed n
+    (the frontend's traced `x.view(B, T // 4, 4, C)`), which `GraphModel` does not execute."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    folded = g.slice(g.linear(x, d, "W"), (n, d), "fold")
+    g.loss(g.linear(g.mix(g.act(g.linear(x, (n,), "W_gate"), "sigmoid", name="gate"), folded, n, "read"), vocab,
+                    "head"), CROSS_ENTROPY)
+    return g
+
+
 # name: (graph, base sizes, ratios, blocks per stream)
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {"width": 1.0}, {}),
@@ -274,6 +288,7 @@ CASES = {
        for kind in ("normed", "biased", "sinkhorn", "rows")},
     "carved_layernorm": (lambda: _carved("layernorm"), BASE | {"d": 16, "k": 4, "c": 8, "c2": 8}, {"width": 1.0}, {}),
     "carved_sinkhorn": (lambda: _carved("sinkhorn"), BASE | {"k": 16, "c": 16, "c2": 16}, {"width": 1.0}, {}),
+    "folded_read": (_folded, BASE, {"width": 1.0}, {}),
     **{f"routed_{values}": (lambda values=values: _routed(values), BASE | {"k": 2}, {"width": 1.0}, {})
        for values in ("copies", "fresh")},
     **{f"unread_{kind}": (lambda kind=kind: _centred_unread(kind), BASE | {"n": 2 if kind == "paired" else 4, "one": 1},
@@ -617,3 +632,28 @@ def test_a_layer_norm_over_a_growing_group_of_underived_mean_states_its_zero_rea
     model = GraphModel(g, d_, parameterize(d_, ADAM), Shape(BASE, {"width": 1.0}, {}))
     model.predicted_rms(SEQ)
     assert UNDERIVED_MEAN in model.init_stated
+
+
+def test_positions_folded_into_a_fixed_axis_derive_no_along_along_it():
+    """The fold regroups no flat index of its input's features: its entries along n are positions (correlated by rho),
+    so no along is derived and the read is refused."""
+    with pytest.raises(DerivationError, match="read: mix reads the entries of fold along n as uncorrelated"):
+        _model("folded_read", False).predicted_rms(SEQ)
+
+
+def test_a_regroup_s_coordinate_is_a_function_of_given_axes_exactly_where_it_is():
+    """`reshape._function_of` against brute force over every pair of shapes of at most 3 axes of sizes at most 4 with
+    equal totals, every target axis and every set of given source axes."""
+    shapes = [s for k in (1, 2, 3) for s in itertools.product(range(1, 5), repeat=k)]
+    for sources, targets in itertools.product(shapes, shapes):
+        if math.prod(sources) != math.prod(targets):
+            continue
+        flat = np.arange(math.prod(sources))
+        source, target = np.unravel_index(flat, sources), np.unravel_index(flat, targets)
+        for given in itertools.product((False, True), repeat=len(sources)):
+            picked = [k for k, g in enumerate(given) if g]
+            key = np.ravel_multi_index([source[k] for k in picked], [sources[k] for k in picked]) if picked else 0 * flat
+            for k in range(len(targets)):
+                function = len(np.unique(key * targets[k] + target[k])) == len(np.unique(key))
+                chosen = [j == k for j in range(len(targets))]
+                assert _function_of(targets, chosen, sources, given) == function, (targets, k, sources, given)

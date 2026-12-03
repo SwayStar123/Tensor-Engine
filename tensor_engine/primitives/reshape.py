@@ -634,6 +634,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 sizes[k] = round(hi * sizes[k]) - round(lo * sizes[k])
         fixed_in, fixed_out = [not d.size.powers for d in x], [not d.size.powers for d in out]
         sizes_out = [ctx.size(d) for d in out]
+        if math.prod(sizes_out) != math.prod(sizes):        # positions folded into features: a regroup of no flat index
+            return False
         return (_function_of(sizes_out, fixed_out, sizes, fixed_in)
                 and _function_of(sizes, [not f for f in fixed_in], sizes_out, [not f for f in fixed_out]))
 
@@ -774,13 +776,24 @@ def _places(sizes) -> list[tuple[int, int]]:
 
 
 def _function_of(targets, chosen, sources, given) -> bool:
-    """Whether, in a row-major regroup of axes ``sources`` into ``targets``, the coordinate of every ``chosen`` target
-    axis is a function of the ``given`` source axes': its place values [a, b) lie within a run of given axes [L, T)
-    with L | a and b | T, so it is floor(f / a) mod (b / a) of their digits alone."""
+    """Whether, in a row-major regroup of axes ``sources`` into ``targets`` (equal totals), the coordinate of every
+    ``chosen`` target axis is a function of the ``given`` source axes': its place values [a, b) lie within the widest
+    run of given axes [L, T) (a size-1 axis has no digit, so it never breaks one) with L | a and b | T, so it is
+    floor(f / a) mod (b / a) of their digits alone."""
+    places = _places(sources)
+    given = [g or lo == hi for (lo, hi), g in zip(places, given)]
     for (a, b), pick in zip(_places(targets), chosen):
-        over = [(lo, hi, g) for (lo, hi), g in zip(_places(sources), given) if lo < b and hi > a and hi > lo]
-        if pick and b > a and (not all(g for *_, g in over)
-                               or a % min(lo for lo, *_ in over) or max(hi for _, hi, _ in over) % b):
+        if not pick or b == a:
+            continue
+        over = [k for k, (lo, hi) in enumerate(places) if lo < b and hi > a]
+        if not over or not all(given[k] for k in over):
+            return False
+        first, last = over[0], over[-1]
+        while first > 0 and given[first - 1]:
+            first -= 1
+        while last < len(places) - 1 and given[last + 1]:
+            last += 1
+        if a % places[last][0] or places[first][1] % b:
             return False
     return True
 
