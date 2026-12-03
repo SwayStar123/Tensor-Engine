@@ -206,15 +206,17 @@ def arrangement(t, keyed: dict) -> tuple | None:
         layout = ("batch", None, *t.dims)
     elif layout_lead(t) is None:
         return None
-    axes, positions = [], []
+    axes, positions, features = [], [], list(t.dims)
     for entry in layout:
         if _example_axis(entry):
             axes.append("batch")
-        elif not any(entry is d for d in t.dims):
+        elif entry not in features:
             positions.append(len(axes))
             axes.append(entry)
-        elif axes[-1:] != ["features"]:
-            axes.append("features")
+        else:
+            features.remove(entry)      # each dim once, as `layout_lead`
+            if axes[-1:] != ["features"]:
+                axes.append("features")
     if len(positions) == 1:
         axes[positions[0]] = None
     return tuple(axes)
