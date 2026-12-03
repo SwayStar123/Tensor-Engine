@@ -358,7 +358,9 @@ class Mix(Primitive):
         """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
         the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
         a stated assumption, not an unattained bound."""
-        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph, zero)
+        if claim.name == COEFFICIENT_GRADIENT.name:
+            return frozenset()
+        return super().unattained_inputs(op, claim, graph, zero)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

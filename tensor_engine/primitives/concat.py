@@ -19,8 +19,8 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, layout_of
 from ..rulelang import G, NOTHING, Absent, Each, Flag, If, Item, MaxOf, Under, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum, sign_symmetric_draw,
-                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_counts, visible_keys)
+                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
+                   sign_symmetric_draw, pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_counts, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility

@@ -532,8 +532,8 @@ class Primitive:
 
     def unattained_inputs(self, op, claim, graph, zero: frozenset[str]) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
-        upper bound only, where the op uses it in ``graph`` with the parameters ``zero`` zero at init. Default: all of them; a primitive whose backward results
-        differ in attainment returns fewer."""
+        upper bound only, where the op uses it in ``graph`` with the parameters ``zero`` zero at init. Default: all of
+        them; a primitive whose backward results differ in attainment returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
 
     def derived_extents(self, op, size) -> dict[str, int]:

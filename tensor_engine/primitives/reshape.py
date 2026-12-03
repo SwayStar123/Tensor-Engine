@@ -938,7 +938,8 @@ def _selected_size(index, source: Mono, exact: int | None, extent):
         if not grows and (limit := len(range(1)[index])) == len(range(max(2, abs(start or 0), abs(stop or 0)))[index]):
             count = limit
         return (source if grows else ONE), False, count
-    if not isinstance(index, (tuple, list)) or not all(isinstance(i, (int, np.integer, np.bool_)) for i in index):
+    if not isinstance(index, (tuple, list, np.ndarray)) or not all(isinstance(i, (int, np.integer, np.bool_))
+                                                                    for i in index):
         return None      # no integer or boolean table: its count is not derived
     table = np.asarray(index)
     if table.ndim != 1 or not table.size:
