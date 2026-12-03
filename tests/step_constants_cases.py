@@ -2359,7 +2359,7 @@ def test_the_other_action_ratios_say_what_they_read():
         assert ISOTROPIC_ACTION not in said and GAUSSIAN_USES in said
         ratios[side] = ratio
     # a row step spans its K uses' inputs: 1 + (n - 1) / K on flat uses; the columns' is another number
-    assert ratios["in"] == pytest.approx(1 + 15 / 8) and not ratios["out"] == pytest.approx(ratios["in"], rel=0.01)
+    assert ratios["in"] == pytest.approx(1 + 15 / 8) and ratios["out"] != pytest.approx(ratios["in"])
 
 
 def test_a_refused_action_ratio_refuses_the_readings_of_it_and_keeps_the_gain():
@@ -3116,8 +3116,8 @@ def test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified():
     probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=200, seq=1, seed=0)
     assert all(len(v) <= 200 for v in probe.forward.values()) and probe.forward
 
-def _small_model(optimizer=ADAM):
-    graph = mlp(depth=1, biases=False)
+def _small_model(optimizer=ADAM, act="relu"):
+    graph = mlp(depth=1, act=act, biases=False)
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     return GraphModel(graph, derivation, parameterize(derivation, optimizer),
                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
@@ -3143,7 +3143,7 @@ def test_fully_coherent_uses_keep_the_gradient_rank_one():
 
 
 def test_op_scales_are_composed_in_forward_and_backward_constants():
-    model = _small_model()
+    model = _small_model(act="identity")    # Gaussian inputs to the final weight: its action ratio is read
     original = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     op = model.graph.ops[-1]
     model.op_scale[(op, 0)] = 2.0

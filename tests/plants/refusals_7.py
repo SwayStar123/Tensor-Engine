@@ -909,7 +909,7 @@ def _scale_limit(table: bool):
     return SCALE.limit(_scale_op(table), model, [x], 0, "s")
 
 
-STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
+STAT = SimpleNamespace(along=None, abs_mean=1.0, kurt=3.0)
 SCALE_PLANTS = {
     "tensor_engine.primitives.scale:Scale.first_step": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
