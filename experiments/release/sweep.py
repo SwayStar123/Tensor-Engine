@@ -483,7 +483,7 @@ def premise_runs(config):
     runs = []
     for build in (trace_base(config), {axis: config["reference"][axis] for axis in axes}):
         run = {**config, **build, "stage": PREMISE, "tokens": config["batch_seqs"] * config["seq"], "eval_every": 0,
-               "nodes": 1, "ranks_per_node": GPUS_PER_NODE if world > 1 else 1}    # more than one rank: FSDP's
+               "nodes": 1, "ranks_per_node": min(world, GPUS_PER_NODE)}    # more than one rank: FSDP's
         if build != own and run not in runs:
             runs.append(run)
     return runs

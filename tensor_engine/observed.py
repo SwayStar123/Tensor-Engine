@@ -215,8 +215,10 @@ def observed(found: Observation) -> Iterator[Forward]:
                 forward.refuse(name, f"the forward's call {order} of {_named(key)} passes it by keyword, the "
                                      "trace's positionally")
         uses.paused = True
-        kept = {name: x.detach().clone() if isinstance(x, torch.Tensor) else x for name, x in at.items()}
-        uses.paused = False
+        try:
+            kept = {name: x.detach().clone() if isinstance(x, torch.Tensor) else x for name, x in at.items()}
+        finally:
+            uses.paused = False
         uses.open.append({name: x for name, x in at.items() if isinstance(x, torch.Tensor)})
         uses.uses.append({})
         return kept

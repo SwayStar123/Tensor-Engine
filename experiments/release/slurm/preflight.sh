@@ -32,7 +32,8 @@ premise_jobs() {
         list=$configs/$stage-premises-n1.list
         rm -f "$list"    # the sweep writes no list for a stage registering none
         "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage "$stage" --phase premises
-        [[ ! -f $list ]] || "${release_python[@]}" -m experiments.release.premises "$RELEASE_ROOT" "$list" >>"$pending"
+        [[ ! -f $list ]] || "${release_python[@]}" -m experiments.release.premises "$RELEASE_ROOT" "$list" \
+            $($dry && echo --dry) >>"$pending"
     done
     awk -F/ 'NF && !seen[$NF]++' "$pending" >"$pending.unique"    # one run, whichever stage lists it
     mv "$pending.unique" "$pending"

@@ -117,7 +117,7 @@ def test_an_engine_run_off_its_base_build_registers_its_premise_runs():
         assert (run["ranks_per_node"] > 1) == (config["nodes"] * config["ranks_per_node"] > 1)
         assert arms._engine_key(_cfg(run)) == arms._engine_key(_cfg(config))
     one_per_node = sweep.premise_runs({**config, "nodes": 2, "ranks_per_node": 1})    # reviewer's case: FSDP still
-    assert all(run["nodes"] == 1 and run["ranks_per_node"] > 1 for run in one_per_node)
+    assert all((run["nodes"], run["ranks_per_node"]) == (1, 2) for run in one_per_node)    # within the target's world
     assert sweep.premise_runs({**config, "arm": "sp"}) == []
     assert sweep.premise_runs(runs[0]) == [{**runs[1], "tokens": runs[0]["tokens"]}]
 
@@ -139,12 +139,15 @@ def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered
 
 def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):
     """Reviewer's case: a finished premise run counted as done whatever its code, though its evidence binds the code:
-    one finished at other code is moved aside (its record kept) and listed again; one at this code is not."""
+    one finished at other code is listed again and moved aside (its record kept; a dry run moves nothing); one at this
+    code is not."""
     runs = tmp_path / "runs"
     for name, commit in (("old", "c0"), ("current", "c1")):
         (runs / name).mkdir(parents=True)
         (runs / name / "final.json").write_text(json.dumps({"git_commit": commit, "git_edits": "e"}))
-    listed = premises.pending(tmp_path, ["configs/old.json", "configs/current.json", "configs/new.json"], "c1", "e")
-    assert listed == ["configs/old.json", "configs/new.json"]
-    assert sorted(p.name for p in runs.iterdir()) == ["current", "old.code-c0-e"]
+    configs = ["configs/old.json", "configs/current.json", "configs/new.json"]
+    assert premises.pending(tmp_path, configs, "c1", "e", dry=True) == ["configs/old.json", "configs/new.json"]
+    assert sorted(p.name for p in runs.iterdir()) == ["current", "old"]       # a dry run moves nothing
+    assert premises.pending(tmp_path, configs, "c1", "e") == ["configs/old.json", "configs/new.json"]
+    assert sorted(p.name for p in runs.iterdir()) == ["current", "old.code-c0-e.0"]
     assert premises.pending(tmp_path, ["configs/current.json"], None, None) == ["configs/current.json"]

@@ -213,10 +213,10 @@ def require_premises(cfg, info, confirmed: frozenset[str], reference_confirmed: 
     require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios, confirmed)
 
 
-def pending(root, configs, commit: str | None, edits: str | None) -> list[str]:
+def pending(root, configs, commit: str | None, edits: str | None, dry: bool = False) -> list[str]:
     """The paths of the premise run ``configs`` not finished at this code (``commit``, ``edits``): its evidence binds
-    the code (`source`), so a run finished at other code is moved aside, its record kept under its old source, and
-    runs again."""
+    the code (`source`), so a run finished at other code is moved aside (not ``dry``), its record kept under its old
+    source, and runs again."""
     out = []
     for path in configs:
         run = Path(root) / "runs" / Path(path).stem
@@ -225,11 +225,14 @@ def pending(root, configs, commit: str | None, edits: str | None) -> list[str]:
             code = (found.get("git_commit"), found.get("git_edits"))
             if code == (commit, edits) and None not in code:
                 continue
-            os.replace(run, run.with_name(f"{run.name}.code-{code[0]}-{code[1]}"))
+            aside = [run.with_name(f"{run.name}.code-{code[0]}-{code[1]}.{k}") for k in range(len(configs) + 1)]
+            if not dry:
+                run.rename(next(path for path in aside if not path.exists()))
         out.append(path)
     return out
 
 
-if __name__ == "__main__":     # preflight.sh `premise_jobs`: <root> <config list>
+if __name__ == "__main__":     # preflight.sh `premise_jobs`: <root> <config list> [--dry]
     from experiments.release.train import git_commit, git_edits
-    print("\n".join(pending(sys.argv[1], Path(sys.argv[2]).read_text().split(), git_commit(), git_edits())))
+    print("\n".join(pending(sys.argv[1], Path(sys.argv[2]).read_text().split(), git_commit(), git_edits(),
+                             "--dry" in sys.argv[3:])))
