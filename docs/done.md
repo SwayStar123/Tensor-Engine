@@ -2290,3 +2290,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O25 Floored divisors located along depth (2026-12-02).** Base values through `DepthStack`, `DepthPush` and a
+  zero query's `DepthRead` (start / (1 + k(B + 1/2) + p), a lower side placed only at its proved order) locate a
+  Block AttnRes's five norms along depth, at the earliest layer's forward too; a read's keys read every source they
+  normalise (`Primitive.eps_sources`). A build past an unlocated or conservative eps-free end is admitted where an
+  executed check confirms the divisor's own floored rows there (`validate.own_floor_rows`, stated per group): a traced
+  AttnRes at depth 3 gets groups for 51 of 52 parameters (findings 2026-12-02).

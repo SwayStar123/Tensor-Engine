@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — AttnRes along depth: the norms are located, the reads' keys are not
+
+O25. A depth stack keeps its start's moment (as a stream does), each push that of a centred write, and a zero query
+reads its sources uniformly: a read's moment is at least start / (1 + k(B + 1/2) + p) over k blocks of B pushes and p
+partial ones, a lower side at the stack's own depth order. With those base values a Block AttnRes's five norms are
+located along depth wherever the data's scale is declared (a graph at its measurement build, eps 1e-12: 250000x to
+333333x the base depth; traced at float32 eps: 965x to 1448x), so their eps-free coefficients hold to there; a graph
+with no declared scale keeps them unknown (the attnres golden). A lower side places a branch end only at its proved
+order and only for larger builds; it places no onset.
+The five reads' key divisors normalise attention and norm outputs, for which no lower side is derived (O26(b)): their
+locations stay unknown, and every field that moves along depth is undetermined past them. The engine then admits a
+depth-3 build only where an executed check at that build confirms each such divisor's rows above eps at init
+(`validate.own_floor_rows`): the check selects no coefficient, it confirms the branch the derived ones rest on, and
+the admission is stated on every group it lets through. With it a traced AttnRes at depth 3 gets groups for 51 of 52
+parameters; `q_out`'s eps envelope max(L^-1/2 n^-1/2, n^-1) has an open branch constant off the base build and is
+refused, whatever the crossovers. Open (todo O25 (e)-(g)).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
