@@ -235,8 +235,8 @@ def uncorrelated(graph, op, init: dict) -> str | None:
     distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
     fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
     coordinates (`Primitive.carried`) and spreads no input across an axis it does not grow along (`_copies`: each
-    position's energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are i.i.d.,
-    which a declared data law declares (`of_read`)."""
+    position's energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are
+    i.i.d., which a declared data law declares (`of_read`)."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
