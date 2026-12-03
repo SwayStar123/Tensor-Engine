@@ -12,6 +12,7 @@ from unittest import mock
 
 import numpy as np
 import torch
+from flint import arb
 from torch import nn
 
 from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law, parameterize,
@@ -177,7 +178,7 @@ GRAPH = {
 def _correlation(fn, rms, rho=0.5, constant=False):
     """`constants._correlation` of ``fn``'s derivative, of zero second moment (a constant activation: none is
     registered) if ``constant``."""
-    with mock.patch.object(constants, "_moment", return_value=0.0) if constant else mock.MagicMock():
+    with mock.patch.object(constants, "_ball", return_value=arb(0)) if constant else mock.MagicMock():
         return constants._correlation(fn, rms, rho, True)
 
 
