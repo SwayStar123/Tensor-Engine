@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-02 — The seeded softmax moments were biased; the sink-attend miss was the test's statistic
+## 2026-12-02 — The seeded softmax moments were biased; a sink attend's correlation is a cosine, a pool reads a ratio
 
 O17(a) made the softmax row moments exact (enclosed quadrature, `softmax_moments` / `softmax_pairs`). Against a 2e6-draw
 Monte Carlo the exact readings lie within 3.1 SE everywhere; master's 20 000 seed-0 draws were off by up to 18 SE: the
@@ -11,9 +11,10 @@ rare moment E c^4 of a row with one constant key (G = 8, RMS 3) 24 % low (the ex
 overlap E Sum p q at RMS 3, rho 0.5 3.8 % high. The listed sink-attend miss compared `attend_out`'s correlation, which
 is the live rows' mean cosine, with the covariance ratio Sum_{t != u} cov / ((T - 1) Sum power). On the test's own draws
 the engine's 0.5572 / 0.6642 (value rho 0.5 / 1) match the measured mean cosine 0.5577 / 0.6644 (z -0.2 / -0.5) and miss
-the ratio 0.5545 / 0.6514 (z 1.2 / 18.9). The test now measures the mean cosine and the miss is gone. Returning the
-ratio instead breaks unit scaling (`test_constants`: a causal model's attn RMS 1.136 against 1 ± 0.12): a norm
-downstream divides each row by its own power, so it reads cosines.
+the ratio 0.5545 / 0.6514 (z 1.2 / 18.9). The attend's test now measures the mean cosine. Returning the ratio instead
+breaks unit scaling (`test_constants`: a causal model's attn RMS 1.136 against 1 ± 0.12): a norm downstream divides
+each row by its own power, so it reads cosines. A sum reads the ratio: a uniform pool of the 8 rows predicts RMS 0.4998
+against the measured 0.4952 at value rho 1 (band 0.0037), listed until the predict pass carries both readings.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

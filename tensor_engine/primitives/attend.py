@@ -436,9 +436,9 @@ def _transport_uses(uses, law: RowLaw, scale):
 
 
 def mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
-    """The rows' mean off-diagonal covariance over their mean power, as consumers read it (exact for equal live powers):
-    the mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
-    (L - 1) / (T - 1) for L such rows of T; ``single`` for one row."""
+    """The mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
+    (L - 1) / (T - 1) for L such rows of T, as a norm downstream reads it; ``single`` for one row. A sum reads the
+    covariance ratio, equal to it only at equal live powers (known miss "score row law sink pool")."""
     live = np.flatnonzero(power > 0)
     if not live.size:
         raise DerivationError("every query row's output is exactly zero: its correlation is undefined")

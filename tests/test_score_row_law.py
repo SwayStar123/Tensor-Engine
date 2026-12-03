@@ -18,6 +18,8 @@ from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests import bands
 from tests.cached import cache
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
@@ -338,13 +340,14 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
 
 
 _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
+SINK_POOL_MISSES = listed("score row law sink pool")      # value_rho -> its known miss: xfails, fails once it passes
 SINK_BATCHES = 10
 
 
 @cache
 def _measured_sink_outputs(mask):
-    """Measure RMS and correlation for each value law on the same scores and Gaussian draws, with their spread over
-    `SINK_BATCHES` batches."""
+    """Measure RMS, correlation and the RMS of the rows' mean (a uniform pool of them) for each value law on the same
+    scores and Gaussian draws, with their spread over `SINK_BATCHES` batches."""
     visible = mask.mask(8, 4)
     gen = torch.Generator().manual_seed(4)
     with torch.no_grad():
@@ -357,7 +360,8 @@ def _measured_sink_outputs(mask):
         power = np.diag(cov)
         live = np.flatnonzero(power > 0)          # a keyless row's output is exactly 0: no direction
         cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
-        return np.array([np.sqrt(power.mean()), (cos.sum() - np.trace(cos)) / (len(live) * (len(power) - 1))])
+        return np.array([np.sqrt(power.mean()), (cos.sum() - np.trace(cos)) / (len(live) * (len(power) - 1)),
+                         np.sqrt(cov.mean())])
 
     measurements = {}
     for rho in _VALUE_RHOS:
@@ -381,8 +385,35 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     measurements = _measured_sink_outputs(mask)
     measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    band = bands.t(SINK_BATCHES - 1, tests=2) * spread / np.sqrt(SINK_BATCHES)
-    assert (np.abs(predicted - measured) <= band).all(), (predicted, measured, band)
+    band = bands.t(SINK_BATCHES - 1, tests=2) * spread[:2] / np.sqrt(SINK_BATCHES)
+    assert (np.abs(predicted - measured[:2]) <= band).all(), (predicted, measured, band)
+
+
+def test_a_uniform_pool_after_a_sink_attend_reads_its_power():
+    """A uniform pool of the sink attend's 8 rows (one block of 8 slots, zero logits): `Pool.predict` reads the attend's
+    correlation as a covariance ratio, E|mean_t y_t|^2 = rms^2 ((1 - rho) / 8 + rho), exact for equal row powers. The
+    attend states the live rows' mean cosine (what a norm downstream reads), so at the sink's unequal powers the
+    pool's power misses where the common part leads (listed). Band: as the attend's, over the four value laws."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.primitives.attend import attend_out
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.test_first_step_pool import BASE, pool_graph
+    mask = Visibility("blocks", block=2, sink=0.0)
+    graph = pool_graph(zero_logits=True)
+    d = derive_for(graph, SGD)
+    ctx = GraphModel(graph, d, parameterize(d, SGD), Shape(dict(BASE, block=8), {"width": 1.0}, {})).ctx
+    op = next(op for op in graph.ops if op.kind == "pool")
+    missed = []
+    for value_rho in _VALUE_RHOS:
+        measured, spread = _measured_sink_outputs(mask)[value_rho]
+        rms, _ = PRIMITIVES["pool"].predict(op, [attend_out(8, 4, 1.0, 1.0, value_rho, mask), (0.0, 0.0)], ctx)
+        band = bands.t(SINK_BATCHES - 1, tests=len(_VALUE_RHOS)) * spread[2] / np.sqrt(SINK_BATCHES)
+        if abs(rms - measured[2]) > band:
+            missed.append((value_rho, rms, measured[2], band))
+    assert [m for m in missed if m[0] not in SINK_POOL_MISSES] == []
+    if SINK_POOL_MISSES:
+        expected_miss([m for m in missed if m[0] in SINK_POOL_MISSES], "score row law sink pool (known_misses.py)")
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])

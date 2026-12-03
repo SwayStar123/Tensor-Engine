@@ -313,6 +313,9 @@ MISSES: tuple[Miss, ...] = (
     Miss("route flips width", "delta", "slope +0.08 (band 0.06) vs the derived 0",
          "the routed change rises as the flips grow toward saturation at CPU widths 32-256 (preasymptotic)",
          "findings 2026-11-06 'Top-k flips set the routed change where the score step vanishes over a fixed margin'"),
+    Miss("score row law sink pool", 1.0, "pooled RMS 0.4998 against the measured 0.4952 (band 0.0037)",
+         "the sink attend states the live rows' mean cosine (a norm reads it), a pool reads a covariance ratio: they "
+         "differ at the sink's unequal row powers", "todo O17 'The predict pass carries one correlation'"),
     Miss("kappa first-order gain", "W_in",
          "limit gain relative to W_out: 0.0783 ± 0.0007 against step constants' 0.0743 (about 6 SE; band 3 SE)",
          "undiagnosed: the step constants' tanh statistics or independence reading",

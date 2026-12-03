@@ -249,6 +249,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     wide at N 8-1024, RMS 0.3-3, or Gauss–Radau on power-sum moments; or ‖v‖ = √(π/2) E|g·v|); the pool's
     `_gram_energy_draws` / `_shared_gram_energy`; the top-k backward score-row law (refused). Two rows refuse nowhere
     on N 2-1024 × RMS 0.3-8 × rho -0.9..1 - 1e-6, but a reading at RMS 8 takes 2-15 min.
+    The predict pass carries one correlation: at unequal per-position powers (a sink attend) a sum reads the
+    covariance ratio, a norm the mean cosine; carrying both closes known miss "score row law sink pool".
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
