@@ -1416,20 +1416,22 @@ def _check_l2_extents(op, shape, ctx):
     over = op.attrs["over"]
     if (over.rank is not None and len(shape) != over.rank) or len(shape) < len(over.extents):
         raise UnsupportedMeasurementError(f"norm {op.output.name}: shape {tuple(shape)} does not match reduction {over}")
+    axes = over.executed(len(shape))
     try:
         l2_count(op, ratios=ctx.ratios)
         floored = _floored(op)
-        split = over.split(len(shape))
-        for axis, declared in zip(over.executed(len(shape)), over.extents):
-            actual = shape[axis]
-            # The checked batch axis itself supplies the runtime batch count.
-            expected = (actual if isinstance(declared, Count) and declared.expr == "batch" and ctx.batch is None
-                        else _l2_extent(declared, ctx, floored))
-            groups = split[1] if split is not None and axis == split[0] else 1
-            if actual != expected or actual == 0 or actual % groups:
-                raise ValueError(f"executed axis {axis} has extent {actual}, expected {expected} in {groups} groups")
+        # The checked batch axis itself supplies the runtime batch count.
+        expected = [shape[axis] if isinstance(declared, Count) and declared.expr == "batch" and ctx.batch is None
+                    else _l2_extent(declared, ctx, floored) for axis, declared in zip(axes, over.extents)]
     except ValueError as exc:
         raise UnsupportedMeasurementError(f"norm {op.output.name}: {exc}") from exc
+    split = over.split(len(shape))
+    for axis, want in zip(axes, expected):
+        actual = shape[axis]
+        groups = split[1] if split is not None and axis == split[0] else 1
+        if actual != want or actual == 0 or actual % groups:
+            raise UnsupportedMeasurementError(f"norm {op.output.name}: executed axis {axis} has extent {actual}, "
+                                              f"expected {want} in {groups} groups")
 
 
 def _not_feature_statistics(op) -> str | None:

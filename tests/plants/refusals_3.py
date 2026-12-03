@@ -39,16 +39,19 @@ from tensor_engine.precision.accumulation import Rounding, _error
 from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.norm import l2_count
+from tensor_engine.primitives import norm
+from tensor_engine.primitives.norm import (_check_l2_extents, _l2_count, _l2_extent, _l2_floor_extent, _l2_group_count,
+                                           _l2_layout_error, l2_count)
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tests.lipschitz_harness import SEQ, build
 from tests.frontend_cases_heads import Scores
-from tests.plants import Plant, guards, raiser
+from tests.plants import Plant, calls, guards, raiser
 from tests.test_compression import _window_graph
 from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
@@ -166,7 +169,24 @@ def _blocks(depth: int):
     return G.blocks_product(L.const(1.0), stack, {"depth": Fraction(1)}, {}.__getitem__)
 
 
+def _norm_radius(entry: float):
+    """The checked radius of a float32 row of ``entry``s against its float64 reading."""
+    x = torch.full((2, 4), entry)
+    return L.checked_norm_radius(_normed()[1], x, x.double(), (-1,), 1e-12)
+
+
+def _floors(dtype: torch.dtype | None = None):
+    """`measured_floors` of a gainless norm's float64 model on a small row, certified in ``dtype`` (its own if None)."""
+    graph = Graph()
+    graph.loss(graph.norm(graph.input("x", graph.dim("features", base_size=2), encoding="dense"), "y", gain=False))
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, {}, {})).double()
+    certificate = L.certify(model, 1, **({} if dtype is None else {"dtype": dtype}))
+    return L.measured_floors(certificate, model, {"x": torch.tensor([[[2. ** -13, -2. ** -13]]], dtype=torch.float64)})
+
+
 LIPSCHITZ = {
+    "tensor_engine.lipschitz:checked_norm_radius": guards(_norm_radius, (1.0,), [(1e30,)], UnsupportedMeasurementError),
+    "tensor_engine.lipschitz:measured_floors": guards(_floors, (), [(torch.float16,)], UnsupportedMeasurementError),
     "tensor_engine.lipschitz:Bound.__pow__": guards(lambda b: b ** 2, (L.const(2.0),), [(L.symbol("s") + 1,)]),
     "tensor_engine.lipschitz:const": guards(L.const, (1.0,), [(-1.0,)]),
     "tensor_engine.lipschitz:convert": guards(L.convert, ("rms", "max", L.const(4.0)), [
@@ -288,10 +308,11 @@ def _norm_limit(groups: int):
                         (1, 1, 8), virtual=2)
 
 
-def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False):
-    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed pair (``gaussian``)."""
-    _, op = _normed(kind, groups, fixed=gaussian)
-    x = Stat(1.0, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
+def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False, eps: float = 1e-12, rms: float = 1.0):
+    """`Norm.first_step` on fixed-statistic rows of RMS ``rms``, or on Gaussian rows over a fixed pair
+    (``gaussian``)."""
+    _, op = _normed(kind, groups, fixed=gaussian, eps=eps)
+    x = Stat(rms, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
     sc = StepContext(context(size=lambda d: 2 if gaussian else 4), 2, 4, frozenset())
     return primitives.of(op).first_step(op, [x], None, sc)
 
@@ -315,9 +336,77 @@ def _profile_floor(groups: int):
     return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
 
 
-def _norm_of(**options):
+def _norm_of(shrinking: bool = False, **options):
     g = Graph()
-    return g.norm(g.input("x", g.dim("width", width=1), encoding="dense"), "norm", **options)
+    width = g.dim("width", base_size=2, width=-1) if shrinking else g.dim("width", width=1)
+    return g.norm(g.input("x", width, encoding="dense"), "norm", **options)
+
+
+def _norm_run(x=None, w=None):
+    """`Norm.run` of a gained norm on a float32 (2, 4) row of ones and unit gain, unless ``x`` or ``w`` replace them."""
+    op = _norm_of().producer
+    x, w = torch.ones(2, 4) if x is None else x, torch.ones(4) if w is None else w
+    return primitives.of(op).run(op, [x], w, context())
+
+
+def _layout_error(other: bool):
+    """`_l2_layout_error` of an l2 norm's reduction, read on its own input or on one of another dim (``other``)."""
+    g, op = _normed("l2")
+    x = g.input("y", g.dim("other", width=1), encoding="dense") if other else op.inputs[0]
+    return _l2_layout_error(x, op.attrs["over"])
+
+
+def _floor_extent(kind: str):
+    """`_l2_floor_extent` of a growing dim, of its sum with a fixed one ("add"), of an unknown count ("infer") or of a
+    shrinking dim of base size two ("shrink")."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    expr = {"width": width, "add": ("add", width, g.dim("two", base_size=2)), "infer": "infer",
+            "shrink": g.dim("shrink", base_size=2, width=-1)}[kind]
+    return _l2_floor_extent(expr, g, None)
+
+
+def _feature_count(groups: int = 2, other: bool = False):
+    """`_l2_count` of a dense input's base-4 width in ``groups`` groups, read on another input (``other``)."""
+    g = Graph()
+    width = g.dim("width", base_size=4, width=1)
+    x = g.input("x", width, encoding="dense")
+    y = g.input("y", g.dim("other", width=1), encoding="dense") if other else x
+    return _l2_count(y, Reduction((width,), groups=groups), g)
+
+
+def _position_count(base: int = 4, scale: Mono = Mono()):
+    """`_l2_count` over a fixed input axis of traced extent ``base``, declared of ``scale``."""
+    g = Graph()
+    x = g.input("x", g.dim("width", width=1), encoding="dense")
+    g.position_extents[("x", 1)] = (base, Mono())
+    return _l2_count(x, Reduction((Count(scale, ("input", "x", 1)),), (1,), rank=3), g)
+
+
+def _l2_reference(**dim):
+    """`_l2_count`'s base-size reading of a dim of ``dim``'s fields."""
+    g = Graph()
+    width = g.dim("width", base_size=4, width=1)
+    x = g.input("x", width, encoding="dense")
+    ((_, reference), _), = calls(norm, "count_value", lambda: _l2_count(x, Reduction((width,)), g))
+    return reference(g.dim("v", **dim))
+
+
+def _shrinking_extent(base: int = 2, floored: bool = False):
+    """`_l2_extent` of a shrinking dim of base size two at a context reading base size ``base``."""
+    return _l2_extent(Graph().dim("shrink", base_size=2, width=-1), context(base_size=lambda d: base), floored)
+
+
+def _group_count(groups: int = 1, size: int = 4):
+    """`_l2_group_count` of an l2 norm over the width (and the positions, in ``groups`` groups), dims of ``size``."""
+    _, op = _normed("l2", groups)
+    return _l2_group_count(op, context(size=lambda d: size, seq_len=1))
+
+
+def _l2_extents(shape: tuple, base: int = 4):
+    """`_check_l2_extents` of an l2 norm over the width at ``shape``, dims of base size ``base``."""
+    _, op = _normed("l2")
+    return _check_l2_extents(op, shape, context(base_size=lambda d: base))
 
 
 def _atom(floor=0.0):
@@ -325,14 +414,30 @@ def _atom(floor=0.0):
 
 
 NORM = {
-    "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
-        ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},)]),
+    "tensor_engine.primitives.norm:Norm.norm": guards(lambda options, shrinking=False: _norm_of(shrinking, **options),
+                                                      ({"kind": "l2"},), [({"kind": "frobenius"},), ({"eps": -1.0},),
+                                                                          ({"clamp": True},), ({"kind": "l2"}, True)]),
+    "tensor_engine.primitives.norm:Norm.run": guards(_norm_run, (), [
+        (torch.ones(2, 4, dtype=torch.float64),), (None, torch.ones(3))], UnsupportedMeasurementError),
+    "tensor_engine.primitives.norm:_l2_layout_error": Plant(lambda: _layout_error(True), lambda: _layout_error(False)),
+    "tensor_engine.primitives.norm:_l2_floor_extent": guards(_floor_extent, ("width",), [
+        ("add",), ("infer",), ("shrink",)]),
+    "tensor_engine.primitives.norm:_l2_count": guards(_feature_count, (), [(3,), (2, True)]) + guards(
+        _position_count, (), [(0,), (4, n)]),
+    "tensor_engine.primitives.norm:_l2_count.<locals>.reference": guards(
+        lambda dim: _l2_reference(**dim), ({"base_size": 2},), [({"width": 1},)], LookupError),
+    "tensor_engine.primitives.norm:_l2_extent.<locals>.size": guards(_shrinking_extent, (), [(0,), (2, True)]),
+    "tensor_engine.primitives.norm:_l2_group_count": guards(_group_count, (), [(1, 0), (3,)]),
+    "tensor_engine.primitives.norm:_check_l2_extents": guards(_l2_extents, ((2, 4),), [((),), ((2, 4), 0), ((2, 5),)],
+                                                              UnsupportedMeasurementError),
     "tensor_engine.primitives.norm:Norm.predict": guards(_norm_predict, (), [
         (3,), (1, 1.0, math.inf), (1, 0.0, 0.0)], DerivationError),
     "tensor_engine.primitives.norm:l2_count": guards(_resolved_l2_count, (1.0,), [(1 / 64,)]),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
-        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
+        ("l2",), ("rms", 3), ("rms", 1, True), ("rms", 1, False, 1e-50), ("rms", 1, False, 0.0, 0.0)],
+                                                         (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError,
+                                                          FirstStepRefused, FirstStepRefused)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
