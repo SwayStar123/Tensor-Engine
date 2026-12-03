@@ -263,7 +263,7 @@ class Build:
     rows: list
     stability: tuple[Desideratum, ...]
     desiderata: tuple[Desideratum, ...]
-    unwitnessed: tuple[Desideratum, ...]    # the necessary conditions of those with no witnessed term (`Desideratum.of`)
+    unwitnessed: tuple[Desideratum, ...]    # necessary conditions of those with no witnessed term (`Desideratum.of`)
     reads: tuple[Read, ...]
     exempt: tuple[str, ...]
     divided: frozenset[str]
@@ -5043,8 +5043,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 coupled_starts |= set(coupled_grown) - set(assumptions.grown_starts)    # solved again, read at it
                 continue
             if coupled_grown != assumptions.grown_starts:
-                raise DerivationError(f"a stream read at its start's change does not outgrow its init under the coupled "
-                                      f"rules: {assumptions.grown_starts} -> {coupled_grown}")
+                raise DerivationError(f"a stream read at its start's change does not outgrow its init under the "
+                                      f"coupled rules: {assumptions.grown_starts} -> {coupled_grown}")
             if certifying:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
@@ -6138,11 +6138,11 @@ def _still_violates(failing: tuple[str, ...]) -> str:
 
 
 def _necessary_retry(solve, probe, asked) -> tuple[dict[Var, Fraction], Opening | None]:
-    """``solve`` (the requested desiderata -> its point) with the desiderata ``asked`` (`Build.asked`) at their witnessed
-    forms, which suffice; where they are infeasible, with every one at its necessary condition at once (all, so the
-    point does not hang on which conflict is named first), with the `Opening` of those rows; ``probe``: an uncertified
-    ``solve``, None where it has no point. The necessary conditions are the one feasibility check, whatever the
-    witnesses: where they are infeasible, raised (a conflict) even if the witnessed forms are feasible."""
+    """``solve`` (the requested desiderata -> its point) with the desiderata ``asked`` (`Build.asked`) at their
+    witnessed forms, which suffice; where they are infeasible, with every one at its necessary condition at once (all,
+    so the point does not hang on which conflict is named first), with the `Opening` of those rows; ``probe``: an
+    uncertified ``solve``, None where it has no point. The necessary conditions are the one feasibility check, whatever
+    the witnesses: where they are infeasible, raised (a conflict) even if the witnessed forms are feasible."""
     sufficient, necessary = asked(False), asked(True)
     try:
         point = solve(sufficient)

@@ -417,9 +417,9 @@ def partly_witnessed_open(opened) -> Stated:
     one's reason and rays."""
     return Stated(PARTLY_WITNESSED_OPEN,
                   f"{'; '.join(sorted(opened))}: stability and the desiderata are infeasible through the witnessed "
-                  "terms, so every partly witnessed one was asked at its necessary form (all its terms at their bound), "
-                  "and these hold only through their other terms (an upper-only claim term, an update whose gradient "
-                  "is only an upper bound, or a change's unattained part): each is met where those terms' net "
+                  "terms, so every partly witnessed one was asked at its necessary form (all its terms at their "
+                  "bound), and these hold only through their other terms (an upper-only claim term, an update whose "
+                  "gradient is only an upper bound, or a change's unattained part): each is met where those terms' net "
                   "contribution reaches its bound, and fails where it does not; the coefficients moved for them rest "
                   "on it.")
 

@@ -247,8 +247,9 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
     (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
     certified, not stated. With the desiderata, the tanh reads of W_a and split (their changes, through tanh(W_in)
-    and the summed stream, only upper bounds) cannot be met from their witnessed terms: left open (`solve._necessary_retry`), no
-    ray refused, the same rules, stated (an opened row reads the held reads uncertified)."""
+    and the summed stream, only upper bounds) cannot be met from their witnessed terms: left open
+    (`solve._necessary_retry`), no ray refused, the same rules, stated (an opened row reads the held reads
+    uncertified)."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read

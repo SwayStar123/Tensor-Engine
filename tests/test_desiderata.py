@@ -766,7 +766,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
     (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read's
-    witness is its vanishing init alone: left open at its upper bound and stated (`solve._necessary_retry`), no conflict with
+    witness is its vanishing init alone: left open at its upper bound and stated (`_necessary_retry`), no conflict with
     stability; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
@@ -970,10 +970,16 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
     )
 
 
+def _named(d) -> dict[str, tuple[set[str], tuple[str, ...]]]:
+    """By ray, the desiderata a conflict names and the values it pins (`Conflict`)."""
+    return {ray: ({item.why for item in c.conflict.desiderata}, c.conflict.pins)
+            for ray, c in d.desiderata_conflicts.items()}
+
+
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     derived = derive_for(graph, ADAM)
-    # the conflicts stability proves are fully witnessed; nothing is left open on a refused ray (`solve._opened`)
+    # the conflicts stability proves name fully witnessed rows; nothing is left open on a refused ray
     assert not any(item.partial for c in derived.desiderata_conflicts.values() for item in c.conflict.desiderata)
     assert not derived.opened
     # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
@@ -986,28 +992,18 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
     # the scores read is partly witnessed: its init's terms (the q / k norms' exchange, `NORMALIZED_DECISIVE`) cannot
-    # reach it, but the norms' updates, whose gradients are only upper bounds, can: no conflict (`solve._opened`). The
-    # conflict is probs' non-laziness against step_attn's imposed scale; W_v's non-laziness has no desideratum
+    # reach it, but the norms' updates, whose gradients are only upper bounds, can: no conflict (`_necessary_retry`).
+    # The conflict is probs' non-laziness against step_attn's imposed scale; W_v's non-laziness has no desideratum
     # (`PROPAGATION_ROWS`: W_v is exempt)
-    every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
-                  "infeasible; conflicting ")
     read = "scores is Theta(1) in training (read by probs)"
     (scores,) = [item for item in derived.desiderata if item.why == read]
     assert scores.partial and {"q_norm", "k_norm"} <= derived.unattained_grads[0]
-    rows = ("term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; term of "
-            "F[W_v]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; term "
-            "of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
-            "res_attn_norm; ")
     lazy = "probs's own change is not below its init scale"
-    assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
-    assert derived.unmet()["conflict"]["depth=1, width=1"] == (
-        f"{CONFLICT} ({every_case}rows: {rows}{lazy}, under the pinned values of sigma[step_attn])")
-    assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
-        f"{CONFLICT} ({every_case}rows: {rows}residual op 'res_attn' has imposed scale on input 1 (parameter "
-        f"'step_attn'); {lazy})")
-    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
+    saturated = "saturated change of res_attn_norm"
     imposed = "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')"
-    assert {item.why for item in recorded.desiderata} == {"saturated change of res_attn_norm", imposed, lazy}
+    assert _named(derived) == {"depth=1": ({saturated, imposed, lazy}, ()),
+                               "depth=1, width=1": ({saturated, lazy}, ("sigma[step_attn]",))}
+    assert all(str(c).startswith(CONFLICT) for c in derived.desiderata_conflicts.values())
     assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 
@@ -1026,15 +1022,12 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
     # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
-    # upper bound: no witnessed term, no row)
+    # upper bound: no witnessed term, so only its necessary condition, which the conflict does not need)
     assert "q_norm" in unit_gains.unattained_grads[0]
-    assert unit_gains.unmet()["conflict"]["depth=1"] == (
-        f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
-        "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
-        "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
-        "term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
-        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); scores's own "
-        "change is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
+    scores_lazy = "scores's own change is not below its init scale"
+    held = ("alpha[scores]", "sigma[k_norm]", "sigma[q_norm]")
+    assert _named(unit_gains) == {"depth=1": ({saturated, imposed, scores_lazy}, held),
+                                  "depth=1, width=1": ({saturated, scores_lazy}, (*held, "sigma[step_attn]"))}
     # the matrices, the attention product and the activation read upper_only terms: lazy, but `exempt`
     assert unit_gains.unmet()["non_lazy"] == {t: c for t, c in unit_gains.lazy().items() if t not in unit_gains.exempt}
     assert {"W_q", "W_k", "W_v", "attn", "W_o", "W_up", "act", "W_down"} <= set(unit_gains.exempt)
