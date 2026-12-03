@@ -136,13 +136,16 @@ def zero_gain_norm_graph() -> Graph:
 
 
 def floor_bound_graph() -> Graph:
-    """Each norm kind fed below its eps at the base build (a fixed multiplier of base value 1e-8): its rules read the
-    floor-bound branch (`primitives.base.floor_bound`)."""
+    """Each norm kind, and a clamped l2 norm with and without a gain, fed below its eps at the base build (a fixed
+    multiplier of base value 1e-8): its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
     s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    for kind, gain in (("rms", True), ("l2", False), ("layer", True)):
-        s = g.add(s, g.norm(h, f"{kind}_norm", kind=kind, gain=gain), f"with_{kind}")
+    for name, kind, gain, clamp in (("rms", "rms", True, False), ("l2", "l2", False, False),
+                                    ("layer", "layer", True, False), ("clamp", "l2", True, True),
+                                    ("clamp_plain", "l2", False, True)):
+        s = g.add(s, g.norm(h, f"{name}_norm", kind=kind, gain=gain, clamp=clamp, eps=1e-6 if clamp else 1e-12),
+                  f"with_{name}")
     g.loss(g.linear(s, d_out, "W_out"))
     return g
 
@@ -1832,19 +1835,21 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
 
 @requires_lean
 def test_lean_takes_the_floor_bound_arms_python_takes():
-    """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
-    sent as 0 fails."""
+    """Lean reads `floor_bound` and `clamp` as Python does, each true and false (`floor_bound_graph`,
+    `layer_norm_graph`); either field sent as 0 fails."""
     graphs = ("frontier_floor_bound", "frontier_layer_norm")
     queries = _flag_queries(graphs)
-    seen = {(rule, read["floor_bound"]) for rule, read in queries.values() if "floor_bound" in read}
-    assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
+    for flag in ("floor_bound", "clamp"):
+        seen = {(rule, read[flag]) for rule, read in queries.values() if flag in read}
+        assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
     module = importlib.import_module(__name__)
     real = _op_fields
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
-        assert _flag_mismatches(_flag_queries(graphs))
+    for flag in ("floor_bound", "clamp"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            assert _flag_mismatches(_flag_queries(graphs)), flag
 
 
 @requires_lean

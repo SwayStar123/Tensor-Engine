@@ -367,7 +367,7 @@ def clamped_norm_floor_backward_identity : Prop :=
       (Ops.sumSq n x ≤ eps ^ 2 → Ops.l2normClampVjp eps u x = fun i => u i / eps)) ∧
     ((∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →
       Ops.meanSquare n (Ops.l2normClampGainVjp eps g dy x) ≤ hi * Ops.meanSquare n dy / eps ^ 2 ∧
-        (Ops.sumSq n x ≤ eps ^ 2 →
+        (Ops.sumSq n x ≤ eps ^ 2 → Ops.l2normClampGainVjp eps g dy x = (fun i => dy i * g i / eps) ∧
           lo * Ops.meanSquare n dy / eps ^ 2 ≤ Ops.meanSquare n (Ops.l2normClampGainVjp eps g dy x)))
 
 /-- Exponent reading of `clamped_norm_floor_backward_identity` (coefficients generated from the engine). -/

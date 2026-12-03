@@ -559,6 +559,10 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
 _SANDWICH_BESIDE_EQUALITIES = {
     "norm_floor_output": "on the floor lo ms(x)/(2 eps) <= ms(out) <= hi ms(x)/eps (lo <= g_i^2 <= hi); its equalities "
                          "are the output's linearity in the gain",
+    "clamped_norm_floor_output": "ms(out) <= hi ms(x)/eps^2 and on the floor lo ms(x)/eps^2 <= ms(out); its equalities "
+                                 "are the floor's out = x g / eps and the gain linearity",
+    "clamped_norm_floor_backward": "ms(dx) <= hi ms(dy)/eps^2 and on the floor lo ms(dy)/eps^2 <= ms(dx); its "
+                                   "equalities are the floor's dx = u / eps and dx = dy g / eps",
 }
 
 

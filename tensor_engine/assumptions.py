@@ -1883,20 +1883,18 @@ GAIN_AWAY_FROM_ZERO = ("a gain's squared entries at least a constant share of it
 # (`solve._eps_crossovers`) place where the branch the rule reads ends.
 _FLOOR_OUTPUT = (
     "each row is attenuated by A = m / D^2 <= min(1, m / eps) (a clamp's m / eps^2), m its normalising second moment. "
-    "The rule reads it on "
-    "the branch E m selects at the base build: eps-free above eps, (E m / eps)^1/2 of that at or below. Each is an "
-    "upper bound under every row law (E A <= min(1, E m / eps): averaging keeps it), attained iff E A is of the "
+    "The rule reads it on the branch E m selects at the base build: eps-free above eps, (E m / eps)^1/2 of that at "
+    "or below. Each is an upper bound under every row law (E A <= min(1, E m / eps): averaging keeps it), attained "
+    "iff E A is of the "
     "order min(1, E m / eps), which E m does not give (m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as "
     "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m, and on the "
     f"floor-bound branch {GAIN_AWAY_FROM_ZERO} (`norm_floor_output`)")
 _FLOOR_GRADIENT = (
     "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
-    "change passes the same way. On the floor-bound branch the rule reads 1 / sqrt(eps) (a clamp's 1 / eps): an upper "
-    "bound for every (u, x) (ms(dx) <= ms(u) / eps, `norm_floor_backward`; a clamp's ms(u) / eps^2), within the "
-    "factor 8 only on rows with m <= eps (a clamp: exact where |x| <= eps), and in the gain's and the output "
-    f"gradient's scales two-sided only where {GAIN_AWAY_FROM_ZERO}. On the "
-    "eps-free branch it reads 1 / D at E m; under the rows' joint law of "
-    "(u, m) that is no upper bound (the cotangent may weight rows of small m: m = N^a Z^2 gives E 1/(m + eps) ~ "
+    "change passes the same way. On the floor-bound branch the rule reads 1 / sqrt(eps) (a clamp: 1 / eps), an upper "
+    "bound for every (u, x) (`norm_floor_backward`), tight within 8 only where m <= eps (a clamp: exact where |x| <= "
+    f"eps), two-sided in the gain's and dy's scales only where {GAIN_AWAY_FROM_ZERO}. On the eps-free branch it "
+    "reads 1 / D at E m; under the rows' joint law of (u, m) that is no upper bound (the cotangent may weight rows of small m: m = N^a Z^2 gives E 1/(m + eps) ~ "
     "N^(-a/2), not N^-a), nor given by a floor on most rows' output (two floored factors need E[s_q^2 s_k^2], not "
     "their marginals); where eps dominates a radial cotangent passes at the full 1 / D even with no tangential part. "
     "Read as the gradient's order: E[(|u_perp|^2 + rho^2 |u_par|^2) / (m + eps)] is of the order "

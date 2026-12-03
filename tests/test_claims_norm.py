@@ -13,6 +13,7 @@ from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, GAIN_PARAM_GRADIE
                                   L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, NORM_FLOOR_BACKWARD, NORM_FLOOR_CHANGE,
                                   NORM_FLOOR_ENTRIES, NORM_FLOOR_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
                                   RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
+from tensor_engine.claims.credit import BRIDGES
 from tensor_engine.model_zoo.models import hdit_graph, transformer
 from tensor_engine.primitives.base import floor_bound
 from tests.patching import patch_claim
@@ -201,19 +202,22 @@ def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
 MU, DX = Mono.of(width=-1), Mono.of(width=F(-1, 2))     # DX: the change stays below the saturating output scale
 
 
-def _gain_graph(kind, base_factor):
-    """A ``kind`` norm with a gain whose input is scaled by a fixed multiplier of base value ``base_factor``."""
+def _gain_graph(kind, base_factor, clamp=False):
+    """A ``kind`` norm with a gain (``clamp``: clamped at eps 1e-6) whose input is scaled by a fixed multiplier of base
+    value ``base_factor``."""
     g = Graph()
     h = g.scale(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1, base_size=32), "W_in"), Mono(), "small",
                 base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, f"{kind}_norm", kind=kind), g.dim("out"), "W_out"))
+    norm = g.norm(h, f"{kind}_norm", kind=kind, clamp=clamp, eps=1e-6 if clamp else 1e-12)
+    g.loss(g.linear(norm, g.dim("out"), "W_out"))
     return g
 
 
 def _floor_ops():
-    """`floor_bound_graph`'s norms (rms and layer with a gain, l2 without) and an l2 norm with a gain, all reading the
-    floor-bound branch."""
-    ops = [op for g in (floor_bound_graph(), _gain_graph("l2", 1e-8)) for op in g.ops if op.kind == "norm"]
+    """`floor_bound_graph`'s additive norms (rms and layer with a gain, l2 without) and an l2 norm with a gain, all
+    reading the floor-bound branch."""
+    ops = [op for g in (floor_bound_graph(), _gain_graph("l2", 1e-8)) for op in g.ops
+           if op.kind == "norm" and not op.attrs.get("clamp")]
     assert {(op.attrs["norm_kind"], op.param is not None) for op in ops} == {
         ("rms", True), ("l2", False), ("layer", True), ("l2", True)} and all(map(floor_bound, ops))
     return ops
@@ -314,15 +318,10 @@ def test_the_floor_bound_branch_states_no_radial_share():
 # ----- the clamped l2 norm's floor (x / max(|x|, eps), torch_ops.norm(clamp=True)) ----------------------------------
 
 def _clamp_ops():
-    """Clamped l2 norms (with and without a gain) fed below their eps: |x|^2 at most eps^2 at the base build."""
-    g = Graph()
-    h = g.scale(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1, base_size=32), "W_in"), Mono(), "small",
-                base_factor=1e-8)
-    s = g.add(g.norm(h, "clamp_gained", kind="l2", clamp=True, eps=1e-6),
-              g.norm(h, "clamp_plain", kind="l2", clamp=True, eps=1e-6, gain=False), "both")
-    g.loss(g.linear(s, g.dim("out"), "W_out"))
-    ops = [op for op in g.ops if op.kind == "norm"]
-    assert len(ops) == 2 and all(op.attrs.get("clamp") and floor_bound(op) for op in ops)
+    """`floor_bound_graph`'s clamped l2 norms (with a gain, without) fed below their eps: |x|^2 at most eps^2."""
+    ops = sorted((op for op in floor_bound_graph().ops if op.kind == "norm" and op.attrs.get("clamp")),
+                 key=lambda op: op.param is None)
+    assert [op.param is not None for op in ops] == [True, False] and all(map(floor_bound, ops))
     return ops
 
 
@@ -394,6 +393,12 @@ def test_the_clamped_floor_arms_read_the_clamped_claims(monkeypatch):
             assert readings() != base, name
 
 
+def _gained_floor_backwards():
+    from tensor_engine.claims import CLAMPED_NORM_FLOOR_BACKWARD
+    return {("rms", False): NORM_FLOOR_BACKWARD, ("l2", False): NORM_FLOOR_BACKWARD,
+            ("l2", True): CLAMPED_NORM_FLOOR_BACKWARD}
+
+
 def test_the_floor_backward_reads_two_sided_only_under_the_gain_premise():
     """x = 0, gain = (1, 1/N), dy = (0, 1): the gain's and dy's RMS scales are order one but the input gradient is
     order 1/N, so a two-sided reading in their scales needs the gain's squared entries bounded below (lo = min g_i^2):
@@ -410,14 +415,19 @@ def test_the_floor_backward_reads_two_sided_only_under_the_gain_premise():
             assert _ms(dx) < _ms(gain) * _ms(dy) / (8 * eps)                # the reading in RMS scales fails
             lo, hi = float(gain.pow(2).min()), float(gain.pow(2).max())
             assert lo * _ms(dy) / (8 * eps) <= _ms(dx) <= hi * _ms(dy) / eps
-    assert NORM_FLOOR_BACKWARD.conditional_on == (GAIN_AWAY_FROM_ZERO,)
     assert "(∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →" in NORM_FLOOR_BACKWARD.lean_identity
+    for (kind, clamp), claim in _gained_floor_backwards().items():
+        graph = _gain_graph(kind, 1e-8, clamp)
+        op = next(op for op in graph.ops if op.kind == "norm")
+        assert rules.backward(op, [X], G, _gain(op), None, A) == claim.exponent(g=G, gain=SIGMA)
+        assert claim.name in derive_for(graph, ADAM).claims_read
+        assert claim.conditional_on == (GAIN_AWAY_FROM_ZERO,) and BRIDGES[claim.name] == "conditional", claim.name
 
 
 def test_a_floor_bound_backward_states_the_gain_premise():
-    """Where the backward of a floor-bound norm with a gain is read, the stated gradient-side premise carries the gain
-    premise its two-sided claim rests on."""
+    """Where the backward of a floor-bound norm with a gain is read (additive or clamped), the stated gradient-side
+    premise carries the gain premise its two-sided claim rests on."""
     from tensor_engine.claims.norm import GAIN_AWAY_FROM_ZERO
-    for kind in ("rms", "l2"):
-        stated = {s.name: s for s in derive_for(_gain_graph(kind, 1e-8), ADAM).stated}
+    for kind, clamp in _gained_floor_backwards():
+        stated = {s.name: s for s in derive_for(_gain_graph(kind, 1e-8, clamp), ADAM).stated}
         assert GAIN_AWAY_FROM_ZERO in stated["floored divisor gradient at its mean moment at init"].statement

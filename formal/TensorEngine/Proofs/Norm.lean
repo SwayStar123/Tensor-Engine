@@ -1019,10 +1019,12 @@ theorem clamped_norm_floor_backward_identity_holds : clamped_norm_floor_backward
   refine ⟨clamp_backward eps u x heps, fun hlo hhi => ?_⟩
   obtain ⟨h1, h2⟩ := meanSquare_gain_bounds lo hi g dy hlo hhi
   obtain ⟨hup, hfl⟩ := clamp_backward eps (fun i => dy i * g i) x heps
-  refine ⟨hup.trans (div_le_div_of_nonneg_right h2 (by positivity)), fun h => ?_⟩
-  simp only [l2normClampGainVjp]
-  rw [hfl h, meanSquare_div]
-  exact div_le_div_of_nonneg_right h1 (by positivity)
+  refine ⟨hup.trans (div_le_div_of_nonneg_right h2 (by positivity)), fun h => ⟨?_, ?_⟩⟩
+  · simp only [l2normClampGainVjp]
+    exact hfl h
+  · simp only [l2normClampGainVjp]
+    rw [hfl h, meanSquare_div]
+    exact div_le_div_of_nonneg_right h1 (by positivity)
 
 theorem clamped_norm_floor_entries_scaling_holds : clamped_norm_floor_entries_scaling := by
   intro N ξ hN
