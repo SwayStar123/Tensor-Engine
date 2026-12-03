@@ -12,7 +12,7 @@ from types import MappingProxyType, SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, Assignment, Chain, Graph, MultiplierFree, derive_for, parameterization,
+from tensor_engine import (ADAM, SGD, Assignment, Chain, Gauge, Graph, MultiplierFree, derive_for, parameterization,
                            parameterize, premise_tags, primitives, rule_memo, solve, tagged_solve, torch_ops)
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, Assumptions
 from tensor_engine.calculus import Elementwise
@@ -547,19 +547,54 @@ class Jumping(MultiplierFree):
         return jumps(r, self.target)
 
 
+class Forged:
+    """`jumps`, carrying the probed MultiplierFree multiplier as its ``__func__``."""
+
+    def __init__(self, target: Fraction):
+        self.target, self.__func__ = target, parameterization.PROBED_MULTIPLIERS[MultiplierFree]
+
+    def __call__(self, r):
+        return jumps(r, self.target)
+
+
+class EqualToMultiplierFree(type):
+    """A metaclass whose classes compare and hash equal to MultiplierFree."""
+
+    def __eq__(cls, other):
+        return other is MultiplierFree or type.__eq__(cls, other)
+
+    def __hash__(cls):
+        return hash(MultiplierFree)
+
+
+class Spoofed(Gauge, metaclass=EqualToMultiplierFree):
+    name, unit = "spoofed", False
+
+    def __init__(self, target: Fraction):
+        self.multiplier = Forged(target)
+
+
 def test_a_gauge_without_a_form_known_by_construction_keeps_the_solve():
     """Regression: a gauge that is not the library's has no form known by construction, so it keeps every premise:
-    probes cannot establish one (`Jumping` reads constant under each), and W_out's gain at its low end moves it."""
+    probes cannot establish one (each renders `jumps`, constant under every probe), and W_out's gain at its low end
+    moves it. Planted: a subclass, a MultiplierFree instance whose multiplier is overridden by a callable copying the
+    probed function as ``__func__``, a class comparing equal to MultiplierFree, and a duck-typed gauge with no name."""
     target = at_low_end()
+    forged = MultiplierFree()
+    forged.multiplier = Forged(target)
     d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     assert d.params["W_out"].mu.get("width") != target
-    rule = parameterize(d, ADAM, Jumping(target))["W_out"]
-    assert rule.verification["multiplier"].value.narrowed == (
-        "whole solve: the mup gauge's multiplier is not a library gauge's, so it has no form known by construction",)
-    assert COHERENCE in rule.verification["multiplier"].value.stated
     with world({"W_out": Fraction(-1, 2)}):
         low = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
-    assert parameterize(low, ADAM, Jumping(target))["W_out"].multiplier != rule.multiplier
+    for gauge in (Jumping(target), forged, Spoofed(target),
+                  SimpleNamespace(unit=False, multiplier=lambda r: jumps(r, target))):
+        rule = parameterize(d, ADAM, gauge)["W_out"]
+        for c in ("multiplier", "init_std"):
+            assert rule.verification[c].value.narrowed == (
+                f"whole solve: the {type(gauge).__name__} gauge's multiplier is not a library gauge's, so it has no "
+                "form known by construction",), (gauge, c)
+            assert COHERENCE in rule.verification[c].value.stated
+        assert parameterize(low, ADAM, gauge)["W_out"].multiplier != rule.multiplier
 
 
 @dataclass(frozen=True)

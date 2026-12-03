@@ -587,11 +587,13 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 
 
 def _probed(gauge: Gauge) -> bool:
-    """Whether ``gauge`` is a probed gauge rendering by the `multiplier` the probe ran (`PROBED_MULTIPLIERS`), not a
-    subclass or a replaced or overridden multiplier."""
+    """Whether ``gauge`` is a probed gauge rendering by the `multiplier` the probe ran (`PROBED_MULTIPLIERS`), by
+    identity: its class one of them (no subclass, no class comparing equal), the function in its class's own dict, not
+    shadowed on the instance, read by the default attribute lookup."""
     kind = type(gauge)
-    bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
-    return kind in PROBED_GAUGES and bound is PROBED_MULTIPLIERS[kind]
+    return (any(kind is probed for probed in PROBED_GAUGES) and "multiplier" not in getattr(gauge, "__dict__", {})
+            and kind.__getattribute__ is object.__getattribute__
+            and kind.__dict__.get("multiplier") is PROBED_MULTIPLIERS[kind])
 
 
 def solve_reads(gauge: Gauge) -> tuple[str, ...]:
@@ -604,7 +606,8 @@ def known_multiplier(gauge: Gauge) -> dict[str, Fraction] | str:
     """``gauge``'s multiplier at a nonzero init as a form over the `SOLVED` scales, known by construction where it is
     `_probed` (its declared `multiplier_form` as imported, `PROBED_FORMS`), else why none."""
     if not _probed(gauge):
-        return f"the {gauge.name} gauge's multiplier is not a library gauge's, so it has no form known by construction"
+        return (f"the {type(gauge).__name__} gauge's multiplier is not a library gauge's, so it has no form known by "
+                "construction")
     return dict(PROBED_FORMS[type(gauge)])
 
 
