@@ -482,7 +482,8 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
+                               runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer,
+                               position_extents=graph.position_extents)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.rows = None if rows is None else rows.unique()
@@ -689,6 +690,14 @@ class LimitModel:
             return (t.name, layer) if block == stream else (t.name, self.blocks_of(stream) - 1)
         return (t.name, 0)
 
+    def at_positions(self, batch: int, positions: int) -> None:
+        """Run at ``batch`` sequences of ``positions``: the executor's reference extents where their axes are unscaled
+        (the limit holds them fixed); a scaled one stays undeclared, refused by a shape guard reading it."""
+        self.batch, self.positions = batch, positions
+        scaled = {axis for axis, ratio in self.shape.ratios.items() if ratio != 1}
+        self.ctx = dataclasses.replace(self.ctx, base_seq=None if self.graph.seq.axes & scaled else positions,
+                                       base_batch=None if self.graph.batch.axes & scaled else batch)
+
     @_kept
     def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None, keep: set | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
@@ -698,7 +707,7 @@ class LimitModel:
         if keep is not None and self.tape.recording:
             raise ValueError("a recorded pass keeps its values for the backward: pass keep only when not recording")
         self.tape.clear()
-        self.batch, self.positions = tokens.shape
+        self.at_positions(*tokens.shape)
         values: dict[tuple, Node] = {}
         self.values = values            # this pass's, as it is built: the previous pass's arrays are released first
         given = dict(inputs or {})

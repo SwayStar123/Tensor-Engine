@@ -702,11 +702,15 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
 
 def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypatch):
     """Executed, queries 2 and 3 of the joined scores see no key and reach none; a window read as showing every row
-    whatever reaches it (the scores' contractions alone, through the concat) is refuted there."""
+    whatever reaches it (the scores' contractions alone, through the concat) is refused by the executor's shape guard
+    and, with the guard off (the frontend's unscaled comparison), refuted there."""
     from tensor_engine.primitives import keymask
     (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
     assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
     monkeypatch.setattr(keymask, "shows_every_row", lambda op: op.attrs["mode"] == "window")
+    with pytest.raises(ValueError, match="the visible diagonal requires at least as many keys as queries"):
+        soundness.check_index_map(masked)
+    monkeypatch.setattr(masked.model, "_guard_shape_counts", False)
     assert soundness.check_index_map(masked)
 
 

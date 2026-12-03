@@ -447,7 +447,8 @@ def test_masked_score_maps_values_and_vjp(kind):
     model = LimitModel(g, d, parameterize(d, SGD), SGD,
                        {"feature": 4, "left": 2, "right": 2, "copies": 2, "channel": 2}, virtual=2, sample=8)
     op = output.producer
-    values = torch.arange(96, dtype=torch.float64).reshape(2, 3, 4, 4) / 100
+    model.at_positions(2, 4)        # the queries and keys the selections and joins read
+    values = torch.arange(128, dtype=torch.float64).reshape(2, 4, 4, 4) / 100
     mask = torch.zeros_like(values, dtype=torch.bool)
     mask[:, :, 1] = True
     # Each row has visible entries, including after the repeated gather.
@@ -3409,7 +3410,8 @@ def reshape_on_pairwise_scores(**kwargs):
     g.loss(output)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, {"feature": 4, "channel": 2}, virtual=2, sample=8)
-    values = torch.arange(96, dtype=torch.float64).reshape(2, 3, 4, 4) / 100
+    model.at_positions(2, 4)
+    values = torch.arange(128, dtype=torch.float64).reshape(2, 4, 4, 4) / 100
     return output.producer, model, Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x")
 
 

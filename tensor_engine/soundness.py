@@ -121,10 +121,10 @@ def lead(t, x) -> int | None:
 
 
 def positions(t, x) -> int | None:
-    """The number of position axes (batch included): a recorded layout's lead, else `GraphModel`'s (batch, sequence),
-    the axes after them (keys, a depth stack's entries) not positions."""
+    """The number of position axes (batch included): at most (batch, sequence), the lead axes after them (a scores'
+    keys, a depth stack's entries) not positions."""
     count = lead(t, x)
-    return count if t.physical_layout is not None or count is None else min(count, 2)
+    return None if count is None else min(count, 2)
 
 
 def prefix(site: Site, out) -> int | None:
