@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — Validation nulls are exact or bounded, never drawn
+
+`uniform_ids`'s collision tail is exact (an integer recursion over occupancy, grouped by equal probability for a
+declared law) within a budget of word products, which also covers the all-one-id tail read as each input's power; past
+it, Cantelli's bound. An op is refuted where one id input is, an unread input noted beside it.
+`use_sum_noncancellation` is a randomisation test over a data-independent sign subgroup (contiguous blocks, at most 16
+per example) with two upper bounds on each tail: an exact rational bracket (exact per-example values, binned with a
+bounded error, exactly convolved, refined at the level, formed only while its law fits 2**24 bits: up to 662 examples
+of 16 blocks) and a Chernoff bound over the same subgroup, evaluated in exact rationals and outward-rounded IEEE basic
+operations (no libm), linear in the examples. It reports the lesser; a tail whose bounds straddle the level is
+unmeasured, never a verdict. 1000 copies of one aligned 32-unit example confirm (p below 1e-300); the bracket alone
+read them p = 1. On the grid's ADAM models with inputs declared data (the shipped default reads neither check): 144
+parameters on 14 models, 58 confirmed, 86 not shown, none undecided (seed-0 draws: 60 and 84); the two lost are
+32-unit examples in blocks of 2 (`deep_normalized_logit`, `deep_normalized_alpha_half` `W_down`: drawn 0.0027,
+subgroup bound 0.0085), which 20 blocks do not recover. 23 id inputs: all exact, all confirmed.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

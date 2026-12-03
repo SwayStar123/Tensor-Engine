@@ -3,6 +3,7 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -10,6 +11,7 @@ from functools import cache
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 import pytest
 import torch
 
@@ -25,14 +27,15 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
-                                    ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
-                                    conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
-                                    measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
+                                    ShippedModel, _checks, _contradicted, _sign_flip_bounds, _zero_inputs,
+                                    bounded_radial_share, collision_p_value, conformance, dense_gradient_support,
+                                    expect, expected_quantities, gate, law_free, measured, misses, module_conformance,
+                                    norm_eps_dominance, off, own_bounded, spread_attention, stale, uniform_ids,
+                                    use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
@@ -47,6 +50,23 @@ BELOW = Deviation("forward", "h", UPPER, "a known deviation below the exponent")
 
 def _stale(measured: float) -> list:
     return stale([expect([replace(AT, measured=measured)], [BELOW], "width")], [BELOW], MODULE_SIZES)
+
+
+TIED = [np.full((3, 3), 0.01)]      # three equal units of a non-dyadic float: the orbit's values tie
+
+
+def _bounds_with(name: str, replacement) -> Callable[[], tuple]:
+    """`_sign_flip_bounds` of `TIED` with validate's ``name`` replaced."""
+    def run() -> tuple:
+        with mock.patch.object(validate, name, replacement):
+            return _sign_flip_bounds(TIED, None)
+    return run
+
+
+def _unlawed(check, model, budget: str):
+    """``check(model)`` with validate's ``budget`` 0: no exact law within it."""
+    with mock.patch.object(validate, budget, 0):
+        return check(model)
 
 
 def _mlp_fired(checks) -> bool:
@@ -389,11 +409,29 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
+    "tensor_engine.validate:collision_p_value": (
+        *guards(collision_p_value, ([0, 1], 3), [([0], 0), ([-1], 3), ([3], 3), ([0.5], 3), ([np.nan], 3)]),
+        *guards(collision_p_value, ([0, 1], 3, [0.5, 0.25, 0.25]),
+                [([0, 1], 3, [0.5, 0.5]), ([0, 1], 3, [0.5, np.nan, 0.5]), ([0, 1], 3, [0.5, -0.5, 1.0]),
+                 ([0, 1], 3, [0.0, 1.0, 0.0]), ([], 3, [0.0, 0.0, 0.0])])),
+    "tensor_engine.validate:_sign_flip_bounds": (
+        *guards(_sign_flip_bounds, ([np.ones((1, 1))], None),
+                [([np.ones(3)], None), ([np.ones((2, 3))], None), ([np.array([[np.nan]])], None),
+                 ([np.array([[np.inf]])], None)]),
+        # a mis-binning: the rounding error dropped, the bracket no longer holds the identity's value
+        Plant(_bounds_with("_binned", lambda v, c, e, shift, real=validate._binned: (*real(v, c, e, shift)[:2], 0)),
+              lambda: _sign_flip_bounds(TIED, None), raises=AssertionError)),
     "tensor_engine.validate:uniform_ids": (
         Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
               lambda: uniform_ids(ids._shipped())),
         Plant(lambda: uniform_ids(ids._shipped(), seeds=0), lambda: uniform_ids(ids._shipped(), seeds=1),
-              raises=ValueError)),
+              raises=ValueError),
+        # past its work budget, Cantelli's bound above the level is undecided: unmeasured, not a pass
+        Plant(lambda: _unlawed(uniform_ids, ids._shipped(), "COLLISION_WORK"), lambda: uniform_ids(ids._shipped()),
+              fired=lambda r: "undecided" in str(r.unmeasured), silent=lambda r: r.confirmed),
+        # one id input refutes its op beside another that cannot reject
+        Plant(lambda: ids.two_inputs(ids.OUTCOMES["refuted"], ids.OUTCOMES["undecided"]),
+              lambda: ids.two_inputs(ids.OUTCOMES["confirmed"], ids.OUTCOMES["confirmed"]))),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
@@ -422,7 +460,12 @@ PLANTS = {
         Plant(lambda: use_sum_noncancellation(_module("alternating")),
               lambda: use_sum_noncancellation(_module("repeated"))),
         Plant(*(lambda seeds=seeds: use_sum_noncancellation(_module("repeated"), seeds=seeds) for seeds in (0, 1)),
-              raises=ValueError)),
+              raises=ValueError),
+        # with no binned law, a null's p above the level is undecided: unmeasured, not "not shown"; aligned
+        # positions are confirmed by Chernoff's bound alone
+        Plant(lambda: _unlawed(use_sum_noncancellation, _module("independent"), "SIGN_LAW_BITS"),
+              lambda: _unlawed(use_sum_noncancellation, _module("repeated"), "SIGN_LAW_BITS"),
+              fired=lambda r: "undecided" in str(r.unmeasured), silent=lambda r: not r.unmeasured)),
     "tensor_engine.verification:verified": Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
                                                  fired=lambda v: v.level is not Level.PROVED),
     "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), ()), lambda: statuses(*_credited(), ()),

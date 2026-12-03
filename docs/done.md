@@ -2290,3 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O17(e) validation nulls (2026-12-02).** No draw left: the collision tail is exact (Cantelli's bound past its work
+  budget), the sign-flip test a block-subgroup bracket and Chernoff bound, linear in the examples; undecided reads
+  unmeasured; grid: 58 of 144 confirmed (60 drawn; findings).
