@@ -218,7 +218,8 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
         return crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=True)
 
     reached = tuple(reach(0.5) for _ in range(28))
-    record = design._row("engine", None, ("delta", "dec.stream"), reached, WIDTHS, {})    # a hang or a crash fails
+    derivation = argparse.Namespace(stated=())
+    record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})   # no hang, no crash
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
     assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
     assert "its path mix reads 28 crossovers" in record["reasons"][0]     # `coord.mix_atoms`' own limit, MAX_FACTORS
