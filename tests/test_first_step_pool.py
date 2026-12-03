@@ -323,12 +323,16 @@ def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
     assert abs(factor.energy * baseline - shared) <= gamma(scalar) * shared
     # the backward reads the row law's sandwich (`ScoreRows.source`), the baseline the claim's power sums: two linear
     # maps of the moment tables, so they agree within both enclosures (per row composition) and the sandwich's
-    # roundoff, gamma of its deepest path (every pattern's product over the rows and key pairs, its factors: V, the
-    # weights, kappa, a mask per key, the diagonals; the four terms, the diagonal's mean) times its condition
+    # roundoff, gamma of the deepest rounding path to one output entry (Higham 3.5) times its condition. On it: one
+    # einsum's non-zero terms (its 0/1 key masks make every key outside a summed row an exact zero, so a row letter
+    # takes at most the rows seeing a key and a summed key letter the keys of one row; across's two rows, two key
+    # pairs), a product's factors (V, the weights, across's row mask, two kappas, a mask per key letter, two
+    # diagonals), the patterns added one by one, the four terms, across plus within, the halves' fold, the diagonal mean
     keys = pool_module._SlotKeys(r, True, SEQ)
-    n_rows, positions = keys.visible.shape
+    rows_per_key, keys_per_row = keys.visible.sum(axis=0).max(), keys.visible.sum(axis=1).max()
     patterns = len(list(set_partitions(tuple(range(softmax.DEGREE)))))
-    path = patterns * n_rows * positions ** 2 + softmax.DEGREE + 5 + len(softmax._SANDWICH) + positions
+    path = (rows_per_key ** 2 * keys_per_row ** 2 + softmax.DEGREE + 6 + patterns + len(softmax._SANDWICH) + 1
+            + keys.halves + 1 + keys.positions + 1)
     relative = 0.0
     for layout, _ in layouts:
         slots = sum(layout)
