@@ -1115,7 +1115,7 @@ class Primitive:
         Top: the key restriction after the op is underived."""
         return None
 
-    nan_on_empty_rows = False
+    finite_on_empty_rows = False          # Top: a row of masked logits with no visible key may give NaN
     finite_output = False                 # Top: no finiteness claimed (True: written finite whatever the inputs)
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
@@ -2215,6 +2215,11 @@ def visible_keys(t) -> KeyRestriction | None:
     return _key_state(t)[0]
 
 
+def _empty_masked_rows(restriction: KeyRestriction | None) -> bool:
+    return (restriction is not None and restriction.hidden == MASKED
+            and (restriction.empty or restriction.pairs is None))
+
+
 def may_be_nonfinite(t: Tensor) -> bool:
     shown, may_nan = _key_state(t)
     return may_nan or (shown is not None and shown.hidden == MASKED)
@@ -2249,12 +2254,11 @@ def _key_state(t) -> tuple[KeyRestriction | None, bool]:
             if primitive.finite_output:
                 memo[id(op)] = None, False
                 continue
-            may_nan = any(_key_state(x)[1] for x in op.inputs)
-            if primitive.nan_on_empty_rows:
-                scores = visible_keys(op.inputs[0])
-                may_nan = may_nan or (scores is not None and scores.hidden == MASKED
-                                      and (scores.empty or scores.pairs is None))
-            memo[id(op)] = primitive.visible_keys(op), may_nan
+            shown = primitive.visible_keys(op)
+            # an op keeping hidden logits at -inf (its output still masked) combines no all-masked row
+            combines = not primitive.finite_on_empty_rows and (shown is None or shown.hidden != MASKED)
+            may_nan = any(_key_state(x)[1] or combines and _empty_masked_rows(_key_state(x)[0]) for x in op.inputs)
+            memo[id(op)] = shown, may_nan
     finally:
         _KEY_STATE.reset(token)
     return memo[id(t.producer)]

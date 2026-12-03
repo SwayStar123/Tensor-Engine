@@ -586,10 +586,21 @@ def test_shape_rules_read_masked_logits_over_visible_entries_or_refuse(reader, n
             assert value[~hidden].square().mean().sqrt().item() == pytest.approx(n**-0.5)
             assert read == pytest.approx(n**-0.5)
         return
-    for call in _rms_reads(output.producer, scales):
-        with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
-            call()
-        assert not used
+    if reader == "reshape":     # a regroup keeps every entry: its visible entries' reading is the input's
+        for value, call in zip((after, change), _rms_reads(output.producer, scales)):
+            with claims_used() as used:
+                read = max(e.value({"width": n}) for e in call())
+            assert {claim.name for claim in used} == {"reshape_forward"}
+            assert value[~hidden].square().mean().sqrt().item() == pytest.approx(read) == 1
+        picked = graph.slice(masked, (), "picked", position_index=(1, 0)).producer   # a selection may not keep them
+        refusals = [(picked, [ONE])]
+    else:
+        refusals = [(output.producer, scales)]
+    for op, inputs in refusals:
+        for call in _rms_reads(op, inputs):
+            with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
+                call()
+            assert not used
 
 
 @pytest.mark.parametrize("join", ["batch", "queries", "nan_keys"])

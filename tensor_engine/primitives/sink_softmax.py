@@ -55,6 +55,7 @@ class SinkSoftmax(Primitive):
     gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
+    finite_on_empty_rows = True             # the sink logit keeps every row's normaliser positive
 
     def keeps_entries(self, op):
         return False
