@@ -50,7 +50,7 @@ class AxisLPs:
     lps: tuple[TaggedLP, ...]
     index: dict[Var, int]
     quantities: dict[str, tuple]
-    ends: dict = field(default_factory=dict, compare=False)     # by (LP, component's stages): nominal, `end_stages`
+    ends: dict = field(default_factory=dict, compare=False)     # by (LP, component's variables): nominal, `end_stages`
 
 
 def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[str], str]:
@@ -150,7 +150,9 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
             return keys
         if _signature(*keys[1:]) != solved:
             nominal_build = _shadow(traced, a, None)       # told apart only on refusal
-            if isinstance(nominal_build, str) or _signature(*nominal_build[1:]) != solved:
+            if isinstance(nominal_build, str):
+                return nominal_build
+            if _signature(*nominal_build[1:]) != solved:
                 return "the shadow build's rows or requests are not the solve's"
             return ("the rows with " + ("nothing" if share is None else "the whole change") + " built through a "
                     "weight's transpose are not the solve's: they read a built share (`Assumptions.propagation`), which "
