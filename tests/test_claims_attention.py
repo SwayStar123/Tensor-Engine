@@ -1250,35 +1250,52 @@ def _executed(graph: Graph, T: int, **inputs) -> dict:
 
 @pytest.mark.parametrize("where,beyond,within", [("keys", _tabled((1, 1, "T", 1)), _tabled((1, "T", 1, 1))),
                                                  ("scores", _tabled((1, 1, 1, "T")), _tabled((1, "T", "T", 1))),
-                                                 ("keys", _multiplied((1, 1, 5, 1)), _multiplied((1, 5, 1, 1))),
-                                                 ("keys", _tabled((1, 1, 1, 1, 1)), _tabled((1,)))],
-                         ids=["keys plus", "scores plus", "keys times", "more axes"])
+                                                 ("keys", _multiplied((1, 1, 5, 1)), _multiplied((1, 5, 1, 1)))],
+                         ids=["keys plus", "scores plus", "keys times"])
 def test_a_fixed_table_broadcast_beyond_its_input_is_refused_where_it_is_executed(where, beyond, within):
-    """Negative control of the layout an offset or a scale hands on: its rules and extents read the output as the
-    input's, so the contraction and the attend behind it are whole. Keys (1, T, 1, D) plus (or times) a table
-    (1, 1, T, 1) would be the keys (1, T, T, D), and scores (1, T, T, 1) plus a table (1, 1, 1, T) the weights
-    (1, T, T, T), whose gradients sum the uncounted axis (`test_an_operand_with_positions_the_other_lacks_...`'s T^2
-    and T). A table's shape is known where it is executed: the executor refuses one beyond its input (as the frontend
-    does at trace and the limit calculator at its sizes), so the layout the derivation read is the executed one; a
-    table of more axes than its input is refused alike. A table within its input runs."""
+    """An offset's or a scale's output is read with its input's layout. A table whose extents the graph does not
+    record against the input's is stated within it (`TABLE_WITHIN_INPUT`), and the executor refuses one beyond it
+    (keys (1, T, 1, D) with a table (1, 1, T, 1), scores (1, T, T, 1) with (1, 1, 1, T)); one within runs."""
+    from tensor_engine import SGD, derive_for
+    from tensor_engine.assumptions import TABLE_WITHIN_INPUT
     from tensor_engine.errors import UnsupportedMeasurementError
     graph = _thin_attention(**{where: beyond})
     assert whole_pairs(_op(graph, "attend")) == (where == "keys") and _op(graph, "attend").attrs["axes_match"]
+    assert TABLE_WITHIN_INPUT in derive_for(graph, SGD).stated
     with pytest.raises(UnsupportedMeasurementError, match="tabled: its fixed table of shape .* is broadcast beyond"):
         _executed(graph, 5)
     shapes = _executed(_thin_attention(**{where: within}), 5)
     assert shapes["tabled"] == shapes["W_k" if where == "keys" else "scores"] and shapes["probs"] == (1, 5, 5, 1)
 
 
+def test_a_fixed_table_of_more_axes_than_its_input_is_refused_before_any_coefficient():
+    """A table recorded with more axes than its input of known layout proves the graph invalid: no derivation (a
+    buffer's declared rank, a recorded table's; with or without an op that reads positions). Within the rank, a
+    recorded table of one entry per axis is proved within and states nothing; an input of no known layout (scores)
+    states the precondition."""
+    import torch
+    from tensor_engine import SGD, derive_for
+    from tensor_engine.assumptions import TABLE_WITHIN_INPUT
+
+    def recorded(rank: int) -> Graph:
+        g = Graph()
+        h = g.scale(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in"), Mono(),
+                    "tabled")
+        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        h.producer.attrs["table_value"] = torch.ones((1,) * rank).tolist()
+        return g
+    for build in (lambda: derive_for(recorded(4), SGD), lambda: _thin_attention(keys=_tabled((1,) * 5)),
+                  lambda: _thin_attention(keys=_multiplied((1,) * 5))):
+        with pytest.raises(DerivationError, match="tabled: its fixed table has . axes, its input W_.* [34]:"):
+            build()
+    assert TABLE_WITHIN_INPUT not in derive_for(recorded(3), SGD).stated
+    assert TABLE_WITHIN_INPUT in derive_for(_thin_attention(scores=_tabled((1,) * 5)), SGD).stated
+
+
 def test_operands_merged_along_different_axes_have_no_derived_count():
-    """Negative control of the count an op keeping its inputs' positions hands on. Keys (1, T, 1, D) plus a tensor
-    (1, 1, T, D) are the keys (1, T, T, D): T^2 positions, where each summand has T (the count the two share, which
-    the engine read as the sum's, the contraction and the attend whole). No extent is tracked per later axis, so the
-    sum's count is not derived (`index_maps._together`): no aligned position-sum claim, `no local concentration`
-    stated. Summands of one layout keep their count and the credit; a summand with fewer leading axes lies along
-    the other's trailing ones (a table (T, D) shared by the batch: over thin keys' (1, D), so not derived; over
-    default keys' (T, D), derived). Scores, which their contraction's operands lay out, are not known to lie along
-    another tensor's axes: (1, T, T, 1) plus a mask (1, T) is (1, T, T, T)."""
+    """An op keeping its inputs' positions hands on their count only where they lie along the same executed axes
+    (`index_maps._together`): else nothing is derived (no count, no axis, not the sequence's), no aligned
+    position-sum claim is read and `no local concentration` is stated. The shapes: docs/findings_log.md."""
     from tensor_engine.counts import exact_scale
     seq = Mono.of(seq=1)
 
@@ -1311,12 +1328,40 @@ def test_operands_merged_along_different_axes_have_no_derived_count():
     assert exact_scale(paired, paired.tensors["summed"]) is None
 
 
+@pytest.mark.parametrize("key", [("batch", 1), ("batch", ("input", "memory", 1))], ids=["literal", "unrecorded"])
+def test_a_merge_of_no_derived_count_is_not_read_on_the_sequence(key):
+    """Negative control of the sequence reading. Single-key scores (1, T, 1) plus a default-layout input (1, T) are
+    (1, T, T): each summand is on the sequence, the sum is not. As the values of unmasked attention its weights
+    gradient sums the uncounted axis (executed T against the aligned reading 1); the sum's extent is not derived, so
+    the attend is not whole, reads no aligned claim and states `no local concentration`."""
+    import torch
+    from tensor_engine.counts import axis_scale, exact_scale, on_sequence
+    for T in (4, 16):
+        values = torch.ones(1, T, 1, dtype=torch.float64) + torch.ones(1, T, dtype=torch.float64)
+        probs = torch.full((1, T, T), 1 / T, dtype=torch.float64, requires_grad=True)
+        out = attend(probs, values)
+        (dp,) = torch.autograd.grad(out, probs, torch.ones_like(out))
+        assert values.shape == (1, T, T) and _rms(dp) == pytest.approx(T * _rms(values), rel=1e-12)
+    g = Graph(seq=Mono.of(seq=1))
+    width, head = g.dim("width"), g.dim("head")
+    x, memory = g.input("tokens", width, encoding="dense"), g.input("memory", width, encoding="dense")
+    memory.layout = (*key, width)
+    q, k = g.linear(x, head, "W_q"), g.linear(x, head, "W_k")
+    single = g.contract(q, g.linear(memory, head, "W_one"), over=head, name="single")
+    values = g.add(single, g.input("extra", (), encoding="dense"), "values")
+    g.attend(g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="none"), values, "attended")
+    assert on_sequence(g, single) and exact_scale(g, single) == g.seq
+    assert not on_sequence(g, values) and exact_scale(g, values) is None and axis_scale(g, values) is None
+    attend_op = _op(g, "attend")
+    assert not attend_op.attrs["axes_match"] and not whole_pairs(attend_op)
+    assert not _reads(attend_op, rules.Assumptions(), [X_A, X_B])[1] & ALIGNED_CLAIMS
+    assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(attend_op, rules.Assumptions())
+
+
 def test_weights_merged_with_another_tensor_have_no_derived_pairs():
     """The weights' key and query axes are derived only where every tensor they are made of is a contraction's scores
-    (`base.pair_scale`). Weights (1, T, T, 1) times a mask (1, T, T, T) are (1, T, T, T), whose values gradient sums
-    the uncounted axis (T against the reading 1, `test_an_operand_with_positions_the_other_lacks_...`): the mask's
-    own T^3 positions are derived, the product's are not, so the attend builds, reads no aligned claim and states
-    `no local concentration` on both gradients."""
+    (`base.pair_scale`): weights (1, T, T, 1) times a mask (1, T, T, T) are (1, T, T, T), so the attend reads no
+    aligned claim and states `no local concentration` on both gradients."""
     def masked(g, weights):
         mask = g.input("mask", (), encoding="dense")
         mask.layout = ("batch", g.seq, g.seq, g.seq)

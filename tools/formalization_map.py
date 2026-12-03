@@ -336,6 +336,10 @@ ASSUMPTION_DISPOSITIONS = {
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
                             "a small table passes); three builds do not determine its entry law",
+    "fixed table within its input": "execution precondition, checked where executed — an added or multiplied fixed "
+                                    "table broadcasts within its input (no more axes, each axis one entry or the "
+                                    "input's extent); more axes than a known input layout is refused at derive, any "
+                                    "other table beyond its input by the executor",
     "traced power laws along …": "conditional modelling assumption, checked not proved — every traced extent, scalar "
                                  "and RMS is one power law over three builds per width axis; a bend outside them is "
                                  "not seen",

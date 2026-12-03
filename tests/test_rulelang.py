@@ -224,6 +224,7 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     with its input, nothing for a flat one."""
     from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT, declared_positions
     from tensor_engine.claims.core import regimes_read
+    from tensor_engine.rulelang import Attr, Need
     expected = {"sign": [TESTED_USE_NONCANCELLATION, declared_positions(ONE)], "flat": [],
                 "aligned": [UPDATE_INPUT_ALIGNMENT]}[how]
     gains = UpdateGains(Input(0), Input(0), how, ONE_, NOTHING)
@@ -234,6 +235,8 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     with regimes_read(1) as log:
         assert _forward(OnTestedInput(gains), [W]) == _forward(gains, [W])
     assert [r for _, r in log] == expected
+    unread = Need(Attr("support"), "support")       # ``positions`` belongs to an explicit ``fan_in``: not evaluated
+    assert _forward(OnTestedInput(gains, positions=unread), [W]) == _forward(gains, [W])
     with regimes_read(1) as log:
         _forward(OnTestedInput(gains), [ONE])
     assert log == []

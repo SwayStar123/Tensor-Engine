@@ -1853,11 +1853,12 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 
 
 @requires_lean
-def test_lean_takes_the_pair_flag_arms_python_takes():
-    """Lean reads `whole_pairs` in a contraction's and an attend's backward rule and `axes_match` in an attend's as
-    Python does, true and false. Under the guard the aligned and the two-term claims give one exponent
-    (`rulelang.aligned_reading`), so no answer tells either field's arms apart: only this does. Either field sent as
-    0 fails on such a call."""
+def test_lean_reads_the_pair_flags_python_reads():
+    """Lean's op carries `whole_pairs` (a contraction's and an attend's backward rule read it) and `axes_match` (an
+    attend's) at the values the Python rules read, true and false; either sent as 0 fails on such a call. The flag's
+    value only, not the arm Lean then takes: under the guard the aligned and the two-term claims give one exponent
+    (`rulelang.aligned_reading`) and Lean's `backward` answers exponents, so no answer shows the claim selected.
+    The guard is the generated rule's (`Rules/Gen.lean`, checked against the Python rule)."""
     graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
     reads = {"whole_pairs": ("contract", "attend"), "axes_match": ("attend",)}
 
@@ -2868,7 +2869,7 @@ def _attribute_accesses(active_reads):
     def unrecorded(flag):
         # a flag the protocol carries in one field, its arms giving one exponent: its reads have no answer witness,
         # its value is the witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`,
-        # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_takes_the_pair_flag_arms_python_takes`)
+        # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_reads_the_pair_flags_python_reads`)
         def read(env):
             saved, active_reads[0] = active_reads[0], None
             try:

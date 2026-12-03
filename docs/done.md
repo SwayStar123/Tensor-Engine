@@ -10,9 +10,9 @@
   growing keys withholds the contraction's and the attend's readings (its first rows are shorter than the softmax
   rule's 1 / keys), and an attend needs its weights' and values' key axes at the keys' exact derived extent. An operand
   broadcast over the other's keys, or with derived positions beyond its contracted axis (contraction or attend: a
-  gradient sums those the other operand lacks), is refused; a fixed table broadcast beyond the tensor it is added to
-  or multiplies is refused where it is executed, and operands not known to lie along the same axes merge to no
-  derived count.
+  gradient sums those the other operand lacks), is refused; a fixed table of more axes than the tensor it is added to
+  or multiplies is refused at derive, containment is else stated (`fixed table within its input`) and enforced where
+  executed, and operands not known to lie along the same axes merge to no derived extent (nor the sequence's).
   Elsewhere the rule reads the two-term claim, as before, and states `no local concentration` wherever K_eff is one
   or the kernel does not sum what the rule reads. The records are retaken on `Graph.along` and where a derivation
   starts, again once a zero parameter's op is bypassed (`base.retake`: a refusal changes none). Credit only: no

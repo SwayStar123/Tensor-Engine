@@ -13,10 +13,9 @@ from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, BaseValue, Dependence, InitRows,
-                   OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
-                   multiplied_ceiling, passes, rescaled,
-                   same_axes)
-from .offset import _constant, table_rows, within
+                   OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_tail, multiplied_ceiling, passes,
+                   rescaled, same_axes)
+from .offset import _constant, fixed_table_stated, table_rows, table_within, within
 
 
 def _multiplier(primitive, op, step):
@@ -71,6 +70,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums = Sums.NONE  # a multiplier
 
     def index_map(self, op):
+        table_within(op)
         return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
     @staticmethod
@@ -87,7 +87,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return laws[0]
 
     def own_stated(self, op, assumptions=None):
-        return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+        return fixed_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
 
     def decided(self, op, assumptions=None):
         if not _known_scale(op):

@@ -4,17 +4,60 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+import numpy as np
+
 from .. import provenance, rulelang
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..assumptions import LOADED_TABLE_ENTRIES, TABLE_WITHIN_INPUT, Stated
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes, NONPOSITIVE)
+                   every_entry, loaded_table_tail, own_first, passes, same_axes, NONPOSITIVE)
+
+
+def recorded_shape(op) -> tuple | None:
+    """The executed shape of the op's fixed table as far as the graph records it: a scalar's (), a recorded table's,
+    a buffer's declared axes (None: an extent only a run gives); None where its rank is not recorded (a runtime
+    selection, a buffer or table only named)."""
+    if "table_selection" in op.attrs:
+        return None
+    if "buffer" in op.attrs:
+        rank = op.attrs.get("physical_rank")
+        return None if rank is None else (None,) * rank
+    if "table_value" in op.attrs:
+        return np.shape(op.attrs["table_value"])
+    return None if "table" in op.attrs else ()
+
+
+def table_within(op) -> bool:
+    """Whether the graph proves the op's fixed table within its input (no more axes; each axis one entry or the
+    input's extent): a scalar, or a recorded table of one entry per axis on an input of known layout
+    (`counts.executed_layout`). False: not proved (`TABLE_WITHIN_INPUT` is stated, and the executor refuses a table
+    beyond its input, `within`). A table recorded with more axes than its input is refused: no run could execute it
+    with the output laid out as the input, which every rule and extent reads."""
+    from ..counts import executed_layout
+    shape = recorded_shape(op)
+    if not shape:
+        return shape is not None
+    axes = executed_layout(op.inputs[0], {})
+    if axes is None:
+        return False
+    if len(shape) > len(axes):
+        raise DerivationError(f"{op.kind} {op.output.name}: its fixed table has {len(shape)} axes, its input "
+                              f"{op.inputs[0].name} {len(axes)}: the output's layout and positions are read as the "
+                              "input's")
+    return all(size == 1 for size in shape)
+
+
+def fixed_table_stated(self, op, assumptions=None) -> tuple[Stated, ...]:
+    """`Primitive.stated` of an op with a fixed table: a module buffer loaded at each scale has Theta(1) entries; a
+    table not proved within its input lies within it."""
+    return ((LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()) + (() if table_within(op) else (TABLE_WITHIN_INPUT,))
 
 
 class Offset(Primitive):
@@ -37,6 +80,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def index_map(self, op):
+        table_within(op)
         return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod
@@ -49,8 +93,8 @@ class Offset(Primitive):
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
         added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
         of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
-        samples from the declared width ``family`` (`BufferFamily`). The executor refuses a table not within x (an
-        axis of it with neither one entry nor x's extent, `within`), so the output keeps x's layout."""
+        samples from the declared width ``family`` (`BufferFamily`). The output keeps x's layout: a table not within x
+        is refused (`table_within`, `within`)."""
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
@@ -69,7 +113,7 @@ class Offset(Primitive):
         backward=(claim("ADD_BACKWARD", g=G),))
     claims = rule_set.claims()
 
-    stated = loaded_table_stated
+    stated = fixed_table_stated
     entry_tail = loaded_table_tail
 
     def entry_floor(self, op, floors):

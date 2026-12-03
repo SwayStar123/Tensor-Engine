@@ -623,6 +623,10 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.offset:within": Plant(
         lambda: _executed(_thin_attention(keys=_tabled((1, 1, "T", 1))), 5),
         lambda: _executed(_thin_attention(keys=_tabled((1, "T", 1, 1))), 5), raises=UnsupportedMeasurementError),
+    # a buffer declared with more axes than the keys it is added to
+    "tensor_engine.primitives.offset:table_within": Plant(
+        lambda: _thin_attention(keys=_tabled((1,) * 5)), lambda: _thin_attention(keys=_tabled((1,) * 4)),
+        raises=DerivationError),
     # a count Lean never reads that needs an attribute the reading does not
     "tensor_engine.rulelang.semantics:_python_only": Plant(
         lambda: _stated_over(Need(Attr("support"), "support")), lambda: _stated_over(ONE_), raises=RuntimeError),

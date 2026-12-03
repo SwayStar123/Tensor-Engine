@@ -254,7 +254,7 @@ def _transfer(op: Op, ins: list, analysis, building: bool, keyed: dict) -> Exten
         if not building:
             raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {rule.scale} is not its recorded "
                              f"layout's {layout.scale} (an engine bug)")
-        return Extent(axis, None, sequence)        # its layout not final: not read
+        return Extent(axis, None, False)           # its layout not final: not read
     if count is None:
         count = recorded
     return Extent(FREE if count == POSITION_FREE else _recorded_axis(op.output) if axis is None else axis, count,
@@ -271,8 +271,8 @@ def _recorded_axis(t: Tensor):
 
 def _related(m: IndexMap, ins: list[Extent], together: bool) -> tuple:
     """(axis, count, sequence) the relations give: a positions concat's parts' sum, a pool's blocks, a slice's kept
-    positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's, their count
-    where they lie along the same axes, ``together``; one's)."""
+    positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's and they lie
+    along the same axes, ``together``, else not derived; one's)."""
     from .counts import POSITION_FREE, broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
@@ -296,9 +296,10 @@ def _related(m: IndexMap, ins: list[Extent], together: bool) -> tuple:
         return ("slice", axes[0], *bounds) if literal and axes[0] not in (None, FREE) else None, None, False
     kept = [i for i, x in enumerate(m.inputs) if x.keeps]
     if kept and len(kept) == len(ins):
+        if not together:
+            return NOT_DERIVED
         positioned = [e for e in ins if e.count != POSITION_FREE]
-        count = broadcast(counts) if together else None
-        return _broadcast(axes), count, bool(positioned) and all(e.sequence for e in positioned)
+        return _broadcast(axes), broadcast(counts), bool(positioned) and all(e.sequence for e in positioned)
     if len(kept) == 1:
         return ins[kept[0]]
     return NOT_DERIVED

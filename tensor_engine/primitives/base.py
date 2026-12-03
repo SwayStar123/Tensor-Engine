@@ -67,9 +67,9 @@ from .. import lineage, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
-from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
-                           beside, floor_attained, floor_branch)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+                           Assumptions, Coherence, Decided, Decision, GradientScale, Stated, beside, floor_attained,
+                           floor_branch)
 from ..capture import Law
 from ..counts import axis_scale, exact_scale, position_scale
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
@@ -2169,11 +2169,6 @@ def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op that shifts zero attention weights off zero (`Primitive.hidden_after` RELEASED)."""
     shifted = any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
     return (SHIFTED_ZEROS,) if shifted and visible_keys(op.output) is None else ()
-
-
-def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-    """`Primitive.stated` of an op that may read a module buffer loaded at each scale."""
-    return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
 
 
 def loaded_table_tail(self, op: Op, tails) -> Tail | None:
