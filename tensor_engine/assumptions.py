@@ -412,10 +412,10 @@ def partly_witnessed_open(opened) -> Stated:
     """Desiderata on a partial witness that stability makes infeasible (`solve._opened`); ``opened``: each one's reason
     and rays."""
     return Stated("partly witnessed desiderata open",
-                  f"{'; '.join(sorted(opened))}: each requirement's witnessed terms cannot reach it there under "
-                  "stability, while its other terms (an upper-only claim term, an update whose gradient is only an "
-                  "upper bound, or a change's unattained part) only bound it above. It is enforced only at that upper "
-                  "bound, a necessary condition: neither certified nor refuted.")
+                  f"{'; '.join(sorted(opened))}: no stable point meets each requirement through its witnessed terms "
+                  "there, while its other terms (an upper-only claim term, an update whose gradient is only an upper "
+                  "bound, or a change's unattained part) can: it is met at their upper bound, its necessary condition, "
+                  "assuming they attain it; where they do not, the requirement fails there.")
 
 
 ONE_SIDED = "one-sided gradient coefficients"

@@ -5697,8 +5697,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             asked[opened] = desiderata_build().asked(opened)
         return asked[opened]
 
-    def conflict(error: Infeasible, axis) -> DesiderataConflict:
-        requested = stability + mandatory(axis) + enforced()
+    def conflict(error: Infeasible, axis, asked: tuple[Desideratum, ...]) -> DesiderataConflict:
+        requested = stability + mandatory(axis) + asked
         return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
 
     abandoned: dict[str, str] = {}
@@ -5736,7 +5736,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 if isinstance(error, (CaseSplitLimitError, Unbounded)):
                     abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
                 else:
-                    conflicts[axis] = conflict(error, axis)
+                    conflicts[axis] = conflict(error, axis, offered(axis))
                 opened[axis] = ()
                 return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
@@ -6265,7 +6265,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if conflicts is not None:
-                        conflicts[ray] = describe(error, w)
+                        conflicts[ray] = describe(error, w, offered)
                 else:
                     fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
             if fallback is not None and unmet is not None:

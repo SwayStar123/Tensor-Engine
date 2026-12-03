@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint,
                            parameterize, trace)
 from tensor_engine.assumptions import Checked, NotDerived, Verdict
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
 from tensor_engine import rescaling
@@ -284,15 +284,31 @@ def shared_free(scale):
 def test_a_tied_parameter_with_only_free_uses_trades_nothing():
     """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded; but the
     fixed scores' multiplier is no rescaling (derived with the weight's given init, as the derivation was): every
-    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so W_q's update
-    witnesses no non-lazy row, and the free multiplier's derivation has no desiderata conflict where the fixed one's
-    has the scores' nondegeneracy against stability."""
+    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so the scores' read
+    is witnessed by its init alone. The free multiplier meets it there; the fixed one cannot, so its read is left open
+    at its upper bound, W_q / W_k's updates (`solve._opened`: a partial witness's infeasibility is no conflict)."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
     fixed = derive_for(shared_free(ONE), ADAM, init=init)
     assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] != ONE
-    assert not free.desiderata_conflicts and fixed.desiderata_conflicts
-    assert placements(fixed, ADAM) == NoPlacement("the desiderata conflicts differ", True)
+    assert not free.desiderata_conflicts and not fixed.desiderata_conflicts and not free.opened
+    assert {ray: [item.why for item in items] for ray, items in fixed.opened.items()} == {
+        "width=1": ["scores is Theta(1) in training (read by probs)"]}
+    assert placements(fixed, ADAM) == NoPlacement("the desiderata left open differ", True)
+
+
+def test_a_partly_witnessed_read_conflicts_only_where_its_upper_bound_cannot_reach():
+    """The fixed scores' read, witnessed by its init alone, at a smaller multiplier: at n^-1 its update terms can still
+    reach Theta(1) (left open, no conflict); at n^-2 no stable point reaches even that upper bound, so the conflict is
+    real and names the read's necessary condition (`Desideratum.necessary`)."""
+    init = {"W_s": ONE}
+    read = "scores is Theta(1) in training (read by probs)"
+    reachable = derive_for(shared_free(Mono.of(width=-1)), ADAM, init=init)
+    assert not reachable.desiderata_conflicts and [i.why for i in reachable.opened["width=1"]] == [read]
+    unreachable = derive_for(shared_free(Mono.of(width=-2)), ADAM, init=init)
+    assert not unreachable.opened and set(unreachable.desiderata_conflicts) == {"width=1"}
+    assert [(item.family, item.why) for item in unreachable.desiderata_conflicts["width=1"].conflict.desiderata] == [
+        ("necessary", f"{read} (at its upper bound)")]
 
 
 def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):

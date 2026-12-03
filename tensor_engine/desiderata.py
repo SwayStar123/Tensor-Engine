@@ -420,13 +420,12 @@ def _held(entries, point) -> bool:
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction],
              opened: tuple[Desideratum, ...] = ()) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
-    (axis -> rate), but on the subjects of those ``opened`` (`solve._opened`): `Derivation.degenerate` and `lazy` read
-    exactly on those axes' exponents."""
+    (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents, a read ``opened``
+    (`solve._opened`) at its upper bound (`Read.scale`), its necessary condition; `lazy` reads upper bounds already."""
     from . import roles
     from .solve import _in_stream, _own_budget
     maps = roles.stream_maps(d.graph)
-    reads = tuple(r for r in reads if r not in {item.subject for item in opened if item.family == "nondegenerate"})
-    exempt = (*exempt, *(item.subject for item in opened if item.family == "non_lazy"))
+    upper = {item.subject for item in opened if item.family == "nondegenerate"}
 
     def at(m: Mono) -> Fraction:
         return m.at(weights)
@@ -444,7 +443,8 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
         return False
 
     def degenerate() -> bool:       # an open read (`Read.change_open`) with no attained alternative violates nothing
-        return any((s := r.attained_scale(d)) is not None and at(s) < 0 for r in reads if r.enforced)
+        return any((s := r.scale(d) if r in upper else r.attained_scale(d)) is not None and at(s) < 0
+                   for r in reads if r.enforced)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

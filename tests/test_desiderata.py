@@ -973,7 +973,7 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     derived = derive_for(graph, ADAM)
-    # fully witnessed: conflicts, not reads left open (`solve._opened`)
+    # the conflicts stability proves are fully witnessed; nothing is left open on a refused ray (`solve._opened`)
     assert not any(item.partial for c in derived.desiderata_conflicts.values() for item in c.conflict.desiderata)
     assert not derived.opened
     # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
@@ -985,21 +985,30 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
-    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
+    # the scores read is partly witnessed: its init's terms (the q / k norms' exchange, `NORMALIZED_DECISIVE`) cannot
+    # reach it, but the norms' updates, whose gradients are only upper bounds, can: no conflict (`solve._opened`). The
+    # conflict is probs' non-laziness against step_attn's imposed scale; W_v's non-laziness has no desideratum
+    # (`PROPAGATION_ROWS`: W_v is exempt)
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting ")
     read = "scores is Theta(1) in training (read by probs)"
+    (scores,) = [item for item in derived.desiderata if item.why == read]
+    assert scores.partial and {"q_norm", "k_norm"} <= derived.unattained_grads[0]
+    rows = ("term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; term of "
+            "F[W_v]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; term "
+            "of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
+            "res_attn_norm; ")
+    lazy = "probs's own change is not below its init scale"
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
     assert derived.unmet()["conflict"]["depth=1, width=1"] == (
-        f"{CONFLICT} ({every_case}desiderata: {read}, under the pinned values of alpha[scores], sigma[k_norm], "
-        "sigma[q_norm])")
+        f"{CONFLICT} ({every_case}rows: {rows}{lazy}, under the pinned values of sigma[step_attn])")
     assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
-        f"{CONFLICT} ({every_case}rows: term of F[k_norm]; k_norm is O(1) at init; the exchange of k_norm, q_norm at "
-        f"its midpoint, with desiderata: {read}, under the pinned values of alpha[scores])")
+        f"{CONFLICT} ({every_case}rows: {rows}residual op 'res_attn' has imposed scale on input 1 (parameter "
+        f"'step_attn'); {lazy})")
     recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
-    assert {item.why for item in recorded.desiderata} == {read}
-    assert "the exchange of k_norm, q_norm at its midpoint" in recorded.rows
+    assert {item.why for item in recorded.desiderata} == {
+        "saturated change of res_attn_norm", "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
+        lazy}
     assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 
@@ -1009,6 +1018,7 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(-1, 4)] * 4     # the exchange's midpoint
     assert [depth.objectives.index(i) for i in (q_sigma, q_mu, k_sigma, k_mu)] == [8, 9, 10, 11]
 
+    # the first rejected search asks the scores read's witnessed form: refuted by the exchange, which opens it
     rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
     assert verify_certificate(rejected) == []
     leaves = list(_search_leaves(rejected.tree))
