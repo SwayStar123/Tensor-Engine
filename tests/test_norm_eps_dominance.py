@@ -2805,19 +2805,20 @@ def _shared_chain(depth2: int) -> Graph:
     return g
 
 
-def _collapsed_chain(collapse: float, shared: bool = False):
+def _collapsed_chain(collapse: float, shared: bool = False, collapsed: str = "stream2"):
     """`sinkhorn_logit_range` of the chained stream (its final norm L2 with eps 1e-6, so its crossover is located under
-    both premises; ``shared``: `_shared_chain` at equal depths) on its executions with the second stream as every op
-    reads it times ``collapse``."""
+    both premises; ``shared``: `_shared_chain` at equal depths) on its executions with the ``collapsed`` tensor (the
+    second stream entering each block, or ``cres``: its last block's carried output) as every op reads it times
+    ``collapse``."""
     from tensor_engine.validate import sinkhorn_logit_range
     g = _shared_chain(BLOCKS) if shared else _two_updates("chained")
     g.tensors["out"].producer.attrs.update(norm_kind="l2", eps=1e-6)
     d = derive_for(g, ADAM)
     shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), dict(g.base_depths), batch=4, seq=4, inputs_are_data=True)
-    stream2 = d.graph.tensors["stream2"]
+    shrunk = d.graph.tensors[collapsed]
 
     def executions(ops, seed):
-        return {op: [(tuple(x * collapse if t is stream2 else x for t, x in zip(op.inputs, xs)), *rest)
+        return {op: [(tuple(x * collapse if t is shrunk else x for t, x in zip(op.inputs, xs)), *rest)
                      for xs, *rest in found] for op, found in shipped.executions(ops, seed).items()}
     return sinkhorn_logit_range(Replayed(d, executions), seeds=1)
 
@@ -2836,11 +2837,23 @@ def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_tho
 @pytest.mark.parametrize("collapse", [1.0, 1e-3])
 def test_each_equal_depth_stream_sharing_a_sinkhorn_reads_its_own_value(collapse):
     """Two chained streams of equal depth mixed by one zero-logit Sinkhorn introduce equal premises (one source, one
-    bound), yet each premised value is its own obligation: both streams' values are read every block, and the second
-    shrunk 1e3 below its premised value refutes the Sinkhorn though the first's holds and every logit is 0."""
+    bound), yet each premised value is its own obligation: both streams' values are read every block and as carried
+    out, and the second shrunk 1e3 below its premised value refutes the Sinkhorn though the first's holds and every
+    logit is 0."""
     found = _collapsed_chain(collapse, shared=True)
     assert set(found.margins) == {"B"} and not found.unmeasured
-    assert len(found.margins["B"]) == 1 + 2 * BLOCKS        # its one execution's logits, then each stream per block
+    assert len(found.margins["B"]) == 1 + 2 * (BLOCKS + 1)  # its logits, then each stream per block and carried out
+    assert found.held == ({"B"} if collapse == 1.0 else set())
+    assert dict(found.failures) == ({} if collapse == 1.0 else {"B": "stream below its premised value"})
+
+
+@pytest.mark.parametrize("collapse", [1.0, 0.0])
+def test_a_shared_sinkhorn_stream_whose_final_write_cancels_it_refutes_the_sinkhorn(collapse):
+    """Codex's case: both streams healthy through every block's input, the second's last write cancelling it, so the
+    final norm reads 0: the carried output is placed only on the Sinkhorn's premise (`introduced_premises`), read
+    where the norm reads it, and refutes the Sinkhorn; uncancelled it holds."""
+    found = _collapsed_chain(collapse, shared=True, collapsed="cres")
+    assert set(found.margins) == {"B"} and not found.unmeasured
     assert found.held == ({"B"} if collapse == 1.0 else set())
     assert dict(found.failures) == ({} if collapse == 1.0 else {"B": "stream below its premised value"})
 

@@ -188,14 +188,21 @@ def _alternating(x):
     return (-1.0) ** torch.arange(x.shape[1]).view(1, -1, *[1] * (x.ndim - 2)) * torch.ones_like(x)
 
 
-def _checked(ratio=2, overlap=False, output=None, cancelling=False):
-    """`pool_output_floor` of a pool whose output feeds a floored norm through s (so its location rests on the
-    premise), the executed output s reads mapped by ``output`` (None: as executed). ``cancelling``: Codex's
-    counterexample, the pool executing values +1, -1 over each block at equal logits 1, each RMS above its floor, so
-    its output is 0."""
-    g, out, _, _ = _graph(ratio, overlap)
+def _floored(g, out):
+    """``out`` feeding a floored norm through s, so a location rests on its premise."""
     g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
            CROSS_ENTROPY)
+
+
+def _checked(ratio=2, overlap=False, output=None, cancelling=False, values_rms=None):
+    """`pool_output_floor` of a pool whose output feeds a floored norm through s (so its location rests on the
+    premise), the executed output s reads mapped by ``output`` (None: as executed), its values map's base RMS
+    ``values_rms`` (None: its init's). ``cancelling``: Codex's counterexample, the pool executing values +1, -1 over
+    each block at equal logits 1, each RMS above its floor, so its output is 0."""
+    g, out, values, _ = _graph(ratio, overlap)
+    if values_rms is not None:
+        values.producer.attrs["base_factor"] = values_rms / declared_base(values, g).value
+    _floored(g, out)
     d = derive_for(g, ADAM)
     shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=8, inputs_are_data=True)
 
@@ -251,8 +258,7 @@ def test_the_pool_premise_a_location_rests_on_names_its_share_and_its_gaussian_l
     """The stated premise (`assumptions.pool_output_floored`) names `LOGIT_SHARE` and the Gaussian logit-map law the
     claim's population moment is read under."""
     g, out, _, _ = _graph(2)
-    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
-           CROSS_ENTROPY)
+    _floored(g, out)
     d = derive_for(g, ADAM)
     (premise,) = {s for c in d.crossovers["forward", "n"] for s in c.under if s.check == POOL_OUTPUT_CHECK}
     assert premise in d.stated
@@ -265,11 +271,46 @@ def test_a_pool_bound_below_the_float_range_places_no_location():
     g, out, _, logits = _graph(2)
     logits.producer.attrs["base_factor"] = 0.04 / declared_base(logits, g).value
     assert tail_mean(LOGIT_SHARE * 0.04, math.log(2)) == 0.0
-    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
-           CROSS_ENTROPY)
+    _floored(g, out)
     assert premised_base(out, g) is None
     found = derive_for(g, ADAM).crossovers["forward", "n"]
     assert found and all(c.crossover is None for c in found)
+
+
+def test_a_logit_floor_below_the_float_range_places_no_location():
+    """At the smallest positive logit base RMS, `LOGIT_SHARE` of it rounds to 0 (no Gaussian tail of scale 0): the
+    pool gets no base value and the norm its output feeds derives, its crossover unlocated."""
+    g, out, _, logits = _graph(2)
+    logits.producer.attrs["base_factor"] = 5e-324 / declared_base(logits, g).value
+    assert declared_base(logits, g).value == 5e-324 and LOGIT_SHARE * 5e-324 == 0
+    _floored(g, out)
+    assert premised_base(out, g) is None
+    found = derive_for(g, ADAM).crossovers["forward", "n"]
+    assert found and all(c.crossover is None for c in found)
+
+
+def test_a_pool_bound_whose_square_overflows_places_no_location():
+    """Values at base RMS 1e160: the pool's bound (~1e158) is finite, its square, the floor's moment, is not: the norm
+    its output feeds derives, its crossover unlocated."""
+    g, out, values, _ = _graph(2)
+    values.producer.attrs["base_factor"] = 1e160 / declared_base(values, g).value
+    _floored(g, out)
+    assert math.isfinite(bound := premised_base(out, g).value) and bound * bound == math.inf
+    found = derive_for(g, ADAM).crossovers["forward", "n"]
+    assert found and all(c.crossover is None for c in found)
+
+
+def test_finite_entries_whose_squares_overflow_keep_their_rms():
+    """Codex's case at a premised value ~1.3e154: one entry 1.4e154, the rest 0, so the RMS is below the floor, though
+    the entry's square overflows: refuted, not passed on an infinite RMS."""
+    def spike(x):
+        y = torch.zeros_like(x)
+        y.view(-1)[0] = 1.4e154
+        return y
+    found, d, _ = _checked(values_rms=1e156, output=spike)
+    bound = premised_base(d.graph.tensors["p"], d.graph).value
+    assert 1.4e154 * 1.4e154 == math.inf and 1.4e154 / math.sqrt(2) < bound < 1.4e154
+    assert found.refuted and all(m < 1 for ms in found.margins.values() for m in ms)
 
 
 def test_a_pool_whose_output_cancels_is_refuted_though_its_values_and_logits_keep_their_floors():

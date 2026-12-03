@@ -5030,7 +5030,7 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
                     return (f"{op.inputs[i].name}: its axis {unverified[0]} of {tuple(x.shape)} is not identified as "
                             "the one its mean is over (another feature axis of its size could be swapped with it)")
                 axes = tuple(k for k, _ in means)
-                ratios += [y.pow(2).mean().sqrt().item() / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
+                ratios += [_scaled_rms(y) / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
             return math.nan if any(map(math.isnan, ratios)) else min(ratios)    # a NaN refutes; min() would skip it
         by_op = _on_build(model, list(found), margin, seeds, first_seed)
         if by_op.unmeasured:
@@ -5038,6 +5038,12 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
         elif source not in unmeasured:
             margins[source] = tuple(m for op_margins in by_op.margins.values() for m in op_margins)
     return CheckReading(margins, unmeasured)
+
+
+def _scaled_rms(x: torch.Tensor) -> float:
+    """RMS of ``x``'s entries, scaled by their largest magnitude: no finite entry's square overflows it."""
+    peak = x.abs().max().item()
+    return peak * (x / peak).pow(2).mean().sqrt().item() if peak else 0.0
 
 
 def _on_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
