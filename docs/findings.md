@@ -381,7 +381,7 @@ before they are relied on.
   their mean energy independent of the count); its selection follows its input, so [1, that count] decides only where
   they are declared, else only P_eff >= 1 (findings 2026-12-03). Balanced exposure stays a stated premise of every
   routed rule, not a per-read declaration.
-- A dense read's exact T needs its normalized input Gram to tend to I / M along the ray under the trace-weighted
+- A dense read's asymptotic T needs its normalized input Gram to tend to I / M along the ray under the trace-weighted
   law (plain probability is not enough); graph structure cannot establish it (five rule rounds, each with a
   counterexample), so it is a per-read user declaration that structure can only refuse, and a limit: it gives the
   asymptotic count, no finite-width meeting. A lookup read of distinct ids per step, one id per use, has P_eff = T

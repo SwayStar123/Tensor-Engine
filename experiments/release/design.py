@@ -42,7 +42,8 @@ def grid(uses, vocab):
 MAX_POSITIONS = 128
 START = Design(8, 128, 320)     # the search's first candidate: the grid's top
 # registered per model (`search` on the hard count's crossovers; with each sign read's step-one law none certifies:
-# its registered sampler draws i.i.d. ids, and a declared Gram concentration is only a limit; todo 27)
+# its registered sampler draws i.i.d. ids, block 0 reads blocks.stream, not the embedding alone, and a declared Gram
+# concentration is only a limit; todo 27)
 DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}
 
 

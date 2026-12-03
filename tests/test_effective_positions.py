@@ -668,10 +668,11 @@ def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
 
 def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
     """A layer norm's ones gain over growing width and a one-entry gain drawn at random scale every use's Gram G by g^2,
-    which the scale-free premise does not see: not refused, the declared read certifying T = 128; a gain over width
-    drawn at random is refused (`_rescales`)."""
+    leaving G / tr G and its trace-weighted law unchanged: not refused, the declared read giving the asymptotic T = 128
+    (a limit, no certified span); a gain over width drawn at random is refused (`_rescales`)."""
     for kind in ("layernorm", "scalar"):
-        assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128) and _read(kind).limit
+        read = _read(kind)
+        assert _refused(kind) is None and read.span is None and read.limit and read.value == 128
     assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
     assert _read("drawn").span == (0.0, 1.0)
 

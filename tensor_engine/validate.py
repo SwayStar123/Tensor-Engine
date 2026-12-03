@@ -5316,9 +5316,8 @@ class StepMeasure:
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
     i.i.d. from ``data.tokens`` (uniform by default; ``data.tokens_of``'s distinct in the batch where
-    ``data.distinct``), position indices as the encoding builds them; one position axis
-    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their
-    tokens' map (`graph.IdMap`)."""
+    ``data.distinct``), position indices as the encoding builds them; one position axis each, of its recorded extent
+    at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their tokens' map (`graph.IdMap`)."""
     from .torch_ops import ENCODINGS, input_ids, token_range
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}

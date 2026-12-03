@@ -557,7 +557,7 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
 
 SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
           "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses", "copied heads",
-          "more uses")
+          "heads table")
 
 
 def scoped(case: str):
@@ -566,7 +566,7 @@ def scoped(case: str):
     dropout (fresh masks), an added position embedding, a linear map (coordinates correlated across the fan), a lookup
     of 4-id segments, on a dense input, from a zero-initialised, pretrained or constant (a gain's) table, an id count
     growing or unknown, unknown uses per step, for a head tied to the embedding, the lookup copied into 2 fixed heads
-    W reads at each, nor W counting 256 uses per step of a lookup read at 128."""
+    W reads at each, nor a table over 2 heads W reads at each (256 uses per step of 128 ids)."""
     g = Graph()
     sizes = {"growing vocab": {"base_size": 256, "width": 1}, "gain table": {"base_size": 256, "width": 1},
              "unknown vocab": {}}
@@ -591,9 +591,11 @@ def scoped(case: str):
         e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
     elif case == "copied heads":
         e = g.expand(e, (g.dim("h", base_size=2), d), "copied", new=(0,))
+    elif case == "heads table":
+        e = g.linear(ids, (g.dim("h", base_size=2), d), "embed", base_uses=128)
     h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
-                 **({} if case == "unknown uses" else {"base_uses": 256 if case == "more uses" else 128}),
-                 **({"over": (d,)} if case == "copied heads" else {}))
+                 **({} if case == "unknown uses" else {"base_uses": 128}),
+                 **({"over": (d,)} if case in ("copied heads", "heads table") else {}))
     if case == "tied":
         g.loss(g.linear(g.norm(e, "ln_f"), vocab, "head", shared="embed", parameter_transpose=True, base_uses=128))
     else:
@@ -615,7 +617,7 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
               "pretrained table": "not a fresh i.i.d. draw", "gain table": "not a fresh i.i.d. draw",
               "growing vocab": "grows along an axis", "unknown vocab": "ids at the base build are unknown",
               "unknown uses": "uses per step at the base build are unknown", "copied heads": "copied is not an odd map",
-              "more uses": "traced at 256 uses per step, not the T = 128"}[case]
+              "heads table": "traced at 256 uses per step, not the T = 128"}[case]
     tensor = "head" if case == "tied" else "W"
     if reason is None:
         assert reads[tensor].undetermined is None and reads[tensor].law is not None
@@ -824,11 +826,11 @@ def test_the_dense_llamas_block_zero_qkv_read_t_with_distinct_ids_and_their_coll
 
 
 def test_an_id_law_needs_one_id_per_use():
-    """W counting 256 uses per step of a lookup read at 128 ids per step: its uses are not one id each, so neither the
-    distinct-id nor the collision law applies (`EffectivePositions.misses`), P_eff >= 1 only. (The lookup copied into
-    fixed heads stops at the copy, not an odd map: `scoped`.) 128 distinct ids per step of 64 are refused."""
+    """A table over 2 heads, W read at each: 256 uses per step read 128 ids, each twice, so neither the distinct-id
+    nor the collision law applies (`EffectivePositions.misses`), P_eff >= 1 only (the lookup copied into fixed heads
+    stops at the copy, not an odd map: `scoped`). 128 distinct ids per step of 64 are refused (`counted`)."""
     from tensor_engine.assumptions import DataLaw
-    d = derive_for(scoped("more uses"), ADAM)
+    d = derive_for(scoped("heads table"), ADAM)
     for data in (DataLaw(tokens_of="ids", distinct=True), DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids")):
         read = fw.counted(d, data)["W"]
         assert read.span == (0.0, 1.0) and "not one id per use" in read.stated[0].statement

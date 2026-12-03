@@ -20,7 +20,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, DataLaw, Stated
+from .assumptions import BALANCED_EXPOSURE, DISTINCT_TOKENS, INDEPENDENT_TOKENS, DataLaw, Stated
 from .errors import DerivationError
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
@@ -100,6 +100,8 @@ class EffectivePositions:
             raise ValueError(f"moving row share {self.moving} is not in (0, 1]")
         if self.conditional is not None and self.conditional.conditional is not None:
             raise ValueError("a conditional law is the one under its premises: it has no conditional of its own")
+        if self.limit and (self.certified or self.bounded or self.bracket is not None):
+            raise ValueError("a limit law certifies no value, bound or bracket at a finite width")
 
     @property
     def span(self) -> tuple[float, float] | None:
@@ -135,8 +137,8 @@ class EffectivePositions:
                        "computed for: trace at, or compute it for, the run's shape")
             elif uses != (read := next((c.base for c in of(lookup).base_counts(lookup, graph)
                                         if c.input == "positions"), None)):
-                why = (f"its {uses} uses per step read the {read} ids per step of {lookup.output.name} (broadcast or "
-                       "copied past the lookup): not one id per use, which its id law reads")
+                why = (f"its {uses} uses per step read the {read} ids per step of {lookup.output.name} (a feature axis "
+                       "of the lookup broadcast in the read): not one id per use, which its id law reads")
         return why
 
 
@@ -314,8 +316,8 @@ def _uniform_gain(op, zero: frozenset) -> bool:
     if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.name in zero
             or "parameter_map" in op.attrs):
         return False
-    if unknown_value(op) is None:
-        return p.init_law == "const" or (p.init_law is None and rule.constant_param)
+    if unknown_value(op) is None:       # a known nonzero start: a "const" law or the primitive's constant
+        return True
     return all(d.extent == 1 for d in p.shape) and sign_symmetric_draw(op) and not p.tied
 
 
@@ -422,7 +424,8 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         if declared and found is None:
             law = routed(positions, 1.0)
             return dataclasses.replace(law, stated=tuple(GRAM_CONCENTRATION if s is UNCORRELATED_INPUTS else s
-                                                         for s in law.stated), limit=True)
+                                                         for s in law.stated), certified=False, bounded=False,
+                                       limit=True)
         why = (f"its declared Gram concentration refused by structure: {found}" if declared else
                f"Gram concentration not declared (`DataLaw.concentrated`){f'; refused: {found}' if found else ''}")
         return correlated(positions, 1.0, f"{why}; no collision law: {rejected}", against, isotropic)
@@ -435,9 +438,6 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
                           isotropic)
     ids = math.prod(d.base_size for d in dims)
     if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
-        if positions > ids:
-            raise DerivationError(f"{op.output.name}: DataLaw.distinct draws {positions} distinct ids per step from "
-                                  f"the {ids} of {lookup.output.name}")
         law = _distinct(positions, ids)
         if (why := law.misses(graph, op, init)) is not None:
             return correlated(positions, 1.0, why, against, isotropic)
@@ -484,7 +484,7 @@ def _distinct(positions: int, ids: int) -> EffectivePositions:
         "distinct-id read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
         "`IdScope`); its T uses per step read distinct ids (`DataLaw.distinct`), whose inputs are centred and "
         "independent given them: S = I, d'S^2d / d'Sd = 1 per draw for every cotangent independent of the inputs, "
-        "1/P_eff = 1/T at every width"), SIGN_LAW), scope=IdScope(ids, positions), bounded=True)
+        "1/P_eff = 1/T at every width"), DISTINCT_TOKENS, SIGN_LAW), scope=IdScope(ids, positions), bounded=True)
 
 
 @functools.cache

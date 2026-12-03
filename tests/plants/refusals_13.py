@@ -53,10 +53,10 @@ def _misses(ids: int, sign: bool = False):
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def _more_uses(case: str):
+def _per_use(case: str):
     """`misses` of the distinct-id law at W's traced uses per step in `scoped`'s ``case``."""
     d = derive_for(scoped(case), ADAM)
-    uses = 256 if case == "more uses" else 128
+    uses = 256 if case == "heads table" else 128
     law = EffectivePositions(1 / uses, (SIGN_LAW,), scope=IdScope(256, uses), bounded=True)
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
@@ -186,15 +186,14 @@ HALF = Share(ONE, Fraction(1, 2))     # a member at half exposure, the same alon
 
 
 def _of_read(tokens: int, cotangents=None, skewed: bool = False, concentrated: bool = False,
-             share: Share | None = None, distinct: bool = False, positions: int = 128):
-    """The norm case's read W over ``positions`` uses at its member's ``share`` (None: dense) under ``tokens`` uniform
-    token probabilities (its lookup has 256 ids) or ``distinct`` ids per step, a ``skewed`` target law (else uniform),
-    the declared ``cotangents`` and W's Gram declared ``concentrated``."""
+             share: Share | None = None):
+    """The norm case's read W at its member's ``share`` (None: dense) under ``tokens`` uniform token probabilities (its
+    lookup has 256 ids), a ``skewed`` target law (else uniform), the declared ``cotangents`` and W's Gram declared
+    ``concentrated``."""
     d = _scoped()
     targets = (0.7, 0.1, 0.1, 0.1) if skewed else None
-    law = DataLaw(tokens=None if distinct else (1 / tokens,) * tokens, targets=targets, tokens_of="ids",
-                  concentrated=("W",) * concentrated, distinct=distinct)
-    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), positions, share, law, cotangents)
+    law = DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids", concentrated=("W",) * concentrated)
+    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, share, law, cotangents)
 
 
 PLANTS = {
@@ -203,11 +202,12 @@ PLANTS = {
         EffectivePositions, (0.5, (SIGN_LAW,)),
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
-         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED)]),     # a conditional's own conditional
-    # faults: a P_eff for 255 ids, for W counting 256 uses of 128 ids per step; clean: 256 ids, one use each
+         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED),       # a conditional's own conditional
+         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, True)]),      # a certified limit
+    # faults: a P_eff for 255 ids, for a table over 2 heads W reads at each (2 uses per id); clean: one use each
     "tensor_engine.effective_positions:EffectivePositions.misses": (
-        Plant(lambda: _misses(255), lambda: _misses(256)), Plant(lambda: _more_uses("more uses"),
-                                                                 lambda: _more_uses("norm"))),
+        Plant(lambda: _misses(255), lambda: _misses(256)), Plant(lambda: _per_use("heads table"),
+                                                                 lambda: _per_use("norm"))),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense
@@ -236,12 +236,11 @@ PLANTS = {
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,
     # isotropy declared against a skewed target law, a Gram concentration declared on the lookup read or on it as a
-    # routed member, an unrecorded share, 257 distinct ids per step of 256; clean: over 256, undeclared
+    # routed member, an unrecorded share; clean: over 256, undeclared
     "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), {
         (128,): DerivationError, (256, SIGN_LAW): ValueError, (256, ep.ISOTROPIC_COTANGENTS, True): DerivationError,
         (256, None, False, True): DerivationError, (256, None, False, True, HALF): DerivationError,
-        (256, None, False, False, UNRECORDED): ValueError,
-        (256, None, False, False, None, True, 257): DerivationError}),
+        (256, None, False, False, UNRECORDED): ValueError}),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),
