@@ -57,6 +57,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.cached import cache
 from tests.test_transpose_bounds import TAIL
+from tests.rulecheck_differential_shared import CLAMP_EPS
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -365,13 +366,13 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
 
 
 def _floor_bound_norm(kind: str, gain: bool = True, clamp: bool = False) -> Graph:
-    """A norm (``clamp``: an l2 norm clamped at eps 1e-6) whose input enters through a fixed multiplier of base value
+    """A norm (``clamp``: an l2 norm clamped at `CLAMP_EPS`) whose input enters through a fixed multiplier of base value
     1e-8: its moment sits below its eps at the base build, so its rules read the floor-bound branch
     (`primitives.base.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    norm = g.norm(h, "norm", kind=kind, gain=gain, clamp=clamp, eps=1e-6 if clamp else 1e-12)
+    norm = g.norm(h, "norm", kind=kind, gain=gain, **({"clamp": True, "eps": CLAMP_EPS} if clamp else {}))
     g.loss(g.linear(norm, d_out, "W_out"))
     return g
 

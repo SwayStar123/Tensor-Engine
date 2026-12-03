@@ -8,16 +8,17 @@ from dataclasses import replace
 from fractions import Fraction
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, rules
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BroadcastMean
-from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD,
-                                  L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, NORM_FLOOR_BACKWARD, NORM_FLOOR_CHANGE,
-                                  NORM_FLOOR_ENTRIES, NORM_FLOOR_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
-                                  RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
+from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, GAIN_AWAY_FROM_ZERO, BroadcastMean
+from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, CLAMPED_NORM_FLOOR_BACKWARD, CLAMPED_NORM_FLOOR_CHANGE,
+                                  CLAMPED_NORM_FLOOR_ENTRIES, CLAMPED_NORM_FLOOR_OUTPUT, GAIN_PARAM_GRADIENT,
+                                  L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, NORM_FLOOR_BACKWARD,
+                                  NORM_FLOOR_CHANGE, NORM_FLOOR_ENTRIES, NORM_FLOOR_OUTPUT, RMS_NORM_BACKWARD,
+                                  RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.claims.credit import BRIDGES
 from tensor_engine.model_zoo.models import hdit_graph, transformer
 from tensor_engine.primitives.base import floor_bound
 from tests.patching import patch_claim
-from tests.rulecheck_differential_shared import floor_bound_graph
+from tests.rulecheck_differential_shared import CLAMP_EPS, floor_bound_graph
 from tests.rule_quantities import l2_shift as _l2_shift
 
 F = Fraction
@@ -202,13 +203,13 @@ def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
 MU, DX = Mono.of(width=-1), Mono.of(width=F(-1, 2))     # DX: the change stays below the saturating output scale
 
 
-def _gain_graph(kind, base_factor, clamp=False):
-    """A ``kind`` norm with a gain (``clamp``: clamped at eps 1e-6) whose input is scaled by a fixed multiplier of base
-    value ``base_factor``."""
+def _gain_graph(kind, base_factor, clamp=False, gain=True):
+    """A ``kind`` norm with a gain (``gain``; ``clamp``: clamped at `CLAMP_EPS`) whose input is scaled by a fixed
+    multiplier of base value ``base_factor``."""
     g = Graph()
     h = g.scale(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1, base_size=32), "W_in"), Mono(), "small",
                 base_factor=base_factor)
-    norm = g.norm(h, f"{kind}_norm", kind=kind, clamp=clamp, eps=1e-6 if clamp else 1e-12)
+    norm = g.norm(h, f"{kind}_norm", kind=kind, gain=gain, **({"clamp": True, "eps": CLAMP_EPS} if clamp else {}))
     g.loss(g.linear(norm, g.dim("out"), "W_out"))
     return g
 
@@ -331,10 +332,10 @@ def _ms(t):
 
 def test_clamped_floor_counterexample_violates_the_additive_claim_not_the_clamped_one():
     """x = (1/4, 0), clamp eps = 1/4 (on the clamp's floor, |x| <= eps): the executed output's mean square 1/2 exceeds
-    the additive claim's bound ms(x) / eps = 1/8 and meets the clamped claim's ms(x) / eps^2 on both sides."""
+    the additive claim's bound ms(x) / eps = 1/8 and meets the clamped claim's ms(x) / eps^2 on both sides; the rule's
+    forward of a floor-bound clamped norm reads the clamped claim."""
     import torch
     from tensor_engine import torch_ops
-    from tensor_engine.claims import CLAMPED_NORM_FLOOR_OUTPUT
     eps, x = 0.25, torch.tensor([[0.25, 0.0]], dtype=torch.float64)
     out = torch_ops.norm(x, (-1,), eps=eps, kind="l2", clamp=True)
     assert _ms(out) == 0.5 > _ms(x) / eps                                          # NORM_FLOOR_OUTPUT's upper side
@@ -349,7 +350,6 @@ def test_the_clamped_backward_takes_the_floor_derivative_at_its_threshold():
     gain * dy / eps (not the sphere's), so the clamped backward claim's floor hypothesis is non-strict."""
     import torch
     from tensor_engine import torch_ops
-    from tensor_engine.claims import CLAMPED_NORM_FLOOR_BACKWARD
     eps, gain, dy = 0.25, torch.tensor([2.0, 3.0], dtype=torch.float64), torch.tensor([[1.0, 1.0]], dtype=torch.float64)
     for r, floor in ((0.25, True), (0.25 + 1e-9, False), (0.1, True)):
         x = torch.tensor([[r, 0.0]], dtype=torch.float64, requires_grad=True)
@@ -362,8 +362,6 @@ def test_the_clamped_floor_arms_read_the_clamped_claims(monkeypatch):
     """Every floor arm of a clamped norm reads its clamped claim: patching an additive claim moves no clamped arm,
     patching the clamped one moves it."""
     from tensor_engine import claims
-    from tensor_engine.claims import (CLAMPED_NORM_FLOOR_BACKWARD, CLAMPED_NORM_FLOOR_CHANGE,
-                                      CLAMPED_NORM_FLOOR_ENTRIES, CLAMPED_NORM_FLOOR_OUTPUT)
     gained, plain = _clamp_ops()
 
     def readings():
@@ -393,19 +391,21 @@ def test_the_clamped_floor_arms_read_the_clamped_claims(monkeypatch):
             assert readings() != base, name
 
 
-def _gained_floor_backwards():
-    from tensor_engine.claims import CLAMPED_NORM_FLOOR_BACKWARD
-    return {("rms", False): NORM_FLOOR_BACKWARD, ("l2", False): NORM_FLOOR_BACKWARD,
-            ("l2", True): CLAMPED_NORM_FLOOR_BACKWARD}
+def _floor_backward_claim(kind, clamp):
+    """The claim the floor-bound backward of a ``kind`` norm (``clamp``: clamped) reads."""
+    return CLAMPED_NORM_FLOOR_BACKWARD if clamp else NORM_FLOOR_BACKWARD
+
+
+FLOOR_BOUND_NORMS = (("rms", False), ("l2", False), ("l2", True))      # (kind, clamp)
 
 
 def test_the_floor_backward_reads_two_sided_only_under_the_gain_premise():
     """x = 0, gain = (1, 1/N), dy = (0, 1): the gain's and dy's RMS scales are order one but the input gradient is
-    order 1/N, so a two-sided reading in their scales needs the gain's squared entries bounded below (lo = min g_i^2):
-    norm_floor_backward is conditional on that premise and bounds ms(vjp) between lo and hi times ms(dy) / eps."""
+    order 1/N, so a two-sided reading in their scales needs the gain's squared entries bounded below (lo = min g_i^2).
+    The rule's backward of a floor-bound rms, l2 or clamped l2 norm with a gain reads its floor backward claim, which
+    the derivation computes from, conditional on `gain away from zero` and credited as conditional."""
     import torch
     from tensor_engine import torch_ops
-    from tensor_engine.claims.norm import GAIN_AWAY_FROM_ZERO
     eps, dy = 1.0, torch.tensor([[0.0, 1.0]], dtype=torch.float64)
     for n in (4.0, 64.0, 1024.0):
         gain = torch.tensor([1.0, 1 / n], dtype=torch.float64)
@@ -416,18 +416,21 @@ def test_the_floor_backward_reads_two_sided_only_under_the_gain_premise():
             lo, hi = float(gain.pow(2).min()), float(gain.pow(2).max())
             assert lo * _ms(dy) / (8 * eps) <= _ms(dx) <= hi * _ms(dy) / eps
     assert "(∀ i, lo ≤ g i ^ 2) → (∀ i, g i ^ 2 ≤ hi) →" in NORM_FLOOR_BACKWARD.lean_identity
-    for (kind, clamp), claim in _gained_floor_backwards().items():
+    for kind, clamp in FLOOR_BOUND_NORMS:
         graph = _gain_graph(kind, 1e-8, clamp)
         op = next(op for op in graph.ops if op.kind == "norm")
+        claim = _floor_backward_claim(kind, clamp)
         assert rules.backward(op, [X], G, _gain(op), None, A) == claim.exponent(g=G, gain=SIGMA)
         assert claim.name in derive_for(graph, ADAM).claims_read
-        assert claim.conditional_on == (GAIN_AWAY_FROM_ZERO,) and BRIDGES[claim.name] == "conditional", claim.name
+        assert claim.conditional_on == (GAIN_AWAY_FROM_ZERO.name,) and BRIDGES[claim.name] == "conditional", claim.name
 
 
 def test_a_floor_bound_backward_states_the_gain_premise():
-    """Where the backward of a floor-bound norm with a gain is read (additive or clamped), the stated gradient-side
-    premise carries the gain premise its two-sided claim rests on."""
-    from tensor_engine.claims.norm import GAIN_AWAY_FROM_ZERO
-    for kind, clamp in _gained_floor_backwards():
-        stated = {s.name: s for s in derive_for(_gain_graph(kind, 1e-8, clamp), ADAM).stated}
-        assert GAIN_AWAY_FROM_ZERO in stated["floored divisor gradient at its mean moment at init"].statement
+    """A floor-bound norm with a gain (additive or clamped) states `gain away from zero`, the premise its two-sided
+    floor claims rest on; one without a gain, or above its floor, does not."""
+    for kind, clamp in FLOOR_BOUND_NORMS:
+        for gain, base_factor, states in ((True, 1e-8, True), (False, 1e-8, False), (True, 1.0, False)):
+            graph = _gain_graph(kind, base_factor, clamp, gain)
+            op = next(op for op in graph.ops if op.kind == "norm")
+            assert floor_bound(op) == (base_factor == 1e-8)
+            assert (GAIN_AWAY_FROM_ZERO in derive_for(graph, ADAM).stated) == states, (kind, clamp, gain, base_factor)

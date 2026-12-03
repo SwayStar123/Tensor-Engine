@@ -13,10 +13,11 @@ only under the same gain premise (x = 0, g = (1, 1/N), dy = (0, 1): both scales 
 clamped l2 norm (x / max(|x|, eps)) is not the additive one below eps (x = (1/4, 0), eps = 1/4: ms 1/2 > ms(x) / eps):
 on |x| <= eps it is exactly g x / eps (torch's clamp_min passes no gradient at the tie), its own claims. The gain
 gradient reads the norm's own output entries. Only upper bounds: an input change (two-sided with both endpoints on
-the floor) and the centred norm's backward (its lower side needs the centred share). The proofs found one rule error: an l2 gain's own update on
-the floor was read at mu + x + size / 2 (the vector length counted twice); it is mu + x, the floor output with the
-update as its gain, and the rule now reads that claim. The floor delta and gain-gradient theorems are local rule
-readings, unwired at graph level (`graph_sound` still excludes a floor-bound norm's change; todo O25).
+the floor) and the centred norm's backward (its lower side needs the centred share). The proofs found one rule
+error: an l2 gain's own update on the floor was read at mu + x + size / 2 (the vector length counted twice); it is
+mu + x, the floor output with the update as its gain, and the rule now reads that claim. The floor delta and
+gain-gradient theorems are local rule readings, unwired at graph level (`graph_sound` still excludes a floor-bound
+norm's change; todo O25).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

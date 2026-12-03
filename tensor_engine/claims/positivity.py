@@ -664,7 +664,9 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's floor-bound backward roles (`norm.FLOOR_BOUND`); an rms or l2 norm passes there over any entry count
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
-_CLAMP = ('', 'clamped_')      # an added eps's floor claims, a clamp's
+_FLOOR_PREFIXES = ('', 'clamped_')      # an added eps's floor claims, a clamp's
+# a gained floor role is two-sided only under the premise a floor-bound norm with a gain states
+_GAINED_FLOOR = 'exact: given gain away from zero'
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -1191,15 +1193,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
     # the floor-bound branch (`norm.FLOOR_BOUND`; a clamp's `clamped_` claims): two-sided row by row, each row's moment
     # at most eps stated per op (`assumptions.floor_attained`)
-    **{('norm', 'forward', f'{clamp}norm_floor_output', 0, role): 'exact'
-       for clamp in _CLAMP for role in ('x0', 'sigma+x0')},
+    **{('norm', 'forward', f'{prefix}norm_floor_output', 0, role): value
+       for prefix in _FLOOR_PREFIXES for role, value in (('x0', 'exact'), ('sigma+x0', _GAINED_FLOOR))},
     ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower' for role in ('1', 'sigma')},
-    **{('norm', 'delta', f'{clamp}norm_floor_change', 0, role):
+    **{('norm', 'delta', f'{prefix}norm_floor_change', 0, role):
        ('upper_only: the change gain + dx at the floor is two-sided on a row on the floor before and after it '
-        f'({clamp}norm_floor_change); a row above it passes only the tangential part of dx, and the share of the '
+        f'({prefix}norm_floor_change); a row above it passes only the tangential part of dx, and the share of the '
         'change on rows on the floor is not stated')
-       for clamp in _CLAMP for role in ('dx0', 'dx0+sigma')},
+       for prefix in _FLOOR_PREFIXES for role in ('dx0', 'dx0+sigma')},
     ('norm', 'delta', 'l2_norm_output', 0, '1'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
@@ -1213,8 +1215,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
     ('norm', 'delta', 'passthrough', 0, 'mu'): "upper_only: the gain's own update: " + _OWN,
-    **{('norm', 'delta', f'{clamp}norm_floor_output', 0, 'mu+x0'): "upper_only: the gain's own update: " + _OWN
-       for clamp in _CLAMP},
+    **{('norm', 'delta', f'{prefix}norm_floor_output', 0, 'mu+x0'): "upper_only: the gain's own update: " + _OWN
+       for prefix in _FLOOR_PREFIXES},
     ('norm', 'delta', 'rms_norm_output', 0, '1'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
@@ -1234,8 +1236,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
                             ('layer', 'bounded centred share'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
     # the floor-bound branch: two-sided with no radial share; the centred norm's on its centred part
-    **{('norm', 'backward', f'{clamp}norm_floor_backward', 0, role): 'exact'
-       for clamp in _CLAMP for role in _FLOOR_BOUND_BACKWARD},
+    **{('norm', 'backward', f'{prefix}norm_floor_backward', 0, role): value
+       for prefix in _FLOOR_PREFIXES for role, value in (('in0: g+sigma', _GAINED_FLOOR), ('in0: g', 'exact'))},
     **{('norm', 'backward', 'centred_norm_floor_backward', 0, role):
        'conditional: centred_norm_floor_backward given bounded centred share' for role in _FLOOR_BOUND_BACKWARD},
     # x: the normalised entries, x / sqrt(eps) on the floor-bound branch (role x0, norm_floor_entries)
@@ -1244,7 +1246,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'estimates)') for role in ('1', 'x0')},
     **{('norm', 'param_activation', 'gain_param_gradient', 1, role): 'exact' for role in ('1', 'x0')},
     ('norm', 'param_activation', 'l2_norm_output', 0, '1'): 'exact',
-    **{('norm', 'param_activation', f'{clamp}norm_floor_entries', 0, 'x0'): 'exact' for clamp in _CLAMP},
+    **{('norm', 'param_activation', f'{prefix}norm_floor_entries', 0, 'x0'): 'exact' for prefix in _FLOOR_PREFIXES},
     # ----- offset -----
     ('offset', 'forward', 'add_forward', 0, 'x0'): 'lower: offset_lower',
     ('offset', 'forward', 'add_forward', 1, '1'): 'lower: offset_lower',

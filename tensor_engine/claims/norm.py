@@ -373,7 +373,7 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 NORM_FLOOR_OUTPUT = Claim(
     name="norm_floor_output",
     bounds=Bounds.EXACT,
-    conditional_on=(GAIN_AWAY_FROM_ZERO,),
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
     used_by="rules.forward / rules.delta (norm, floor-bound branch: the output; the gain's own update)",
     statement=("The executed norms (`Ops.rmsnormGain`, `Ops.l2normGain`, `Ops.layernormGain`) with a gain g, lo <= "
                "g_i^2 <= hi (a uniform gain c: lo = hi = c^2), and eps > 0, for every input x: ms(out) <= hi m' / "
@@ -454,7 +454,7 @@ NORM_FLOOR_CHANGE = Claim(
 NORM_FLOOR_BACKWARD = Claim(
     name="norm_floor_backward",
     bounds=Bounds.EXACT,
-    conditional_on=(GAIN_AWAY_FROM_ZERO,),
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
     used_by="rules.backward (norm, rms and l2 kinds, floor-bound branch: the gain times the gradient over sqrt(eps))",
     statement=("The backward maps of the executed RMS and unit-L2 norms (`Ops.rmsnormVjp`, `Ops.l2normVjp`; u the "
                "gradient at the normalised output), eps > 0, n > 0, for every u and x, with m the normalising moment "
@@ -566,7 +566,7 @@ NORM_FLOOR_ENTRIES = Claim(
 CLAMPED_NORM_FLOOR_OUTPUT = Claim(
     name="clamped_norm_floor_output",
     bounds=Bounds.EXACT,
-    conditional_on=(GAIN_AWAY_FROM_ZERO,),
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
     used_by="rules.forward / rules.delta (clamped l2 norm, floor-bound branch: the output; the gain's own update)",
     statement=("The executed clamped unit-L2 norm (`Ops.l2normClampGain`: x_i / max(sqrt S, eps) * g_i, S = sum x^2) "
                "with a gain g, lo <= g_i^2 <= hi, and eps > 0, for every input x: ms(out) <= hi ms(x) / eps^2; where "
@@ -621,7 +621,7 @@ CLAMPED_NORM_FLOOR_CHANGE = Claim(
 CLAMPED_NORM_FLOOR_BACKWARD = Claim(
     name="clamped_norm_floor_backward",
     bounds=Bounds.EXACT,
-    conditional_on=(GAIN_AWAY_FROM_ZERO,),
+    conditional_on=(GAIN_AWAY_FROM_ZERO.name,),
     used_by="rules.backward (clamped l2 norm, floor-bound branch: the gain times the gradient over eps)",
     statement=("The backward map of the executed clamped unit-L2 norm (`Ops.l2normClampVjp`, torch autograd of "
                "torch_ops.norm(clamp=True): clamp_min passes no gradient at or below its threshold, so where sqrt S "

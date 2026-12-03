@@ -812,7 +812,8 @@ private lemma l2_floor_backward {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) (hn 
   exact NormFloor.vjp_bounds heps hS (meanSquare_nonneg n u) (sq_nonneg _) (by exact_mod_cast hn) hCS heq
 
 /-- A backward bounded by ms(u) / eps above and ms(u) / (8 eps) below, at u = dy g: in dy with the gain's bounds. -/
-private lemma gain_backward_bounds {n : ℕ} (eps lo hi : ℝ) (P : Prop) (g dy : Fin n → ℝ) (V : (Fin n → ℝ) → ℝ)
+private lemma gain_backward_bounds {n : ℕ} (eps lo hi : ℝ) (P : Prop) (g dy : Fin n → ℝ)
+    (V : (Fin n → ℝ) → ℝ)
     (heps : 0 < eps) (hlo : ∀ i, lo ≤ g i ^ 2) (hhi : ∀ i, g i ^ 2 ≤ hi)
     (hup : ∀ u, V u ≤ meanSquare n u / eps) (hlow : ∀ u, P → meanSquare n u / (8 * eps) ≤ V u) :
     V (fun i => dy i * g i) ≤ hi * meanSquare n dy / eps ∧
@@ -1032,7 +1033,8 @@ theorem clamped_norm_floor_entries_scaling_holds : clamped_norm_floor_entries_sc
   congr 1; ring
 
 theorem clamped_norm_floor_entries_identity_holds : clamped_norm_floor_entries_identity := by
-  refine ⟨fun n eps x heps => ⟨clamp_entries eps x heps, clamp_floor_eq heps⟩, fun K n eps x dy j heps => ⟨?_, ?_⟩⟩
+  refine ⟨fun n eps x heps => ⟨clamp_entries eps x heps, clamp_floor_eq heps⟩,
+    fun K n eps x dy j heps => ⟨?_, ?_⟩⟩
   · choose s hs0 hs1 hse using fun c => clamp_entries eps (x c) heps
     have he : (fun c => l2normClamp eps (x c)) = fun c i => s c * x c i := funext fun c => hse c
     rw [he]

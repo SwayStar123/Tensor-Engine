@@ -135,17 +135,21 @@ def zero_gain_norm_graph() -> Graph:
     return g
 
 
+CLAMP_EPS = 1e-6       # a clamped l2 norm's eps: |x|^2 <= eps^2 under a fixed multiplier of base value 1e-8
+
+
 def floor_bound_graph() -> Graph:
     """Each norm kind, and a clamped l2 norm with and without a gain, fed below its eps at the base build (a fixed
     multiplier of base value 1e-8): its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
     s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    for name, kind, gain, clamp in (("rms", "rms", True, False), ("l2", "l2", False, False),
-                                    ("layer", "layer", True, False), ("clamp", "l2", True, True),
-                                    ("clamp_plain", "l2", False, True)):
-        s = g.add(s, g.norm(h, f"{name}_norm", kind=kind, gain=gain, clamp=clamp, eps=1e-6 if clamp else 1e-12),
-                  f"with_{name}")
+    norms = [g.norm(h, f"{kind}_norm", kind=kind, gain=gain) for kind, gain in (("rms", True), ("l2", False),
+                                                                                 ("layer", True))]
+    norms += [g.norm(h, name, kind="l2", gain=gain, clamp=True, eps=CLAMP_EPS)
+              for name, gain in (("clamp_norm", True), ("clamp_plain_norm", False))]
+    for norm in norms:
+        s = g.add(s, norm, f"with_{norm.name}")
     g.loss(g.linear(s, d_out, "W_out"))
     return g
 
@@ -2864,6 +2868,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
+        # `clamp` is not here: a plain attrs read, which `_op_fields` carries as its own field
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)

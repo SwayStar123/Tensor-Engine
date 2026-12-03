@@ -9,9 +9,8 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE,
-                           NORMALISER_TAIL,
-                           SHARED_BATCH_MEAN,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, GAIN_AWAY_FROM_ZERO, LAYER_NORM_UNCORRELATED,
+                           NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE, CENTRED_NORM_FLOOR_BACKWARD
@@ -253,7 +252,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # below eps the backward is two-sided with no radial share (claims.NORM_FLOOR_BACKWARD)
         radial = not centred and not floor_bound(op)
         return (tuple(a for a in super().own_stated(op, assumptions) if radial or a is not BOUNDED_RADIAL_SHARE)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
+                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+                + ((GAIN_AWAY_FROM_ZERO,) if floor_bound(op) and op.param is not None else ()))
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
