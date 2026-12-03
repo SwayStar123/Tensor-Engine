@@ -1009,14 +1009,16 @@ ASSUMPTION_DISPOSITIONS = {
                                           "and its loss (`effective_positions._downstream`) leaves its cotangent "
                                           "law unestablished by structure"),
     "declared cotangent law": ("user declaration — the cotangent law given to `finite_width.counted` "
-                               "(`WHITE_COTANGENTS` or `ISOTROPIC_COTANGENTS`), not derived from the graph"),
+                               "(`effective_positions.WHITE_COTANGENTS` or "
+                               "`effective_positions.ISOTROPIC_COTANGENTS`), not derived from the graph"),
     "declared data law": ("user declaration — a `DataLaw` given to `finite_width.counted` declares its dense data "
                           "inputs' positions i.i.d. (`effective_positions.DECLARED_DATA`), not derived"),
     "isotropic cotangents": ("conditional modelling assumption, not proved — a read's cotangent covariance is "
                              "isotropic across its uses and independent of its inputs, so P_eff <= the routed count; "
                              "decides only where the user declares it"),
     "undeclared premises": ("stated caveat — the value a lookup read would take under premises the user has not "
-                            "declared is reported as `EffectivePositions.conditional`, never deciding"),
+                            "declared is reported as `effective_positions.EffectivePositions.conditional`, never "
+                            "deciding"),
     "white cotangents": ("conditional modelling assumption, not proved — independent equal-variance Gaussian "
                          "cotangents plus a target-law mean, the closure `effective_positions.collisions` evaluates; "
                          "decides only where the user declares it with the token and target laws"),
