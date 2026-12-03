@@ -5,9 +5,9 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine.parameterization import coefficient_premises
+from tensor_engine.parameterization import COEFFICIENTS, coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine import solve
@@ -391,29 +391,49 @@ def test_a_re_derivation_states_what_the_derivation_did():
     assert "embed" not in held(solve._rederive(d, d.assumptions, ADAM, for_optimizer=True))
 
 
-def test_provenance_holds_the_shares_and_the_depth_law_derives_them_again(monkeypatch):
-    """The derivation and its pretraining runs are treated alike: an ablation holds every other resolved member, the
-    derived shares included, in both (`propagation` is a knob of its own); a depth-coherence choice derives both's
-    shares again (`_shares_rederived`)."""
-    from tensor_engine import rules_data
+@pytest.mark.parametrize("pretrained", [False, True], ids=["unfrozen", "pretrained"])
+def test_provenance_names_a_knob_moving_a_derived_share(monkeypatch, pretrained):
+    """tied_roundtrip derives R's built share n^-1/2: W updating independently makes it 1, which moves R's init (and,
+    trained, V1's eps). Provenance derives the shares again under the ablation (`_shares_rederived`), so it names the
+    knob; held, the share would not move and the coefficient would read as resting on less."""
+    from tensor_engine.parameterization import MultiplierFree
+    from tensor_engine.rules_data import _provenance
+    graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
+    d = derive_for(graph, ADAM)
+    _one_ablation(monkeypatch, "assumption:structures:W:independent")
+    found, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    assert "assumption:structures" in found["R"]["init_std"]
+    assert pretrained or "assumption:structures" in found["V1"]["eps"]
+
+
+def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(monkeypatch):
+    """parallel_block's k_rep ablation (shares derived again) has unmet desiderata: its reason is recorded and every
+    coefficient rests on the knob, none read as not resting on it."""
+    from tensor_engine.parameterization import MultiplierFree
+    from tensor_engine.rules_data import _provenance
+    d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
+    found, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert any(why.startswith("unmet") for why in requires[INIT_COHERENT_K_REP])
+    assert all("assumption:init_coherent" in found[name][c]
+               for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None)
+
+
+def test_the_depth_law_re_derivation_states_what_a_derivation_under_the_choice_does():
+    """`depth_law._solution`'s re-derivation (its own shares and each run's derived again) agrees with deriving under
+    the choice afresh: its pretraining run in scales and every statement, its held inits as stated. (The rest of its
+    statements differ by `derive_for`'s optimizer pass, which `_rederive` by `derive` does not run.)"""
     from tensor_engine.assumptions import Coherence
     from tensor_engine.depth_law import _solution
     from tensor_engine.parameterization import MultiplierFree
-    d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
-    assert d.pretrain.assumptions.propagation is None and d.assumptions.propagation is not None
-    ((key, run),) = solve._pretraining_runs(d)
-    seen, rederive = [], solve._rederive
-
-    def recording(derivation, assumptions, *args, **kwargs):
-        seen.append((assumptions.propagation, kwargs["runs"][key].propagation))
-        return rederive(derivation, assumptions, *args, **kwargs)
-    monkeypatch.setattr(solve, "_rederive", recording)
-    monkeypatch.setattr(rules_data, "_rederive", recording)
-    _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    _solution(d, ADAM, MultiplierFree(), Coherence.INDEPENDENT)
-    assert seen == [(d.assumptions.propagation, run.assumptions.propagation), (None, None)]
-
+    d = derive_for(pretrained_deep(), ADAM)
+    again, _ = _solution(d, ADAM, MultiplierFree(), Coherence.INDEPENDENT)
+    fresh = derive_for(pretrained_deep(), ADAM, Assumptions(depth_coherence=Coherence.INDEPENDENT))
+    ((run, fresh_run),) = zip(again.upstream, fresh.upstream)
+    assert _scales(run) == _scales(fresh_run) and _statements(run) == _statements(fresh_run)
+    assert _scales(again) == _scales(fresh)
+    assert _statements(again)[solve.HELD_INITS] == _statements(fresh)[solve.HELD_INITS]
 
 def test_re_deriving_a_re_derivation_keeps_its_runs():
     """`_rederive` keeps the record's runs unless given others: an ablated derivation re-derives as itself."""

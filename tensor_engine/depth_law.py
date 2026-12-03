@@ -139,9 +139,9 @@ def _solution(derivation, optimizer, gauge: Gauge, how):
     nested = any(sub.upstream for _, sub in runs)
     same = how == derivation.assumptions.depth_coherence and all(sub.assumptions.depth_coherence == how
                                                                   for _, sub in runs)
-    in_runs = {key: _shares_rederived(sub, replace(sub.assumptions, depth_coherence=how)) for key, sub in runs}
-    chosen = _shares_rederived(derivation, replace(derivation.assumptions, depth_coherence=how))
-    d = derivation if same or nested else _rederive(derivation, chosen, optimizer, runs=in_runs)
+    d = derivation if same or nested else _rederive(
+        derivation, _shares_rederived(derivation, replace(derivation.assumptions, depth_coherence=how)), optimizer,
+        runs={key: _shares_rederived(sub, replace(sub.assumptions, depth_coherence=how)) for key, sub in runs})
 
     def depth(value, refused=()):
         return (ABSENT if value is None else None if refused or nested else
