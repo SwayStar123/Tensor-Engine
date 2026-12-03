@@ -233,6 +233,8 @@ FLAGS: dict[str, Callable] = {
     "zero_gain": lambda env: env.op.attrs.get("constant_gain", 1.0) == 0,
     # the op's divisor is at or below its fixed epsilon at the base build (`primitives.base.floor_bound`)
     "floor_bound": _floor_bound,
+    # norm: an l2 norm clamped below at eps (x / max(|x|, eps)) instead of eps added to its square
+    "clamp": lambda env: bool(env.op.attrs.get("clamp")),
     # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model

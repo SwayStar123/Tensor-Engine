@@ -245,7 +245,7 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
 
 
 /-- `param_activation_norm_sound` on the floor-bound branch: the normalised entries are claims.NORM_FLOOR_ENTRIES's
-    x / sqrt(eps), of the input's scale (`hqx`, the input's mean square; centred for a layer norm). Not wired into
+    x / sqrt(eps) (a clamp's x / eps, CLAMPED_NORM_FLOOR_ENTRIES), of the input's scale (`hqx`, the input's mean square; centred for a layer norm). Not wired into
     the graph-level bridge: graph-level soundness of a floor-bound norm's gain gradient is open. -/
 theorem param_activation_norm_floor_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
     (hfb : op.floorBound = true) (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
@@ -257,7 +257,8 @@ theorem param_activation_norm_floor_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) 
     (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((if initCoherent op a = true then n N ^ 2 else n N ^ 2 * qm N + n N) *
       qx N))) : Upper A r q (g.add m) :=
   param_activation_norm_sound hr op hk a (Exp.one.add x) (x :: xr)
-    (by simp [normEntries, hfb, nth, need, NORM_FLOOR_ENTRIES, Claim.exponent, Claim.termValue]) g f s m s' mean hm h
+    (by cases hcl : op.clamp <;> simp [normEntries, hfb, hcl, nth, need, NORM_FLOOR_ENTRIES, CLAMPED_NORM_FLOOR_ENTRIES,
+      Claim.exponent, Claim.termValue]) g f s m s' mean hm h
     q qg qx n qm hg (upper_of_val_eq hqx (by simp)) hn hqm h0 K hid
 
 

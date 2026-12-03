@@ -35,11 +35,12 @@ def l2Shift (op : OpInfo) : RuleM Exp := do
     | _ => throw "l2 shift: not one term"
   return Exp.one
 
-/-- `primitives.norm.ENTRIES`: the normalised entries, below eps the input over sqrt(eps) (claims.NORM_FLOOR_ENTRIES),
-    else the l2 conversion. -/
+/-- `primitives.norm.ENTRIES`: the normalised entries, below eps the input over sqrt(eps) (claims.NORM_FLOOR_ENTRIES;
+    a clamp's x / eps, CLAMPED_NORM_FLOOR_ENTRIES), else the l2 conversion. -/
 def normEntries (op : OpInfo) (xs : List Exp) : RuleM Exp := do
   if op.floorBound then
-    match ← NORM_FLOOR_ENTRIES.exponent [("x", ← nth xs 0 "xs[i]")] with
+    let claim := if op.clamp then CLAMPED_NORM_FLOOR_ENTRIES else NORM_FLOOR_ENTRIES
+    match ← claim.exponent [("x", ← nth xs 0 "xs[i]")] with
     | [e] => return e
     | _ => throw "norm entries: not one term"
   l2Shift op
@@ -316,9 +317,9 @@ theorem linearUpdateGains_split {op : OpInfo} {how : String} {rank : Option Rank
 @[simp] theorem eval_normEntries (env : Env) : eval env Gen.normEntries = (do return [← normEntries env.op env.xs]) := by
   cases hfb : env.op.floorBound
   · simp [Gen.normEntries, eval, holds, Env.flag, hfb, normEntries]
-  · cases hx : env.xs[0]? <;>
-      simp [Gen.normEntries, eval, holds, Env.flag, hfb, hx, normEntries, evalArgs, claimTerms, combinations, nth, need,
-        NORM_FLOOR_ENTRIES, Claim.exponent, Claim.termValue]
+  · cases hcl : env.op.clamp <;> cases hx : env.xs[0]? <;>
+      simp [Gen.normEntries, eval, holds, Env.flag, hfb, hcl, hx, normEntries, evalArgs, claimTerms, combinations, nth,
+        need, NORM_FLOOR_ENTRIES, CLAMPED_NORM_FLOOR_ENTRIES, Claim.exponent, Claim.termValue]
 
 @[simp] theorem eval_residualBranchFactor (env : Env) (k : Exp) (hf : env.ctx.factor = some k) :
     eval env Gen.residualBranchFactor = (do return [← residualFactor env.op env.p k]) := by

@@ -1,7 +1,8 @@
 /- Soundness of the model's norm rules on the floor-bound branch (`op.floorBound`: the normalising moment is at or
    below eps), from the claims `norm_floor_output`, `norm_floor_change` and `norm_floor_backward` /
-   `centred_norm_floor_backward`; the gain gradient's is `param_activation_norm_floor_sound` (`Param.lean`). Every
-   kind, with or without a gain (`hσ`: the gain's entry scale, 1 without one). -/
+   `centred_norm_floor_backward` (a clamped l2 norm, `op.clamp`: their `clamped_norm_floor_*` counterparts, of the same
+   terms); the gain gradient's is `param_activation_norm_floor_sound` (`Param.lean`). Every kind, with or without a
+   gain (`hσ`: the gain's entry scale, 1 without one). -/
 import TensorEngine.Proofs.RuleCheck.Delta2Basic
 import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
@@ -46,18 +47,22 @@ theorem forward_norm_floor_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.
     (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qg qx : ℝ → ℝ) (hg : Upper A r qg σ) (hx : Upper A r qx x) (h0 : Nonneg qg ∧ Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qg N * qx N)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forwardPrim op (x :: rest) p ctx).run s = (NORM_FLOOR_OUTPUT.exponent [("gain", σ), ("x", x)]).run s := by
-    cases p with
+  let C := if op.clamp then CLAMPED_NORM_FLOOR_OUTPUT else NORM_FLOOR_OUTPUT
+  have heq : (forwardPrim op (x :: rest) p ctx).run s = (C.exponent [("gain", σ), ("x", x)]).run s := by
+    cases hcl : op.clamp <;> cases p with
     | none =>
       simp only [Option.elim, Option.some.injEq] at hσ
       subst hσ
-      simp [forwardPrim, hk, hfb, hl2, Gen.normFloorOutput, need, nth, evalArgs, claimTerms, combinations, oneTerm]
+      simp [C, forwardPrim, hk, hfb, hcl, hl2, Gen.normFloorOutput, need, nth, evalArgs, claimTerms, combinations,
+        oneTerm]
     | some q =>
       simp only [Option.elim] at hσ
-      simp [forwardPrim, hk, hfb, hl2, hσ, Gen.normFloorOutput, need, nth, evalArgs, claimTerms, combinations, oneTerm]
+      simp [C, forwardPrim, hk, hfb, hcl, hl2, hσ, Gen.normFloorOutput, need, nth, evalArgs, claimTerms, combinations,
+        oneTerm]
   rw [heq] at h
-  exact product_claim_sound hr _ "gain" "x" (by decide) (by simp [NORM_FLOOR_OUTPUT]) σ x s ts s' h qy qg qx hg hx
-    h0 K hid
+  exact product_claim_sound hr C "gain" "x" (by decide)
+    (by cases hcl : op.clamp <;> simp [C, hcl, NORM_FLOOR_OUTPUT, CLAMPED_NORM_FLOOR_OUTPUT]) σ x s ts s' h qy qg qx hg
+    hx h0 K hid
 
 /-- `backward` of a floor-bound RMS or L2 norm: claims.NORM_FLOOR_BACKWARD, ms(vjp) ≤ g² ms(u)/eps, with no
     dependence on the input's scale (`qg` bounds the output gradient's mean square, `qw` the gain's squared
@@ -68,20 +73,22 @@ theorem backward_norm_floor_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     (s : Effects) (out : List (Option Exp)) (s' : Effects) (h : (backward op (x :: xr) g p factor a).run s = .ok (out, s'))
     (qgx qg qw : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
+  let C := if op.clamp then CLAMPED_NORM_FLOOR_BACKWARD else NORM_FLOOR_BACKWARD
   have heq : (backward op (x :: xr) g p factor a).run s
-      = ((fun ts => [maxList ts]) <$> NORM_FLOOR_BACKWARD.exponent [("g", g), ("gain", σ)]).run s := by
-    cases p with
+      = ((fun ts => [maxList ts]) <$> C.exponent [("g", g), ("gain", σ)]).run s := by
+    cases hcl : op.clamp <;> cases p with
     | none =>
       simp only [Option.elim, Option.some.injEq] at hσ
       subst hσ
-      simp [backward, hk, hfb, hll, nth, need]
+      simp [C, backward, hk, hfb, hcl, hll, nth, need]
     | some q =>
       simp only [Option.elim] at hσ
-      simp [backward, hk, hfb, hll, hσ, nth, need]
+      simp [C, backward, hk, hfb, hcl, hll, hσ, nth, need]
   rw [heq] at h
   obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h
-  obtain ⟨m, hm, hU⟩ := product_claim_sound hr _ "g" "gain" (by decide) (by simp [NORM_FLOOR_BACKWARD]) g σ s ts s'
-    h1 qgx qg qw hg hw h0 K hid
+  obtain ⟨m, hm, hU⟩ := product_claim_sound hr C "g" "gain" (by decide)
+    (by cases hcl : op.clamp <;> simp [C, hcl, NORM_FLOOR_BACKWARD, CLAMPED_NORM_FLOOR_BACKWARD]) g σ s ts s' h1 qgx qg
+    qw hg hw h0 K hid
   exact ⟨m, by rw [hm], hU⟩
 
 /-- `backward` of a floor-bound layer norm: claims.CENTRED_NORM_FLOOR_BACKWARD, the same bound in the centred
@@ -122,16 +129,16 @@ theorem delta_norm_floor_run (op : OpInfo) (hk : op.kind = "norm") (hfb : op.flo
   | none =>
     simp only [Option.elim, Option.some.injEq] at hσ
     subst hσ
-    cases hce : ctx.exact <;>
-      simp [delta, hk, hfb, hzg, hl2, hce, Env.atExact, nth, need, normOutput, Gen.normOwnUpdate, evalArgs,
-        claimTerms, combinations, NORM_FLOOR_CHANGE, NORM_FLOOR_OUTPUT, RMS_NORM_OUTPUT, Claim.exponent,
-        Claim.termValue, oneTerm]
+    cases hcl : op.clamp <;> cases hce : ctx.exact <;>
+      simp [delta, hk, hfb, hzg, hl2, hcl, hce, Env.atExact, nth, need, normOutput, Gen.normOwnUpdate, evalArgs,
+        claimTerms, combinations, NORM_FLOOR_CHANGE, NORM_FLOOR_OUTPUT, CLAMPED_NORM_FLOOR_CHANGE,
+        CLAMPED_NORM_FLOOR_OUTPUT, RMS_NORM_OUTPUT, Claim.exponent, Claim.termValue, oneTerm]
   | some q =>
     simp only [Option.elim] at hσ
-    cases hce : ctx.exact <;> cases hm : q.mu <;>
-      simp [delta, hk, hfb, hzg, hl2, hσ, hm, hce, Env.atExact, nth, need, normOutput, Gen.normOwnUpdate, evalArgs,
-        claimTerms, combinations, NORM_FLOOR_CHANGE, NORM_FLOOR_OUTPUT, RMS_NORM_OUTPUT, Claim.exponent,
-        Claim.termValue, oneTerm]
+    cases hcl : op.clamp <;> cases hce : ctx.exact <;> cases hm : q.mu <;>
+      simp [delta, hk, hfb, hzg, hl2, hσ, hm, hcl, hce, Env.atExact, nth, need, normOutput, Gen.normOwnUpdate,
+        evalArgs, claimTerms, combinations, NORM_FLOOR_CHANGE, NORM_FLOOR_OUTPUT, CLAMPED_NORM_FLOOR_CHANGE,
+        CLAMPED_NORM_FLOOR_OUTPUT, RMS_NORM_OUTPUT, Claim.exponent, Claim.termValue, oneTerm]
 
 /-- `delta` of a floor-bound norm of any kind, for a present input change: the change term, claims.NORM_FLOOR_CHANGE
     (`hrel1`: qrel ≤ K1 qg qdx, g the gain's squared entries, dx the input change's mean square, centred for a layer

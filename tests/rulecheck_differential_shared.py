@@ -692,6 +692,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
+         "clamp": "1" if at.get("clamp") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),

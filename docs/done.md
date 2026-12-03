@@ -2295,4 +2295,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   executed rms / l2 / layer norms with a per-channel gain; `through_floor` is gone, the arms read the claims' exponents
   (tests drive each arm from its claim), and RuleCheck proves each arm sound against its claim (`NormFloor.lean`).
   The l2 gain's own update on the floor is mu + x, and a floor-bound rms / l2 norm states no radial share (findings
-  2026-12-02).
+  2026-12-02). A clamped l2 norm reads its own `clamped_norm_floor_*` claims (exactly g x / eps where |x| <= eps), and
+  the backward is two-sided only under the gain premise. The floor delta and gain-gradient theorems are local rule
+  readings, unwired at graph level: `graph_sound` still excludes a floor-bound norm's change.

@@ -553,7 +553,7 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
     "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
-    "norm_floor_backward": "on the floor ms(u)/(8 eps) <= ms(vjp) <= ms(u)/eps",
+    "norm_floor_backward": "on the floor lo ms(dy)/(8 eps) <= ms(vjp) <= hi ms(dy)/eps (lo <= g_i^2 <= hi)",
 }
 # reviewed: `Bounds.EXACT` from a sandwich; the conclusion's equalities are not the exponent's sides
 _SANDWICH_BESIDE_EQUALITIES = {

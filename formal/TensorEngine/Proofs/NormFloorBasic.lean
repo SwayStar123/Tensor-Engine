@@ -207,4 +207,55 @@ theorem change_bounds {n : ℕ} (x y : Fin n → ℝ) {k eps a b : ℝ} (hk : 0 
   rw [hL, hD, div_le_div_iff₀ (by positivity) (by positivity)]
   linarith
 
+/-- The clamped norm's radii: with A = max a eps, B = max b eps, eps² (b A - a B)² ≤ (A B)² (a - b)². -/
+theorem clamp_radii (eps a b : ℝ) :
+    eps ^ 2 * (b * max a eps - a * max b eps) ^ 2 ≤ (max a eps * max b eps) ^ 2 * (a - b) ^ 2 := by
+  rcases le_total a eps with h1 | h1 <;> rcases le_total b eps with h2 | h2
+  · rw [max_eq_right h1, max_eq_right h2]
+    exact le_of_eq (by ring)
+  · rw [max_eq_right h1, max_eq_left h2]
+    have h : (eps - a) ^ 2 ≤ (a - b) ^ 2 := by
+      nlinarith [mul_nonneg (sub_nonneg.2 h2) (by linarith : (0 : ℝ) ≤ b + eps - 2 * a)]
+    calc _ = (eps * b) ^ 2 * (eps - a) ^ 2 := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left h (sq_nonneg _)
+  · rw [max_eq_left h1, max_eq_right h2]
+    have h : (eps - b) ^ 2 ≤ (a - b) ^ 2 := by
+      nlinarith [mul_nonneg (sub_nonneg.2 h1) (by linarith : (0 : ℝ) ≤ a + eps - 2 * b)]
+    calc _ = (a * eps) ^ 2 * (eps - b) ^ 2 := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left h (sq_nonneg _)
+  · rw [max_eq_left h1, max_eq_left h2, show b * a - a * b = 0 by ring]
+    nlinarith [sq_nonneg (a * b * (a - b))]
+
+/-- The clamped norm x / max(|x|, eps) is 1/eps-Lipschitz (it is x / eps projected onto the unit ball). -/
+theorem clamp_change {n : ℕ} (x y : Fin n → ℝ) {eps : ℝ} (heps : 0 < eps) :
+    ∑ i, (y i / max (Real.sqrt (∑ j, y j ^ 2)) eps - x i / max (Real.sqrt (∑ j, x j ^ 2)) eps) ^ 2
+      ≤ (∑ i, (y i - x i) ^ 2) / eps ^ 2 := by
+  have hp2 : Real.sqrt (∑ j, x j ^ 2) ^ 2 = ∑ j, x j ^ 2 := Real.sq_sqrt (sum_nonneg fun j _ => sq_nonneg _)
+  have hq2 : Real.sqrt (∑ j, y j ^ 2) ^ 2 = ∑ j, y j ^ 2 := Real.sq_sqrt (sum_nonneg fun j _ => sq_nonneg _)
+  have hC : ∑ i, x i * y i ≤ Real.sqrt (∑ j, x j ^ 2) * Real.sqrt (∑ j, y j ^ 2) :=
+    Real.sum_mul_le_sqrt_mul_sqrt _ _ _
+  have key := clamp_radii eps (Real.sqrt (∑ j, x j ^ 2)) (Real.sqrt (∑ j, y j ^ 2))
+  set p := Real.sqrt (∑ j, x j ^ 2)
+  set q := Real.sqrt (∑ j, y j ^ 2)
+  set A := max p eps with hA
+  set B := max q eps with hB
+  have hAe : eps ≤ A := le_max_right _ _
+  have hBe : eps ≤ B := le_max_right _ _
+  have hA0 : 0 < A := heps.trans_le hAe
+  have hB0 : 0 < B := heps.trans_le hBe
+  have hee : eps * eps ≤ A * B := mul_le_mul hAe hBe heps.le hA0.le
+  have hAB : 0 ≤ A * B * (A * B - eps ^ 2) := mul_nonneg (mul_pos hA0 hB0).le (by nlinarith)
+  have hD : ∑ i, (y i - x i) ^ 2 = ∑ i, x i ^ 2 + ∑ i, y i ^ 2 - 2 * ∑ i, x i * y i := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hSv : ∑ i, (A * y i - B * x i) ^ 2
+      = A ^ 2 * ∑ i, y i ^ 2 - 2 * (A * B) * ∑ i, x i * y i + B ^ 2 * ∑ i, x i ^ 2 := by
+    rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hL : ∑ i, (y i / B - x i / A) ^ 2 = (∑ i, (A * y i - B * x i) ^ 2) / (A * B) ^ 2 := by
+    rw [Finset.sum_div]
+    exact Finset.sum_congr rfl fun i _ => by field_simp
+  rw [hL, hSv, hD, ← hp2, ← hq2, div_le_div_iff₀ (pow_pos (mul_pos hA0 hB0) 2) (pow_pos heps 2)]
+  nlinarith [key, mul_le_mul_of_nonneg_right hC hAB]
+
 end TensorEngine.NormFloor

@@ -113,7 +113,7 @@ def _centred_single(op, shape=None) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
+HAS_GAIN, ZERO_GAIN, FLOOR_BOUND, CLAMP = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound"), Flag("clamp")
 L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
@@ -125,15 +125,24 @@ OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 # the root of the moment m the floor is added to (`Norm.eps_moment`): the input's RMS, an l2 norm's vector length
 ROOT = Sum(Input(0), L2_LENGTH)
 # The floor-bound branch (`floor_bound`: E m at most eps at the base build, so the divisor D = sqrt(m + eps) is
-# sqrt(eps) within sqrt 2) reads the claims.NORM_FLOOR_* readings, two-sided row by row; that the rows' moments are at
-# most eps is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the coefficients
-# resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is not read.
-FLOOR_OUTPUT = claim("NORM_FLOOR_OUTPUT", gain=GAIN, x=Input(0))
+# sqrt(eps) within sqrt 2; a clamp's max(|x|, eps) is eps where |x|^2 <= eps^2) reads the claims.NORM_FLOOR_* readings
+# (a clamp: CLAMPED_NORM_FLOOR_*), two-sided row by row; that the rows are on the floor is `assumptions.floor_attained`.
+# Past the branch's crossover (`solve._eps_crossovers`) the coefficients resting on it are undetermined
+# (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is not read.
+
+
+def floor_claim(name: str, **args) -> If:
+    """The floor-bound reading ``name`` of an added eps, or of a clamp (``CLAMPED_`` ``name``: x / eps exactly)."""
+    return If(CLAMP, claim(f"CLAMPED_{name}", **args), claim(name, **args))
+
+
+FLOOR_OUTPUT = floor_claim("NORM_FLOOR_OUTPUT", gain=GAIN, x=Input(0))
 # the normalised entries: the l2 conversion, below eps the input over sqrt(eps) (claims.NORM_FLOOR_ENTRIES)
-ENTRIES = If(FLOOR_BOUND, claim("NORM_FLOOR_ENTRIES", x=Input(0)), L2_SHIFT)
+ENTRIES = If(FLOOR_BOUND, floor_claim("NORM_FLOOR_ENTRIES", x=Input(0)), L2_SHIFT)
 # the gain's own update moves the output by the update times the normalised entries: on the floor the floor output
 # with the update as its gain (claims.NORM_FLOOR_OUTPUT, linear in the gain)
-OWN_UPDATE = If(Absent(UPDATE), NOTHING, If(FLOOR_BOUND, claim("NORM_FLOOR_OUTPUT", gain=UPDATE, x=Input(0)), UPDATE))
+OWN_UPDATE = If(Absent(UPDATE), NOTHING,
+                If(FLOOR_BOUND, floor_claim("NORM_FLOOR_OUTPUT", gain=UPDATE, x=Input(0)), UPDATE))
 
 
 def _eps(op, ctx=None) -> float:
@@ -189,16 +198,17 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # (claims.NORM_FLOOR_CHANGE), under the same cap.
         # a fixed zero gain makes the output the constant 0: it never changes
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING, Saturate(If(FLOOR_BOUND, claim("NORM_FLOOR_CHANGE", gain=GAIN, dx=DX),
+            If(Absent(DX), NOTHING, Saturate(If(FLOOR_BOUND, floor_claim("NORM_FLOOR_CHANGE", gain=GAIN, dx=DX),
                                                 Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
             OWN_UPDATE))),
         # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
         # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1
-        # (stated). On the floor-bound branch over sqrt(eps) (claims.NORM_FLOOR_BACKWARD / CENTRED_NORM_FLOOR_BACKWARD).
+        # (stated). On the floor-bound branch over sqrt(eps) (claims.NORM_FLOOR_BACKWARD / CENTRED_NORM_FLOOR_BACKWARD;
+        # a clamp's over eps, CLAMPED_NORM_FLOOR_BACKWARD).
         backward=(If(FLOOR_BOUND,
                      If(CENTRED, claim("CENTRED_NORM_FLOOR_BACKWARD", g=G, gain=GAIN),
-                        claim("NORM_FLOOR_BACKWARD", g=G, gain=GAIN)),
+                        floor_claim("NORM_FLOOR_BACKWARD", g=G, gain=GAIN)),
                      If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
                         If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
                            claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
