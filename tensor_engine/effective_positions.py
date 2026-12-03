@@ -362,6 +362,8 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     covered lookup read's collision count (`collisions`) or bracket, a dense read's T where its Gram concentration is
     declared and not `refused`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
     zero set."""
+    if share is not None and share.constant is None:
+        raise ValueError(f"{op.output.name}: an unrecorded share has no base exposure to read P_eff at")
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
     targets = None if data is None or data.targets_filled else data.targets

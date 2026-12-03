@@ -113,7 +113,7 @@ class Crossover:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
         one" crossover step 1's, a "past step one" one later ones (its L the stationary one, which bounds steps 2 to k
         where the partial L_t lies between L(1) and it). A change through k > 1 includes step 1, whose meeting can lie
-        past the past-step-one one's where P_eff exceeds the hard count's (`experiments.release.design` gates on both);
+        past the past-step-one one's where P_eff exceeds the hard count's (a gate on a change through k reads both);
         a law fit reads only those applying at k."""
         if step < 1:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")

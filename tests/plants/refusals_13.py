@@ -13,7 +13,7 @@ from tensor_engine import effective_positions as ep
 from tensor_engine import finite_width as fw
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, IdScope
 from tensor_engine.errors import DerivationError
-from tensor_engine.param_geometry import Share
+from tensor_engine.param_geometry import UNRECORDED, Share
 from tests.plants import Plant, guards
 from tests.test_finite_width import SIGN, head, scoped
 
@@ -206,10 +206,11 @@ PLANTS = {
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,
     # isotropy declared against a skewed target law, a Gram concentration declared on the lookup read or on it as a
-    # routed member; clean: over 256, undeclared
+    # routed member, an unrecorded share; clean: over 256, undeclared
     "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), {
         (128,): DerivationError, (256, SIGN_LAW): ValueError, (256, ep.ISOTROPIC_COTANGENTS, True): DerivationError,
-        (256, None, False, True): DerivationError, (256, None, False, True, HALF): DerivationError}),
+        (256, None, False, True): DerivationError, (256, None, False, True, HALF): DerivationError,
+        (256, None, False, False, UNRECORDED): ValueError}),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),
