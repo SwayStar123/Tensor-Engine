@@ -602,7 +602,7 @@ def test_a_dense_reads_routed_count_decides_only_at_its_declared_gram_concentrat
         assert "Gram concentration not declared" in next(
             s for s in undeclared.stated if s.name == "correlated uses").statement
     declared = _read(None)
-    assert declared.span == (1 / 128, 1 / 128) and declared.conditional is None
+    assert declared.span is None and declared.limit and declared.value == 128 and declared.conditional is None
     assert ep.GRAM_CONCENTRATION in declared.stated and ep.UNCORRELATED_INPUTS not in declared.stated
 
 
@@ -646,12 +646,12 @@ def test_refused_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
     """A gain on a heads axis (base 1) copied across width scales every feature along width (heads held), and a gain
     over width / heads copied across heads shrinks to one entry along heads: both refused. A merge of heads, a split
     of width into heads (bijective; read whole or per head, broadcast on heads) and a gain over width copied across
-    heads growing with width copy nothing that stays few along an axis: a declared concentration gives T."""
+    heads growing with width copy nothing that stays few along an axis: a declared concentration gives T, a limit."""
     for kind in ("heads", "shrink"):
         assert "copied spreads an input" in _refused(kind) and _read(kind).span == (0.0, 1.0)
     for kind in ("regroup", "split", "spread"):
-        assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
-    assert _refused("split_heads") is None and _read("split_heads").span == (1 / 512, 1 / 512)
+        assert _refused(kind) is None and _read(kind).limit and _read(kind).value == 128
+    assert _refused("split_heads") is None and _read("split_heads").limit and _read("split_heads").value == 512
 
 
 def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():

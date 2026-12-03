@@ -575,7 +575,8 @@ def scoped(case: str):
     if case == "gain table":
         e = g.gain(ids, "embed", (vocab,))
     else:
-        e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128, zero_init=case == "zero table")
+        e = ids if case == "dense" else g.linear(ids, (g.dim("h", base_size=2), d) if case == "heads table" else d,
+                                                 "embed", base_uses=128, zero_init=case == "zero table")
     if case == "pretrained table":
         g.freeze("embed", pretrained=True)
     if case == "linear":
@@ -591,8 +592,6 @@ def scoped(case: str):
         e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
     elif case == "copied heads":
         e = g.expand(e, (g.dim("h", base_size=2), d), "copied", new=(0,))
-    elif case == "heads table":
-        e = g.linear(ids, (g.dim("h", base_size=2), d), "embed", base_uses=128)
     h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
                  **({} if case == "unknown uses" else {"base_uses": 128}),
                  **({"over": (d,)} if case in ("copied heads", "heads table") else {}))
