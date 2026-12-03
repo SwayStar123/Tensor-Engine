@@ -1346,29 +1346,40 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
     assert long["tokens_per_s"] > 0 and long["mfu"] > 0
 
 
-# DeepSeek's rows met only at their necessary condition: on every ray the own changes no witnessed term reaches (the
-# order's point meets them at their bound); along the width, its routers' and compressor gate's reads too
-_DEEPSEEK_OWN = {f"{name}'s own change is not below its init scale" for name in (
-    "dec.0.attn.body.kv_norm.weight", "dec.0.attn.body.q_norm.weight", "dec.0.attn.hc.base_pre",
-    "dec.0.attn.hc.base_res", "dec.0.attn.norm.weight", "dec.0.moe.hc.base_pre", "dec.0.moe.hc.base_res",
-    "dec.0.moe.norm.weight", "enc.0.attn.body.c_norm.weight", "enc.0.attn.body.kv_norm.weight",
-    "enc.0.attn.body.q_norm.weight", "enc.0.attn.hc.base_pre", "enc.0.attn.hc.base_res", "enc.0.attn.norm.weight",
-    "enc.0.moe.hc.base_pre", "enc.0.moe.hc.base_res", "enc.0.moe.norm.weight", "enc_collapse.base", "enc_norm.weight",
-    "flatten", "flatten_1", "flatten_2", "flatten_3", "flatten_4", "flatten_5", "kv_global_norm.weight", "mul",
-    "mul_10", "mul_13", "mul_14", "mul_17", "mul_21", "mul_24", "mul_3", "mul_7", "rms_norm", "rms_norm_10",
-    "rms_norm_11", "rms_norm_4", "rms_norm_5", "rms_norm_6")}
-_DEEPSEEK_READS = {"dec.0.moe.body.router.weight is Theta(1) in training (read by sqrt_softplus_1)",
-                   "enc.0.attn.body.wgate_c.weight is Theta(1) in training (read by pool)",
-                   "enc.0.moe.body.router.weight is Theta(1) in training (read by sqrt_softplus)"}
-OPENED = {"llama": {}, "deepseek": {ray: _DEEPSEEK_OWN | (_DEEPSEEK_READS if "width" in ray else set()) for ray in (
-    "depth=1", "experts=1", "width=1", "depth=1, experts=1", "depth=1, width=1", "experts=1, width=1")}}
+def _rays(d) -> dict[str, dict[str, Fraction]]:
+    """The rays the desiderata are checked on: each scaling axis and each pair (`solve._couplings`)."""
+    axes = sorted(d.graph.scaling_axes)
+    return {", ".join(f"{axis}=1" for axis in ray): dict.fromkeys(ray, Fraction(1))
+            for ray in [(axis,) for axis in axes] + [(a, b) for i, a in enumerate(axes) for b in axes[i + 1:]]}
+
+
+def _met_at_bound_only(d) -> dict[str, set[str]]:
+    """By ray, the desiderata the returned point meets only at their bound, derived from the graph and the exponents,
+    not from the solve's records: every non-lazy row the graph's desiderata build leaves with no witnessed term (its
+    tensor's change reads only a one-sided gradient's update or inputs with no attained change; on every ray, its bound
+    at its threshold there), and each enforced read whose attained scale vanishes along the ray while its upper bound
+    holds."""
+    zero = {name for name, p in d.graph.params.items() if p.zero_init}
+    built = solve.build(d.graph, solve.resolve_assumptions(d.graph, d.assumptions), {}, zero, {}, True)
+    weak, open_members = set(d.unattained_grads[0]), set(d.unattained_non_lazy())
+    for row in built.unwitnessed:
+        op = d.graph.tensors[row.subject].producer
+        assert row.family == "non_lazy" and row.subject in open_members, row.why
+        assert (op.param.name in weak if op.param is not None else all(
+            d.attained_delta.get(t.name) is None for t in op.inputs if d.delta.get(t.name) is not None)), row.why
+    own = {row.why for row in built.unwitnessed}
+    reads = [row for row in built.desiderata if row.family == "nondegenerate"]
+    found = {ray: own | {row.why for row in reads if (attained := row.subject.attained_scale(d)) is not None
+                         and attained.at(rates) < 0 <= row.subject.scale(d).at(rates)}
+             for ray, rates in _rays(d).items()}
+    return {ray: rows for ray, rows in found.items() if rows}
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
     exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients and
-    desiderata met only at their necessary condition (premises, not defects; pinned by ray, `OPENED`); nothing dead, lazy, vanishing, unresolved
+    desiderata met only at their necessary condition (premises, not defects; by ray, `_met_at_bound_only`); nothing dead, lazy, vanishing, unresolved
     or undetermined. A route selecting on a bias buffer adds what
     `test_lint_demo`'s biased routers find: its router's selection margin below its trained scale (a diagnostic, not a
     vanishing read) and liveness unchecked, the buffer being its stacked block's (todo: a buffer inside a repeated
@@ -1380,10 +1391,12 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "conditional",
                                                       "unchecked", "vanishing"}, "\n".join(map(str, findings))
     opened = {ray: {item.why for item in opening.items} for ray, opening in derivation.opened.items()}
-    assert opened == OPENED[arch]
-    conditional = [finding.reason.partition(": met only where")[0] for finding in findings
-                   if finding.kind == "conditional"]
-    assert sorted(conditional) == sorted(set().union(*opened.values()))     # one finding per desideratum left open
+    assert opened == _met_at_bound_only(derivation) and bool(opened) is (arch == "deepseek")
+    conditional = {finding.reason.partition(": met only where")[0]: finding.scaling.removeprefix("on the rays ")
+                   for finding in findings if finding.kind == "conditional"}
+    assert sum(finding.kind == "conditional" for finding in findings) == len(conditional)    # one per desideratum
+    assert conditional == {why: "; ".join(ray for ray in opened if why in opened[ray])
+                           for why in set().union(*opened.values())}
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
     assert all(read.ratio and read.diagnostic and read.op in {op.output.name for op in routes} for read in reads)
