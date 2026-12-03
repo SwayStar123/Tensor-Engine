@@ -11,6 +11,7 @@ import weakref
 
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (NORMALISATION_ROUNDING, NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_CHANGE,
+                          NORMALIZED_RESIDUAL_CHANGE_RETAINED,
                           NORMALIZED_RESIDUAL_ENERGY, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,
                           NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS,
                           Coherence, Stated)
@@ -300,6 +301,8 @@ class Residual(BaseValue, KeepsStreamMoment, InitRows, Primitive):
         if not _normalized(op):
             return ()
         stated = (NORMALIZED_RESIDUAL_ENERGY,) if reads_scale(op, d, readers) else ()
+        if d.delta.get(op.output.name) is not None:
+            stated += (NORMALIZED_RESIDUAL_CHANGE_RETAINED,)    # the change reading's lower side (`positivity.ATTAINS`)
         if not op.attrs.get("parameter_detached") and d.grad.get(op.output.name) is not None:
             stated += (NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,)
         caps = (NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP)

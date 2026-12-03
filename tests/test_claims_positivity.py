@@ -957,6 +957,18 @@ def test_norm_gain_and_residual_step_noise_require_the_weighted_product_lower_re
         "conditional", reading + "; norm gain entrywise scale")
 
 
+
+def test_norm_and_normalized_residual_changes_are_attained_only_under_their_retained_energy_premises():
+    from tensor_engine.assumptions import NORM_CHANGE_RETAINED, NORMALIZED_RESIDUAL_CHANGE_RETAINED
+
+    for kind in ("rms", "l2"):
+        for role in ("dx0", "dx0+sigma", "1", "sigma", "dx0-x0", "dx0+sigma-x0"):
+            assert attains("norm", "delta", f"{kind}_norm_output", 0, role) == (
+                "conditional", f"{kind}_norm_output given {NORM_CHANGE_RETAINED.name}"), (kind, role)
+    for role in ("factor+gain+mu+x0", "factor+gain+mu+x1"):
+        assert attains("residual", "delta", "equicorrelated_sum", 0, role) == (
+            "conditional", f"equicorrelated_sum given {NORMALIZED_RESIDUAL_CHANGE_RETAINED.name}"), role
+
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
 
 def test_softmax_sum_sq_is_at_least_one_over_k():

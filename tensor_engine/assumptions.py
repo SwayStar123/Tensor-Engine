@@ -1933,11 +1933,9 @@ NORM_GAIN_UPDATE = Stated(
 
 NORM_CHANGE_RETAINED = Stated(
     "norm change retained energy",
-    "At init and in training a norm's read output change keeps a scale-independent fraction of its read size: the "
-    "input change keeps a part orthogonal to its group's input (centred for LayerNorm) with at least a fixed fraction "
-    "of its RMS, and the gain update weighted by the post-change normalised entries keeps at least a fixed fraction "
-    "of the update RMS times the read normalised scale. A radial change dx = c x is erased at zero epsilon and "
-    "attenuated by eps / (m + eps) otherwise; an update supported where the normalised entries vanish is erased.",
+    "At init and in training each read part of a norm's output change keeps a scale-independent fraction of its read "
+    "size: the input change's part orthogonal to its group's input (centred for LayerNorm), its saturated rotation, "
+    "and the gain update weighted by the normalised entries. A radial input change is erased at zero epsilon.",
     consequence=("rms_norm_output", "l2_norm_output"))
 
 
@@ -2116,6 +2114,13 @@ NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT = Stated(
     "term is read as attained, the mean-zero part under the use law has RMS at least a positive scale-independent "
     "multiple of those read scales, before copy reduction. The residual factor multiplies the product separately.",
     consequence=("gain_param_gradient",))
+
+NORMALIZED_RESIDUAL_CHANGE_RETAINED = Stated(
+    "normalized residual change retained energy",
+    "At init and in training each read term of a normalized residual's mix change, divided by the mix divisor, keeps "
+    "a scale-independent fraction of its read size after the renormalisation: its part orthogonal to the mix is not "
+    "erased or cancelled. A change along the mix is erased at zero epsilon.",
+    consequence=("equicorrelated_sum",))
 
 NORMALIZED_RESIDUAL_CHANGE = Stated(
     "normalized residual finite change",

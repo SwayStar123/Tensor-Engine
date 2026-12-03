@@ -133,6 +133,19 @@ def test_the_radial_floor_bounds_the_share_the_backward_leaves(eps):
     assert left > radial / ((1 + rho) ** 3 * eps * kept)
 
 
+
+@pytest.mark.parametrize("eps, kept", [(1e-3, 0.5), (1e-12, 4.0), (1e7, 1.0)])
+def test_the_radial_floor_ratio_sets_the_bound_to_the_negligible_share(eps, kept):
+    """At the returned floor the bound's factor 1 / ((1 + rho)^3 eps kept) is FIXED_EPS^2, or below it when no floor
+    is needed (rho = 0)."""
+    rho = norm_module.radial_floor_ratio(eps, kept)
+    bound = 1 / ((1 + rho) ** 3 * eps * kept)
+    if rho > 0:
+        assert bound == pytest.approx(norm_module.FIXED_EPS ** 2, rel=1e-12)
+    else:
+        assert bound <= norm_module.FIXED_EPS ** 2
+    assert norm_module.radial_floor_ratio(eps, 0.0) is None
+
 def test_a_fluctuating_divisor_reads_the_radial_share_at_its_mean_under_the_stated_floor():
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1, base_size=32), encoding="dense")

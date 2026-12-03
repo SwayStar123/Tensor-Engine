@@ -1237,8 +1237,9 @@ def test_a_floored_divisors_lower_side_is_stated_by_everything_that_normalises_w
 @pytest.mark.parametrize("normalized", [False, True])
 def test_residual_backward_claims_and_attainment_follow_the_executed_variant(normalized):
     from tensor_engine import ADAM, Mono, derive_for, rules, verification
-    from tensor_engine.assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY,
-                                           NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STREAM_VJP)
+    from tensor_engine.assumptions import (NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_CHANGE_RETAINED,
+                                           NORMALIZED_RESIDUAL_ENERGY, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT,
+                                           NORMALIZED_RESIDUAL_STREAM_VJP)
     from tensor_engine.claims import NORMALIZED_RESIDUAL_FORWARD, attainment
     from tensor_engine.claims.core import claims_used
     from tensor_engine.onset import zero_at_init
@@ -1263,11 +1264,12 @@ def test_residual_backward_claims_and_attainment_follow_the_executed_variant(nor
         for reading in (d, fixed):
             assert reading.grad["res"] is not None
             assert NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT in reading.stated
+        assert d.delta["res"] is not None and NORMALIZED_RESIDUAL_CHANGE_RETAINED in d.stated
     else:
         assert [c.name for c in used] == ["add_backward", "residual_backward"]
         assert unattained.inputs(op, used, "backward") == set()
-        assert not {NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP,
-                    NORMALIZED_RESIDUAL_ENERGY} & set(d.stated)
+        assert not {NORMALIZED_RESIDUAL_STREAM_VJP, NORMALIZED_RESIDUAL_BRANCH_VJP, NORMALIZED_RESIDUAL_ENERGY,
+                    NORMALIZED_RESIDUAL_CHANGE_RETAINED} & set(d.stated)
 
 
 @pytest.mark.parametrize("normalized", [False, True])

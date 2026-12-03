@@ -724,6 +724,8 @@ ASSUMPTION_DISPOSITIONS = {
     "norm input-change divisor": "conditional modelling assumption — both endpoint divisors are positive and the change-weighted inverse divisor obeys the tensor-level bound",
     "norm gain entrywise scale": "conditional modelling assumption — a gain's RMS omits its entrywise spread; uniform init supplies the bounds at init",
     "norm change retained energy": "conditional modelling assumption — a radial input change or an update off the normalised support is erased, so the change reading's lower side is assumed",
+    "normalisation radial floor": "conditional modelling assumption — a first-step reading: every group's moment above a derived multiple of eps bounds the radial share the backward leaves",
+    "normalized residual change retained energy": "conditional modelling assumption — a mix change along the mix is erased by the renormalisation, so the change reading's lower side is assumed",
     "norm gain update weighted product": "conditional modelling assumption — a gain update's RMS need not bound its product with the normalised entries",
     "norm gain gradient weighted product": "conditional modelling assumption — the executed activation-cotangent product can concentrate or lose its noise",
     "norm eps negligible": "conditional modelling assumption — a floored normaliser passes the radial share eps / (m + eps) of an input rescaling, never 0; reading it as a scale symmetry needs m far above the executor epsilon on every row",

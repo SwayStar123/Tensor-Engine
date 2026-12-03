@@ -10,8 +10,9 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, CLAMPED_NORM_DIVISOR,
                           DELTA_RULE_ROWS, FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
-                          NORMALISATION_ROUNDING, NORMALISER_TAIL, NORM_EPS_NEGLIGIBLE, NORM_GAIN_GRADIENT_PRODUCT,
-                          NORM_CHANGE_RETAINED, NORM_GAIN_UPDATE, NORM_POSITIVE_DIVISOR, SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS,
+                          NORMALISATION_ROUNDING, NORMALISER_TAIL, NORM_CHANGE_RETAINED, NORM_EPS_NEGLIGIBLE,
+                          NORM_GAIN_GRADIENT_PRODUCT, NORM_GAIN_UPDATE, NORM_POSITIVE_DIVISOR, SHARED_BATCH_MEAN,
+                          UNCORRELATED_COPY_GRADIENTS,
                           Coherence, Stated, norm_gain_scale, norm_input_change)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -60,24 +61,22 @@ FIXED_EPS = 1e-3
 
 
 def radial_floor_ratio(eps: float, kept: float) -> float | None:
-    """The floor rho on m / eps under which a norm's backward leaves at most FIXED_EPS^2 of g's radial share.
-
-    Per group dx . x^ = (1 - r)(u . x^) / D with 1 - r = eps / D^2, D^2 = m + eps. On m >= rho eps both
-    1 - r <= 1 / (1 + rho) and 1 / D^2 <= 1 / ((1 + rho) eps), so the share n E(dx . x^)^2 / E|dx|^2 is at most
-    g.radial / ((1 + rho)^3 eps kept), ``kept`` = E|dx|^2 / E|u|^2 (the backward's own reading). None: ``kept`` is
-    not positive and finite."""
+    """The floor rho on an RMS norm's m / eps under which its backward leaves at most FIXED_EPS^2 of g's radial share
+    (relative to g's). Per group dx . x^ = (1 - r)(u . x^) / D, 1 - r = eps / D^2, D^2 = m + eps; on m >= rho eps,
+    (1 - r)^2 / D^2 <= 1 / ((1 + rho)^3 eps), so n E(dx . x^)^2 / E|dx|^2 <= g.radial / ((1 + rho)^3 eps kept).
+    ``kept``: E|dx|^2 / E|u|^2 at the mean statistic (`NORM_STATISTIC_AT_MEAN`); convex in m, so by Jensen at most
+    the true ratio, which keeps the bound. None: ``kept`` not positive and finite."""
     if not 0 < eps * kept < math.inf:
         return None
     return max(0.0, (FIXED_EPS ** 2 * eps * kept) ** (-1 / 3) - 1)
 
 
-def radial_floor(name: str, rho: float) -> Stated:
+def radial_floor_premise(name: str, rho: float) -> Stated:
     return Stated(
         "normalisation radial floor",
-        f"{name}: at init every group's normalising moment (centred for LayerNorm) is at least {rho:.3g} times its "
-        "epsilon. Then the radial share its backward leaves is within FIXED_EPS^2 = 1e-6 of the incoming share of the "
-        "at-mean reading (1 - t)^2 times that share (`radial_floor_ratio`); a group nearer its floor can keep up to "
-        "all of its radial part. `validate.norm_eps_dominance` measures the smallest sampled ratio.")
+        f"{name}: at init every group's normalising moment is at least {rho:.3g} times its epsilon, so its backward "
+        "leaves within 1e-6 (relative) of the at-mean radial share (`radial_floor_ratio`). A group nearer its floor "
+        "can keep all of its radial part.")
 
 
 def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
@@ -869,10 +868,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                     radial = 0.0
                 elif fixed or ms == 0:
                     radial = (1 - r) ** 2 * g.radial
-                elif g.rms > 0 and gain > 0 and (1 - r) <= FIXED_EPS and (rho := radial_floor_ratio(
-                        eps, (out.rms / (gain * g.rms)) ** 2)) is not None and rho * eps <= ms:
-                    # a fluctuating divisor: the at-mean reading, within FIXED_EPS^2 of g's share (`radial_floor`)
-                    sc.state(radial_floor(op.output.name, rho))
+                elif (at_mean and kind == "rms" and g.rms > 0 and gain > 0 and (1 - r) <= FIXED_EPS
+                      and (rho := radial_floor_ratio(eps, (out.rms / (gain * g.rms)) ** 2)) is not None
+                      and rho * eps <= ms):
+                    # a fluctuating divisor of underived law (chi^2 rows reach m = 0): the at-mean reading, within
+                    # FIXED_EPS^2 of g's share under a stated group floor
+                    sc.state(radial_floor_premise(op.output.name, rho))
                     radial = (1 - r) ** 2 * g.radial
             return (replace(out, radial=radial, projected=g.projected or r > 0 or radial is None),)
 

@@ -22,8 +22,8 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NORM_CHANGE_RETAINED,
-                           NORM_GAIN_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, SYMMETRIC_ACT_INPUT,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           NORM_GAIN_GRADIENT_PRODUCT, NORMALIZED_RESIDUAL_CHANGE_RETAINED,
+                           NORMALIZED_RESIDUAL_STEP_GRADIENT_PRODUCT, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -1289,13 +1289,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
-        ("upper_only: the normalized residual finite change premise bounds the step's product through the mix "
-         'divisor; summed over depth under the stated coherence policy; '
-         + _OWN),
+        f'conditional: equicorrelated_sum given {NORMALIZED_RESIDUAL_CHANGE_RETAINED.name}',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x1'):
-        ("upper_only: the normalized residual finite change premise bounds the step's product through the mix "
-         'divisor; summed over depth under the stated coherence policy; '
-         + _OWN),
+        f'conditional: equicorrelated_sum given {NORMALIZED_RESIDUAL_CHANGE_RETAINED.name}',
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
          "(noncancel_sum), which holds for the 'prop' / 'local' channels at the first step but is not "

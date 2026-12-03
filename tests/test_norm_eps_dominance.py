@@ -19,8 +19,8 @@ from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, lipschitz, parameterize, roles, rules, torch_ops
 from tensor_engine.assumptions import (CHECKS, CLAMPED_NORM_DIVISOR, FLOOR_SIDES, NORM_POSITIVE_DIVISOR, DataLaw,
-                                       NORMALISATION_ROUNDING, NORM_GAIN_UPDATE, Rung, floor_attained,
-                                       norm_gain_scale)
+                                       NORMALISATION_ROUNDING, NORM_CHANGE_RETAINED, NORM_GAIN_UPDATE, Rung,
+                                       floor_attained, norm_gain_scale)
 from tensor_engine.claims.core import claims_used
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
@@ -126,7 +126,8 @@ def test_norm_backward_states_the_tensor_divisor_premise_for_the_claim_it_reads(
     assert (CLAMPED_NORM_DIVISOR in d.stated) == clamp
     assert norm_gain_scale(at_init=False) in d.stated
     assert norm_gain_scale(at_init=True) not in d.stated
-    assert d.delta.get("norm") is not None and NORM_GAIN_UPDATE in d.stated
+    assert d.delta.get("norm") is not None and NORM_GAIN_UPDATE in d.stated and NORM_CHANGE_RETAINED in d.stated
+    assert {f"{kind}_norm_output", "l2_norm_output"} & set(NORM_CHANGE_RETAINED.consequence)
     assert "rms_norm_output_nonuniform" in NORM_GAIN_UPDATE.consequence
     forward = floor_attained("output", "norm")
     assert {"rms_norm_output", "l2_norm_output"} <= set(forward.consequence)
