@@ -7,6 +7,7 @@ map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import functools
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -400,6 +401,17 @@ def _explicit_slot_moments(p, sigma, kappa):
         return (c ** 2).sum(-1), WEIGHTED_SUM_FOURTH_MOMENT.formula((c ** 2).sum(-1), (c ** 4).sum(-1), kappa)
     logit2, logit4 = moments(p[:, :, None] * (np.eye(p.shape[1]) - p[:, None, :]) * sigma)     # (draw, slot s, k)
     return np.array([moments(p * sigma), ((p ** 2).sum(-1), (p ** 4).sum(-1)), (logit2.sum(-1), logit4.sum(-1))])
+
+
+def test_the_fourth_moment_claim_is_the_two_coefficients_slot_polynomials_reads():
+    """`pool.slot_polynomials` reads claims.WEIGHTED_SUM_FOURTH_MOMENT at (1, 0) and (0, 1) and sums it over slots, so
+    the claim must be a (Sum c^2)^2 + b Sum c^4: exactly, in rationals, at points off any special value."""
+    from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
+    formula = WEIGHTED_SUM_FOURTH_MOMENT.formula
+    for kappa in (Fraction(9), Fraction(3), Fraction(-7, 3)):
+        a, b = formula(Fraction(1), Fraction(0), kappa), formula(Fraction(0), Fraction(1), kappa)
+        for c2, c4 in ((Fraction(2), Fraction(3)), (Fraction(5, 7), Fraction(-11, 2)), (Fraction(-3), Fraction(13, 5))):
+            assert formula(c2, c4, kappa) == a * c2 ** 2 + b * c4
 
 
 def test_slot_polynomials_are_the_explicit_coefficients_moments():
