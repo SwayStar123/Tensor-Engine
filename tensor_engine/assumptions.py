@@ -1749,16 +1749,14 @@ SPREAD_POOLING = Stated(
     "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed, and each signal the "
     "derivative maps (the values, the logits' change, the positional bias's update) is not concentrated on its mean "
     "over the live slots (|v - mean v| >= eps |v|, eps fixed; not derived from the graph): then |J v| >= (a/n) "
-    "|v - mean v|. An exponent only along a growing block size; a sharp pooling is under-estimated "
-    "(docs/research/feature_softmax_joint_growth.md)",
+    "|v - mean v|. An exponent only along a growing block size",
     consequence=("convex_mean_plus_noise", "block_softmax_weights", "block_softmax_derivative"))
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "each of the N weights is in [a/N, b/N], a, b > 0 fixed, and each signal the derivative maps is not concentrated "
     "on its mean over the N entries (|v - mean v| >= eps |v|, eps fixed; not derived from the graph): the change row's "
     "logits' change and the backward row's weights' cotangent, each in its own direction; then |J v| >= (a/N) "
-    "|v - mean v|. A sharp softmax is under-estimated: along an axis moving it the forward's factor is "
-    "`sharpness_deviation`, the change's is not derived (todo O30; docs/research/feature_softmax_joint_growth.md)",
+    "|v - mean v|",
     consequence=("block_softmax_weights", "block_softmax_derivative"))
 SPREAD_ATTENTION = Stated(
     "spread attention",

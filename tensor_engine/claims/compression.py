@@ -272,14 +272,18 @@ READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POO
 
 
 def _several_slots(op, init) -> bool:
-    """More than one live slot per output (one slot's J is 0): several per block (`positivity.several`), or overlap
-    (every output but the first adds the previous block's slots) over output positions growing on their axes."""
+    """More than one live slot at an output the loss reads (one slot's J is 0): several per block
+    (`positivity.several`), or overlap (every output but the first adds the previous block's slots) over output
+    positions growing on their axes, the loss certainly reading one past the first (`index_maps.reads`)."""
     from ..counts import absolute, position_counts     # counts -> lipschitz -> claims
+    from ..index_maps import reads
     if several(op.attrs["block"]):
         return True
     count = absolute(position_counts(init.graph)[op.output.name]) if op.attrs["overlap"] else None
     powers = () if count is None or count.source is not None else count.scale.powers
-    return bool(powers) and all(power > 0 for _, power in powers)
+    read = reads(init.graph)[0][op.output] if powers else None
+    return (bool(powers) and all(power > 0 for _, power in powers)
+            and (read.must is None or any(p != 0 for p in read.must)))
 
 
 STRUCTURAL = {key: {"several slots": _several_slots} for key in READINGS}
