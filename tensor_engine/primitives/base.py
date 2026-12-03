@@ -1885,7 +1885,7 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
     if base is None:
         return None
     moment = base.value * base.value
-    if moment == math.inf:              # boundary: float — an overflowed moment places nothing
+    if math.isinf(moment):              # an overflowed moment places nothing
         return None
     return eps / moment if moment else math.inf
 
