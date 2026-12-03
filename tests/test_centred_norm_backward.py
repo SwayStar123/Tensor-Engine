@@ -14,7 +14,8 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
-                                      FIXED_NORM_GROUP_ENTRIES)
+                                      FIXED_NORM_GROUP_ENTRIES, NORM_POSITIVE_DIVISOR, NORMALISATION_ROUNDING,
+                                      floor_attained, norm_gain_scale)
 from tensor_engine.bounds import UPPER, bounds as one_sided
 from tensor_engine.claims import L2_NORM_BACKWARD, LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
 from tensor_engine.claims.attainment import InitStructure, Key, Reading, Symbolic, attains_table, gated, sym
@@ -33,6 +34,8 @@ from tests import bands
 
 WIDTHS = (64, 128, 256, 512, 1024)
 BASE_WIDTH, EPS = 64, 1e-12
+# what every norm backward's attainment also rests on: its group divisors read at the mean moment
+DIVISOR_AT_MEAN = floor_attained("gradient", "ln").name
 
 
 def graph_of(kind, head, eps=EPS):
@@ -97,7 +100,8 @@ def classification(graph):
 def test_the_violated_premise_is_stated_and_the_attainment_is_only_conditional_on_it(head):
     graph = graph_of("layer", head)
     assert BOUNDED_CENTRED_SHARE in derivation_of(graph)[0].stated
-    assert classification(graph) == ("conditional", f"{LAYER_NORM_BACKWARD.name} given {BOUNDED_CENTRED_SHARE.name}")
+    assert classification(graph) == ("conditional", f"{LAYER_NORM_BACKWARD.name} given {BOUNDED_CENTRED_SHARE.name}; "
+                                                    f"{DIVISOR_AT_MEAN}")
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -111,7 +115,8 @@ def test_uncentred_norm_states_the_radial_share_in_the_original_order(kind):
     graph = graph_of(kind, "mean")
     op = next(op for op in graph.ops if op.kind == "norm")
     assert Norm.assumes == (BOUNDED_RADIAL_SHARE,)
-    assert Norm().stated(op) == (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
+    assert Norm().stated(op) == (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE, NORMALISATION_ROUNDING,
+                                 NORM_POSITIVE_DIVISOR)
     stated = derivation_of(graph)[0].stated
     assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE in stated
     assert BOUNDED_CENTRED_SHARE not in stated
@@ -190,9 +195,12 @@ def test_the_backward_rule_reads_the_claim_of_its_norm_kind():
     (LAYER_NORM_BACKWARD, (BOUNDED_CENTRED_SHARE,)), (RMS_NORM_BACKWARD, (BOUNDED_RADIAL_SHARE,)),
     (L2_NORM_BACKWARD, (BOUNDED_RADIAL_SHARE,))])
 def test_the_backward_reading_is_attained_only_conditionally_on_its_share(source, shares):
-    """Basis: the exact-in-exponent claim itself, never the uncorrelated-cotangent init constant (`*_lower_init`)."""
+    """Basis: the exact-in-exponent claim itself, never the uncorrelated-cotangent init constant (`*_lower_init`); with
+    a gain also its entrywise scale."""
     entries = {how_detail for key, how_detail in attains_table().items() if key[:3] == ("norm", "backward", source.name)}
-    assert entries == {("conditional", f"{source.name} given " + "; ".join(share.name for share in shares))}
+    premises = [*(share.name for share in shares), DIVISOR_AT_MEAN]
+    assert entries == {("conditional", f"{source.name} given " + "; ".join(premises + gain))
+                       for gain in ([], [norm_gain_scale(True).name])}
 
 
 @pytest.mark.parametrize("entries", [2, 4])
