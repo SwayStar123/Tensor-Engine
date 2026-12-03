@@ -28,7 +28,7 @@ def act_gelu_exact_identity : Prop :=
 /-- Identity (`torch_ops.act(x, 'identity')`) preserves each input change exactly in real arithmetic. Its whole-tensor mean square equals that of the input change for every base and change, with coefficient 1 at init and in training. A nonzero change is a nonzero witness.
     Used by: rules.delta and Act.netsor (identity).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_identity_change_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
     Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) = (1 : ℝ) ^ 2 * Ops.meanSquare n d
@@ -40,7 +40,7 @@ def act_identity_change_scaling : Prop :=
 /-- The VJP of the executed identity is the incoming cotangent itself. Its whole-tensor mean square equals that of the incoming cotangent at init and in training, for every input and cotangent. A nonzero cotangent is a nonzero witness.
     Used by: rules.backward (identity).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_identity_backward_identity : Prop :=
   ∀ (n : ℕ) (dy : Fin n → ℝ), Ops.meanSquare n (fun i => id (dy i)) = Ops.meanSquare n dy
 
@@ -162,7 +162,7 @@ def act_exp_forward_scaling : Prop :=
 /-- Real exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.delta (act, exp: the output's change is bounded by the input's on a bounded range).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_exp_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n d
@@ -177,7 +177,7 @@ def act_exp_lipschitz_scaling : Prop :=
 /-- For |x_i| <= R the real exp VJP gives exp(-2R) ms(g) <= ms(expVjp(g, x)) <= exp(2R) ms(g). Take x = 0 and g = 1 for a nonzero witness. A uniform range may fail at init or in training. The float kernel can underflow or overflow even on a fixed range.
     Used by: rules.backward (act, exp: the input's gradient is the output's times exp of the input).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_exp_backward_identity : Prop :=
   (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
     ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
@@ -300,7 +300,7 @@ def act_sqrt_forward_scaling : Prop :=
 /-- sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) <= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) <= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range [m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor (`assumptions.positive_input_floor`).
     Used by: rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_sqrt_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
     Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d
@@ -312,7 +312,7 @@ def act_sqrt_lipschitz_scaling : Prop :=
 /-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`).
     Used by: rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_sqrt_backward_identity : Prop :=
   (∀ z : ℝ, 0 < z → HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
     ∀ (n : ℕ) (m : ℝ) (dy x : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i) →
