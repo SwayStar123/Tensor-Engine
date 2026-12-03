@@ -580,7 +580,9 @@ def test_a_refused_init_reading_leaves_each_row_it_reads_undetermined_at_the_ini
     delta = validate.compared_reading(d, first_pass=True).delta["res"]
     assert checks["delta", "res"].undetermined is None
     assert checks["delta", "res"].engine == validate.engine_slope(delta, "width", ratios)
-    assert checks["own", "z"].undetermined is None and math.isfinite(checks["own", "z"].engine)
+    own = validate.own_bounded(d, "z", "width", ratios, None, executed=executed)[0]
+    assert checks["own", "z"].undetermined is None
+    assert checks["own", "z"].engine == validate.engine_slope(own, "width", ratios)
 
 
 def _stream():

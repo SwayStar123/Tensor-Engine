@@ -2056,8 +2056,8 @@ def forward_reading(d: Derivation, first_pass: bool) -> Derivation:
 def init_or_refused(d: Derivation, gradient_scale) -> Derivation:
     """``d``'s init reading under ``gradient_scale`` (`onset.init_reading`), or where it is refused (`NoLimit`) ``d``
     with every row it reads (forward, gradient, parameter gradient, their layers) undetermined with the reason and no
-    crossover, unsoundness, statement or reach (`_checks` reads no bound of an undetermined row): which rows the
-    missing limit reaches is not derived."""
+    crossover, unsoundness, statement or reach (`_checks` compares no undetermined row): which rows the missing limit
+    reaches is not derived."""
     try:
         return init_reading(d, gradient_scale)
     except NoLimit as error:
@@ -2260,7 +2260,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
                                     undetermined=f"its eps is undetermined: {m}"))
                 continue
-            if isinstance(gradient := grads.params[name].grad, Undetermined):   # a refused init reading
+            gradient = grads.params[name].grad
+            if isinstance(gradient, Undetermined):      # as on a refused init reading (`init_or_refused`)
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
                                     undetermined=f"its eps is sized on its gradient, which is {gradient}"))
                 continue

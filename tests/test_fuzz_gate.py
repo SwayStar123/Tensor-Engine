@@ -314,7 +314,7 @@ def test_the_gate_reads_each_row_of_a_refused_init_reading_undetermined_at_the_i
 def test_a_refused_init_reading_sizes_no_row_on_its_first_gradient():
     """`validate.conformance` on that graph at the init scale: each row sized on a parameter's first gradient (its own
     and whole first update, its eps) is undetermined with the refusal (6bcbedc: an eps row went on to the checks of a
-    determined gradient, here its executed branch's, then the trained derivation's gradient bound)."""
+    determined gradient, stopping here at its executed branch's)."""
     checks = validate.conformance(_floored(zero_normed=True), ADAM, "width", RATIOS, {"d_model": 16, "vocab": 32},
                                   gradient_scale="init", batch=2, seq=2, seeds=2)
     sized = [c for c in checks if c.quantity in ("own", "update", "damped")]
