@@ -243,8 +243,8 @@ def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
 
 def test_a_certificate_reads_each_row_off_its_compared_reading(monkeypatch):
     """`design.certificate` on the routed write's held reading (`coord.reading`): its forward row, measured at init, is
-    read off the init reading (`coord.compared`), which nothing reaching it leaves no low-side row; read off the held
-    reading itself, its sign-coherence crossover would lower it and make it one."""
+    read off the init reading (`coord.compared`), where no crossover reaches it, so it is no low-side row; read off the
+    held reading itself, its sign-coherence crossover would lower it and make it one."""
     _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
     derived = {"engine": (None, validate.held_reading(d), ["write"])}
 

@@ -1128,19 +1128,19 @@ def test_step_one_reads_a_zero_bias_on_every_axis(opt):
 
 
 def test_a_zero_parameter_limit_drops_vanishing_groups_and_refuses_rising_ones():
-    """`onset._vanishing`, zeta -> infinity faster than every axis: a min group with a falling monomial vanishes, a
+    """`zero_limit.vanishing`, zeta -> infinity faster than every axis: a min group with a falling monomial vanishes, a
     rising monomial leaves its group, and a forward rising alone (a division by the zero parameter) or falling in one
     zeta while rising in another has no limit."""
     from tensor_engine.exponents import mono_max, mono_min
-    from tensor_engine.onset import _vanishing
+    from tensor_engine.zero_limit import vanishing
 
     z, w = {"z"}, {"z", "w"}
-    assert _vanishing(mono_max([n(width=-1), n(z=-1)]), z) == (n(width=-1), ONE)
-    assert _vanishing(mono_min([n(width=1), n(z=1, width=-2)]), z) == (n(width=1), mono_min([n(width=1), n(width=-2)]))
-    assert _vanishing(n(z=-1, width=2), z) == (None, n(width=2))
+    assert vanishing(mono_max([n(width=-1), n(z=-1)]), z) == (n(width=-1), ONE)
+    assert vanishing(mono_min([n(width=1), n(z=1, width=-2)]), z) == (n(width=1), mono_min([n(width=1), n(width=-2)]))
+    assert vanishing(n(z=-1, width=2), z) == (None, n(width=2))
     for rising in (n(z=1), n(z=-1, w=1)):
         with pytest.raises(DerivationError, match="no limit"):
-            _vanishing(rising, w)
+            vanishing(rising, w)
 
 
 def test_orders_follow_structural_onset_past_sixteen_steps():

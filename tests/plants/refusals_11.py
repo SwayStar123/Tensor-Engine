@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import torch
 
-from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lipschitz as L, liveness,
+from tensor_engine import (ADAM, SGD, Mono, crossover, derive_for, exponents, fixpoint, lipschitz as L, liveness,
                            nondegeneracy, onset, provenance, rule_memo, solve, step_damping, structural)
 from tensor_engine import _parametric_affine as PA
 from tensor_engine.assumptions import Assumptions, GradientScale
@@ -23,7 +23,7 @@ from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regi
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
 from tensor_engine.decay_reading import DecayRun
-from tensor_engine.errors import DerivationError, OpenBranchConstants
+from tensor_engine.errors import DerivationError, NoLimit, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max, mono_min
 from tensor_engine.graph import Graph
 from tensor_engine.latent import LATENT_QUADRATURE
@@ -49,7 +49,7 @@ from tests.plants.refusals_2 import stack_ops
 from tests.plants.refusals_3 import BOX, EMPTY, A, B
 from tests.plants.refusals_7 import A as DA, B as DB, RESHAPE, reshape_op
 from tests.sweep_context import SweepContext
-from tests.test_crossovers import head
+from tests.test_crossovers import _floored, _refusing, head
 from tests.test_lint import _shifted
 
 NOT_CHECKS = {
@@ -262,6 +262,12 @@ def _crossovers(given: bool):
     return solve._crossovers(g, ctx, d.assumptions, fwd)
 
 
+def _init_listing(quantity: str):
+    """`_floored`'s init reading, its ``quantity`` rules' claim readings having no limit (`_refusing`)."""
+    with mock.patch.object(crossover, "crossovers", _refusing(quantity)):
+        return onset.init_reading(derive_for(_floored(), ADAM))
+
+
 def _reach(misread: bool):
     """`_reach` (`_probed_reach`) of the head along width, the unprobed re-run's rows given one the derivation lacks if
     ``misread``."""
@@ -375,7 +381,8 @@ SOLVER = {
         (raiser(solve.CertificateValidationError("a planted witness fails")),)], solve.CertificateValidationError),
     "tensor_engine.solve:_solve_axis_unlogged": guards(_memo_axis, (BOX, False), [(EMPTY, False), (EMPTY, True)],
                                                        solve.Infeasible),
-    "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
+    "tensor_engine.solve:_crossovers": (guards(_crossovers, (False,), [(True,)], RuntimeError)
+                                        + guards(_init_listing, ("delta",), [("forward",)], NoLimit)),
     "tensor_engine.solve:_probed_reach": guards(_reach, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_fixed_point": guards(
         _fixed_point, (), [(lambda along, start, ctx: ({"s": {"c": None}}, {}, ctx, {}),)], RuntimeError),

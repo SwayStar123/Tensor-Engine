@@ -53,7 +53,7 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
+from .errors import REFUSALS, DerivationError, FrontendError, NoLimit, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR, REACH_STATED
 from .exponents import ONE, Mono, is_mono, mono_max, mono_min
 from .graph import Graph, Op
@@ -2010,9 +2010,9 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         counterparts (``same`` alike) of what it removed (e.g. `finite_width.declare`'s hard counts) dropped."""
         mine, base, theirs = (getattr(e, field) for e in (d, free, held))
         delta = {}
-        for k in {k for k in mine if k[0] == "delta"} | theirs.keys():
+        for k in {k for k in mine.keys() | theirs.keys() if k[0] == "delta"}:
             removed = {same(x) for x in base.get(k, ()) if x not in mine.get(k, ())}
-            added = tuple(x for x in mine.get(k, ()) if x not in base.get(k, ())) if k[0] == "delta" else ()
+            added = tuple(x for x in mine.get(k, ()) if x not in base.get(k, ()))
             delta[k] = tuple(dict.fromkeys(tuple(x for x in theirs.get(k, ()) if same(x) not in removed) + added))
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
@@ -2048,8 +2048,16 @@ def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
 def forward_reading(d: Derivation, first_pass: bool) -> Derivation:
     """The reading a measured forward row is compared with: on a ``first_pass``, measured before any step, the init
     reading (`onset.init_reading`: zero-init parameters exactly zero; a forward reads no gradient scale), else ``d``
-    (after a step a zero-init parameter is read at its grown size, as every trained one)."""
-    return init_reading(d, d.assumptions.gradient_scale) if first_pass else d
+    (after a step a zero-init parameter is read at its grown size, as every trained one). Where the init reading is
+    refused (`NoLimit`), ``d`` with its forward rows undetermined with the reason and nothing read off them (no
+    crossover, unsoundness, statement or reach)."""
+    if not first_pass:
+        return d
+    try:
+        return init_reading(d, d.assumptions.gradient_scale)
+    except NoLimit as refusal:
+        return replace(d, forward={t: Undetermined(f"its init reading is refused: {refusal}") for t in d.forward},
+                       crossovers={}, unsound={}, stated=(), reach={}, reach_on=None)
 
 
 def compared_reading(d: Derivation, optimizer=None, *, first_pass: bool) -> Derivation:
@@ -2233,6 +2241,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
             m = first.forward.get(name)
+            if isinstance(m, Undetermined):     # its init reading refused (`forward_reading`)
+                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                    undetermined=str(m)))
+                continue
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":

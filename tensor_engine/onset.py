@@ -35,6 +35,7 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
+from .zero_limit import at_rate_zero, in_limit, vanishing
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
 
@@ -850,31 +851,6 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     return True
 
 
-def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
-    """(``v``'s limit as every axis in ``zetas`` grows faster than every other, None where it vanishes; ``v`` with those
-    axes at rate 0). A max of mins: a min group vanishes with any monomial falling in some zeta and loses its monomials
-    rising in one; a group of rising monomials alone, or a monomial falling in one zeta and rising in another, has no
-    limit (refused)."""
-    groups, terms = [], v.groups if is_envelope(v) else ((v,),)
-    for g in terms:
-        signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
-        if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
-            raise NoLimit(f"onset: {v} divides one parameter still zero by another: no limit")
-        if any(e and min(e.values()) < 0 for e in signs):
-            continue
-        kept = [m for m, e in zip(g, signs) if not e]
-        if not kept:
-            raise NoLimit(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
-        groups.append(kept)
-    return (normal(groups) if groups else None), _at_rate_zero(v, zetas)
-
-
-def _at_rate_zero(v: Scale, zetas: set[str]) -> Scale:
-    """``v`` with the axes in ``zetas`` at rate 0."""
-    return normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
-                   for g in (v.groups if is_envelope(v) else ((v,),))])
-
-
 def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
     """Whether a requirement's ``excess`` is above 1 as every axis in ``zetas`` grows faster than every other: a min
     group vanishes with a monomial falling in each zeta it reads and drops every other monomial reading one (an
@@ -894,7 +870,7 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
 def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: dict | None = None,
                 checked: bool = True) -> dict[str, Scale]:
     """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero (`_zeroed`), and every
-    ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's
+    ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`vanishing`; a rule's
     comparison is read on every ray, the zetas' included; requirements are read in that limit too). A tensor still zero
     keeps its forward at the steady grown parts (zeta at rate 0), the bound the steady forward reads it at, where its
     requirements must hold as well: its own gradient and change rows are masked by its onset; a rule multiplying by it
@@ -904,12 +880,12 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     at, axes = _zeroed(derivation, now, zero)
     forward, violations = forward_scales(derivation, at, a, held)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
-              or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
+              or v.tensor not in live and not at_rate_zero(v.excess, axes).le(ONE)]
     if failed and checked:
         raise InvalidState("invalid forward state: " + "; ".join(failed))
     out = {}
     for t, v in forward.items():
-        limit, bound = _vanishing(v, axes)
+        limit, bound = vanishing(v, axes)
         if t in live and limit is None:
             raise NoLimit(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
         out[t] = limit if t in live else bound
@@ -938,10 +914,10 @@ def init_forward(derivation) -> dict[str, Scale | None]:
 
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
     """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
-    `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
-    vanishes), their attainment and crossovers too (`solve._crossovers`). Unlike `init_forward` it keeps the trained
-    parameters' grown parts and the derivation's requirement verdicts: it reads the derivation's claims at init, not
-    the literal init state. Raises `NoLimit` where a row or claim reading has none."""
+    `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`zero_limit.vanishing`; None
+    where it vanishes), their attainment and crossovers too (`solve._crossovers`). Unlike `init_forward` it keeps the
+    trained parameters' grown parts and the derivation's requirement verdicts: it reads the derivation's claims at
+    init, not the literal init state. Raises `NoLimit` where a row or claim reading it provides has none."""
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     if not zero and a == derivation.assumptions:
@@ -958,12 +934,6 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
                    params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)))
                            for p, r in e.params.items()})
-
-
-def in_limit(v: Scale | None, zetas: Collection[str]) -> Scale | None:
-    """``v``'s limit as every axis in ``zetas`` grows faster than every other (`_vanishing`), None where it vanishes (or
-    ``v`` is None); raises `NoLimit` where it has none."""
-    return None if v is None else _vanishing(v, set(zetas))[0]
 
 
 def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, frozenset[str]]:

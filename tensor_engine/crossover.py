@@ -20,6 +20,7 @@ from .assumptions import Stated
 from .errors import DerivationError, NoLimit
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
+from .zero_limit import in_limit
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
 UNIT_CROSSOVER_CONSTANT = Stated(
@@ -106,8 +107,8 @@ class Crossover:
 
     @property
     def probed(self) -> tuple:
-        """What a probe of it reads (`solve._probed_reach`): its rule's claim and terms."""
-        return self.tensor, self.quantity, self.claim, self.leading, self.dropped
+        """What a probe of it reads (`solve._probed_reach`): its rule's claim and terms along its axis."""
+        return self.tensor, self.quantity, self.axis, self.claim, self.leading, self.dropped
 
     @property
     def exact(self) -> bool:
@@ -362,7 +363,7 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
         kinds = {(c.claim, c.leading, c.dropped) for c in found if c.axis == axis} & carried
         if not kinds:
             return terms
-        rates = [None if v is None else v.at(ray) for v in (_limit(term, limit_axes) for term in terms)]
+        rates = [None if v is None else v.at(ray) for v in (in_limit(term, limit_axes) for term in terms)]
         top = max(rate for rate in rates if rate is not None)
         gap = min(leading - dropped for _, leading, dropped in kinds)
         if share < 0:
@@ -582,15 +583,16 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...],
     along the axis, of base value other than 1 (or unknown), has different coefficients in the two; of several leading
     terms, the earliest crossover is kept (each alone bounds the dropped term's share). A claim's count its primitive
     gives no base for has an unknown one. In the limit of ``limit_axes`` (`onset.init_reading`) the claim is its live
-    terms at its inputs' limits (`_live`)."""
+    terms there (`_live`), read along the other axes."""
     out = []
     for claim, inputs in reads:
-        live, inputs = _live(tensor, claim, dict(inputs), limit_axes)
+        inputs = dict(inputs)
+        live = _live(tensor, claim, inputs, limit_axes)
         if len(live) < 2:
             continue
-        for axis in sorted({a for value in inputs.values() if value is not None for a in value.axes}):
+        for axis in sorted({a for value in inputs.values() for a in value.axes} - limit_axes):
             ray = {axis: Fraction(1)}
-            rates = {i: _rate(claim.terms[i], inputs, ray) for i in live}
+            rates = {i: _rate(claim.terms[i], inputs, ray) if v is None else v.at(ray) for i, v in live.items()}
             top = max(rates.values())
             for k, rate in rates.items():
                 if rate == top:
@@ -606,32 +608,24 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...],
 
 def _rate(term, inputs: dict, ray: dict) -> Fraction:
     """A claim term's exponent along ``ray``."""
-    return sum((c * inputs[name].at(ray) for name, c in term), Fraction(0))
+    return sum((c * inputs[name].at(ray) for name, c in term if c), Fraction(0))
 
 
-def _limit(v, limit_axes: frozenset[str]):
-    """``v``'s limit as the ``limit_axes`` grow faster than every other (`onset.in_limit`; None: it vanishes)."""
-    from .onset import in_limit     # cycle: onset imports solve, which imports this module
-    return in_limit(v, limit_axes) if limit_axes else v
-
-
-def _live(tensor: str, claim, inputs: dict, limit_axes: frozenset[str]) -> tuple[list[int], dict]:
-    """The indices of ``claim``'s terms live in the limit of ``limit_axes`` and its inputs there (None: vanishing): a
-    term reading a vanishing input at a positive power is zero; one reading it at a negative power, or an input with
-    no limit, has none (`NoLimit`)."""
-    limited, bare = {}, set()
-    for name, v in inputs.items():
-        try:
-            limited[name] = _limit(v, limit_axes)
-        except NoLimit:
-            bare.add(name)
-    live = []
+def _live(tensor: str, claim, inputs: dict, limit_axes: frozenset[str]) -> dict:
+    """{index: its limit} of ``claim``'s terms that do not vanish in the limit of ``limit_axes`` (`zero_limit.in_limit`;
+    every term, at None, without one); a term with no limit there is refused (`NoLimit`)."""
+    if not limit_axes:
+        return dict.fromkeys(range(len(claim.terms)))
+    live = {}
     for i, term in enumerate(claim.terms):
-        if any(c and (name in bare or limited[name] is None and c < 0) for name, c in term):
-            raise NoLimit(f"{tensor}: {claim.name}'s term {i} has no limit as a zero-init parameter vanishes")
-        if all(limited[name] is not None for name, c in term if c):
-            live.append(i)
-    return live, limited
+        try:
+            v = in_limit(sum((inputs[name] * c for name, c in term if c), Mono()), limit_axes)
+        except NoLimit as error:
+            raise NoLimit(f"{tensor}: {claim.name}'s term {i} has no limit as a zero-init parameter vanishes "
+                          f"({error})") from error
+        if v is not None:
+            live[i] = v
+    return live
 
 
 def _end(c, high: bool) -> Fraction:

@@ -98,6 +98,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
 from .checks import Passed
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError, NoLimit,
                      ScaleTooComplex)
+from .zero_limit import in_limit
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, uncapped, unswept, vanishes_where_grows)
@@ -1417,7 +1418,6 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
         ctx.unsettle(f"attained gradients: {why}", kind)
 
     def reaches(part, whole) -> bool:       # a representation mismatch of equal scales, or no limit, errs unattained
-        from .onset import in_limit     # cycle: onset imports solve
         if limit_axes:
             try:
                 part, whole = (in_limit(v, limit_axes) for v in (part, whole))
@@ -8308,9 +8308,9 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono],
     is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
     moves at another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an
     input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
-    (`parameterization.PastCrossover`). In the zero-init limit of ``limit_axes`` the moment is its limit (one vanishing
-    there has none)."""
-    from .onset import in_limit     # cycle: onset imports solve
+    (`parameterization.PastCrossover`). In the zero-init limit of ``limit_axes`` the moment is its limit: a floor-bound
+    branch holds at every ratio where it vanishes (no crossover), an eps-free one nowhere (`NoLimit`, eps-dominated at
+    init as `onset.eps_dominated` reads it)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
     for op in graph.ops:
@@ -8321,9 +8321,12 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono],
         if found is None:
             continue
         moment, eps, side = found
-        if limit_axes and (moment := in_limit(moment, limit_axes)) is None:
-            continue
         bound = floor_bound(op)
+        if (moment := in_limit(moment, limit_axes)) is None:
+            if bound:
+                continue
+            raise NoLimit(f"{op.output.name}: its divisor's moment vanishes as a zero-init parameter does, so eps "
+                          "dominates it at every size and its eps-free reading holds nowhere")
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
@@ -8481,7 +8484,8 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     parameter row holds only the floored divisors' (their backward reads the same branch; a parameter gradient rule's
     own readings are added by `_param_crossovers`); a step sized by its gradient carries them on to its change row
     (`_use_crossovers`). In the zero-init limit of ``limit_axes`` they are the limit's: a forward rule whose output
-    vanishes there has none.
+    vanishes there has none; a change rule's claim reading with no limit there lists none, an issue (no consumer reads
+    an init reading's change rows), a forward rule's refuses it (`NoLimit`).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
@@ -8489,11 +8493,18 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
     own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd, limit_axes)
-    from .onset import in_limit     # cycle: onset imports solve
     for (quantity, name), reads in ctx.claim_reads.items():
         if quantity == "forward" and limit_axes and in_limit(fwd[graph.tensors[name]], limit_axes) is None:
             continue
-        if found := tuple(crossover.crossovers(name, quantity, reads, counts[name], limit_axes)):
+        try:
+            found = tuple(crossover.crossovers(name, quantity, reads, counts[name], limit_axes))
+        except NoLimit as error:
+            if quantity == "forward":
+                raise
+            ctx.issue(f"{error}: the crossovers of {name}'s change rule are not listed (an init reading provides no "
+                      "change row: `validate.compared_reading`)")
+            continue
+        if found:
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
     out = {}
@@ -8815,9 +8826,8 @@ NO_LIMIT = "no limit"      # the slope of a row with no limit as its zero-init p
 def _slope(v: Scale | None, ray: dict, limit_axes: frozenset[str] = frozenset()):
     """A row scale's slope along ``ray`` in the limit of ``limit_axes`` (`Derivation.limit_axes`): None where it
     vanishes or does not change, `NO_LIMIT` where it has none (`NoLimit`)."""
-    from .onset import in_limit     # cycle: onset imports solve
     try:
-        v = in_limit(v, limit_axes) if limit_axes else v
+        v = in_limit(v, limit_axes)
     except NoLimit:
         return NO_LIMIT
     return None if v is None else v.at(ray)

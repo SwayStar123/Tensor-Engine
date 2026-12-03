@@ -4,6 +4,7 @@ rule moves."""
 import json
 import math
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -270,6 +271,43 @@ def test_a_first_step_reading_is_memoised_per_copy():
     regimes = {r for found in _sign_regimes(validate.first_step_reading(declared_d, ADAM)[1].crossovers).values()
                for r in found}
     assert regimes == {"step one", "past step one"}
+
+
+def _held(edited, held):
+    """`validate.held_reading` of ``edited`` (an edit of the head's derivation) at its step-1 updates, the held
+    evaluation being ``held`` (a function of the real one)."""
+    d = derive_for(head(), ADAM)
+    scales = validate.first_updates(d, ADAM)
+    real = validate.reading(d, scales)
+    with mock.patch.object(validate, "reading", lambda *_: held(real)):
+        return validate.held_reading(edited(d), scales)
+
+
+def test_a_held_reading_drops_a_removed_records_counterpart_along_its_own_axis_alone():
+    """A record the derivation removed from its evaluation drops its held counterpart along the same axis only
+    (b5b3fd4: matched without the axis, so the held record along another axis was dropped too)."""
+    sign = next(c for c in derive_for(head(), ADAM).crossovers["delta", "W1"] if c.axis == "width")
+    other = replace(sign, axis="depth")
+
+    def edited(d):
+        return replace(d, crossovers=d.crossovers | {("delta", "W1"): ()})
+    found = _held(edited, lambda real: replace(real, crossovers=real.crossovers | {("delta", "W1"): (sign, other)}))
+    assert found.crossovers["delta", "W1"] == (other,)
+
+
+def test_a_held_reading_keeps_the_derivations_rows_other_than_its_change_rows():
+    """The held evaluation replaces the change rows' crossovers and unsoundness alone: every other row's are the
+    derivation's (b5b3fd4: a forward row's came from the held evaluation, which the reading does not compare)."""
+    invented = replace(next(iter(derive_for(head(), ADAM).crossovers["delta", "W1"])), quantity="forward")
+
+    def held(real):
+        return replace(real, crossovers=real.crossovers | {("forward", "W1"): (invented,)},
+                       unsound=real.unsound | {("forward", "W1"): ("planted",)})
+    found = _held(lambda d: d, held)
+    d = derive_for(head(), ADAM)
+    for field in ("crossovers", "unsound"):
+        assert {k: v for k, v in getattr(found, field).items() if k[0] != "delta"} == \
+            {k: v for k, v in getattr(d, field).items() if k[0] != "delta"}, field
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():

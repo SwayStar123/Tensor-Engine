@@ -17,7 +17,8 @@ import numpy as np
 import torch
 
 import tensor_engine
-from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
+from tensor_engine import (lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops,
+                           zero_limit)
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
@@ -505,7 +506,7 @@ ONSET = {
                                                                 [_TINY]),
     "tensor_engine.onset:linearized_logarithmic_onset": guards(onset.linearized_logarithmic_onset, (1.0,) * 5, [
         (0.0, 1.0, 1.0, 1.0, 1.0), (1e308, *_SMALL)]),
-    "tensor_engine.onset:_vanishing": guards(lambda m: onset._vanishing(m, {"z1", "z2"}), (Mono.of(width=1),), [
+    "tensor_engine.zero_limit:vanishing": guards(lambda m: zero_limit.vanishing(m, {"z1", "z2"}), (Mono.of(width=1),), [
         (Mono.of(z1=-1, z2=1),), (Mono.of(z1=1),)], onset.NoLimit),
     "tensor_engine.onset:_forward_at": guards(_forward_at, ("prenorm_mlp_stack",), [
         ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),

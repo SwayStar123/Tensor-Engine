@@ -5,6 +5,7 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
+from unittest import mock
 
 import mpmath as mp
 import numpy as np
@@ -12,7 +13,7 @@ import pytest
 
 from tensor_engine import crossover as crossover_module
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
+from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, onset, provenance, solve, validate
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
@@ -456,6 +457,106 @@ def test_a_claims_crossovers_in_a_zero_init_limit_are_its_live_terms():
     assert listed(ON_TOP) == listed(SIGN_UPDATE_COHERENCE) == [("t", 1, F(1, 2))]
     with pytest.raises(NoLimit, match="no limit as a zero-init parameter vanishes"):
         listed(sign_with((("fan_in", F(1, 2)), ("z", F(-1)))))
+
+
+def test_a_vanishing_input_cancelled_or_at_power_zero_is_a_live_term():
+    """In a zero-init limit a term z / z, or z^0, is 1: live and read along the other axes, as a constant term is
+    (b5b3fd4: z^0 read the term at z's exponent, z / z refused it)."""
+    assert listed(sign_with((("z", F(1)), ("z", F(-1))))) == [("t", 1, F(1, 2)), ("t", 1, 0)]
+    assert listed(sign_with((("fan_in", F(3)), ("z", F(0))))) == listed(sign_with((("fan_in", F(3)),))) == [("t", 3, 1)]
+
+
+ZETA_Z = "zero[z]"
+LIMIT_Z = frozenset({ZETA_Z})
+
+
+def _floored(zero_normed: bool = False):
+    """A zero-init residual write z, then a normaliser of z itself (``zero_normed``, eps-free) or of the stream behind
+    a stop-gradient, so that its forward is the only init row it can leave with no limit."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.linear(g.norm(h, "ln"), d, "z", zero_init=True)
+    h = g.add(h, z, "res")
+    h = g.add(h, g.stop_gradient(g.norm(z if zero_normed else h, "zn"), "sg"), "res2")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def floored_at(res, limit) -> dict:
+    """(axis, leading, dropped, holds) of `_floored`'s floored-divisor crossovers, its stream ``res`` at init."""
+    d = derive_for(_floored(), ADAM)
+    fwd = {d.graph.tensors[name]: res if name == "res" else v for name, v in d.forward.items()}
+    return {k: [(c.axis, c.leading, c.dropped, c.holds) for c in found]
+            for k, found in solve._eps_crossovers(d.graph, fwd, limit).items()}
+
+
+def test_a_floored_divisors_crossover_in_a_zero_init_limit_is_its_moments_limits():
+    """In a zero-init limit a floored divisor's crossover reads its moment's limit: the stream max(n^1/2, n^2 / zeta)
+    as n^1/2, not as n^2."""
+    stream = mono_max([Mono.of(width=F(1, 2)), Mono.from_dict({"width": 2, ZETA_Z: -1})])
+    assert floored_at(stream, LIMIT_Z) == floored_at(Mono.of(width=F(1, 2)), frozenset()) \
+        == {("forward", "zn"): [("width", 1, 0, "above")]}
+    assert floored_at(stream, frozenset()) == {("forward", "zn"): [("width", 4, 0, "above")]}
+
+
+def test_an_eps_free_divisor_of_a_vanishing_moment_refuses_the_init_reading():
+    """A normaliser on its eps-free branch whose moment vanishes as a zero-init parameter does is eps-dominated at
+    every size: its forward reading holds nowhere, so the init reading is refused (`NoLimit`; b5b3fd4: no crossover
+    listed, the eps-free reading kept); a normaliser of a stream the write joins has a limit."""
+    with pytest.raises(NoLimit, match="zn: its divisor's moment vanishes as a zero-init parameter does"):
+        onset.init_reading(derive_for(_floored(zero_normed=True), ADAM))
+    assert onset.init_reading(derive_for(_floored(), ADAM)).limit_axes == LIMIT_Z
+    with pytest.raises(NoLimit, match="its divisor's moment vanishes"):
+        floored_at(Mono.from_dict({"width": 2, ZETA_Z: -1}), LIMIT_Z)
+
+
+def _refusing(quantity: str):
+    """`crossover.crossovers`, refusing (`NoLimit`) a ``quantity`` rule's claim readings in a zero-init limit."""
+    real = crossover_module.crossovers
+
+    def listing(name, q, reads, counts, limit_axes):
+        if q == quantity and limit_axes:
+            raise NoLimit("planted")
+        return real(name, q, reads, counts, limit_axes)
+    return listing
+
+
+def test_a_change_rules_claim_with_no_limit_leaves_the_init_readings_other_rows():
+    """A change rule's claim reading with no limit in a zero-init limit lists no crossover of its change row, an issue
+    (nothing reads an init reading's change rows): its forward and gradient rows and their crossovers stand (b5b3fd4:
+    the whole init reading refused, so every forward row compared at init); a forward rule's refuses it."""
+    d = derive_for(_floored(), ADAM)
+    plain = onset.init_reading(d)
+    with mock.patch.object(crossover_module, "crossovers", _refusing("delta")):
+        read = onset.init_reading(d)
+    assert (read.forward, read.grad) == (plain.forward, plain.grad)
+    assert {k: v for k, v in read.crossovers.items() if k[0] != "delta"} == \
+        {k: v for k, v in plain.crossovers.items() if k[0] != "delta"}
+    assert any(k[0] == "delta" for k in plain.crossovers) and not any(k[0] == "delta" for k in read.crossovers)
+    assert "planted: the crossovers of z's change rule are not listed" in " ".join(read.issues)
+    with mock.patch.object(crossover_module, "crossovers", _refusing("forward")):
+        with pytest.raises(NoLimit, match="planted"):
+            onset.init_reading(d)
+
+
+def test_a_refused_init_reading_leaves_each_forward_row_undetermined():
+    """A refused init reading (`NoLimit`): the compared reading's forward rows are undetermined with its reason, with no
+    crossover, unsoundness or reach, and the comparison checks them undetermined, its change rows as derived (b5b3fd4:
+    the init reading kept the normaliser's eps-free reading and compared each row at it)."""
+    d = derive_for(_floored(zero_normed=True), ADAM)
+    reading = validate.compared_reading(d, first_pass=True)
+    assert all(str(v).startswith("undetermined (its init reading is refused: zn: its divisor's moment vanishes")
+               for v in reading.forward.values())
+    rows = (reading.crossovers, reading.unsound, reading.crossover_reach("width"))
+    assert not any(k[0] == "forward" for field in rows for k in field)
+    ratios = (1.0, 2.0, 4.0)
+    keys = [("forward", "zn"), ("forward", "res"), ("delta", "res")]
+    data = {r: {k: [r ** 0.5 * (1 + 0.01 * s) for s in range(3)] for k in keys} for r in ratios}
+    checks = {(c.quantity, c.name): c for c in validate.compare(d.graph, d, "width", ratios, data)}
+    for key in keys[:2]:
+        assert math.isnan(checks[key].engine) and "its init reading is refused" in checks[key].undetermined, key
+    assert checks["delta", "res"].undetermined is None and checks["delta", "res"].engine == 0
 
 
 def _stream():
