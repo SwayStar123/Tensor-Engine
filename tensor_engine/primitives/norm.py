@@ -509,15 +509,18 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kind, entries = op.attrs["norm_kind"], _summed_entries(op)
         moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
         # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
-        base = bases[0]
-        if base is None:            # read at the unit base constant
-            return moment, _against(op, _eps(op)) / (entries or 1), UNIT
-        n = _row_entries(op)
-        if kind == "layer" and base.side == AT_LEAST and n is not None and set(op.attrs["over"].extents) <= base.centred:
+        base, n, eps = bases[0], _row_entries(op), _against(op, _eps(op))
+        if base is None:
+            ratio = None
+        elif kind == "layer" and base.side == AT_LEAST and n is not None and set(op.attrs["over"].extents) <= base.centred:
             # centred, uncorrelated entries: E var = (1 - 1/n) E m
-            return moment, floor_ratio(_against(op, _eps(op)), base.scaled(math.sqrt(1 - 1 / n))), AT_LEAST
-        side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
-        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), base), side
+            ratio, side = floor_ratio(eps, base.scaled(math.sqrt(1 - 1 / n))), AT_LEAST
+        else:
+            ratio = floor_ratio(eps / (entries or 1), base)
+            side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
+        if ratio is None:           # not derived, or a moment past the float range: read at the unit base constant
+            return moment, eps / (entries or 1), UNIT
+        return moment, ratio, side
 
     def base_value(self, op, bases, graph):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
@@ -537,7 +540,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if bases[0].side == AT_LEAST:
             passed = 1.0
         else:
-            ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
+            if (ratio := floor_ratio(_against(op, _eps(op)) / entries, bases[0])) is None:
+                return None     # a moment past the float range
             passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
         # every row above eps (`FLOOR_ROWS_ABOVE_EPS`) keeps m / D^2 >= 1/2 (a clamp: 1)
         return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5)),
