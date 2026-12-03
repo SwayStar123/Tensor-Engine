@@ -509,7 +509,7 @@ def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     out = []
     if acts and ACTIVATIONS[acts[0][1].fn].second_moment_claim is None:
         out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} from its declared form (constants.act_rms), "
-                   "an arb enclosure within gaussian_forms.RADIUS or a closed form")
+                   "an arb enclosure read as the float it determines, or a closed form")
     if homogeneous:
         out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} from its declared form "
                    "(constants.act_moment)")

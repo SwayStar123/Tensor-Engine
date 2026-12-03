@@ -2301,3 +2301,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   carries the entry law a rule declares (an activation of a Gaussian, entry copies), never inferred from moments.
   `lerp.first_step`, `block_fractions`, `chi2_mean` and `finite_width._moment` are arb enclosures; the Gamma match
   stays, stated, where no law is enclosed (findings 2026-12-03).
+- **O17(c) activation moments and correlation maps enclosed (#562).** `act_rms` / `act_abs` / `act_kurtosis`, the
+  derivative moments and C(rho) of f and f' are arb enclosures of each activation's declared form (`gaussian_forms`;
+  closed forms for the piecewise-linear, exponential and sine forms), read as the float the ball determines or refused
+  by name; correlations by conditioning on the common part (no Mehler series, SciPy quad or central differences).
+  Every formed activation states `DECLARED_FORMS`.

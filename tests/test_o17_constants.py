@@ -621,6 +621,8 @@ def test_moment_readers_against_the_independent_references(name, which, r):
 
 
 KERNELS = sorted(REFERENCES["kernels"])
+# the grid's correlations the enclosure does not reach within `gaussian_forms.WORK`: refused by name (todo O17(c))
+PAST_WORK = {"sqrt_softplus d 30.0 1e-08", "sqrt_softplus f 30.0 1e-08"}
 
 
 @pytest.mark.parametrize("entry", KERNELS)
@@ -631,6 +633,10 @@ def test_correlations_against_the_independent_references(entry):
     C(1) = 1."""
     name, which, r, rho = entry.split()
     mapped = constants.act_corr_map(name, float(r), which == "d")
+    if entry in PAST_WORK:
+        with pytest.raises(DerivationError, match="work budget"):
+            mapped(float(rho))
+        return
     value, error = REFERENCES["kernels"][entry]
     with mp.workdps(40):
         rounding = math.ulp(1.0) if ACTIVATIONS[name].linear_halves is None else (1 + mp.mpf(2) ** -53) ** 20 - 1
