@@ -160,8 +160,11 @@ def _gamma_shape(shape: float) -> float:
 
 
 def _gamma_moment(shape: float, power: float) -> float:
-    """E x^power of x ~ Gamma(shape) / shape (mean 1): Gamma(shape + power) / (Gamma(shape) shape^power)."""
+    """E x^power of x ~ Gamma(shape) / shape (mean 1): Gamma(shape + power) / (Gamma(shape) shape^power); 1 at an
+    infinite shape (x fixed)."""
     shape = _gamma_shape(shape)
+    if math.isinf(shape):
+        return 1.0
     return math.exp(math.lgamma(shape + power) - math.lgamma(shape) - power * math.log(shape))
 
 
