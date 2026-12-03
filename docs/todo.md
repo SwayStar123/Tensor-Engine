@@ -687,6 +687,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
   - **Partial witnesses.** A conflict certificate's stability rows on upper-only terms prove only that no certifiably
     stable point exists, not that none does.
+  - **Rays kept at the order's point.** Fixed-head ViTs, Mixtral, Qwen3-MoE, OLMoE, Whisper and `moe_unnormalized`
+    keep width=1 at the order's point (its enforced solve still violates nondegenerate; lint `unresolved`). The
+    enforced point moves no rule, so every coefficient is qualified: name the violated read and why enforcement fails.
   - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
     coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
