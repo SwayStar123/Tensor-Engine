@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import Mono, derive_for, roles
 from tensor_engine.parameterization import parameterize
-from tensor_engine.solve import _rederive_for
+from tensor_engine.solve import _rederive
 from tensor_engine.geometry import PRESETS
 from tensor_engine.exponents import Envelope
 from tensor_engine.tp.finite import finite_trace
@@ -94,7 +94,7 @@ def measure(model: str, optimizer: str = "adam", ratios=(1, 2, 4, 8), seeds: int
         if p.zero_init and any(name.endswith(s) for s in randomize):
             p.zero_init = False
     d = derive_for(graph, opt)
-    at_init = _rederive_for(d, opt, replace(d.assumptions, gradient_scale="init"))
+    at_init = _rederive(d, replace(d.assumptions, gradient_scale="init"), opt, for_optimizer=True)
     rules = parameterize(d, opt, PRESETS["mup"].gauge)
     base = scaled_base_sizes(t, base_width)
     blocks = {s: 1 for s in roles.blocks(graph)}

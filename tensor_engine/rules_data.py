@@ -436,17 +436,21 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
                 run: DecayRun | None) -> tuple[dict, dict]:
-    """By rule and coefficient, the knobs (`_ablations`) whose single-toggle ablation moves it, each applied to the
-    derivation and to each pretraining run's own resolved assumptions; and by knob, what its ablation could not derive.
-    Pretraining runs with runs of their own, which no ablation reaches, leave every coefficient's not computed."""
+    """By rule and coefficient, the knobs (`_ablations`, of the derivation and of each pretraining run) whose
+    single-toggle ablation moves it, each applied wherever it is a knob: the derivation's and each run's own resolved
+    assumptions; and by knob, what its ablation could not derive. Pretraining runs with runs of their own leave every
+    coefficient's not computed: a nested run's baseline would not reproduce from its resolved assumptions."""
     if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
-        why = f"not computed: the pretraining runs of {nested} have their own, which no ablation reaches"
+        why = (f"not computed: the pretraining runs of {nested} have their own, whose baseline a re-derivation from "
+               "resolved assumptions would not reproduce")
         return {name: {coefficient: [why] for coefficient in COEFFICIENTS} for name in rules}, {"pretraining": [why]}
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     init = derivation.derived_with[1]
+    outer = dict(_ablations(derivation))
     in_runs = {key: dict(_ablations(sub)) for key, sub in _pretraining_runs(derivation)}
-    for label, assumptions in _ablations(derivation):
+    for label in dict.fromkeys([*outer, *(label for found in in_runs.values() for label in found)]):
+        assumptions = outer.get(label, derivation.assumptions)     # a run-only knob leaves the derivation's as it is
         runs = {key: found[label] for key, found in in_runs.items() if label in found}   # the same knob there
         try:
             with memoized(dict(init)):              # the derivation's zero set

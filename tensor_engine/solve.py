@@ -3438,18 +3438,16 @@ def _pretrain_of(d: Derivation) -> Pretrain:
     return d.pretrain
 
 
-def _rederive(d: Derivation, assumptions: Assumptions, optimizer=None, graph: Graph | None = None,
-              runs: Mapping[tuple[str, ...], Assumptions] | None = None) -> Derivation:
-    """``d`` derived again by `derive` from ``assumptions`` (its resolved ones, altered) on ``graph`` (its source),
-    its pretraining runs from its own record (`Derivation.pretrain`) or, by run, from ``runs``."""
-    pretrain = replace(_pretrain_of(d), runs=runs or {})
-    return _derived(d.source if graph is None else graph, assumptions, *d.derived_with, optimizer, pretrain)
-
-
-def _rederive_for(d: Derivation, optimizer, assumptions: Assumptions, graph: Graph | None = None) -> Derivation:
-    """`_rederive` by `derive_for`."""
-    return _derived_for(d.source if graph is None else graph, optimizer, assumptions, *d.derived_with,
-                        _pretrain_of(d))
+def _rederive(d: Derivation, assumptions: Assumptions, optimizer=None, *, graph: Graph | None = None,
+              runs: Mapping[tuple[str, ...], Assumptions] | None = None, for_optimizer: bool = False) -> Derivation:
+    """``d`` derived again (by `derive`, or `derive_for` under ``optimizer`` if ``for_optimizer``) from
+    ``assumptions`` (its resolved ones, altered) on ``graph`` (its source), its pretraining runs from its own record
+    (`Derivation.pretrain`, the record's runs included) or, by run, from ``runs``."""
+    pretrain = _pretrain_of(d) if runs is None else replace(_pretrain_of(d), runs=runs)
+    graph = d.source if graph is None else graph
+    if for_optimizer:
+        return _derived_for(graph, optimizer, assumptions, *d.derived_with, pretrain)
+    return _derived(graph, assumptions, *d.derived_with, optimizer, pretrain)
 
 
 def _pretraining_runs(d: Derivation) -> list[tuple[tuple[str, ...], Derivation]]:
@@ -3877,14 +3875,10 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
-def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                init: dict[str, Mono | str] | None) -> Derivation:
-    return _uncertified(graph, optimizer, assumptions, init_independent_of, init, Pretrain(optimizer, assumptions))
-
-
 def _uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                  init: dict[str, Mono | str] | None, pretrain: Pretrain) -> Derivation:
-    """`derive_uncertified`, its pretraining runs derived from ``pretrain``."""
+    """`derive_for` before its exchanges are certified (`exchange.certify`), its pretraining runs derived from
+    ``pretrain``."""
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer,
                         pretrain)
@@ -4357,7 +4351,7 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     through the steps sized by a gradient (`gradient_coefficients`: an lr, weight decay or eps read from its scale),
     whose change rows read their parameter's row. An eps read there is sized for the derived gradient: where past the
     divisor's crossover it starts to damp is not derived, so the row rests on the crossover itself. Returns what each
-    parameter's rank reading rests on (`derive_uncertified` states it)."""
+    parameter's rank reading rests on (`_uncertified` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -5193,7 +5187,7 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
                "evaluated")
         return verdicts | {label: _read_by_every_rule(verdicts[label], why) for label in sampled}
     # its other-scale evaluations state no backward regimes: they decide which rules own a verdict, and produce no rule
-    # the run's peak is read only where it sizes a step (`derive_uncertified`'s `_peak_sized_steps`)
+    # the run's peak is read only where it sizes a step (`_uncertified`'s `_peak_sized_steps`)
     peaked = optimizer is not None and d.assumptions.gradient_scale == GradientScale.TRAINING and any(
         r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry) for r in d.params.values())
     # the eps sizes (`eps_readings`) read the other gradient scale too
@@ -6540,7 +6534,7 @@ def _atlas_rules(family: ParametricFamily, atlas, variables: list[Var], candidat
 
 RULE_KINDS = ("sigma", "mu", "alpha")
 HELD_INITS = "inits held on joint rays"
-# the statements `_held_stated` makes, whose per-parameter forms `derive_uncertified` keeps out of `Derivation.stated`
+# the statements `_held_stated` makes, whose per-parameter forms `_uncertified` keeps out of `Derivation.stated`
 HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, Checked.BOUNDED.value, HELD_INITS)
 # those of them qualifying a coefficient: a per-axis product kept, or read at a bounded built share (its maximality is
 # not checked either way)

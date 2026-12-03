@@ -272,7 +272,7 @@ def _rederivations(build, optimizer):
         return d, (derive(d.source, d.pretrain.assumptions, *d.derived_with), solve._rederive(d, d.assumptions))
     d = derive_for(build(), optimizer)
     return d, (derive_for(d.source, optimizer, d.pretrain.assumptions, *d.derived_with),
-               solve._rederive_for(d, optimizer, d.assumptions))
+               solve._rederive(d, d.assumptions, optimizer, for_optimizer=True))
 
 
 @pytest.mark.parametrize("build, optimizer", [
@@ -307,6 +307,35 @@ def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch)
     assert "assumption:init_coherent" in found["W_q"]["init_std"]
 
 
+def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
+    """A block pretrained with SGD under Adam: its run has structure alternatives the derivation has not (`sign` for
+    W_in, which the derivation steps aligned), which provenance ablates in the run."""
+    from tensor_engine import rules_data
+    from tensor_engine.parameterization import MultiplierFree
+    graph = mlp(2, zero_bias=False)
+    graph.freeze(*[name for name in graph.params if name not in ("W_in", "b_in")], pretrained=SGD)
+    d = derive_for(graph, ADAM)
+    ((key, run),) = solve._pretraining_runs(d)
+    only = sorted(set(dict(rules_data._ablations(run))) - set(dict(rules_data._ablations(d))))
+    assert "assumption:structures:W_in:sign" in only
+    _one_ablation(monkeypatch, "assumption:structures:W_in:sign")
+    tried, rederive = [], rules_data._rederive
+    monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: tried.append(kwargs["runs"]) or rederive(
+        *args, **kwargs))
+    rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    assert [set(runs) for runs in tried] == [{key}]
+
+
+def test_re_deriving_a_re_derivation_keeps_its_runs():
+    """`_rederive` keeps the record's runs unless given others: an ablated derivation re-derives as itself."""
+    from tensor_engine.rules_data import _ablations
+    d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
+    ((key, run),) = solve._pretraining_runs(d)
+    ablated = solve._rederive(d, d.assumptions, ADAM, runs={key: dict(_ablations(run))[INIT_COHERENT_K_REP]})
+    assert _scales(ablated) != _scales(d)
+    assert _scales(solve._rederive(ablated, ablated.assumptions, ADAM)) == _scales(ablated)
+
+
 def test_provenance_of_nested_pretraining_runs_is_not_computed():
     """An ablation reaches the pretraining runs but not their own: every coefficient says so, none reads []."""
     from tensor_engine.parameterization import MultiplierFree
@@ -338,15 +367,19 @@ def test_uniqueness_and_rescaling_re_derive_a_frozen_pretrained_graph_as_it_was(
     graph = traced().graph
     graph.freeze("fc1.weight", "fc1.bias", pretrained=True)
     d = derive_for(graph, ADAM)
-    seen = []
+    seen = {"uniqueness": [], "rescaling": []}
 
-    def recording(real):
-        return lambda *args, **kwargs: seen.append(real(*args, **kwargs)) or seen[-1]
-    monkeypatch.setattr(solve, "_rederive", recording(solve._rederive))
+    def recording(real, into):
+        return lambda *args, **kwargs: seen[into].append((kwargs, real(*args, **kwargs))) or seen[into][-1][1]
+    monkeypatch.setattr(solve, "_rederive", recording(solve._rederive, "uniqueness"))
     uniqueness.report(d)
-    monkeypatch.setattr(rescaling, "_rederive_for", recording(rescaling._rederive_for))
+    monkeypatch.setattr(rescaling, "_rederive", recording(rescaling._rederive, "rescaling"))
     rescaling.placements(d, ADAM)
-    assert len(seen) >= 2 and all(found.pretraining == d.pretraining for found in seen)
+    (once,) = seen["uniqueness"]            # the report's one re-run, by `derive` on the derivation's graph
+    assert once[0] == {"graph": d.graph}
+    # one freed derivation by `derive_for` per held-use choice: no tied weight has every use multiplied, so one
+    assert [(kwargs["for_optimizer"], kwargs["graph"] is d.graph) for kwargs, _ in seen["rescaling"]] == [(True, False)]
+    assert all(found.pretraining == d.pretraining for _, found in (once, *seen["rescaling"]))
 
 
 @pytest.mark.parametrize("outer", [None, SGD], ids=["derive", "sgd"])
@@ -363,7 +396,7 @@ def test_pretrained_true_inside_a_nested_run_is_the_outermost_derivation_s_optim
     assert nested.graph.params["W_out"].trainable
     assert (nested.contract is None) if outer is None else nested.contract["W_out"].optimizer == outer.name
     assert muon_run.pretrain.optimizer is outer       # its record reproduces it outside the outer derivation
-    assert _scales(solve._rederive_for(muon_run, MUON, muon_run.assumptions)) == _scales(muon_run)
+    assert _scales(solve._rederive(muon_run, muon_run.assumptions, MUON, for_optimizer=True)) == _scales(muon_run)
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():
