@@ -681,20 +681,15 @@ ATTEND_BACKWARD_PROBS_ALIGNED = Claim(
     name="attend_backward_probs_aligned",
     bounds=Bounds.UPPER,
     used_by="rules.backward (attend: gradient to the weights, its sum over the value dims read aligned)",
-    statement=("The weights' gradient as executed (`Ops.attendBackP`: dp_qk = sum_c g_qc v_kc, over the D value dims, "
-               "per slice s of the head dims, per example) for "
-               "any output gradient and any values. Per entry, no law assumed: dp_sqk^2 <= (sum_c g_sqc^2)(sum_c "
-               "v_skc^2) (Cauchy-Schwarz), with equality for values proportional to the gradient. Over the whole "
-               "tensor: sum_sqk dp^2 <= (sum_sqc g^2)(sum_skc v^2), i.e. ms(dp) <= S D^2 ms(g) ms(v): exponent grad + "
-               "count + values, D = N^count, the tracked scales read as whole-tensor RMS (g is the attend output's "
-               "gradient and v the values: scales other rules track), where the weights' and the values' key axes "
-               "have one derived extent holding every value position (an operand broadcast over the other's keys, "
-               "or value positions beyond that axis, add a sum no count names: refused) "
-               "and the slices do not grow: the rule reads this claim only there; elsewhere it reads the two-term "
-               "claim's exponent, resting on `no local concentration` where K_eff is one or the engine has no extent "
-               "for one of those axes or for the values' positions. Over growing slices the bound needs the values' (or the gradient's) energy spread over them: with E "
-               "bounding every slice's values, sum dp^2 <= (sum g^2) E; it fails by S^1/2 for a tensor concentrated "
-               "in one head. An upper bound, attained per slice by rank-one alignment."),
+    statement=("The weights' gradient as executed (`Ops.attendBackP`: dp_qk = sum_c g_qc v_kc over the D value dims, "
+               "per head slice s, per example), any gradient and values, no law. Per entry dp_sqk^2 <= (sum_c "
+               "g_sqc^2)(sum_c v_skc^2) (Cauchy-Schwarz; equality for values proportional to the gradient). Whole "
+               "tensor: ms(dp) <= S D^2 ms(g) ms(v): exponent grad + count + values, D = N^count, the tracked "
+               "scales read as whole-tensor RMS. The rule reads it only where the kernel sums the D dims alone "
+               "(`base.executed`'s axes_match) and the slices do not grow; elsewhere the two-term claim, under `no "
+               "local concentration` where K_eff is one or axes_match fails. Over growing slices: with E bounding "
+               "every slice's values, sum dp^2 <= (sum g^2) E; a tensor concentrated in one head falls short by "
+               "S^1/2. An upper bound, attained per slice by rank-one alignment."),
     terms=((("grad", F(1)), ("count", F(1)), ("values", F(1))),),
     counts=("count",),
     terms_kind="bound",

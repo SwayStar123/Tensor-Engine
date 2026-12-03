@@ -281,6 +281,9 @@ class Under(Expr):
     where: Cond | None = None
     python_only: ClassVar[tuple[str, ...]] = ("over", "where")      # fields `walk(lean=True)` skips
 
+    def __post_init__(self):
+        _erased(self)
+
 
 @dataclass(frozen=True, eq=False)
 class OnTestedInput(Expr):
@@ -297,6 +300,7 @@ class OnTestedInput(Expr):
     def __post_init__(self):
         if self.fan_in is None and not isinstance(self.e, UpdateGains):
             raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains, and no fan_in")
+        _erased(self)
 
 
 @dataclass(frozen=True, eq=False)
@@ -400,6 +404,22 @@ class And(Cond):
 class Or(Cond):
     a: Cond
     b: Cond
+
+
+# the nodes that read the op, its scales and counts, the assumptions and a claim's constants, and do nothing else (a
+# `Ref` logs what its bound value read)
+PURE = frozenset(c.__name__ for c in (And, Or, Not, Le, StrIn, Flag, Absent, Str, Unit, Input, Change, Var, Attr, Item,
+                                      Need, Sub, Sum, If, EffectiveCount))
+
+
+def _erased(node) -> None:
+    """Refuses a `python_only` field of ``node`` reading more than `PURE` nodes: Lean erases the field, so an effect
+    or a claim there would act in Python alone."""
+    for name in node.python_only:
+        field = getattr(node, name)
+        if field is not None and (found := sorted({type(n).__name__ for n in walk(field)} - PURE)):
+            raise TypeError(f"{type(node).__name__}.{name} reads {', '.join(found)}: Lean erases it, so it may hold "
+                            "no effect or claim")
 
 
 TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale

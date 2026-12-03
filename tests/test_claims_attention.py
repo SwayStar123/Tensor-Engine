@@ -25,8 +25,9 @@ from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_PROBS_A
                                   CONTRACT_BACKWARD_QUERIES_ALIGNED, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
 from tensor_engine.claims.core import claims_used, growing, regimes_read
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine.graph import Graph, total_size
+from tensor_engine.graph import Graph, Tensor, total_size
 from tensor_engine.primitives.base import whole_pairs
 from tensor_engine.solve import unstepped_graph
 from tests import bands
@@ -649,8 +650,9 @@ def test_a_stale_key_count_over_reshaped_memory_breaks_the_one_term_reading():
     shape (1, 1, N, 1) with a recorded fixed position axis reshaped to the keys (1, N, 1) is summed over N keys by the
     shipped contract. Unit keys and a score gradient 1/N on every pair give the executed query gradient RMS 1 and the
     reading at count ONE 1/N: short by N, exactly; the whole-tensor bound is attained. The engine derives the keys'
-    extent from the input's layout (its recorded fixed axis times N), never from the declared count: the flag is false
-    and the aligned keys claim is not read (the frontend refuses the reshape of a traced extent-1 axis)."""
+    positions from the input's layout (its recorded fixed axis times N), never from the declared count, and refuses
+    the contraction: N positions lie beyond the one on its keys axis (the frontend refuses the reshape of a traced
+    extent-1 axis)."""
     import torch
     from tensor_engine import torch_ops
     sizes, ratios = [16, 64, 256, 1024], []
@@ -669,10 +671,9 @@ def test_a_stale_key_count_over_reshaped_memory_breaks_the_one_term_reading():
     x, memory = g.input("query", width, encoding="dense"), g.input("memory", width, encoding="dense")
     g.position_extents[("memory", 1)] = (1, Mono())
     memory.layout = ("batch", ("input", "memory", 1), n, *memory.dims)       # the fixed axis times N positions
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", keys=ONE,
-                        key_count=("input", "memory", 1))
-    assert scores.producer.attrs["keys"] == ONE and not whole_pairs(scores.producer)
-    assert not _reads(scores.producer, rules.Assumptions(), [X_A, X_B])[1] & ALIGNED_CLAIMS
+    with pytest.raises(DerivationError, match="W_k has n positions, 1 of them along its keys axis"):
+        g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", keys=ONE,
+                   key_count=("input", "memory", 1))
 
 
 def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool = False,
@@ -702,26 +703,35 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
     return g
 
 
+def _laid_out(g: Graph, name: str, how: str) -> Tensor:
+    """A dense input ``name`` of ``g`` with its own position axes: one of an extent "unrecorded" or recorded as "one"
+    position; "split" (one position, then the sequence's); the sequence's, then one more: a "grid" (the sequence's
+    again), "open" (of no recorded extent), "fixed" (4) or "thin" (1)."""
+    t = g.input(name, g.dims["width"], encoding="dense")
+    own = ("input", name, 1)
+    t.layout = ("batch", *{"unrecorded": (own,), "one": (own,), "split": (1, g.seq), "grid": (g.seq, g.seq),
+                           "open": (g.seq, ("input", name, 2)), "fixed": (g.seq, 4), "thin": (g.seq, 1)}[how], *t.dims)
+    if how == "one":
+        g.position_extents[(name, 1)] = (1, Mono())
+    return t
+
+
 def _sequence_attention(softmax_keys: Mono | None = None, mask: str = "none", sink: bool = False,
-                        seq: Mono = Mono.of(seq=1), values: str | None = None) -> Graph:
+                        seq: Mono = Mono.of(seq=1), values: str | None = None, queries: str | None = None,
+                        keys: str | None = None) -> Graph:
     """Self-attention over ``seq`` positions whose softmax (``sink``: sink softmax) under ``mask`` declares
-    ``softmax_keys`` keys per query (default: the sequence's). ``values``: the attend's are not the tokens' but a
-    separate input's, its own position axis's extent "unrecorded" or recorded as "one" position, or laid out "split"
-    (one position, then the sequence's), as a "grid" (the sequence's positions twice), "open" (the sequence's, then
-    an axis of no recorded extent) or "fixed" (then 4); or the sequence's first position as a "slice" or a "pick"."""
+    ``softmax_keys`` keys per query (default: the sequence's). ``queries``, ``keys``, ``values``: that operand is not
+    the tokens' but a separate input's (`_laid_out`), or for the values the sequence's first position as a "slice"
+    or a "pick"."""
     g = Graph(seq=seq)
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
-    x = source = g.input("tokens", width, encoding="dense")
+    x = g.input("tokens", width, encoding="dense")
+    q, k = (x if how is None else _laid_out(g, name, how) for name, how in (("query", queries), ("key", keys)))
     if values in ("slice", "pick"):
         source = g.slice(x, x.dims, "first", position_index=(1, {"slice": slice(0, 1), "pick": 0}[values]))
-    elif values is not None:
-        source = g.input("value", width, encoding="dense")
-        own = ("input", "value", 1)
-        source.layout = ("batch", *{"unrecorded": (own,), "one": (own,), "split": (1, seq), "grid": (seq, seq),
-                                    "open": (seq, ("input", "value", 2)), "fixed": (seq, 4)}[values], *source.dims)
-        if values == "one":
-            g.position_extents[("value", 1)] = (1, Mono())
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
+    else:
+        source = x if values is None else _laid_out(g, "value", values)
+    scores = g.contract(g.linear(q, head, "W_q"), g.linear(k, head, "W_k"), over=head, name="scores")
     probs = (g.sink_softmax if sink else g.softmax)(scores, "probs", mask=mask, **(
         {} if softmax_keys is None else {"keys": softmax_keys}))
     g.loss(g.linear(g.attend(probs, g.linear(source, head, "W_v"), "attended"), classes, "W_out"), CROSS_ENTROPY)
@@ -888,7 +898,6 @@ def test_a_gradient_on_a_causal_masks_first_rows_breaks_the_row_law():
     growing keys, its aligned claims, the softmax stating the law (also on a `Graph.along` ray growing them, which a
     sink's count refuses), none over a fixed count."""
     import torch
-    from tensor_engine.errors import DerivationError
     ratios = []
     for T in SIZES:
         keys = torch.zeros(1, T, 1, dtype=torch.float64)
@@ -1012,7 +1021,6 @@ def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
     extents are derived (`base.contracted_axes`); behind a pick (no derived axis) it reads no aligned claim and
     states `no local concentration`. One picked query leaves the weights' gradient its aligned claim."""
     import torch
-    from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.sink_softmax import sink_softmax
     for T in (8, 16, 32, 64):
         probs = torch.full((1, T, T), 1 / T, dtype=torch.float64)
@@ -1119,7 +1127,6 @@ def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
 def test_a_refused_refresh_leaves_the_graphs_records():
     """A derivation's refresh that refuses (the values' extent, recorded after the ops as one position, makes the
     attend a broadcast) changes no record of the caller's graph."""
-    from tensor_engine.errors import DerivationError
     graph = _sequence_attention(mask="causal", values="unrecorded")
     before = _records(graph)
     graph.position_extents[("value", 1)] = (1, Mono())
@@ -1148,7 +1155,6 @@ def test_values_with_positions_beyond_the_key_axis_do_not_read_the_weights_gradi
     count is not derived (a second axis of no recorded extent) it reads no aligned claim and states `no local
     concentration`. A fixed second axis is a constant factor: read as the sequence's own values."""
     import torch
-    from tensor_engine.errors import DerivationError
     D = 3
     for T in (4, 16, 64):
         probs = torch.full((1, T, T), 1 / T, dtype=torch.float64, requires_grad=True)
@@ -1165,6 +1171,39 @@ def test_values_with_positions_beyond_the_key_axis_do_not_read_the_weights_gradi
     fixed = _sequence_attention(values="fixed")
     _assert_credit_given(fixed)
     assert ATTEND_BACKWARD_PROBS_ALIGNED.name in _reads(_op(fixed, "attend"), rules.Assumptions(), [X_A, X_B])[1]
+
+
+def test_an_operand_with_positions_the_other_lacks_is_refused_on_either_side_of_a_contraction_and_an_attend():
+    """Negative controls of the fallback where a gradient sums positions beyond the contracted axis that the other
+    operand lacks, unit operands and gradients through the shipped kernels. Contraction, queries (1, T, 1, 1) over
+    keys (1, T, T, 1): the queries' gradient is T^2 against the reading count (T) * 1 * 1. Attend, weights
+    (1, T, T, T) (both contraction operands with a second axis) over values (1, T, 1, D): the values' gradient is T
+    against count (T) * 1/T * 1. The engine refuses an operand whose derived positions outgrow its contracted axis,
+    queries' or keys' (so no contraction's weights carry a further derived axis), also where both have one: it tracks
+    no extent per later axis to tell a shared one from a broadcast. A later axis of no recorded extent builds, reads
+    no aligned position-sum claim and states `no local concentration`; a fixed or one-position axis is a constant."""
+    import torch
+    from tensor_engine import torch_ops
+    for T in (4, 16, 64):
+        queries = torch.ones(1, T, 1, 1, dtype=torch.float64, requires_grad=True)
+        scores = torch_ops.contract(queries, torch.ones(1, T, T, 1, dtype=torch.float64), 1, 1.0)
+        (dq,) = torch.autograd.grad(scores, queries, torch.ones_like(scores))
+        assert scores.shape == (1, T, T, T) and torch.equal(dq, torch.full_like(dq, T * T))
+        values = torch.ones(1, T, 1, 3, dtype=torch.float64, requires_grad=True)
+        out = attend(torch.full((1, T, T, T), 1 / T, dtype=torch.float64), values)
+        (dv,) = torch.autograd.grad(out, values, torch.ones_like(out))
+        assert out.shape == (1, T, T, 3) and torch.equal(dv, torch.full_like(dv, T))
+    for operands in (dict(queries="thin", keys="grid"), dict(queries="grid", keys="thin"),
+                     dict(queries="grid", keys="grid", values="thin"), dict(queries="grid", keys="grid")):
+        with pytest.raises(DerivationError, match="seq\\^2 positions, seq of them along its (keys|queries) axis"):
+            _sequence_attention(**operands)
+    for operands in (dict(keys="open"), dict(queries="open", keys="open", values="thin")):
+        graph = _sequence_attention(**operands)
+        _assert_credit_withheld(graph)
+        for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
+            assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(_op(graph, "contract"), a)
+            assert (1, NO_LOCAL_CONCENTRATION) in _stated(_op(graph, "attend"), a)
+    _assert_credit_given(_sequence_attention(queries="thin", keys="fixed", values="thin"))
 
 
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():

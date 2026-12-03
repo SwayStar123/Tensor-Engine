@@ -8,9 +8,9 @@
   contraction's own counts, with a mask hiding none of them (a causal mask over more keys than queries hides some;
   any other consumer marks the contraction `narrowed`: `base.consume`, `base.whole_pairs`). A causal mask over
   growing keys withholds the contraction's and the attend's readings (its first rows are shorter than the softmax
-  rule's 1 / keys), and an attend needs its weights' and values' key axes at the keys' exact derived extent, holding
-  every value position (an operand broadcast over the other's keys, or value positions beyond the key axis, is
-  refused). Elsewhere the rule reads the two-term claim, as before, and
+  rule's 1 / keys), and an attend needs its weights' and values' key axes at the keys' exact derived extent. An operand
+  broadcast over the other's keys, or with derived positions beyond its contracted axis (contraction or attend: a
+  gradient sums those the other operand lacks), is refused. Elsewhere the rule reads the two-term claim, as before, and
   states `no local concentration` wherever K_eff is one or the kernel does not sum what the rule reads. The records
   are retaken on `Graph.along` and where a derivation starts, again once a zero parameter's op is bypassed
   (`base.retake`: a refusal changes none). Credit only: no exponent moves.

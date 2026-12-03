@@ -651,13 +651,15 @@ PRIMITIVE_CHECKS = {
                                 {k: v for k, v in softmax.SOFTMAX_ROW_COUNT.facts.items() if k != "causal_coverage"}),
               lambda: _narrowed(lambda: _sequence_attention(mask="causal"))),
         Plant(lambda: _causal_narrows(_rectangular()), lambda: _causal_narrows(_rectangular("none")))),
-    # an attend broadcasting its values over the weights' keys, or its weights over the values'; values with
-    # positions beyond their key axis
+    # an attend broadcasting its values over the weights' keys, or its weights over the values'; an attend's values
+    # and a contraction's keys with positions beyond their contracted axis
     "tensor_engine.primitives.base:contracted_axes": (
         Plant(lambda: _sequence_attention(values="split"), _sequence_attention, raises=DerivationError),
         Plant(_one_key_attention, _sequence_attention, raises=DerivationError),
         Plant(lambda: _sequence_attention(values="grid"), lambda: _sequence_attention(values="fixed"),
-              raises=DerivationError)),
+              raises=DerivationError),
+        Plant(lambda: _sequence_attention(queries="thin", keys="grid"),
+              lambda: _sequence_attention(queries="thin", keys="fixed"), raises=DerivationError)),
     "tensor_engine.primitives.base:per_entry_support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),
