@@ -45,7 +45,8 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import finite_width, roles
-from .assumptions import (ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
+from .assumptions import (ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT,
+                          EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
@@ -4811,7 +4812,8 @@ def _energy_margin(uses, forward: bool, constant: bool) -> float | str:
 def activation_energy_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.ATTAINED_ACT_FORWARD` and `ATTAINED_ACT_VJP` checked at init: per activation op and premise
     (``"<output> forward"``, ``"<output> VJP"``), each seed's `_energy_margin`. Total erasure (a ReLU fed only
-    nonpositive values) gives 0 and refutes; any surviving share sits far above the floor."""
+    nonpositive values) gives 0 and refutes; any surviving share sits far above the floor. One build: the share's
+    uniformity along the scaling axes is not measured, nor `ATTAINED_ACT_CHANGE` (it needs a step's change)."""
     sites = _energy_sites(model.derivation)
     margins: dict[str, list[float]] = {name: [] for name in sites}
     unmeasured = {}

@@ -1,5 +1,6 @@
 """Executed controls where a stated premise fails in the shipped ops."""
 import math
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -161,6 +162,16 @@ def test_relu6_symmetric_marginals_do_not_give_realized_forward_attainment():
         assert torch.equal(out.pow(2).mean(dim=1), torch.tensor([0.0, 1.0]))
         keep = (0 < draws) & (draws <= 6)
         assert torch.equal(out, draws * keep)
+
+
+@pytest.mark.parametrize("direction", ["forward", "delta", "backward"])
+def test_an_activation_constant_on_the_line_reads_upper_only(direction, monkeypatch):
+    """No energy share survives a function constant on R (zero on it, forward), so no premise yields a lower bound:
+    `positivity.act_lower` reads its row upper_only; a nonconstant one's conditional."""
+    line = ((-math.inf, math.inf),)
+    monkeypatch.setitem(ACTIVATIONS, "flat_probe", SimpleNamespace(zero_pieces=line, flat=line))
+    assert positivity.act_lower(direction, "flat_probe: x0").startswith("upper_only")
+    assert positivity.act_lower(direction, "relu: x0").startswith("conditional")
 
 
 def test_activation_premises_match_the_lower_rows():

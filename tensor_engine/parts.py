@@ -313,13 +313,17 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
             if part.param in params and name in evaluated.params
             and (read := evaluated.gradient_read(name)) is not None and read.status != "exact"}
     for name in sorted(weak):
-        transform = optimizer.transform_for(d.params[name].param, d.params[name].geometry)
-        if transform.row_blocks is RowBlocks.OWN and _reads_no_scale(transform):    # only its eps reads the slices
+        r = d.params[name]
+        transform = optimizer.transform_for(r.param, r.geometry)
+        if _whole_matrix(optimizer.manifold_for(r.param, r.geometry)):
+            why = "its manifold's retraction couples them (not declared)"
+        elif transform.row_blocks is RowBlocks.OWN and _reads_no_scale(transform):  # only its eps reads the slices
             steps.eps_gradients[name] = None
             _state(steps, EPS_DAMPED_ONSET, [name])
+            continue
         else:
-            steps.issues.append(NotDerived(f"coefficients not derived: {name}'s row-block gradient is one-sided",
-                                           (name,)))
+            why = "its row-block gradient is one-sided"
+        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s row blocks: {why}", (name,)))
     coupled -= weak
     at = _by_slice(slices, readings[0][0])
     at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None

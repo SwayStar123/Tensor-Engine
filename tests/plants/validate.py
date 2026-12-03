@@ -26,10 +26,10 @@ from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, activation_energy_share,
-                                    bounded_radial_share,
-                                    conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
-                                    measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
+                                    bounded_radial_share, conformance, dense_gradient_support, expect,
+                                    expected_quantities, gate, law_free, measured, misses, module_conformance,
+                                    norm_eps_dominance, off, own_bounded, spread_attention, stale, uniform_ids,
+                                    use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE

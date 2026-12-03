@@ -819,17 +819,35 @@ def test_a_one_sided_slice_gradient_refuses_the_coupled_row_block_step(mhc_muon,
     evaluated = parts._split_evaluation(d, split, None)
     one_sided = [name for name, part in split.parts.items() if part.param == MHC_FUSED and name in evaluated.params
                  and evaluated.gradient_read(name).status != "exact"]
-    # every slice: the stream's change, built by the upper-only Sinkhorn and hyper-residual writes, reaches each
-    assert one_sided == [name for name, part in split.parts.items() if part.param == MHC_FUSED and name in evaluated.params]
+    # the read's and the mixing's slices (the stream's transport and Sinkhorn are upper-only); the write's is exact
+    assert one_sided == [f"{MHC_FUSED}@getitem_2", f"{MHC_FUSED}@getitem_4"]
     readings = parts.RowBlockSteps()
     assert MHC_FUSED not in dict(parts._slice_gradients(d, optimizer, split, {MHC_FUSED}, readings))
     steps = parts.row_block_steps(d, optimizer, split)
     (issue,) = [i for i in steps.issues if i.params == (MHC_FUSED,)]
-    assert isinstance(issue, NotDerived) and issue == (f"coefficients not derived: {MHC_FUSED}'s row-block gradient "
-                                                       "is one-sided")
+    assert isinstance(issue, NotDerived) and issue == (f"coefficients not derived: {MHC_FUSED}'s row blocks: its "
+                                                       "row-block gradient is one-sided")
     assert MHC_FUSED not in steps.shifts and ROW_BLOCK_SATURATION not in steps.param_stated.get(MHC_FUSED, ())
     if optimizer is MUON:
         assert issue in d.unresolved
+
+
+@pytest.mark.parametrize("manifold", [None, Manifold()], ids=["adam", "adam-sphere"])
+def test_a_one_sided_slice_gradient_leaves_an_own_row_eps_unsized_unless_a_manifold_couples_the_rows(mhc_muon,
+                                                                                                     manifold):
+    """Adam's own-row step reads the one-sided slices only through its eps: unsized, `EPS_DAMPED_ONSET` stated, no
+    issue. A whole-matrix manifold's retraction couples the rows: refused."""
+    d, split = mhc_muon
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold)], "adam_manifold")
+    steps = parts.row_block_steps(d, optimizer, split)
+    issues = [i for i in steps.issues if i.params == (MHC_FUSED,)]
+    if manifold is None:
+        assert issues == [] and steps.eps_gradients[MHC_FUSED] is None
+        assert EPS_DAMPED_ONSET in steps.param_stated[MHC_FUSED]
+    else:
+        assert [str(i) for i in issues] == [f"coefficients not derived: {MHC_FUSED}'s row blocks: its manifold's "
+                                            "retraction couples them (not declared)"]
+        assert MHC_FUSED not in steps.eps_gradients
 
 
 def _planted(monkeypatch, d, split):

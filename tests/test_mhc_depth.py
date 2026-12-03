@@ -3,7 +3,7 @@ consensus and leakage, and upper-bound gradients (mHC's mixing-only parameters, 
 the coefficients stated one-sided because they read them."""
 from __future__ import annotations
 
-from dataclasses import fields, replace
+from dataclasses import replace
 
 import pytest
 import torch
@@ -19,7 +19,7 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
-from tensor_engine.parameterization import Rule
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.provenance import scoped, zero_set
@@ -251,21 +251,21 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     assert_mhc_row_steps(d, name, [fused], d.unresolved)
 
 
-# per frontier optimizer, the fused mHC projection's one step over its unequal slices (L^-2, L^-1, L^-1): "rule" (each
-# row's own step, no premise), "band" (Muon's polar branch: the rule under `ROW_BLOCK_SATURATION`), or the refusal;
-# V4.1's own optimizer steps the projection by RMS-matched Muon (`UnitRMS`), which declares no share
-MHC_ROW_STEPS = {"adam": "rule", "moonlight": "rule", "muon": "band", "dual": "declares no share (`RowBlocks`)",
-                 "hyperp": "manifold's retraction couples them", "deepseek_v41": "declares no share (`RowBlocks`)"}
+# per frontier optimizer, the fused mHC projection's one step over its slices, whose read and mixing gradients are
+# upper bounds only (the stream's transport, the Sinkhorn): "rule" (each row's own step, its eps unsized) or the refusal
+# of a step coupling the rows through their gradients' ratio or its manifold's retraction
+ONE_SIDED = "row-block gradient is one-sided"
+MHC_ROW_STEPS = {"adam": "rule", "moonlight": "rule", "muon": ONE_SIDED, "dual": ONE_SIDED,
+                 "hyperp": "manifold's retraction couples them", "deepseek_v41": ONE_SIDED}
 
 
 def assert_mhc_row_steps(d, optimizer, projections, issues):
     """``issues``: the row-block refusals among ``d``'s, checked against `MHC_ROW_STEPS[optimizer]`."""
     expected = MHC_ROW_STEPS[optimizer]
-    if expected in ("rule", "band"):
+    if expected == "rule":
         assert issues == []
         for name in projections:
-            assert name not in d.row_steps[1].shifts
-            assert (ROW_BLOCK_SATURATION in d.param_stated.get(name, ())) == (expected == "band")
+            assert name not in d.row_steps[1].shifts and ROW_BLOCK_SATURATION not in d.param_stated.get(name, ())
     else:
         assert [issue.params for issue in issues] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and expected in issue for issue in issues)
@@ -282,10 +282,11 @@ def float64():
 @pytest.mark.slow
 @pytest.mark.parametrize("step", [MUON, Chain(Balanced())], ids=lambda o: o.name)
 def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
-    """Traced along width and depth, so the projection's fixed rows give unit rows: Muon derives every slice at the rule
-    under `ROW_BLOCK_SATURATION` (no issue), and along depth (2-16, through `validate`) the weak slice measures at the
-    rule and rejects its gradient-ratio end; under Balanced it is reported zeroed in the limit and measures below the
-    rule. The gap-zero slices' ~0.1 depth bias is the base rule's, not the share's, and is not asserted."""
+    """Traced along width and depth, so the projection's fixed rows give unit rows. Its read and mixing slices'
+    gradients are upper bounds only, so neither Muon's band nor Balanced's share is derived: both refuse the step.
+    Executed as rendered (`_unrefused`) along depth (2-16, through `validate`), the weak slice (the gradients' smallest
+    reading) measures at the rule under Muon, rejecting its gradient-ratio end, and below it under Balanced. The
+    gap-zero slices' ~0.1 depth bias is the base rule's, not the share's, and is not asserted."""
     def build(width, depth):
         return _FusedMHC(width=width, depth=depth)
 
@@ -300,18 +301,16 @@ def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
     assert fused not in d.row_steps[1].shifts
     split = parts.slices_of(d.graph)
     with scoped(zero_set(d)):
-        blocks = dict(parts._slice_gradients(d, optimizer, split, {fused}, parts.RowBlockSteps()))[fused]
-    largest = mono_max(g for g, _ in blocks.values())
-    gaps = {reader: g - largest for reader, (g, _) in blocks.items()}
+        evaluated = parts._split_evaluation(d, split, None)
+    blocks = {part.reader: evaluated.gradient_read(name).value for name, part in split.parts.items()
+              if part.param == fused and name in evaluated.params}
+    largest = mono_max(blocks.values())
+    gaps = {reader: g - largest for reader, g in blocks.items()}
     (weak,) = [reader for reader, gap in gaps.items() if gap.get("depth") < 0]
-    issues = [i for i in d.row_steps[1].issues if i.params == (fused,)]
+    (issue,) = [i for i in d.row_steps[1].issues if i.params == (fused,)]
     rules = parameterize(d, optimizer)
-    if step is MUON:
-        assert issues == [] and ROW_BLOCK_SATURATION in d.param_stated[fused] and rules[fused].refused == ()
-    else:
-        (issue,) = issues
-        assert isinstance(issue, NotDerived) and f"{weak} takes no step in the limit" in issue
-        assert rules[fused].refused == (str(issue),)
+    assert isinstance(issue, NotDerived) and ONE_SIDED in issue and rules[fused].refused == (str(issue),)
+    assert ROW_BLOCK_SATURATION not in d.param_stated.get(fused, ())
 
     # Use the six individual seed slopes: module_conformance fits log RMS separately for each seed. Balanced's refused
     # rule is executed as rendered (`_unrefused`) to measure the weak slice below it.
@@ -334,14 +333,14 @@ GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "reado
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_bound_gradient(optimizer, graph):
     """Shifting every upper-bound gradient (an unattained claim on mHC's mixer; `readout_stack`'s `mid.up`, reached only
-    through the zero-init `mid.down`) moves exactly the rule fields the statement lists, on exactly those parameters."""
+    through the zero-init `mid.down`) moves exactly the coefficients the statement lists, on exactly those parameters
+    (the premises recorded beside them move with the readings)."""
     d = derive_for(GRAPHS[graph](), optimizer)
     weak = upper_gradients(d)
     assert weak
     rules = parameterize(d, optimizer)
     moved = parameterize(lowered(d, weak, Mono.of(depth=-1, width=-1)), optimizer)
-    changed = {name: {f.name for f in fields(Rule) if getattr(moved[name], f.name) != getattr(rules[name], f.name)}
-               for name in rules}
+    changed = {name: {f for f in COEFFICIENTS if getattr(moved[name], f) != getattr(rules[name], f)} for name in rules}
     assert {name for name, fs in changed.items() if fs} == weak
     readers = {name: tuple(f for f in ("lr", "weight_decay", "eps") if f in changed[name]) for name in weak}
     assert all(changed[name] == set(readers[name]) for name in weak)

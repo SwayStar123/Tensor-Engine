@@ -16,12 +16,13 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
 from tensor_engine.solve import Estimate, evaluate_resolved
-from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, EPS_DAMPED_ONSET,
-                                      MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Propagation, nested_share)
+from tensor_engine.assumptions import (ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BUILT_DERIVATIVE_ORDER,
+                                       BUILT_SHARE_BOUNDED, EPS_DAMPED_ONSET, MOMENTUM_NONCANCELLATION,
+                                       NESTED_BUILT_SHARE, Propagation, nested_share)
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
-from tensor_engine.onset import _step_order, orders, untrained
+from tensor_engine.onset import TRANSIENT_PROPAGATION, _step_order, orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -70,8 +71,8 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
 
     assert cached == plain
     assert vars(cached.derivation) == vars(plain.derivation)
-    stream = cached.change[-1]["stream"]        # its premises travel with it (`onset` readings)
-    assert (stream.value, stream.status) == (d.delta["stream"], "exact")
+    stream = cached.change[-1]["stream"]
+    assert stream == Estimate(d.delta["stream"], "exact", (TRANSIENT_PROPAGATION,))      # the onset reading's premise
     assert observed and observed[0] > 0
 
 
@@ -253,6 +254,7 @@ def test_retained_attention_gradient_damps_the_first_step_only():
         assert (first.grad.value, first.built, first.deficit) == (Mono.of(width=Fraction(-3, 2)), False, HALF)
         assert (second.grad.value, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
         assert first.grad.status == second.grad.status == "exact"
+        assert {ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP} <= set(first.grad.stated) & set(second.grad.stated)
         assert r.update(p, 1).value == r.derivation.params[p].mu - HALF
         assert r.update(p, 1).status == "exact"
 
@@ -303,6 +305,7 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
     assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
     retained, training = r.retained["W_v"], r.training["W_v"]     # the retained read adds its init premises
     assert (retained.value, retained.status) == (training.value, training.status) and r.steps["W_v"][0].deficit == ONE
+    assert set(training.stated) <= set(retained.stated)
 
 
 def test_an_undamped_normaliser_takes_the_full_step():

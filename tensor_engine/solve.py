@@ -1168,13 +1168,19 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
     return missing
 
 
+def _divisor_consumers(graph: Graph, names) -> set[str]:
+    """The parameters a divisor's lower side reaches: every one upstream of it (its scale, and each gradient lowered
+    through its reciprocal)."""
+    return upstream_params([graph.tensors[t] for t in names])
+
+
 def _state_divisor_premises(d: Derivation, premised: dict[str, frozenset]) -> None:
-    """Each attained divisor's premises (`_unattained_divisors`) on its nearest parameters and the derivation."""
-    from .findings import nearest_params
+    """Each attained divisor's premises (`_unattained_divisors`) on its consumers (`_divisor_consumers`) and the
+    derivation."""
     for name, premises in premised.items():
         ordered = tuple(sorted(premises, key=lambda s: s.name))
         d.stated += tuple(s for s in ordered if s not in d.stated)
-        for param in nearest_params(d.graph, name):
+        for param in sorted(_divisor_consumers(d.graph, [name])):
             d.param_stated[param] = tuple(dict.fromkeys((*d.param_stated.get(param, ()), *ordered)))
 
 
@@ -1220,11 +1226,10 @@ def _state_divisors(d: Derivation, missing: frozenset[str]) -> None:
     graph = d.graph
     needs = d.divisor_needs | missing
     if needs != d.divisor_needs:
-        from .findings import nearest_params
         old = attained_divisors([t for t in graph.tensors if t in d.divisor_needs])
         statement = attained_divisors([t for t in graph.tensors if t in needs])
         d.stated = tuple(s for s in d.stated if s != old) + (statement,)
-        for name in sorted({p for t in needs for p in nearest_params(graph, t)}):
+        for name in sorted(_divisor_consumers(graph, needs)):
             d.param_stated[name] = tuple(s for s in d.param_stated.get(name, ()) if s != old) + (statement,)
         d.divisor_needs = needs
 
