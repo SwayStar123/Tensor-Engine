@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono, crossover
+from tensor_engine import Mono
 
 from . import coord
 
@@ -70,8 +70,8 @@ def _ratio(reach):
 
 
 def _unbounded(found):
-    """Whether a crossover's declared step-one interval has no upper end (a premise undeclared)."""
-    return found.span is not None and found.span[1] == math.inf
+    """Whether a crossover, or its declared step-one interval, has no upper end (a premise undeclared)."""
+    return found.crossover == math.inf or found.span is not None and found.span[1] == math.inf
 
 
 def _separation(fit, decayed, mapping):

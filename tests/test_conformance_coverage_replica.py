@@ -33,7 +33,7 @@ MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
 def _meetings(scenario: bool = False) -> tuple[float | None, tuple | None, str]:
     """The width ratio past every sign read's meeting (`finite_width.report` of `finite_width.counted`'s laws; with
     ``scenario`` their `EffectivePositions.conditional` ones, reported only), the ratios from it and the premises the
-    meetings rest on (None, None: a meeting with no upper end, undecided)."""
+    meetings rest on (None, None: a meeting with no upper end, undecided, or no read with a crossover)."""
     traced, derivation, _ = derived()
     laws = {name: (law.conditional or law) if scenario else law
             for name, law in finite_width.counted(derivation).items()}

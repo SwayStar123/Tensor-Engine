@@ -270,7 +270,8 @@ def uncorrelated(graph, op, init: dict) -> str | None:
 def _copies(op) -> bool:
     """Whether ``op`` spreads an input with no growing axis across a growing output axis it is no axis of
     (`Primitive.axis_links`): its few entries copied across the coordinates, their share of each position's energy
-    not averaging out (a regroup or a repeat of a growing axis keeps every position's energy an average)."""
+    not averaging out (a regroup or a repeat of a growing axis keeps every position's energy an average). Conservative:
+    a fixed-size input concatenated along a growing axis also fires, though it copies nothing."""
     links = of(op).axis_links(op)
     for k, dim in enumerate(op.output.dims):
         linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}

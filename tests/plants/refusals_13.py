@@ -86,8 +86,7 @@ def _dense(act: str | None, dropout: bool = False):
     """dense x (32) -> ``act`` (None: none; "gain": times a position embedding's row; "table": times a fixed
     per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied
     across x's coordinates; "mix": a position-wise mix of dense values (4 x 32) by dense weights (4); "regroup": dense
-    (4 heads x 8) regrouped to 32) -> W (width) -> (``dropout``) -> head, 128
-    uses per step, derived."""
+    (4 heads x 8) regrouped to 32) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
