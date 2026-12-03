@@ -1729,14 +1729,14 @@ def _exempt(monkeypatch, *keys):
 def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
     """The first route's flip term is only an upper bound (`route margin`), so the changes downstream of it are partly
     unattained; their attained part still reaches the second block: the reshape of its expert map keeps the map's
-    attained update, so its silu read is nondegenerate. The second route's own change has no attained part here: its
-    experts' silu change is a Lipschitz bound (`SILU_CHANGE`) and its router's gradient an upper bound
-    (`ROUTER_GRADIENT`), whose read then rests on its init alone and conflicts with stability; with those rows
-    attained, that change keeps its attained part and nothing conflicts. The first router's change keeps the
+    attained update, so its silu read is nondegenerate. The second route's own change keeps, as the first's, only its
+    experts' own update through its weights: its experts' silu change is a Lipschitz bound (`SILU_CHANGE`) and its
+    router's gradient an upper bound (`ROUTER_GRADIENT`), whose read then rests on its init alone and conflicts with
+    stability; with those rows attained, that change keeps its whole attained part and nothing conflicts. The first router's change keeps the
     witnessed part of its typed split (its map on the embedding's attained change), so its read is met uncancelled."""
     d = derive_for(_stacked_moe(), ADAM)
     assert "route margin" in {s.name for s in d.stated}
-    assert d.attained_delta.get("routed1") is None
+    assert d.attained_delta["routed1"] == d.attained_delta["routed0"] == Mono.of(width=Fraction(-1, 2))
     assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
     (read,) = [r for r in d.reads if r.tensor == "view1"]
     assert read.attained_scale(d) == Mono()
@@ -1760,16 +1760,17 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
     the unattained part is bounded only by the whole change). The routes' own changes have no attained part here (their
     routers' gradients are upper bounds, `ROUTER_GRADIENT`, and their experts' silu changes Lipschitz bounds,
-    `SILU_CHANGE`) but the first route's experts' own change through its weights (`route_forward`'s members' term),
-    which its typed split witnesses; neither tanh read is met through it, so neither is decided nor stated. The first
+    `SILU_CHANGE`) but their experts' own change through their weights (`route_forward`'s members' term), witnessed
+    beside the first's flip and read whole in the second's re-run (no unattained claim read: its router's change has
+    no attained part to flip); neither tanh read is met through it, so neither is decided nor stated. The first
     router's read is met through its map on the embedding's attained change: stated."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
     assert {"router0", "router1"} <= d.unattained_grads[0]
-    assert {str(t) for t in first[0].change.terms} == {f"A{c}[down0] + F[scores0]" for c in ("shared", "local")}
-    assert not Mono().le(d.forward["routed0"] + first[0].gain) and d.regimes()[first[0]] == "unknown"
-    assert second[0].change is None and d.regimes()[second[0]] == "unknown"
-    assert d.attained_delta.get("routed1") is None and d.attained_delta["routed0"] == d.forward["routed0"]
+    for i, reads in enumerate((first, second)):
+        assert {str(t) for t in reads[0].change.terms} == {f"A{c}[down{i}] + F[scores{i}]" for c in ("shared", "local")}
+        assert not Mono().le(d.forward[f"routed{i}"] + reads[0].gain) and d.regimes()[reads[0]] == "unknown"
+        assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
                                                        ("scores0", "router0")}
