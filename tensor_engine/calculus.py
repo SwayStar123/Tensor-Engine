@@ -1887,7 +1887,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     own exponent is no meeting: a crossing's counts are the mins at the middles of the stretches beside it, which may
     name R where that term is the smaller at the crossing (or the reverse). Refused where the lift is not derived over
     R's range: R below one direction per lag (the lift's model needs R >= 1) or no lift."""
-    if not all(math.isfinite(term.base) for term in terms):
+    if not all(math.isfinite(term.base) for term in terms):    # boundary: float — a float base count's finiteness
         raise DerivationError(f"lifted crossings along {axis}: a non-finite base count in {terms}")
     uses, lift = terms[0], transform.lag_lift
     exponents = [Fraction(term.size.get(axis)) for term in terms]
