@@ -573,7 +573,8 @@ def test_only_fields_admitted_past_a_crossover_state_the_continuation():
     assert not _continues(d, (selection,), (selection,))
     assert not _continues(d, (entry,), (replace(entry, why="still gated"),))
     assert _continues(d, (entry,), ())
-    assert _continues(d, (entry,), (replace(entry, at=200.0, why="gated only further on"),))
+    start = far_side.chain(d, "width", "past").regimes[0].at
+    assert _continues(d, (entry,), (replace(entry, at=2 * start, why="gated only further on"),))
     assert _continues(d, (), (replace(entry, fields=(), beyond=(("lr", B),)),))
     g = _scaled_mlp(B, 1e-1)
     g.loss(g.linear(g.input("y", g.dim("side", base_size=16)), g.dims["out"], "W_side"), CROSS_ENTROPY)
@@ -581,5 +582,7 @@ def test_only_fields_admitted_past_a_crossover_state_the_continuation():
     assert FAR_SIDE_CONTINUATION in rules["W_in"].assumes and FAR_SIDE_CONTINUATION not in rules["W_side"].assumes
     stopped = parameterize(derive_for(_stopping_graph(), ADAM), ADAM)["W_in"]     # gated again from n1's regime on
     assert stopped.past_crossover and FAR_SIDE_CONTINUATION not in stopped.assumes
-    admitted = parameterize(derive_for(_after_bound(third=True), ADAM), ADAM)["W_in"]   # until the stop at ~1581x
-    assert admitted.past_crossover and FAR_SIDE_CONTINUATION in admitted.assumes
+    d = derive_for(_after_bound(third=True), ADAM)
+    chain, admitted = far_side.chain(d, "width", "past"), parameterize(d, ADAM)["W_in"]
+    assert {p.at for p in admitted.past_crossover} == {chain.at} and chain.at > chain.regimes[0].at
+    assert FAR_SIDE_CONTINUATION in admitted.assumes

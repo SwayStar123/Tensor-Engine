@@ -67,7 +67,7 @@ def _chain(d: Derivation, axis: str, side: str) -> Chain:
     # every divisor's placement is read once, at the base build (flat ones too: a moment continues from its own value);
     # one whose base reading places no location stays unlocated in every later regime
     base = _readings(d, axis)
-    terms = {name: [(Fraction(r.floor.eps), Fraction(1))] if r.floor.known and 0 < (r.floor.eps or 0) < math.inf
+    terms = {name: [(Fraction(r.floor.eps), Fraction(1))] if r.floor.known and r.floor.eps is not None and _meets(r)
              else None for name, r in base.items()}    # eps over the moment at the regime's start, a product of powers
     seen = set()
     while True:

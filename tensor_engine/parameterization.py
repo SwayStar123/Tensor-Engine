@@ -583,8 +583,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 
 def _continues(d: Derivation, entries: tuple[PastCrossover, ...], past: tuple[PastCrossover, ...]) -> bool:
     """Whether a key's coefficients past a crossover rest on its far side: a field it changes (``beyond``), or a field
-    the base's ``entries`` gate that ``past`` (the continued entries) leaves admitted somewhere past the first derived
-    regime's start (not gated from there or before)."""
+    the base's ``entries`` gate that ``past`` (the continued entries) leaves admitted past the first derived regime's
+    start: a gate counts only if it starts at or before that start (or is unlocated)."""
     if any(p.beyond for p in past):
         return True
     for p in entries:
