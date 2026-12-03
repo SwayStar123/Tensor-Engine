@@ -422,7 +422,7 @@ ASSUMPTION_DISPOSITIONS = {
                                         "assertion; else undecided (refused); a build outside the ranges is "
                                         "not checked at render"),
     "base betas read": "decided, never stated (`Rule.decided`) — a rule derived with base betas is bound to them; "
-                       "`param_groups` refuses others",
+                       "`torch_bridge.param_groups` refuses others",
     "isotropic Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with covariance "
                                        "s^2 I over the entries; J = chi I (Gaussian integration by parts, Schur) is "
                                        "derived on paper, unreviewed, not formalised"),
