@@ -226,6 +226,7 @@ def test_rows_pruned_from_the_necessary_system_are_still_checked_at_it(monkeypat
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
     monkeypatch.setattr(solve, "_violates", violates)
     monkeypatch.setattr(solve, "_attained", lambda item, d, weights: value(d, item.subject, weights) >= 0)
+    monkeypatch.setattr(solve, "_met", lambda item, d, weights: True, raising=False)     # each upper-only term is 0
     monkeypatch.setattr(solve, "_evaluated", evaluated)
     d = solve._solve(graph, solve.Assumptions(desiderata=("nondegenerate",)), (), {}, set(), {}, {}, frozenset())
     assert {name: d.params[name].mu for name in mu} == {"x": Mono(), "y": Mono.of(a=-1), "z": Mono.of(a=-1)}
@@ -251,50 +252,113 @@ def test_a_read_with_no_attained_scale_is_checked_at_its_upper_bound():
         "nondegenerate",)
 
 
-@pytest.mark.parametrize("axes, rays", [(("a",), {"a=1"}), (("a", "b"), {"a=1", "b=1", "a=1, b=1"})])
-def test_the_orders_point_meeting_a_row_only_at_its_bound_opens_it(monkeypatch, axes, rays):
-    """A non-lazy row no witnessed term reaches (w's own change, an upper bound at its threshold) is met by the
-    order's point only where that bound is reached: checked there on every ray, the point is kept and the row opened
-    (moving no rule), so the premise and lint report it."""
+RAYS = [(("a",), {"a=1"}), (("a", "b"), {"a=1", "b=1", "a=1, b=1"})]
+
+
+def _order_solve(monkeypatch, axes, names, desiderata, unwitnessed, violates, met, family):
+    """`_solve` over parameters ``names`` (mu in [-axes, 0], sigma 0), the desiderata built as given and the exact
+    check (``violates``), bound check (``met``) stubbed; nothing attained. The returned rules' derivation."""
     graph = Graph()
-    graph.params["w"] = Param("w", ())
-    mu, sigma = Var("mu", "w"), Var("sigma", "w")
-    scale = Mono.of(**{axis: -1 for axis in axes})
-    rows = [(Affine(Mono(), ((mu, Fraction(1)),)), "mu <= 0"), (Affine(scale, ((mu, Fraction(-1)),)), "mu >= -axes"),
-            (Affine(Mono(), ((sigma, Fraction(1)),)), "sigma <= 0"),
-            (Affine(Mono(), ((sigma, Fraction(-1)),)), "sigma >= 0")]
-    row = Desideratum.of("non_lazy", "w's own change is not below its init scale",
-                         lower([upper_only(Affine.var(mu))], "w", unwitnessed=True), Below(), "w")
-    order = [mu, sigma]
-    built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=("w",), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
+    order, rows = [], []
+    for name in names:
+        graph.params[name] = Param(name, ())
+        mu, sigma = Var("mu", name), Var("sigma", name)
+        order += [mu, sigma]
+        rows += [(Affine(Mono(), ((mu, Fraction(1)),)), "mu <= 0"),
+                 (Affine(Mono.of(**{axis: -1 for axis in axes}), ((mu, Fraction(-1)),)), "mu >= -axes"),
+                 (Affine(Mono(), ((sigma, Fraction(1)),)), "sigma <= 0"),
+                 (Affine(Mono(), ((sigma, Fraction(-1)),)), "sigma >= 0")]
+    built = solve.Build(rows=rows, stability=(), desiderata=desiderata, reads=(), exempt=(), divided=frozenset(),
+                        forward_attainment={}, imposed=(), pruning=solve.Pruning(desiderata, desiderata, ()), terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
-                        met={}, unwitnessed=(row,))
-    checked = []
+                        met={}, unwitnessed=unwitnessed)
 
     def evaluated(g, scales, assumptions, factors, unsettled=False):
-        return solve.Derivation(g, assumptions, {"w": SimpleNamespace(mu=scales["w"].mu, sigma=scales["w"].sigma,
-                                                                       grad=Mono())},
+        return solve.Derivation(g, assumptions, {name: SimpleNamespace(mu=scales[name].mu, sigma=scales[name].sigma,
+                                                                       grad=Mono()) for name in names},
                                 {}, {}, {}, {})
-
-    def violates(d, reads, exempt, assumptions, weights, opened=()):    # read at its bound only where opened
-        checked.append(row in opened)
-        return () if row in opened and d.params["w"].mu.at(weights) >= 0 else ("non_lazy",)
 
     monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
     monkeypatch.setattr(solve, "_violates", violates)
     monkeypatch.setattr(solve, "_attained", lambda item, d, weights: False)
+    monkeypatch.setattr(solve, "_met", met, raising=False)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
-    d = solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(desiderata=("non_lazy",)), (), {},
-                                                     set(), {}, {}, frozenset(), couplings=len(axes) > 1))
+    return solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(desiderata=family), (), {}, set(),
+                                                        {}, {}, frozenset(), couplings=len(axes) > 1))
+
+
+def _at_bound(d, weights) -> bool:
+    return d.params["w"].mu.at(weights) >= 0
+
+
+def _own_row(witnessed=()) -> Desideratum:
+    """w's non-lazy row: its own change's upper-only term mu (bounded by 1) beside the ``witnessed`` terms."""
+    return Desideratum.of("non_lazy", "w's own change is not below its init scale",
+                          lower([*witnessed, upper_only(Affine.var(Var("mu", "w")))], "w", unwitnessed=True), Below(),
+                          "w")
+
+
+def _conditional(d, rays, row):
+    """``row`` is all ``d`` leaves conditional, on every ray of ``rays``, moving no rule."""
+    assert set(d.opened) == rays and all(opening == solve.Opening((row,), frozenset()) for opening in d.opened.values())
+    (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
+    assert not any(stated in premises for premises in d.param_stated.values())
+
+
+@pytest.mark.parametrize("axes, rays", RAYS)
+def test_the_orders_point_meeting_a_row_only_at_its_bound_opens_it(monkeypatch, axes, rays):
+    """A non-lazy row no witnessed term reaches (w's own change, an upper bound at its threshold) is met by the
+    order's point only where that bound is reached: checked there on every ray, the point is kept and the row opened
+    (moving no rule), so the premise and lint report it."""
+    row = _own_row()
+    checked = []
+
+    def violates(d, reads, exempt, assumptions, weights, opened=()):    # read at its bound only where opened
+        checked.append(row in opened)
+        return () if row in opened and _at_bound(d, weights) else ("non_lazy",)
+
+    d = _order_solve(monkeypatch, axes, ["w"], (), (row,), violates, lambda item, d, weights: _at_bound(d, weights),
+                     ("non_lazy",))
     assert d.params["w"].mu == Mono() and all(checked)
     assert not d.unmet() and not d.coupled_unmet and not d.enforced
-    assert set(d.opened) == rays and all(
-        opening == solve.Opening((row,), frozenset()) for opening in d.opened.values())
-    (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
-    assert not any(stated in premises for premises in d.param_stated.values())    # it moved no rule
+    _conditional(d, rays, row)
+
+
+@pytest.mark.parametrize("axes, rays", RAYS)
+def test_the_orders_point_meeting_a_partly_witnessed_row_only_at_its_bound_opens_it(monkeypatch, axes, rays):
+    """w's own change attained at width^-1 beside an upper-only term bounded by 1: the exact check reads the change
+    bound, so the order's point passes, yet it meets the row only through the upper-only term. It is opened at its
+    necessary condition on every ray, moving no rule."""
+    row = _own_row([Affine(Mono.of(width=-1), ())])
+    assert row.partial
+
+    def violates(d, reads, exempt, assumptions, weights, opened=()):     # the change bound reaches the threshold
+        return () if _at_bound(d, weights) else ("non_lazy",)
+
+    d = _order_solve(monkeypatch, axes, ["w"], (row,), (), violates, lambda item, d, weights: _at_bound(d, weights),
+                     ("non_lazy",))
+    assert d.params["w"].mu == Mono() and not d.unmet() and not d.coupled_unmet and not d.enforced
+    _conditional(d, rays, row.at_bound)
+
+
+@pytest.mark.parametrize("axes, rays", RAYS)
+def test_a_kept_orders_point_still_reports_the_rows_it_meets_at_their_bound(monkeypatch, axes, rays):
+    """w's own-change row met exactly at its bound beside a read of r failing on the same ray, the enforced point
+    too: the order's point is kept (unresolved), and the own-change row it meets at its bound stays conditional; the
+    failing read is unmet, not conditional."""
+    row = _own_row()
+    read = Desideratum.of("nondegenerate", "r read", lower([Affine.var(Var("mu", "r"))], "r read"), Below(), "r")
+
+    def violates(d, reads, exempt, assumptions, weights, opened=()):
+        return ("nondegenerate",)
+
+    d = _order_solve(monkeypatch, axes, ["w", "r"], (read,), (row,), violates,
+                     lambda item, d, weights: item.subject == "w" and _at_bound(d, weights),
+                     ("non_lazy", "nondegenerate"))
+    assert d.params["w"].mu == Mono() and set(d.coupled_unmet) == rays
+    _conditional(d, rays, row)
 
 
 def test_a_joint_rays_failure_describes_the_returned_rules_only_where_they_take_its_point(monkeypatch):

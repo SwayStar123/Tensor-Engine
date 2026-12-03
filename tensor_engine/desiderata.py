@@ -261,6 +261,24 @@ def attained(item: Desideratum, d, weights: dict[str, Fraction]) -> bool:
             and (d.own[name] is None or own is not None and (own + d._own_budget(name)).at(weights) >= natural))
 
 
+def met(item: Desideratum, d, weights: dict[str, Fraction]) -> bool:
+    """Whether the evaluated ``d`` meets ``item`` along ``weights`` at its bound, as `violates` reads an opened row: a
+    read's upper bound (`Read.scale`), a tensor's change bounds."""
+    if item.family == "nondegenerate":
+        return item.subject.scale(d).at(weights) >= 0
+    return not _lazy(d, item.subject, weights, d._own_budget(item.subject))
+
+
+def _lazy(d, name: str, weights: dict[str, Fraction], budget: Mono) -> bool:
+    """Whether ``name``'s change bound, or its own channels' with ``budget`` (`solve._own_budget`), falls below its
+    natural scale along ``weights`` (`Derivation.lazy`)."""
+    total, own = d.delta[name], d.own[name]
+    if total is None:
+        return False
+    natural = min(d.forward[name].at(weights), Fraction(0))
+    return total.at(weights) < natural or own is not None and (own + budget).at(weights) < natural
+
+
 MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
 
 
@@ -457,23 +475,16 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
         return m.at(weights)
 
     def lazy() -> bool:
-        for t in d.graph.tensors.values():
-            if t.producer is None or _in_stream(t.producer) or t.name in exempt and t.name not in bounded:
-                continue
-            total, own = d.delta[t.name], d.own[t.name]
-            if total is None:
-                continue
-            natural = min(at(d.forward[t.name]), Fraction(0))
-            if at(total) < natural or (own is not None and at(own + _own_budget(t.producer, maps)) < natural):
-                return True
-        return False
+        return any(_lazy(d, t.name, weights, _own_budget(t.producer, maps)) for t in d.graph.tensors.values()
+                   if t.producer is not None and not _in_stream(t.producer)
+                   and (t.name not in exempt or t.name in bounded))
 
     def scale(r: Read):
         attained = None if r in upper else r.attained_scale(d)
         return r.scale(d) if attained is None else attained
 
     def degenerate() -> bool:
-        return any((s := scale(r)) is not None and at(s) < 0 for r in reads if r.enforced)
+        return any(at(scale(r)) < 0 for r in reads if r.enforced)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

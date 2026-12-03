@@ -14,6 +14,7 @@ from tensor_engine.exponents import Affine, NotUniform, Var, mono_min, swept
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.validate import measure
+from tests.derivation_grid import GRAPHS, OPTIMIZERS
 
 FIXED_POINT = "previous-solve fixed point"
 
@@ -27,6 +28,10 @@ def _statement(d) -> str:
 def _stated(d) -> bool:
     return any(s.name == FIXED_POINT for s in d.stated) or any(
         s.name == FIXED_POINT for stated in d.param_stated.values() for s in stated)
+
+
+def _derived(d) -> bool:
+    return [item.outcome for item in d.decided if item.name == FIXED_POINT] == [Decision.DERIVED]
 
 
 def _final(monkeypatch, graph, *args):
@@ -247,11 +252,12 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
     (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the
     point: certified, not stated. With the desiderata, the tanh reads of W_a and split (their changes, through
-    tanh(W_in) and the summed stream, only upper bounds) and mid.norm's non-laziness (no witnessed term) cannot be
-    met from witnessed terms: every row is asked at its necessary condition (`solve._necessary_retry`), no ray
-    refused, the same rules, certified (the opened rows move no rule; one moving rules would read the held reads
-    uncertified). Left open: split's read and mid.norm's own change; W_a's read is met through attained terms at the
-    returned point (`desiderata.attained`)."""
+    tanh(W_in) and the summed stream, only upper bounds) and mid.norm's non-laziness (its attained change below its
+    init scale) cannot be met from witnessed terms along outer: every row is asked at its necessary condition
+    (`solve._necessary_retry`), no ray refused, the same rules, certified and recorded derived (the opened rows move
+    no rule; one moving rules would read the held reads uncertified). Left open: split's read there, and mid.norm's
+    own change on every ray (the order's point meets it at its change bound); W_a's read is met through attained
+    terms at the returned point (`desiderata.attained`)."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
@@ -268,8 +274,19 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     assert not opened.enforced and not any(opening.moved for opening in opened.opened.values())
     split = "split is Theta(1) in training (read by tanh(split))"
     own = "mid.norm's own change is not below its init scale"
+    assert _derived(opened)
     assert {ray: {item.why for item in opening.items} for ray, opening in opened.opened.items()} == {
-        "outer=1": {own, split}, "depth=1, outer=1": {own, split}}
+        ray: {own, split} if "outer" in ray else {own} for ray in (
+            "depth=1", "inner=1", "outer=1", "depth=1, inner=1", "depth=1, outer=1", "inner=1, outer=1")}
+
+
+@pytest.mark.parametrize("graph, optimizer", [("moe", "muon"), ("moe_unnormalized", "muon"), ("readout_stack", "adam")])
+def test_openings_moving_no_rule_leave_the_fixed_point_derived(graph, optimizer):
+    """Grid cases whose returned point meets rows only at their bound, moving no rule, nothing enforced: their held
+    reads are certified, the fixed point recorded derived (`Decision.DERIVED`), not stated."""
+    d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
+    assert d.opened and not any(opening.moved for opening in d.opened.values())
+    assert not d.enforced and not d.coupled_unmet and not _stated(d) and _derived(d)
 
 
 def _attained_minimums(system: frozen_reads.Formal) -> list:

@@ -78,7 +78,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
-                         attained as _attained, enforce as _enforce, violates as _violates)
+                         attained as _attained, enforce as _enforce, met as _met, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, sym)
@@ -361,10 +361,9 @@ class HeldCheck:
 
 
 class Opening(NamedTuple):
-    """The desiderata a point meets only at their necessary condition (`_left_open` of `Build.opened`: those no
-    witnessed term reaches, and on the necessary system every partly witnessed one), and the rule variables its solve
-    moves against the solve without those rows (none: the order's point, or the rules do not rest on them, only their
-    being met), not those a witness the necessary system dropped would have kept."""
+    """The desiderata a point meets only at their necessary condition (`_left_open`, `_order_open`) and the rule
+    variables its solve moved against the solve without those rows (none on the order's point); not those a witness
+    the necessary system dropped would have kept."""
     items: tuple[Desideratum, ...]
     moved: frozenset[Var]
 
@@ -377,10 +376,9 @@ class Unresolved(NamedTuple):
 
 
 class RayBinding(NamedTuple):
-    """A joint ray's solve the desiderata were checked on (`_couplings`): the ray, its rates, its point, by desideratum
-    the rule variables enforcing them moved (`_bound_by`), the desiderata it left open (`Opening`, None: none), and why
-    it kept the order's point (`Unresolved`, None: it did not). Its records describe the returned rules only where they
-    take its point (`_returns`)."""
+    """A joint ray's checked solve (`_couplings`): its rates, point, the rule variables enforcing each desideratum moved
+    (`_bound_by`), what it leaves conditional (`Opening`) and why it kept the order's point (`Unresolved`). It
+    describes the returned rules only where they take its point (`_returns`)."""
     label: str
     rates: dict[str, Fraction]
     solution: dict[Var, Fraction]
@@ -5775,9 +5773,6 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         base = stability + mandatory(axis)
         try:
             if mode[axis] != "enforced":
-                # the order's point meets the rows no witnessed term reaches only at their bound: checked, and opened
-                if mode[axis] == "order" and assumptions.desiderata and (left := open_rows()):
-                    opened[axis] = Opening(left, frozenset())
                 return _solve_axis(rows, variables, order, axis, pins(axis), base)
             point, necessary[axis], opened[axis] = _necessary_retry(
                 lambda asked: _solve_axis(rows, variables, order, axis, pins(axis), base + asked),
@@ -5826,10 +5821,15 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             return None if enforcing else derivation
         lowered = False
         for axis in axes:
-            if opened[axis] is not None:
-                opened[axis] = _left_open(opened[axis], derivation, {axis: Fraction(1)})
-            left = () if opened[axis] is None else opened[axis].items
-            failing = violated(derivation, {axis: Fraction(1)}, left) if mode[axis] != "rejected" else ()
+            rates = {axis: Fraction(1)}
+            if mode[axis] == "enforced":
+                opened[axis] = None if opened[axis] is None else _left_open(opened[axis], derivation, rates)
+                left = () if opened[axis] is None else opened[axis].items
+            else:       # the order's point: the rows no witnessed term reaches read at their bound
+                left = _left_open(Opening(open_rows(), frozenset()), derivation, rates).items
+            failing = violated(derivation, rates, left) if mode[axis] != "rejected" else ()
+            if mode[axis] != "enforced" and assumptions.desiderata:
+                opened[axis] = _order_open(open_rows(True), derivation, rates)
             if failing:
                 if mode[axis] == "enforced":
                     abandoned[axis] = Unresolved(_still_violates(failing), dropped(axis) or None)
@@ -6185,6 +6185,14 @@ def _left_open(opening: Opening, d: Derivation, rates: dict[str, Fraction]) -> O
     return opening._replace(items=tuple(item for item in opening.items if not _attained(item, d, rates)))
 
 
+def _order_open(rows: tuple[Desideratum, ...], d: Derivation, rates: dict[str, Fraction]) -> Opening | None:
+    """What the order's point ``d`` leaves conditional along ``rates`` (None: nothing): the ``rows`` (`Build.opened`
+    on the necessary system) it meets at their bound (`desiderata.met`), not through attained terms. Moving no rule;
+    a row it fails is unmet, not conditional."""
+    left = tuple(item for item in rows if not _attained(item, d, rates) and _met(item, d, rates))
+    return Opening(left, frozenset()) if left else None
+
+
 def _state_left(d: Derivation) -> Derivation:
     """What the returned rules leave conditional (`Derivation.opened`: `partly_witnessed_open`) or unmet
     (`Derivation.coupled_unmet`: `desiderata_unresolved`), on the derivation and on the coefficients moved for it
@@ -6333,12 +6341,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             return None
         ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
         key = frozenset(a for a, x in w.items() if x)
-        failing = ()
+        failing, at_order = (), None
         if desiderata:      # along the ray, as along the axes: the rows no witnessed term reaches read at their bound
             unreached = _left_open(Opening(open_rows(False), frozenset()), d, {"t": Fraction(1)})
             failing = violated(d, {"t": Fraction(1)}, unreached.items)
-            if not failing and unreached.items:
-                records.append((key, hold, RayBinding(ray, w, solution, {}, unreached)))
+            at_order = _order_open(open_rows(True), d, {"t": Fraction(1)})
+        if not failing and at_order is not None:
+            records.append((key, hold, RayBinding(ray, w, solution, {}, at_order)))
         if failing:
             fallback = None
             base = stability + mandatory(w)
@@ -6357,7 +6366,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     if found or opening is not None and opening.items:
                         records.append((key, hold, RayBinding(
                             ray, w, enforced, found, opening if opening is not None and opening.items else None)))
-                    solution, d = enforced, e
+                    solution, d, at_order = enforced, e, None
                 else:
                     fallback = Unresolved(_still_violates(failing), _moved_rules(enforced, solution) or None)
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
@@ -6366,8 +6375,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                         conflicts[ray] = describe(error, w, desiderata(True))
                 else:
                     fallback = Unresolved(f"order solution kept: {_reason(error)}{NOT_SHOWN}", None)
-            if fallback is not None:
-                records.append((key, hold, RayBinding(ray, w, solution, {}, None, fallback)))
+            if fallback is not None or at_order is not None:    # the order's point kept, with what it meets at a bound
+                records.append((key, hold, RayBinding(ray, w, solution, {}, at_order, fallback)))
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
         def returned(point: dict) -> bool:      # on the rule variables only
             return all(point[v] == solution[v] for v in variables if v.kind in RULE_KINDS and v in point)
