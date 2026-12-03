@@ -27,7 +27,7 @@ from typing import Callable, Collection, Iterable, NamedTuple
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
 from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
                           GradientScale, Propagation, Stated, joint_rule)
-from .errors import ScaleTooComplex
+from .errors import NoLimit, ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -37,10 +37,6 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
-
-
-class NoLimit(DerivationError):
-    """A state's forward has no limit as a parameter still zero vanishes (`_vanishing`)."""
 
 
 class DegenerateInit(DerivationError):
@@ -943,9 +939,9 @@ def init_forward(derivation) -> dict[str, Scale | None]:
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
     """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
     `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
-    vanishes), their attainment too. Unlike `init_forward` it keeps the trained parameters' grown parts and the
-    derivation's requirement verdicts: it reads the derivation's claims at init, not the literal init state. Raises
-    `NoLimit` where a row has none."""
+    vanishes), their attainment and crossovers too (`solve._crossovers`). Unlike `init_forward` it keeps the trained
+    parameters' grown parts and the derivation's requirement verdicts: it reads the derivation's claims at init, not
+    the literal init state. Raises `NoLimit` where a row or claim reading has none."""
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     if not zero and a == derivation.assumptions:
@@ -956,8 +952,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
         return in_limit(v, axes)
 
     with provenance.scoped(provenance.zero_set(derivation)):
-        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
-    return replace(e, limit_axes=frozenset(axes), forward={t: limit(v) for t, v in e.forward.items()},
+        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit_axes=axes)
+    return replace(e, limit_axes=axes, forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
                    params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)))
@@ -970,12 +966,12 @@ def in_limit(v: Scale | None, zetas: Collection[str]) -> Scale | None:
     return None if v is None else _vanishing(v, set(zetas))[0]
 
 
-def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str]]:
+def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, frozenset[str]]:
     """``now`` with each parameter in ``zero`` exactly zero, which no exponent is: its steady grown part times zeta^-1
     on a fresh axis of its own; and those axes."""
     zetas = {p: f"zero[{p}]" for p in zero}
     return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
-             for p, s in now.items()}, set(zetas.values()))
+             for p, s in now.items()}, frozenset(zetas.values()))
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:

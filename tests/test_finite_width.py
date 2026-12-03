@@ -14,6 +14,7 @@ from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+from tensor_engine.crossover import Reach
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
@@ -234,6 +235,41 @@ def test_a_declared_readings_step_one_records_supersede_its_sources_hard_count_o
         assert not hard & set(found), key
         for tensor in {c.tensor for c in found}:
             assert sorted(c.regime for c in found if c.tensor == tensor) == ["past step one", "step one"], key
+
+
+def _sign_regimes(rows) -> dict:
+    """{row: sorted regimes of its width sign-coherence records} of crossovers or reaches by row."""
+    out = {}
+    for key, found in rows.items():
+        signs = [c.crossover if isinstance(c, Reach) else c for c in found]
+        out[key] = sorted(c.regime for c in signs if c.claim == SIGN_UPDATE_COHERENCE.name and c.axis == "width")
+    return {key: regimes for key, regimes in out.items() if regimes}
+
+
+def test_a_declared_derivations_first_step_reading_keeps_its_declared_records():
+    """`finite_width.declare` on the derivation, then the reading the gate compares with
+    (`validate.compared_reading`, at the first step): the held evaluation's hard count of each declared read does not
+    come back beside its step-one and past-step-one records, in the listing or the reach (9c2b810: listed and reached
+    with "any" as well, counted twice)."""
+    declared_d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    reading = validate.compared_reading(declared_d, ADAM, first_pass=True)
+    listed = _sign_regimes({k: v for k, v in reading.crossovers.items() if k[0] == "delta"})
+    reached = _sign_regimes(reading.crossover_reach("width"))
+    assert listed and reached
+    for key, regimes in (listed | reached).items():
+        assert "any" not in regimes, key
+
+
+def test_a_first_step_reading_is_memoised_per_copy():
+    """`validate.first_step_reading` of a derivation and of its declared copy, which shares its memo: each reads its
+    own crossovers (9c2b810: the copy got the original's reading, its declared records lost)."""
+    d = derive_for(head(), ADAM)
+    validate.first_step_reading(d, ADAM)
+    declared_d = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    assert declared_d.orders_memo is d.orders_memo
+    regimes = {r for found in _sign_regimes(validate.first_step_reading(declared_d, ADAM)[1].crossovers).values()
+               for r in found}
+    assert regimes == {"step one", "past step one"}
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():

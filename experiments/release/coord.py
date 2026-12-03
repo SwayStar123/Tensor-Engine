@@ -29,7 +29,7 @@ from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
-from tensor_engine.solve import Unsettled
+from tensor_engine.solve import Derivation, Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, compared_reading, gate, held_reading,
@@ -304,7 +304,7 @@ def reading(cfg) -> tuple:
     return traced, derivation
 
 
-def compared(derivation):
+def compared(derivation: Derivation) -> Derivation:
     """The reading `measure`'s rows are compared with (`validate.compared_reading`): the forward at init, the change
     held."""
     return compared_reading(derivation, first_pass=True)
@@ -1147,30 +1147,28 @@ def decay_bound_rejects(bound, level) -> Passed:
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e of
     the `compared` reading (forward: at init, delta: the one-step change; each row's crossovers, unsoundness and reach
-    that reading's), as `validate.compare` reads it, and the
-    measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
-    row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
-    steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
-    steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
-    `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
-    none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
-    law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
-    null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
-    and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its
-    margin below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
-    Undetermined, its evaluation refused, resting on a rule requirement violated along width,
-    `Derivation.unsound_along`), measured across a
-    crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
-    one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
-    (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
-    reported (None only where the RMS is zero); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
-    without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
-    requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
-    SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
-    carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
-    `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
-    it."""
+    that reading's), as `validate.compare` reads it, and the measured slope over all widths, the mean of per-seed slopes
+    with its standard error (``slope``; an undetermined row reports the slope of the seeds' mean RMS) (the delta
+    measured is the cumulative change after ``--steps`` steps, compared with the one-step prediction). The crossovers
+    along width that bound a change through ``steps`` steps (`Crossover.applies`) and move the row's slope
+    (`Derivation.crossover_reach`, resting on `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``)
+    set its check (`row_law`, `slope_check`): none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it,
+    at most that above e and, below, their law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's
+    ``order``; a mix of one gap with its null family, `mix_atoms`, one of several gaps undetermined) with its leading
+    coefficient significantly positive and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror
+    (at least SLOPE_TOLERANCE plus its margin below e; the law's power is negative). A quantity without a single derived
+    exponent (missing, an Envelope, Undetermined, its evaluation refused, resting on a rule requirement violated along
+    width, `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a
+    "below" one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
+    (`row_law`), whose mix its widths do not identify (`law_drops`), or whose law is unidentifiable, is undetermined: it
+    does not pass, and its measured slope is still reported (None only where the RMS is zero); ``seed_limited`` where
+    more seeds can lift it (`law_fit`, a slope without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined
+    only by violated requirements are reported, not gated. Each "above" crossover's own minimum width
+    (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum
+    (`Crossover.max_ratio`) are reported, not gated: they bound nothing about the row. Every row with a derived
+    exponent, reached or not, carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set
+    by `judge`. ``derivation``: `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal:
+    every row is undetermined with it."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}

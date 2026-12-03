@@ -7,8 +7,10 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
+from experiments.fuzz import gate
 from experiments.release import arms, coord, design
-from tensor_engine import Mono, crossover, solve
+from tensor_engine import ADAM, Mono, crossover, solve, validate
+from tests.test_fuzz_gate import ROUTED_BASE, WRITE, _routed_write
 
 WIDTHS = list(coord.WIDTHS["llama"])
 ARGS = argparse.Namespace(steps=coord.STEPS)
@@ -237,6 +239,20 @@ def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
     record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})
     assert crossover.CROSSOVER_PROBE.name in record["stated"]
     assert (crossover.CYCLE_PERSISTS.name in record["stated"]) == sampled
+
+
+def test_a_certificate_reads_each_row_off_its_compared_reading(monkeypatch):
+    """`design.certificate` on the routed write's held reading (`coord.reading`): its forward row, measured at init, is
+    read off the init reading (`coord.compared`), which nothing reaching it leaves no low-side row; read off the held
+    reading itself, its sign-coherence crossover would lower it and make it one."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    derived = {"engine": (None, validate.held_reading(d), ["write"])}
+
+    def rows():
+        return [(r["quantity"], r["tensor"]) for r in design.certificate(derived, WIDTHS, coord.STEPS)]
+    assert WRITE not in rows()
+    monkeypatch.setattr(coord, "compared", lambda held: held)
+    assert WRITE in rows()
 
 
 @pytest.mark.parametrize("sampled", [False, True])

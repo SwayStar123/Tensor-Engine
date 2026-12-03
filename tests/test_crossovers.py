@@ -20,7 +20,7 @@ from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_PERSISTS, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES,
                                      UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio,
                                      crossovers, reach)
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, NoLimit
 from tensor_engine.exponents import ONE, freed, is_mono, mono_max, mono_min
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
@@ -404,27 +404,58 @@ def test_the_reach_states_its_probe():
 
 
 ZETA = "zero[w]"    # a zero-init parameter's axis (`onset.init_reading`)
-GONE = Mono.from_dict({ZETA: -1})
+LIMIT = frozenset({ZETA})
+# fan-in n along the ray, uses fixed, z falling as the parameter vanishes
+INPUTS = {"fan_in": Mono.of(t=1), "positions": Mono(), "z": Mono.from_dict({ZETA: -1})}
+F = Fraction
 
 
-def shifted_in_limit(terms, limit=frozenset({ZETA})) -> list:
-    """The sign claim's ``terms`` (n vs n^1/2 at fan-in n, uses fixed) under a lowering probe of its crossover read in
-    the limit of ``limit`` (`crossover.probe`)."""
-    probe = crossover_module.probe({(SIGN_UPDATE_COHERENCE.name, Fraction(1), Fraction(1, 2))}, "w", "delta", PROBE,
-                                   (), limit_axes=limit)
-    return probe(SIGN_UPDATE_COHERENCE, {"fan_in": Mono.of(t=1), "positions": Mono()}, terms)
+def sign_with(*extra, terms=SIGN_UPDATE_COHERENCE.terms) -> Claim:
+    """The sign claim (n vs n^1/2) with ``terms`` and the ``extra`` ones, its constants not derived."""
+    return replace(SIGN_UPDATE_COHERENCE, terms=terms + extra, term_constants=None)
 
 
-def test_a_probe_in_a_zero_init_limit_moves_only_the_claims_live_terms():
-    """Read in the limit of a zero-init parameter's axis, a claim's term falling in it is zero: a crossover over or
-    under it is none of the limit's, so nothing shifts (no reach of a term absent at init); the live terms shift as
-    without the limit; a term rising in it has no limit (refused)."""
-    lead, drop = Mono.of(t=1), Mono.of(t=Fraction(1, 2))
-    assert shifted_in_limit([lead, drop]) == shifted_in_limit([lead, drop], frozenset()) != [lead, drop]
-    assert shifted_in_limit([lead + GONE, drop]) == [lead + GONE, drop]
-    assert shifted_in_limit([lead, drop + GONE]) == [lead, drop + GONE]
-    with pytest.raises(DerivationError, match="no limit to probe"):
-        shifted_in_limit([lead - GONE, drop])
+def listed(claim, limit=LIMIT) -> list:
+    """(axis, leading, dropped) of ``claim``'s crossovers at `INPUTS` read in the limit of ``limit``."""
+    found = crossover_module.crossovers("w", "delta", ((claim, tuple(INPUTS.items())),), (), limit)
+    return [(c.axis, c.leading, c.dropped) for c in found]
+
+
+def shifted_in_limit(claim, kinds, limit=LIMIT) -> list:
+    """``claim``'s terms at `INPUTS` under a lowering probe of its (leading, dropped) ``kinds`` read in the limit of
+    ``limit`` (`crossover.probe`)."""
+    terms = [sum((INPUTS[name] * c for name, c in term), Mono()) for term in claim.terms]
+    probe = crossover_module.probe({(claim.name, *kind) for kind in kinds}, "w", "delta", PROBE, (), limit_axes=limit)
+    return probe(claim, INPUTS, terms)
+
+
+VANISHING = (("fan_in", F(1, 2)), ("positions", F(1)), ("z", F(1)))     # n^1/2 per use, zero in the limit
+# live n over n^1/2, in fan-in alone (no count fixed: no crossover), beside a vanishing term
+INVENTED = sign_with(VANISHING, terms=((("fan_in", F(1)),), (("fan_in", F(1, 2)),)))
+ON_TOP = sign_with((("fan_in", F(2)), ("z", F(1))))     # the sign claim with a vanishing n^2 on top
+
+
+def test_a_probe_in_a_zero_init_limit_moves_only_a_crossover_of_the_live_terms():
+    """Read in the limit of a zero-init parameter's axis, a claim's term falling in it is zero, no term: a probe
+    moves the live terms of a crossover of theirs alone (9c2b810: the live n over n^1/2 lowered, a pair with no
+    crossover, as a vanishing term's crossover has its rates: an invented reach)."""
+    kind = [(1, F(1, 2))]
+    assert shifted_in_limit(INVENTED, kind, frozenset()) != shifted_in_limit(INVENTED, kind)
+    assert shifted_in_limit(INVENTED, kind) == shifted_in_limit(INVENTED, [])
+    lowered = shifted_in_limit(ON_TOP, kind)
+    assert lowered[1:] == shifted_in_limit(ON_TOP, [])[1:] and lowered[0] == Mono.of(t=1 - PROBE / 2)
+    assert shifted_in_limit(ON_TOP, [(2, 1), (2, F(1, 2))]) == shifted_in_limit(ON_TOP, [])
+
+
+def test_a_claims_crossovers_in_a_zero_init_limit_are_its_live_terms():
+    """Listed in the limit of a zero-init parameter's axis, a claim's crossovers are its live terms' alone, along the
+    other axes (9c2b810: listed off every term, along the limit's axis too, so the live pair under a vanishing term on
+    top was missed); a term rising in it has no limit (refused)."""
+    assert listed(INVENTED, frozenset()) == [("t", 1, F(1, 2)), (ZETA, 0, -1)] and listed(INVENTED) == []
+    assert listed(ON_TOP, frozenset()) == [("t", 2, 1), (ZETA, 0, -1)]
+    assert listed(ON_TOP) == listed(SIGN_UPDATE_COHERENCE) == [("t", 1, F(1, 2))]
+    with pytest.raises(NoLimit, match="no limit as a zero-init parameter vanishes"):
+        listed(sign_with((("fan_in", F(1, 2)), ("z", F(-1)))))
 
 
 def _stream():

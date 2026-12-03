@@ -22,7 +22,7 @@ from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
-from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
+from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, NoLimit,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES, base, of
@@ -51,7 +51,7 @@ from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
-from tests.test_crossovers import GONE, _coverage as coverage_crossover, shifted_in_limit
+from tests.test_crossovers import _coverage as coverage_crossover, listed, sign_with
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
 from tests.test_tp_kappa import _estimate as estimate
@@ -722,9 +722,8 @@ CROSSOVER = {
         DerivationError),
     "tensor_engine.crossover:coverage_max_ratio.<locals>.at": guards(_shrunk_coverage, (False,), [(True,)],
                                                                       ArithmeticError),
-    "tensor_engine.crossover:probe.<locals>.shifted": guards(
-        lambda term: shifted_in_limit([term, Mono.of(t=Fraction(1, 2))]), (Mono.of(t=1) + GONE,),
-        [(Mono.of(t=1) - GONE,)], DerivationError),
+    "tensor_engine.crossover:_live": guards(lambda z: listed(sign_with((("fan_in", Fraction(1, 2)), ("z", z)))),
+                                            (Fraction(1),), [(Fraction(-1),)], NoLimit),
 }
 
 

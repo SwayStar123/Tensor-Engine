@@ -96,7 +96,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
+from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError, NoLimit,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
@@ -1396,13 +1396,13 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
-                       zero: set[str], seen: dict, limit: Callable | None) -> tuple[set[str], set[Tensor]]:
+                       zero: set[str], seen: dict, limit_axes: frozenset[str]) -> tuple[set[str], set[Tensor]]:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. An edge or use cut by a claim reading alone passes its witnessed part (`bound_types.typed_run`).
-    Incomparable envelopes read unattained (the conservative side). ``limit``: the limit both are compared in, the one
-    the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes)."""
+    Incomparable envelopes read unattained (the conservative side). ``limit_axes``: the limit both are compared in, the
+    one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes)."""
     paths = unattained_paths(graph, ctx.assumptions, zero)
     weak, unattained = paths.unwitnessed, paths.unreached      # the structural sets, refined here
     edges, cut = paths.edges, paths.uses
@@ -1417,10 +1417,10 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
         ctx.unsettle(f"attained gradients: {why}", kind)
 
     def reaches(part, whole) -> bool:       # a representation mismatch of equal scales, or no limit, errs unattained
-        from .onset import NoLimit      # cycle: onset imports solve
-        if limit is not None:
+        from .onset import in_limit     # cycle: onset imports solve
+        if limit_axes:
             try:
-                part, whole = (None if v is None else limit(v) for v in (part, whole))
+                part, whole = (in_limit(v, limit_axes) for v in (part, whole))
             except NoLimit:
                 return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
@@ -7510,18 +7510,21 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                      factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
+                      factors: dict[str, Mono], unsettled: bool = False,
+                      limit_axes: frozenset[str] = frozenset()) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
-    ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
+    ``unsettled``. ``limit_axes``: the zero-init limit (`onset.init_reading`) its crossovers are listed in
+    (`_crossovers`) and its gradients' attainment is read in (`_attained_by_order`)."""
     with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
-        return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit_axes)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool, limit: Callable | None) -> Derivation:
+              unsettled: bool, limit_axes: frozenset[str]) -> Derivation:
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
-    crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
+    # before the gradients' deviation runs (`copies`)
+    crossovers = _crossovers(graph, ctx, assumptions, fwd, limit_axes)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
             continue
@@ -7568,11 +7571,11 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
-    for key, found in _param_crossovers(graph, ctx).items():
+    for key, found in _param_crossovers(graph, ctx, limit_axes).items():
         crossovers[key] = _union(crossovers.get(key, ()), found)
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
-    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
+    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit_axes)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -8292,7 +8295,8 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
                   "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
-def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono],
+                    limit_axes: frozenset[str]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op with a floored divisor (`Primitive.eps_moment`), along each axis its moment's init
     scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
     eps and the branch the rules read (`primitives.base.floor_bound`) changes, on whichever side of the base the moment
@@ -8304,7 +8308,9 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
     moves at another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an
     input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
-    (`parameterization.PastCrossover`)."""
+    (`parameterization.PastCrossover`). In the zero-init limit of ``limit_axes`` the moment is its limit (one vanishing
+    there has none)."""
+    from .onset import in_limit     # cycle: onset imports solve
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
     for op in graph.ops:
@@ -8315,6 +8321,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if found is None:
             continue
         moment, eps, side = found
+        if limit_axes and (moment := in_limit(moment, limit_axes)) is None:
+            continue
         bound = floor_bound(op)
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
@@ -8464,23 +8472,28 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
     return rests_on(graph, own, assumptions)
 
 
-def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
+def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono],
+                limit_axes: frozenset[str] = frozenset()) -> dict:
     """By (quantity, name) the crossovers (`crossover.crossovers` of each rule's claim readings, with its primitive's
     `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure, which over-includes (a rule's
     crossovers reach every row reading it, whether or not they move it there: `_reach` is precise). A copy deviation
     run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not recorded, so a gradient or
     parameter row holds only the floored divisors' (their backward reads the same branch; a parameter gradient rule's
     own readings are added by `_param_crossovers`); a step sized by its gradient carries them on to its change row
-    (`_use_crossovers`).
+    (`_use_crossovers`). In the zero-init limit of ``limit_axes`` they are the limit's: a forward rule whose output
+    vanishes there has none.
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
     if missing:
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
-    own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
+    own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd, limit_axes)
+    from .onset import in_limit     # cycle: onset imports solve
     for (quantity, name), reads in ctx.claim_reads.items():
-        if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
+        if quantity == "forward" and limit_axes and in_limit(fwd[graph.tensors[name]], limit_axes) is None:
+            continue
+        if found := tuple(crossover.crossovers(name, quantity, reads, counts[name], limit_axes)):
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
     out = {}
@@ -8492,14 +8505,15 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     return out
 
 
-def _param_crossovers(graph: Graph, ctx: _EvalContext) -> dict:
-    """By ("param", parameter), the crossovers of its uses' gradient rules' own claim readings (`_param_uses`): not
-    closed over the gradients and scales the rule reads, as `_crossovers` closes the forward and change rows."""
+def _param_crossovers(graph: Graph, ctx: _EvalContext, limit_axes: frozenset[str]) -> dict:
+    """By ("param", parameter), the crossovers of its uses' gradient rules' own claim readings (`_param_uses`) in the
+    limit of ``limit_axes``: not closed over the gradients and scales the rule reads, as `_crossovers` closes the
+    forward and change rows."""
     out: dict[tuple[str, str], tuple] = {}
     for op in graph.ops:
         reads = ctx.param_reads.get(op.output.name)
         if reads and (found := tuple(crossover.crossovers(op.output.name, "param", reads,
-                                                          primitives.of(op).base_counts(op, graph)))):
+                                                          primitives.of(op).base_counts(op, graph), limit_axes))):
             out["param", op.param.name] = _union(out.get(("param", op.param.name), ()), found)
     return out
 
@@ -8521,16 +8535,13 @@ def _reach(d: Derivation, axis: str) -> dict:
         return [c for key, cs in of.crossovers.items() if part(key) for c in cs
                 if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR]
 
-    def probed(c: Crossover) -> tuple:     # what a probe reads (`_probed_reach`'s ``carried``)
-        return c.tensor, c.quantity, c.claim, c.leading, c.dropped
-
     parts = [(d, above(d), lambda key: True)]
     if d.reach_on is not None:
         parts = []
         for source, part in zip(d.reach_on, (lambda key: key[0] == "forward", lambda key: key[0] == "delta")):
             listed = above(d, part)
-            claims = set(map(probed, listed))
-            parts.append((source, [c for c in above(source) if c in listed or probed(c) not in claims] + listed, part))
+            claims = {c.probed for c in listed}
+            parts.append((source, [c for c in above(source) if c in listed or c.probed not in claims] + listed, part))
     out = {}
     for source, found, part in parts:
         if found:
@@ -8546,28 +8557,21 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
     diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth per hop
     (`crossover.CYCLE_RATE`); hops read off the trail mark every reach read with them `Reach.sampled`
     (`crossover.CYCLE_PERSISTS`). Any other probe failing or not settling, hops not certified, growing no row or read
-    in a limit, a sweep not settling or a row with no limit leave the crossover's rows mixed, `Reach.why` the cause."""
+    in a limit, or a sweep not settling leave the crossover's rows mixed, `Reach.why` the cause; a row with no limit
+    (`NO_LIMIT`) is mixed on its own."""
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
                 for key, cs in d.crossovers.items() if part(key) and any(c in found for c in cs)}
 
     if not source.settled:  # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
-    from .onset import NoLimit, in_limit     # cycle: onset imports solve
-
-    def at_ray(v):
-        v = in_limit(v, along.limit_axes) if along.limit_axes else v
-        return None if v is None else v.at(ray)
     ray = {axis: Fraction(1)}
     along = along_ray(source, ray)
-    try:
-        base, unreached = _probed_rows(along, None)
-        derived = {(q, name): at_ray(v) for q, by in (("forward", source.forward), ("delta", source.delta))
-                   for name, v in by.items()}
-    except NoLimit as error:
-        return unprobed(f"a row of the derivation's sweep has no limit as its zero-init parameters vanish: {error}")
+    base, unreached = _probed_rows(along, None)
     if unreached:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle: {'; '.join(unreached)}")
+    derived = {(q, name): _slope(v, ray, along.limit_axes)
+               for q, by in (("forward", source.forward), ("delta", source.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
     base = {key: slope for key, slope in base.items() if part(key)}
@@ -8607,9 +8611,9 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
         if sampled:     # every row's raised reading, growing or settled, is the trail's
             d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_PERSISTS,)))
         for key, slope in base.items():
-            if failed:
-                reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
-                           if c in d.crossovers.get(key, ()) else None)
+            if failed or NO_LIMIT in (slope, lowered[key], raised[key], far[key]):
+                why = "; ".join(failed) or "the row has no limit as its zero-init parameters vanish"
+                reached = crossover.Reach(c, crossover.MIXED, None, why) if c in d.crossovers.get(key, ()) else None
             else:
                 reached = crossover.reach(c, slope, lowered[key], raised[key], far[key])
                 if reached is not None and sampled:
@@ -8805,13 +8809,23 @@ def _row_scales(fwd: dict, change: dict) -> dict:
     return rows
 
 
+NO_LIMIT = "no limit"      # the slope of a row with no limit as its zero-init parameters vanish (`_slope`)
+
+
+def _slope(v: Scale | None, ray: dict, limit_axes: frozenset[str] = frozenset()):
+    """A row scale's slope along ``ray`` in the limit of ``limit_axes`` (`Derivation.limit_axes`): None where it
+    vanishes or does not change, `NO_LIMIT` where it has none (`NoLimit`)."""
+    from .onset import in_limit     # cycle: onset imports solve
+    try:
+        v = in_limit(v, limit_axes) if limit_axes else v
+    except NoLimit:
+        return NO_LIMIT
+    return None if v is None else v.at(ray)
+
+
 def _slopes(rows: dict, limit_axes: frozenset[str] = frozenset()) -> dict:
-    """Row scales (`_row_scales`) as slopes along the ray, each the limit of the ``limit_axes``
-    (`Derivation.limit_axes`; `onset.NoLimit` where one has none)."""
-    if limit_axes:
-        from .onset import in_limit     # cycle: onset imports solve
-        rows = {key: in_limit(v, limit_axes) for key, v in rows.items()}
-    return {key: None if v is None else v.get("t") for key, v in rows.items()}
+    """Row scales (`_row_scales`) of a sweep on the ray as their slopes along it (`_slope`)."""
+    return {key: _slope(v, {"t": Fraction(1)}, limit_axes) for key, v in rows.items()}
 
 
 def _probed_rows(along, probe: tuple[dict, Fraction] | None):

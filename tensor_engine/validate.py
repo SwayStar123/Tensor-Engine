@@ -2004,17 +2004,21 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     # its reach is read afresh (``reach={}``): ``d``'s reach statements are not its own
     dropped = set(free.stated) - set(held.stated) | set(REACH_STATED)
 
-    def changes(field: str) -> dict:
-        """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's (what derive
-        added beyond its evaluation, e.g. a rank reading's crossovers, kept)."""
+    def changes(field: str, same: Callable = lambda x: x) -> dict:
+        """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's, with ``d``'s
+        edits of its own evaluation: what derive added (e.g. a rank reading's crossovers) kept, and the held
+        counterparts (``same`` alike) of what it removed (e.g. `finite_width.declare`'s hard counts) dropped."""
         mine, base, theirs = (getattr(e, field) for e in (d, free, held))
-        added = {k: tuple(x for x in v if x not in base.get(k, ())) for k, v in mine.items() if k[0] == "delta"}
-        delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
+        delta = {}
+        for k in {k for k in mine if k[0] == "delta"} | theirs.keys():
+            removed = {same(x) for x in base.get(k, ()) if x not in mine.get(k, ())}
+            added = tuple(x for x in mine.get(k, ()) if x not in base.get(k, ())) if k[0] == "delta" else ()
+            delta[k] = tuple(dict.fromkeys(tuple(x for x in theirs.get(k, ()) if same(x) not in removed) + added))
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
     return replace(d, assumptions=held.assumptions, delta=held.delta, attained_delta=held.attained_delta,
-                   unattained_delta=held.unattained_delta, own=held.own,
-                   streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
+                   unattained_delta=held.unattained_delta, own=held.own, streams=held.streams,
+                   unsound=changes("unsound"), crossovers=changes("crossovers", lambda c: c.probed),
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated), reach={}, scales=held.scales,
                    reach_on=((d.reach_on or (d,))[0], held))
@@ -2032,12 +2036,13 @@ def first_updates(d: Derivation, optimizer) -> dict:
 
 
 def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
-    """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
-    key = ("first step", optimizer)
+    """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d`` (its copies share the
+    memo, so the entry holds the copy it read)."""
+    key = ("first step", optimizer, id(d))
     if key not in d.orders_memo:
         scales = first_updates(d, optimizer)
-        d.orders_memo[key] = scales, held_reading(d, scales)
-    return d.orders_memo[key]
+        d.orders_memo[key] = d, scales, held_reading(d, scales)
+    return d.orders_memo[key][1:]
 
 
 def forward_reading(d: Derivation, first_pass: bool) -> Derivation:

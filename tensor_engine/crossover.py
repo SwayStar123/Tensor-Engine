@@ -17,7 +17,7 @@ import numpy as np
 
 from . import certified
 from .assumptions import Stated
-from .errors import DerivationError
+from .errors import DerivationError, NoLimit
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
@@ -103,6 +103,11 @@ class Crossover:
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
                                  "undetermined), with a constant where determined, conservative unless exact")
+
+    @property
+    def probed(self) -> tuple:
+        """What a probe of it reads (`solve._probed_reach`): its rule's claim and terms."""
+        return self.tensor, self.quantity, self.claim, self.leading, self.dropped
 
     @property
     def exact(self) -> bool:
@@ -348,33 +353,24 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
     ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
     `provenance.along_ray`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
     value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
-    of it. ``counts``: the rule's primitive's base counts. In the limit of the ``limit_axes`` (`onset.init_reading`)
-    a term falling in one is zero, so only the others are the claim's; one rising in one has no limit (refused)."""
+    of it. ``counts``: the rule's primitive's base counts. In the limit of ``limit_axes`` (`onset.init_reading`) the
+    claim is its live terms (`crossovers`), and only they move."""
     ray = {axis: Fraction(1)}
 
     def shifted(claim, inputs, terms):
-        kinds = {(c.claim, c.leading, c.dropped)
-                 for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried
+        found = crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts, limit_axes)
+        kinds = {(c.claim, c.leading, c.dropped) for c in found if c.axis == axis} & carried
         if not kinds:
             return terms
-        if rising := [term for term in terms if any(term.get(z) > 0 for z in limit_axes)]:
-            raise DerivationError(f"{tensor}: {claim.name}'s terms {rising} rise as a zero-init parameter vanishes: "
-                                  "the claim has no limit to probe")
-        live = [not any(term.get(z) for z in limit_axes) for term in terms]
-        rates = [term.at(ray) for term in terms]
-        held = {rate for rate, alive in zip(rates, live) if alive}
-        top = max(held, default=None)
-        if limit_axes:   # the limit's crossovers only: its top live term over another live one
-            kinds = {kind for kind in kinds if kind[1] == top and kind[2] in held}
-        if not kinds:
-            return terms
+        rates = [None if v is None else v.at(ray) for v in (_limit(term, limit_axes) for term in terms)]
+        top = max(rate for rate in rates if rate is not None)
         gap = min(leading - dropped for _, leading, dropped in kinds)
         if share < 0:
-            return [term + Mono.of(**{axis: -share * gap}) if alive and rate == top else term
-                    for term, rate, alive in zip(terms, rates, live)]
+            return [term + Mono.of(**{axis: -share * gap}) if rate == top else term
+                    for term, rate in zip(terms, rates)]
         cap = top - share * gap
-        return [term + Mono.of(**{axis: cap - rate}) if alive and rate > cap else term
-                for term, rate, alive in zip(terms, rates, live)]
+        return [term + Mono.of(**{axis: cap - rate}) if rate is not None and rate > cap else term
+                for term, rate in zip(terms, rates)]
     return shifted
 
 
@@ -579,31 +575,63 @@ def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:
     return tuple(dict.fromkeys(s for c in found for s in c.stated))
 
 
-def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...]) -> list[Crossover]:
+def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...],
+               limit_axes: frozenset[str] = frozenset()) -> list[Crossover]:
     """The crossovers of the claim readings ``reads`` (`claims.core.claim_reads`) a rule made, ``counts`` its
     primitive's base counts. A dropped term k and a leading one j along an axis cross at a base size when a count fixed
     along the axis, of base value other than 1 (or unknown), has different coefficients in the two; of several leading
     terms, the earliest crossover is kept (each alone bounds the dropped term's share). A claim's count its primitive
-    gives no base for has an unknown one."""
+    gives no base for has an unknown one. In the limit of ``limit_axes`` (`onset.init_reading`) the claim is its live
+    terms at its inputs' limits (`_live`)."""
     out = []
     for claim, inputs in reads:
-        if len(claim.terms) < 2:
+        live, inputs = _live(tensor, claim, dict(inputs), limit_axes)
+        if len(live) < 2:
             continue
-        inputs = dict(inputs)
-        for axis in sorted({a for value in inputs.values() for a in value.axes}):
+        for axis in sorted({a for value in inputs.values() if value is not None for a in value.axes}):
             ray = {axis: Fraction(1)}
-            rates = [sum((c * inputs[name].at(ray) for name, c in term), Fraction(0)) for term in claim.terms]
-            top = max(rates)
-            for k, rate in enumerate(rates):
+            rates = {i: _rate(claim.terms[i], inputs, ray) for i in live}
+            top = max(rates.values())
+            for k, rate in rates.items():
                 if rate == top:
                     continue
-                found = [p for j, r in enumerate(rates) if r == top
+                found = [p for j, r in rates.items() if r == top
                          if (p := _pair(claim, inputs, ray, j, k, top - rate, counts)) is not None]
                 if found:
                     out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate,
                                          *min(found, key=lambda p: math.inf if p[1] is None else p[1]),
                                          under=(claim.identity_under,) if claim.identity_under else ()))
     return list(dict.fromkeys(out))
+
+
+def _rate(term, inputs: dict, ray: dict) -> Fraction:
+    """A claim term's exponent along ``ray``."""
+    return sum((c * inputs[name].at(ray) for name, c in term), Fraction(0))
+
+
+def _limit(v, limit_axes: frozenset[str]):
+    """``v``'s limit as the ``limit_axes`` grow faster than every other (`onset.in_limit`; None: it vanishes)."""
+    from .onset import in_limit     # cycle: onset imports solve, which imports this module
+    return in_limit(v, limit_axes) if limit_axes else v
+
+
+def _live(tensor: str, claim, inputs: dict, limit_axes: frozenset[str]) -> tuple[list[int], dict]:
+    """The indices of ``claim``'s terms live in the limit of ``limit_axes`` and its inputs there (None: vanishing): a
+    term reading a vanishing input at a positive power is zero; one reading it at a negative power, or an input with
+    no limit, has none (`NoLimit`)."""
+    limited, bare = {}, set()
+    for name, v in inputs.items():
+        try:
+            limited[name] = _limit(v, limit_axes)
+        except NoLimit:
+            bare.add(name)
+    live = []
+    for i, term in enumerate(claim.terms):
+        if any(c and (name in bare or limited[name] is None and c < 0) for name, c in term):
+            raise NoLimit(f"{tensor}: {claim.name}'s term {i} has no limit as a zero-init parameter vanishes")
+        if all(limited[name] is not None for name, c in term if c):
+            live.append(i)
+    return live, limited
 
 
 def _end(c, high: bool) -> Fraction:

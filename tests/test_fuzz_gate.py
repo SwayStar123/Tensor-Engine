@@ -17,7 +17,7 @@ from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
 from experiments.release import coord
-from tensor_engine import Graph, crossover, derive_for, onset, solve, validate
+from tensor_engine import Graph, Mono, crossover, derive_for, onset, solve, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
@@ -272,6 +272,57 @@ def test_the_coordinate_check_reads_an_init_measured_forward_row_off_the_init_re
     assert WRITE not in init.crossover_reach("width")
     assert row["predicted"] == pytest.approx(float(init.forward["write"].at({"width": Fraction(1)})))
     assert coord.compared(held).forward == init.forward != held.forward
+
+
+def test_the_init_readings_crossovers_are_the_limits():
+    """The routed write's init reading lists its crossovers in its zero-init limit: none along the limit's own axis,
+    and none of the forward rule of ``down``, which vanishes there, on any row (9c2b810: listed on write, ln_f and head,
+    which the trained derivation's listing reaches through it)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    init = onset.init_reading(d)
+
+    def down(of) -> set:
+        return {key for key, found in of.crossovers.items()
+                if any((c.tensor, c.quantity) == ("down", "forward") for c in found)}
+    assert init.limit_axes and init.forward["down"] is None
+    assert not any(c.axis in init.limit_axes for found in init.crossovers.values() for c in found)
+    assert {("forward", name) for name in ("write", "ln_f", "head")} <= down(d) and not down(init)
+
+
+NO_LIMIT_WHY = "the row has no limit as its zero-init parameters vanish"
+
+
+def test_a_row_with_no_limit_is_mixed_alone(monkeypatch):
+    """A change row of the routed write's init reading planted with no limit as ``down`` vanishes (on the reading and
+    its probes' sweeps): every crossover it lists reaches it mixed, and every other row's reach stays (9c2b810: every
+    row of the sweep mixed)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    init = onset.init_reading(d)
+    unpatched = init.crossover_reach("width")
+    key, rise = ("delta", "write"), Mono.from_dict({"zero[down]": 1})
+    rows = solve._row_scales
+    monkeypatch.setattr(solve, "_row_scales", lambda fwd, change: {
+        k: v + rise if k == key and v is not None else v for k, v in rows(fwd, change).items()})
+    reached = dataclasses.replace(init, delta={**init.delta, "write": init.delta["write"] + rise},
+                                  reach={}).crossover_reach("width")
+    assert init.limit_axes == {"zero[down]"} and reached[key]
+    assert all((r.direction, r.why) == (crossover.MIXED, NO_LIMIT_WHY) for r in reached[key])
+    assert {k: v for k, v in reached.items() if k != key} == {k: v for k, v in unpatched.items() if k != key}
+
+
+def test_a_raised_probe_diverging_in_a_zero_init_limit_is_not_hopped(monkeypatch):
+    """The routed write's init reading's raised probes derived to diverge (planted): hops are not read in its
+    zero-init limit, so every crossover's listed rows are reached mixed with that cause, and none is hopped."""
+    probed = solve._probed_rows
+
+    def diverging(along, probe):
+        return probed(along, probe) if probe is None or probe[1] > 0 else (None, {"planted": solve.DIVERGES})
+    monkeypatch.setattr(solve, "_probed_rows", diverging)
+    monkeypatch.setattr(solve, "_fixed_point", lambda along: pytest.fail("hopped in a zero-init limit"))
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reached = onset.init_reading(d).crossover_reach("width")
+    why = "its raised probe's sweep diverges (derived) and hops are not read in a zero-init limit"
+    assert reached and all((r.direction, r.why) == (crossover.MIXED, why) for found in reached.values() for r in found)
 
 
 @pytest.mark.parametrize("rows, listed", [("forward", "delta"), ("delta", "forward")])

@@ -19,6 +19,10 @@ class ScaleTooComplex(DerivationError):
     (also the only stop of a non-terminating built-share iteration, todo O2)."""
 
 
+class NoLimit(DerivationError):
+    """A reading with no limit as a parameter still zero vanishes (`onset._vanishing`, `crossover.crossovers`)."""
+
+
 class BoundedCopySum(DerivationError):
     """Assumptions reading as a CLT sum a sum over copies derived only as bounded coherent (`provenance.CopySum.bound`):
     refused; ``params``: the parameters whose gradient reads it."""
