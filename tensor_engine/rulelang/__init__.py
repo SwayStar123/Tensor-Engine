@@ -187,14 +187,12 @@ class Fail(Expr):
     name) and the named expressions ``args`` (one term each) formatted in Python; Lean raises the raw text."""
     what: str
     args: tuple[tuple[str, Expr], ...]
+    python_only: ClassVar[tuple[str, ...]] = ("args",)
 
     def __init__(self, what: str, **args: Expr):
-        for name, e in args.items():
-            effects = {type(n).__name__ for n in walk(e) if isinstance(n, (Acting, Emit, Fail, Regime, Require))}
-            if effects:
-                raise ValueError(f"Fail argument {name} must be pure, not {sorted(effects)}")
         object.__setattr__(self, "what", what)
         object.__setattr__(self, "args", tuple(args.items()))
+        _erased(self)
 
 
 @dataclass(frozen=True, eq=False)
@@ -294,7 +292,7 @@ class OnTestedInput(Expr):
     routed: Cond | None = None
     fan_in: Expr | None = None
     positions: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("fan_in", "positions")
+    python_only: ClassVar[tuple[str, ...]] = ("routed", "fan_in", "positions")
 
     def __post_init__(self):
         if self.fan_in is None and not isinstance(self.e, UpdateGains):
@@ -405,18 +403,19 @@ class Or(Cond):
     b: Cond
 
 
-# the nodes that read the op, its scales and counts, the assumptions and a claim's constants, and do nothing else (a
-# `Ref` logs what its bound value read)
+# the nodes that read the op, its scales and counts, the assumptions, a bound value and a claim's constants: none acts
+# (an effect) or reads a claim's exponents. `semantics.erased` drops what they log; a failure of theirs alone (a `Need`,
+# an effective count below one) is a rule bug (`semantics._python_only`)
 PURE = frozenset(c.__name__ for c in (And, Or, Not, Le, StrIn, Flag, Absent, Str, Unit, Input, Change, Var, Attr, Item,
-                                      Need, Sub, Sum, If, EffectiveCount))
+                                      Need, Ref, Sub, Sum, If, EffectiveCount))
 
 
 def _erased(node) -> None:
     """Refuses a `python_only` field of ``node`` reading more than `PURE` nodes: Lean erases the field, so an effect
     or a claim there would act in Python alone."""
     for name in node.python_only:
-        field = getattr(node, name)
-        if field is not None and (found := sorted({type(n).__name__ for n in walk(field)} - PURE)):
+        found = sorted({type(n).__name__ for child in _children(node, name) for n in walk(child)} - PURE)
+        if found:
             raise TypeError(f"{type(node).__name__}.{name} reads {', '.join(found)}: Lean erases it, so it may hold "
                             "no effect or claim")
 
@@ -595,9 +594,17 @@ def walk(node, lean: bool = False):
     reads (not a node's `python_only` fields)."""
     yield node
     skipped = getattr(node, "python_only", ()) if lean else ()
-    for name, value in vars(node).items():
-        for child in (value if isinstance(value, tuple) else (value,)):
-            if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
-                child = child[1]
-            if name not in skipped and isinstance(child, (Expr, Cond, Str)):
+    for name in vars(node):
+        if name not in skipped:
+            for child in _children(node, name):
                 yield from walk(child, lean)
+
+
+def _children(node, name: str):
+    """The nodes field ``name`` of ``node`` holds."""
+    value = getattr(node, name)
+    for child in (value if isinstance(value, tuple) else (value,)):
+        if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
+            child = child[1]
+        if isinstance(child, (Expr, Cond, Str)):
+            yield child

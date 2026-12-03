@@ -884,8 +884,6 @@ RULELANG = {
         lambda e, init, grown: rulelang.Acting(e, init, grown, True), (rulelang.Cat(X, X), (0,), (1,)),
         [(X, (0,), (1,)), (rulelang.Cat(X, X), (0,), (0,)), (rulelang.Cat(X, X), (0,), (5,))],
         (TypeError, ValueError, ValueError)),
-    "tensor_engine.rulelang:Fail.__init__": guards(lambda arg: rulelang.Fail("w", a=arg), (X,),
-                                                   [(rulelang.Fail("inner"),)]),
     "tensor_engine.rulelang:RuleSet.__post_init__": guards(
         lambda first: rulelang.RuleSet("r", X, X, rulelang.Each(X, first)), (0,), [(1,)]),
 }

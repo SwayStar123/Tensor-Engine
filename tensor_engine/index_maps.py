@@ -246,7 +246,8 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
     from .primitives.base import pairwise_contractions
-    axis, count, sequence = _related(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins])
+    axis, count, sequence = _related(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins],
+                                     _together(op, ins))
     recorded = None if pairwise_contractions(op.output) else layout_positions(op.output, analysis)
     rule, layout = absolute(count), absolute(recorded)
     if rule is not None and layout is not None and rule.source is None and rule != layout:
@@ -268,9 +269,10 @@ def _recorded_axis(t: Tensor):
     return entry if isinstance(entry, tuple) else None
 
 
-def _related(m: IndexMap, ins: list[Extent]) -> tuple:
+def _related(m: IndexMap, ins: list[Extent], together: bool) -> tuple:
     """(axis, count, sequence) the relations give: a positions concat's parts' sum, a pool's blocks, a slice's kept
-    positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's; one's)."""
+    positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's, their count
+    where they lie along the same axes, ``together``; one's)."""
     from .counts import POSITION_FREE, broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
@@ -295,10 +297,24 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     kept = [i for i, x in enumerate(m.inputs) if x.keeps]
     if kept and len(kept) == len(ins):
         positioned = [e for e in ins if e.count != POSITION_FREE]
-        return _broadcast(axes), broadcast(counts), bool(positioned) and all(e.sequence for e in positioned)
+        count = broadcast(counts) if together else None
+        return _broadcast(axes), count, bool(positioned) and all(e.sequence for e in positioned)
     if len(kept) == 1:
         return ins[kept[0]]
     return NOT_DERIVED
+
+
+def _together(op: Op, ins: list) -> bool:
+    """Whether ``op``'s inputs with positions have them along the same axes, so an op keeping every input's positions
+    has the count they share: at most one has positions, each has one position axis (the default layout's, or its
+    own's only one), or their layouts' position entries are the same. Else an axis of one may broadcast over
+    another's, and no extent is tracked per later axis."""
+    from .counts import POSITION_FREE, layout_lead
+    from .lipschitz import layout_of
+    placed = [x for x, e in zip(op.inputs, ins) if e is None or e.count != POSITION_FREE]
+    leads = [("mul", None) if layout_of(x) is None else layout_lead(x) for x in placed]
+    return len(placed) <= 1 or None not in leads and (
+        all(len(lead) == 2 for lead in leads) or all(lead == leads[0] for lead in leads))
 
 
 def _broadcast(axes: list):

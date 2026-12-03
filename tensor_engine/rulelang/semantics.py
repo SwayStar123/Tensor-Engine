@@ -11,7 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import (effect_regimes, gradient_of, held_readings, log_held, read_under, requiring,
-                           unattributed)
+                           unattributed, unlogged)
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -370,7 +370,8 @@ class _InputNames:
 
 
 def _eval_Fail(node, env) -> list:
-    named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
+    with erased():
+        named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
     raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op),
                                            **named))
 
@@ -426,10 +427,31 @@ def unrecorded():
         _recording[:] = saved
 
 
+@contextlib.contextmanager
+def erased():
+    """Evaluation of fields Lean erases (`python_only`): no branch of them is recorded and no reading in them logged
+    or attributed, so they decide what Python states and nothing else."""
+    with unrecorded(), unlogged(), unattributed():
+        yield
+
+
+def _python_only(node, env, read):
+    """``read()``, the values of ``node``'s fields Lean erases (`erased`). A refusal, a missing quantity or a term
+    count there that the node's reading ``e`` (which Lean reads) does not share would be Python's alone: a rule bug,
+    raised as one."""
+    try:
+        with erased():
+            return read()
+    except (DerivationError, KeyError, ValueError) as error:
+        evaluate(node.e, env)
+        raise RuntimeError(f"{env.op.kind} {env.op.output.name}: a field of {type(node).__name__} that Lean erases "
+                           f"fails where its reading does not: {error!r}") from error
+
+
 def _eval_Under(node, env) -> list:
-    with unrecorded():
-        count = None if node.over is None else _one(evaluate(node.over, env), "summed count")
-        stated = node.where is None or holds(node.where, env)
+    count, stated = _python_only(node, env, lambda: (
+        None if node.over is None else _one(evaluate(node.over, env), "summed count"),
+        node.where is None or holds(node.where, env)))
     if stated:
         read_under(*node.stated, over=count)
     return evaluate(node.e, env)
@@ -446,15 +468,15 @@ def _eval_UpdateGains(node, env) -> list:
 
 
 def _eval_OnTestedInput(node, env) -> list:
+    routed = _python_only(node, env, lambda: node.routed is not None and holds(node.routed, env))
     if node.fan_in is not None:
-        with unrecorded():
-            fan_in = _one(evaluate(node.fan_in, env), "fan_in")
-            positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
-        routed = node.routed is not None and holds(node.routed, env)
+        fan_in, positions = _python_only(node, env, lambda: (
+            _one(evaluate(node.fan_in, env), "fan_in"),
+            ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")))
         read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
+    read_under(*rules.tested_use_stated(how, positions, fan_in, routed))
     return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
 
 
