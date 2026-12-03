@@ -20,6 +20,7 @@ from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, Limi
                                   UnsupportedMeasurementError)
 from tensor_engine.model_zoo import models
 from tensor_engine.torch_model import MissingBaseDepth
+from tensor_engine.scalar_maps import scalar_moments
 from tensor_engine.tp.reference import limit_reference
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
@@ -221,8 +222,8 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
 
 
 @pytest.mark.parametrize("call, message", [
-    (lambda c, f: c.scalar_moments("f", f, 0.0, 0.5), "f: the correlation is undefined at zero input RMS"),
-    (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
+    (lambda c, f: scalar_moments("f", f, 0.0, 0.5), "f: the correlation is undefined at zero input RMS"),
+    (lambda c, f: scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
     (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
      "relu: the correlation is undefined at zero input RMS"),
 ], ids=["zero-rms", "zero-moment", "derivative-zero-rms"])

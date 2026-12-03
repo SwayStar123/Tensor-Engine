@@ -4,23 +4,26 @@ An op reading as independent two operands computed from one tensor z by scalar f
 (`Primitive.scalar_function`: x + gelu(x), relu(u) * relu(u), tanh(a / 2) * sigmoid(a)) outputs y = F(z) entrywise.
 z must be a zero-mean Gaussian at init in the width limit with one variance at every position (`Primitive.law`: a
 random matrix's product over a growing side, plus independent Gaussian biases; GAUSSIAN_SOURCE). E[F(z)^2] and the
-correlation of F(z) across positions are then Gaussian expectations: the quadrature of `act.predict`
-(`constants.scalar_moments`: ~1e-12 relative for F smooth at z's scale; a sharp feature costs more, 6e-9 in the RMS
-and 5e-7 in the correlation of z tanh(100 z); act_corr's error at a kink), with F evaluated by the ops' own executors.
+correlation of F(z) across positions are then Gaussian expectations: composite Gauss-Legendre estimates
+(`scalar_moments`, `quadrature`: ~1e-12 relative for F smooth at z's scale; a sharp feature costs more, 6e-9 in the
+RMS and 5e-7 in the correlation of z tanh(100 z)), F evaluated by the ops' own executors, which no declared form covers.
 A kinked op's input must be affine in z (`Primitive.affine` ops only), so its kinks pull back to z exactly. Only init
 moments: first-step constants still reject (`step_constants`).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .assumptions import Stated
+from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import of
 from .provenance import InitProvenance
+from .quadrature import gaussian_mean, nodes
 
 if TYPE_CHECKING:
     import torch
@@ -30,8 +33,8 @@ GAUSSIAN_SOURCE = Stated(
     "an init moment computed as one scalar function of one tensor z (`scalar_maps`) reads z per entry as Gaussian with "
     "one variance at every position: its width limit (a random matrix's product over a growing side of a steady input, "
     "a graph input's growing features read as i.i.d., or a one-hot lookup's rows), approximate at finite width; across positions as jointly Gaussian at z's correlation, "
-    "which a lookup's z is not (two positions holding one token hold one row; todo 10.1); its moments are SciPy "
-    "quadrature estimates, not certified (`constants.scalar_moments`)")
+    "which a lookup's z is not (two positions holding one token hold one row; todo 10.1); its moments are composite "
+    "Gauss-Legendre estimates, not enclosed (`scalar_maps.scalar_moments`)")
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,6 @@ class ScalarMap:
 
     def moments(self, z: tuple[float, float], ctx, op_scale) -> tuple[float, float]:
         """The found op's (RMS, cross-position correlation) for the source's ``z``."""
-        from .constants import scalar_moments
         out = self.ops[-1].output
 
         def f(x):
@@ -111,3 +113,41 @@ def scalar_map_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> ScalarMap
     if any(of(o).scalar_function(o) and o.inputs[0] not in affine for o in ops):
         return None
     return ScalarMap(source, ops)
+
+
+# at most `NODES` nodes per axis of the two-dimensional rule (its cost is their square)
+NODES = 20_000
+
+
+def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = ()) -> tuple[float, float]:
+    """(RMS, correlation E f(x) f(y) / E f^2) of a vectorised scalar function ``f`` (``label`` names it in errors) not
+    smooth at the inputs ``points``, x, y ~ N(0, input_rms^2) with correlation ``rho``: `quadrature.gaussian_mean` and
+    its two-dimensional tensor rule, refused past `NODES` nodes per axis."""
+    if not -1.0 <= rho <= 1.0:
+        raise ValueError(f"{label}: rho must be in [-1, 1], got {rho}")
+    r = abs(input_rms)
+    if r == 0:
+        value = abs(float(f(np.zeros(1))[0]))
+        if value == 0:
+            raise DerivationError(f"{label}: the correlation is undefined at zero input RMS")
+        return value, 1.0
+    breaks = tuple(x / r for x in points)
+    ms = gaussian_mean(lambda z: f(r * z) ** 2, 1.0 / r, breaks)
+    if ms == 0:
+        raise DerivationError(f"{label}: the correlation is undefined: second moment zero")
+    if rho == 1:
+        return math.sqrt(ms), 1.0
+    if rho == -1:
+        return math.sqrt(ms), gaussian_mean(lambda z: f(r * z) * f(-r * z), 1.0 / r, breaks) / ms
+    zs, weights = nodes(1.0 / r, breaks)
+    if len(zs) > NODES:
+        raise DerivationError(f"{label}: the correlation at input RMS {r} needs {len(zs)} quadrature nodes per axis, "
+                              f"over the budget {NODES}")
+    conditional = math.sqrt(1.0 - rho * rho)
+    cross, tile = 0.0, 1024
+    for first in range(0, len(zs), tile):
+        z1, w1 = zs[first:first + tile, None], weights[first:first + tile, None]
+        for second in range(0, len(zs), tile):
+            z2, w2 = zs[None, second:second + tile], weights[None, second:second + tile]
+            cross += float(np.sum(w1 * w2 * f(r * z1) * f(r * (rho * z1 + conditional * z2))))
+    return math.sqrt(ms), cross / ms

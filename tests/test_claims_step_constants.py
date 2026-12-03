@@ -109,7 +109,7 @@ def test_the_engine_functions_read_the_claims_they_apply():
 # ----- step_gaussian_atoms ------------------------------------------------------------------------------------------------
 
 def test_gaussian_atoms_by_quadrature():
-    from tensor_engine.constants import gaussian_mean
+    from tensor_engine.quadrature import gaussian_mean
     assert gaussian_mean(np.abs) == pytest.approx(SIGN_MEAN.value, rel=1e-13)
     assert gaussian_mean(lambda z: z ** 2) == pytest.approx(1.0, rel=1e-13)
     assert gaussian_mean(lambda z: z * np.sign(z)) == pytest.approx(SIGN_MEAN.value, rel=1e-13)
