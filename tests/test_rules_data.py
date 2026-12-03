@@ -954,16 +954,40 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
                      include_provenance=True)
 
 
+def _one_ablation(monkeypatch, d, label) -> list:
+    """`rules_data._ablations` restricted to ``label``, one of ``d``'s; returns what `_provenance` re-derives."""
+    every = rules_data._ablations
+    assert label in dict(every(d))
+    monkeypatch.setattr(rules_data, "_ablations", lambda x: [(k, a) for k, a in every(x) if k == label])
+    derived, rederive = [], rules_data._rederive
+    monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: derived.append(rederive(*args, **kwargs))
+                        or derived[-1])
+    return derived
+
+
 def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
     """two_stage_stack's derivation holds merge's init (an issue every alternative inherits): a knob whose alternative
     moves nothing and adds no diagnostic of its own is charged to no coefficient."""
     label = "assumption:structures:b.up:0"
     d = derive_for(two_stage_stack(), ADAM)
-    assert _diagnostics(d)
-    every = rules_data._ablations
-    monkeypatch.setattr(rules_data, "_ablations", lambda x: [(k, a) for k, a in every(x) if k == label])
+    derived = _one_ablation(monkeypatch, d, label)
     found, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    (ablated,) = derived
+    assert _diagnostics(ablated) and set(_diagnostics(ablated)) <= set(_diagnostics(d))     # inherited, and only that
     assert label not in requires and not any(labels for entries in found.values() for labels in entries.values())
+
+
+def test_a_knob_changing_an_entry_s_status_is_charged_where_no_value_moves(monkeypatch):
+    """Deriving merge's built share (`propagation:merge:None`) frees its init from the per-axis product kept, which
+    qualified merge's coefficients (`Rule.qualified_by`): its lr, eps and decay keep their values but no longer their
+    premise, so they rest on the knob."""
+    d = derive_for(two_stage_stack(), ADAM)
+    rules = parameterize(d, ADAM)
+    derived = _one_ablation(monkeypatch, d, "assumption:propagation:merge:None")
+    found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived)
+    assert rules["merge"].qualified_by and not changed.qualified_by and changed.lr == rules["merge"].lr
+    assert all("assumption:propagation" in found["merge"][c] for c in ("multiplier", "lr", "eps", "weight_decay"))
 
 
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):

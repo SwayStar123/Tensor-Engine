@@ -432,7 +432,6 @@ def _diagnostics(derivation: Derivation) -> list[str]:
     return diagnostics
 
 
-# a knob whose alternative is not derived (``requires``) is charged to every coefficient with a value (`_provenance`)
 PROVENANCE_METHOD = "single-toggle ablation; a knob whose alternative is not derived rests every coefficient on it"
 
 
@@ -440,12 +439,13 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
                 run: DecayRun | None) -> tuple[dict, dict]:
     """By rule and coefficient, the knobs (`_ablations`, of the derivation and of each pretraining run) whose
-    single-toggle ablation moves it, each applied wherever it is a knob: the derivation's and each run's own resolved
-    assumptions, their derived shares derived again (`_shares_rederived`: a knob may move them); and by knob, what its
-    alternative could not derive: a refusal (a bounded copy sum included) or a diagnostic the derivation itself does
-    not have. Every coefficient with a value then rests on that knob (it is not shown not to; a coefficient the rule
-    does not have, None, rests on nothing). Pretraining runs with runs of their own leave every coefficient's not
-    computed: a nested run's baseline would not reproduce from its resolved assumptions."""
+    single-toggle ablation moves it (its value, or its rule's refusals or qualifying premises, which set the entry's
+    status), each applied wherever it is a knob: the derivation's and each run's own resolved assumptions, their derived
+    shares derived again (`_shares_rederived`: a knob may move them); and by knob, what its alternative could not
+    derive: a refusal (a bounded copy sum included) or a diagnostic the derivation itself does not have. Every
+    coefficient with a value then rests on that knob (it is not shown not to; a coefficient the rule does not have,
+    None, rests on nothing). Pretraining runs with runs of their own leave every coefficient's not computed: a nested
+    run's baseline would not reproduce from its resolved assumptions."""
     if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
         why = (f"not computed: the pretraining runs of {nested} have their own, whose baseline a re-derivation from "
                "resolved assumptions would not reproduce")
@@ -489,7 +489,11 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         for name, rule in rules.items():
             if name not in changed:
                 raise ValueError(f"provenance ablation {label} omitted parameter {name!r}")
-            rests_on(dependency, [(name, c) for c in COEFFICIENTS if getattr(rule, c) != getattr(changed[name], c)])
+            other = changed[name]
+            if rule.refused != other.refused or rule.qualified_by != other.qualified_by:      # the entries' status
+                rests_on(dependency, [(name, c) for c in COEFFICIENTS
+                                      if getattr(rule, c) is not None or getattr(other, c) is not None])
+            rests_on(dependency, [(name, c) for c in COEFFICIENTS if getattr(rule, c) != getattr(other, c)])
     dependencies = {name: {coefficient: tuple(labels) for coefficient, labels in entries.items()}
                     for name, entries in result.items()}
     return dependencies, requires

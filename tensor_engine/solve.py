@@ -96,8 +96,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
-                     ScaleTooComplex)
+from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
@@ -8154,9 +8153,8 @@ def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
     nor mean-zero (`provenance.CopySum.bound`): the rules would read it as a CLT sum, not derived. As
     `_check_averages`."""
     if bound := [c for c in copy_sums(graph) if c.bound and not reads_copies_coherent(c, assumptions)]:
-        raise BoundedCopySum(f"{bound[0].bound}; init_coherent leaves it out, reading it as a CLT sum (leave "
-                             "init_coherent None to read it coherent, a stated upper bound)",
-                             frozenset().union(*(copy_sum_readers(graph, c.site) for c in bound)))
+        raise DerivationError(f"{bound[0].bound}; init_coherent leaves it out, reading it as a CLT sum (leave "
+                              "init_coherent None to read it coherent, a stated upper bound)")
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
