@@ -282,27 +282,23 @@ def test_the_sink_claim_is_the_executed_ops_backward():
     assert (jb.numpy() ** 2).sum() == pytest.approx(sink_weight ** 2 * (p ** 2).sum(), rel=1e-12)
 
 
-def _diagonal(visible, keep=None):
-    """`sink_moments`' M_tt at independent unit values, the row law's moment tables kept at the keys ``keep`` (None:
-    all) and zero elsewhere."""
-    tables = softmax.row_moments.__wrapped__
-
-    def kept(*args):
-        return {key: value if keep is None or key == keep else 0.0 for key, value in tables(*args).items()}
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(softmax, "row_moments", kept)
-        return np.diag(sink_softmax.sink_moments(row_law(visible, 1.3, 4, sink=0.0), np.eye(len(visible)))[0])
-
-
 def test_the_sink_moments_diagonal_is_the_claims_part_two_on_the_row_law():
     """`sink_moments`' M_tt at independent unit values is E[p_sink^2 Sum p^2] (claim part 2), p_sink = 1 - Sum p: the row
-    law's patterns against the polynomial's exact expectation. M is linear in the moment tables, each within `BUDGET` of
-    its value, so it lies within BUDGET Sum_k |M(table k alone)| of the exact law's; the polynomial within its bound."""
+    law's patterns against the polynomial's exact expectation. M is a sum of `RowLaw.expect` results, each entry of each
+    within `BUDGET` of that result's largest entry (or refused), so M within BUDGET times the sum of those largest
+    entries; the polynomial within its bound."""
     visible = np.tril(np.ones((5, 5), dtype=bool))
-    within = _diagonal(visible)
-    keys = softmax.row_moments(5, 0, 1.3, 4, 0.0)
-    spread = BUDGET * sum(np.abs(_diagonal(visible, key)) for key in keys)
+    largest, expect = [], softmax.RowLaw.expect
+
+    def recorded(self, *args):
+        found = expect(self, *args)
+        largest.append(np.abs(found).max(initial=0.0))
+        return found
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(softmax.RowLaw, "expect", recorded)
+        within = np.diag(sink_softmax.sink_moments(row_law(visible, 1.3, 4, sink=0.0), np.eye(len(visible)))[0])
+    spread = BUDGET * sum(largest)
     sink_weight = PowerSums(((1.0, ()),)) - power_sum(1)
     for t in range(5):
         exact = (sink_weight * sink_weight * power_sum(2)).expect(Row(t + 1, 0, 1.3, 0.0))
-        assert abs(within[t] - exact.value) <= spread[t] + exact.bound
+        assert abs(within[t] - exact.value) <= spread + exact.bound

@@ -12,14 +12,15 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError, LimitRefusal, QuadratureRefused
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..softmax_moments import PowerSums, Row, mobius, moment, power_sum, set_partitions
+from ..float_intervals import Box
+from ..softmax_moments import BUDGET, Certified, PowerSums, Row, mobius, moment, power_sum, set_partitions
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
@@ -376,27 +377,44 @@ def _integer_partitions(n: int, largest: int | None = None):
 
 
 @lru_cache(maxsize=None)
-def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:
-    """E[q_1^l_1 ... q_s^l_s c^e] up to ``degree``, keyed (l descending, e): q the weights of distinct Gaussian keys,
-    c the constant keys' common weight (equal scores); 0 where a row has fewer than s Gaussian keys or no constant key.
-    Exact (`softmax_moments.moment`)."""
+def row_tables(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:
+    """E[q_1^l_1 ... q_s^l_s c^e] up to ``degree``, keyed (l descending, e), enclosed (`softmax_moments.moment`, each
+    within `BUDGET` or refused): q the weights of distinct Gaussian keys, c the constant keys' common weight (equal
+    scores); 0 where a row has fewer than s Gaussian keys or no constant key."""
     row = Row(gaussian, constant, score_rms, sink)
-    return {(parts, e): moment(row, parts, e).checked(f"softmax row moment {parts, e} of {row}") if constant or not e
-            else 0.0
-            for total in range(degree + 1) for e in range(total + 1) for parts in _integer_partitions(total - e)}
+    found = {}
+    for total in range(degree + 1):
+        for e in range(total + 1):
+            for parts in _integer_partitions(total - e):
+                table = moment(row, parts, e) if constant or not e else Certified(0.0, 0.0)
+                table.checked(f"softmax row moment {parts, e} of {row}")
+                found[parts, e] = table
+    return found
+
+
+def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:
+    """`row_tables`' values."""
+    return {key: table.value for key, table in row_tables(gaussian, constant, score_rms, degree, sink).items()}
 
 
 def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None) -> dict:
     """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of Gaussian positions into blocks of
-    ``sizes``: the weight `RowLaw.expect` gives the sum with sigma's equalities and no distinctness."""
-    m = row_moments(gaussian, constant, score_rms, degree, sink)
-    return {(sizes, e): sum(mobius(split) * m[tuple(sorted((len(b) for r in split for b in r), reverse=True)), e]
-                            for split in itertools.product(*(tuple(set_partitions(tuple(range(s)))) for s in sizes)))
-            for sizes, e in m}
+    ``sizes``, enclosed from `row_tables`: the weight `RowLaw.expect` gives the sum with sigma's equalities and no
+    distinctness. Its differences cancel where the scores spread little, so a kappa can be far wider than its tables."""
+    m = row_tables(gaussian, constant, score_rms, degree, sink)
+    found = {}
+    for sizes, e in m:
+        kappa = Box.of(0.0)
+        for split in itertools.product(*(tuple(set_partitions(tuple(range(s)))) for s in sizes)):
+            table = m[tuple(sorted((len(b) for r in split for b in r), reverse=True)), e]
+            if table.hi != 0:                   # an exact zero (too few keys of a class) adds no rounding
+                kappa = kappa + table.box() * float(mobius(split))
+        found[sizes, e] = Certified(float(kappa.lo), float(kappa.hi))
+    return found
 
 
 def mean_sum_p2(keys: int, score_rms: float) -> float:
-    """E Sum p^2 over a row of ``keys`` i.i.d. Gaussian scores (exact, `softmax_moments.expect`)."""
+    """E Sum p^2 over a row of ``keys`` i.i.d. Gaussian scores (enclosed within `BUDGET`, `PowerSums.expect`)."""
     row = Row(keys, 0, score_rms)
     return power_sum(2).expect(row).checked(f"E Sum p^2 of {row}")
 
@@ -418,8 +436,9 @@ def _union(pairs):
 class RowLaw:
     """Independent softmax rows over each query row's visible keys in two classes, each exchangeable: Gaussian keys (scores
     i.i.d. N(0, score_rms_t^2)) and constant keys (score exactly 0, so one common weight); a sink logit's weight is
-    dropped. Every expectation is exact under this law: the moment tables (`row_moments`) carry certified bounds below
-    `softmax_moments.BUDGET`. Built by `row_law`."""
+    dropped. `expect` carries the moment tables' enclosures (`row_tables`) through its Moebius sums to a bound on each
+    entry's error, refusing past `BUDGET` of the result's largest entry; its einsums are float sums. Built by
+    `row_law`."""
     visible: np.ndarray             # (rows, keys) bool
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool
@@ -440,36 +459,48 @@ class RowLaw:
 
     @cached_property
     def _coefficients(self) -> dict:
+        """Per pattern and row: kappa's midpoint, |midpoint| + its half-width and |midpoint|, stacked (`expect`)."""
         tables = {row: _pattern_coefficients(*row, self.degree, self.sink) for row in set(self.compositions)}
-        return {key: np.array([tables[row][key] for row in self.compositions]) for key in tables[self.compositions[0]]}
+        found = {}
+        for key in tables[self.compositions[0]]:
+            kappa = [tables[row][key] for row in self.compositions]
+            middle = np.array([k.value for k in kappa])
+            found[key] = np.stack([middle, np.abs(middle) + np.array([k.bound for k in kappa]), np.abs(middle)])
+        return found
 
-    def _patterns(self, row: str, keys: str):
-        """Per class assignment of ``keys`` and partition sigma of its Gaussian positions: the einsum factors (coefficient,
-        class masks) and the letters sigma merges."""
+    def _patterns(self, row: str, keys: str, stack: str):
+        """Per class assignment of ``keys`` and partition sigma of its Gaussian positions: the einsum factors
+        (coefficient stacked along ``stack``, class masks) and the letters sigma merges."""
         for constant in itertools.product(list(self._masks), repeat=len(keys)):
             gaussian = tuple(i for i, c in enumerate(constant) if not c)
             for blocks in set_partitions(gaussian):
                 sizes = tuple(sorted(map(len, blocks), reverse=True))
-                factors = [(self._coefficients[sizes, sum(constant)], row)]
+                factors = [(self._coefficients[sizes, sum(constant)], stack + row)]
                 factors += [(self._masks[False], row + keys[b[0]]) for b in blocks]
                 factors += [(self._masks[True], row + keys[i]) for i, c in enumerate(constant) if c]
                 yield factors, [(keys[b[0]], keys[i]) for b in blocks for i in b[1:]]
 
     def expect(self, groups, operands, out: str) -> np.ndarray:
         """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
-        (row letter, key letters) is one row's weights at those keys, rows of different groups independent."""
+        (row letter, key letters) is one row's weights at those keys, rows of different groups independent. Each
+        pattern's kappas are summed three ways along a stacking letter: at their midpoints, and with |operands| at
+        |midpoint| + half-width and at |midpoint|, whose difference bounds the result's error from the tables'
+        widths."""
         if any(len(keys) > self.degree for _, keys in groups):
             raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
-        extent = {letter: a.shape[i] for a, s in operands for i, letter in enumerate(s)}
+        used = set(out).union(*(s for _, s in operands), *(row + keys for row, keys in groups))
+        stack = min(set(string.ascii_letters) - used)
+        extent = {letter: np.shape(a)[i] for a, s in operands for i, letter in enumerate(s)}
+        operands = [(np.stack([np.asarray(a), np.abs(a), np.abs(a)]), stack + s) for a, s in operands]
         extent |= {row: len(self.visible) for row, _ in groups}
         extent |= {key: self.visible.shape[1] for _, keys in groups for key in keys}
-        total = np.zeros([extent[letter] for letter in out])        # no pattern at all when no row sees a key
-        for patterns in itertools.product(*(self._patterns(row, keys) for row, keys in groups)):
+        total = np.zeros([3] + [extent[letter] for letter in out])      # no pattern at all when no row sees a key
+        for patterns in itertools.product(*(self._patterns(row, keys, stack) for row, keys in groups)):
             find = _union([pair for _, merges in patterns for pair in merges])
             ops = [(a, "".join(map(find, s))) for a, s in [*operands, *(f for factors, _ in patterns for f in factors)]]
             size = {letter: a.shape[i] for a, s in ops for i, letter in enumerate(s)}
             fresh = iter(sorted(set(string.ascii_letters) - set(size) - set(out)))
-            target = ""
+            target = stack
             for letter in map(find, out):           # a letter sigma merged into another output: its diagonal
                 if letter in target:
                     new = next(fresh)
@@ -477,7 +508,12 @@ class RowLaw:
                     letter = new
                 target += letter
             total = total + np.einsum(f"{','.join(s for _, s in ops)}->{target}", *(a for a, _ in ops), optimize=True)
-        return total
+        value, error = total[0], total[1] - total[2]
+        if not np.all(error <= BUDGET * np.abs(value).max(initial=0.0)):
+            raise QuadratureRefused(f"expectation of {groups} under the row law: the moment tables' widths reach "
+                                    f"{error.max() / np.abs(value).max(initial=0.0):.3g} of its largest entry, past "
+                                    f"{BUDGET:g}")
+        return value
 
     def across(self, left: str, right: str, operands, out: str) -> np.ndarray:
         """`expect` over pairs of distinct rows t != u (letters t, u): ``left``'s weights in row t, ``right``'s in row u."""

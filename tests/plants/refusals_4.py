@@ -27,7 +27,8 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Ide
 from tensor_engine.capture import Law
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
-from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, QuadratureRefused,
+                                  UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, _by_cells, _eliminated, _least, _Parametric, bounded
 from tensor_engine.formats import E4M3, MXFP8_E4M3
@@ -37,6 +38,7 @@ from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param
 from tensor_engine.precision.quantity import Open, Quantity
 from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions, loss_scale
 from tensor_engine.primitives import of
+from tensor_engine.primitives import softmax as softmax_primitive
 from tensor_engine.primitives.base import MASKED, ZERO
 from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
@@ -49,6 +51,7 @@ from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_st
                                               row_law, row_visibility, softmax, softmax_pairs)
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
+from tensor_engine.softmax_moments import Certified
 from tensor_engine.step_constants import Coupling, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -403,11 +406,25 @@ def _traced_keymask(on_features: bool):
 
 
 ROWS = np.ones((2, 3), dtype=bool)
+TABLES = softmax_primitive.row_tables
+
+
+def _wide_tables(*args):
+    """The row law's moment tables widened to 1e-6 of their values."""
+    return {key: Certified(table.value * (1 - 1e-6), table.value * (1 + 1e-6))
+            for key, table in TABLES(*args).items()}
+
+
+def _row_expectation(tables=None):
+    with mock.patch.object(softmax_primitive, "row_tables", tables or TABLES):
+        return row_law(ROWS, 1.0, 2).expect((("t", "ab"),), [], "")
+
 
 ATTENTION = {
-    "tensor_engine.primitives.softmax:RowLaw.expect": Plant(
-        lambda: row_law(ROWS, 1.0, 2).expect((("t", "abc"),), [], ""),
-        lambda: row_law(ROWS, 1.0, 2).expect((("t", "ab"),), [], ""), raises=ValueError),
+    "tensor_engine.primitives.softmax:RowLaw.expect": (
+        Plant(lambda: row_law(ROWS, 1.0, 2).expect((("t", "abc"),), [], ""),
+              lambda: row_law(ROWS, 1.0, 2).expect((("t", "ab"),), [], ""), raises=ValueError),
+        Plant(lambda: _row_expectation(_wide_tables), _row_expectation, raises=QuadratureRefused)),
     "tensor_engine.primitives.softmax:Softmax.limit": Plant(lambda: _softmax_limit(True), lambda: _softmax_limit(False),
                                                             raises=LimitRefusal),
     "tensor_engine.primitives.softmax:Softmax.softmax": Plant(

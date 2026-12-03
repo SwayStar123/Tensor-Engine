@@ -40,6 +40,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from ..capture import Law, averaged
+from ..claims import WEIGHTED_SUM_FOURTH_MOMENT
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..softmax_moments import Row, power_sum
@@ -592,9 +593,10 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
 
 def slot_polynomials(variances: tuple, kappa: float) -> tuple:
     """(output, weight, logit factor) x (second, fourth moment) of one row as polynomials in its weights' power sums
-    P_k(w) = Sum_s w_s p_s^k: for the output c = p sigma, s2 = P_2(v), s4 = P_4(v^2) and fourth 3 s2^2 + (kappa - 3) s4;
-    for slot s's logit factor c_k = p_s (delta_sk - p_k) sigma_k, Sum_k c_k^2 = p_s^2 (v_s (1 - 2 p_s) + s2) and Sum_k c_k^4
-    = v_s^2 p_s^4 ((1 - p_s)^4 - p_s^4) + p_s^4 s4, summed over the slots."""
+    P_k(w) = Sum_s w_s p_s^k, the fourth moments by claims.WEIGHTED_SUM_FOURTH_MOMENT (a (Sum c^2)^2 + b Sum c^4, its
+    coefficients read at (1, 0) and (0, 1), so it sums over slots): for the output c = p sigma, Sum c^2 = s2 = P_2(v)
+    and Sum c^4 = s4 = P_4(v^2); for slot s's logit factor c_k = p_s (delta_sk - p_k) sigma_k, Sum_k c_k^2 = p_s^2 (v_s
+    (1 - 2 p_s) + s2) and Sum_k c_k^4 = v_s^2 p_s^4 ((1 - p_s)^4 - p_s^4) + p_s^4 s4, summed over the slots."""
     v, squared = variances, tuple(x * x for x in variances)
     s2, s4 = power_sum(2, v), power_sum(4, squared)
     p2, p4 = power_sum(2), power_sum(4)
@@ -602,8 +604,10 @@ def slot_polynomials(variances: tuple, kappa: float) -> tuple:
                       + 2 * s2 * (power_sum(4, v) - 2 * power_sum(5, v)) + p4 * s2 * s2)
     quartic = (power_sum(4, squared) - 4 * power_sum(5, squared) + 6 * power_sum(6, squared)
                - 4 * power_sum(7, squared) + p4 * s4)
-    return ((s2, 3 * s2 * s2 + (kappa - 3) * s4), (p2, p4),
-            (s2 - 2 * power_sum(3, v) + p2 * s2, 3 * energy_squared + (kappa - 3) * quartic))
+    squared_part = WEIGHTED_SUM_FOURTH_MOMENT.formula(1.0, 0.0, kappa)
+    fourth_part = WEIGHTED_SUM_FOURTH_MOMENT.formula(0.0, 1.0, kappa)
+    return ((s2, squared_part * s2 * s2 + fourth_part * s4), (p2, p4),
+            (s2 - 2 * power_sum(3, v) + p2 * s2, squared_part * energy_squared + fourth_part * quartic))
 
 
 def _slot_moments(row: Row, variances: tuple, kappa: float) -> np.ndarray:
