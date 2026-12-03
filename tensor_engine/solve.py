@@ -61,6 +61,7 @@ from typing import NamedTuple
 import copy
 import itertools
 import math
+import re
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -2657,17 +2658,25 @@ def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
         return [] if op.param is None else [("param", op.param.name)]
     if direction == "backward":
         head, named, _ = role.partition(": ")
-        return [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
-    operands = rules.operands(op)
+        found = [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
+        if not found:
+            raise ValueError(f"{op.output.name}: backward role {key[4]!r} names no input of {names}")
+        return found
+    assert direction == "delta", key
+    return [("delta", out)] if all(_change_live(d, op, names, token.rpartition("*")[2])
+                                   for token in re.split("[+-]", role)) else []
 
-    def live(token: str) -> bool:
-        token = token.rpartition("*")[2]
-        if token == "mu":
-            return op.param is not None and op.param.trainable
-        if token.startswith("dx"):
-            return d.delta.get(operands[names.index(token[2:])].name) is not None
+
+def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> bool:
+    """Whether a change role's ``token`` is live: ``mu`` a trainable parameter's, ``dx<name>`` an operand's that
+    changes; any other token reads no change."""
+    if token == "mu":
+        return op.param is not None and op.param.trainable
+    if not token.startswith("dx"):
         return True
-    return [("delta", out)] if all(live(token) for token in role.split("+")) else []
+    if token[2:] not in names:
+        raise ValueError(f"{op.output.name}: change token {token!r} names no operand of {names}")
+    return d.delta.get(rules.operands(op)[names.index(token[2:])].name) is not None
 
 
 def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:

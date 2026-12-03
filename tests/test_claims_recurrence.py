@@ -104,20 +104,28 @@ def _graph(memory=None, l2=True, erase=True):
 
 
 def test_a_named_inputs_readings_sit_on_its_rows():
-    """Roles naming inputs by slot (``in_k:``, ``dx_beta``) place a reading on that input's gradient row, and on the
-    change row where the change it reads is live; every charged reading reaches the key projection's rule."""
+    """Roles naming inputs by slot (``in_k:``, ``dx_beta``) or behind a variant (``bounded_decay: dx0``) place a
+    reading on that input's gradient row, and on the change row only where each change it reads is live (the data
+    input's is not); a role naming no operand raises; every charged reading reaches the key projection's rule."""
     from tensor_engine.claims.attainment import operand_names
     from tensor_engine.solve import _entry_rows, _init_structure
     g = _graph()
     d = derive_for(g, ADAM)
     op = next(o for o in g.ops if o.kind == "delta_rule")
+    decay, embed = (next(o for o in g.ops if o.output.name == name) for name in ("decay", "W_in"))
     names = operand_names(op)
     k, beta = (op.inputs[names.index(slot)] for slot in ("_k", "_beta"))
     assert _entry_rows(d, ("delta_rule", "backward", "", 0, "in_k: g+gain+x_q+x_v"), op) == [("grad", k.name)]
     assert d.delta[beta.name] is not None
-    assert _entry_rows(d, ("delta_rule", "delta", "", 0, "dx_beta+2*gain+x_beta"), op) == [("delta", op.output.name)]
+    assert _entry_rows(d, ("delta_rule", "delta", "", 0, "dx_beta+2*gain-x_beta"), op) == [("delta", "o")]
+    assert _entry_rows(d, ("act", "delta", "", 0, "bounded_decay: dx0"), decay) == [("delta", "decay")]
+    assert _entry_rows(d, ("linear", "delta", "", 0, "dx0"), embed) == []
+    for role in ("in_z: g", "dx_z+gain"):
+        with pytest.raises(ValueError, match="names no"):
+            _entry_rows(d, ("delta_rule", "backward" if ":" in role else "delta", "", 0, role), op)
     charged = _init_structure(g, {name for name, s in d.scales.items() if s.sigma is None}).charged()
     assert charged and set(charged) <= set(parameterize(d, ADAM)["W_k"].assumes)
+
 
 class _Ctx:
     assumptions = Assumptions()
