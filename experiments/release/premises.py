@@ -12,6 +12,7 @@ import torch.distributed as dist
 
 from experiments.release import arms
 from tensor_engine import factor_branches
+from tensor_engine.errors import DerivationError
 from tensor_engine.observed import Observation
 from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
 from tensor_engine.validate import CheckReading, RunModule, build_readings, merged, run_reader, transferable
@@ -52,6 +53,7 @@ class Reader:
     run: RunModule
     found: Observation
     readings: list = field(default_factory=list)
+    failed: str | None = None       # why a read raised (`gathered` refuses on every rank)
 
     def read(self, forward) -> None:
         """Read the observed ``forward`` (`observed.observed`), then free it."""
@@ -59,6 +61,8 @@ class Reader:
         self.run.forwards[k] = forward
         try:
             self.readings.append(build_readings(self.run, seeds=1, first_seed=k))
+        except Exception as error:      # re-raised by `gathered` on every rank: one rank's raise would hang the rest
+            self.failed = self.failed or f"forward {k}: {error!r}"
         finally:
             del self.run.forwards[k]
 
@@ -76,13 +80,17 @@ def reader(cfg, model: torch.nn.Module, device) -> Reader | None:
                                   str(device)))
 
 
-def gathered(readings: list, world: int) -> dict[str, CheckReading]:
-    """Every rank's per-forward readings, merged per check (a site holds where it holds on every forward)."""
+def gathered(reader: Reader, world: int) -> dict[str, CheckReading]:
+    """Every rank's per-forward readings, merged per check (a site holds where it holds on every forward); a read
+    failing on any rank refuses on every rank (`DerivationError`)."""
     every = [None] * world
     if world > 1:
-        dist.all_gather_object(every, readings)
+        dist.all_gather_object(every, (reader.readings, reader.failed))
     else:
-        every = [readings]
+        every = [(reader.readings, reader.failed)]
+    if failed := [f"rank {r}: {why}" for r, (_, why) in enumerate(every) if why is not None]:
+        raise DerivationError(f"the premise read failed, so no premise is confirmed: {'; '.join(failed)}")
+    every = [readings for readings, _ in every]
     labelled = [(f"rank {r} forward {k}", found) for r, forwards in enumerate(every) for k, found in enumerate(forwards)]
     checks = sorted({check for _, found in labelled for check in found})
     return {check: merged([(label, found[check]) for label, found in labelled]) for check in checks}
@@ -99,11 +107,13 @@ def _decoded(readings) -> dict[str, CheckReading]:
             for check, found in readings.items()}
 
 
-def source(cfg, commit: str, edits: str) -> dict:
+def source(cfg, commit: str, edits: str, data: str, device) -> dict:
     """What two runs share for one's reading to be evidence for the other's coefficients: the engine (its key), the
-    code, the seed and init, the data and its order."""
+    code, the seed and init, the data (``data``: its training split's identity) and its order, and the executed path
+    (device type, autocast, executors)."""
     return {"engine": repr(arms._engine_key(cfg)), "commit": commit, "edits": edits, "seed": cfg.seed,
-            "nested_init": cfg.nested_init, "data": str(cfg.data_dir)}
+            "nested_init": cfg.nested_init, "data": data, "device": torch.device(device).type,
+            "dense_moe": cfg.dense_moe_benchmark}
 
 
 def same(found: dict | None, of: dict) -> bool:
@@ -112,12 +122,15 @@ def same(found: dict | None, of: dict) -> bool:
 
 
 def _record_at(root, of: dict, sizes: dict) -> dict | None:
-    """The readings of the run of source ``of`` at the build ``sizes`` (`RECORD`); None: no such run read."""
-    for path in sorted((root / "runs").glob(f"*/{RECORD}")):
-        record = json.loads(path.read_text())
-        if same(record["source"], of) and record["built"] == sizes:
-            return _decoded(record["readings"])
-    return None
+    """The readings of every run of source ``of`` at the build ``sizes`` (`RECORD`), merged (a site holds where it
+    holds in each); None: no such run read."""
+    found = [(path.parent.name, _decoded(record["readings"])) for path in sorted((root / "runs").glob(f"*/{RECORD}"))
+             if same((record := json.loads(path.read_text()))["source"], of) and record["built"] == sizes]
+    if not found:
+        return None
+    checks = sorted({check for _, readings in found for check in readings})
+    return {check: merged([(f"run {name}", readings[check]) for name, readings in found if check in readings])
+            for check in checks}
 
 
 def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> tuple:

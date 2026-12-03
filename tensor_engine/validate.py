@@ -5237,7 +5237,7 @@ def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> C
     smallest ratio of a row's normalising moment to the larger of the traced and the executed epsilon (at least 1:
     every row above both), named with that build (`parameterization.at_build`): its own evidence of the branch, read
     only at its ratios (`PastCrossover.excludes`). A user's or a test's evidence: the release harness reads premises
-    only (`experiments.release.arms.premises_confirmed`)."""
+    only (`experiments.release.premises`)."""
     d = model.derivation
     ops = {op.output.name: op for op in d.graph.ops}
     divisors = {c.tensor for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR}

@@ -101,7 +101,7 @@ def observed(found: Observation) -> Iterator[Forward]:
             if (slot == OUT) == returned:
                 value = output if returned else args[slot] if slot < len(args) else None
                 if isinstance(value, torch.Tensor):
-                    forward.values[name] = value.detach()
+                    forward.values[name] = value.detach().clone()     # a later in-place op leaves it as seen
                 else:
                     forward.unread[name] = f"{name}: the call observed there gave no tensor"
 

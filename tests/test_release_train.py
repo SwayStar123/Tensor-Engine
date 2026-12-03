@@ -1753,8 +1753,9 @@ def test_the_premises_are_read_on_the_trained_forward(tmp_path, monkeypatch):
     monkeypatch.setattr(deepseek, "sparse_swiglu_route", drifting)
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
-    with pytest.raises((DerivationError, FloatingPointError)):
+    with pytest.raises(DerivationError, match="premise") as error:
         _deepseek_run(tmp_path, "deepseek-drift")
+    assert "non-finite" in str(error.value) or "located under the premises of" in str(error.value), error.value
     assert not _records(tmp_path, "deepseek-drift", "train")
     assert not list((tmp_path / "runs" / "deepseek-drift").glob("ckpt/step_*"))
 

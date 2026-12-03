@@ -487,19 +487,19 @@ def main(path):
     # an engine arm's premises are read on its own first forwards (`premises`), before any wrapper shards the model
     reader = premises.reader(cfg, model, device) if engine_arm else None
     commit, edits = git_commit(), git_edits()
-    source = premises.source(cfg, commit, edits) if engine_arm else None
+    source = premises.source(cfg, commit, edits, train.identity, device) if engine_arm else None
     # the groups before the wrappers below add hooks (setup checks the traced forward), kept by parameter name
     names = {id(parameter): name for name, parameter in model.named_parameters()}
     groups = [{**group, "params": [names[id(parameter)] for parameter in group["params"]]}
               for group in arms.make_groups(cfg, model, info)]
+    if engine_arm and premises.init_digest(model) != drawn:     # the setup's forwards left the draw as it was
+        raise RuntimeError("the init state changed between the draw and the run's first forward")
     stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
     if cfg.act_ckpt:
         from torch.distributed._composable import checkpoint   # composable: keeps parameter names
 
         for block in stacks:
             checkpoint(block)
-    if reader is None:     # a read forward runs eager: its observers see each call
-        _compile(cfg, stacks)
     if world > 1:
         if cfg.parallel == "fsdp":
             from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
@@ -537,7 +537,8 @@ def main(path):
         _require(cfg, info, evidence, "the checkpoint carries no premise evidence of this run's draw (seed, code, "
                  "init digest)")
         reader = None
-        _compile(cfg, stacks)     # no forward is read any more
+    if reader is None:     # compiled after the wrappers; a read forward runs eager, its observers seeing each call
+        _compile(cfg, stacks)
     log_path = run / "log.jsonl"
     if rank == 0:
         _rewind(log_path, log_bytes)
@@ -628,9 +629,10 @@ def main(path):
             if read:    # the gate, before the first optimizer step
                 windows = (f"step 0's {accumulation} micro-batches of {cfg.micro_seqs} windows on each of {world} "
                            f"ranks, {device.type}{' under BF16 autocast' if device.type == 'cuda' else ''}, "
-                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained")
+                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as passed to the "
+                           "call observing it, before that op's own autocast cast)")
                 confirmed, reference_confirmed, record = premises.evidence(
-                    cfg, root, source, drawn, premises.gathered(reader.readings, world), windows)
+                    cfg, root, source, drawn, premises.gathered(reader, world), windows)
                 evidence = {"source": source, "init_digest": drawn, "confirmed": sorted(confirmed),
                             "reference_confirmed": sorted(reference_confirmed)}
                 if rank == 0:
