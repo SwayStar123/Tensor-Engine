@@ -47,7 +47,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise,
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
+from tensor_engine.parameterization import Status, UnitInit, _split, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
@@ -880,9 +880,9 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
             assert (past.fields, past.side, past.tail, rules["router"].past_crossover) == (("eps",), "selection", tail,
                                                                                           ())
             assert LIMITING_MEMBER_TAIL in rules["expert"].assumes
-            assert not past.excludes({"width": 4}) and past.excludes({"experts": 2}, steps=steps)
-            assert not past.excludes(at(least), reference=at(2 * least), steps=steps)
-            assert past.excludes(at(least), reference=at(2 * least))
+            assert not _split([past], {"width": 4})[0] and _split([past], {"experts": 2}, steps=steps)[0]
+            assert not _split([past], at(least), reference=at(2 * least), steps=steps)[0]
+            assert _split([past], at(least), reference=at(2 * least))[0]
             sizes = {"width": 16, "experts": 8}
             data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=sizes)))
             assert load_rules(data).rules["expert"].past_crossover == (past,)
@@ -916,8 +916,8 @@ def test_a_traced_routes_positions_per_step_are_the_effective_batchs():
     (past,) = (p for p in rules_["w_gate"].past_crossover if p.tail is not None)
     assert (past.tail.positions[0], past.tail.selected[0]) == (8 * 16, 8 * 16 * 2 / 4)
     reference = t.ratios({"batch": 8}, set())
-    assert not past.excludes(t.ratios({"batch": 16}, set()), reference=reference, steps=(1, 1))
-    assert past.excludes(t.ratios({"batch": 1}, set()), reference=reference, steps=(1, 1))
+    assert not _split([past], t.ratios({"batch": 16}, set()), reference=reference, steps=(1, 1))[0]
+    assert _split([past], t.ratios({"batch": 1}, set()), reference=reference, steps=(1, 1))[0]
 
 
 @pytest.mark.parametrize("sequences, bases", [(2, {"batch": 3}), (3, None)], ids=["effective batch", "traced"])

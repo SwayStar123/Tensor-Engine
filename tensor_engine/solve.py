@@ -8278,6 +8278,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
         known = side in sides
         sources = primitive.eps_sources(op, graph)       # several: read at the least base and fastest fall
+        # a bound divisor reads no lower side (`sides`): several or proved_at sources leave it unknown, not larger_only
         larger_only = not bound and (len(sources) > 1 or any(
             b.proved_at for t in sources if (b := declared_base(t, graph)) is not None))
 

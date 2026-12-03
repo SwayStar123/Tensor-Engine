@@ -1924,7 +1924,7 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
 
 def own_floor_rows(name: str) -> Stated:
     """What applying coefficients at a build past ``name``'s eps-free base branch's end rests on
-    (`parameterization.PastCrossover.admitted`)."""
+    (`parameterization._split`)."""
     return Stated("own floored rows above eps",
                   f"{name}: at the build its coefficients are applied or tuned at, at init, every row of its "
                   "normalising moment is above its epsilon, so that build is on the eps-free branch they rest on; set "

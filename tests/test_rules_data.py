@@ -165,6 +165,19 @@ def test_crossovers_reach_the_export_and_load_back():
     assert load_rules(data).crossovers == derivation.crossovers
 
 
+def test_a_larger_only_crossover_reaches_the_export_and_loads_back():
+    """`Crossover.larger_only` (and the `PastCrossover` built from it) survive export and load."""
+    from tests.test_norm_eps_dominance import _outgrown
+    derivation = derive_for(_outgrown(Mono.of(width=-1)), ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    loaded = load_rules(data)
+    assert any(c.larger_only for found in derivation.crossovers.values() for c in found)
+    assert loaded.crossovers == derivation.crossovers
+    assert loaded.rules["W_out"].past_crossover == rules["W_out"].past_crossover
+    assert all(p.larger_only for p in loaded.rules["W_out"].past_crossover)
+
+
 def test_derivation_diagnostics_reach_the_export():
     graph = mlp(depth=2, biases=False)
     graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
@@ -479,7 +492,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

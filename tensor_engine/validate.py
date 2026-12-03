@@ -67,7 +67,7 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks, onset,
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
+from .parameterization import Confirmed, Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, forward_eps, other_eps, weights_logits
@@ -1941,11 +1941,12 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
     """``d`` with each underived crossover location of a divisor ``on_branch`` (its rows on its branch at every
-    measured size, `Executed.on_branch`) read as outside the measured sizes: there its derived exponent holds."""
+    measured size, `Executed.on_branch`) read as outside the measured sizes: there its derived exponent holds, at
+    smaller sizes too (read, not a `Crossover.larger_only` lower side)."""
     if not on_branch:
         return d
     return replace(d, crossovers={key: tuple(
-        replace(c, crossover=math.inf if c.holds == "below" else 0.0)
+        replace(c, crossover=math.inf if c.holds == "below" else 0.0, larger_only=False)
         if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch and not c.premised else c
         for c in cs) for key, cs in d.crossovers.items()})
 
@@ -3942,19 +3943,20 @@ class CheckReading:
     """A check's reading of one assumption on one model: per site it covers (an op by its output, or a parameter by
     name), its margins, each seed's or one over the seeds (the assumption holds on the site where every margin is at
     least 1); ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of
-    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says. Every
-    site the check covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once
-    built."""
+    whose sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
+    ``at``: the build it read (each axis's ratio to the base build's; empty: the base build). Every site the check
+    covers is in ``margins`` or ``unmeasured``; one given no margin is unmeasured. Read-only once built."""
     margins: Mapping[str, tuple[float, ...]]
     unmeasured: Mapping[str, str]
     partial: Mapping[str, str] = field(default_factory=dict)
     failures: Mapping[str, str] = field(default_factory=dict)
+    at: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         empty = {name: "no observation" for name, found in self.margins.items() if not found}
         frozen = {"margins": {name: tuple(found) for name, found in self.margins.items() if found},
                   "unmeasured": {**self.unmeasured, **empty}, "partial": dict(self.partial),
-                  "failures": dict(self.failures)}
+                  "failures": dict(self.failures), "at": dict(self.at)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
 
@@ -3962,7 +3964,8 @@ class CheckReading:
         return self      # read-only once built
 
     def __reduce__(self) -> tuple:
-        return CheckReading, (*(dict(getattr(self, f)) for f in ("margins", "unmeasured", "partial", "failures")),)
+        fields = ("margins", "unmeasured", "partial", "failures", "at")
+        return CheckReading, tuple(dict(getattr(self, f)) for f in fields)
 
     @property
     def observations(self) -> int:
@@ -3978,6 +3981,12 @@ class CheckReading:
     def held(self) -> frozenset[str]:
         """The sites measured on every sampled row with every margin at least 1."""
         return frozenset(self.margins) - set(self.refuted) - set(self.unmeasured) - set(self.partial)
+
+    @property
+    def held_at(self) -> Confirmed:
+        """`held` bound to the build it was read at: what that build passes as ``confirmed``
+        (`parameterization.require_branch`)."""
+        return Confirmed(self.held, self.at)
 
     @property
     def confirmed(self) -> Passed:
@@ -4483,7 +4492,7 @@ def _reads(at_base: bool) -> Callable:
             return check
 
         @wraps(check)
-        def at_base_only(model, **kwargs):
+        def at_base_only(model, **kwargs) -> CheckReading:
             if getattr(model, "ratios", None):
                 raise ValueError(f"{check.__name__} reads the base build: pass the model at it, not at ratios "
                                  f"{dict(model.ratios)}")
@@ -4527,20 +4536,21 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
     one its run executes (`executed_eps`: a default one at the executed dtype's), at least 1: every row above both."""
     sources = {op for found in premised_locations(model.derivation).values() for op in found}
-    return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
+    return replace(_row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True),
+                   at=getattr(model, "ratios", None) or {})
 
 
 @_reads(at_base=False)
 def own_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.own_floor_rows` checked at the build ``model`` executes: per floored divisor whose eps-free base
     branch ends at a recorded crossover (located or not), each seed's smallest ratio of a row's normalising moment to
-    the larger of the traced epsilon and the one its run executes, at least 1: every row above both. Its ``held``
-    is what that build passes as ``confirmed`` (`parameterization.require_branch`)."""
+    the larger of the traced epsilon and the one its run executes, at least 1: every row above both, read at that
+    build (`CheckReading.held_at`)."""
     d = model.derivation
     ended = {c.tensor for cs in d.crossovers.values() for c in cs
              if c.claim == FLOORED_DIVISOR and c.holds == "below" and c.leading != 0}
-    return _row_margins(model, dict.fromkeys(op for op in d.graph.ops if op.output.name in ended), seeds,
-                        first_seed, machine=True)
+    return replace(_row_margins(model, dict.fromkeys(op for op in d.graph.ops if op.output.name in ended), seeds,
+                                first_seed, machine=True), at=getattr(model, "ratios", None) or {})
 
 
 def param_uses(graph, name: str) -> list:

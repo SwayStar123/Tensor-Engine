@@ -1160,15 +1160,16 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     centred writes); its keys' are not (the blocks' sums have no base value), so a deeper build is refused, naming the
     keys alone and the check that admits them. `validate.own_floor_rows` executed at depth 3 (the shipped model of the
     traced graph there, its derived coefficients scaled to 3) holds every key: passed as confirmed at that build
-    (`Confirmed`), the crossovers admit it alone (depth 4 stays refused), its groups and init carry the Stated each
-    admitted key rests on (the base build's none), and its depth-moving inits, lrs and eps are the base values times 3
-    to the rule's exponents. Every parameter's group but q_out's: its eps envelope's branches move apart along depth
-    and width alike (open constants, refused at every build off the base, independent of the crossovers). A trainable zero query's keys set no read's output at init
-    (its weights are 1/n), so the norms after the reads are placed though the keys are not; in training they do.
+    (`CheckReading.held_at`), the crossovers admit it alone (depth 4 stays refused), its groups and init carry the
+    Stated each admitted key rests on (the base build's none), and its depth-moving inits, lrs and eps are the base
+    values times 3 to the rule's exponents. Every parameter's group but q_out's: its eps envelope's branches move apart
+    along depth and width alike (open constants, refused at every build off the base, independent of the crossovers).
+    A trainable zero query's keys set no read's output at init (its weights are 1/n), so the norms after the reads are
+    placed though the keys are not; in training they do.
     Negative control: a key epsilon above the keys' executed rows holds none, and the build stays refused."""
     from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
     from tensor_engine.errors import OpenBranchConstants
-    from tensor_engine.parameterization import Confirmed
+    from tensor_engine.parameterization import _split
     from tensor_engine.setup_plan import setup_plan
     from tensor_engine.torch_bridge import param_groups
     from tensor_engine.validate import ShippedModel, at_measurement, own_floor_rows
@@ -1214,7 +1215,8 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
         assert depth_read_module._weights_read_keys(op, trained=True)
     for p in past.values():
         if p.at is not None:
-            assert not p.excludes({"width": 1, "depth": 3}) and p.excludes({"width": 1, "depth": 2 * p.at}), p
+            assert not _split([p], {"width": 1, "depth": 3})[0], p
+            assert _split([p], {"width": 1, "depth": 2 * p.at})[0], p
 
     def refused(width, confirmed=frozenset(), depth=3):
         with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio") as found:
@@ -1225,7 +1227,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     refused(64)
     refused(32)
     shipped = ShippedModel(d, ADAM, batch=2, seq=16, inputs_are_data=True, ratios={"depth": 3})
-    held = Confirmed(own_floor_rows(shipped).held, {"depth": 3})
+    held = own_floor_rows(shipped).held_at
     assert keys <= held
     refused(32, held, depth=4)      # a reading at depth 3 admits no other build
     with pytest.raises(OpenBranchConstants, match="q_out.eps"):
@@ -1258,7 +1260,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     monkeypatch.setattr(depth_read_module, "KEY_EPS", 10.0)
     dominated = own_floor_rows(shipped)
     assert not keys & dominated.held and all(min(dominated.margins[name]) < 1 for name in keys)
-    refused(32, Confirmed(dominated.held, {"depth": 3}))
+    refused(32, dominated.held_at)
 
 
 # ----- tensors read by every block of a stream (cross-layer reuse) ----------------------------------------------------

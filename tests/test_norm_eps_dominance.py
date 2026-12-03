@@ -16,7 +16,7 @@ from torch import nn
 import torch.nn.functional as F
 
 from tensor_engine.codegen import generate
-from tensor_engine.parameterization import coefficient_premises, factor_branches
+from tensor_engine.parameterization import _split, coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
@@ -1328,7 +1328,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
     assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
     assert end.crossover < 1 and UNIT_CROSSOVER_CONSTANT in end.stated
-    assert all(p.excludes({"width": 2}) for rule in parameterize(d, ADAM).values() for p in rule.past_crossover
+    assert all(_split([p], {"width": 2})[0] for rule in parameterize(d, ADAM).values() for p in rule.past_crossover
                if p.tensor == "pre")
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: at least 0.0001" in branch.statement
@@ -1665,12 +1665,13 @@ def test_a_divisors_own_rows_above_eps_at_a_build_admit_it_past_its_eps_free_bra
         found = own_floor_rows(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4,
                                             ratios={"width": ratio}), seeds=SEEDS)
         assert ("norm" in found.held) is held and found.confirmed is held
+        assert found.held_at == Confirmed(found.held, {"width": ratio})
     with pytest.raises(ValueError, match="floor_branch reads the base build"):     # a base-build check
         floor_branch(ShippedModel(ended, ADAM, _base_sizes(ended, 1), batch=4, seq=4, ratios={"width": 2}))
     from tensor_engine.parameterization import PastCrossover
     free_past = PastCrossover(("lr",), "norm", "width", "past", None, "eps-free", None, (("width", Fraction(1)),))
-    assert free_past.excludes({"width": 4}, Confirmed({"norm"}, {"width": 4}))
-    assert free_past.admitted({"width": 4}, Confirmed({"norm"}, {"width": 4})) is None
+    assert _split([free_past], {"width": 4}, Confirmed({"norm"}, {"width": 4}))[0]
+    assert not _split([free_past], {"width": 4}, Confirmed({"norm"}, {"width": 4}))[1]
 
 
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])
@@ -2024,7 +2025,7 @@ def test_a_premised_location_applies_only_where_the_target_build_confirms_its_pr
     d = derive_for(_machine_premised(traced), ADAM)
     rule = parameterize(d, ADAM)["W_out"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
-    assert onset.premise == ("h",) and onset.at is not None and not onset.excludes({"width": 2}, frozenset({"h"}))
+    assert onset.premise == ("h",) and onset.at is not None and not _split([onset], {"width": 2}, frozenset({"h"}))[0]
     with pytest.raises(DerivationError):
         require_branch(rule, {"width": 2}, STEP_FIELDS)
     reading = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 2), batch=4, seq=4, inputs_are_data=True),
@@ -2256,8 +2257,9 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
     never placed from it, nor from keys read over several exact sources (a lower side past the base only), whose end
     past the base is placed. Such a lower side is read at builds no smaller along any axis only (`larger_only`): a
     smaller build, or a joint one smaller along one axis (width 4x, depth 1/4x: the per-axis least orders read no fall
-    where the width source fell 4x), is off it; a larger one is read as before. The stability rows keep activations O(1), so no derived forward rises; the onset runs on a
-    synthetic one (named as such) where the read rises like L under a start rising like L^2."""
+    where the width source fell 4x), is off it; a larger one is read as before. The stability rows keep activations
+    O(1), so no derived forward rises; the onset runs on a synthetic one (named as such) where the read rises like L
+    under a start rising like L^2."""
     from tensor_engine import solve
     for term, placed in ((Mono.of(width=-2), False), (Mono.of(width=-1), True)):
         d = derive_for(_outgrown(term), ADAM)
@@ -2282,13 +2284,60 @@ def test_a_lower_side_places_a_location_only_at_an_order_it_is_proved_at():
             (keys,) = moved["forward", "reada"]
             assert keys.holds == holds and (keys.crossover is not None) is placed
     (end,) = parameterize(derive_for(_outgrown(Mono.of(width=-1)), ADAM), ADAM)["W_out"].past_crossover
-    assert end.larger_only and end.excludes({"width": 0.5}) and not end.excludes({"width": 2})
+    assert end.larger_only and _split([end], {"width": 0.5})[0] and not _split([end], {"width": 2})[0]
     from tensor_engine.parameterization import PastCrossover
     joint = (("width", Fraction(-2)), ("depth", Fraction(-2)))      # sources falling along width and depth
     for larger_only, mixed in ((True, True), (False, False)):
         two = PastCrossover(("lr",), "keys", "width", "past", 100.0, "eps-dominated", Fraction(-1), joint,
                             larger_only=larger_only)
-        assert two.excludes({"width": 4, "depth": 0.25}) is mixed and not two.excludes({"width": 4, "depth": 1})
+        assert bool(_split([two], {"width": 4, "depth": 0.25})[0]) is mixed
+        assert not _split([two], {"width": 4, "depth": 1})[0]
+
+
+def test_a_larger_only_reading_says_nothing_below_the_base_build():
+    """`_outgrown`'s norm reads its sum's lower side, proved at larger widths only (`Crossover.larger_only`): its
+    branch holds from the base build to its end (`solve._validity`), so an upstream onset falling before the base is
+    read at the base, not where it falls (`solve._inside`); a sweep reaching below the base crosses it
+    (`Derivation.crossed_along`), one from the base up does not. Unlocated, it is crossed at every build, and its
+    `PastCrossover` is off at any build smaller along any axis, the base build alone on it."""
+    from dataclasses import replace
+    from tensor_engine import solve
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.parameterization import PastCrossover
+    d = derive_for(_outgrown(Mono.of(width=-1)), ADAM)
+    (read,) = {c for found in d.crossovers.values() for c in found if c.claim == FLOORED_DIVISOR}
+    assert read.larger_only and read.holds == "below" and read.crossover is not None
+    either = replace(read, larger_only=False)
+    assert solve._validity(read) == (1.0, read.crossover) and solve._validity(either) == (0.0, read.crossover)
+    assert solve._inside(0.5, solve._validity(read), "above") == 1.0
+    assert solve._inside(0.5, solve._validity(either), "above") == 0.5
+    assert any(read in found for found in d.crossed_along("width", [0.5, 2], step=1).values())
+    assert not d.crossed_along("width", [1, 2], step=1)
+    assert read.crossed_by(0.5, 2) and not either.crossed_by(0.5, 2) and not read.crossed_by(1, 2)
+    unlocated = replace(read, crossover=None)
+    assert solve._validity(unlocated) is None and unlocated.crossed_by(1, 1) and unlocated.crossed_by(0.5, 0.5)
+    end = PastCrossover(("lr",), "norm", "width", "past", None, "eps-dominated", Fraction(-1),
+                        (("width", Fraction(-2)),), larger_only=True)
+    assert [bool(_split([end], {"width": w})[0]) for w in (0.5, 1, 2)] == [True, False, True]
+    assert _split([end], {"width": 1, "depth": 0.5})[0]       # smaller along an axis its moment does not move on
+
+
+def test_a_premise_is_confirmed_only_at_the_build_its_reading_was_taken_at():
+    """A `Confirmed` holds its divisors' rows at its own build alone: there it confirms a premised location, at any
+    other it confirms none (read as not derived and refused past the base); a bare frozenset keeps the caller's
+    obligation and confirms at any build. Equal readings are equal only at one build."""
+    import pickle
+    from tensor_engine.parameterization import Confirmed, PastCrossover
+    onset = PastCrossover(("lr",), "q", "width", "past", 100.0, "eps-dominated", Fraction(-1),
+                          (("width", Fraction(-2)),), premise=("h",))
+    assert not _split([onset], {"width": 2}, Confirmed({"h"}, {"width": 2}))[0]
+    assert _split([onset], {"width": 2}, Confirmed({"h"}, {"width": 4}))[0]
+    assert not _split([onset], {"width": 2}, frozenset({"h"}))[0]
+    assert _split([onset], {"width": 2})[0]
+    held = Confirmed({"h"}, {"width": 2, "depth": 1})
+    assert held == Confirmed({"h"}, {"width": 2.0}) and hash(held) == hash(Confirmed({"h"}, {"width": 2.0}))
+    assert held != Confirmed({"h"}, {"width": 4}) and held != frozenset({"h"})
+    assert pickle.loads(pickle.dumps(held)) == held
 
 
 def test_an_odd_nonlinearity_above_a_sum_of_centred_writes_is_not_centred():

@@ -120,7 +120,7 @@ from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_mem
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
-from .torch_bridge import _param_groups
+from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
 
@@ -1104,14 +1104,16 @@ class Traced:
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
-        groups, told = _param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
-                                     optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
-                                     transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
-                                     base_betas=spec.base_betas, base_steps=base_steps,
-                                     member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed,
-                                     branch_ratios=at, branch_reference=tuned, stock=spec.stock)
-        for group in groups:        # the target's admissions are on its group already (`_param_groups`)
-            if own := referenced.get(self.engine_name(group["name"]), ()):
+        groups = param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps, optimizer=spec.optimizer,
+                              graph=self.graph, engine_name=self.engine_name, transposed=self.transposed,
+                              base_weight_decay=spec.base_weight_decay, base_betas=spec.base_betas,
+                              base_steps=base_steps, member_shapes=member_shapes, moving=spec.moving,
+                              confirmed=confirmed, branch_ratios=at, branch_reference=tuned, stock=spec.stock)
+        told = []
+        for group in groups:        # the target's admissions, read as `param_groups` did, are on its group already
+            name = self.engine_name(group["name"])
+            told += require_branch(rule_for(rules, name, True), at, STEP_FIELDS, confirmed, tuned, base_steps)
+            if own := referenced.get(name, ()):
                 group["stated"] = (*group.get("stated", ()), *(f"{s.name}: {s.statement}" for s in own))
                 told += own
         return groups, tuple(dict.fromkeys(told))

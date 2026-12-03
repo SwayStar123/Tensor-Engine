@@ -176,15 +176,21 @@ PLANTS = {
                 raises=DerivationError),
         *guards(lambda width, depth: require_branch(_varied(larger_only=True, orders=_JOINT), {"width": width,
                                                     "depth": depth}, STEP_FIELDS),
-                (4, 1), [(4, 0.25)], raises=DerivationError)),     # a joint read past a larger-only moment's base
+                (4, 1), [(4, 0.25)], raises=DerivationError),      # a joint read past a larger-only moment's base
+        *guards(lambda depth: require_branch(_varied(larger_only=True), {"width": 2, "depth": depth}, STEP_FIELDS),
+                (1,), [(0.5,)], raises=DerivationError),     # sources {0, +1} along depth: unrecorded, still smaller
+        *guards(lambda at: require_branch(_varied(premise=("up",)), {"width": 2}, STEP_FIELDS,
+                                          Confirmed({"up"}, {"width": at})),
+                (2,), [(4,)], raises=DerivationError)),     # a premise confirmed at another build confirms none
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:own_floor_rows": Plant(lambda: _own(128), lambda: _own(1)),
-    "tensor_engine.validate:_reads.<locals>.register.<locals>.at_base_only": Plant(
-        lambda: floor_branch(_shipped({"width": 2})), _branch, raises=ValueError),
+    "tensor_engine.validate:_reads.<locals>.register.<locals>.at_base_only": (
+        Plant(lambda: floor_branch(_shipped({"width": 2})), _branch, raises=ValueError),
+        Plant(lambda: _branch(1e3), _branch)),      # its reading at the base build passes through
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

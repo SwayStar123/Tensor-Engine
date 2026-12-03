@@ -15,7 +15,7 @@ from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize,
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.parameterization import PastCrossover, UnitInit, coefficient_premises, factor_branches
+from tensor_engine.parameterization import PastCrossover, UnitInit, _split, coefficient_premises, factor_branches
 from tests.setup_cases import CASES, rules_case, derived_case, traced_case
 
 BETAS = (0.9, 0.99)
@@ -193,9 +193,9 @@ def test_a_crossover_read_at_ratios_omitting_its_axis_is_refused():
     """A reference that omits an axis the crossover moves on was read as ratio 1."""
     crossover = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
                               (("width", Fraction(1)), ("depth", Fraction(1))))
-    assert crossover.excludes({"width": 8, "depth": 1})
+    assert _split([crossover], {"width": 8, "depth": 1})[0]
     with pytest.raises(ValueError, match=r"omit axes \['depth'\] its crossover moves on"):
-        crossover.excludes({"width": 8})
+        _split([crossover], {"width": 8})
 
 
 class Normed(nn.Module):

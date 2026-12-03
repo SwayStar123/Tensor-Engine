@@ -69,7 +69,8 @@ class Crossover:
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`). ``larger_only``: read from a lower side that holds only at builds no
-    smaller along any axis (`solve._eps_crossovers`), so it says nothing of a build smaller along one."""
+    smaller along any axis (`solve._eps_crossovers`), so a build smaller along one is crossed, located or not
+    (``crossover`` None: crossed at every other build too)."""
     tensor: str
     quantity: str
     axis: str
@@ -171,8 +172,10 @@ class Crossover:
         may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
         min: below it the other term is all of it, `min_ratio`) or a law's (`span`: below `min_ratio` at ``tolerance``
         its slope may depart by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
-        fades: a finite-size bias under an upper bound."""
+        fades: a finite-size bias under an upper bound. A ``larger_only`` one is crossed below the base build."""
         if self.holds == "below":
+            if self.larger_only and lowest < 1:
+                return True
             return (high := self.max_ratio(tolerance)) is None or widest > high
         if self.span is not None:
             low = self.crossover if tolerance is None else self.min_ratio(tolerance)
