@@ -232,11 +232,11 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         the spread invariant (claims.STREAM_MEAN_RETENTION)."""
         return None if self._retaining(op) is None else op.attrs["copy_axis"]
 
-    @classmethod
-    def _retaining(cls, op):
+    @staticmethod
+    def _retaining(op):
         """The mixing's bound where the update keeps a share (`retains_along`), else None."""
         stream, mixing, write, branch = op.inputs
-        bound = cls._mixing_bound(op)
+        bound = HyperResidual._mixing_bound(op)
         if (op.attrs["doubly_stochastic"] or bound is None or bound.retention is None
                 or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
                 or centred_write(branch, stream, mixing, write) is None):
