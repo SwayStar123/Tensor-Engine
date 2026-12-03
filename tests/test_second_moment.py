@@ -15,6 +15,7 @@ from tensor_engine.errors import LimitRefusal
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
                                     executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.primitives.norm import FIXED_GROUP_INDEPENDENT
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.step_constants import drawn_step, step_constants
@@ -273,11 +274,14 @@ def test_rules_keep_adams_exponents():
 
 def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
-    (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, so each is the drawn step
-    of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py)."""
+    (batch 2 x 4 positions; the QK norms' gains read their fixed group's outputs independent, stated); Adam-mini's
+    matrix blocks and Adafactor on several uses have none, so each is the drawn step of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py)."""
     graph = deep_transformer(modern=True)
     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
-    steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4, betas=DEFAULT_BETAS).params
+    result = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+    # the QK norms over the fixed head_dim: their gains' rows read independent outputs, stated
+    assert FIXED_GROUP_INDEPENDENT.name in {s.name for s in result.stated}
+    steps = result.params
     gains = [step for step in steps.values() if not step.law.matrix]
     assert gains and all(step.transform == "adam_mini_rows" for step in gains)
     for step in gains:
