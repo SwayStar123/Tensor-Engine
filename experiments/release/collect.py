@@ -289,7 +289,8 @@ def coord_passed(result) -> Passed:
     and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
     one."""
     rows = result.get("criteria", [])
-    gated = result.get("gated") if isinstance(result.get("gated"), dict) else {}
+    gated = result.get("gated")
+    gated = gated if isinstance(gated, dict) else {}
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []

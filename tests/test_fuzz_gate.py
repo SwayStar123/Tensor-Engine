@@ -249,6 +249,19 @@ def test_a_readings_rows_are_probed_under_the_crossovers_they_list(rows, listed)
         key: found for key, found in reached.items() if key[0] == rows}
 
 
+def test_a_readings_forward_reach_does_not_rest_on_its_rows_lists():
+    """The derivation probes itself under all its crossovers: its reading's forward row keeps the reach that probe
+    reads where no forward row of the reading lists the crossover (planted; a1bf26e: the reach was dropped)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.held_reading(d)
+    reached = reading.crossover_reach("width")
+    listed = {r.crossover for r in reached[WRITE]}
+    unlisted = dataclasses.replace(reading, reach={}, crossovers={
+        key: found if key[0] != "forward" else tuple(c for c in found if c not in listed)
+        for key, found in reading.crossovers.items()})
+    assert listed and unlisted.crossover_reach("width")[WRITE] == reached[WRITE]
+
+
 def test_a_readings_forward_probe_states_its_premises_on_the_reading(monkeypatch):
     """The derivation's raised probes derived to diverge and hopped, their hops reading the probe's rows sampled
     (planted; the held evaluation's probes are the shipped ones): the held reading's forward rows' reach is marked

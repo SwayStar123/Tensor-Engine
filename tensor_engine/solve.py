@@ -8516,26 +8516,29 @@ def _reach(d: Derivation, axis: str) -> dict:
     settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
     not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
     `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose forward and change rows two derivations give
-    (`Derivation.reach_on`) has each row probed on its own one's sweep under the crossovers those rows list, every
-    premise stated on the reading."""
-    found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
-                               if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
-    if not found:
-        return {}
-    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
+    (`Derivation.reach_on`) has each part probed as its own one probes itself, on that one's sweep under that one's
+    crossovers and those the part's rows list (the other part's are the other sweep's claims), every premise stated on
+    the reading."""
+    def above(of: Derivation, part: Callable = lambda key: key[0] != "param") -> list:
+        return [c for key, cs in of.crossovers.items() if part(key) for c in cs
+                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR]
+
     if d.reach_on is None:
-        return _probed_reach(d, d, axis, found, lambda key: True)
-    forward, changes = d.reach_on
-    return {**_probed_reach(d, forward, axis, found, lambda key: key[0] == "forward"),
-            **_probed_reach(d, changes, axis, found, lambda key: key[0] != "forward")}
+        parts = [(d, above(d), lambda key: True)]
+    else:
+        parts = [(source, above(source) + above(d, part), part) for source, part in zip(
+            d.reach_on, (lambda key: key[0] == "forward", lambda key: key[0] == "delta"))]
+    out = {}
+    for source, found, part in parts:
+        if found:
+            d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
+            out |= _probed_reach(d, source, axis, list(dict.fromkeys(found)), part)
+    return out
 
 
 def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, part: Callable) -> dict:
-    """`_reach` of ``d``'s rows ``part`` selects under the ``found`` crossovers they list (every one moving them:
-    `_crossovers`; the other rows' are another sweep's claims), probed on ``source``'s sweep (``d``, or the derivation
-    those rows come from: `Derivation.reach_on`); the premises read are stated on ``d``."""
-    found = [c for c in found if any(c in cs for key, cs in d.crossovers.items() if part(key))]
-
+    """`_reach` of ``d``'s rows ``part`` selects under its ``found`` crossovers, probed on ``source``'s sweep (``d``,
+    or the derivation those rows come from: `Derivation.reach_on`); the premises read are stated on ``d``."""
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
                 for key, cs in d.crossovers.items() if part(key) and any(c in found for c in cs)}
