@@ -59,7 +59,7 @@ def _value(ball, what: str, scale: float | None = None) -> float:
     refused where it is not finite or, read at its own value, is not a normal float (an under- or overflow, not 0)."""
     from flint import arb
     if not ball.is_finite():
-        raise DerivationError(f"{what}: {ball.str(6, radius=True)} is not a finite float")
+        raise DerivationError(f"{what}: its enclosure is not finite, so it determines no finite float")
     if scale is None and ball != 0 and not (2.2250738585072014e-308 <= abs(float(ball.mid())) < math.inf):
         raise DerivationError(f"{what}: {ball.str(6, radius=True)} is not a normal float")
     return determined(arb(ball), what, scale)
@@ -120,11 +120,15 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
         return 1.0
     if declared.linear_halves is not None:
         return _halves_corr(declared.linear_halves, rho, derivative)
-    form, bound = _form(fn, derivative)
-    if _ball(fn, r, SQUARE, derivative) == 0:
+    what, square = f"{_named(fn, derivative)} correlation at input RMS {r}, rho {rho}", _ball(fn, r, SQUARE, derivative)
+    if square == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: its second moment is zero")
-    return _value(correlation(form, bound, r, rho), f"{_named(fn, derivative)} correlation at input RMS {r}, "
-                  f"rho {rho}", 1.0)
+    if not square > 0:      # not finite (its integral did not converge), or holding 0
+        raise DerivationError(f"{what}: the second moment is not enclosed away from 0")
+    value = correlation(*_form(fn, derivative), r, rho)
+    if not value.is_finite():
+        raise DerivationError(f"{what}: not enclosed within the integrals' work budget (gaussian_forms.WORK)")
+    return _value(value, what, 1.0)
 
 
 def _halves_corr(slopes, rho: float, derivative: bool) -> float:

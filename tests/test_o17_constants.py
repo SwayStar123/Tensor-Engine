@@ -567,7 +567,7 @@ def test_moment_readers_against_the_independent_references(name, which, r):
         m = {k: mp.mpf(v) for k, v in REFERENCES["moments"][name][f"{which} {r!r}"].items()}
     activation = ACTIVATIONS[name]
     if not m["fourth"] < mp.mpf(np.finfo(float).max):
-        with pytest.raises(DerivationError, match="not a finite float"):
+        with pytest.raises(DerivationError, match="determines no finite float"):
             constants.act_moment(name, 4, r)
         return
     if which == "f":
@@ -604,6 +604,26 @@ def test_correlations_against_the_independent_references(entry):
         rounding = math.ulp(1.0) if ACTIVATIONS[name].linear_halves is None else (1 + mp.mpf(2) ** -53) ** 20 - 1
         assert abs(mp.mpf(mapped(float(rho))) - mp.mpf(value)) <= rounding + float(error)
     assert mapped(1.0) == 1.0
+
+
+# (name, a, b, k): the form a + b tanh(k x) (sigmoid = (1 + tanh(x / 2)) / 2)
+SATURATED = [("tanh", 0, 1, 1), ("sigmoid", F(1, 2), F(1, 2), F(1, 2))]
+
+
+@pytest.mark.parametrize("name,a,b,k", SATURATED)
+@pytest.mark.parametrize("r", [1e12, 1e100, 1e300])
+@pytest.mark.parametrize("rho", [-0.5, 0.1164181871718404, 0.9])
+def test_saturated_correlations_against_the_arcsine_kernel(name, a, b, k, r, rho):
+    """f = a + b T, T = tanh(k X) = sign + d, int |d| = 2 log 2 / k: E T(X) T(Y) is within 3 sup|E d| <= 6 log 2 phi(0)
+    / (k r) of (2 / pi) asin rho and E T^2 within 2 phi(0) / (k r) of 1, so C(rho) = (a^2 + b^2 E T T') / (a^2 + b^2
+    E T^2) lies in the interval these give; the engine's float within a spacing of it."""
+    with mp.workdps(40):
+        a, b, k = (mp.mpf(F(v).numerator) / F(v).denominator for v in (a, b, k))
+        density = 1 / (k * mp.mpf(r) * mp.sqrt(2 * mp.pi))
+        cross, near, square = 2 / mp.pi * mp.asin(rho), 6 * mp.log(2) * density, 2 * density
+        ends = [(a * a + b * b * t) / (a * a + b * b * u) for t in (cross - near, cross + near) for u in (1 - square, 1)]
+        value = mp.mpf(constants.act_corr(name, r, rho))
+        assert min(ends) - mp.mpf(math.ulp(1.0)) <= value <= max(ends) + mp.mpf(math.ulp(1.0))
 
 
 def _draws(r, rho):
