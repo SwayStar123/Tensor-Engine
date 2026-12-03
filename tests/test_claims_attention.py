@@ -1249,16 +1249,17 @@ def _executed(graph: Graph, T: int, **inputs) -> dict:
 
 @pytest.mark.parametrize("where,beyond,within", [("keys", _tabled((1, 1, "T", 1)), _tabled((1, "T", 1, 1))),
                                                  ("scores", _tabled((1, 1, 1, "T")), _tabled((1, "T", "T", 1))),
-                                                 ("keys", _multiplied((1, 1, 5, 1)), _multiplied((1, 5, 1, 1)))],
-                         ids=["keys plus", "scores plus", "keys times"])
+                                                 ("keys", _multiplied((1, 1, 5, 1)), _multiplied((1, 5, 1, 1))),
+                                                 ("keys", _tabled((1, 1, 1, 1, 1)), _tabled((1,)))],
+                         ids=["keys plus", "scores plus", "keys times", "more axes"])
 def test_a_fixed_table_broadcast_beyond_its_input_is_refused_where_it_is_executed(where, beyond, within):
     """Negative control of the layout an offset or a scale hands on: its rules and extents read the output as the
     input's, so the contraction and the attend behind it are whole. Keys (1, T, 1, D) plus (or times) a table
     (1, 1, T, 1) would be the keys (1, T, T, D), and scores (1, T, T, 1) plus a table (1, 1, 1, T) the weights
     (1, T, T, T), whose gradients sum the uncounted axis (`test_an_operand_with_positions_the_other_lacks_...`'s T^2
     and T). A table's shape is known where it is executed: the executor refuses one beyond its input (as the frontend
-    does at trace and the limit calculator at its sizes), so the layout the derivation read is the executed one. A
-    table within its input runs."""
+    does at trace and the limit calculator at its sizes), so the layout the derivation read is the executed one; a
+    table of more axes than its input is refused alike. A table within its input runs."""
     from tensor_engine.errors import UnsupportedMeasurementError
     graph = _thin_attention(**{where: beyond})
     assert whole_pairs(_op(graph, "attend")) == (where == "keys") and _op(graph, "attend").attrs["axes_match"]
@@ -1273,7 +1274,8 @@ def test_operands_merged_along_different_axes_have_no_derived_count():
     (1, 1, T, D) are the keys (1, T, T, D): T^2 positions, where each summand has T (the count the two share, which
     the engine read as the sum's, the contraction and the attend whole). No extent is tracked per later axis, so the
     sum's count is not derived (`index_maps._together`): no aligned position-sum claim, `no local concentration`
-    stated. Summands of one layout keep their count and the credit."""
+    stated. Summands of one layout keep their count and the credit. Scores, which their contraction's operands lay
+    out, are not known to lie along another tensor's axes: (1, T, T, 1) plus a mask (1, T) is (1, T, T, T)."""
     from tensor_engine.counts import exact_scale
     seq = Mono.of(seq=1)
 
@@ -1290,6 +1292,15 @@ def test_operands_merged_along_different_axes_have_no_derived_count():
     for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
         assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(_op(crossed, "contract"), a)
     _assert_credit_given(together)
+
+    def masked(g, scores):
+        mask = g.input("mask", (), encoding="dense")
+        mask.layout = ("batch", g.seq)
+        return g.add(scores, mask, "summed")
+    paired = _thin_attention(scores=masked)
+    assert _executed(paired, 5, mask=(1, 5))["summed"] == (1, 5, 5, 5)
+    assert exact_scale(paired, paired.tensors["scores"]) == seq
+    assert exact_scale(paired, paired.tensors["summed"]) is None
 
 
 def test_weights_merged_with_another_tensor_have_no_derived_pairs():

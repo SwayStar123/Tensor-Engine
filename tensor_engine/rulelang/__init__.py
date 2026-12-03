@@ -404,8 +404,9 @@ class Or(Cond):
 
 
 # the nodes that read the op, its scales and counts, the assumptions, a bound value and a claim's constants: none acts
-# (an effect) or reads a claim's exponents. `semantics.erased` drops what they log; a failure of theirs alone (a `Need`,
-# an effective count below one) is a rule bug (`semantics._python_only`)
+# (an effect) or is a claim's reading. `semantics.erased` drops what a value of theirs logs or computes (a `Var` over a
+# claim's exponent); a failure of theirs alone (a `Need`, an effective count below one) is a rule bug
+# (`semantics._python_only`)
 PURE = frozenset(c.__name__ for c in (And, Or, Not, Le, StrIn, Flag, Absent, Str, Unit, Input, Change, Var, Attr, Item,
                                       Need, Ref, Sub, Sum, If, EffectiveCount))
 

@@ -166,12 +166,12 @@ def test_an_unders_condition_gates_only_the_statement_and_a_python_only_field_ho
 
 def test_a_python_only_field_logs_nothing_and_its_own_failure_is_a_rule_bug():
     """A field Lean erases decides what Python states and nothing else. A claim a `Var` there reads (a lookup row's
-    share, `LINEAR_LOOKUP_ROWS`) is logged in no open block; the Lean-facing walk skips a tested use's ``routed`` and
-    a failure's arguments; and a quantity missing there alone is a rule bug, where one the reading misses too stays
-    the reading's failure."""
+    share, `LINEAR_LOOKUP_ROWS`) is logged in no open block and not counted as computed; the Lean-facing walk skips a
+    tested use's ``routed`` and a failure's arguments; and a quantity missing there alone is a rule bug, where one the
+    reading misses too stays the reading's failure."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
-    from tensor_engine.claims.core import claim_reads, claims_used
+    from tensor_engine.claims.core import claim_reads, claims_computed, claims_used
     from tensor_engine.rulelang import Attr, Flag, Need
     g = Graph()
     lookup = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed").producer
@@ -180,9 +180,9 @@ def test_a_python_only_field_logs_nothing_and_its_own_failure_is_a_rule_bug():
 
     def run(e):
         return run_forward(RuleSet("t", e, NOTHING, ()), lookup, [W], None, ctx)
-    with claims_used() as used, claim_reads() as read:
+    with claims_used() as used, claim_reads() as read, claims_computed() as computed:
         assert run(Under((BACKWARD_ALIGNMENT,), Input(0), over=Var("read_share"))) == [W]
-    assert used == [] and read == []
+    assert used == [] and read == [] and computed == set()
     routed = RuleSet("t", OnTestedInput(Input(0), Flag("has_param"), fan_in=ONE_), NOTHING, ())
     assert list(walk(routed.forward, lean=True)) == [routed.forward, routed.forward.e]
     fails = Fail("no {size}", size=ONE_)

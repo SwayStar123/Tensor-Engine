@@ -11,7 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import (effect_regimes, gradient_of, held_readings, log_held, read_under, requiring,
-                           unattributed, unlogged)
+                           unattributed, uncomputed, unlogged)
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -429,16 +429,16 @@ def unrecorded():
 
 @contextlib.contextmanager
 def erased():
-    """Evaluation of fields Lean erases (`python_only`): no branch of them is recorded and no reading in them logged
-    or attributed, so they decide what Python states and nothing else."""
-    with unrecorded(), unlogged(), unattributed():
+    """Evaluation of fields Lean erases (`python_only`): no branch of them is recorded and no reading in them logged,
+    attributed or counted as computed, so they decide what Python states and nothing else."""
+    with unrecorded(), unlogged(), unattributed(), uncomputed():
         yield
 
 
 def _python_only(node, env, read):
     """``read()``, the values of ``node``'s fields Lean erases (`erased`). A refusal, a missing quantity or a term
     count there that the node's reading ``e`` (which Lean reads) does not share would be Python's alone: a rule bug,
-    raised as one."""
+    raised as one (``e`` is evaluated to tell, its readings logged in a derivation that ends there)."""
     try:
         with erased():
             return read()
@@ -468,11 +468,11 @@ def _eval_UpdateGains(node, env) -> list:
 
 
 def _eval_OnTestedInput(node, env) -> list:
-    routed = _python_only(node, env, lambda: node.routed is not None and holds(node.routed, env))
-    if node.fan_in is not None:
-        fan_in, positions = _python_only(node, env, lambda: (
-            _one(evaluate(node.fan_in, env), "fan_in"),
-            ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")))
+    routed, fan_in, positions = _python_only(node, env, lambda: (
+        node.routed is not None and holds(node.routed, env),
+        None if node.fan_in is None else _one(evaluate(node.fan_in, env), "fan_in"),
+        ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")))
+    if fan_in is not None:
         read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)

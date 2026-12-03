@@ -192,6 +192,34 @@ def layout_lead(t) -> tuple | None:
     return ("mul", *lead)
 
 
+def arrangement(t, keyed: dict) -> tuple | None:
+    """``t``'s executed axes, for telling whether tensors lie along the same ones: its layout (`lipschitz.layout_of`;
+    the default one is (batch, positions, *dims)) with the example axis, an only position axis (the same axis at any
+    count) and each run of feature dims (a kernel's own to read) as placeholders. None where they are not known: a
+    layout not placing every feature dim, or a default one that has or may have a key axis (`base.key_axis`, its
+    memo ``keyed``): a contraction's operands lay its scores out."""
+    from .primitives.base import key_axis
+    layout = layout_of(t)
+    if layout is None:
+        if key_axis(t, keyed) is not False:
+            return None
+        layout = ("batch", None, *t.dims)
+    elif layout_lead(t) is None:
+        return None
+    axes, positions = [], []
+    for entry in layout:
+        if _example_axis(entry):
+            axes.append("batch")
+        elif not any(entry is d for d in t.dims):
+            positions.append(len(axes))
+            axes.append(entry)
+        elif axes[-1:] != ["features"]:
+            axes.append("features")
+    if len(positions) == 1:
+        axes[positions[0]] = None
+    return tuple(axes)
+
+
 def _example_axis(entry) -> bool:
     """Whether a layout entry is the example axis: "batch", or examples joined along it (a batch concat's sum)."""
     return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(_example_axis, entry[1:]))

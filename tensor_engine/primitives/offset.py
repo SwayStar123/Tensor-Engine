@@ -49,8 +49,8 @@ class Offset(Primitive):
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
         added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
         of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
-        samples from the declared width ``family`` (`BufferFamily`). A table lies within x: an axis of it has one
-        entry or x's extent (`within`), so the output keeps x's layout."""
+        samples from the declared width ``family`` (`BufferFamily`). The executor refuses a table not within x (an
+        axis of it with neither one entry nor x's extent, `within`), so the output keeps x's layout."""
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
@@ -331,8 +331,7 @@ def _constant(op, like=None, ctx=None, whole=False):
 
 def within(op, x, table):
     """The op's fixed ``table`` at the executed sizes, refused where an axis of it has neither one entry nor ``x``'s
-    extent (as `tp.program.check_table`): the output would outgrow ``x``, whose layout and position extents the
-    engine reads as the output's."""
+    extent: the output would outgrow ``x``, whose layout and position extents the engine reads as the output's."""
     shape = () if isinstance(table, float) else tuple(table.shape)
     if len(shape) > x.ndim or any(size not in (1, extent) for size, extent in zip(shape[::-1], x.shape[::-1])):
         raise UnsupportedMeasurementError(

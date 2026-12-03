@@ -209,13 +209,13 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     `IndexMap` (`_related`), its axis and count else from its recorded layout (a count both give must agree: else an
     engine bug, or (``building``: a graph being built, its extents so far) a layout not yet final, not derived)."""
     from .counts import CountAnalysis
-    analysis = CountAnalysis(graph)
+    analysis, keyed = CountAnalysis(graph), {}
 
     def source(t):
         return _source(graph, t, analysis)
 
     def transfer(op, ins):
-        return _transfer(op, ins, analysis, building)
+        return _transfer(op, ins, analysis, building, keyed)
     if not building:
         return dataflow.forward(graph, "position extents", source, transfer)
     value, done = _BUILDING.get(graph, ({}, 0))
@@ -242,12 +242,12 @@ def _input_axis(t: Tensor):
     return layout[1]
 
 
-def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
+def _transfer(op: Op, ins: list, analysis, building: bool, keyed: dict) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
     from .primitives.base import pairwise_contractions
     axis, count, sequence = _related(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins],
-                                     _together(op, ins))
+                                     _together(op, ins, keyed))
     recorded = None if pairwise_contractions(op.output) else layout_positions(op.output, analysis)
     rule, layout = absolute(count), absolute(recorded)
     if rule is not None and layout is not None and rule.source is None and rule != layout:
@@ -304,17 +304,17 @@ def _related(m: IndexMap, ins: list[Extent], together: bool) -> tuple:
     return NOT_DERIVED
 
 
-def _together(op: Op, ins: list) -> bool:
-    """Whether ``op``'s inputs with positions have them along the same axes, so an op keeping every input's positions
-    has the count they share: at most one has positions, each has one position axis (the default layout's, or its
-    own's only one), or their layouts' position entries are the same. Else an axis of one may broadcast over
-    another's, and no extent is tracked per later axis."""
-    from .counts import POSITION_FREE, layout_lead
-    from .lipschitz import layout_of
+def _together(op: Op, ins: list, keyed: dict) -> bool:
+    """Whether ``op``'s inputs with positions lie along the same executed axes, so an op keeping every input's
+    positions has the count they share: at most one has positions, or all are arranged alike and known to be
+    (`counts.arrangement`). Else an axis of one may broadcast over another's, and no extent is tracked per later
+    axis."""
+    from .counts import POSITION_FREE, arrangement
     placed = [x for x, e in zip(op.inputs, ins) if e is None or e.count != POSITION_FREE]
-    leads = [("mul", None) if layout_of(x) is None else layout_lead(x) for x in placed]
-    return len(placed) <= 1 or None not in leads and (
-        all(len(lead) == 2 for lead in leads) or all(lead == leads[0] for lead in leads))
+    if len(placed) <= 1:
+        return True
+    arranged = [arrangement(x, keyed) for x in placed]
+    return None not in arranged and all(axes == arranged[0] for axes in arranged)
 
 
 def _broadcast(axes: list):
