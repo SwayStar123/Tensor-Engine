@@ -36,6 +36,7 @@ from experiments.release.arms import TUNED_ROLES
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
+from tensor_engine import crossover
 from tests import release_fixtures
 from tests.release_fixtures import due_looks, planted_optimum, planted_result, write_planted, write_run
 from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data, tiny_registry
@@ -719,6 +720,16 @@ def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
     _write_coord(tmp_path, "llama", {**_coord_result(), "passed": False})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+def test_gate_1a1_passes_on_the_premise_an_arm_states(tmp_path):
+    """An arm whose reach read hops sampled (`coord.arm_stated`: `crossover.CYCLE_PERSISTS`) passes only on that
+    premise: the gate row's criterion names it beside its PASS, per model and arm."""
+    premise = crossover.CYCLE_PERSISTS.name
+    _write_coord(tmp_path, "llama", _coord_result())
+    _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"), "arms_stated": {"mup": [], "engine": [premise]}})
+    line = _gate_line(tmp_path)
+    assert line.endswith(f"; deepseek engine stated: {premise} | **PASS** |") and "mup stated" not in line
 
 
 @pytest.mark.parametrize("schedule", [None, [8, 12, 16], [8, 12, 16, 23, 32, 46, 64, 91, 128, 182, 256, 363]])

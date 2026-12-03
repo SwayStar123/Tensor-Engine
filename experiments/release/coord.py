@@ -892,6 +892,20 @@ def reach_stated(reached, mixed: bool, below=(), stated=()) -> list[str]:
             + ([crossover.PATH_MIX.name] if mixed else []))
 
 
+def arm_stated(derivation) -> list[str]:
+    """What every gated row of an arm rests on, reached or not: `crossover.CYCLE_PERSISTS` where its reach read hops
+    sampled (`reach_stated`), so which rows are low-side rests on the sample; nothing for a refused evaluation."""
+    if isinstance(derivation, REFUSALS):
+        return []
+    derivation.crossover_reach("width")     # its statements once its reach is read
+    return [crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in derivation.stated else []
+
+
+def arms_stated(stated: dict) -> str:
+    """A verdict's suffix naming what each arm states (``stated``: arm -> `arm_stated`): "" where none states."""
+    return "".join(f"; {arm} stated: {', '.join(names)}" for arm, names in stated.items() if names)
+
+
 
 def row_law(reached) -> tuple:
     """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
@@ -1528,7 +1542,8 @@ def main() -> int:
                       [str(issue) for issue in derivation.issues], positions)
                 for arm, (traced, derivation, positions) in derived.items()}
     gated = {arm: list(positions) for arm, (_, _, _, positions) in prepared.items()}
-    tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
+    stated = {arm: arm_stated(derivation) for arm, (_, derivation, _, _) in prepared.items()}
+    tag ="" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None
     for look, n in enumerate(looks):
         seeds = range(first, first + n)
@@ -1571,7 +1586,8 @@ def main() -> int:
         report(rows, tag)
         for arm, quantity, tensor in missing:
             print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-        print(f"{tag}look {look}: {verdict}" + "".join(f"\n{tag}  {reason}" for reason in reasons))
+        print(f"{tag}look {look}: {verdict}" + arms_stated(stated)
+              + "".join(f"\n{tag}  {reason}" for reason in reasons))
         evaluations.append({"look": look, "n": n, "fail_level": levels[0], "pass_level": levels[1], "verdict": verdict,
                             "reasons": reasons, "criteria": [_light(row) for row in rows], "missing": missing,
                             "conformance_failures": failures, "conformance_underpowered": underpowered})
@@ -1581,10 +1597,10 @@ def main() -> int:
         print(f"{tag}{kind}: no verdict (seeds {seeds.start}..{seeds.stop - 1})")
     elif args.skip_conformance:
         print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the rows alone: {verdict} at look "
-              f"{look}, seeds 1..{n} (not the registered gate: no verdict)")
+              f"{look}, seeds 1..{n}{arms_stated(stated)} (not the registered gate: no verdict)")
     else:
         print(f"{kind}: {verdict} at look {look}, seeds 1..{n}, widths {widths}, {args.steps} steps"
-              + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
+              + arms_stated(stated) + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     final = None if kind in ("selector", "diagnostic") else verdict
     output.parent.mkdir(parents=True, exist_ok=True)
     _publish(
@@ -1605,6 +1621,7 @@ def main() -> int:
                 "missing": missing,
                 "criteria": rows,
                 "issues": {arm: issues for arm, (_, _, issues, _) in prepared.items()},
+                "arms_stated": stated,
                 "conformance": record,
                 "conformance_seeds": None if args.skip_conformance else n,
                 "conformance_failures": failures,
