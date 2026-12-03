@@ -1748,9 +1748,9 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
         def step(self, closure=None):
             return None
 
-    def spy(gm, stacks, base, what):
+    def spy(found, base, what):
         checked.append(what)
-        return corresponds(gm, stacks, base, what)
+        return corresponds(found, base, what)
 
     monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
     monkeypatch.setattr(validate, "_corresponds", spy)
