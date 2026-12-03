@@ -101,7 +101,8 @@ def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[...,
               operands: tuple | None = None) -> Typed | None:
     """``run()`` (a rule call of ``direction`` at op: key -> terms) typed by its claim readings, re-run with each
     upper-only claim term tagged raised (its upper-only part) and lowered (its witnessed part). None where the tags
-    moved the result (a branch or term count read them) or a tag was lost where the result may rest on it."""
+    moved the result (a branch or term count read them; an unlisted reading's too: None reads unattained) or a tag
+    was lost where the result may rest on it."""
     plain = run() if operands is None else run([None if r is None else r.value for r in operands])
 
     def tagged(power: int) -> tuple[dict, list, set, set] | None:

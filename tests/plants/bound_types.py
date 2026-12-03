@@ -49,8 +49,11 @@ def _unlisted(reached: bool):
     its terms reaching the result or not (a sum with an absent part)."""
     op, reader = _mlp_upper()
     width = Mono.of(width=1)
-    return typed_run(reader, op, "forward",
-                     lambda: {0: [rules.propagation_gain(width, width, ONE)] if reached else []})
+
+    def run():
+        gain = rules.propagation_gain(width, width, ONE)
+        return {0: [gain] if reached else []}
+    return typed_run(reader, op, "forward", run)
 
 
 def _witnessed(graph, scale: str):
