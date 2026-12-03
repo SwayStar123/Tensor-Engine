@@ -239,6 +239,29 @@ def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
     assert (crossover.CYCLE_PERSISTS.name in record["stated"]) == sampled
 
 
+@pytest.mark.parametrize("sampled", [False, True])
+def test_an_arm_whose_reach_was_read_sampled_certifies_only_on_that_premise(sampled, monkeypatch, capsys):
+    """An arm whose gated row the (sampled) reach leaves unreached has no row record; where its reach read hops
+    sampled, an arm record states `crossover.CYCLE_PERSISTS` (which rows are low-side rests on the sample), and the
+    CLI's certification line carries it."""
+    derivation = argparse.Namespace(forward={"dec.stream": Mono.of(width=Fraction(0))},
+                                    delta={"dec.stream": Mono.of(width=Fraction(-1))},
+                                    stated=(crossover.CYCLE_PERSISTS,) * sampled,
+                                    crossover_reach=lambda axis: {}, unsound_along=lambda ray: {})
+    derived = {"engine": (None, derivation, ["dec.stream"])}
+    records = design.certificate(derived, WIDTHS, coord.STEPS)
+    premise = {"arm": "engine", "quantity": "-", "tensor": "-", "derived": True, "reasons": [],
+               "stated": [crossover.CYCLE_PERSISTS.name]}
+    assert records == [premise] * sampled and design.refusal(derived, WIDTHS, coord.STEPS) is None
+    monkeypatch.setattr(design, "trace_arms", lambda *args: derived)
+    monkeypatch.setattr("sys.argv", ["design", "--arch", "llama"])
+    assert design.main() == 0
+    *table, verdict = capsys.readouterr().out.splitlines()[1:]
+    clean = "CERTIFIED: 0 of 0 rows certify"
+    assert verdict == (clean + f"; engine stated: {crossover.CYCLE_PERSISTS.name}" if sampled else clean)
+    assert table == (design.table(records) or [""])     # an empty table prints an empty line
+
+
 def test_the_search_grid_rounds_down_strictly():
     assert [design.below(x) for x in (81.5, 128, 129, 2.5, 1.5, 1)] == [64, 64, 128, 2, 1, None]
     assert design.grid(32, 64) == design.Design(1, 32, 64) and design.grid(256, 64) == design.Design(2, 128, 64)

@@ -54,7 +54,7 @@ from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
-from .crossover import FLOORED_DIVISOR
+from .crossover import FLOORED_DIVISOR, REACH_STATED
 from .exponents import ONE, Mono, is_mono, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -1999,7 +1999,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
                 reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    dropped = set(free.stated) - set(held.stated)
+    # its reach is read afresh (``reach={}``): ``d``'s reach statements are not its own
+    dropped = set(free.stated) - set(held.stated) | set(REACH_STATED)
 
     def changes(field: str) -> dict:
         """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's (what derive

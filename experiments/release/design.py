@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono
+from tensor_engine import Mono, crossover
 
 from . import coord
 
@@ -182,12 +182,18 @@ def certificate(derived, widths, steps):
     """One record per low-side row (a gated row an applying crossover reaches) of every arm of ``derived``
     (`trace_arms`): its crossovers, law, sections and statements, with ``reasons`` why it does not certify (empty: it
     does, on its statements). A row the derivation leaves undetermined (no Mono exponent, or resting on violated
-    requirements) is the gate's, not the design's."""
+    requirements) is the gate's, not the design's. An arm record (row "-") holds an arm not derived, with its reasons,
+    or one whose reach read hops sampled, stating `crossover.CYCLE_PERSISTS`: which of its gated rows are low-side, so
+    certified at all, rests on the sample (`coord.reach_stated`)."""
     records = [{"arm": arm, "quantity": "-", "tensor": "-", "derived": False,
                 "reasons": ["not derived: " + "; ".join(coord.refusal_reasons(found[1]))]}
                for arm, found in derived.items() if isinstance(found[1], coord.REFUSALS)]
     cache = {}
     for arm, derivation, positions in _derivations(derived):
+        derivation.crossover_reach("width")     # its statements once its reach is read
+        if crossover.CYCLE_PERSISTS in derivation.stated:
+            records.append({"arm": arm, "quantity": "-", "tensor": "-", "derived": True, "reasons": [],
+                            "stated": [crossover.CYCLE_PERSISTS.name]})
         unsound = derivation.unsound_along({"width": Fraction(1)})
         for name in positions:
             for quantity in coord.QUANTITIES:
@@ -200,7 +206,8 @@ def certificate(derived, widths, steps):
 
 
 def refusal(derived, widths, steps, refused_arms=True):
-    """Why the design is refused (the first failing row's first reason), or None where every low-side row certifies;
+    """Why the design is refused (the first failing row's first reason), or None where every low-side row certifies,
+    on its statements (an arm record's `crossover.CYCLE_PERSISTS` every gate row of that arm states, `coord.criteria`);
     an arm whose evaluation is refused refuses it unless ``refused_arms`` is False (a diagnostic, which has no
     verdict, measures the other arms beside it)."""
     for record in certificate(derived, widths, steps):
@@ -272,8 +279,9 @@ def table(records):
 
     lines = []
     for r in records:
-        if not r["derived"]:
-            lines.append(f"{r['arm']:6s} " + "; ".join(r["reasons"]))
+        if r["tensor"] == "-":
+            lines.append(f"{r['arm']:6s} " + ("; ".join(r["reasons"]) if not r["derived"] else
+                                              f"every gated row, reached or not, stated: {', '.join(r['stated'])}"))
             continue
         bounds = "-" if r["bounds"] is None else f"{r['bounds'][0]:.2g} / {r['bounds'][1]:.2g}"
         largest = "?" if r["largest"] is None else f"{r['largest']:.4g}"
@@ -304,11 +312,13 @@ def main():
     print(f"{args.arch} design {layout}" + (f" (uses {layout.uses})" if layout else "")
           + f", widths {widths}, steps {args.steps}")
     print("\n".join(table(records)))
-    rows = [r for r in records if r["derived"]]
+    rows = [r for r in records if r["derived"] and r["tensor"] != "-"]
     failing = [r for r in rows if r["reasons"]]
     skipped = [r["arm"] for r in records if not r["derived"]]
+    stated = [f"{r['arm']} stated: {', '.join(r['stated'])}" for r in records if r["derived"] and r["tensor"] == "-"]
     print(f"{'CERTIFIED' if not (failing or skipped) else 'REFUSED'}: {len(rows) - len(failing)} of {len(rows)} rows "
-          "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else ""))
+          "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else "")
+          + "".join(f"; {line}" for line in stated))
     return int(bool(failing or skipped))
 
 

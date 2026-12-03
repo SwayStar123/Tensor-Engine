@@ -184,9 +184,9 @@ class _Block:
 
 def _shift(reached, ratios, x, sampled: bool) -> tuple[float, float]:
     """The range the row's crossovers add to its slope over the gate's grid (`crossover.slope_shift`); where none is
-    derived, infinite on each side they move it to: there the row is unresolved. ``sampled``: the derivation read some
-    hops sampled (`crossover.CYCLE_PERSISTS`, which no verdict states): which rows its crossovers reach, and how,
-    rests on the sample, so both sides are unresolved."""
+    derived, infinite on each side they move it to: there the row is unresolved. ``sampled``: the reading ``reached``
+    comes from read some hops sampled (`crossover.CYCLE_PERSISTS`, which no verdict states): which rows its crossovers
+    reach, and how, rests on the sample, so both sides are unresolved."""
     if sampled:
         return -math.inf, math.inf
     found = crossover.slope_shift(reached, ratios, x)
@@ -199,7 +199,8 @@ def _shift(reached, ratios, x, sampled: bool) -> tuple[float, float]:
 def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, steps, gradient_scale, measure_kwargs,
                     nulls) -> dict[int, _Block]:
     """{step: its block} of each of ``steps``, from one run (`validate.measure`); ``reached``: {step: its crossovers
-    (`step_reach`)}; ``nulls``: {step: the first block's checked null blocks}, not re-measured."""
+    and whether their reading sampled hops (`step_reach`)}; ``nulls``: {step: the first block's checked null blocks},
+    not re-measured."""
     out = {}
     for step, (_, rules, data, executed) in validate.measure(graph, optimizer, axis, ratios, **{
             **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": tuple(steps), "derivation": d,
@@ -212,9 +213,9 @@ def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, st
         values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
         skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
                    for key in data[ratios[0]] if key not in compared}
-        sampled = crossover.CYCLE_PERSISTS in d.stated
-        judged = {key: (checks[key].engine, checks[key].side,
-                        _shift(reached[step].get(key, ()), ratios, executed.x, sampled), checks[key].floor)
+        reach, sampled = reached[step]
+        judged = {key: (checks[key].engine, checks[key].side, _shift(reach.get(key, ()), ratios, executed.x, sampled),
+                        checks[key].floor)
                   for key in compared}
         out[step] = _Block(len(seeds), values, judged, executed.x, rejected, skipped, executed.nulls,
                            executed.varying)
@@ -253,16 +254,19 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs) -> 
         "init_independent_of", _MEASURE["init_independent_of"].default), **options)
 
 
-def step_reach(d, optimizer, axis: str, step: int) -> dict:
-    """The crossovers moving each row compared at ``step`` (`Derivation.crossover_reach`) of the reading `_checks`
-    compares it with: step 1's at its step-1 updates (`validate.first_step_reading`; none where that reading refuses,
-    as `_checks` then compares no change row), a later step's the trained held one."""
+def step_reach(d, optimizer, axis: str, step: int) -> tuple[dict, bool]:
+    """(the crossovers moving each row compared at ``step``, `Derivation.crossover_reach`; whether their reading states
+    `crossover.CYCLE_PERSISTS` once they are read) of the reading `_checks` compares it with: step 1's at its step-1
+    updates (`validate.first_step_reading`; none where that reading refuses, as `_checks` then compares no change
+    row), a later step's the trained held one."""
     if step == 1:
         try:
-            return validate.first_step_reading(d, optimizer)[1].crossover_reach(axis)
+            reading = validate.first_step_reading(d, optimizer)[1]
         except validate.UNSOLVED:
-            return {}
-    return validate.held_reading(d).crossover_reach(axis)
+            return {}, False
+    else:
+        reading = validate.held_reading(d)
+    return reading.crossover_reach(axis), crossover.CYCLE_PERSISTS in reading.stated
 
 
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,
