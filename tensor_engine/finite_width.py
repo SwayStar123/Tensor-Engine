@@ -369,9 +369,11 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
     count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1), under the data law the user declares
     (None: undeclared; `of_read` reads what it declares) and the cotangent law the user declares (``cotangents``;
     None: undeclared). Left out (undeclared): an unknown count or exposure. Refused:
-    crossovers counting differently, several exposures, a token law naming no input."""
+    crossovers counting differently, several exposures, a token law naming no input or another tensor."""
     if data is not None and data.tokens is not None and data.tokens_of is None:
         raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
+    if data is not None and data.tokens_of is not None and data.tokens_of not in d.graph.tensors:
+        raise DerivationError(f"DataLaw.tokens_of names {data.tokens_of!r}, no input of the graph")
     init = provenance.zero_set(d)
     out = {}
     with provenance.memoized(init):

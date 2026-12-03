@@ -833,12 +833,12 @@ def _counted_reads(exposures: tuple | None) -> dict:
     return finite_width.counted(d)
 
 
-def _two_lookups(named: bool) -> dict:
-    """`counted` on `tests.test_finite_width.two_lookups` (one input each) at a uniform token law over 256 ids, naming
-    its input if ``named``."""
+def _two_lookups(named: str | None) -> dict:
+    """`counted` on `tests.test_finite_width.two_lookups` (one input each) at a uniform token law over 256 ids for the
+    tensor ``named``."""
     from tensor_engine.assumptions import DataLaw
     from tests.test_finite_width import two_lookups
-    law = DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids_a" if named else None)
+    law = DataLaw(tokens=(1 / 256,) * 256, tokens_of=named)
     return finite_width.counted(derive_for(two_lookups(False), ADAM), law)
 
 
@@ -854,10 +854,10 @@ def _unlocated(positions) -> str | None:
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff); a token law naming no
-                # input; clean: their own, a law naming its input
+                # input or a tensor the graph lacks; clean: their own, a law naming its input
                 "tensor_engine.finite_width:counted": (
                     *guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
-                    Plant(lambda: _two_lookups(False), lambda: _two_lookups(True), raises=DerivationError)),
+                    *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",)], DerivationError)),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),

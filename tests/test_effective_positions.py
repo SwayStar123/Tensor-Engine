@@ -587,3 +587,19 @@ def test_uncorrelated_needs_a_common_diagonal_beside_orthogonal_uses():
     assert "tabled reads another position, a table or fresh randomness" in read(_dense("table"))[2]
     assert read(_dense(None))[2] is None
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)    # the gain (1, 2)'s P_eff
+
+
+def test_a_dense_reads_routed_count_decides_only_at_a_declared_data_law():
+    """Dense data's positions i.i.d. is the user's declaration (`DataLaw` given to `finite_width.counted`): without it
+    the uncorrelated read W is correlated, [1, inf] deciding and its routed T = 128 conditional; with it, T itself,
+    the declaration stated."""
+    from tensor_engine import finite_width
+    from tensor_engine.assumptions import DataLaw
+    from tests.plants.refusals_13 import _dense
+    d = _dense(None)
+    undeclared, declared = (finite_width.counted(d, data)["W"] for data in (None, DataLaw()))
+    assert undeclared.span == (0.0, 1.0) and not undeclared.bounded
+    assert "no data law is declared" in undeclared.stated[0].statement
+    assert undeclared.conditional.span == (1 / 128, 1.0)
+    assert declared.span == (1 / 128, 1 / 128) and declared.conditional is None
+    assert "declared data law" in {s.name for s in declared.stated}
