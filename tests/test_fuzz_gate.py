@@ -120,14 +120,14 @@ def test_an_upper_bounds_floor_closes_it_from_below():
 
 
 def test_a_crossover_range_shifts_both_closed_sides_and_the_exponent_stays_tested():
-    """Sinkhorn's head change along width under Adam: its crossovers lower it, so its slope may sit below the exponent
+    """Sinkhorn's read change along width under Adam: its crossovers lower it, so its slope may sit below the exponent
     by their derived range (`SlopeStat.shift`) and stays a point prediction. X is judged beyond that range: inside it
     agrees, a persistent over-statement past it or any under-statement fires, and an unresolved end never agrees."""
     run = next(r for r in gate.case_runs(["sinkhorn"]) if r.name == "sinkhorn/width/adam")
     stats = gate.slopes(run.graph, OPTIMIZERS["adam"], "width", looks=(2,), steps=(1,),
                         **{**run.kwargs, "ratios": (1, 2, 4)})
-    head = next(s for s in stats if s.key == ("delta", "head", 1))
-    assert head.side is None and head.shift[0] < 0 == head.shift[1]
+    read = next(s for s in stats if s.key == ("delta", "read", 1))
+    assert read.side is None and read.shift[0] < 0 == read.shift[1]
     rng = np.random.default_rng(3)
 
     def verdict(offset, shift):
