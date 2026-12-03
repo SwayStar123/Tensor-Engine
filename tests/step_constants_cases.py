@@ -2707,21 +2707,27 @@ def test_hyperp_head_and_embedding_gains_on_the_sphere():
 
 @pytest.mark.slow
 def test_function_space_groups_aligned_part_matches_measurement():
+    """Each geometry class's aligned part and RMS step against measurement; the parameters whose action ratio Adam
+    refuses (gelu's outputs are not Gaussian) are a group of their own, whose RMS step refuses when read."""
     from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_vector, param_geometry
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     classes = (("vector", is_vector), ("lookup", fixed_fan_in), ("readout", fixed_fan_out), ("hidden", both_fans_grow))
+    sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
+    unread = {key[0] for key, step in sc.params.items() if isinstance(step.action_ratio, FirstStepRefused)}
+    assert unread == {"W_down0", "W_down1"}
     groups = {}
     for name, geometry in param_geometry(graph).items():
-        for cls, predicate in classes:
-            if predicate(graph.params[name], geometry):
-                groups.setdefault(cls, []).append(name)
-                break
-    sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
+        cls = next(cls for cls, predicate in classes if predicate(graph.params[name], geometry))
+        groups.setdefault(f"{cls}, ratio refused" if name in unread else cls, []).append(name)
     ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=3, groups=groups)
     for cls, names in groups.items():
         f = sc.function_space(set(names))
         measured = np.mean([m.aligned[cls] for m in ms])
         assert 0.7 < f["aligned"] / measured < 1.15, (cls, f["aligned"], measured)
+        if unread & set(names):
+            with pytest.raises(FirstStepRefused, match="Gaussian premise contradicted"):
+                f["rms"]
+            continue
         # the RMS step is a lower bound (independent uses): never above the measurement by more than the noise
         assert f["rms"] <= 1.2 * np.mean([m.rms[cls] for m in ms]), cls
 

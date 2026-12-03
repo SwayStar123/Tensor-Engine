@@ -318,7 +318,13 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     count its base constant absorbs); a cross-entropy's is its own."""
     constants = {f: step_constants(_models(Objective("mse", f, "mean", "mean")), SGD, betas=(0.9, 0.99), batch=4,
                                    data=TARGETS) for f in ("mean", "sum")}
-    spaces = {f: c.function_space() for f, c in constants.items()}
+    # the input weight's readings: the readout reads tanh outputs, on which SGD's action ratio is refused (its gain
+    # stands), and with it the whole model's curvature
+    spaces = {f: c.function_space({"W_in"}) for f, c in constants.items()}
+    whole = constants["mean"].function_space()
+    assert whole["gain"] > spaces["mean"]["gain"]
+    with pytest.raises(FirstStepRefused, match="Gaussian premise contradicted"):
+        whole["curvature"]
     v, v0, ratio = 32, BASE_SIZES["hidden"], 4
     assert constants["mean"].loss_gradient_ms == pytest.approx(constants["sum"].loss_gradient_ms / v ** 2, rel=1e-12)
     assert spaces["mean"]["gain"] == pytest.approx(spaces["sum"]["gain"] * ratio / v ** 2, rel=1e-12)

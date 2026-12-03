@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_vector, param_geometry
 from tensor_engine.step_constants import step_constants
@@ -56,6 +57,14 @@ def classify(graph) -> dict[str, list[str]]:
                 groups.setdefault(cls, []).append(name)
                 break
     return groups
+
+
+def reading(readings, name: str) -> float:
+    """A function-space reading, nan in the tables where the engine refuses it (`step_constants.Readings`)."""
+    try:
+        return readings[name]
+    except FirstStepRefused:
+        return math.nan
 
 
 def zipf(vocab: int, exponent: float = 1.0) -> list[float]:
@@ -148,7 +157,8 @@ def first_step_table(optimizer, widths, seeds, vocab, seq, batch, base_width, da
             f = predicted.function_space(set(names))
             aligned = [m.aligned[cls] for m in measured]
             rms = [m.rms[cls] for m in measured]
-            row[cls] = dict(pred_aligned=f["aligned"], pred_rms=f["rms"], pred_gain=f["gain"], pred_greedy=f["greedy"],
+            row[cls] = dict(pred_aligned=f["aligned"], pred_rms=reading(f, "rms"), pred_gain=f["gain"],
+                            pred_greedy=reading(f, "greedy"),
                             aligned=float(np.mean(aligned)), aligned_sd=float(np.std(aligned)),
                             rms=float(np.mean(rms)), rms_sd=float(np.std(rms)))
         out[width] = row
@@ -240,7 +250,7 @@ def greedy_table(optimizer, widths, seeds, vocab, seq, batch, base_width, data):
                 measured[cls].append(x if 0 < i < len(grid) - 1 else float("nan"))
         row = {}
         for cls, names in setup.groups.items():
-            row[cls] = dict(pred_log2=math.log2(predicted.function_space(set(names))["greedy"]),
+            row[cls] = dict(pred_log2=math.log2(reading(predicted.function_space(set(names)), "greedy")),
                             meas_log2=float(np.nanmean(measured[cls])), meas_sd=float(np.nanstd(measured[cls])),
                             meas_seeds=measured[cls])
         out[width] = row
@@ -291,8 +301,8 @@ def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
             arr = np.array(rows[cls]).mean(0)
             f = predicted.function_space(set(names))
             row[cls] = dict(rms_sq=arr[0], aligned_sq=arr[1], rest_sq=arr[2], shared_sq=arr[3], within_corr=arr[4],
-                            across_corr=arr[5], pred_rms_sq=f["rms"] ** 2,
-                            pred_rest_sq=f["rms"] ** 2 - f["aligned"] ** 2 / (batch * seq * vocab))
+                            across_corr=arr[5], pred_rms_sq=reading(f, "rms") ** 2,
+                            pred_rest_sq=reading(f, "rms") ** 2 - f["aligned"] ** 2 / (batch * seq * vocab))
         out[width] = row
         print(f"width {width}: mean squares of df per unit lr (per use and logit)", flush=True)
         for cls, r in row.items():
