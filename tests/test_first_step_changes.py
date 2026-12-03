@@ -11,8 +11,9 @@ from torch import nn
 
 import pytest
 
-from tensor_engine import ADAFACTOR, ADAM, LION, SGD, derive, derive_for, parameterize, trace
+from tensor_engine import ADAFACTOR, ADAM, LION, SGD, crossover, derive, derive_for, parameterize, trace
 from tensor_engine.exponents import mono_max
+from tensor_engine.readings import reading
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
                                     module_conformance, n_tests, own_change, param_uses)
 from tests.test_conformance import _TokenGate
@@ -97,3 +98,35 @@ def test_a_first_step_is_damped_by_the_executed_eps_on_a_derivation_sized_for_no
     scale-invariant first step stays undamped (a no-op)."""
     derivation = derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
     assert first_updates(derivation, optimizer) == derivation.scales
+
+
+def test_a_step_one_readings_reach_probes_the_step_one_evaluation():
+    """The step-1 reading's change rows come from an evaluation at the step-1 updates, whose built share of down's
+    change (n^-1/2) is not the trained one: the reading carries that evaluation's assumptions and scales, so its reach
+    (`Derivation.crossover_reach`) re-runs and probes that evaluation's sweep, as the evaluation's own reach does."""
+    derivation = derive_for(_traced().graph, SGD)
+    scales, first = first_step_reading(derivation, SGD)
+    evaluated = reading(derivation, scales)
+    reached = first.crossover_reach("width")
+    assert reached and reached == {k: v for k, v in evaluated.crossover_reach("width").items() if k[0] == "delta"}
+    assert all(r.direction != crossover.MIXED for found in reached.values() for r in found), reached
+    assert evaluated.assumptions.propagation != derivation.assumptions.propagation
+    assert (first.assumptions, first.scales, first.evaluated_factors) == (
+        evaluated.assumptions, evaluated.scales, evaluated.evaluated_factors)
+
+
+def _zero_up(width):
+    model = Bottleneck(width)
+    nn.init.zeros_(model.up.weight)
+    return model
+
+
+def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_refuses_its_reach():
+    """A zero-init up is read at its grown size: the derivation's (n^-1/2) in the reading's forward rows, its step-1
+    update (n^-1) in the evaluation its change rows come from. No one sweep gives the reading's rows, so its reach is
+    refused (mixed, with the reason), not probed on either map."""
+    derivation = derive_for(trace(_zero_up, EXAMPLE, (16, 32), {"x": "BF"}).graph, SGD)
+    first = first_step_reading(derivation, SGD)[1]
+    assert first.forward["up.weight"] != reading(derivation, first_updates(derivation, SGD)).forward["up.weight"]
+    reached = [r for found in first.crossover_reach("width").values() for r in found]
+    assert reached and all(r.direction == crossover.MIXED and "forward rows (up.weight)" in r.why for r in reached)

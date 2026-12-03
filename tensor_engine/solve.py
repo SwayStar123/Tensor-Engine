@@ -489,6 +489,8 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+    # why its forward and change rows are no one evaluation's (`validate.held_reading`): its reach is not probed
+    mixed_rows: str | None = None
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
@@ -8506,7 +8508,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     derived to diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth
     per hop (`crossover.CYCLE_RATE`); hops read off the trail (sampled) mark every reach read with them, growing row or
     settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
-    not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
+    not settle, hops not certified or growing no row, and a derivation that does not settle or whose rows no one sweep
+    gives (`Derivation.mixed_rows`) leave the crossover's
     `rests_on` rows mixed, `Reach.why` naming the cause."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
                                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
@@ -8520,6 +8523,8 @@ def _reach(d: Derivation, axis: str) -> dict:
 
     if not d.settled:       # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
+    if d.mixed_rows:        # no one sweep gives its rows: a re-run would probe another map
+        return unprobed(d.mixed_rows)
     ray = {axis: Fraction(1)}
     along = along_ray(d, ray)
     base, unreached = _probed_rows(along, None)
