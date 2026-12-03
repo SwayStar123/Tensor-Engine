@@ -559,11 +559,13 @@ class Derivation(DesiderataReport):
     def crossed_along(self, axis: str, ratios: Sequence[float], *, step: int,
                       tolerance: float | None = None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
-        (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
-        hold, so it bounds nothing over them."""
+        (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``), and below the base build every
+        `Crossover.larger_only` one along any axis (it says nothing of a build smaller along one): there the row's
+        derived exponent does not hold, so it bounds nothing over them."""
         lowest, widest = min(ratios), max(ratios)
-        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
-                 for key, found in self.crossovers_along(axis, step=step).items()}
+        along = {key: tuple(c for c in found if c.applies(step) and (
+            c.crossed_by(lowest, widest, tolerance) if c.axis == axis else c.larger_only and lowest < 1))
+            for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
     def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:

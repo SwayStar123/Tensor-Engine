@@ -1645,7 +1645,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
     8 ln(N T / eta)."""
     from tensor_engine.exponents import joint
-    from tensor_engine.parameterization import _split
+    from tensor_engine.parameterization import crossings
     from tensor_engine.torch_bridge import param_groups
     cfg, _ = _tiny_config(tmp_path, "deepseek-experts", "deepseek", width=128,
                           reference={"width": 64, "depth": 1, "experts": 8, "batch_seqs": 4, "tokens": 512})
@@ -1657,7 +1657,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     mhc = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
            "dec.0.attn.body.kv_norm.weight"}
     steps = arms.reference_run(cfg)
-    assert all({p.tensor for p in rule.past_crossover if _split([p], at, reference=tuned, steps=steps)[0]} == mhc
+    assert all({p.tensor for p in rule.past_crossover if crossings([p], at, reference=tuned, steps=steps)[0]} == mhc
                for rule in routed.values())
     params = {name: torch.zeros(1, requires_grad=True) for name in routed}
 

@@ -83,8 +83,8 @@ class ProbedEffectivePositions:
 from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
-                          traced_power_law)
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, own_floor_rows,
+                          structural_depth, traced_power_law)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import REGISTRIES, Reads, kind_of
@@ -120,7 +120,7 @@ from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_mem
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
-from .torch_bridge import param_groups
+from .torch_bridge import param_groups, stated_text
 
 _MULTIPLIERS: dict[str, float] = {}
 
@@ -1110,11 +1110,12 @@ class Traced:
                               base_steps=base_steps, member_shapes=member_shapes, moving=spec.moving,
                               confirmed=confirmed, branch_ratios=at, branch_reference=tuned, stock=spec.stock)
         told = []
-        for group in groups:        # the target's admissions, read as `param_groups` did, are on its group already
-            name = self.engine_name(group["name"])
-            told += require_branch(rule_for(rules, name, True), at, STEP_FIELDS, confirmed, tuned, base_steps)
+        for group in groups:        # the target's admissions are on its group (`param_groups`): read back, not re-read
+            name, carried = self.engine_name(group["name"]), set(group.get("stated", ()))
+            told += [s for p in rule_for(rules, name, True).past_crossover
+                     if stated_text(s := own_floor_rows(p.tensor)) in carried]
             if own := referenced.get(name, ()):
-                group["stated"] = (*group.get("stated", ()), *(f"{s.name}: {s.statement}" for s in own))
+                group["stated"] = (*group.get("stated", ()), *map(stated_text, own))
                 told += own
         return groups, tuple(dict.fromkeys(told))
 

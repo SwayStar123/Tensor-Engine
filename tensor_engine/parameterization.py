@@ -88,7 +88,7 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 class Confirmed(frozenset):
     """The floored divisors whose own rows `validate.own_floor_rows` held at the build ``at`` (each axis's ratio to the
-    base build): they confirm premises and admit past their branch's end at that build alone (`_split`); a bare
+    base build): they confirm premises and admit past their branch's end at that build alone (`crossings`); a bare
     frozenset confirms premises at any build, the caller's obligation."""
 
     def __new__(cls, names, at: Mapping[str, float]):
@@ -108,7 +108,21 @@ class Confirmed(frozenset):
     def __reduce__(self):
         return Confirmed, (frozenset(self), self.at)
 
+    def __or__(self, other) -> "Confirmed":
+        return self._joined(other, frozenset.__or__)
+
+    def __and__(self, other) -> "Confirmed":
+        return self._joined(other, frozenset.__and__)
+
+    __ror__, __rand__ = __or__, __and__
+
+    def _joined(self, other, op) -> "Confirmed":
+        if not (isinstance(other, Confirmed) and other.at == self.at):
+            raise TypeError(f"Confirmed at {self.at} joined with {other!r}: only readings of one build combine")
+        return Confirmed(op(frozenset(self), frozenset(other)), self.at)
+
     def confirms(self, ratios: Mapping[str, float]) -> bool:
+        """Whether it was read at the build ``ratios`` (each axis's ratio to the base build)."""
         return self.at == _moved(ratios)
 
 
@@ -243,10 +257,10 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
                           confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
     """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
     divisor on a forward row they feed (``branches``: their derivation's `factor_branches`; ``confirmed``: as
-    `require_branch`); else what the admitted ones rest on (`_split`)."""
+    `require_branch`); else what the admitted ones rest on (`crossings`)."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    split = {name: _split(branches[name], ratios, confirmed) for name in names}
+    split = {name: crossings(branches[name], ratios, confirmed) for name in names}
     if off := [f"{name}: {p}" for name, (crossed, _) in split.items() for p in crossed]:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
     return tuple(dict.fromkeys(s for _, told in split.values() for s in told))
@@ -256,12 +270,12 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> tuple[Stated, ...]:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on;
-    else what the builds admitted past a branch's end rest on (`_split`), to be carried with the coefficients applied
+    else what the builds admitted past a branch's end rest on (`crossings`), to be carried with the coefficients applied
     there. ``confirmed``: the floored divisors whose rows a build at ``ratios`` was shown above eps
     (`CheckReading.held_at` of `validate.upstream_floor_rows` or `validate.own_floor_rows` there, either: the same
     statistic), checked against that build; a bare frozenset only confirms premises, at the caller's obligation to
     have read it there. ``reference``: the build the base values hold at, ``steps``: the run's steps there."""
-    crossed, told = _split([p for p in rule.past_crossover if set(p.fields) & set(fields)], ratios, confirmed,
+    crossed, told = crossings([p for p in rule.past_crossover if set(p.fields) & set(fields)], ratios, confirmed,
                            reference, steps)
     if crossed:
         off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}" for p in crossed]
@@ -273,7 +287,7 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     return told
 
 
-def _split(crossovers, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
+def crossings(crossovers, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
            reference: Mapping[str, float] | None = None,
            steps: Steps = None) -> tuple[list[PastCrossover], tuple[Stated, ...]]:
     """The ``crossovers`` a build at ``ratios`` (to the base build, where the branch is selected; every axis the

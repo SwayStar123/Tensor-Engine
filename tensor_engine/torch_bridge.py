@@ -18,7 +18,7 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .assumptions import MOVING_BETA_STEP_BOUND
+from .assumptions import MOVING_BETA_STEP_BOUND, Stated
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
@@ -153,8 +153,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
             group["eps"] = eps.value(ratios, base_eps)
-        if admitted:        # past a branch's end on an executed reading (`parameterization._split`)
-            group["stated"] = tuple(f"{item.name}: {item.statement}" for item in admitted)
+        if admitted:        # past a branch's end on an executed reading (`parameterization.crossings`)
+            group["stated"] = tuple(map(stated_text, admitted))
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
@@ -187,6 +187,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
                                           "optimizer cannot run them; use EngineOptimizer")
     return groups
+
+
+def stated_text(item: Stated) -> str:
+    """A statement as a group carries it (key "stated")."""
+    return f"{item.name}: {item.statement}"
 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:

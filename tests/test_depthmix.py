@@ -1169,7 +1169,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     Negative control: a key epsilon above the keys' executed rows holds none, and the build stays refused."""
     from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
     from tensor_engine.errors import OpenBranchConstants
-    from tensor_engine.parameterization import _split
+    from tensor_engine.parameterization import crossings
     from tensor_engine.setup_plan import setup_plan
     from tensor_engine.torch_bridge import param_groups
     from tensor_engine.validate import ShippedModel, at_measurement, own_floor_rows
@@ -1215,8 +1215,8 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
         assert depth_read_module._weights_read_keys(op, trained=True)
     for p in past.values():
         if p.at is not None:
-            assert not _split([p], {"width": 1, "depth": 3})[0], p
-            assert _split([p], {"width": 1, "depth": 2 * p.at})[0], p
+            assert not crossings([p], {"width": 1, "depth": 3})[0], p
+            assert crossings([p], {"width": 1, "depth": 2 * p.at})[0], p
 
     def refused(width, confirmed=frozenset(), depth=3):
         with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio") as found:

@@ -4480,7 +4480,8 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
-    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial,
+                        at=getattr(model, "ratios", None) or {})
 
 
 def _reads(at_base: bool) -> Callable:
@@ -4536,8 +4537,7 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
     one its run executes (`executed_eps`: a default one at the executed dtype's), at least 1: every row above both."""
     sources = {op for found in premised_locations(model.derivation).values() for op in found}
-    return replace(_row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True),
-                   at=getattr(model, "ratios", None) or {})
+    return _row_margins(model, dict.fromkeys(sources), seeds, first_seed, machine=True)
 
 
 @_reads(at_base=False)
@@ -4549,8 +4549,8 @@ def own_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
     d = model.derivation
     ended = {c.tensor for cs in d.crossovers.values() for c in cs
              if c.claim == FLOORED_DIVISOR and c.holds == "below" and c.leading != 0}
-    return replace(_row_margins(model, dict.fromkeys(op for op in d.graph.ops if op.output.name in ended), seeds,
-                                first_seed, machine=True), at=getattr(model, "ratios", None) or {})
+    return _row_margins(model, dict.fromkeys(op for op in d.graph.ops if op.output.name in ended), seeds,
+                        first_seed, machine=True)
 
 
 def param_uses(graph, name: str) -> list:
