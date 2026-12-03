@@ -1313,6 +1313,15 @@ def _l2_floor_extent(expr, graph, ratio_axes):
     raise ValueError(f"L2 epsilon crossover cannot represent count {expr}")
 
 
+class _NoReference(Exception):
+    """A count leaf without a reference size."""
+
+
+def _floored(op) -> bool:
+    from . import of
+    return of(op).floored(op)
+
+
 def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False, undeclared=None,
               attained=False, ratio_axes=None) -> tuple[Scale, int | None]:
     """Scale and reference count of one L2 group, with each extent clamped before multiplication."""
@@ -1331,7 +1340,7 @@ def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False,
         else:
             base = None
         if base is None:
-            raise LookupError
+            raise _NoReference
         return base
 
     total = ONE
@@ -1354,7 +1363,7 @@ def _l2_count(x: Tensor, over: Reduction, graph: Graph | None, *, floored=False,
         total = total + scale
         try:
             size = count_value(expr, reference)
-        except LookupError:
+        except _NoReference:
             size = None
         if size is not None and size <= 0:
             raise ValueError("the reduced extents must be positive")
@@ -1371,7 +1380,7 @@ def l2_count(op, *, undeclared=None, attained=False, ratios=None, ratio_axes=Non
     """Scale and base count (limiting count if fixed and ``attained``), with the constrained axes in ``ratio_axes``."""
     if ratios is not None and ratio_axes is None:
         ratio_axes = set()
-    resolved = _l2_count(op.inputs[0], op.attrs["over"], op.graph, floored=Norm().floored(op),
+    resolved = _l2_count(op.inputs[0], op.attrs["over"], op.graph, floored=_floored(op),
                          undeclared=undeclared, attained=attained, ratio_axes=ratio_axes)
     if ratios is not None and below_count_region(ratios, ratio_axes):
         raise ValueError("L2 epsilon crossover needs scaling ratios at least one on its count axes")
@@ -1393,7 +1402,7 @@ def _l2_extent(extent, ctx, floored):
 
 
 def _l2_group_count(op, ctx):
-    over, floored = op.attrs["over"], Norm().floored(op)
+    over, floored = op.attrs["over"], _floored(op)
     sizes = [_l2_extent(extent, ctx, floored) for extent in over.extents]
     if any(size <= 0 for size in sizes):
         raise ValueError("the reduced extents must be positive")
@@ -1409,7 +1418,7 @@ def _check_l2_extents(op, shape, ctx):
         raise UnsupportedMeasurementError(f"norm {op.output.name}: shape {tuple(shape)} does not match reduction {over}")
     try:
         l2_count(op, ratios=ctx.ratios)
-        floored = Norm().floored(op)
+        floored = _floored(op)
         split = over.split(len(shape))
         for axis, declared in zip(over.executed(len(shape)), over.extents):
             actual = shape[axis]
