@@ -184,21 +184,19 @@ class _Uses(TorchDispatchMode):
                 self.allocated.setdefault(storage, []).append(self.position)
         if self.paused:
             return out
-        if any(_tf32(x.device.type) for _, x in operands):
+        if any(x.dtype == torch.float32 and _tf32(x.device.type) for _, x in operands):
             self.rounded.add(str(func))
-        aliased = {_storage(r) for r in outputs}
         for spec, x in operands:
             written = spec.alias_info is not None and spec.alias_info.is_write
-            if _storage(x) in aliased and not written:      # a view (`_unsafe_view` included: no schema mark)
-                continue
-            carriers = [] if written else [r for r in outputs if _carries(r, x)]
+            fresh = [r for r in outputs if _storage(r) != _storage(x)]    # a view's uses are its storage's own
+            carriers = [] if written else [r for r in fresh if _carries(r, x)]
             for r in carriers:
                 self.carried.setdefault(_storage(x), []).append((self.position, _storage(r)))
-            others = [r.dtype for r in outputs if r.is_floating_point() and not any(r is c for c in carriers)]
+            others = [r.dtype for r in fresh if r.is_floating_point() and not any(r is c for c in carriers)]
             narrowed = [dtype for dtype in others if _narrower(x.dtype, dtype)]
             if written:
                 found = {WRITTEN}
-            elif carriers and not others:    # its uses are the carriers'
+            elif (carriers or len(fresh) < len(outputs)) and not others:    # its uses are its views' or carriers'
                 found = set()
             else:                            # beside a result not narrower, a narrowed one uses it both ways
                 found = {None} if len(narrowed) < len(others) or not others else set()

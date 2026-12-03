@@ -214,26 +214,27 @@ def test_a_value_written_in_place_after_it_is_taken_is_unread():
     assert not forward.values and "written in place" in forward.unread["mul"], forward.unread
 
 
-@torch.library.custom_op("tensor_engine_tests::halves", mutates_args=())
-def _halves(x: torch.Tensor, copy: bool) -> tuple[torch.Tensor, torch.Tensor]:
-    return x.to(torch.bfloat16), x.clone() if copy else x * 2
+_LIBRARY = torch.library.Library("tensor_engine_tests", "DEF")
+_LIBRARY.define("halves(Tensor(a) x, int full) -> (Tensor, Tensor(a))")
+_HALVES = {0: lambda x: x * 2, 1: lambda x: x.clone(), 2: lambda x: x.view(x.shape)}    # new, a copy, a view
+_LIBRARY.impl("halves", lambda x, full: (x.to(torch.bfloat16), _HALVES[full](x)), "CompositeExplicitAutograd")
 
 
 class _Halved(nn.Module):
-    def __init__(self, copy):
+    def __init__(self, full):
         super().__init__()
-        self.keep, self.copy = nn.Identity(), copy
+        self.keep, self.full = nn.Identity(), full
 
     def forward(self, x):
-        low, high = torch.ops.tensor_engine_tests.halves(self.keep(x), self.copy)
+        low, high = torch.ops.tensor_engine_tests.halves(self.keep(x), self.full)
         return low.float() + high
 
 
-@pytest.mark.parametrize("copy", [False, True])
-def test_an_op_giving_a_narrower_and_a_full_result_uses_its_operand_both_ways(copy):
+@pytest.mark.parametrize("full", sorted(_HALVES))
+def test_an_op_giving_a_narrower_and_a_full_result_uses_its_operand_both_ways(full):
     """Reviewers' cases: one narrower result marked every operand narrowed, though the op also reads it in FP32; and,
-    the full result a copy of it, the narrowed use was dropped for the copy's."""
-    forward = _read(_Halved(copy), torch.randn(1, 4), {"x"})
+    the full result a copy or a view of it, the narrowed use was dropped for the full one's."""
+    forward = _read(_Halved(full), torch.randn(1, 4), {"x"})
     assert not forward.values and "used it as" in forward.unread["x"], forward.unread
 
 
@@ -265,7 +266,7 @@ def test_a_wrapper_subclass_taken_is_unread():
     found = _found(model, x, {"x"})
     with torch.no_grad(), observed(found) as forward:
         model(TwoTensor(x, x))
-    assert not forward.values and "wrapper subclass" in forward.unread["x"], forward.unread
+    assert not forward.values and "with no storage of its own" in forward.unread["x"], forward.unread
 
 
 @pytest.mark.parametrize("precision, cudnn, device, rounds", [
