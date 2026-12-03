@@ -3,15 +3,18 @@ streams (mHC) has its second moments along the stream axis and unit scaling's op
 (the AttnRes stack, which has no such read, is checked the same way).
 Every expectation is the engine's prediction against the executed `GraphModel`, within the sampling band of the inits
 (`tests.bands.mean_rel`, Bonferroni over the tensors compared)."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, UnitInit, derive_for, parameterize
-from tensor_engine.along import Along
+from tensor_engine.along import UNDERIVED_MEAN, Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.act import GAUSSIAN_ENTRIES
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import STREAM_MOMENTS
@@ -25,6 +28,7 @@ INITS, BATCH, SEQ = 192, 8, 8
 RESOLUTION = 0.1        # the widest sampling band a comparison may have, relative on the mean square (5 % of the RMS)
 ZERO = 1e-24            # a predicted zero's executed mean square: rounding squared, of unit-scale terms that cancel
 FIXED = 1e-11           # a normalised tensor is one number at every init: its eps (1e-12) times E[1 / m], and rounding
+SHARED_DRAW = 0.25      # the band of a mean square that one draw per init dominates (a bias every position shares)
 
 
 # the weights of a read from a fresh map's n outputs z (independent, zero mean)
@@ -39,6 +43,13 @@ GATES = {
                                       name="gate"),
     # an RMSNorm over the n relu gates: its statistic over a fixed group ties them, not derived
     "normed": lambda g, z, n: g.norm(g.act(z, "relu", name="open"), "gate", gain=False, over=(n,)),
+    # a slice of a longer stored bias: each gate adds its own entry
+    "sliced": lambda g, z, n: g.bias(z, "gate", param_dims=(g.dim("stored"),), param_slice=(Fraction(0), Fraction(1, 2)),
+                                     zero_init=False),
+    # a fixed-size square draw used twice in series: its second use reads its own entries
+    "reused": lambda g, z, n: g.linear(g.linear(z, (n,), "W_square"), (n,), "gate", shared="W_square"),
+    # gelu of a LayerNorm over the n: bounded entries read jointly Gaussian
+    "bounded": lambda g, z, n: g.act(g.norm(z, "centred", gain=False, kind="layer", over=(n,)), "gelu", name="gate"),
 }
 
 
@@ -53,6 +64,31 @@ def _read(weights: str, dropped: bool = False, normed: bool = True) -> Graph:
     w = GATES[weights](g, g.linear(g.norm(e, "ln", gain=False) if normed else e, (n,), "W_gate"), n)
     read = g.mix(w, g.dropout(copies, 0.25, "dropped") if dropped else copies, n, "read")
     g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _sum(kind: str) -> Graph:
+    """A sum of tensors with means, of fresh maps a and b of the normalised embedding: ``kind`` "gates" (two sigmoid
+    gates), "shifted" (a gate plus 1/2), "negated" (a + 1 through an RMSNorm of gain -1, plus b + 1), "dropped" (a
+    gate plus a dropped one, whose mean no rule derives) or "floored" (a LayerNorm, eps 1e-4, of 0.01 a + 3: its
+    centred mean square is its eps)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    e = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    a, b = g.linear(e, d, "W_a"), g.linear(e, d, "W_b")
+    if kind == "floored":
+        y = g.norm(g.offset(g.scale(a, Mono(), "small", base_factor=0.01), "lifted", value=3.0), "sum", gain=False,
+                   kind="layer", eps=1e-4)
+    elif kind == "shifted":
+        y = g.offset(g.act(a, "sigmoid", name="gate"), "sum", value=0.5)
+    elif kind == "negated":
+        y = g.add(g.norm(g.offset(a, "lifted", value=1.0), "negated", gain=False, constant_gain=-1.0),
+                  g.offset(b, "other", value=1.0), "sum")
+    else:
+        other = g.act(b, "sigmoid", name="other")
+        y = g.add(g.act(a, "sigmoid", name="gate"), g.dropout(other, 0.25, "dropped") if kind == "dropped" else other,
+                  "sum")
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -101,10 +137,18 @@ CASES = {
                        {"stream": 1}),
     **{f"plain_linear_read_{d}": (lambda: _read("linear", dropped=True, normed=False), BASE | {"d": d},
                                   {"width": 1.0}, {}) for d in (2, 512)},
+    "sliced_read": (lambda: _read("sliced"), BASE | {"stored": 8}, {"width": 1.0}, {}),
+    "reused_read": (lambda: _read("reused"), BASE, {"width": 1.0}, {}),
+    "bounded_read": (lambda: _read("bounded"), BASE | {"n": 2}, {"width": 1.0}, {}),
+    **{f"{kind}_sum": (lambda kind=kind: _sum(kind), BASE, {"width": 1.0}, {})
+       for kind in ("gates", "shifted", "negated", "dropped")},
+    "floored_sum": (lambda: _sum("floored"), BASE | {"d": 512}, {"width": 1.0}, {}),   # wide: its rows' spread is small
 }
 STREAMS = ("multi_stream", "hyper_residual")
 STACKS = (*STREAMS, "attnres")
-EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection")    # no stack: mup gauge only
+# no stack: mup gauge only
+EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection", "gates_sum", "shifted_sum",
+         "negated_sum", "floored_sum")
 
 
 @cache
@@ -204,15 +248,72 @@ def test_a_read_of_copies_is_refused_where_their_moments_along_the_axis_are_not_
         model.predicted_rms(SEQ)
 
 
-@pytest.mark.parametrize("case", ["balanced_read", "normed_read"])
-def test_a_read_is_refused_where_its_weights_moments_along_the_axis_are_not_derived(case, monkeypatch):
-    """Weights through a softmax, or an RMSNorm, over the summed axis: no later op (an offset, an odd activation)
-    derives what those leave underived. With the refusal waived the read's prediction misses the executed model (the
-    balanced weights' read is identically zero)."""
+@pytest.mark.parametrize("case", ["balanced_read", "normed_read", "reused_read"])
+def test_a_read_is_refused_where_its_weights_moments_along_the_axis_are_not_derived(case):
+    """Weights through a softmax or an RMSNorm over the summed axis, or from a fixed-size draw's second use: no later
+    op (an offset, an odd activation) derives what those leave underived."""
     with pytest.raises(DerivationError, match="read: mix reads the entries of copies along n as uncorrelated"):
         _model(case, False).predicted_rms(SEQ)
+
+
+@pytest.mark.parametrize("case", ["balanced_read", "normed_read"])
+def test_a_refused_read_s_orthogonal_reading_misses_the_executed_model(case, monkeypatch):
+    """With the refusal waived (the balanced weights' read is identically zero)."""
     monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
     assert ("read", 0) in _misses(case, False)
+
+
+def test_a_sliced_bias_gives_each_entry_its_own_draw():
+    """Gates plus a slice of a longer stored bias read four copies: the bias's entries are independent along the gates
+    (read as one shared draw the read's mean square would be 2.5 times as large)."""
+    predicted = _model("sliced_read", False).predicted_rms(SEQ)["read"][0] ** 2
+    draws = np.array(_executed("sliced_read", False)[("read", 0)])
+    band = bands.mean_rel(draws, predicted)
+    assert band < SHARED_DRAW and abs(draws.mean() / predicted - 1) <= band
+
+
+def _across(case: str, name: str) -> tuple[np.ndarray, np.ndarray]:
+    """Each init's mean product of ``name``'s entries at two positions of a sequence, and their mean square."""
+    products, squares = [], []
+    for seed in range(INITS):
+        torch.manual_seed(seed)
+        with torch.no_grad():
+            _, recorded = _model(case, False).double()(torch.randint(0, CASES[case][1]["vocab"], (BATCH, SEQ)),
+                                                       record=True)
+        value = recorded[name][0]
+        products.append(((value.sum(1).pow(2) - value.pow(2).sum(1)).mean() / (SEQ * (SEQ - 1))).item())
+        squares.append(value.pow(2).mean().item())
+    return np.array(products), np.array(squares)
+
+
+@pytest.mark.parametrize("case", ["gates_sum", "shifted_sum"])
+def test_a_sum_s_correlation_across_positions_carries_its_summands_means(case):
+    """The means' cross term is shared by every position: predicted rho against the executed ratio of moments."""
+    rho = _model(case, False).predicted_rms(SEQ, with_rho=True)["sum"][0][1]
+    products, squares = _across(case, "sum")
+    assert abs(products.mean() / squares.mean() - rho) <= bands.ratio(products, squares, rho)
+
+
+def test_a_sum_with_a_summand_of_underived_mean_states_its_orthogonal_reading():
+    """A dropped gate's mean is not derived: the sum drops the means' cross term, stated (`UNDERIVED_MEAN`), and misses
+    the executed sum; with both means derived nothing is stated."""
+    dropped, derived = _model("dropped_sum", False), _model("gates_sum", False)
+    dropped.predicted_rms(SEQ)
+    derived.predicted_rms(SEQ)
+    assert UNDERIVED_MEAN in dropped.init_stated and UNDERIVED_MEAN not in derived.init_stated
+    assert ("sum", 0) in _misses("dropped_sum", False)
+
+
+def test_an_activation_of_correlated_entries_states_its_gaussian_reading():
+    """gelu of a LayerNorm over two entries (bounded, summing to 0) reads them jointly Gaussian, stated
+    (`GAUSSIAN_ENTRIES`): the read of copies it weights misses the executed model."""
+    model = _model("bounded_read", False)
+    model.predicted_rms(SEQ)
+    assert GAUSSIAN_ENTRIES in model.init_stated
+    assert ("read", 0) in _misses("bounded_read", False)
+    plain = _model("gated_read", False)
+    plain.predicted_rms(SEQ)
+    assert GAUSSIAN_ENTRIES not in plain.init_stated
 
 
 def test_independent_zero_mean_weights_carry_any_values():

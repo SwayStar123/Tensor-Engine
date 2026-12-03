@@ -28,7 +28,8 @@ def _random_bias_along(op, x, std: float, ctx):
     """The along of x (its `Moments`) + b for a zero-mean b of entry std ``std``, independent per coordinate of its own
     dims and shared along the output's other fixed axes: second moments add (x's mean diluted)."""
     out_fixed = fixed_dims(op.output.dims)
-    shared = [d for d in out_fixed if d not in op.param.shape]
+    own = op.attrs["bias_dims"] if op.attrs.get("param_slice") is not None else op.param.shape
+    shared = [d for d in out_fixed if d not in own]
     if not structured(x.along) and not shared:
         mean = x.along.mean
         return Along(None if mean is None else mean * x[0] / math.hypot(x[0], std))
@@ -302,7 +303,9 @@ class Bias(AddedParameter):
         std = _init_std(op, ctx)[1]
         if std == 0.0:
             return xs[0]
-        return Moments(*mix(xs[0], (std, 1.0)), _random_bias_along(op, xs[0], std, ctx))
+        y = mix(xs[0], (std, 1.0))
+        # a value that is no zero-mean draw (a constant, a pretrained one) has a mean and entries no rule derives
+        return Moments(*y, _random_bias_along(op, xs[0], std, ctx)) if sign_symmetric_draw(op) else y
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

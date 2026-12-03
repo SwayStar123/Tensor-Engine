@@ -31,8 +31,9 @@ FIXED_MIXING = Stated(
 UNMIXED_STREAM = Stated(
     "stream kept through its mixing",
     "a hyper-residual whose operands' second moments along the streams are not derived reads the mixed stream at the "
-    "entering stream's mean square (exact for a mixing of unit sums over copies; streams that differ are contracted) "
-    "plus the independent write's, and derives no moments along the streams")
+    "entering stream's mean square (exact for a mixing of unit column sums over copies; streams that differ are "
+    "contracted) and adds the write as orthogonal to it (the cross term of their means read zero); it derives no "
+    "moments along the streams")
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",

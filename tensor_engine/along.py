@@ -10,7 +10,13 @@ from fractions import Fraction
 import numpy as np
 
 from . import certified
+from .assumptions import Stated
 from .checks import Passed
+
+UNDERIVED_MEAN = Stated(
+    "underived mean read zero",
+    "a sum with a summand whose mean no rule derives adds it as orthogonal to the others: the cross term of the means, "
+    "2 E a E b, is read zero (it is zero where another summand's mean is a derived zero, which states nothing)")
 
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12

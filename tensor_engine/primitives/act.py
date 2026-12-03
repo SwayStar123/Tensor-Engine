@@ -495,7 +495,10 @@ class Act(BaseValue, Primitive):
             # (an odd activation of a centred Gaussian has mean zero exactly)
             ms = 0.0 if ACTIVATIONS[op.attrs["fn"]].odd else act_moment(fn, 2, r)
             mean = act_moment(fn, 1, r) / math.sqrt(ms) if ms > 0 else 0.0
-            along = _forward_along(along, _input_correlation(along), act_corr_map(fn, r), mean)
+            correlation = _input_correlation(along)
+            if along.cov is not None and correlation is not _UNDERIVED:
+                ctx.state(GAUSSIAN_ENTRIES)
+            along = _forward_along(along, correlation, act_corr_map(fn, r), mean)
         return Moments(act_rms(fn, r), act_corr(fn, r, rho), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -556,6 +559,13 @@ class Act(BaseValue, Primitive):
 
 
 _UNDERIVED = object()
+
+
+GAUSSIAN_ENTRIES = Stated(
+    "jointly gaussian entries",
+    "an activation of entries correlated along fixed axes reads them jointly Gaussian (the Mehler map of their "
+    "correlation): exact for copies and sums of Gaussian entries, not for the bounded entries of a normalised fixed "
+    "group or of a Sinkhorn")
 
 
 def _input_correlation(along):

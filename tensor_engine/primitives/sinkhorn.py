@@ -61,15 +61,16 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
 
 SINKHORN_QUADRATURE = Stated(
     "sinkhorn first-step quadrature",
-    "the executed Sinkhorn's moments at init and those of its Jacobian are expectations over the logits' law: i.i.d. "
-    "Gaussian entries of the predicted fluctuation RMS (a mean every entry shares cancels in the row normalisation), "
+    "the executed Sinkhorn's moments at init, and on the first step its Jacobian's, are expectations over the logits' "
+    "law: i.i.d. Gaussian entries of the predicted fluctuation RMS (a mean every entry shares cancels in the row "
+    "normalisation), "
     "read by scrambled-Sobol quasi-Monte Carlo (`SAMPLES` draws, seed 0) through `torch_ops.sinkhorn` and its autograd "
     "Jacobian, averaged over the cyclic shifts of rows and columns (an exact symmetry); its error is not bounded: "
-    "re-scrambling over 6 seeds at n = 4 moves the moments by a relative 0 to 8e-4; across two "
+    "re-scrambling over 6 seeds at n = 4 (the one size measured) moves the moments by a relative 0 to 8e-4; across two "
     "uses the logits' fluctuations are equicorrelated by their use correlation; the cotangent is read as Gaussian given "
     "its covariance and independent of the logits (gradient independence)")
 SAMPLES = 1 << 12
-QUADRATURE_COST = 1 << 31       # the operations refused above: SAMPLES n^4 for the output's moments, n^8 with the Jacobian's
+QUADRATURE_COST = 1 << 31       # operations, refused above: SAMPLES n^4 for the output's moments, n^8 the Jacobian's
 
 UNIFORM_SINKHORN = Stated(
     "uniform sinkhorn entries",

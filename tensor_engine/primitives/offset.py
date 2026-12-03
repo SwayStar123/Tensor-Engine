@@ -5,7 +5,7 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang
-from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
+from ..along import UNDERIVED_MEAN, Along, elementwise_size, sum_rms, summand_cosines, summed
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -172,14 +172,19 @@ class Offset(Primitive):
         return xs[0] + _constant(op, xs[0], ctx)
 
     def predict(self, op, xs, ctx):
-        """x + c: the second moment adds c^2 (and, where x's mean is derived, its cross term 2 c E x), and the
-        constant is shared by every position."""
+        """x + c: the second moments along the entries and across positions add c^2 and the cross term 2 c E x (a
+        mean of x not derived is read zero: `UNDERIVED_MEAN`); the constant is shared by every position."""
         (rms, rho), c = xs[0], _constant(op)
-        power = rms * rms + c * c
+        across = rho * rms * rms + c * c
         parts = _summands(xs[0].along, rms, c)
         along = summed(parts, elementwise_size(op, (xs[0].along,), ctx))
-        derived = xs[0].along is not None and xs[0].along.mean is not None
-        return Moments(sum_rms(parts) if derived else math.sqrt(power), (rho * rms * rms + c * c) / power, along)
+        if xs[0].along is None or xs[0].along.mean is None:
+            if c:
+                ctx.state(UNDERIVED_MEAN)
+            return Moments(math.sqrt(rms * rms + c * c), across / (rms * rms + c * c), along)
+        total = sum_rms(parts)
+        across += 2.0 * c * xs[0].along.mean * rms
+        return Moments(total, max(-1.0, min(1.0, across / total ** 2)) if total else 0.0, along)
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradient

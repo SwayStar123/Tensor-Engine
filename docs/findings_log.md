@@ -5,19 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-02 — Init moments along fixed axes: the mHC reads derive; DeepSeek's unit gauge stops at two other dependences
 
-`predict` carries the entries' second moments along fixed axes (`along.Along`): a weighted sum over streams reads
-E[y_t y_t'] = Σ_oo' E[w_ot w_o't'] E[x_o x_o'] (`mix.stream_moments`, stated `stream second moments`), √n times the
+A weighted sum over streams reads E[y_t y_t'] = Σ_oo' E[w_ot w_o't'] E[x_o x_o'] (`mix.stream_moments`): √n times the
 orthogonal reading over n copies under near-constant gates. On `multi_stream` and the hyper-residual stack every
-tensor's predicted mean square is within the sampling band of 192 executed inits (μP gauge and unit scaling); with the
-covariance dropped the check fails at the reads (`tests/test_init_along.py`). Independent zero-mean weights (the
-indexer's head sum) carry any values.
+tensor's predicted mean square is within the sampling band of 192 executed inits under both gauges; with the
+covariance dropped the check fails at the reads.
 
-DeepSeek-V4.1 (reduced replica): 8 of 12 refusals gone. The 4 left are no moments along an axis: two top-k keymasks
-whose selector reads the scores' keys, two attends over the shared K = V head (todo O20 (a), (b)). Simulations of the
-stated laws (numpy, not shipped ops): selected scores keep their moments where queries are a fresh normed draw and keys
-are normed (E[s² | selected] 0.99999 ± 0.0008; unnormed keys, norm-reading selector: 2.630 against 2.527 ± 0.003);
-the K = V attend is 7 / 17 / 34 % above `attend_out` at 8 / 16 / 32 keys, and no function of (RMS, ρ) for correlated
-keys.
+DeepSeek-V4.1 (reduced replica): its 8 reads carry. With the 2 top-k keymasks read by their rule and the 2 shared
+K = V attends at their executed mean square, 277 tensors are within band of 48 inits. Simulations of the stated laws
+(numpy, not shipped ops): selected scores keep their moments where queries are a fresh normed draw and keys are normed
+(E[s² | selected] 0.99999 ± 0.0008; unnormed keys, norm-reading selector: 2.630 against 2.527 ± 0.003); the K = V
+attend is 7 / 17 / 34 % above `attend_out` at 8 / 16 / 32 keys, and no function of (RMS, ρ) for correlated keys.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

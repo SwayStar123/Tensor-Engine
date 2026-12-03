@@ -27,7 +27,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from ..along import Along, fixed_dims, fixed_size
+from ..along import Along, fixed_dims, fixed_size, flipped
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
@@ -41,6 +41,15 @@ NORM_PROFILE_FLOOR = Stated(
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
     "product of Gaussians at one use) are read with the gradient's own shape law")
+def _init_statistic(kind: str, rms: float, along: Along | None, n: int) -> float:
+    """The mean square a norm of ``n`` entries divides by: an RMSNorm's is the input's; a LayerNorm's the expected
+    centred one (claim `centred_mean_square`) about the entries' derived mean (one not derived is read zero)."""
+    if kind != "layer":
+        return rms ** 2
+    mean = 0.0 if along is None or along.mean is None else along.mean
+    return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * max(0.0, 1.0 - mean ** 2), n=n)
+
+
 EXCHANGEABLE_GROUP = Stated(
     "exchangeable normalised group",
     "a LayerNorm over a fixed-size group of n independent entries reads them as exchangeable: centred, they sum to 0, "
@@ -641,7 +650,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
         n = reduction_count(op, ctx)
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
+        ms = _init_statistic(kind, xs[0][0], xs[0].along, n)
         eps = _eps(op, ctx)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
@@ -654,8 +663,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if op.param is not None and "parameter_map" in op.attrs:
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
-        gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
-        return Moments(gain, xs[0][1], self._forward_along(op, xs[0].along, ctx))
+        gain = parameter_gain * op.attrs.get("constant_gain", 1.0)
+        return Moments(attenuation * abs(gain), xs[0][1], flipped(self._forward_along(op, xs[0].along, ctx), gain))
 
     def _forward_along(self, op, x, ctx):
         """The output's along from the input's ``x``. Over a growing group the statistic concentrates, so it divides
@@ -692,8 +701,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
+        ms = _init_statistic(kind, x.rms, x.along, n)
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")

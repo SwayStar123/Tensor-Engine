@@ -514,8 +514,10 @@ class MatrixUse(Primitive):
         fan_in = ctx.numel(summed_side(op))
         y = weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
         drawn = op.param.zero_init or sign_symmetric_draw(op) and not op.value_mapped
-        if not drawn or op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
-            return y        # known or mapped entries, a tied use's own rows, a kernel's shared entries: not derived
+        # a use whose input reads the draw is independent of it only in the limit of a growing fan-in
+        afresh = fresh_use(op) or provenance.count_grows(total_size(summed_side(op)))
+        if not (drawn and afresh) or op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
+            return y        # known or mapped entries, a reused draw's own rows, a kernel's shared entries: not derived
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; along a fixed
         # axis it carries (not summed) they keep the input's correlation E[x_k . x_k'] (a shared mean's too): zero for
         # centred ones, else not derived here

@@ -267,12 +267,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     through norms and RoPE, the draw absent from the selector's atoms).
     (b) `attend` over a shared K = V head: E|y|²/d = E Σ p² + (1/d) E Σ_{j≠j'} p_j p_j' z_j z_j' under i.i.d. uniform
     keys (1-D quadrature); not derived for selected keys, keys correlated across positions, a finite fan-in.
-    (c) Read without their moments along the axis, as before: a mix of independent entries with nonzero means on both
-    sides (orthogonal), a linear use's rows read independent whatever its init law, an RMS norm over a fixed group of
-    nonzero-mean entries (its statistic at its mean), `route` and non-structured rules' first-step along.
-    (d) An activation reads its input Gaussian. Straight after a read of copies (a scale mixture: one weight sum per
-    position) or a LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts
-    0.635 against 0.459 executed, after a LayerNorm over 4 entries 0.394 against 0.457 (break-it, review; as on master).
+    (c) No along is derived (a read needing it is refused) through: a softmax, an RMS norm over a fixed group, a
+    dropout, a fixed axis reshaped out of a growing one, a linear use along a carried fixed axis of uncentred inputs or
+    reusing a fixed-fan-in draw, a route over growing members with fixed feature axes. Stated readings: a
+    hyper-residual of such operands, a Sinkhorn of correlated logits or past 26 x 26, a sum with a summand of
+    underived mean. Unstated, as on master: a mix of independent entries with nonzero means on both sides (orthogonal),
+    a LayerNorm's centred mean square of an input of underived mean (against its eps), the first step's along after a
+    rule that declares none (a `feature_softmax` or `concat` over a fixed axis reads independent).
+    (d) An activation reads its input Gaussian: stated for entries correlated along fixed axes (`GAUSSIAN_ENTRIES`),
+    not for its marginal. Straight after a read of copies (a scale mixture: one weight sum per position) or a
+    LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts 0.635 against
+    0.459 executed, after a LayerNorm over 4 entries 0.394 against 0.457 (as on master).
     (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
     (`rescaling.absorbed`, `norm eps negligible`): traced mHC modules (the read's constant) and Kimi K3 (silu's) refuse
     there under the unit gauge, as on master; `GraphModel(unit=True)` executes them.

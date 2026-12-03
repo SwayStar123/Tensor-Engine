@@ -15,7 +15,7 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_rules, unit_stated,
+from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_stated,
                                unreached_stated)
 from .primitives import of
 from .primitives.route import Run
