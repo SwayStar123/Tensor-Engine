@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.attn_seq_nonlazy import linear_positions
-from experiments.step_correlation import MeasuredMap, sample_correlations
+from experiments.step_correlation import CHUNK, MeasuredMap, chunk_seed, sample_correlations
 
 
 def test_linear_positions_matches_scalar_covariance_reference():
@@ -40,9 +40,8 @@ def test_linear_positions_exact_identities(values, signals, expected):
 
 def test_sample_correlations_match_high_precision_scalar_cosines():
     grid = np.array([0.25, 0.5, 0.75])
-    count = 16
-    values = sample_correlations(lambda value: value, 2, 3, grid, count, torch.Generator().manual_seed(3))
-    draws = torch.randn(count * 12, generator=torch.Generator().manual_seed(3)).reshape(count, 2, 6)
+    values = sample_correlations(lambda value: value, 2, 3, grid, 1)
+    draws = torch.randn(CHUNK * 12, generator=torch.Generator().manual_seed(chunk_seed(1))).reshape(CHUNK, 2, 6)
     expected = []
     with mp.workdps(60):
         for pair in draws:

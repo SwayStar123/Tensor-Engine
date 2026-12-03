@@ -7,10 +7,9 @@ from typing import Callable
 import numpy as np
 import torch
 
-SEED = 0
 # Interior correlations; the correction to the stated map vanishes at 0 and 1.
 GRID = tuple(round(0.05 * k, 2) for k in range(1, 20)) + (0.975, 0.99)
-PILOT = 128           # samples whose spread fixes how many the requested standard error needs
+CHUNK = 128           # samples per seed; the first chunk's spread fixes how many the requested standard error needs
 MAX_SAMPLES = 50_000
 
 
@@ -36,32 +35,40 @@ class MeasuredMap:
         return self.base(rho) + np.sign(rho) * np.interp(np.abs(rho), self.knots, self.shift)
 
 
-def sample_correlations(step: Callable, rows: int, cols: int, grid: np.ndarray, count: int,
-                        gen: torch.Generator) -> np.ndarray:
-    """Cosine between the executed steps of ``count`` Gaussian pairs of correlation rho, per grid point."""
+def chunk_seed(chunk: int) -> int:
+    """A stable SplitMix64 mix of the chunk's index, within torch's signed seed range."""
+    x = (0x9E3779B97F4A7C15 * (chunk + 1)) & ((1 << 64) - 1)
+    x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & ((1 << 64) - 1)
+    x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & ((1 << 64) - 1)
+    return (x ^ (x >> 31)) & ((1 << 63) - 1)
+
+
+def sample_correlations(step: Callable, rows: int, cols: int, grid: np.ndarray, chunk: int) -> np.ndarray:
+    """Cosine between the executed steps of the `CHUNK` Gaussian pairs seeded by ``chunk``, per grid point."""
     def unit(u):
         u = u.double()
         return u / u.norm(dim=(1, 2), keepdim=True)
 
+    pairs = torch.randn(CHUNK * 2 * rows * cols, generator=torch.Generator().manual_seed(chunk_seed(chunk)))
+    pairs = pairs.reshape(CHUNK, 2, rows, cols)
     batched = torch.func.vmap(step)
-    chunks = []
-    for start in range(0, count, max(1, 2 ** 21 // (rows * cols))):
-        n = min(max(1, 2 ** 21 // (rows * cols)), count - start)
-        a, z = torch.randn(n, 2, rows, cols, generator=gen).unbind(1)
+    size = max(1, 2 ** 21 // (rows * cols))         # samples vmapped at once, bounding the memory
+    out = []
+    for start in range(0, CHUNK, size):
+        a, z = pairs[start:start + size].unbind(1)
         ua = unit(batched(a))
-        chunks.append(np.stack([(ua * unit(batched(rho * a + math.sqrt(1 - rho * rho) * z))).sum(dim=(1, 2)).numpy()
-                                for rho in grid], axis=1))
-    return np.concatenate(chunks)
+        out.append(np.stack([(ua * unit(batched(rho * a + math.sqrt(1 - rho * rho) * z))).sum(dim=(1, 2)).numpy()
+                             for rho in grid], axis=1))
+    return np.concatenate(out)
 
 
 def measure(transform, rows: int, cols: int, error: float) -> MeasuredMap:
-    """``transform``'s stated map corrected by its executed `stateless_step` to standard error ``error`` (at most
-    `MAX_SAMPLES` samples; the pilot's spread fixes the count)."""
+    """``transform``'s stated map corrected by its executed `stateless_step` to standard error ``error``: the first
+    chunk's spread fixes how many chunks (at most `MAX_SAMPLES`) are drawn."""
     grid = np.array(GRID)
-    gen = torch.Generator().manual_seed(SEED)
     step = transform.stateless_step()
-    values = sample_correlations(step, rows, cols, grid, PILOT, gen)
-    wanted = min(MAX_SAMPLES, math.ceil((values.std(axis=0, ddof=1).max() / error) ** 2))
-    if wanted > PILOT:
-        values = np.concatenate([values, sample_correlations(step, rows, cols, grid, wanted - PILOT, gen)])
-    return MeasuredMap(transform.correlation_map(rows, cols), grid, values)
+    values = [sample_correlations(step, rows, cols, grid, 0)]
+    wanted = max(CHUNK, math.ceil((values[0].std(axis=0, ddof=1).max() / error) ** 2))
+    values += [sample_correlations(step, rows, cols, grid, chunk)
+               for chunk in range(1, min(MAX_SAMPLES // CHUNK, math.ceil(wanted / CHUNK)))]
+    return MeasuredMap(transform.correlation_map(rows, cols), grid, np.concatenate(values))
