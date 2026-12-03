@@ -508,10 +508,14 @@ def _parameter(rule: Rule, contract: Contract | None, depends_on: Mapping[str, S
 PROVENANCE_METHOD = ("single-toggle ablation of the whole exported document. depends_on: the knobs whose alternative "
                      "changes anything exported that reaches the entry (sound and conservative: every LP premise "
                      "sits on every coefficient, so nearly every knob is charged everywhere); moves: those whose "
-                     "alternative changes the entry's own value or status (exact). A knob whose alternative is not "
-                     "derived is in every depends_on and in every moves as `not computed: <knob>`")
+                     "alternative changes the entry's value or status (its own, its rule's status and refusals, its "
+                     "qualifying premises; exact). A knob whose alternative is not derived is listed as the plain knob "
+                     "in every depends_on and as `not computed: <knob>` in every moves")
 NOT_COMPUTED = "not computed: "
-VALUE_FIELDS = ("status", "expression", "reason")      # an entry's value and status (a factor's: its expression)
+# an entry's value and status: its own, its qualifying premises' kinds, and its rule's status and refusals
+# (`BLOCK_STATUS`, with the rule's premises where the entry is qualified); a factor's, its expression and premises
+VALUE_FIELDS = ("status", "expression", "reason", "premises")
+BLOCK_STATUS = ("status", "refused")
 
 
 @dataclass(frozen=True)
@@ -651,15 +655,22 @@ def _moved(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
 
 
 def _changed(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
-    """The entries of ``old`` (`_document`) whose value or status (`VALUE_FIELDS`) ``new`` exports otherwise, absent
-    included, as (the parameters' coefficients, the factors)."""
-    def value(entry: Mapping | None) -> tuple | None:
-        return None if entry is None else tuple(entry.get(key) for key in VALUE_FIELDS)
+    """The entries of ``old`` (`_document`) whose value or status (`VALUE_FIELDS`, `BLOCK_STATUS`) ``new`` exports
+    otherwise, absent included, as (the parameters' coefficients, the factors)."""
+    def value(block: Mapping | None, coefficient: str) -> tuple | None:
+        if block is None:
+            return None
+        entry = block["entries"][coefficient]
+        return (*(entry.get(key) for key in VALUE_FIELDS), *(block[key] for key in BLOCK_STATUS),
+                block["premises"] if "premises" in entry else None)
+
+    def factor_value(factor: Mapping | None) -> tuple | None:
+        return None if factor is None else (factor["expression"], factor["premises"])
     parameters = new["parameters"]
     entries = {(name, c) for name, block in old["parameters"].items() for c in COEFFICIENTS
-               if value(block["entries"][c]) != value(parameters[name]["entries"][c] if name in parameters else None)}
+               if value(block, c) != value(parameters.get(name), c)}
     return entries, {name for name, factor in old["factors"].items()
-                     if value(factor) != value(new["factors"].get(name))}
+                     if factor_value(factor) != factor_value(new["factors"].get(name))}
 
 
 def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
@@ -818,9 +829,11 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _load_charges(entry: Mapping, where: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _load_charges(entry: Mapping, requires: Mapping[str, Sequence[str]],
+                  where: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """An entry's or a factor's provenance (`Charges`), its ``depends_on`` and ``moves``: lists of nonempty strings,
-    each knob that moves it one it depends on (or marked not computed for one)."""
+    each knob that moves it one it depends on (or marked not computed for one), and each ``not computed: X`` accounted
+    for by ``requires``: X a knob of one of its labels, or the item one of its reasons."""
     found = []
     for key in ("depends_on", "moves"):
         value = entry.get(key)
@@ -830,6 +843,11 @@ def _load_charges(entry: Mapping, where: str) -> tuple[tuple[str, ...], tuple[st
     depends_on, moves = found
     if unfounded := [k for k in moves if k not in depends_on and k.removeprefix(NOT_COMPUTED) not in depends_on]:
         raise ValueError(f"{where}.moves: {unfounded} are not in its depends_on")
+    knobs = {":".join(label.split(":")[:2]) for label in requires}
+    reasons = {why for whys in requires.values() for why in whys}
+    if unrequired := [k for k in (*depends_on, *moves) if k.startswith(NOT_COMPUTED)
+                      and k.removeprefix(NOT_COMPUTED) not in knobs and k not in reasons]:
+        raise ValueError(f"{where}: {unrequired} name no knob or reason of the provenance's requires")
     return depends_on, moves
 
 
@@ -966,6 +984,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}
     provenance, moves = {}, {}
+    metadata = data["provenance"]
+    requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     solve = _load_part(data.get("exists"), "exists")
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     for name, parameter in data["parameters"].items():
@@ -1019,7 +1039,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                     entry["level"], parameter.get("verification"), entry.get("value"), solve, f"{name}.{coefficient}",
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
-            provenance[name][coefficient], moves[name][coefficient] = _load_charges(entry, f"{name}.{coefficient}")
+            charges = _load_charges(entry, requires, f"{name}.{coefficient}")
+            provenance[name][coefficient], moves[name][coefficient] = charges
         _require_charged(name, {s.name for s in assumes}, solve, verification.values())
         exposure_data = parameter["exposure"]
         constant = _load_rational_data(exposure_data["constant"], f"{name}.exposure.constant")
@@ -1121,8 +1142,6 @@ def load_rules(data: Mapping) -> LoadedRules:
             raise ValueError(f"{key}: expected a list of nonempty strings")
         notes[key] = tuple(raw)
     _require_exists(solve, {s.name for s in assumptions}, decided, notes["diagnostics"] + notes["upstream_issues"])
-    metadata = data["provenance"]
-    requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].qualified_by):
@@ -1138,7 +1157,8 @@ def load_rules(data: Mapping) -> LoadedRules:
             or any(not isinstance(op, str) or not op or type(value) is not float or not 0 < value < math.inf
                    for op, value in gains.items())):
         raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
-    factor_charges = {name: _load_charges(entry, f"factors.{name}") for name, entry in data["factors"].items()}
+    factor_charges = {name: _load_charges(entry, requires, f"factors.{name}")
+                      for name, entry in data["factors"].items()}
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance, moves,
                        metadata["computed"], requires, numeric_scales, factors, premises, factor_verification,

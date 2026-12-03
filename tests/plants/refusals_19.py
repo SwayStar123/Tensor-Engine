@@ -218,9 +218,11 @@ PLANTS = {
     "tensor_engine.rules_data:_load_contract": guards(_load_contract, ({"optimizer": "adam", "update": ["u"]}, "W"), [
         ({"optimizer": "adam"}, "W"), ({"optimizer": "adam", "update": "u"}, "W"),
         ({"optimizer": "adam", "update": []}, "W"), ({"optimizer": "adam", "update": [""]}, "W"), ({"optimizer": "", "update": ["u"]}, "W"), ("adam", "W")]),
-    "tensor_engine.rules_data:_load_charges": guards(_load_charges, ({"depends_on": ["k"], "moves": ["k"]}, "W.lr"), [
-        ({"depends_on": "k", "moves": []}, "W.lr"), ({"depends_on": [""], "moves": []}, "W.lr"),
-        ({"depends_on": [], "moves": [1]}, "W.lr"), ({"depends_on": [], "moves": ["k"]}, "W.lr")]),
+    "tensor_engine.rules_data:_load_charges": guards(
+        _load_charges, ({"depends_on": ["k:a"], "moves": ["not computed: k:a"]}, {"k:a:x": ["why"]}, "W.lr"), [
+            ({"depends_on": "k", "moves": []}, {}, "W.lr"), ({"depends_on": [""], "moves": []}, {}, "W.lr"),
+            ({"depends_on": [], "moves": [1]}, {}, "W.lr"), ({"depends_on": [], "moves": ["k"]}, {}, "W.lr"),
+            ({"depends_on": ["k:a"], "moves": ["not computed: k:a"]}, {}, "W.lr")]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),

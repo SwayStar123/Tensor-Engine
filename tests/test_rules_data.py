@@ -1139,8 +1139,11 @@ def test_what_each_change_of_the_exported_document_charges():
 
 
 def test_what_each_change_of_the_exported_document_moves():
-    """`rules_data._changed`: only an entry's own value or status (`VALUE_FIELDS`), a factor's expression, or the
-    entry's absence; its verification, its rule's block and the shared existence part move nothing."""
+    """`rules_data._changed`: an entry's own value or status (`VALUE_FIELDS`), its rule's status or refusals
+    (`BLOCK_STATUS`: every entry of the rule), a qualified entry's premises, a factor's expression or premises, or the
+    entry's absence; its verification, the rest of its rule's block and the shared existence part move nothing."""
+    every_w_q = ({("W_q", c) for c in COEFFICIENTS}, set())
+
     def changed(change):
         return _compared(rules_data._changed, change)
 
@@ -1151,12 +1154,26 @@ def test_what_each_change_of_the_exported_document_moves():
     assert changed(lambda doc: entry(doc).update(status="planted")) == ({("W_q", "lr")}, set())
     assert changed(lambda doc: entry(doc).update(reason="planted")) == ({("W_q", "lr")}, set())
     assert changed(lambda doc: entry(doc).update(level="planted", depends_on=["planted"])) == (set(), set())
-    assert changed(lambda doc: doc["parameters"]["W_q"].update(refused=["planted"])) == (set(), set())
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(refused=["planted"])) == every_w_q
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(status="planted")) == every_w_q
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(stock="planted")) == (set(), set())
     assert changed(lambda doc: doc["exists"].update(stated=[])) == (set(), set())
     assert changed(lambda doc: doc["factors"]["scores"].update(expression="planted")) == (set(), {"scores"})
+    assert changed(lambda doc: doc["factors"]["scores"].update(premises=["planted"])) == (set(), {"scores"})
     assert changed(lambda doc: doc["factors"]["scores"].update(level="planted")) == (set(), set())
-    assert changed(lambda doc: doc["parameters"].pop("W_q")) == ({("W_q", c) for c in COEFFICIENTS}, set())
+    assert changed(lambda doc: doc["parameters"].pop("W_q")) == every_w_q
     assert changed(lambda doc: doc["factors"].pop("scores")) == (set(), {"scores"})
+
+
+def test_a_qualified_entry_s_premises_moving_moves_it():
+    """A qualified entry (planted on W_q's lr) moves when its rule's premises change at the same status and expression;
+    the rule's unqualified entries do not."""
+    original = deepcopy(_attention_document()[1])
+    original["parameters"]["W_q"]["entries"]["lr"].update(status="qualified", premises=["planted kind"])
+    changed = deepcopy(original)
+    changed["parameters"]["W_q"]["premises"] = [{"planted": "premise"}]
+    assert rules_data._changed(original, deepcopy(original)) == (set(), set())
+    assert rules_data._changed(original, changed) == ({("W_q", "lr")}, set())
 
 
 def test_a_factor_s_provenance_is_exported(monkeypatch):
@@ -1205,15 +1222,23 @@ def _attention_export():
     ("depends_on", [1], "depends_on: expected a list of nonempty strings"),
     ("moves", [""], "moves: expected a list of nonempty strings"),
     ("moves", ["assumption:copy_common"], r"moves: \['assumption:copy_common'\] are not in its depends_on"),
-    ("moves", ["not computed: assumption:copy_common"], "are not in its depends_on")])
+    ("moves", ["not computed: assumption:copy_common"], "are not in its depends_on"),
+    ("requires", {}, r"\['not computed: assumption:copy_common'\] name no knob or reason of the provenance's requires"),
+    ("requires", {"assumption:structures:W_q:sign": ["why"]}, "name no knob or reason")])
 def test_load_rules_refuses_charges_not_lists_of_names_or_moves_not_depended_on(where, key, value, match):
+    """``depends_on`` and ``moves`` are lists of names, each knob it moves by one it depends on, and each knob not
+    computed one whose alternative `requires` says why."""
     data = deepcopy(_attention_export())
     owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
     owner["depends_on"] = ["assumption:copy_common"]
     owner["moves"] = ["assumption:copy_common", "not computed: assumption:copy_common"]
+    data["provenance"]["requires"] = {"assumption:copy_common:scores": ["solver failure: planted"]}
     load_rules(deepcopy(data))      # the clean case: a knob it moves by, one not computed, both depended on
-    owner["depends_on"] = []
-    owner[key] = value
+    if key == "requires":
+        data["provenance"]["requires"] = value
+    else:
+        owner["depends_on"] = []
+        owner[key] = value
     with pytest.raises(ValueError, match=match):
         load_rules(data)
 
