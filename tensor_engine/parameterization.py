@@ -576,11 +576,22 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     past = _continued(d, entries, _rule_values(rules), values)
     for name, rule in rules.items():
         rule.past_crossover = past[name]
-        # a field the far side changes, or one it keeps and so admits there
-        if any(p.beyond for p in past[name]) or any(p.tail is None and far_side.chain(d, p.axis, p.side).regimes
-                                                    for p in entries[name]):
+        if _continues(d, entries[name], past[name]):
             rule.assumes = tuple(dict.fromkeys(rule.assumes + (FAR_SIDE_CONTINUATION,)))
     return rules
+
+
+def _continues(d: Derivation, entries: tuple[PastCrossover, ...], past: tuple[PastCrossover, ...]) -> bool:
+    """Whether a key's coefficients past a crossover rest on its far side: a field it changes (``beyond``), or a field
+    the base's ``entries`` gate that a derived regime keeps and ``past`` (the continued entries) no longer gates."""
+    if any(p.beyond for p in past):
+        return True
+    for p in entries:
+        if p.tail is None and far_side.chain(d, p.axis, p.side).regimes:
+            gated = {name for q in past if (q.axis, q.side) == (p.axis, p.side) for name in q.fields}
+            if set(p.fields) - gated:
+                return True
+    return False
 
 
 def _rendered_rules(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius,

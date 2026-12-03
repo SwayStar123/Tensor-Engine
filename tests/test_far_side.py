@@ -15,7 +15,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued,
+from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued, _continues,
                                             factor_branches, format_table, require_branch)
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
 from tensor_engine.primitives.norm import Norm
@@ -540,3 +540,21 @@ def test_below_the_base_a_divisor_located_only_by_a_bound_leaves_the_order_past_
         with pytest.raises(DerivationError, match="located only by a bound"):
             require_branch(rule, {"width": 1 / 30}, COMPARED)
 
+
+def test_only_fields_admitted_past_a_crossover_state_the_continuation():
+    """A key with no crossing entry, with only a selection's, or whose every gated field stays gated past the
+    regime does not rest on the far side; one whose gated field a regime admits, or changes, does."""
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+    tail = SelectionTail("r", (Fraction(2), (("experts", Fraction(1)),)), (Fraction(4), ()), (Fraction(8), ()))
+    selection = PastCrossover(("eps",), "r", "experts", "selection", None, "unselected members", tail.selected[1],
+                              tail=tail)
+    entry = _base_entry()
+    assert not _continues(d, (), ())
+    assert not _continues(d, (selection,), (selection,))
+    assert not _continues(d, (entry,), (replace(entry, why="still gated"),))
+    assert _continues(d, (entry,), ())
+    assert _continues(d, (), (replace(entry, fields=(), beyond=(("lr", B),)),))
+    g = _scaled_mlp(B, 1e-1)
+    g.loss(g.linear(g.input("y", g.dim("side", base_size=16)), g.dims["out"], "W_side"), CROSS_ENTROPY)
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert FAR_SIDE_CONTINUATION in rules["W_in"].assumes and FAR_SIDE_CONTINUATION not in rules["W_side"].assumes
