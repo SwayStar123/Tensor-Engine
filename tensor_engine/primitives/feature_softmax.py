@@ -34,7 +34,7 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from ..softmax_moments import Row, power_sum
+from ..softmax_moments import Certified, Row, power_sum
 from ..softmax_pairs import pair_moments
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
@@ -510,7 +510,12 @@ def _sampled_root(n: int, logit_rms: float) -> float:
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
     """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors) from
-    their logits' correlation rho: `softmax_pairs.pair_moments` over its value at rho = 1."""
+    their logits' correlation rho: `softmax_pairs.pair_moments` over its value at rho = 1, the enclosures divided."""
     i = int(backward)
-    unit = pair_moments(n, logit_rms, 1.0)[i]
-    return np.vectorize(lambda rho: pair_moments(n, logit_rms, float(rho))[i] / unit, otypes=[float])
+    unit = pair_moments(n, logit_rms, 1.0)[i].box()
+
+    def correlation(rho):
+        ratio = pair_moments(n, logit_rms, float(rho))[i].box() / unit
+        return Certified(float(ratio.lo), float(ratio.hi)).checked(
+            f"weight correlation over {n} entries at logit RMS {logit_rms:g}, logit correlation {rho:g}")
+    return np.vectorize(correlation, otypes=[float])

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
@@ -246,22 +247,20 @@ SPREAD = ((1, 1), (1, 0), (0, 1))
 
 
 @lru_cache(maxsize=None)
-def pair_moments(n: int, sigma: float, rho: float) -> tuple[float, float]:
-    """(E Sum_e p_e q_e, E Sum_e p_e q_e (1 - p_e - q_e + <p, q>)): n E[p_1 q_1] and 2 n (n - 1) E[p_1 q_1 p_2 q_2] + n (n -
-    1) (n - 2) E[p_1 q_1 p_2 q_3]. At rho = 1 (q = p) the single row's E Sum p^2 and E Sum p^2 (1 - 2p + Sum p^2); at
-    logit RMS 0 the uniform rows' 1/n and (n - 1)/n^2."""
+def pair_moments(n: int, sigma: float, rho: float) -> tuple[Certified, Certified]:
+    """(E Sum_e p_e q_e, E Sum_e p_e q_e (1 - p_e - q_e + <p, q>)), enclosed: n E[p_1 q_1] and 2 n (n - 1) E[p_1 q_1 p_2
+    q_2] + n (n - 1) (n - 2) E[p_1 q_1 p_2 q_3]. At rho = 1 (q = p) the single row's E Sum p^2 and E Sum p^2 (1 - 2p +
+    Sum p^2); at logit RMS 0 the uniform rows' 1/n and (n - 1)/n^2."""
     if sigma == 0:
-        return 1.0 / n, (n - 1) / n ** 2
+        return tuple(Certified(float(box.lo), float(box.hi))
+                     for box in (Box.rational(Fraction(1, n)), Box.rational(Fraction(n - 1, n ** 2))))
     if rho == 1:
-        row = Row(n, 0, sigma)
         energy = power_sum(2) - 2 * power_sum(3) + power_sum(2) * power_sum(2)
-        return power_sum(2).expect(row).checked(f"E Sum p^2 of {row}"), energy.expect(row).checked(f"energy of {row}")
-    what = f"pair moments over {n} entries at logit RMS {sigma:g}, correlation {rho:g}"
+        return power_sum(2).expect(Row(n, 0, sigma)), energy.expect(Row(n, 0, sigma))
     overlap = Box.of(float(n)) * pair_moment(n, sigma, rho, OVERLAP).box()
     cross = Box.of(0.0)
     if n >= 2:
         cross = cross + Box.of(float(2 * n * (n - 1))) * pair_moment(n, sigma, rho, SAME).box()
     if n >= 3:
         cross = cross + Box.of(float(n * (n - 1) * (n - 2))) * pair_moment(n, sigma, rho, SPREAD).box()
-    return (Certified(float(overlap.lo), float(overlap.hi)).checked(what),
-            Certified(float(cross.lo), float(cross.hi)).checked(what) if n >= 2 else 0.0)
+    return Certified(float(overlap.lo), float(overlap.hi)), Certified(float(cross.lo), float(cross.hi))

@@ -10,6 +10,7 @@ import pytest
 
 from tensor_engine import softmax_moments, softmax_pairs
 from tensor_engine.errors import QuadratureRefused
+from tensor_engine.primitives import feature_softmax
 from tensor_engine.float_intervals import Box
 from tensor_engine.softmax_moments import BUDGET, MAX_RMS, Certified, Row, moment
 from tensor_engine.softmax_pairs import OVERLAP, SAME, SPREAD, pair_moment, pair_moments
@@ -78,8 +79,8 @@ def _drawn(n, sigma, rho, rows, seed):
 def test_monte_carlo_agrees_within_its_band(rho):
     """A check only: 2 * 10^6 drawn row pairs over four seeds at n = 4, logit RMS 1."""
     draws = [_drawn(4, 1.0, rho, 500_000, seed) for seed in range(4)]
-    for value, drawn in zip(pair_moments(4, 1.0, rho), (np.concatenate(d) for d in zip(*draws))):
-        assert abs(value - drawn.mean()) <= bands.mean(drawn, tests=6)
+    for found, drawn in zip(pair_moments(4, 1.0, rho), (np.concatenate(d) for d in zip(*draws))):
+        assert abs(found.value - drawn.mean()) <= bands.mean(drawn, tests=6)
 
 
 def test_a_reading_beyond_its_reach_refuses():
@@ -88,6 +89,22 @@ def test_a_reading_beyond_its_reach_refuses():
         pair_moments(4, 2 * MAX_RMS, 0.5)
     with pytest.raises(ValueError, match="pair moment"):
         pair_moment(2, 1.0, 1.5, OVERLAP)
+
+
+@pytest.mark.parametrize("half, refused", [(0.3, False), (0.6, True)])
+def test_a_weight_correlation_divides_the_moments_enclosures(monkeypatch, half, refused):
+    """`feature_softmax.correlation_map` divides the enclosures, then checks the quotient: two moments each within
+    `BUDGET` (relative half-width ``half`` of it) give a quotient of about twice that, refused past it."""
+    def moments(n, sigma, rho):
+        middle = 1.0 if rho == 1 else 0.5
+        found = Certified(middle * (1 - half * BUDGET), middle * (1 + half * BUDGET))
+        return found, found
+    monkeypatch.setattr(feature_softmax, "pair_moments", moments)
+    if refused:
+        with pytest.raises(QuadratureRefused):
+            feature_softmax.correlation_map(4, 1.0)(0.5)
+    else:
+        assert abs(feature_softmax.correlation_map(4, 1.0)(0.5) - 0.5) <= BUDGET
 
 
 @pytest.mark.parametrize("sigma", [1e-300, 1e-30])
@@ -164,5 +181,5 @@ def test_sharp_small_and_near_one_correlations_agree_with_monte_carlo(n, sigma, 
     """A check only, where the earlier series route refused or was slowest: a 2 * 10^6-pair Monte Carlo lies within its
     band of the readings, each within `BUDGET`."""
     draws = [_drawn(n, sigma, rho, 250_000, seed) for seed in range(8)]
-    for value, drawn in zip(pair_moments(n, sigma, rho), (np.concatenate(d) for d in zip(*draws))):
-        assert abs(value - drawn.mean()) <= bands.mean(drawn, tests=8)
+    for found, drawn in zip(pair_moments(n, sigma, rho), (np.concatenate(d) for d in zip(*draws))):
+        assert abs(found.value - drawn.mean()) <= bands.mean(drawn, tests=8)
