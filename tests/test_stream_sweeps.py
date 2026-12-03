@@ -481,7 +481,8 @@ def test_rounds_leaving_the_states_above_the_iterate_are_refused_not_solved_on_t
         first = next(iter(deviations))
         x = ONE if deviations[first] is None else deviations[first]
         y = next((v for key, v in deviations.items() if key != first and v is not None), w)
-        after = {"x": mono_min([x + w, w * 10, w * 7 + y * 3]), "y": mono_min([w, mono_max([w * 6 - x, x - w * 8, ONE])])}
+        after = {"x": mono_min([x + w, w * 10, w * 7 + y * 3]),
+                 "y": mono_min([w, mono_max([w * 6 - x, x - w * 8, ONE])])}
         return {key: after["x" if key == first else "y"] for key in deviations}
     plain = {"x": None, "y": None}
     for _ in range(12):
