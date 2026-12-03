@@ -374,6 +374,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_other_owner.py::"
     "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
+    "test_frozen.py::test_tied_roundtrip_s_provenance_is_pinned",
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",

@@ -151,7 +151,7 @@ def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None
     with solve._certifying():
         caller = assumptions or Assumptions()
         return solve._derive(graph, solve._for(graph, optimizer, caller), independent_of, None, start,
-                             solve.Pretrain(optimizer, caller))
+                             solve.Pretrain(optimizer, caller, optimizer, caller.grown_starts is not None))
 
 
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *, robust: int, steps: int = 3,

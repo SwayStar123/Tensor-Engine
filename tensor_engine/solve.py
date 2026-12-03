@@ -352,9 +352,13 @@ class RayBinding(NamedTuple):
 
 @dataclass(frozen=True)
 class Pretrain:
-    """What a derivation's pretraining runs derive from (`Derivation.pretrain`, `_pretraining`)."""
-    optimizer: object       # what ``pretrained=True`` weights trained with: `derive_for`'s (None: `derive`'s)
+    """What a derivation and its pretraining runs derive from (`Derivation.pretrain`, `_pretraining`)."""
+    optimizer: object       # what its own solve ran under: `derive_for`'s, a run's trained-with one (None: `derive`'s)
     assumptions: Assumptions        # the caller's, pruned and unresolved
+    outermost: object       # what ``pretrained=True`` weights train with: the outermost `derive_for`'s (None: `derive`)
+    # whether the outermost caller gave `Assumptions.grown_starts` (else `derive_for` infers it: `_for`,
+    # `_uncertified`), which a re-derivation from resolved assumptions replays
+    starts_given: bool
     # by run (its parameters and multipliers, `_pretraining_groups`), the resolved assumptions it derives from instead
     # (`_rederive`: an ablation applied in the run too)
     runs: Mapping[tuple[str, ...], Assumptions] = field(default_factory=dict)
@@ -3452,7 +3456,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     if not isinstance(optimizer, Optimizer):
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
-    return _derived_for(graph, optimizer, assumptions, init_independent_of, init, Pretrain(optimizer, assumptions))
+    return _derived_for(graph, optimizer, assumptions, init_independent_of, init,
+                        Pretrain(optimizer, assumptions, optimizer, assumptions.grown_starts is not None))
 
 
 def _derived_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -3948,7 +3953,7 @@ def _uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_indepen
     _state_invariance_premises(d)
     _state_read_premises(d)
     _earliest_layer_premises(d)
-    switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
+    switched_off = () if pretrain.starts_given else _grown_starts(graph, d)       # as the outermost caller decided
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
     # the run's other gradient scale, read once: by the damped steps and by those sized at the init-scale gradient
@@ -4608,7 +4613,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    return _derived(graph, assumptions, init_independent_of, init, optimizer, Pretrain(None, assumptions))
+    return _derived(graph, assumptions, init_independent_of, init, optimizer,
+                    Pretrain(None, assumptions, None, assumptions.grown_starts is not None))
 
 
 def _derived(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -4827,7 +4833,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     if pretrain is None:
-        pretrain = Pretrain(None, assumptions)
+        pretrain = Pretrain(None, assumptions, None, assumptions.grown_starts is not None)
     derived_shares = assumptions.propagation is None
     assumptions = resolve_assumptions(graph, assumptions)
     # the frozen weights' pretraining derivations, which no share changes: derived once, by their own `derive` (which
@@ -5443,8 +5449,9 @@ def _pretraining(graph: Graph, pretrain: Pretrain, init_independent_of, init,
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with.
     ``upstream``: filled with each pretraining derivation (`Derivation.upstream`). Each is `derive_for`'s under the
-    optimizer it was trained with (its declared one, else ``pretrain``'s, the outermost derivation's, which its own
-    record keeps for its nested runs), from the caller's unresolved assumptions resolved on the copy it trains (or
+    optimizer it was trained with (its declared one, else the outermost derivation's, ``pretrain.outermost``, which its
+    own record, naming the one it ran under, keeps for its nested runs), from the caller's unresolved assumptions
+    resolved on the copy it trains (or
     the run's ``pretrain.runs`` entry), so it applies and states its own optimizer's defaults; with none, `derive`'s.
     A field the caller supplied explicitly (an outer graph's resolved one, its ``propagation`` included) passes into
     the copy verbatim."""
@@ -5459,10 +5466,11 @@ def _pretraining(graph: Graph, pretrain: Pretrain, init_independent_of, init,
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
-        trained_with = pretrain.optimizer if how is True else how
+        trained_with = pretrain.outermost if how is True else how
         override = pretrain.runs.get((*names, *multipliers))
         assumptions = pretrain.assumptions if override is None else override
-        record = Pretrain(pretrain.optimizer, assumptions, as_given=override is not None)
+        record = Pretrain(trained_with, assumptions, pretrain.outermost, pretrain.starts_given,
+                          as_given=override is not None)
         d = (_derived(pre, assumptions, init_independent_of, own, None, record) if trained_with is None
              else _derived_for(pre, trained_with, assumptions, init_independent_of, own, record))
         if upstream is not None:

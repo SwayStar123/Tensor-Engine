@@ -305,7 +305,7 @@ def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch)
     from tensor_engine.rules_data import _provenance
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, _, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None).depends_on
     assert "assumption:init_coherent" in found["W_q"]["init_std"]
 
 
@@ -334,6 +334,71 @@ def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
     rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
     ((runs, ablated),) = tried[1:]          # after the baseline's own re-derivation
     assert set(runs) == {key} and dict(ablated.upstream[0].assumptions.structures)["W_in"] == "sign"
+
+
+def test_provenance_of_a_pretraining_run_replays_the_optimizer_it_ran_under(monkeypatch):
+    """The SGD run of an Adam derivation, exported on its own under SGD: its record names the optimizer its solve ran
+    under (SGD), apart from the outermost one its nested ``pretrained=True`` weights would train with (Adam), so the
+    baseline and the alternatives are derived under SGD and the export renders."""
+    from tensor_engine import rules_data
+    from tensor_engine.rules_data import export_rules
+    _, _, run = _sgd_pretrained_mlp()
+    _one_ablation(monkeypatch, "assumption:structures:W_in:sign")
+    seen, rederive = [], rules_data._rederive
+    monkeypatch.setattr(rules_data, "_rederive", lambda d, a, optimizer=None, **kwargs: seen.append(optimizer) or
+                        rederive(d, a, optimizer, **kwargs))
+    data = export_rules(run, parameterize(run, SGD), optimizer=SGD, base_sizes={"width": 32}, include_provenance=True)
+    # the baseline and the one alternative (the run's optimizer is the graph copy's, equal to SGD)
+    assert len(seen) == 2 and all(optimizer == SGD for optimizer in seen)
+    assert "baseline" not in data["provenance"]["requires"]
+    assert run.pretrain.optimizer == SGD and run.pretrain.outermost is ADAM
+
+
+def test_a_diagnostic_only_a_pretraining_run_s_alternative_has_fails_the_alternative(monkeypatch):
+    """Planted: a run-only knob's alternative exports as the derivation does but its pretraining run carries a
+    `NotMaximal` warning the derivation's run lacks (which no exported `exists` issue shows): the alternative is not
+    derived cleanly, so the knob is in `requires` and every entry rests on it, none saying whether it moves."""
+    import copy
+    from tensor_engine import rules_data
+    from tensor_engine.assumptions import NotMaximal
+    from tensor_engine.parameterization import MultiplierFree
+    d, key, _ = _sgd_pretrained_mlp()
+    label = "assumption:structures:W_in:sign"
+    _one_ablation(monkeypatch, label)
+    calls, rederive = [], rules_data._rederive
+
+    def warned(*args, **kwargs):
+        if not calls:               # the baseline's own re-derivation
+            calls.append(rederive(*args, **kwargs))
+            return calls[0]
+        ablated, warned_run = copy.copy(calls[0]), copy.copy(calls[0].upstream[0])
+        warned_run.issues = [*warned_run.issues, NotMaximal("planted", ("W_h1",), "planted fix")]
+        ablated.upstream = (warned_run,)
+        return ablated
+    monkeypatch.setattr(rules_data, "_rederive", warned)
+    rules = parameterize(d, ADAM)
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert charges.requires == {label: [f"pretraining run {list(key)}: planted"]}
+    assert all(charges.depends_on[name][c] == ("assumption:structures",) for name in rules for c in COEFFICIENTS)
+    assert all(charges.moves[name][c] == ("not computed: assumption:structures",) for name in rules
+               for c in COEFFICIENTS)
+
+
+def test_provenance_replays_the_inferred_grown_starts(monkeypatch):
+    """SGD infers no stream read at its start's change (the caller left `grown_starts` None) and says which it does not
+    read so; the baseline, re-derived from the resolved assumptions (grown_starts ()), replays that inference and its
+    statement, so the export is computed."""
+    from tensor_engine import rules_data
+    from tensor_engine.parameterization import MultiplierFree
+    d = derive_for(readout_into_stack(final_norm=True), SGD)
+    assert d.assumptions.grown_starts == () and any(s.name == "streams not read at their start's change"
+                                                   for s in d.stated)
+    _one_ablation(monkeypatch, next(label for label, _ in rules_data._ablations(d)))
+    rules = parameterize(d, SGD)
+    charges = rules_data._provenance(d, rules, SGD, MultiplierFree(), None, "update", None)
+    assert "baseline" not in charges.requires
+    assert not any(labels[:1] and labels[0].startswith("not computed") for by in charges.depends_on.values()
+                   for labels in by.values())
 
 
 def test_a_pretraining_run_override_reaches_its_solve():
@@ -401,9 +466,30 @@ def test_provenance_names_a_knob_moving_a_derived_share(monkeypatch, pretrained)
     graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
     d = derive_for(graph, ADAM)
     _one_ablation(monkeypatch, "assumption:structures:W:independent")
-    found, _, _ = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None).depends_on
     assert "assumption:structures" in found["R"]["init_std"]
     assert pretrained or "assumption:structures" in found["V1"]["eps"]
+
+
+@pytest.mark.parametrize("pretrained", [False, True], ids=["trained", "pretrained"])
+def test_tied_roundtrip_s_provenance_is_pinned(pretrained):
+    """tied_roundtrip, trained or pretrained but for V0: `structures` (W's update structure, in the pretraining run when
+    pretrained) moves R's init, `copy_common` only what every coefficient rests on; W's and R's init coherence are not
+    derived (`requires`)."""
+    from tests.test_rules_data import PROPAGATION, STRUCTURES, pinned_charges
+    from tensor_engine.rules_data import export_rules
+    graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
+    d = derive_for(graph, ADAM)
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert set(data["provenance"]["requires"]) == {"assumption:init_coherent:W", "assumption:init_coherent:R"}
+    both = {PROPAGATION, STRUCTURES}
+    moving = {("W", "init_std"): {PROPAGATION}, ("R", "init_std"): both}
+    if not pretrained:
+        moving |= {("W", "lr"): {STRUCTURES}, ("W", "eps"): {PROPAGATION}, ("W", "weight_decay"): {STRUCTURES},
+                   ("V1", "eps"): both, ("R", "lr"): both, ("R", "eps"): {PROPAGATION}, ("R", "weight_decay"): both}
+    pinned_charges(data, moving, "assumption:init_coherent")
+    entry = data["parameters"]["R"]["entries"]["init_std"]
+    assert "assumption:copy_common" in entry["depends_on"] and "assumption:copy_common" not in entry["moves"]
 
 
 def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(monkeypatch):
@@ -414,10 +500,13 @@ def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(mo
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, factors, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, factors, requires = charges.depends_on, charges.factor_depends_on, charges.requires
     assert any(why.startswith("unmet") for why in requires[INIT_COHERENT_K_REP])
     assert all("assumption:init_coherent" in found[name][c] for name in rules for c in COEFFICIENTS)
     assert all("assumption:init_coherent" in labels for labels in factors.values())
+    unknown = "not computed: assumption:init_coherent"
+    assert all(unknown in charges.moves[name][c] for name in rules for c in COEFFICIENTS)
 
 
 def test_the_depth_law_re_derivation_states_what_a_derivation_under_the_choice_does():
@@ -454,8 +543,10 @@ def test_provenance_of_nested_pretraining_runs_is_not_computed():
     graph.freeze("W_h1", "b_h1", pretrained=MUON)
     graph.freeze("W_out", "b_out", pretrained=True)
     d = derive_for(graph, ADAM)
-    found, _, requires = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    assert all(entry and entry[0].startswith("not computed") for rule in found.values() for entry in rule.values())
+    charges = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found, requires = charges.depends_on, charges.requires
+    assert all(entry and entry[0].startswith("not computed") for found_by in (found, charges.moves)
+               for rule in found_by.values() for entry in rule.values())
     assert requires["pretraining"][0].startswith("not computed")
 
 
@@ -505,7 +596,8 @@ def test_pretrained_true_inside_a_nested_run_is_the_outermost_derivation_s_optim
     assert muon_run.contract["W_h1"].optimizer == MUON.name
     assert nested.graph.params["W_out"].trainable
     assert (nested.contract is None) if outer is None else nested.contract["W_out"].optimizer == outer.name
-    assert muon_run.pretrain.optimizer is outer       # its record reproduces it outside the outer derivation
+    # its record reproduces it outside the outer derivation: the optimizer it ran under, and the outermost one
+    assert muon_run.pretrain.optimizer == MUON and muon_run.pretrain.outermost is outer
     assert _scales(solve._rederive(muon_run, muon_run.assumptions, MUON, for_optimizer=True)) == _scales(muon_run)
 
 

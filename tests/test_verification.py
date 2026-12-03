@@ -14,7 +14,7 @@ from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PA
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_READS, PRODUCT_COEFFICIENTS,
-                                            Gauge, MultiplierFree, _rendered, solve_reads)
+                                            Gauge, MultiplierFree, _rendered, probed_gauge, solve_reads)
 from tensor_engine.rules_data import PART
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
@@ -344,6 +344,52 @@ def test_a_probed_gauge_whose_multiplier_is_replaced_on_the_class_is_charged_in_
     lp = verification.exists(d)
     assert all(set(lp.stated) <= set(rule.verification["multiplier"].value.stated)
                for rule in parameterize(d, ADAM).values())
+
+
+def _reading_mu(r):
+    """A multiplier reading the solve (``r``'s update scale), dressed as the probed one: its ``__func__`` is
+    `MultiplierFree.multiplier`."""
+    return ONE if r.mu is None else r.mu
+
+
+_reading_mu.__func__ = MultiplierFree.multiplier
+
+
+def _spoofed() -> MultiplierFree:
+    """An instance of a class whose metaclass makes it compare and hash as `MultiplierFree`."""
+    class SpoofingMeta(type):
+        def __eq__(cls, other):
+            return other is MultiplierFree or type.__eq__(cls, other)
+
+        def __hash__(cls):
+            return hash(MultiplierFree)
+
+    class Spoofed(MultiplierFree, metaclass=SpoofingMeta):
+        multiplier = staticmethod(_reading_mu)
+    assert Spoofed in PROBED_GAUGES and PROBED_READS[Spoofed] == ("init_std",)     # the spoof works on equality
+    return Spoofed()
+
+
+def _overridden() -> MultiplierFree:
+    gauge = MultiplierFree()
+    gauge.multiplier = _reading_mu      # an instance's own, its __func__ copied from the probed one
+    return gauge
+
+
+@pytest.mark.parametrize("make", [_overridden, _spoofed], ids=["copied_func", "spoofed_class"])
+def test_a_gauge_dressed_as_a_probed_one_is_charged_in_full(adam_mlp, make):
+    """Only the exact probed class (by identity) rendering by the probed function itself is honoured (`probed_gauge`):
+    an instance override carrying the probed function as its ``__func__``, and a class whose metaclass makes it equal
+    (and hash) to `MultiplierFree`, both reading the solve, are charged, and render by their own multiplier."""
+    gauge = make()
+    assert probed_gauge(gauge) is None and solve_reads(gauge) == GAUGED
+    assert probed_gauge(MultiplierFree()) is MultiplierFree                 # the clean case
+    d, _ = adam_mlp
+    lp = verification.exists(d)
+    rules = parameterize(d, ADAM, gauge)
+    assert all(rule.multiplier == _reading_mu(d.params[name]) for name, rule in rules.items() if name in d.params)
+    assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
+               for rule in rules.values() for c in GAUGED if c in rule.verification)
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

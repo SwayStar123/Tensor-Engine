@@ -464,7 +464,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+        d, optimizer, training, {name: r.sigma - _multiplier(gauge, r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params)
     selections, outputs = eps_selections(d, optimizer), {}
     for op in d.graph.ops:
@@ -483,7 +483,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
         reads[name] = dict.fromkeys(COEFFICIENTS, Reads(stated=rules[name].assumes))     # charged in full
     for name, r in d.params.items():
-        alpha = gauge.multiplier(r)
+        alpha = _multiplier(gauge, r)
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
@@ -586,29 +586,38 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     return d, {name: rules[name] for name in d.source.params if name in rules}, reads
 
 
-def _probed(gauge: Gauge) -> bool:
-    """Whether ``gauge`` is a probed gauge rendering by the `multiplier` the probe ran (`PROBED_MULTIPLIERS`), by
-    identity: its class one of them (no subclass, no class comparing equal), the function in its class's own dict, not
-    shadowed on the instance, read by the default attribute lookup."""
+def probed_gauge(gauge) -> type | None:
+    """The probed gauge class (`PROBED_GAUGES`) ``gauge`` is an exact instance of, by identity (an ``__eq__`` can
+    spoof one), whose class holds the multiplier the probe ran (`PROBED_MULTIPLIERS`), which no instance attribute
+    shadows and no attribute hook intercepts; else None. `_multiplier` renders such a gauge by that function itself."""
     kind = type(gauge)
-    return (any(kind is probed for probed in PROBED_GAUGES) and "multiplier" not in getattr(gauge, "__dict__", {})
-            and kind.__getattribute__ is object.__getattribute__
-            and kind.__dict__.get("multiplier") is PROBED_MULTIPLIERS[kind])
+    found = next((probed for probed in PROBED_GAUGES if kind is probed), None)
+    if (found is None or "multiplier" in vars(gauge) or vars(kind).get("multiplier") is not PROBED_MULTIPLIERS[found]
+            or kind.__getattribute__ is not object.__getattribute__ or hasattr(kind, "__getattr__")):
+        return None
+    return found
+
+
+def _multiplier(gauge: Gauge, r: ParamResult) -> Mono:
+    """``gauge``'s multiplier for ``r``: a probed gauge's (`probed_gauge`) by the function the probe ran."""
+    kind = probed_gauge(gauge)
+    return gauge.multiplier(r) if kind is None else PROBED_MULTIPLIERS[kind](gauge, r)
 
 
 def solve_reads(gauge: Gauge) -> tuple[str, ...]:
-    """``gauge``'s `reads_solve` as imported (`PROBED_READS`) where it is `_probed`; else every coefficient a gauge
-    renders."""
-    return PROBED_READS[type(gauge)] if _probed(gauge) else GAUGED
+    """``gauge``'s `reads_solve` as imported (`PROBED_READS`) where it is a probed gauge (`probed_gauge`); else (any
+    other gauge, a subclass, a replaced, overridden or intercepted multiplier) every coefficient a gauge renders."""
+    kind = probed_gauge(gauge)
+    return GAUGED if kind is None else PROBED_READS[kind]
 
 
 def known_multiplier(gauge: Gauge) -> dict[str, Fraction] | str:
-    """``gauge``'s multiplier at a nonzero init as a form over the `SOLVED` scales, known by construction where it is
-    `_probed` (its declared `multiplier_form` as imported, `PROBED_FORMS`), else why none."""
-    if not _probed(gauge):
+    """``gauge``'s multiplier at a nonzero init as a form over the `SOLVED` scales, known by construction for
+    a probed gauge (`probed_gauge`: its declared `multiplier_form` as imported, `PROBED_FORMS`), else why none."""
+    if (kind := probed_gauge(gauge)) is None:
         return (f"the {type(gauge).__name__} gauge's multiplier is not a library gauge's, so it has no form known by "
                 "construction")
-    return dict(PROBED_FORMS[type(gauge)])
+    return dict(PROBED_FORMS[kind])
 
 
 # an lr has no form: what transform code a step runs is not known by construction (todo O32)
@@ -636,7 +645,7 @@ def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult, axes: tupl
     """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``; their forms over
     the LP's variables where known by construction (`known_multiplier`) and confirmed (`_confirmed`)."""
     found, reads, alpha = {}, solve_reads(gauge), known_multiplier(gauge)
-    values = {"multiplier": gauge.multiplier, "init_std": lambda q: q.sigma - gauge.multiplier(q)}
+    values = {"multiplier": lambda q: _multiplier(gauge, q), "init_std": lambda q: q.sigma - _multiplier(gauge, q)}
     known = {"multiplier": alpha, "init_std": alpha if isinstance(alpha, str) else _less({"sigma": Fraction(1)}, alpha)}
     for c in GAUGED:
         solve = c in reads

@@ -198,7 +198,7 @@ LOAD_FAULTS = (
     lambda data, p: p.update(status="bogus"),
     lambda data, p: p["entries"]["init_std"].pop("premises"),
     lambda data, p: p["entries"]["init_std"].update(premises=["other"]),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "", "depends_on": []}),
+    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "", "depends_on": [], "moves": []}),
     lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}),
     lambda data, p: p["entries"]["lr"].pop("level"),
     lambda data, p: p["exposure"]["constant"].update(denominator=0),
