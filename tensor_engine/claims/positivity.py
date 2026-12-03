@@ -671,13 +671,13 @@ def several(dim) -> bool:
     return bool(dim.size.powers) or (dim.extent or 0) > 1
 
 
-# a norm's backward roles on its floor-bound branch (`norm.through_floor`)
-_FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 def _several_members(op, init) -> bool:
-    """A softmax over members (not grouped positions) that are `several`."""
+    """A softmax over `several` members (a grouped one has no ``over``: `_spread_members` already withholds it)."""
     return "groups" not in op.attrs and several(op.attrs["over"])
 
 
+# a norm's backward roles on its floor-bound branch (`norm.through_floor`)
+_FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
 # two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention);
 # over one member J = 0

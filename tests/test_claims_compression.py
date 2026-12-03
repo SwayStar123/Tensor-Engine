@@ -112,12 +112,12 @@ def test_block_softmax_derivative_by_finite_differences():
     assert torch.allclose(u * (v - (u * v).sum()), (v - v.mean()) / n)
 
 
-def test_block_softmax_derivative_is_two_sided_under_its_spread_premise():
-    """The conditional ATTAINS reading (`SPREAD_MEMBERS`, `SPREAD_POOLING`) through the shipped feature_softmax op: with
-    every weight >= a / n (logits of range <= 2M, a = e^-2M) its map J (weights' change from a logit change, logits'
-    gradient from the weights' cotangent: J is symmetric) has |J v| >= (a / n) |v - mean v|, so |J v| >= (a eps / n) |v|
-    for |v - mean v| >= eps |v|. Controls: a constant v gives J v = 0 at any weights; a sharp softmax (no spread) takes
-    |J v| below (c / n) |v - mean v| for any fixed c."""
+def test_block_softmax_derivative_is_bounded_below_by_the_centred_signal_at_spread_weights():
+    """The bound the conditional ATTAINS reading (`SPREAD_MEMBERS`, `SPREAD_POOLING`) rests on, through the shipped
+    feature_softmax op: with every weight >= a / n (logits of range <= 2M, a = e^-2M) its map J (weights' change from a
+    logit change, logits' gradient from the weights' cotangent: J is symmetric) has |J v| >= (a / n) |v - mean v|, so
+    |J v| >= (a eps / n) |v| for |v - mean v| >= eps |v|. Controls: a constant v gives J v = 0 at any weights; a sharp
+    softmax (no spread) takes |J v| below (c / n) |v - mean v| for any fixed c."""
     from tensor_engine.primitives import of
     graph = Graph()
     n = 8
@@ -184,10 +184,11 @@ def test_the_pools_spread_derivative_centres_on_its_live_slots():
     assert torch.allclose(_pool_logit_gradient(live), (live - live.mean()) / 4)
 
 
-@pytest.mark.parametrize("block, overlap, several", [(4, False, True), (1, True, True), (1, False, False)])
+@pytest.mark.parametrize("block, overlap, several", [({"base_size": 4}, False, True), ({"base_size": 1}, True, True),
+                                                     ({"base_size": 1}, False, False), ({}, False, False)])
 def test_a_pools_derivative_is_conditional_only_over_several_slots(block, overlap, several):
     """The pool's derivative rows rest on `SPREAD_POOLING` where a block has several slots (overlap adds the previous
-    block's) and read upper only, charging nothing, over one slot (weight 1, J = 0)."""
+    block's) and read upper only, charging nothing, over one slot (weight 1, J = 0) or an untraced fixed count."""
     from tensor_engine.assumptions import SPREAD_POOLING
     from tensor_engine.claims import attainment
     from tensor_engine.onset import zero_at_init
@@ -195,7 +196,7 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(block, overla
     d = g.dim("d", width=1)
     h = g.input("h", g.dim("vocab"))
     values, logits = (g.linear(h, d, f"W_{m}") for m in "vz")
-    out = g.pool(values, logits, g.dim("block", base_size=block), "pooled", overlap=overlap,
+    out = g.pool(values, logits, g.dim("block", **block), "pooled", overlap=overlap,
                  out=g.dim("half", width=1) if overlap else None)
     g.loss(g.linear(out, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     init = attainment.InitStructure(g, *zero_at_init(g))

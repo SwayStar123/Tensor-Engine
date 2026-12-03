@@ -272,7 +272,8 @@ READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POO
 
 
 def _several_slots(op, init) -> bool:
-    """More than one slot per block (`positivity.several`; overlap adds the previous block's): one slot's J is 0."""
+    """More than one slot per block (`positivity.several`; overlap adds the previous block's, but the first output's,
+    padded): one slot's J is 0."""
     return op.attrs["overlap"] or several(op.attrs["block"])
 
 
