@@ -5018,11 +5018,11 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                     continue
             coupled_grown = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
             if not set(coupled_grown) <= set(assumptions.grown_starts):
-                coupled_starts |= set(coupled_grown)      # solved again with these read at their change
+                coupled_starts |= set(coupled_grown) - set(assumptions.grown_starts)    # solved again, read at it
                 continue
             if coupled_grown != assumptions.grown_starts:
-                raise DerivationError(f"the coupled rules change which streams outgrow their start's init: "
-                                      f"{assumptions.grown_starts} -> {coupled_grown}")
+                raise DerivationError(f"a stream read at its start's change does not outgrow its init under the coupled "
+                                      f"rules: {assumptions.grown_starts} -> {coupled_grown}")
             if certifying:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
@@ -6291,11 +6291,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if fallback is not None and unmet is not None:
                 unmet[ray] = fallback
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
-        def returned(point) -> bool:
+        def returned(point: dict) -> bool:      # on the rule variables only
             return all(point[v] == solution[v] for v in variables if v.kind in RULE_KINDS and v in point)
         # a feasible search is kept only at the returned point (a retry or a probe of the ray searched elsewhere)
-        since.keep((lambda c: not c.infeasible and all(c.point[i] == solution[v] for i, v in enumerate(variables)
-                                                       if v.kind in RULE_KINDS),
+        since.keep((lambda c: not c.infeasible and returned(dict(zip(variables, c.point))),
                     lambda r: r[6] is None or returned(r[6])))
         certificates, requests = since.made()
         for certificate in certificates:
