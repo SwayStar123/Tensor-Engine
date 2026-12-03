@@ -16,7 +16,8 @@ from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
-from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
+from tensor_engine import (_parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang,
+                           solve)
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
@@ -713,6 +714,8 @@ CROSSOVER = {
     "tensor_engine.crossover:Reach.__post_init__": guards(lambda kw: _reach(**kw), ({},), [
         ({"coefficient": None},), ({"coefficient": None, "why": "w", "cycle": True},),
         ({"coefficient": None, "why": "w", "tied": True},)]),
+    "tensor_engine.solve:_phased": Plant(lambda: solve._phased(("delta", "z"), [Fraction(1), Fraction(0)]),
+                                         lambda: solve._phased(("delta", "z"), [Fraction(1), Fraction(1)])),
     "tensor_engine.crossover:Reach.law": guards(lambda tied: _reach(tied=tied).law(), (False,), [(True,)]),
     "tensor_engine.crossover:coverage_max_ratio": guards(
         lambda draws, covered: crossover.coverage_max_ratio(coverage_crossover(draws, covered), 0.1), (8, 2), [(2, 8)],
