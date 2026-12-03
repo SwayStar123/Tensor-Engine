@@ -378,6 +378,8 @@ def eps_free(case):
         graph = build()
         for op in graph.ops:
             if op.kind == "norm":
+                # eps reaches an rms norm's build only as this attribute (an l2 norm's count check reads it)
+                assert op.attrs["norm_kind"] == "rms", op.output.name
                 op.attrs["eps"] = 0.0
         return graph
     with mock.patch.dict(CASES, {case: (free, base, depth)}):
