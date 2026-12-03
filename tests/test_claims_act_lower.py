@@ -20,7 +20,7 @@ import torch
 
 from tensor_engine.gaussian_quadrature import normal_nodes
 
-from tensor_engine import Mono, constants, rules, torch_ops
+from tensor_engine import Mono, constants, quadrature, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                                   ACT_KERNEL_POS, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
@@ -64,11 +64,11 @@ def _forward_moment(fn, v):
 def _derivative_moment(fn, v):
     r = math.sqrt(v)
     d = DERIVATIVES[fn]
-    return constants.gaussian_mean(lambda z: d(r * z) ** 2, feature=1.0 / r)
+    return quadrature.gaussian_mean(lambda z: d(r * z) ** 2, feature=1.0 / r)
 
 
 def _legacy_gauss_hermite_mean(f):
-    """The 120-node Gauss-Hermite rule `constants.gaussian_mean` used before composite Gauss-Legendre replaced it: kept here
+    """The 120-node Gauss-Hermite rule `quadrature.gaussian_mean` used before composite Gauss-Legendre replaced it: kept here
     to document the finding below (nodes ~0.29 apart in z at the centre, so a feature of width 1/r < 0.3 is lost)."""
     nodes, weights = normal_nodes(120)
     return float(np.dot(weights, f(nodes)))
@@ -373,7 +373,7 @@ def test_kernel_lower_chain_stays_positive():
 # ----- findings -------------------------------------------------------------------------------------------------------
 
 def test_finding_gauss_hermite_was_inaccurate_at_large_input_scale_and_is_fixed():
-    """FINDING (fixed by the composite Gauss-Legendre rule of constants.gaussian_mean): the 120-node Gauss-Hermite rule was
+    """FINDING (fixed by the composite Gauss-Legendre rule of quadrature.gaussian_mean): the 120-node Gauss-Hermite rule was
     inaccurate for E phi(r Z)^2 when r >~ 4: the integrand's kinks at scale 1/r fall between nodes. At r = 10 it gave
     E tanh(10 Z)^2 = 0.9536, ABOVE the proved upper bound 1 - 1/sqrt(201) = 0.9295 (true value 0.9205, dense grid), and
     E tanh'(10 Z)^2 = 0.0095 against the proved lower bound 1/sqrt(401) = 0.0499 (true 0.0531). The constants of unit scaling

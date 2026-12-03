@@ -508,11 +508,11 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
 def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     out = []
     if acts and ACTIVATIONS[acts[0][1].fn].second_moment_claim is None:
-        out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} by composite Gauss-Legendre quadrature "
-                   "(constants.act_rms), not a closed form")
+        out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} from its declared form (constants.act_rms), "
+                   "an arb enclosure within gaussian_forms.RADIUS or a closed form")
     if homogeneous:
-        out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} by composite Gauss-Legendre "
-                   "quadrature (constants.act_moment)")
+        out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} from its declared form "
+                   "(constants.act_moment)")
     if x.name in stated:
         out.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
     out.append(f"sigma and every q_l (floats; their rounding and quadrature error is assumed at most 1e-15 relative) "

@@ -15,7 +15,7 @@ import torch
 from torch import nn
 
 from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law, parameterize,
-                           parametric_explore)
+                           parametric_explore, quadrature, scalar_maps)
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
@@ -175,16 +175,10 @@ GRAPH = {
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
 def _correlation(fn, rms, rho=0.5, constant=False):
-    """`constants._correlation` of ``fn``'s derivative, estimated (tanh: no declared form), of zero second moment (a
-    constant activation: none is registered) if ``constant``."""
-    with mock.patch.object(constants, "act_derivative_rms", return_value=0.0) if constant else mock.MagicMock():
+    """`constants._correlation` of ``fn``'s derivative, of zero second moment (a constant activation: none is
+    registered) if ``constant``."""
+    with mock.patch.object(constants, "_moment", return_value=0.0) if constant else mock.MagicMock():
         return constants._correlation(fn, rms, rho, True)
-
-
-def _exponential_correlation(rate):
-    """`constants._correlation` of exp(``rate`` x)'s derivative (exp(0 x): no such activation is registered)."""
-    with mock.patch.object(constants, "_gaussian", return_value=SimpleNamespace(exponential_rate=rate)):
-        return constants._correlation("exp", 1.0, 0.5, True)
 
 
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
@@ -243,16 +237,16 @@ def _gram(inputs, layer, derivatives=None):
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_correlation, ("tanh", 1.0), [("tanh", 1.0, 1.5)]),
-        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), ("tanh", 1.0, 0.5, True)], DerivationError),
-        *guards(_exponential_correlation, (1.0,), [(0.0,)], DerivationError)),
+        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), ("tanh", 1.0, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
-    "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
-    "tensor_engine.constants:gaussian_mean_vector": guards(
-        lambda c: constants.gaussian_mean_vector(lambda u: u[..., 0] ** 2, c), ([[1.0]],), [([[-1.0]],)]),
-    "tensor_engine.constants:scalar_moments": (
-        *guards(constants.scalar_moments, ("f", np.tanh, 1.0, 0.5), [("f", np.tanh, 1.0, 1.5)]),
-        *guards(constants.scalar_moments, ("f", np.tanh, 1.0, 0.5),
-                [("f", np.tanh, 0.0, 0.5), ("f", np.zeros_like, 1.0, 0.5)], DerivationError)),
+    "tensor_engine.quadrature:gaussian_mean": guards(quadrature.gaussian_mean, (np.square,), [(np.square, 0.0)]),
+    "tensor_engine.quadrature:gaussian_mean_vector": guards(
+        lambda c: quadrature.gaussian_mean_vector(lambda u: u[..., 0] ** 2, c), ([[1.0]],), [([[-1.0]],)]),
+    "tensor_engine.scalar_maps:scalar_moments": (
+        *guards(scalar_maps.scalar_moments, ("f", np.tanh, 1.0, 0.5), [("f", np.tanh, 1.0, 1.5)]),
+        *guards(scalar_maps.scalar_moments, ("f", np.tanh, 1.0, 0.5),
+                [("f", np.tanh, 0.0, 0.5), ("f", np.zeros_like, 1.0, 0.5), ("f", np.tanh, 1e3, 0.5)],
+                DerivationError)),
     "tensor_engine.compounding:_block": guards(compounding._block, (STATISTIC,), [(replace(STATISTIC, mean=True),)],
                                                DerivationError),
     "tensor_engine.compounding:flushed_fraction": guards(

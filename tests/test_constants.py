@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine.gaussian_quadrature import normal_nodes
 
-from tensor_engine import constants, derive_for, parameterize
+from tensor_engine import constants, derive_for, parameterize, quadrature
 from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
@@ -106,7 +106,7 @@ def test_zero_input_derivative_constants_match_executed_autograd(fn):
     assert constants.act_derivative_abs(fn, 0.0) == pytest.approx(expected)
 
 
-# ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------
+# ----- act_rms / act_corr: enclosures of the declared forms, at every input scale --------------------------------------
 
 ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
 
@@ -134,7 +134,7 @@ def _mpmath_act_moment(fn, p, r, tail=12):
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
 @pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0, 10.0])
 def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
-    """Error bound of `gaussian_mean` (relative ~1e-16 here, asserted 1e-13): against mpmath at 30 digits, from a tiny input
+    """`act_rms` (an enclosure within 1.4e-14, asserted 1e-13): against mpmath at 30 digits, from a tiny input
     scale to one where the activation is a step (r = 10: tanh(10 z) is within 1e-8 of sign(z) beyond |z| = 1.3)."""
     assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(_mpmath_act_moment(fn, 2, r)), rel=1e-13)
 
@@ -188,37 +188,14 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
 
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
-def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
-    """The coefficient-path map uses the scalar rule for values and the same quadrature for derivatives."""
-    from scipy.integrate import quad
-
-    r = 10.0
-    conditional = math.sqrt(1 - rho ** 2)
-    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
-    g = (lambda x: 1 - math.tanh(x) ** 2) if derivative else math.tanh
-
-    def outer(z):
-        point = -rho * z / conditional
-        inner = quad(
-            lambda q: g(r * (rho * z + conditional * q)) * density(q),
-            -10,
-            10,
-            points=[point] if -10 < point < 10 else None,
-            epsabs=2e-11,
-            epsrel=2e-11,
-            limit=300,
-        )[0]
-        return g(r * z) * inner * density(z)
-
-    cross = quad(outer, -10, 10, points=[0], epsabs=2e-11, epsrel=2e-11, limit=300)[0]
-    second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
-                  epsabs=2e-12, epsrel=2e-12, limit=300)[0]
-    actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
-    assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+def test_act_corr_map_refuses_at_large_scale_near_endpoints(derivative, rho):
+    """tanh at r = 10, |rho| = 0.99: Mehler's series does not close within `gaussian_forms.TERMS`; refused, typed."""
+    with pytest.raises(DerivationError, match="wider than the budget"):
+        constants.act_corr_map("tanh", 10.0, derivative=derivative)(rho)
 
 
 def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
-    rho = np.array([[-0.99, 0.0], [0.99, 1.0]])
+    rho = np.array([[-0.5, 0.0], [0.5, 1.0]])
     actual = constants.act_corr_map("tanh", 10.0004)(rho)
     expected = np.array([[constants.act_corr("tanh", 10.0004, value) for value in row] for row in rho])
     np.testing.assert_allclose(actual, expected, rtol=0, atol=0)
@@ -234,6 +211,16 @@ def test_large_scale_relu_correlation_matches_arc_cosine_kernel(r, rho):
     assert actual == pytest.approx(expected, rel=1e-7, abs=1e-15)
 
 
+def _scaled_reference(mapped, r, negative_endpoint, interior, positive_endpoint):
+    np.testing.assert_allclose(mapped(0.5), interior, rtol=2e-8, atol=2e-12)
+    for rho, expected in ((-0.99, negative_endpoint), (0.99, positive_endpoint)):
+        if r == 1.0:
+            np.testing.assert_allclose(mapped(rho), expected, rtol=2e-8, atol=2e-12)
+        else:
+            with pytest.raises(DerivationError, match="wider than the budget"):
+                mapped(rho)
+
+
 @pytest.mark.parametrize(
     ("r", "negative_endpoint", "interior", "positive_endpoint"),
     [
@@ -246,11 +233,10 @@ def test_large_scale_relu_correlation_matches_arc_cosine_kernel(r, rho):
 def test_tanh_derivative_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates."""
-    mapped = constants.act_corr_map("tanh", r, derivative=True)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
-    expected = [negative_endpoint, interior, positive_endpoint]
-    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates; past r = 1
+    the endpoints' Mehler series does not close within the budget and is refused."""
+    _scaled_reference(constants.act_corr_map("tanh", r, derivative=True), r, negative_endpoint, interior,
+                      positive_endpoint)
 
 
 @pytest.mark.parametrize(
@@ -265,20 +251,14 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
 def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration in activation coordinates."""
-    mapped = constants.act_corr_map("tanh", r)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
-    expected = [negative_endpoint, interior, positive_endpoint]
-    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+    """References use nested SciPy integration in activation coordinates (endpoints past r = 1: refused)."""
+    _scaled_reference(constants.act_corr_map("tanh", r), r, negative_endpoint, interior, positive_endpoint)
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
 @pytest.mark.parametrize("r", [0.3, 10.0, 100.0])
 def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
-    f = constants.ACTIVATIONS[fn]
-    breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
-    mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
-    expected = mean ** 2 / constants.act_rms(fn, r) ** 2
+    expected = constants.act_moment(fn, 1, r) ** 2 / constants.act_rms(fn, r) ** 2
     assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=2e-15)
 
 
@@ -306,9 +286,9 @@ def test_kinks_are_resolved_by_declared_breaks():
     c = 0.7
     exact = c * math.erf(c / math.sqrt(2)) + 2 * math.exp(-c * c / 2) / math.sqrt(2 * math.pi)
     f = lambda z: np.abs(z - c)         # noqa: E731
-    with_break, estimate = constants.gaussian_mean(f, breaks=(c,), error=True)
+    with_break, estimate = quadrature.gaussian_mean(f, breaks=(c,), error=True)
     assert abs(with_break - exact) < 1e-14 and estimate < 1e-14
-    without, estimate = constants.gaussian_mean(f, error=True)
+    without, estimate = quadrature.gaussian_mean(f, error=True)
     assert 1e-12 < abs(without - exact) < 1e-3
     assert estimate > 0.1 * abs(without - exact)
 
@@ -316,17 +296,17 @@ def test_kinks_are_resolved_by_declared_breaks():
 def test_error_estimate_is_tiny_for_smooth_integrands():
     f = constants.ACTIVATIONS["tanh"]
     for r in (0.1, 1.0, 30.0):
-        value, estimate = constants.gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, error=True)
+        value, estimate = quadrature.gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, error=True)
         assert estimate < 1e-13 * max(1.0, value)
 
 
 def test_gaussian_mean_moments():
     """E z^2 = 1, E z^4 = 3, E cos(z) = exp(-1/2): polynomial and oscillatory checks of the weights and the tail."""
-    assert constants.gaussian_mean(lambda z: z ** 2) == pytest.approx(1.0, rel=1e-14)
-    assert constants.gaussian_mean(lambda z: z ** 4) == pytest.approx(3.0, rel=1e-14)
-    assert constants.gaussian_mean(lambda z: np.cos(z)) == pytest.approx(math.exp(-0.5), rel=1e-14)
+    assert quadrature.gaussian_mean(lambda z: z ** 2) == pytest.approx(1.0, rel=1e-14)
+    assert quadrature.gaussian_mean(lambda z: z ** 4) == pytest.approx(3.0, rel=1e-14)
+    assert quadrature.gaussian_mean(lambda z: np.cos(z)) == pytest.approx(math.exp(-0.5), rel=1e-14)
     with pytest.raises(ValueError):
-        constants.gaussian_mean(lambda z: z, feature=0.0)
+        quadrature.gaussian_mean(lambda z: z, feature=0.0)
 
 
 def test_attention_output_scale_and_correlation():
@@ -384,26 +364,10 @@ def test_unit_scaling_constants_make_every_tensor_unit(init_law):
             assert abs(t.pow(2).mean().sqrt().item() - 1) < 0.12, name
 
 
-def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatch):
-    """Large input scale uses adaptive scalar evaluations, not an RMS-sized Cartesian array."""
-    original = constants.ACTIVATIONS["tanh"]
-    calls = 0
-    largest = 0
-
-    def observed(x):
-        nonlocal calls, largest
-        values = np.asarray(x)
-        calls += values.size
-        largest = max(largest, values.size)
-        return original(x)
-
-    monkeypatch.setitem(constants.ACTIVATIONS, "tanh", observed)
+def test_act_corr_at_large_scale_nears_the_sign_kernel():
+    """tanh(1000 x) is sign(x) but within 1e-3 of the origin: its correlation is the arcsine kernel's to 3e-4."""
     rho = 0.37
-    actual = constants.act_corr("tanh", 1000.0, rho)
-    limiting_value = 2 / math.pi * math.asin(rho)
-    assert actual == pytest.approx(limiting_value, abs=3e-4)
-    assert largest <= constants.GL_ORDER * 4096
-    assert calls < 1_200_000
+    assert constants.act_corr("tanh", 1000.0, rho) == pytest.approx(2 / math.pi * math.asin(rho), abs=3e-4)
 
 
 @pytest.mark.parametrize("covariance", [
@@ -418,63 +382,15 @@ def test_gaussian_mean_vector_matches_isserlis(covariance):
     k = len(s)
     for a in range(k):
         for b in range(k):
-            assert constants.gaussian_mean_vector(lambda u: u[..., a] * u[..., b], s) == pytest.approx(
+            assert quadrature.gaussian_mean_vector(lambda u: u[..., a] * u[..., b], s) == pytest.approx(
                 s[a, b], abs=1e-12)
-            assert constants.gaussian_mean_vector(lambda u: u[..., a] ** 2 * u[..., b] ** 2, s) == pytest.approx(
+            assert quadrature.gaussian_mean_vector(lambda u: u[..., a] ** 2 * u[..., b] ** 2, s) == pytest.approx(
                 s[a, a] * s[b, b] + 2 * s[a, b] ** 2, rel=1e-12)
 
 
 def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
     with pytest.raises(ValueError, match="positive semidefinite"):
-        constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])
-
-
-def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
-    """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
-    input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again. silu declares no closed form: its readings are quadrature estimates."""
-    from dataclasses import replace
-
-    from tensor_engine.activations import ACTIVATIONS as REGISTRY
-    monkeypatch.setattr(constants, "_CORRELATIONS", {})
-    computed = []
-    correlation = constants._act_corr_value
-    monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
-
-    def reading(fn="silu", r=1.3, rho=0.4, derivative=False):
-        return constants.act_corr_map(fn, r, derivative)(rho)
-
-    fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
-    assert len(computed) == 2
-    for derivative, value in fresh.items():
-        assert reading(derivative=derivative) == value
-    assert len(computed) == 2
-    monkeypatch.setattr(constants, "_CORRELATIONS", {})
-    assert {derivative: reading(derivative=derivative) for derivative in (False, True)} == fresh
-
-    def misses(**changed):
-        before = len(computed)
-        reading(**changed)
-        reading(derivative=True, **changed)
-        return len(computed) == before + 2
-
-    assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    silu = constants.ACTIVATIONS["silu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "silu", lambda x: 2 * silu(x))
-    assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "silu", silu)
-    assert not misses()
-    declared = REGISTRY["silu"]
-    monkeypatch.setitem(REGISTRY, "silu", replace(declared, breakpoints=(0.5,)))
-    assert misses()
-    monkeypatch.setitem(REGISTRY, "silu", declared)
-    for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
-                        ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
-                        ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
-        with monkeypatch.context() as patched:
-            patched.setattr(constants, name, value)
-            assert misses(), name
-    assert not misses()
+        quadrature.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])
 
 
 @pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])

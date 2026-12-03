@@ -5,21 +5,21 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from functools import cached_property, lru_cache
+from functools import lru_cache
 
 from .errors import DerivationError
-from .gaussian_forms import Piecewise, _arb, _Phi, _truncated_moments
+from .gaussian_forms import FOURTH, SQUARE, Piecewise, _Phi, _truncated_moments, ball, moment
 
 PRECISION = 96      # arb working bits: 53 for the float plus the integrator's losses (widths are checked, `determined`)
 EDGE = 16           # |z| beyond which a standard Gaussian integrand is bounded, not integrated (phi(16) < 1e-55)
 
 
-def determined(ball, what: str, scale: float | None = None) -> float:
+def determined(enclosure, what: str, scale: float | None = None) -> float:
     """The float nearest the ball's midpoint; refused where the radius exceeds half the float spacing at ``scale``
     (None: at that float), so that the float is within one spacing of every point of the enclosure."""
-    mid = float(ball.mid())
-    if not float(ball.rad()) <= math.ulp(mid if scale is None else scale) / 2:
-        raise DerivationError(f"{what}: its enclosure {ball} is wider than the float spacing")
+    mid = float(enclosure.mid())
+    if not float(enclosure.rad()) <= math.ulp(mid if scale is None else scale) / 2:
+        raise DerivationError(f"{what}: its enclosure {enclosure} is wider than the float spacing")
     return mid
 
 
@@ -64,33 +64,29 @@ NORM_TAIL = 64      # the largest u = log v integrated before the tail bound (V 
 
 @dataclass(frozen=True)
 class GaussianImage:
-    """The law of f(rZ) up to scale, Z standard normal and f a declared form (`Activation.gaussian_form`): its energy's
-    Laplace transform is enclosed in arb where f is piecewise linear (`enclosed`)."""
+    """The law of f(rZ) up to scale, Z standard normal and f a declared form of growth bound ``bound``
+    (`Activation.gaussian_form`, `Activation.magnitude`): its energy's Laplace transform is enclosed in arb where f is
+    piecewise linear (`enclosed`)."""
     form: object
+    bound: tuple
     r: float
 
     @property
     def enclosed(self) -> bool:
-        return isinstance(self.form, Piecewise) and all(len(p) <= 2 for p in self.form.pieces)
+        return isinstance(self.form, Piecewise) and all(len(p) <= 2 for p in self.form.polynomials)
 
     def _pieces(self):
         """(lo, hi, alpha, b) per piece: f(rz) = alpha z + b for z in [lo, hi] (None: infinite)."""
         from flint import arb
         r = arb(self.r)
-        edges = [None, *(_arb(e) / r for e in self.form.edges), None]
-        for lo, hi, p in zip(edges, edges[1:], self.form.pieces):
-            yield lo, hi, (_arb(p[1]) * r if len(p) == 2 else arb(0)), (_arb(p[0]) if p else arb(0))
+        edges = [None, *(ball(e) / r for e in self.form.edges), None]
+        for lo, hi, p in zip(edges, edges[1:], self.form.polynomials):
+            yield lo, hi, (ball(p[1]) * r if len(p) == 2 else arb(0)), (ball(p[0]) if p else arb(0))
 
-    @cached_property
+    @property
     def moments(self):
-        """(E f(rZ)^2, E f(rZ)^4)."""
-        from flint import arb
-        second, fourth = arb(0), arb(0)
-        for lo, hi, a, b in self._pieces():
-            m = _truncated_moments(lo, hi, 5)
-            second += a * a * m[2] + 2 * a * b * m[1] + b * b * m[0]
-            fourth += sum(math.comb(4, j) * a ** j * b ** (4 - j) * m[j] for j in range(5))
-        return second, fourth
+        """(E f(rZ)^2, E f(rZ)^4) (`gaussian_forms.moment`)."""
+        return tuple(moment(self.form, self.bound, self.r, h) for h in (SQUARE, FOURTH))
 
     def zero(self):
         """P(f(rZ) = 0): the mass of the pieces identically 0."""
@@ -133,7 +129,7 @@ def _root(x, analytic: bool):
     return (x.log(analytic=analytic) / 2).exp()
 
 
-GAUSSIAN = GaussianImage(Piecewise((), ((0, 1),)), 1.0)     # Z itself
+GAUSSIAN = GaussianImage(Piecewise((), ((0, 1),)), (0, 1, None), 1.0)     # Z itself
 
 
 @lru_cache(maxsize=256)

@@ -1,20 +1,29 @@
-"""Planted faults of the exact scalar constants' refusals (`gaussian_forms`, `scalar_integrals`, the norm readings)."""
+"""Planted faults of the exact scalar constants' refusals (`gaussian_forms`, `scalar_integrals`, the norm readings) and
+of the enclosures' independent references (`tests/constant_references.py`)."""
 from __future__ import annotations
 
+import json
 from fractions import Fraction as F
+from pathlib import Path
 from unittest import mock
 
 from flint import arb
 
-from tensor_engine import constants
+from tensor_engine import constants, gaussian_forms
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.errors import DerivationError
-from tensor_engine.gaussian_forms import ErfForm, Piecewise, _erf_inner, certified_corr
+from tensor_engine.gaussian_forms import Analytic, Piecewise
 from tensor_engine.scalar_integrals import GaussianImage, determined, interpolation_root, laplace_root
 from tensor_engine.step_constants import Column
-from tests.plants import guards
+from tests.constant_references import enclosure_misses
+from tests.plants import Plant, guards
 
-RELU = Piecewise((F(0),), ((), (0, 1)))
-GELU = ErfForm((), (0, 1), (), F(1))
+REFERENCES = json.loads(Path(__file__).parents[1].joinpath("constant_references.json").read_text())
+TANH = (ACTIVATIONS["tanh"].gaussian_form, ACTIVATIONS["tanh"].magnitude)
+RELU = (ACTIVATIONS["relu"].gaussian_form, ACTIVATIONS["relu"].magnitude)
+GELU = (ACTIVATIONS["gelu"].gaussian_form, ACTIVATIONS["gelu"].magnitude)
+SILU_SLOPE = (ACTIVATIONS["silu"].gaussian_form.derivative(), (ACTIVATIONS["silu"].lipschitz, 0.0,
+                                                               ACTIVATIONS["silu"].lipschitz))
 
 
 class _Overstated(GaussianImage):
@@ -23,29 +32,72 @@ class _Overstated(GaussianImage):
         return arb(3) / 4
 
 
-def _moment(error: float):
-    """`constants._derivative_moment` of tanh with every SciPy panel reporting ``error`` (0: the real one)."""
-    if not error:
-        return constants._derivative_moment("tanh", 1.0, 2)
-    with mock.patch.object(constants, "quad", return_value=(0.1, error)):
-        return constants._derivative_moment("tanh", 1.0, 2)
+def _laplace_root(law, k):
+    """`laplace_root` uncached, so that each case runs its checks."""
+    laplace_root.cache_clear()
+    return laplace_root(law, k)
+
+
+def _fresh():
+    for cached in (gaussian_forms.moment, gaussian_forms.correlation, gaussian_forms.hermite_energies):
+        cached.cache_clear()
+
+
+def _absolute_slope(honest: bool):
+    """E |silu'(Z)| with |.| honouring acb.integral's analytic flag, or (the fault) ignoring it."""
+    _fresh()
+    h = (lambda y, analytic: y.real_abs(analytic=analytic if honest else False), 1)
+    reference = REFERENCES["moments"]["silu"]["d 1.0"]["absolute"]
+    return enclosure_misses(gaussian_forms.moment(*SILU_SLOPE, 1.0, h), reference, 1e-38)
+
+
+def _square_cut_at_one(tail: bool):
+    """E tanh(Z)^2 integrated over |Z| <= 1 only, its Gaussian tail bound kept or (the fault) dropped."""
+    _fresh()
+    with mock.patch.object(gaussian_forms, "HALF_WIDTH", 1), \
+            mock.patch.object(gaussian_forms, "_tail", wraps=gaussian_forms._tail) as bound:
+        if not tail:
+            bound.side_effect = lambda *args: arb(0)
+        ball = gaussian_forms.moment(*TANH, 1.0, gaussian_forms.SQUARE)
+    _fresh()
+    return enclosure_misses(ball, REFERENCES["moments"]["tanh"]["f 1.0"]["square"], 1e-38)
+
+
+def _mehler_at_64(tail: bool):
+    """tanh's C(0.999) at r = 1 from 64 Mehler terms, the Parseval tail kept or (the fault) dropped."""
+    _fresh()
+    with mock.patch.object(gaussian_forms, "TERMS", (64,)), \
+            mock.patch.object(gaussian_forms, "_parseval_tail", wraps=gaussian_forms._parseval_tail) as bound:
+        if not tail:
+            bound.side_effect = lambda *args: arb(0)
+        ball = gaussian_forms.correlation(*TANH, 1.0, 0.999)
+    _fresh()
+    value, error = REFERENCES["kernels"]["tanh f 1.0 0.999"]
+    return enclosure_misses(ball, value, float(error))
 
 
 PLANTS = {
-    "tensor_engine.constants:_derivative_moment": guards(_moment, (0.0,), [(1e-3,)], DerivationError),
+    "tensor_engine.constants:_value": guards(lambda ball: constants._value(ball, "planted"), (arb(1),),
+                                             [(arb("inf"),), (arb(1, 1e-10),)], DerivationError),
+    "tensor_engine.gaussian_forms:Analytic.derivative": guards(lambda slopes: Analytic((), (TANH[0].functions[0],),
+                                                                                      slopes).derivative(),
+                                                               (TANH[0].slopes,), [(None,)]),
+    "tensor_engine.gaussian_forms:correlation": guards(lambda rho: gaussian_forms.correlation(*TANH, 1.0, rho), (0.0,),
+                                                       [(1.0,)]),
+    "tests.constant_references:enclosure_misses": (
+        Plant(lambda: _absolute_slope(False), lambda: _absolute_slope(True)),
+        Plant(lambda: _square_cut_at_one(False), lambda: _square_cut_at_one(True)),
+        Plant(lambda: _mehler_at_64(False), lambda: _mehler_at_64(True))),
     "tensor_engine.step_constants:Column.root_mean": guards(lambda root: Column(1, 1.0, root).root_mean(), (0.5,),
                                                             [(None,)], DerivationError),
     "tensor_engine.gaussian_forms:Piecewise.__post_init__": guards(
         Piecewise, ((F(0),), ((), (0, 1))), [((F(1), F(0)), ((), (), ())), ((F(0),), ((),))]),
-    "tensor_engine.gaussian_forms:_erf_inner": guards(lambda s: _erf_inner(GELU, ErfForm((), (0, 1), (), s), 1),
-                                                      (F(1),), [(F(2),)]),
-    "tensor_engine.gaussian_forms:certified_corr": guards(certified_corr, (RELU, 1.0, 0.5), [(RELU, 1.0, 1.5)]),
     "tensor_engine.scalar_integrals:determined": guards(
         lambda radius: determined(arb(1.5, radius), "a planted ball"), (2.0 ** -54,), [(2.0 ** -52,)], DerivationError),
     "tensor_engine.scalar_integrals:laplace_root": guards(
-        lambda law, k: laplace_root(law, k), (GaussianImage(RELU, 1.0), 2),
-        {(GaussianImage(GELU, 1.0), 2): DerivationError, (GaussianImage(RELU, 1.0), 0): ValueError,
-         (_Overstated(RELU, 1.0), 2): DerivationError}),
+        _laplace_root, (GaussianImage(*RELU, 1.0), 2),
+        {(GaussianImage(*GELU, 1.0), 2): DerivationError, (GaussianImage(*RELU, 1.0), 0): ValueError,
+         (_Overstated(*RELU, 1.0), 2): DerivationError}),
     "tensor_engine.scalar_integrals:interpolation_root": guards(interpolation_root, (0.5, 1.0, 1.0),
                                                                 [(-0.5, 1.0, 1.0), (0.5, -1.0, 1.0)]),
 }

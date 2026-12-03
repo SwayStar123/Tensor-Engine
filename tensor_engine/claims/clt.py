@@ -61,7 +61,7 @@ def _init_mlp_covariance(_constants, *, activation, feature=1.0):  # boundary: f
     """Evaluate initVariance's two Gaussian moment updates using the shared theoretical quadrature."""
     import math
 
-    from ..constants import gaussian_mean
+    from ..quadrature import gaussian_mean
 
     q1 = gaussian_mean(lambda z: activation(z) ** 2, feature=feature)
     if q1 == 0:
@@ -75,7 +75,7 @@ def _layer_statistic(test, sigma, q, v, feature):  # boundary: float — numeric
     layerStatisticVariance."""
     import math
 
-    from ..constants import gaussian_mean
+    from ..quadrature import gaussian_mean
 
     scale = sigma * math.sqrt(q)
     mean = gaussian_mean(lambda z: test(scale * z), feature=feature)
@@ -107,7 +107,7 @@ def _gram_step(tests, sigma, kernel, hessians=None):  # boundary: float — nume
     (E (S^-1 U)_a (S^-1 U)_b = (S^-1)_ab), which is undefined (None) at a singular S."""
     import numpy as np
 
-    from ..constants import gaussian_mean_vector
+    from ..quadrature import gaussian_mean_vector
 
     cov = sigma ** 2 * kernel
     k = len(kernel)

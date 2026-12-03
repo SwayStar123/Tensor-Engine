@@ -1006,9 +1006,9 @@ ASSUMPTION_DISPOSITIONS = {
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "effective-uses norm": ("approximation, no error bound — K correlated uses' energy read as K_eff i.i.d. uses' in a "
                             "norm mean (`step_constants.expected_l1`)"),
-    "Gaussian kernel quadrature estimate": ("numerical estimate, not certified — an activation kernel without a declared "
-                                            "closed form, or whose Mehler enclosure does not close, by quadrature "
-                                            "(`constants._act_corr_value`)"),
+    "declared activation forms": ("user declaration, grid-checked — an activation's Gaussian constants are enclosures "
+                                  "of its declared form, checked against the executor on a grid, not proved "
+                                  "(`constants.DECLARED_FORMS`)"),
     "moment-matched norm": ("approximation with a stated bound — a non-Gaussian norm mean read from the Gamma law with "
                             "its energy's mean and variance; relative error below nu / (2k) (`step_constants.norm_root`)"),
     "scale-mixture signal": ("conditional modelling assumption, no error bound — a non-Gaussian signal read as a "
