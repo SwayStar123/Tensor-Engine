@@ -3122,11 +3122,12 @@ def _clipped_to_a_floor_premise():
     return derive_for(g, ADAM)
 
 
-@pytest.mark.parametrize("base", ["none", "held", "refuted"])
+@pytest.mark.parametrize("base", ["none", "held", "refuted", "another site"])
 def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeypatch, base):
     """Every premise check is read (`assumptions.PREMISE_CHECKS`) at the target's build; off the base build a
     Sinkhorn's or a pool's (a premise about the base value, `parameterization.require_branch`) holds only where the
-    base build's reading holds it too: without one it is unmeasured, not held; floored rows need the target's alone."""
+    base build's reading holds it too: without one, or with one not covering the site (``another site``, Codex's
+    case), it is unmeasured, not held; floored rows need the target's alone."""
     from types import SimpleNamespace
 
     from tensor_engine import validate
@@ -3136,7 +3137,8 @@ def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeyp
     at_base = SimpleNamespace(derivation=None, ratios={})
     for check, (_, on_base) in list(validate.PREMISE_READINGS.items()):
         def read(model, **options):
-            return validate.CheckReading({"s": (0.5 if model is at_base and base == "refuted" else 2.0,)}, {})
+            site = "t" if model is at_base and base == "another site" else "s"
+            return validate.CheckReading({site: (0.5 if model is at_base and base == "refuted" else 2.0,)}, {})
         monkeypatch.setitem(validate.PREMISE_READINGS, check, (read, on_base))
     monkeypatch.setattr(validate, "_premised", lambda d: {None: [SimpleNamespace(check=c) for c in PREMISE_CHECKS]})
     found = validate.premise_readings(target, None if base == "none" else at_base)
@@ -3144,10 +3146,21 @@ def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeyp
     for check, reading in found.items():
         on_base = validate.PREMISE_READINGS[check][1]
         assert (reading.held == {"s"}) == (not on_base or base == "held"), (check, reading)
-        if on_base and base == "none":
-            assert "not read at the base build" in reading.unmeasured["s"]
+        if on_base and base in ("none", "another site"):
+            assert "base build: not read there" in reading.unmeasured["s"]
     on_base = validate.premise_readings(at_base)      # the base build is its own evidence
-    assert all(r.held == (set() if base == "refuted" else {"s"}) for r in on_base.values()), on_base
+    assert all(r.held == {"t" if base == "another site" else "s"} - ({"s"} if base == "refuted" else set())
+               for r in on_base.values()), on_base
+
+
+def test_a_target_build_cannot_stand_in_for_the_base_builds_reading():
+    """Codex's case: ``premise_readings(target, base=target)`` let a passing target vouch for the base build."""
+    from types import SimpleNamespace
+
+    from tensor_engine import validate
+    target = SimpleNamespace(derivation=None, ratios={"width": 2}, scale={"width": 128})
+    with pytest.raises(ValueError, match="not at the base build"):
+        validate.premise_readings(target, target)
 
 
 def test_a_refuted_inherited_floor_premise_is_not_held_over():

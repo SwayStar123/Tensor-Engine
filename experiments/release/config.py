@@ -68,7 +68,7 @@ class RunConfig:
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT", "armd"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT", "armd", "premise"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},

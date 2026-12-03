@@ -467,6 +467,28 @@ def trace_base(config):
     return {axis: values[0] for axis, values in config["trace_axes"].items()}
 
 
+PREMISE = "premise"     # a run read for its step-0 premise evidence at a build another engine run needs
+
+
+def premise_runs(config):
+    """The runs whose step-0 premise readings ``config``'s engine run needs besides its own (`premises.evidence`): one
+    at the trace's base build and one at the tuned reference's, where either is not its own build. Each is ``config``
+    at that build with the same source (engine, seed, data, the parameters' dtype in the forward), one step long; an
+    SP or μP run reads none."""
+    if config["arm"] in ("sp", "mup"):
+        return []
+    axes = list(config["trace_axes"])
+    own = {axis: config[axis] for axis in axes}
+    world = config["nodes"] * config["ranks_per_node"]
+    runs = []
+    for build in (trace_base(config), {axis: config["reference"][axis] for axis in axes}):
+        run = {**config, **build, "stage": PREMISE, "tokens": config["batch_seqs"] * config["seq"], "eval_every": 0,
+               "nodes": 1, "ranks_per_node": config["ranks_per_node"] if world > 1 else 1}    # more than one rank: FSDP's
+        if build != own and run not in runs:
+            runs.append(run)
+    return runs
+
+
 EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes")
 """Config fields that say how a run executes, not what it trains or evaluates: outside its evidence recipe."""
 VERIFIED = ("data_identity",)    # outside the evidence recipe too: every reader's loader drops a run of other data
@@ -993,7 +1015,8 @@ def compute_table():
 
 PHASES = ("tiny", "gpuresume", "grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))),
           *(f"kappa-seeds-{look}" for look in range(1, len(verdicts.LOOKS) + 1)), "target", "target-seeds", "parity",
-          "requeue", "smoke", "bench", "xroles", "xfinal", "xtransfer", "xtransfer-seeds", "xtarget")    # `generate`'s
+          "requeue", "smoke", "bench", "xroles", "xfinal", "xtransfer", "xtransfer-seeds", "xtarget",
+          "premises")    # `generate`'s
 
 
 def generate(variant, stage, phase, results):
@@ -1305,9 +1328,24 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
         c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], seed)
         c.update(transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
         configs.append(c)
+    elif phase == "premises":
+        for config in stage_configs(variant, stage, rows):
+            configs += [run for run in premise_runs(config) if run not in configs]
     else:
         raise ValueError(f"unsupported phase {phase}")
     return configs
+
+
+def stage_configs(variant, stage, rows):
+    """Every config ``stage`` registers now: a diagnostic stage's phases' (`diagnostic_phase`'s, unstamped), T / X /
+    XT's (`registered_configs`), a W / L / D / P curve's phases' (each once derivable)."""
+    if stage == "bench":
+        return [c for v in BENCH_VARIANTS for c in phase_configs(v, "1b", "bench", [])]
+    if stage in DIAGNOSTIC_PHASES:
+        return [c for phase in DIAGNOSTIC_PHASES[stage] for c in phase_configs("small", "smoke", phase, [])]
+    if stage in REGISTERED_PHASES:
+        return registered_configs(variant, stage, rows)
+    return [c for phase in CURVE_PHASES for c in derivable(lambda: phase_configs(variant, stage, phase, rows))]
 
 
 def main(argv=None):

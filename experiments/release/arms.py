@@ -293,7 +293,11 @@ def reference_run(cfg) -> Run:
     return Run(Fraction(cfg.reference["tokens"], cfg.reference["batch_seqs"] * cfg.seq), EXECUTED)
 
 
+HELD = ("depth", "experts")     # sizes a config holds where the trace takes no such axis (0 experts: none)
+
+
 def _engine_key(cfg):
+    """What ``cfg``'s engine arm is derived from: a traced axis's size is the build's, not the config's."""
     return (
         cfg.arch,
         tuple(sorted(cfg.dims.items())),
@@ -301,11 +305,10 @@ def _engine_key(cfg):
         cfg.seq,
         cfg.head_dim,
         cfg.qk_norm,
-        cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
         cfg.mixers,
-        None if "depth" in cfg.trace_axes else cfg.depth,
+        tuple((axis, getattr(cfg, axis)) for axis in HELD if axis not in cfg.trace_axes and getattr(cfg, axis)),
         cfg.reference.get("trace_seqs", TRACE_BATCH),
     )
 
@@ -332,16 +335,16 @@ TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose refere
 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
-    builder takes the traced axes as keywords; an untraced depth is the config's."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixers, depth, sequences = key
-    held = {} if depth is None else {"depth": depth}
+    builder takes the traced axes as keywords; an untraced one's size is the config's (`HELD`)."""
+    arch, dims_items, vocab, seq, head_dim, qk_norm, _, _, mixers, held, sequences = key
+    held = dict(held)
     example = lambda model: (torch.randint(0, vocab, (sequences, seq)),)
     if arch == "llama":
         builder = lambda **sizes: Llama(**held, **sizes, vocab=vocab, seq=seq, head_dim=head_dim, qk_norm=qk_norm,
                                         mixers=mixers)
     else:
         dims = Dims(**dict(dims_items))
-        builder = lambda **sizes: DeepSeekV41(**{"experts": experts, **held, **sizes}, vocab=vocab, dims=dims,
+        builder = lambda **sizes: DeepSeekV41(**held, **sizes, vocab=vocab, dims=dims,
                                               sparse_moe=False)
     return builder, example
 
@@ -442,8 +445,7 @@ class EngineRefusal(RuntimeError):
 @lru_cache(maxsize=None)
 def _cached_engine(key):
     builder, example = _builders(key)
-    axes = dict(key[7])
-    batch, tokens = key[8]
+    axes, (batch, tokens) = dict(key[6]), key[7]     # `_engine_key`'s trace axes and reference
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)

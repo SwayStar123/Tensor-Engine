@@ -1692,6 +1692,27 @@ def test_swapped_weight_operands_do_not_correspond():
         _corresponds(_node_layout(swapped, {})[1], base, "swapped")
 
 
+class _Heads(nn.Module):
+    """``lin(x)`` with two axes swapped and back (``axes``: the transposes' literal arguments) before ``out``."""
+
+    def __init__(self, width, axes=(1, 2)):
+        super().__init__()
+        self.lin, self.out, self.width, self.axes = nn.Linear(width, width), nn.Linear(width, width), width, axes
+
+    def forward(self, x):
+        return self.out(self.lin(x).transpose(*self.axes).relu().transpose(*self.axes))
+
+
+def test_a_build_transposing_other_axes_is_refused_before_any_node_is_read_there():
+    """Codex's case: node signatures hold no literal argument, so a build transposing other axes would correspond.
+    Every build compared is set up by `Traced.init_`, whose forward check holds each literal to the probes' law: the
+    other axes are refused there, even where the function is the same."""
+    traced = trace(_Heads, lambda m: (torch.randn(2, 3, m.width),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    traced.check_forward(_Heads(32), {"width": 32})
+    with pytest.raises(FrontendError, match="not the traced graph"):
+        traced.check_forward(_Heads(32, (0, 1)), {"width": 32})
+
+
 class _Residual(nn.Module):
     """``x + lin(x)``; ``doubled``: ``h + h`` (the same ops, the stream edge replaced)."""
 

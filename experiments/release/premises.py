@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 
 import torch
@@ -133,13 +134,18 @@ def _record_at(root, of: dict, sizes: dict) -> dict | None:
             for check in checks}
 
 
+def builds(cfg) -> dict:
+    """The builds a run's evidence is read for: its own (the target), the base and the tuned reference."""
+    return {"target": built(cfg, arms.target_scale(cfg)), "base": base_build(cfg),
+            "reference": built(cfg, arms.tuned_scale(cfg))}
+
+
 def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> tuple:
-    """(confirmed, reference_confirmed, the run's `RECORD`: its readings ``at_build`` with their provenance): what each
-    build may pass (`validate.transferable`): a base value's premise off the base build also needs the base build's
-    run's readings (same source), and the reference build's evidence is its own run's (none recorded: none
-    confirmed)."""
-    target, base = built(cfg, arms.target_scale(cfg)), base_build(cfg)
-    tuned = built(cfg, arms.tuned_scale(cfg))
+    """(confirmed, reference_confirmed, the run's `RECORD`: its readings ``at_build`` with their provenance): what the
+    target and the reference build may pass (`validate.transferable`), each from its own run's readings (same
+    source; none recorded: none confirmed)."""
+    found = builds(cfg)
+    target, base, tuned = found["target"], found["base"], found["reference"]
     record = {"source": of, "built": target, "init_digest": digest, "windows": windows,
               "readings": _encoded(at_build)}
     at_base = at_build if target == base else _record_at(root, of, base)
@@ -151,6 +157,44 @@ def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> 
         readings = transferable(found, at_base, sizes != base)
         return frozenset().union(*(reading.held for reading in readings.values()))
     return held(at_build, target), held(at_tuned, tuned), record
+
+
+def _published(path, record: dict) -> None:
+    """Write ``record`` to ``path`` whole or not at all (a reader scanning the records never sees part of one)."""
+    staged = path.with_name(f".{path.name}.tmp")
+    with staged.open("w") as stream:
+        stream.write(json.dumps(record, indent=1))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(staged, path)
+
+
+def gate(cfg, root, run, of: dict, digest: str, reader: Reader, windows: str, rank: int, world: int) -> dict:
+    """The run's premise evidence, decided once for every rank: its readings gathered (`gathered`), then rank 0 reads
+    the records and publishes the run's (`evidence`, `_published`) and every rank takes its decision; a failure there,
+    I/O included, raises on every rank (`DerivationError`)."""
+    readings = gathered(reader, world)
+    decided = [None]
+    if rank == 0:
+        try:
+            confirmed, reference_confirmed, record = evidence(cfg, root, of, digest, readings, windows)
+            _published(run / RECORD, record)
+            decided[0] = {"source": of, "init_digest": digest, "builds": builds(cfg), "confirmed": sorted(confirmed),
+                          "reference_confirmed": sorted(reference_confirmed)}
+        except Exception as error:     # re-raised on every rank below: one rank's raise would hang the rest
+            decided[0] = f"{error!r}"
+    if world > 1:
+        dist.broadcast_object_list(decided, src=0)
+    if isinstance(decided[0], str):
+        raise DerivationError(f"the premise gate failed on rank 0, so no premise is confirmed: {decided[0]}")
+    return decided[0]
+
+
+def carried(cfg, found: dict | None, of: dict, digest: str) -> dict | None:
+    """A checkpoint's evidence ``found`` where it is this run's own: same source, init digest and builds."""
+    if found is None or not same(found.get("source"), of) or found.get("init_digest") != digest:
+        return None
+    return found if found.get("builds") == builds(cfg) else None
 
 
 def require_premises(cfg, info, confirmed: frozenset[str], reference_confirmed: frozenset[str]) -> None:

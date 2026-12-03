@@ -2585,9 +2585,10 @@ def _fingerprint(states: list) -> bytes:
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-                    leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+                    leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
-    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
+                                       stack_traces=stack_traces), inputs)
 
 
 @dataclass
@@ -3009,9 +3010,10 @@ class _UntracedForward(torch.fx.proxy.TraceError):
 
 
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-              leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+              leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
-    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads."""
+    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads.
+    ``stack_traces``: each node records the stack making its call (Dynamo's always do)."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
             return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
@@ -3031,6 +3033,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             return AugmentedProxy(node, self)
 
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
+    tracer.record_stack_traces = stack_traces
     symbolic_error = None
     if not use_export:
         generators = _global_generators()        # not a user torch.Generator or CUDA's

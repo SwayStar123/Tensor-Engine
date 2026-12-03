@@ -1,0 +1,134 @@
+"""`experiments.release.premises`: a run's premise evidence bound to its builds, its gate decided once for every
+rank, its record published whole; the sweep's premise runs, the engine key's traced expert axis; old checkpoints."""
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from experiments.release import arms, gates, premises, sweep
+from experiments.release.config import RunConfig
+from experiments.release.train import _load, _save
+from tensor_engine.errors import DerivationError
+from tensor_engine.validate import CheckReading
+
+SOURCE = {"engine": "e", "commit": "c", "edits": "d", "seed": 1}
+BUILDS = {"target": {"width": 512}, "base": {"width": 256}, "reference": {"width": 256}}
+
+
+@pytest.mark.parametrize("carried, kept", [
+    ({"builds": BUILDS}, True),
+    ({"builds": {**BUILDS, "reference": {"width": 1024}}}, False),    # Codex's case: another tuned reference width
+    ({}, False),                                                      # evidence that names no builds
+])
+def test_a_checkpoints_evidence_is_this_runs_only_at_the_builds_it_was_read_for(monkeypatch, carried, kept):
+    """A copied checkpoint of the same seed, code and draw but another reference build carries no evidence: its
+    ``reference_confirmed`` names were read for that build."""
+    monkeypatch.setattr(premises, "builds", lambda cfg: BUILDS)
+    found = {"source": SOURCE, "init_digest": "x", **carried}
+    assert (premises.carried(None, found, SOURCE, "x") is found) == kept
+    assert premises.carried(None, found, SOURCE, "y") is None
+
+
+def _reader():
+    return premises.Reader(None, None, [{"c": CheckReading({"s": (2.0,)}, {})}])
+
+
+def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
+    """Codex's case: each rank scanned the records itself, so one could refuse while another trained on. Rank 0
+    decides and every rank takes its decision, a failure (I/O included) raising on all of them."""
+    sent = []
+
+    def broadcast(found, src):
+        if sent:
+            found[0] = sent[0]
+        else:
+            sent.append(found[0])
+    monkeypatch.setattr(premises.dist, "all_gather_object", lambda out, x: out.__setitem__(slice(None), [x, x]))
+    monkeypatch.setattr(premises.dist, "broadcast_object_list", broadcast)
+    monkeypatch.setattr(premises, "evidence", lambda *args: (_ for _ in ()).throw(OSError("records unreadable")))
+    monkeypatch.setattr(premises, "builds", lambda cfg: BUILDS)
+    for rank in (0, 1):
+        with pytest.raises(DerivationError, match="the premise gate failed on rank 0.*records unreadable"):
+            premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2)
+    sent.clear()
+    monkeypatch.setattr(premises, "evidence", lambda *args: ({"s"}, set(), {"readings": {}}))
+    decided = [premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2) for rank in (0, 1)]
+    assert decided[0] == decided[1] and decided[0]["confirmed"] == ["s"] and decided[0]["builds"] == BUILDS
+
+
+def test_a_record_is_published_whole_or_not_at_all(tmp_path):
+    """A reader scanning the records never sees part of one: a write failing midway leaves the path as it was."""
+    path = tmp_path / premises.RECORD
+    premises._published(path, {"readings": 1})
+    with pytest.raises(TypeError):
+        premises._published(path, {"readings": object()})
+    assert json.loads(path.read_text()) == {"readings": 1}
+
+
+def test_a_checkpoint_without_premise_evidence_loads_as_none(tmp_path):
+    """An older checkpoint's meta.json has no premises field: it carries none (an ordinary arm resumes, an engine
+    arm's run is refused for want of evidence)."""
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
+    meta = tmp_path / "step_1" / "meta.json"
+    found = json.loads(meta.read_text())
+    del found["premises"]
+    meta.write_text(json.dumps(found))
+    assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0, None)
+
+
+def _deepseek(width=512, depth=4, experts=8, **changes):
+    config = sweep.base_config("small", "W", "deepseek", "engine", width, depth, -10.0, 1)
+    return {**config, "experts": experts, **changes}
+
+
+def _cfg(config) -> RunConfig:
+    return RunConfig(**{**{k: v for k, v in config.items() if k in RunConfig.__dataclass_fields__}, "name": "r"})
+
+
+def test_the_engine_key_holds_no_traced_axis_so_the_base_run_shares_its_source():
+    """Codex's case: the source key held the target's expert count though experts are traced, so no 4-expert base run
+    could match an 8-expert target. A traced axis's size is the build's: the base run and its target share the key
+    and the source; an untraced one (depth here) is held."""
+    target = _cfg(_deepseek())
+    base = replace(target, width=256, depth=1, experts=4)
+    assert arms._engine_key(target) == arms._engine_key(base)
+    assert premises.source(target, "c", "d", "data", "cpu", 1) == premises.source(base, "c", "d", "data", "cpu", 1)
+    untraced = replace(target, trace_axes={"width": [256, 512], "experts": [4, 8]})
+    assert arms._engine_key(untraced) != arms._engine_key(replace(untraced, depth=2))
+
+
+def test_an_engine_run_off_its_base_build_registers_its_premise_runs():
+    """A DeepSeek W run at 8 experts needs the base build's run (256 / 1 / 4) and the tuned reference's (the proxy at
+    8 experts), each at its source: same seed, reference and executed path (one rank: unwrapped; more: FSDP's BF16
+    forward on one node), one step; an SP run needs none, a run at both builds none."""
+    config = _deepseek()
+    runs = sweep.premise_runs(config)
+    proxy = sweep.PROTOCOL["proxy"]["deepseek"]
+    assert [(r["width"], r["depth"], r["experts"]) for r in runs] == [(256, 1, 4), (*proxy, 8)]
+    for run in runs:
+        assert run["stage"] == sweep.PREMISE and run["tokens"] == run["batch_seqs"] * run["seq"]
+        assert (run["seed"], run["reference"], run["parallel"], run["nodes"]) == (
+            config["seed"], config["reference"], config["parallel"], 1)
+        assert (run["ranks_per_node"] > 1) == (config["nodes"] * config["ranks_per_node"] > 1)
+        assert arms._engine_key(_cfg(run)) == arms._engine_key(_cfg(config))
+    assert sweep.premise_runs({**config, "arm": "sp"}) == []
+    assert sweep.premise_runs(runs[0]) == [{**runs[1], "tokens": runs[0]["tokens"]}]
+
+
+def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered_runs_premise_runs(tmp_path):
+    """The `premises` phase registers each premise run of the stage's registered runs once; `gates.authorize` passes
+    those and refuses any other premise run."""
+    configs = sweep.phase_configs("small", "smoke", "premises", [])
+    expected = [r for c in sweep.stage_configs("small", "smoke", []) for r in sweep.premise_runs(c)]
+    assert configs and {json.dumps(c, sort_keys=True) for c in configs} == {
+        json.dumps(c, sort_keys=True) for c in expected}
+    assert len({json.dumps(c, sort_keys=True) for c in configs}) == len(configs)
+    (tmp_path / "data").mkdir()
+    check = gates.authorizer(tmp_path)
+    assert check(sweep.stamped(configs[0], tmp_path)) is None
+    other = sweep.stamped({**configs[0], "seed": 99}, tmp_path)
+    assert "premise run of no run registered now" in check(other)

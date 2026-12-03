@@ -16,3 +16,36 @@ except ValueError as error:
     sys.exit(f"array_jobs: {error}")
 print("\n".join(f"{i} {nodes} {offset} {count} %{throttle}" for i, nodes, offset, count, throttle in arrays))' "$@"
 }
+# Submit the premise runs (sweep.premise_runs) that the runs variant $1 registers now for stages $2... need and that
+# have not finished, as one-node arrays; print their job ids colon-separated (none: nothing). The runs needing them are
+# submitted after these end (--dependency=afterany), so each reads their records at its step 0.
+premise_jobs() {
+    local variant=$1 stage list config count i nodes offset size throttle job
+    shift
+    local pending=$RELEASE_ROOT/configs/$variant/premises-pending.list jobs=()
+    mkdir -p "$(dirname "$pending")"
+    : >"$pending"
+    for stage in "$@"; do
+        list=$RELEASE_ROOT/configs/$variant/$stage-premises-n1.list
+        rm -f "$list"    # the sweep writes no list for a stage registering none
+        "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage "$stage" --phase premises >&2
+        [[ -f $list ]] || continue
+        while IFS= read -r config; do
+            [[ -z $config || -f $RELEASE_ROOT/runs/$(basename "$config" .json)/final.json ]] || echo "$config"
+        done <"$list" >>"$pending"
+    done
+    awk '!seen[$0]++' "$pending" >"$pending.unique"
+    mv "$pending.unique" "$pending"
+    count=$(awk 'NF { n++ } END { print n+0 }' "$pending")
+    ((count)) || return 0
+    if $dry; then
+        echo "premises: $count one-step premise runs first" >&2
+        return 0
+    fi
+    while read -r i nodes offset size throttle; do
+        job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes=1 --array="0-$((size - 1))$throttle" \
+            experiments/release/slurm/run.sbatch "$pending" "$offset")
+        jobs+=("${job%%;*}")
+    done <<<"$(array_jobs "1:$count")"
+    (IFS=:; echo "${jobs[*]}")
+}

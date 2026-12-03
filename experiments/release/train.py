@@ -377,7 +377,7 @@ def _load(path, model, optimizer, rank, world, ema=None):
         torch.cuda.set_rng_state(rng["cuda"])
     np.random.set_state(rng["numpy"])
     random.setstate(rng["python"])
-    return meta["step"], meta["gpu_seconds"], meta["log_bytes"], meta["premises"]
+    return meta["step"], meta["gpu_seconds"], meta["log_bytes"], meta.get("premises")    # older: none carried
 
 
 def _final_config(cfg):
@@ -413,6 +413,14 @@ def _require(cfg, info, evidence, missing=""):
         premises.require_premises(cfg, info, frozenset(found[0]), frozenset(found[1]))
     except DerivationError as error:
         raise DerivationError(f"{error}{f' ({missing})' if evidence is None else ''}") from error
+
+
+def _read_only(run, cfg, rank):
+    """End a premise run (`sweep.PREMISE`) once its step-0 reading is recorded (none where it has no premise to read):
+    it is evidence for other runs, so it applies no coefficient and takes no step."""
+    if rank == 0:
+        _finish(run, {**_final_config(cfg), "steps": 0, "finished": True})
+    return 0
 
 
 def _compile(cfg, stacks):
@@ -532,10 +540,9 @@ def main(path):
     start_step, elapsed, log_bytes, carried = _load(run / "ckpt", model, optimizer, rank, world, ema)
     evidence = None
     if reader is not None and start_step:     # resumed: the evidence is this draw's own init read, carried
-        evidence = carried if carried is not None and premises.same(carried["source"], source) \
-            and carried["init_digest"] == drawn else None
+        evidence = premises.carried(cfg, carried, source, drawn)
         _require(cfg, info, evidence, "the checkpoint carries no premise evidence of this run's draw (seed, code, "
-                 "init digest)")
+                 "init digest) at its builds")
         reader = None
     if reader is None:     # compiled after the wrappers; a read forward runs eager, its observers seeing each call
         _compile(cfg, stacks)
@@ -587,6 +594,8 @@ def main(path):
                 "order_windows": train.windows(cfg.seq),
             },
         )
+    if cfg.stage == sweep.PREMISE and reader is None:
+        return _read_only(run, cfg, rank)
     accumulation = cfg.batch_seqs // (world * cfg.micro_seqs)
     diverged = None
     latest_tokens_per_s = None
@@ -629,15 +638,13 @@ def main(path):
             if read:    # the gate, before the first optimizer step
                 windows = (f"step 0's {accumulation} micro-batches of {cfg.micro_seqs} windows on each of {world} "
                            f"ranks, {device.type}{' under BF16 autocast' if device.type == 'cuda' else ''}, "
-                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as passed to the "
-                           "call observing it, before that op's own autocast cast)")
-                confirmed, reference_confirmed, record = premises.evidence(
-                    cfg, root, source, drawn, premises.gathered(reader, world), windows)
-                evidence = {"source": source, "init_digest": drawn, "confirmed": sorted(confirmed),
-                            "reference_confirmed": sorted(reference_confirmed)}
+                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as the premise's "
+                           "consuming call uses it, narrowing casts included)")
+                evidence = premises.gate(cfg, root, run, source, drawn, reader, windows, rank, world)
                 if rank == 0:
-                    _write_durable(run / premises.RECORD, json.dumps(record, indent=1))
                     _log(log_path, {"kind": "premises", **evidence, "windows": windows})
+                if cfg.stage == sweep.PREMISE:
+                    return _read_only(run, cfg, rank)
                 _require(cfg, info, evidence)
                 reader = None
                 _compile(cfg, stacks)     # no forward is read any more

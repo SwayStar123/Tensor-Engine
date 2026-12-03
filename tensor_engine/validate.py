@@ -2857,7 +2857,9 @@ def _node_layout(gm, stacks) -> tuple[dict, dict]:
     targets relative to its block, a constant the tracer lifted read as one; an edge within its block or back to an
     earlier block of its stack by its offset, into another block as that block's last or index): what makes two
     graphs' nodes correspond. Blocks of one stack must agree, the first reading any outside node where the others read
-    the block before (the stack's input is not told from another outside node)."""
+    the block before (the stack's input is not told from another outside node). Literal arguments (a transpose's axes,
+    a reshape's sizes) are no part of it: every build compared is set up by `Traced.init_`, whose `check_forward`
+    holds each of them to the probes' power law."""
     positions, blocks, outside, block_counts = {}, {}, 0, {}
     lifted = {name for name, _ in gm.named_buffers(recurse=False)}    # root tensors: the tracer's constants
     for node in gm.graph.nodes:
@@ -4349,6 +4351,7 @@ class ShippedModel:
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
+    ratios = MappingProxyType({})       # it executes its base build
 
     @staticmethod
     def executed_dims(t) -> tuple:
@@ -4732,12 +4735,14 @@ class RunGraph:
     blocks: Mapping[str, list]
     stream_inputs: Mapping[tuple, str]
     signatures: Mapping[tuple, tuple]
+    inputs: Mapping[str, tuple[str, ...]]       # each node's operand nodes
 
 
 def run_graph(gm, traced) -> RunGraph:
     """The `RunGraph` of ``gm``, a run's model's canonical graph (`frontend.canonical_graph`) on ``traced``'s trace."""
     positions, signatures = _node_layout(gm, traced.stack_outside)
-    return RunGraph(positions, *_stacks_of(gm, traced), signatures)
+    return RunGraph(positions, *_stacks_of(gm, traced), signatures,
+                    {node.name: tuple(n.name for n in node.all_input_nodes) for node in gm.graph.nodes})
 
 
 class _RunRecorder:
@@ -4784,18 +4789,26 @@ class RunModule(UserModule):
             return str(error)
         return self.instance, _RunRecorder(self.graph, forward), {}
 
-    def needed(self, ops) -> set[str]:
-        """The nodes holding the inputs of ``ops`` (`_located`; one not located: none, it stays unread)."""
+    def _nodes(self, tensors) -> set[str]:
+        """The nodes holding ``tensors`` (`_located`; one not located: none)."""
         nodes = set()
-        for op in ops:
-            for position, layout in [] if isinstance(found := self._located(op.inputs), str) else found:
-                if position[0] == "stream":
-                    nodes.update(self.graph.stream_inputs.get((position[1], b), "")
-                                 for b in self.graph.blocks[position[1]])
-                else:
-                    at = position[1] if layout is None else position
-                    nodes.update(n for n, p in self.graph.positions.items() if p == at)
+        for position, layout in [] if isinstance(found := self._located(tensors), str) else found:
+            if position[0] == "stream":
+                nodes.update(self.graph.stream_inputs.get((position[1], b), "") for b in self.graph.blocks[position[1]])
+            else:
+                at = position[1] if layout is None else position
+                nodes.update(n for n, p in self.graph.positions.items() if p == at)
         return nodes - {""}
+
+    def needed(self, ops) -> dict[str, set[str]]:
+        """Per node holding an input of ``ops``, the nodes of those ops taking it as an operand: where its value is
+        consumed (none: no node of the op takes it, so it is unread)."""
+        found = {}
+        for op in ops:
+            readers = self._nodes([op.output])
+            for node in self._nodes(op.inputs):
+                found.setdefault(node, set()).update(r for r in readers if node in self.graph.inputs.get(r, ()))
+        return found
 
 
 class _Planned:
@@ -4812,8 +4825,8 @@ class _Planned:
         return {op: "planned" for op in ops}
 
 
-def premise_nodes(run: RunModule) -> set[str]:
-    """The nodes of ``run``'s graph whose values `build_readings` reads."""
+def premise_nodes(run: RunModule) -> dict[str, set[str]]:
+    """The nodes of ``run``'s graph whose values `build_readings` reads, each with the nodes consuming it there."""
     planned = _Planned(run)
     build_readings(planned, seeds=1, first_seed=0)
     return run.needed(planned.asked)
@@ -4827,11 +4840,11 @@ def run_reader(build: Callable, example: Callable, traced, derivation: Derivatio
     ``inputs`` (the RNG kept)."""
     from .observed import observation
     with torch.random.fork_rng(devices=[]):
-        raw = _symbolic_trace(instance, inputs, use_export=traced.use_export)
+        raw = _symbolic_trace(instance, inputs, use_export=traced.use_export, stack_traces=True)
         canonical = canonical_graph(instance, inputs, use_export=traced.use_export)[0]
         run = RunModule(build, example, traced, derivation, rules, device=device, scale=scale, instance=instance,
                         graph=run_graph(canonical, traced))
-    return run, observation(instance, raw, canonical, premise_nodes(run))
+    return run, observation(instance, raw, premise_nodes(run))
 
 
 def _live(model: GraphModel, inputs: Mapping) -> Liveness | str:
@@ -5093,10 +5106,9 @@ def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, Che
         if not (off_base and PREMISE_READINGS[check][1]):
             out[check] = found
             continue
-        base = (at_base or {}).get(check)
-        if base is None:
-            sites = set(found.margins) | set(found.unmeasured)
-            base = CheckReading({}, {site: "not read at the base build" for site in sites})
+        base = (at_base or {}).get(check) or CheckReading({}, {})
+        unread = (set(found.margins) | set(found.unmeasured)) - set(base.margins) - set(base.unmeasured)
+        base = merged([("base build", base), ("base build", CheckReading({}, dict.fromkeys(unread, "not read there")))])
         out[check] = merged([("base build", base), ("target build", found)])
     return out
 
@@ -5106,9 +5118,10 @@ def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | User
     """`transferable` of ``model``'s `build_readings`, a base value's premise also read at ``base`` (the base build;
     None: not read, so off the base build it holds nowhere): their held sites are what ``model``'s build may pass as
     ``confirmed``."""
+    if base is not None and base.ratios:
+        raise ValueError(f"the base readings are read at {base.scale}, not at the base build")
     at_base = None if base is None else build_readings(base, seeds=seeds, first_seed=first_seed)
-    return transferable(build_readings(model, seeds=seeds, first_seed=first_seed), at_base,
-                        bool(getattr(model, "ratios", None)))
+    return transferable(build_readings(model, seeds=seeds, first_seed=first_seed), at_base, bool(model.ratios))
 
 
 def merged(labelled) -> CheckReading:
