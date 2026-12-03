@@ -18,8 +18,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
                                                      joint_growth, joint_ray, sharpness_bracket,
-                                                     sharpness_change_deviation, sharpness_deviation,
-                                                     sharpness_factors)
+                                                     sharpness_deviation, sharpness_factors)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
@@ -30,6 +29,8 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests.cached import cache
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 
 from .slope_checks import slope_check
 
@@ -577,79 +578,61 @@ def joint_router() -> Graph:
     return g
 
 
+# (optimizer, axis) -> None: the weights' change row
+JOINT_ROUTER_MISSES = {**listed("feature softmax joint ray"), **listed("feature softmax sharp change")}
 JOINT_RAY_SEEDS = 24
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
-def _joint_graph(axis: str) -> tuple[Graph, str]:
-    """`joint_router` and the axis to measure along: ``axis``, or for "ray" the mixed ray as `solve` samples it (fastest
-    axis at 1), measured along "t"."""
-    graph = joint_router()
-    if axis != "ray":
-        return graph, axis
-    op = graph.tensors["p"].producer
-    ray = joint_ray(op.inputs[0], op.attrs["over"])
-    return graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
-
-
-def _joint_settings(ratios: tuple) -> dict:
-    return {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
-
-
-def _joint_change_deviation(optimizer, axis: str, ratios: tuple) -> tuple:
-    """`joint_router`'s change's `sharpness_change_deviation` along ``axis`` (`_joint_graph`)."""
-    graph, along = _joint_graph(axis)
-    return sharpness_change_deviation(graph, optimizer, "p", along, allowance=SMALL_SIZES, **_joint_settings(ratios))
-
-
 @cache
-def _joint_router_rows(optimizer, axis: str, ratios: tuple, read_change: bool = True) -> dict:
-    """`joint_router`'s weights' forward and change along ``axis`` (`_joint_graph`) over ``ratios``, by (quantity,
-    name), the forward with its derived `sharpness_deviation` attached, the change (``read_change``) its
-    `sharpness_change_deviation`."""
-    (graph, along), kwargs = _joint_graph(axis), _joint_settings(ratios)
-    checks = [c for c in conformance(graph, optimizer, along, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
+def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
+    """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as
+    `solve` samples it, fastest axis at 1) over ``ratios``, by (quantity, name), the forward with its derived
+    `sharpness_deviation` attached."""
+    graph = joint_router()
+    if axis == "ray":
+        op = graph.tensors["p"].producer
+        ray = joint_ray(op.inputs[0], op.attrs["over"])
+        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
+    kwargs = {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
+    checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
-    change = _joint_change_deviation(optimizer, axis, ratios) if read_change else ()
-    return {(c.quantity, c.name): c
-            for c in expect(checks, (*sharpness_deviation(graph, optimizer, "p", along, **kwargs), *change), along)}
+    return {(c.quantity, c.name): c for c in expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
+                                                     axis)}
 
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_conform_where_their_change_has_a_reading(optimizer, axis):
+def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass. Along the width the change passes, its
-    lower side open as far as its sharpness factor can move (`sharpness_change_deviation`); on the ray that factor's
-    bracket leaves the band both ways, so the change has no reading there to gate (O29, O30). The ray's rows rest on
-    `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
-    ray = axis == "ray"
-    if ray:
-        assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed"
-        with pytest.raises(DerivationError, match="on both sides"):
-            _joint_change_deviation(optimizer, axis, (1, 2, 4))
-    rows = _joint_router_rows(optimizer, axis, (1, 2, 4), read_change=not ray)
+    (0). The forward, with its derived sharpness offset attached, must pass; the change (two-sided under
+    `SPREAD_MEMBERS`) is gated alone against its exponent, nothing opening it, a listed miss xfailing strictly. The
+    ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    if axis == "ray":
+        assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
+    rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
     forward, change = rows["forward", "p"], rows["delta", "p"]
-    assert forward.engine == change.engine == (-1 if ray else 0), rows
+    assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
     assert forward.expected is not None and forward.expected.derived, forward
     assert gate([forward], SMALL_SIZES) == ([], []), forward
-    if not ray:     # on the ray the theory leaves the change's slope open both ways: nothing to gate
-        assert change.expected.side == UPPER, change
-        assert gate([change], SMALL_SIZES) == ([], []), change
+    failing, unresolved = gate([change], SMALL_SIZES)
+    assert unresolved == []
+    assert change.side is None and change.expected is None, change
+    if (optimizer.name, axis) in JOINT_ROUTER_MISSES:
+        expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
+    assert failing == []
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
-    offset is -0.22. Over (16, 32, 64) both rows conform to their exponents, the forward with its derived offset
-    attached, the change two-sided (its sharpness bracket within the allowance there), and an exponent 1/2 off fires on
-    either toward a row's closed side."""
+    offset is -0.22 (the change's moves too, not derived: a listed miss). Over (16, 32, 64) both rows conform to their
+    exponents, the forward with its derived offset attached, the change two-sided, and an exponent 1/2 off fires on
+    either way."""
     near = _joint_router_rows(optimizer, "width", (1, 2, 4))
     assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
-    change = near["delta", "p"].expected    # the change's factor: `sharpness_bracket` in [-0.96, 0.15] over (1, 2, 4)
-    assert change.side == UPPER and change.cap == pytest.approx(0.96, abs=0.005) and not change.derived, near
     far = _joint_router_rows(optimizer, "width", (16, 32, 64))
     rows = [far["forward", "p"], far["delta", "p"]]
     assert rows[0].expected is not None and rows[0].expected.derived, rows

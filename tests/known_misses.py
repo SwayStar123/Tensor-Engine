@@ -54,6 +54,8 @@ _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps mo
 _ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
           "lead)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
+_SHARP = "todo O30 'A sharp softmax's change factor'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
@@ -239,6 +241,17 @@ MISSES: tuple[Miss, ...] = (
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "scores"),
          "Adam -0.52 for -1 (matches -1 + sigma / sqrt(2 ln N) = -0.51), Muon -0.16",
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
+    # test_feature_softmax `joint_router`'s weights' change `delta p`, allowance 0.25
+    Miss("feature softmax joint ray", ("muon", "ray"),
+         "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds)",
+         "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
+         "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
+    # test_feature_softmax `joint_router`'s weights' change `delta p` along the width over (1, 2, 4), allowance 0.25
+    *(Miss("feature softmax sharp change", (optimizer, "width"), f"{measured} for 0 (24 seeds; two-sided since the "
+           "block softmax's derivative reads `SPREAD_MEMBERS`)",
+           "the base is sharp (logits' RMS 1 over 32 members, falling as width^-1/2): the change's factor moves with "
+           "the logits' change's law against p (its self term J_p g included), not derived; over (16, 32, 64) it passes",
+           _SHARP) for optimizer, measured in (("adam", "-0.49 ± 0.019"), ("muon", "-0.47 ± 0.027"))),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),

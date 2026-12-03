@@ -2303,3 +2303,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   rounds. DeepSeek's `wgate_c` conflict is gone (its width point diverges `dec.stream` behind frozen norm divisors:
   order kept, `coupled`); three tests whose conflicts rested on a partial witness now leave them open.
   Streams the coupled rules grow are read at their start's change and solved again (was a refusal).
+  are now conditional on that premise, stated per weight (each in [a/n, b/n]; a logit RMS rate is not enough) with
+  each mapped signal not concentrated on its mean (over a pool's live slots), and withheld over one member or slot;
+  `test_damped`'s W_z check passes. Now two-sided, the joint router's sharp-base change along the width is a listed
+  miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).

@@ -665,10 +665,22 @@ def _spread_members(op, init) -> bool:
     return SPREAD_MEMBERS in of(op).own_stated(op)
 
 
+def several(dim) -> bool:
+    """Whether ``dim`` has more than one entry at every shape: it grows, or its fixed extent is above 1 (one entry's
+    softmax weight is 1, its derivative 0)."""
+    return bool(dim.size.powers) or (dim.extent or 0) > 1
+
+
+def _several_members(op, init) -> bool:
+    """A softmax over `several` members (a grouped one has no ``over``: `_spread_members` already withholds it)."""
+    return "groups" not in op.attrs and several(op.attrs["over"])
+
+
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
-# two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention)
+# two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention);
+# over one member J = 0
 SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role): SPREAD_MEMBERS
                            for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
 STRUCTURAL = {
@@ -680,7 +692,8 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
-    **{key: {"spread members stated": _spread_members} for key in SPREAD_FEATURE_READINGS},
+    **{key: {"spread members stated": _spread_members, "several members": _several_members}
+       for key in SPREAD_FEATURE_READINGS},
 }
 
 CLAIMS: tuple[Claim, ...] = (
