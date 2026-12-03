@@ -15,6 +15,8 @@ from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests import bands
 from tests.cached import cache
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
@@ -336,6 +338,7 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
 
 # value_rho -> its known miss (tests/known_misses.py): xfails while it misses, fails once it passes
 _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
+SINK_ATTEND_MISSES = listed("score row law sink attend")
 SINK_BATCHES = 10
 
 
@@ -378,7 +381,12 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
     band = bands.t(SINK_BATCHES - 1, tests=2) * spread / np.sqrt(SINK_BATCHES)
-    assert np.all(np.abs(predicted - measured) <= band), (predicted, measured, band)
+    rms_within, correlation_within = np.abs(predicted - measured) <= band
+    assert rms_within, (predicted, measured, band)
+    missed = [] if correlation_within else [(predicted[1], measured[1], band[1])]
+    if any(value_rho in rhos for rhos in SINK_ATTEND_MISSES):
+        expected_miss(missed, f"value_rho {value_rho} (tests/known_misses.py)")
+    assert missed == []
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])

@@ -2295,4 +2295,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `pair_moments` / `correlation_map` are enclosed quadratures (`float_intervals`, round-to-nearest checked at import),
   each reading within `softmax_moments.BUDGET` or refused, typed; history-free tables, bounded caches. Two rows by the
   c-decomposition (one c-lattice shared with the outer nodes), continuous to rho = 1; top-k masks by hypergeometric
-  weights. `attend_out` returns the covariance ratio its consumers read (two known misses gone).
+  weights.

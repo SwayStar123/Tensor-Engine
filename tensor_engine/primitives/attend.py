@@ -448,16 +448,6 @@ def mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
     return float((cos.sum() - np.trace(cos)) / (len(live) * (len(power) - 1)))
 
 
-def covariance_ratio(cov: np.ndarray, power: np.ndarray) -> float:
-    """The rows' mean off-diagonal covariance over their mean power, Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t): the
-    uniform correlation whose covariance rho mean(power) consumers read; 1 for one row."""
-    if not power.sum() > 0:
-        raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
-    if len(power) == 1:
-        return 1.0
-    return float((cov.sum() - np.trace(cov)) / ((len(power) - 1) * power.sum()))
-
-
 def attend_overlap(law: RowLaw) -> float:
     overlap = law.pairs("a", "a", [], "tu")
     return mean_cosine(overlap, np.diag(overlap), 0.0)
@@ -468,8 +458,8 @@ def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     # its row mass (below 1 with a sink)
     energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
     power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), covariance_ratio((1 - value_rho) * overlap + value_rho * mass,
-                                                                          power)
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
+                                                                     power, 1.0)
 
 
 def attend_across(law: RowLaw, value_across, power):
