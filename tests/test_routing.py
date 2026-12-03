@@ -3125,7 +3125,7 @@ def test_normalised_route_cross_products_can_cancel_within_the_selected_members(
         term = torch_ops.route(weights, member_values, k, normalize=False, index=index)
         torch.testing.assert_close(term, torch.zeros_like(term), atol=0, rtol=0)
 
-    role = "dx0+dx1+factor+gain-x0"
+    role = "dx0+dx1+factor-x0"
     graph = Graph()
     members, d = graph.dim("members", base_size=k, width=1), graph.dim("d", base_size=1)
     scores = graph.input("scores", members, encoding="dense")

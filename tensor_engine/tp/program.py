@@ -1002,7 +1002,7 @@ class LimitModel:
             if tensor.physical_layout is not None:
                 self.validate_axes(node, tensor, op, f"{op.output.name}@{layer}")
         carries_noncanonical = any(tensor.physical_layout is not None
-                                   and node.axes not in (("B", "P", *tensor.dims), ("B", "P", "K", *tensor.dims))
+                                   and node.axes != ("B", "P", *tensor.dims)
                                    for tensor, node in zip(op.inputs, xs))
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
             raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "
