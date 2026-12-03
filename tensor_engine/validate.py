@@ -1990,8 +1990,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
     propagation and grown starts), as a first step's are (`first_step_reading`). It carries the scales and assumptions
-    its change rows were evaluated at, so its reach (`Derivation.crossover_reach`) probes that evaluation's map; where
-    its forward rows are not that evaluation's, its reach is refused (`Derivation.mixed_rows`)."""
+    its change rows were evaluated at, and its reach (`Derivation.crossover_reach`) is probed on that evaluation's
+    sweep (`Derivation.reach_on`): a forward row of ``d``'s that the evaluation does not give is left mixed there."""
     # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
@@ -2012,15 +2012,12 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
-    moved = [name for name, m in held.forward.items() if d.forward.get(name) != m]
-    mixed = (f"its forward rows ({', '.join(moved[:3])}) are not those of the evaluation its change rows come from: "
-             "no one sweep gives its rows") if moved else None
     return replace(d, assumptions=held.assumptions, delta=held.delta, attained_delta=held.attained_delta,
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated), reach={}, scales=held.scales,
-                   mixed_rows=mixed)
+                   reach_on=held)
 
 
 def first_updates(d: Derivation, optimizer) -> dict:

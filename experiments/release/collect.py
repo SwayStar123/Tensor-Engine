@@ -374,8 +374,8 @@ def gate_rows(stage, root, runs, output) -> Record:
                 + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row)
                 # a pass resting on an arm's premise says so (`coord.arm_stated`)
                 + "".join(arms_stated({f"{row['arch']} {arm}": names
-                                       for arm, names in row.get("arms_stated", {}).items()})
-                          for row in coords if row is not None),
+                                       for arm, names in row["arms_stated"].items()})
+                          for row in coords if row is not None and "reason" not in row),
                 coord_status,
             ),
             (

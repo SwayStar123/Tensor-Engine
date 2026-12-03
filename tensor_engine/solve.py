@@ -489,8 +489,9 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
-    # why its forward and change rows are no one evaluation's (`validate.held_reading`): its reach is not probed
-    mixed_rows: str | None = None
+    # the evaluation its change rows come from where its other rows are another's (`validate.held_reading`): its reach
+    # is probed on that evaluation's sweep (`_reach`)
+    reach_on: "Derivation | None" = field(default=None, repr=False, compare=False)
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
@@ -8516,9 +8517,10 @@ def _reach(d: Derivation, axis: str) -> dict:
     derived to diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth
     per hop (`crossover.CYCLE_RATE`); hops read off the trail (sampled) mark every reach read with them, growing row or
     settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
-    not settle, hops not certified or growing no row, and a derivation that does not settle or whose rows no one sweep
-    gives (`Derivation.mixed_rows`) leave the crossover's
-    `rests_on` rows mixed, `Reach.why` naming the cause."""
+    not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
+    `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose change rows another evaluation gives
+    (`Derivation.reach_on`) is probed on that evaluation's sweep; its rows that are not that evaluation's (a forward
+    row of another slope or other crossovers) are left mixed."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
                                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
@@ -8529,19 +8531,28 @@ def _reach(d: Derivation, axis: str) -> dict:
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
                 for key, cs in d.crossovers.items() if any(c in found for c in cs)}
 
-    if not d.settled:       # its re-run on the ray would not settle either; only its cost would differ
+    source = d.reach_on or d        # the evaluation whose sweep gives its change rows
+    if not source.settled:  # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
-    if d.mixed_rows:        # no one sweep gives its rows: a re-run would probe another map
-        return unprobed(d.mixed_rows)
     ray = {axis: Fraction(1)}
-    along = along_ray(d, ray)
+    along = along_ray(source, ray)
     base, unreached = _probed_rows(along, None)
     if unreached:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle: {'; '.join(unreached)}")
-    derived = {(q, name): None if v is None else v.at(ray)
-               for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
+
+    def rows(e):
+        return {(q, name): None if v is None else v.at(ray)
+                for q, by in (("forward", e.forward), ("delta", e.delta)) for name, v in by.items()}
+
+    def claims(e, key):
+        return {(c.tensor, c.quantity, c.claim, c.leading, c.dropped) for c in e.crossovers.get(key, ())}
+
+    derived, own = rows(source), rows(d)
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
+    # its rows the probed sweep does not give (a reading's change rows and their crossovers are its evaluation's)
+    foreign = {key for key in base if own.get(key) != derived.get(key)
+               or (key[0] == "forward" and claims(d, key) != claims(source, key))}
     out, start = {}, None
     for c in found:
         grown, sampled = set(), False
@@ -8576,7 +8587,11 @@ def _reach(d: Derivation, axis: str) -> dict:
         if sampled:     # every row's raised reading, growing or settled, is the trail's
             d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_PERSISTS,)))
         for key, slope in base.items():
-            if failed:
+            if key in foreign:
+                reached = (crossover.Reach(c, crossover.MIXED, None, "the row is not that of the evaluation probed "
+                                           "(its change rows'): no probe of it reads the row")
+                           if c in d.crossovers.get(key, ()) else None)
+            elif failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
                            if c in d.crossovers.get(key, ()) else None)
             else:

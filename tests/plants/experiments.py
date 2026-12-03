@@ -405,7 +405,8 @@ def _coord_result(drop: bool = False, row: dict | None = None, **changes) -> dic
     rows = [{"arm": arm, "quantity": q, "tensor": "t", "passed": True} for arm in coord.ARMS for q in coord.QUANTITIES]
     rows[0].update(row or {})
     return {"passed": True, "conformance_failures": [], "conformance_underpowered": [],
-            "gated": {arm: ["t"] for arm in coord.ARMS}, "criteria": rows[:-1] if drop else rows, **changes}
+            "gated": {arm: ["t"] for arm in coord.ARMS}, "criteria": rows[:-1] if drop else rows, "arms_stated": {},
+            **changes}
 
 
 COORD_PASS_FAULTS = ({"drop": True}, {"passed": False}, {"conformance_failures": ["a check off"]},

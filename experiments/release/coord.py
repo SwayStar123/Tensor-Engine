@@ -1543,7 +1543,7 @@ def main() -> int:
                 for arm, (traced, derivation, positions) in derived.items()}
     gated = {arm: list(positions) for arm, (_, _, _, positions) in prepared.items()}
     stated = {arm: arm_stated(derivation) for arm, (_, derivation, _, _) in prepared.items()}
-    tag ="" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
+    tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None
     for look, n in enumerate(looks):
         seeds = range(first, first + n)

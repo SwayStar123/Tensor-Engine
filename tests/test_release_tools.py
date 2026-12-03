@@ -704,7 +704,7 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
             "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2],
-            "commit": "0" * 40, "edits": NO_EDITS}
+            "commit": "0" * 40, "edits": NO_EDITS, "arms_stated": {}}
 
 
 def _write_coord(root, arch, result):
@@ -730,6 +730,11 @@ def test_gate_1a1_passes_on_the_premise_an_arm_states(tmp_path):
     _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"), "arms_stated": {"mup": [], "engine": [premise]}})
     line = _gate_line(tmp_path)
     assert line.endswith(f"; deepseek engine stated: {premise} | **PASS** |") and "mup stated" not in line
+    unstated = _coord_result("deepseek")
+    del unstated["arms_stated"]
+    _write_coord(tmp_path, "deepseek", unstated)     # a result that does not say what its arms state is no pass
+    with pytest.raises(KeyError, match="arms_stated"):
+        _gate_line(tmp_path)
 
 
 @pytest.mark.parametrize("schedule", [None, [8, 12, 16], [8, 12, 16, 23, 32, 46, 64, 91, 128, 182, 256, 363]])
