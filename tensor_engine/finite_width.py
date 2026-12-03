@@ -25,7 +25,7 @@ from . import primitives, provenance
 from .assumptions import DataLaw, Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions, of_read, token_input
+from .effective_positions import EffectivePositions, of_read
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 
@@ -367,8 +367,8 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
 def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) -> dict[str, EffectivePositions]:
     """Every sign read's P_eff for `declare` (`effective_positions.of_read`) over the uses per step its hard crossovers
     count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1), under the data law the user declares
-    (None: undeclared; its token law applies to lookups of ``DataLaw.tokens_of``) and the cotangent law the user
-    declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count or exposure. Refused:
+    (None: undeclared; `of_read` reads what it declares) and the cotangent law the user declares (``cotangents``;
+    None: undeclared). Left out (undeclared): an unknown count or exposure. Refused:
     crossovers counting differently, several exposures, a token law naming no input."""
     if data is not None and data.tokens is not None and data.tokens_of is None:
         raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
@@ -387,8 +387,7 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
                                       f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
             if len(counts) == 1 and None not in counts | shares:
                 (count,), (share,) = counts, shares
-                tokens = data is not None and (data.tokens is None or token_input(d.graph, op, init) == data.tokens_of)
-                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents, tokens)
+                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents)
     return out
 
 

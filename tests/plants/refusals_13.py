@@ -84,7 +84,8 @@ def _along(axis: str):
 @cache
 def _dense(act: str | None, dropout: bool = False):
     """dense x (32) -> ``act`` (None: none; "gain": times a position embedding's row; "table": times a fixed
-    per-position table) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
+    per-position table; "linear": tanh of a random linear map) -> W (width) -> (``dropout``) -> head, 128 uses per
+    step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -94,6 +95,8 @@ def _dense(act: str | None, dropout: bool = False):
     elif act == "table":
         x = g.scale(x, ONE, "tabled")
         x.producer.attrs["table_value"] = [[[1.0], [2.0]]]      # a fixed per-position gain over 2 positions
+    elif act == "linear":
+        x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:
         x = g.act(x, act, "act")
     h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128)
@@ -111,17 +114,13 @@ def _uncorrelated(d):
     return ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def _token_input(d):
-    return ep.token_input(d.graph, _op(d, "W"), provenance.zero_set(d))
-
-
 def _of_read(tokens: int, cotangents=None, skewed: bool = False):
     """The norm case's read W under ``tokens`` uniform token probabilities (its lookup has 256 ids), a ``skewed``
     target law (else uniform) and the declared ``cotangents``."""
     d = _scoped()
     targets = (0.7, 0.1, 0.1, 0.1) if skewed else None
     return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0,
-                      DataLaw(tokens=(1 / tokens,) * tokens, targets=targets), cotangents)
+                      DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids"), cotangents)
 
 
 PLANTS = {
@@ -133,13 +132,12 @@ PLANTS = {
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED)]),     # a conditional's own conditional
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
-    # embedding's row or a fixed per-position table (orthogonal uses, unequal variances); clean: of dense data itself
+    # embedding's row or a fixed per-position table (orthogonal uses, unequal variances), of tanh of a random linear
+    # map of it (S its sample Gram); clean: of dense data itself
     "tensor_engine.effective_positions:uncorrelated": tuple(
         Plant(lambda d=d: _uncorrelated(d()), lambda: _uncorrelated(_dense(None)))
-        for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"))),
-    # fault: a read of a fresh lookup (its token input named); clean: of dense data
-    "tensor_engine.effective_positions:token_input": Plant(lambda: _token_input(_scoped()),
-                                                           lambda: _token_input(_dense(None))),
+        for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
+                  lambda: _dense("linear"))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,

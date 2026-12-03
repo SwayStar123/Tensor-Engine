@@ -41,7 +41,9 @@ def derived():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
-# the gate's declaration: structure establishes no replica read's cotangent law, so its meetings' upper ends rest on it
+# the gate's declaration: structure establishes no replica read's cotangent law, so its meetings' upper ends rest on
+# it; measured evidence, not a derivation: the dense Llama's past-attention kernel P_eff stays <= T at 64 held-out
+# seeds (`test_finite_width_executed`); open in todo O21
 COTANGENTS = ISOTROPIC_COTANGENTS
 
 

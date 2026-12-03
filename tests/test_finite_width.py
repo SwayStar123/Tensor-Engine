@@ -705,12 +705,16 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
     assert spans(unlocated) == {(0.0, math.inf)}
 
 
+UNIFORM_32 = (1 / 32,) * 32
+
+
 def test_counted_derives_each_reads_p_eff_from_its_structure():
     """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step). The router, whose input is the
-    embedding's row, gets the exact collision count only under declared white cotangents and a declared data law,
-    else `ceiling`'s bracket at a declared token law ([1/T, 1] without one), the count `conditional`. The experts (2
-    of 4) and the head, whose inputs read the ids through a route, get P_eff >= 1 only, the interval up to `routed`'s
-    count deciding where isotropy is declared: isotropic cotangents, or white ones at a declared uniform target law."""
+    embedding's row, gets the exact collision count only under declared white cotangents and declared token and target
+    laws, else `ceiling`'s bracket at a declared token law ([1/T, 1] without one: `DataLaw()` declares none), the count
+    `conditional`. The experts (2 of 4) and the head, whose inputs read the ids through a route, get P_eff >= 1 only,
+    the interval up to `routed`'s count deciding under declared isotropy: isotropic cotangents, or white ones at a
+    declared uniform target law."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling, routed
     from tests.test_frontend_moe import TOKENS, _trace
@@ -719,18 +723,19 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
     exact = collisions(1, tokens, vocab=32).inverse
     upper = {"up": routed(tokens, 2 / 4).inverse, "down": routed(tokens, 2 / 4).inverse,
              "head.weight": 1 / tokens}
-    for data in (None, DataLaw()):
+    full = DataLaw(tokens=UNIFORM_32, targets=UNIFORM_32, tokens_of="embed_ids")
+    for data in (None, DataLaw(), full):
         for cotangents in (None, ISOTROPIC_COTANGENTS, WHITE_COTANGENTS):
             found = fw.counted(d, data, cotangents)
             assert set(found) == {"router.weight", *upper}
             router = found.pop("router.weight")
-            if data is not None and cotangents is WHITE_COTANGENTS:
+            if data is full and cotangents is WHITE_COTANGENTS:
                 assert router.certified and router.inverse == exact < 1 - 1e-9 and router.conditional is None
             else:
-                bracket = (1 / tokens, 1.0) if data is None else ceiling(1, tokens, vocab=32).span
+                bracket = ceiling(1, tokens, vocab=32).span if data is full else (1 / tokens, 1.0)
                 assert router.span == bracket and router.span[0] < exact < router.span[1]
                 assert router.conditional.certified and router.conditional.inverse == exact
-            isotropic = cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and data is not None
+            isotropic = cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and data is full
             for name, law in found.items():
                 assert not law.certified and law.stated[0].name == "correlated uses", name
                 if isotropic:
@@ -741,17 +746,18 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
 
 
 def test_counted_reads_the_declared_token_law():
-    """The router's collision count at a declared Zipf token law is `collisions`' at that law (below the uniform's); a
-    token law of the wrong size is refused, and so is one naming no input (`DataLaw.tokens_of`); a lookup of another
-    input gets no token law ([1/T, 1]), two tables of the named input share it; isotropy declared against a declared
-    skewed target law is refused."""
+    """The router's collision count at a declared Zipf token law is `collisions`' at that law (below the uniform's). A
+    token law of the wrong size is refused, and so is one naming no input (`DataLaw.tokens_of`); a named input without
+    a law, or a lookup of another input, gets no token law ([1/T, 1]); two tables of the named input share it. Filled
+    targets (`DataLaw.from_counts`) declare no target law; isotropy declared against a declared skewed one is
+    refused."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     tokens = math.prod(TOKENS(None)[0].shape)
     zipf = 1 / np.arange(1, 33)
-    data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()), tokens_of="embed_ids")
+    data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()), targets=UNIFORM_32, tokens_of="embed_ids")
     router = fw.counted(d, data, WHITE_COTANGENTS)["router.weight"]
     assert router.inverse == collisions(1, tokens, list(data.tokens)).inverse > collisions(1, tokens, vocab=32).inverse
     with pytest.raises(DerivationError, match="DataLaw.tokens has 31 entries for the 32 ids"):
@@ -760,6 +766,12 @@ def test_counted_reads_the_declared_token_law():
         fw.counted(d, DataLaw(tokens=data.tokens))
     with pytest.raises(DerivationError, match="isotropic cotangents declared against the declared skewed target law"):
         fw.counted(d, DataLaw.zipf(32), ISOTROPIC_COTANGENTS)
+    assert fw.counted(d, DataLaw(tokens_of="embed_ids", targets=UNIFORM_32), WHITE_COTANGENTS)[
+        "router.weight"].span == (1 / tokens, 1.0)
+    filled = replace(DataLaw.from_counts(tokens=range(1, 33)), tokens_of="embed_ids")
+    found = fw.counted(d, filled, ISOTROPIC_COTANGENTS)        # its skewed targets are filled, not declared
+    assert not found["router.weight"].certified and found["router.weight"].conditional.certified
+    assert not fw.counted(d, filled, WHITE_COTANGENTS)["router.weight"].certified
     uniform = DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids_a")
     one, two = (fw.counted(derive_for(two_lookups(shared), ADAM), uniform) for shared in (True, False))
     assert one["W_a"].span == one["W_b"].span == two["W_a"].span == ceiling(1, 128, uniform.tokens).span
@@ -798,4 +810,4 @@ def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_
             assert law.span == (1 / 128, 1.0) and noted(law) and noted(law.conditional)
     (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
     statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
-    assert "isotropy not established: the target law is undeclared" in statement and "downstream" not in statement
+    assert "isotropy not established: no target law is declared" in statement and "downstream" not in statement

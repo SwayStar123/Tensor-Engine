@@ -15,6 +15,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine import calculus, finite_width, validate
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
@@ -979,7 +980,7 @@ def _dense(batch: int, seq: int):
     traced = trace(_Dense, example, None, {"x": "BTF"}, axes={"width": (64, 128), "granularity": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     (use,) = (op.output.name for op in param_uses(d.graph, "w.weight"))
-    positions = finite_width.counted(d)[use]
+    positions = finite_width.counted(d, DataLaw())[use]     # its data's positions declared i.i.d.
     assert positions.inverse == routed(batch * seq, 1.0).inverse        # its uses per step, a dense read's exposure
     return example, traced, d, parameterize(d, ADAM), positions, finite_width.declare(d, ADAM, positions, damping=0.0)
 

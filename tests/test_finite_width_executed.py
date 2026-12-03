@@ -27,6 +27,7 @@ from scipy import stats
 
 from tensor_engine import ADAM
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.graph import ONE_HOT
 from tensor_engine.effective_positions import WHITE_COTANGENTS, collisions, declared
 from tensor_engine.finite_width import AFTER, SignAction, counted, report
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -194,7 +195,9 @@ def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
     executed slope follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
     model, _, steps = crossing
     r = _release(model)
-    derived = counted(r.derivation, DataLaw(), WHITE_COTANGENTS)
+    (ids,) = {t.name for t in r.traced.graph.tensors.values() if t.producer is None and t.encoding == ONE_HOT}
+    uniform = (1 / VOCAB,) * VOCAB
+    derived = counted(r.derivation, DataLaw(tokens=uniform, targets=uniform, tokens_of=ids), WHITE_COTANGENTS)
     reads = {x.param: x for x in report(r.derivation, ADAM, derived, "width", CROSSING, damping=0.0)
              if x.law is not None and x.law.positions.certified}
     assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)

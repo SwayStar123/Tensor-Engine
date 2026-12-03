@@ -2218,7 +2218,9 @@ class DataLaw:
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
     law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
     targets' law is the tokens' (`from_counts` without target counts), not declared. ``tokens_of``: the one-hot input
-    ``tokens`` is the law of (`finite_width.counted` needs it; lookups of other inputs get no token law there)."""
+    ``tokens`` is the law of. Given to `finite_width.counted` it declares its data inputs' positions i.i.d. and
+    sign-symmetric, ``tokens`` for ``tokens_of``'s lookups and ``targets`` where given and not filled; a None law
+    declares nothing there."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
