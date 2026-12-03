@@ -165,6 +165,16 @@ GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", M
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
 SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *GLM_FINDINGS[2:],
                    *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
+# the enforced solve still violates nondegenerate on these rays, so the order's point is kept (`coupled_unmet`): its
+# coefficients fail a desideratum, and with no rule the enforced point moved, every one is named
+EVERY = "every coefficient"
+WIDTH_RAYS, EXPERT_RAYS = ("depth=1, width=1", "width=1"), ("depth=1, width=1", "experts=1, width=1", "width=1")
+
+
+def unresolved(rays: tuple[str, ...]) -> list:
+    return [("unresolved", EVERY, f"the order's point kept on the ray {ray}") for ray in rays]
+
+
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],
@@ -172,7 +182,7 @@ EXPECTED = {
     "hf_vit": [*VIT_GAUGES, VIT_REDUNDANT],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
-    "hf_vit_fixed_heads": [("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
+    "hf_vit_fixed_heads": [*unresolved(WIDTH_RAYS), ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2], VIT_REDUNDANT],
     "timm_vit": [*TIMM_GAUGES, TIMM_REDUNDANT],
@@ -181,20 +191,20 @@ EXPECTED = {
                                "2.5e-07 over the probe builds, a power law width^-1")
                               for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), *TIMM_GAUGES, TIMM_REDUNDANT],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
-    "timm_vit_fixed_heads": [("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
+    "timm_vit_fixed_heads": [*unresolved(WIDTH_RAYS), ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:],
                              TIMM_REDUNDANT],
     "hf_gpt2": [GPT2_REDUNDANT],
-    "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+    "hf_mixtral": [*unresolved(WIDTH_RAYS), MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
-    "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
-    "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
-    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
+    "hf_qwen3_moe": [*unresolved(WIDTH_RAYS), MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_olmoe": [OLMOE_PADDING, *unresolved(WIDTH_RAYS), MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe_experts": [*unresolved(EXPERT_RAYS), *raw_experts(QK_NORM_ONE_SIDED)],
+    "hf_qwen3_moe_normalized_experts": [*unresolved(EXPERT_RAYS), *normalized_experts(QK_NORM_ONE_SIDED)],
+    "hf_olmoe_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *raw_experts()],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *unresolved(EXPERT_RAYS), *normalized_experts()],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
     "hf_glm4_moe": GLM_FINDINGS,
@@ -243,9 +253,12 @@ def test_lint_demo(name):
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
     else:
-        found = lint(traced(name), **CASES[name].lint)
+        model = traced(name)
+        found = lint(model, **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
-    assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
+    every = set(model.graph.params)
+    assert [(f.kind, EVERY if f.kind == "unresolved" and every <= set(f.params) else f.params)
+            for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
         assert any("3.14x the base width" in f.reason and f.reason.endswith("may lie before it") for f in found)
     for f, e in zip(found, expected):       # a pinned part of its reason or scaling
