@@ -206,20 +206,20 @@ def test_fsdp_checkpoint_preserves_absent_optimizer_state(tmp_path):
     torch.multiprocessing.spawn(_fsdp_save_and_load, args=(_free_port(), str(tmp_path)), nprocs=2)
 
 
-def _train_two_processes(root, config):
+def _train_two_processes(root, config, seconds=90):
     context = torch.multiprocessing.spawn(
         _distributed_train,
         args=(2, _free_port(), str(root), str(config)),
         nprocs=2,
         join=False,
     )
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline and not context.join(timeout=1):
         pass
     if any(process.is_alive() for process in context.processes):
         for process in context.processes:
             process.terminate()
-        pytest.fail(f"{config} on CPU/gloo did not complete within 90 seconds")
+        pytest.fail(f"{config} on CPU/gloo did not complete within {seconds} seconds")
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -1758,6 +1758,24 @@ def test_the_premises_are_read_on_the_trained_forward(tmp_path, monkeypatch):
     assert "non-finite" in str(error.value) or "located under the premises of" in str(error.value), error.value
     assert not _records(tmp_path, "deepseek-drift", "train")
     assert not list((tmp_path / "runs" / "deepseek-drift").glob("ckpt/step_*"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_a_two_rank_fsdp_premise_run_reads_its_premises(tmp_path, monkeypatch):
+    """FSDP2 shards the parameters as DTensors, and an op on one in the forward leaves every value unread (`observed`).
+    A premise run on two gloo ranks of the trainer's own FSDP wrapping reads and holds every premise its locations rest
+    on."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-fsdp", "deepseek", stage=sweep.PREMISE, parallel="fsdp",
+                             ranks_per_node=2, tokens=8 * 128)
+    traced, _, rules = arms.engine(cfg)
+    sites = {s for rule in rules.values() for p in rule.past_crossover if p.tail is None for s in p.premise}
+    _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    record = json.loads((tmp_path / "runs" / cfg.name / premises.RECORD).read_text())
+    assert sites and sites <= set(logged["confirmed"]), record["readings"]
+    assert "on each of 2 ranks" in logged["windows"] and "fsdp" in logged["windows"]
 
 
 @pytest.mark.parametrize("seed", [7, 8])

@@ -36,7 +36,7 @@ class _Mixed(nn.Module):
 
 def _found(model, x, nodes, leaves=()):
     raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=leaves)
-    return observation(model, raw, nodes)
+    return observation(model, raw, nodes, (x,))
 
 
 def _read(model, x, nodes, autocast=False, leaves=()):
@@ -83,6 +83,67 @@ def test_calls_of_one_key_in_another_order_leave_their_nodes_unread():
     with torch.no_grad(), observed(found) as forward:
         model(x)
     assert not forward.values and all("is made at" in forward.unread[n] for n in ("norm", "norm_1")), forward.unread
+
+
+class _Axes(nn.Module):
+    """A norm of its input transposed at one call site, along ``axes`` (equal-sized axes: the shape alone is alike)."""
+
+    def __init__(self):
+        super().__init__()
+        self.norm, self.axes = nn.LayerNorm(4), (1, 2)
+
+    def forward(self, x):
+        return self.norm(x.transpose(*self.axes))
+
+
+@pytest.mark.parametrize("axes", [(1, 2), (0, 1)])
+def test_a_call_with_other_literals_than_the_traces_leaves_its_values_unread(axes):
+    """Codex's case: call site and call count hold, but the one transpose picks other axes in the eager forward than
+    in the trace (an autocast branch): the norm's operand is another layout of the same shape. A torch call a value
+    passes through must take the trace's literal arguments."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"transpose"})
+    model.axes = axes
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert ("transpose" in forward.values) == (axes == (1, 2)), forward.unread
+    assert axes == (1, 2) or "not the trace's" in forward.unread["transpose"]
+
+
+class _Switched(nn.Module):
+    """``fast``: another executor of the same function (the doubling by an add in place of a multiply)."""
+
+    def __init__(self):
+        super().__init__()
+        self.fast = False
+
+    def forward(self, x):
+        if self.fast:
+            return x + x
+        return x * 2
+
+
+class _Executed(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.body, self.norm = _Switched(), nn.LayerNorm(4)
+
+    def forward(self, x):
+        return self.norm(self.body(x).transpose(0, 1))
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_a_modules_other_executor_is_checked_by_its_calls_alone_where_declared(declared):
+    """The trained forward runs a module's training executor where the trace ran its reference path: the torch calls
+    inside differ, so a value computed through it is unread, unless the module is declared an executor (checked
+    elsewhere to compute the traced function), whose calls alone are then checked; the calls after it still are."""
+    model, x = _Executed(), torch.randn(4, 4)
+    raw = _symbolic_trace(model, (x,), stack_traces=True)
+    found = observation(model, raw, {"transpose"}, (x,), ("body",) if declared else ())
+    model.body.fast = True
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert ("transpose" in forward.values) == declared, forward.unread
 
 
 class _Narrowed(nn.Module):
@@ -136,7 +197,7 @@ class _Copied(nn.Module):
     """A call narrowing its operand with no cast: it copies it into a BF16 buffer, then works in FP32."""
 
     def forward(self, x):
-        return torch.empty_like(x, dtype=torch.bfloat16).copy_(x).float() * 2
+        return torch.empty(x.shape, dtype=torch.bfloat16).copy_(x).float() * 2
 
 
 class _CopiedOuter(nn.Module):
@@ -149,10 +210,39 @@ class _CopiedOuter(nn.Module):
 
 
 def test_an_operand_copied_into_a_narrower_tensor_is_read_narrowed():
-    """Reviewer's case: only a cast counted as narrowing, so an operand copied into a BF16 tensor read as passed. Any
-    op giving a floating result of lower precision from it narrows it."""
+    """Reviewer's case: only a cast counted as narrowing, so an operand copied into a BF16 tensor read as passed. A
+    copy into a buffer (`copy_`) is a cast of it too."""
     forward = _read(_CopiedOuter(), torch.tensor([[1.001, -1.0, 1.0, -1.0]]), {"x"}, leaves=("copied",))
     assert forward.values["x"].dtype == torch.bfloat16 and forward.values["x"].sum().item() == 0.0, forward.unread
+
+
+_LIBRARY_SEMANTICS = torch.library.Library("tensor_engine_semantics", "DEF")
+_LIBRARY_SEMANTICS.define("doubled_half(Tensor x) -> Tensor")
+_LIBRARY_SEMANTICS.impl("doubled_half", lambda x: (x * 2).to(torch.bfloat16), "CompositeExplicitAutograd")
+
+
+class _Equal(nn.Module):
+    """``op`` on the kept input: an FP32 maximum against zeros (equal to the positive input, no copy of it) read by a
+    BF16 linear, or an op computing in FP32 that casts only its result."""
+
+    def __init__(self, op):
+        super().__init__()
+        self.keep, self.lin, self.op = nn.Identity(), nn.Linear(4, 4), op
+
+    def forward(self, x):
+        x = self.keep(x)
+        if self.op == "maximum":
+            return self.lin(torch.maximum(x, torch.zeros(x.shape)).to(torch.bfloat16).float())
+        return torch.ops.tensor_engine_semantics.doubled_half(x).float()
+
+
+@pytest.mark.parametrize("op", ["maximum", "doubled_half"])
+def test_an_op_whose_result_equals_or_narrows_its_operand_by_chance_reads_it_whole(op):
+    """Codex's cases: a result equal to the operand (a maximum against smaller values) counted as a copy, so the BF16
+    cast after it read the operand narrowed; an op computing in FP32 counted as narrowing for its BF16 result. Only an
+    op that is a copy or cast of its operand (on a random operand too) passes its use on."""
+    forward = _read(_Equal(op), torch.rand(1, 4) + 0.5, {"x"})
+    assert forward.values["x"].dtype == torch.float32, forward.unread
 
 
 class _Streamed(nn.Module):

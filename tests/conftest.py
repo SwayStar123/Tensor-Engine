@@ -338,6 +338,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined",
     "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
     "test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift",
+    "test_release_train.py::test_a_two_rank_fsdp_premise_run_reads_its_premises",
     "test_release_train.py::test_engine_arm_executes_every_lint_fix",
     "test_release_train.py::test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records",
     "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",

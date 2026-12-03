@@ -79,10 +79,11 @@ def reader(cfg, model: torch.nn.Module, device) -> Reader | None:
     if not arms.premised(derivation):
         return None
     builder, example = arms._builders(arms._engine_key(cfg))
+    executors = arms.executors(model)       # the trained forward's, which the trace's path stands for
     with arms.reference_executors(model):     # the traced function's graph
         return Reader(*run_reader(builder, example, traced, derivation, rules, model,
                                   tuple(x.to(device) for x in example(model)), built(cfg, arms.target_scale(cfg)),
-                                  str(device)))
+                                  str(device), executors))
 
 
 def gathered(reader: Reader, world: int) -> dict[str, CheckReading]:

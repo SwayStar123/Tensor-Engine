@@ -514,6 +514,13 @@ def _fast_switch(module):
     return None
 
 
+def executors(model) -> list[str]:
+    """The modules of ``model`` running a training executor in place of the traced path (`assert_fast_matches_reference`
+    checks it matches)."""
+    return [name for name, module in model.named_modules()
+            if (switch := _fast_switch(module)) is not None and getattr(module, switch[0])]
+
+
 def assert_fast_matches_reference(model):
     """Every training executor of ``model`` (`_fast_switch`) matches its traced reference path in float64: the output
     and each parameter's gradient, within 1e-10 of their largest entry."""

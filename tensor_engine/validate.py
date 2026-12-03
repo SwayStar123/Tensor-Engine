@@ -4826,17 +4826,17 @@ def premise_nodes(run: RunModule) -> set[str]:
 
 def run_reader(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                instance: torch.nn.Module, inputs: tuple, scale: Mapping[str, float] | None = None,
-               device: str = "cpu") -> tuple[RunModule, "Observation"]:
+               device: str = "cpu", executors: Collection[str] = ()) -> tuple[RunModule, "Observation"]:
     """(the `RunModule` of ``instance``, initialised as its run draws it and not yet wrapped, at build ``scale``; where
-    its eager forward shows each node `premise_nodes` names, `observed.observation`), from its canonical graph on
-    ``inputs`` (the RNG kept)."""
+    its eager forward shows each node `premise_nodes` names, ``executors`` running other code than the trace's,
+    `observed.observation`), from its canonical graph on ``inputs`` (the RNG kept)."""
     from .observed import observation
     with torch.random.fork_rng(devices=[]):
         raw = _symbolic_trace(instance, inputs, use_export=traced.use_export, stack_traces=True)
         canonical = canonical_graph(instance, inputs, use_export=traced.use_export)[0]
         run = RunModule(build, example, traced, derivation, rules, device=device, scale=scale, instance=instance,
                         graph=run_graph(canonical, traced))
-    return run, observation(instance, raw, premise_nodes(run))
+    return run, observation(instance, raw, premise_nodes(run), inputs, executors)
 
 
 def _live(model: GraphModel, inputs: Mapping) -> Liveness | str:
