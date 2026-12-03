@@ -203,7 +203,7 @@ def test_l2_epsilon_crossover_uses_the_executed_group_count():
     with pytest.raises(UnsupportedMeasurementError, match="scaling ratios at least one"):
         model(None, inputs={"x": row})
 
-    model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 16}, {}, {})).double()
+    model = GraphModel(graph, None, {}, Shape({"grow": 1, "shrink": 16}, {"width": 1}, {})).double()
     with pytest.raises(UnsupportedMeasurementError, match="base size one for shrinking extent shrink"):
         model(None, inputs={"x": torch.ones(1, 1, 1, 16, dtype=torch.float64)})
 
@@ -317,13 +317,14 @@ def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     """Two position axes with exact counts (3 and 5): prediction reads the reduced axis's count and execution agrees;
     a count taken from the other axis is wrong."""
     graph = Graph(seq=Mono.of(tokens=1))
-    graph.position_extents.update({("x", 1): (3, Mono()), ("x", 2): (5, Mono())})
+    graph.position_extents.update({("x", 1): (3, Mono.of(tokens=1)), ("x", 2): (5, Mono.of(width=1))})
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", ("input", "x", 1), ("input", "x", 2), feature)     # executed as (batch, 3, 5, feature)
     layout = ("batch", Count(Mono.of(tokens=1), ("input", "x", 1)), Count(Mono.of(width=1), ("input", "x", 2)), feature)
     ys = [graph.norm(x, f"axis{axis}", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (axis,)))
           for axis in (1, 2)]
-    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
+    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {"tokens": 1, "width": 1}, {})).double()
     sample = torch.randn(4000, 3, 5, 5, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
     _, values = engine(None, inputs={"x": sample}, record=True)
     predicted = engine.predicted_rms(7)
