@@ -571,7 +571,7 @@ class Primitive:
         return ()
 
     def eps_moment(self, op: Op, ins: list[Mono],
-                   bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
+                   bases: list[Base | None]) -> tuple[Mono, float, str] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""

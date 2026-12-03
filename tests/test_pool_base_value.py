@@ -18,7 +18,8 @@ from tensor_engine.rules_data import _crossovers
 from tensor_engine.parameterization import DerivationError, require_branch
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import pool as pool_module
-from tensor_engine.primitives.base import AT_LEAST, Premise, declared_base, lower_premises, premised_base
+from tensor_engine.primitives.base import (AT_LEAST, UNIT, Premise, declared_base, floor_bound, lower_premises,
+                                          premised_base)
 from tensor_engine.primitives.pool import LOGIT_SHARE, pool, tail_mean
 from tensor_engine.validate import ShippedModel, pool_output_floor
 from tests.test_norm_eps_dominance import Replayed, _base_sizes
@@ -292,6 +293,21 @@ def test_a_pool_bound_whose_square_overflows_places_no_location():
     values.producer.attrs["base_factor"] = 1e160 / declared_base(values, g).value
     _floored(g, out)
     assert math.isfinite(bound := premised_base(out, g).value) and bound * bound == math.inf
+    found = derive_for(g, ADAM).crossovers["forward", "n"]
+    assert found and all(c.crossover is None for c in found)
+
+
+def test_a_dense_input_whose_moment_overflows_leaves_its_floored_norm_unread():
+    """Codex's case: a dense input of exact base RMS 1 scaled by 1e160 into a floored norm: the moment's square
+    overflows, so its ratio to eps is unknown: no floor-bound branch, the eps moment read at the unit base constant,
+    its crossover unlocated."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("feats", base_size=8), encoding="dense"), g.dim("d", base_size=8), "W")
+    h.producer.attrs["base_factor"] = 1e160 / declared_base(h, g).value
+    n = g.norm(g.scale(h, Mono.of(width=-1), "s"), "n", eps=1e-6)
+    g.loss(g.linear(n, g.dim("o", base_size=4), "Wo"), CROSS_ENTROPY)
+    assert (rms := declared_base(h, g).value) * rms == math.inf and not floor_bound(n.producer)
+    assert PRIMITIVES["norm"].eps_moment(n.producer, [Mono.of()], [declared_base(n.producer.inputs[0], g)])[2] == UNIT
     found = derive_for(g, ADAM).crossovers["forward", "n"]
     assert found and all(c.crossover is None for c in found)
 
