@@ -33,7 +33,7 @@ def test_the_order_statistic_moves_the_router_by_its_score_maps_slope_at_the_sel
     """At the predicted logit RMS the router's law leaves the derivation's exponent by more than three quadrature
     errors, by the score map: below it where phi' / phi falls up the logits' tail (sqrt-softplus, sigmoid further),
     above it where it is constant and only the selected weights' spread moves (exp: a softmax over the selected). The
-    maps' contrast is read on their paired groups (the same draws), whose errors are correlated."""
+    sigmoid is read against sqrt-softplus on their paired groups (the same draws), whose errors are correlated."""
     offsets = {router: law(router)[ROUTER].value - _exponent(router, ROUTER) for router in NORMALISED}
     errors = {router: 3 * law(router)[ROUTER].se for router in ("sqrt_softplus", "exp")}
     assert offsets["sqrt_softplus"] < -errors["sqrt_softplus"] and offsets["exp"] > errors["exp"], offsets

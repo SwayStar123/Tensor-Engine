@@ -3,19 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-02 — A routed router's gradient carries the selection's order statistic (checked at N = 4 .. 16)
+## 2026-12-02 — A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)
 
 PR #519's DeepSeek-V4.1 experts rerun reads the routers' eps rows at -0.589 / -0.607 (se 0.010) against -1/2, the
 experts' at -0.50. A candidate cause: for a top-k route over scores phi(s) with normalised weights the logits' gradient
 is a_i = 1[i selected] phi'(s_i) (u_i - <w, u>) / Sum_sel phi. The rules read its support (exposure k / N: -1/2). The
 selected logits are the top k of N and climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 also moves
-through phi' / phi there, the normaliser and the selected weights' spread: a factor below any power of N (Gaussian
-logits, fixed k, the normalised maps below) whose slope correction vanishes with sigma (the factor need not). By
-quadrature over i.i.d. Gaussian logits at their predicted RMS (tokens independent) and an i.i.d. members' cotangent, on
-the shipped score map and route with autograd (`experiments/route_selection_gradient.py`; `route.moe_block`, N = 4 .. 16
-at k = 2, 128 seeds; `tests/test_route_selection_gradient.py`, plants). The law is the measurement's estimator: the mean
-over groups of one seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs from the slope of log
-E by at most 0.0015 per row (0.011 on the router along granularity):
+through phi' / phi there, the normaliser and the selected weights' spread: a factor proposed below any power of N,
+checked at N = 4 .. 16 only (Gaussian logits, fixed k, the normalised maps below) whose slope correction vanishes with
+sigma (the factor need not). By quadrature over i.i.d. Gaussian logits at their predicted RMS (tokens independent) and
+an i.i.d. members' cotangent, on the shipped score map and route with autograd
+(`experiments/route_selection_gradient.py`; `route.moe_block`, N = 4 .. 16 at k = 2, 128 seeds;
+`tests/test_route_selection_gradient.py`, plants). The law is the measurement's estimator: the mean over groups of one
+seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs from the slope of log E by at most
+0.0015 per row (0.011 on the router along granularity):
 
 | scores | router: law | measured | members: law | measured W_gate / W_up / W_down |
 | --- | --- | --- | --- | --- |
