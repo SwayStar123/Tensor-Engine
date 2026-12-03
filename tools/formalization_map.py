@@ -1015,6 +1015,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "a kurtosis, declared E|x| or atom can only contradict it (refused); a "
                              "constant-magnitude side on independent uses is read at its fixed forms, nothing "
                              "assumed of it"),
+    "isotropic action ratio": ("approximation, no error bound — a transform without an action-ratio rule reads its "
+                               "step as independent of a use's input (ratio 1), which enters rms, curvature and "
+                               "the greedy lr"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction, to leading order "
                                             "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "

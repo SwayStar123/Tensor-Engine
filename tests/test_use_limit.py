@@ -38,6 +38,8 @@ TRANSFORMS = {"rows": Elementwise(moment="rows"), "columns": Elementwise(moment=
               "balanced_3": Balanced(tau=0.0, iterations=3), "balanced_untruncated": Balanced(tau=0.0),
               **{f"{name}_{b}": PostSecondMoment(inner, SecondMoment(b), beta=POST_BETA)
                  for name, inner in INNERS.items() for b in ("entry", "rows", "columns")}}
+# a row normaliser of a matrix stored (in, out): it executes column blocks
+TRANSFORMS["polar_rows_stored_transposed"] = TRANSFORMS["polar_rows"].transposed()
 BAND = stats.norm.ppf(1 - 1e-4 / 2)        # two-sided 1e-4 per check
 
 def spaces(name: str, identity_inputs: bool = False):
@@ -95,14 +97,14 @@ def draw(uses: Uses, batch: int, rows: int, rng, variances, law: str = use_limit
 
 def zero_denominators(transform, g: np.ndarray) -> np.ndarray:
     """Where ``transform``'s first step is 0 / 0 at eps = 0: where the second moment it divides by vanishes. That
-    moment is its numerator's (g; a post-step moment's: its inner's step on g) over an entry, a row or a column
-    (`SecondMoment.mean`), or the factored step's row sum times column sum; a balance divides by none (it leaves zero
-    rows and columns at zero)."""
+    moment is its numerator's (g; a post-step moment's: its inner's step on g) over an entry, a row or a column of
+    the matrix as stored (`SecondMoment.mean`, `PostSecondMoment.stored_block`), or the factored step's row sum times
+    column sum; a balance divides by none (it leaves zero rows and columns at zero)."""
     if isinstance(transform, Balanced):
         return np.zeros(g.shape, bool)
     post = isinstance(transform, PostSecondMoment)
     numerator = transform.inner.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0) if post else torch.from_numpy(g)
-    block, square = transform.block if post else transform.moment, numerator.square()
+    block, square = transform.stored_block if post else transform.moment, numerator.square()
     if block is SecondMoment.FACTORED:
         return ((square.sum(1, keepdim=True) * square.sum(0, keepdim=True)) == 0).numpy()
     return np.broadcast_to((block.mean(square) == 0).numpy(), g.shape)
@@ -483,6 +485,18 @@ def test_factored_size_reads_each_sides_law_on_unequal_uses(laws, sizes, seeds):
     for read, converges in ((laws, True), (use_limit.BOTH_GAUSSIAN, False)):
         sizes2 = [use_limit.factored_step(spaces("unequal"), *ones(m, n), laws=read)[1] ** 2 for m, n in sizes]
         assert _converges(sizes2, estimates) == converges, read
+
+
+def test_a_form_is_over_a_law_its_formula_read():
+    """A side a formula does not read has no law (`_premise` gives None): a form over it is an error, never a
+    constant-magnitude reading."""
+    form, counts = np.array([1.0, 2.0]), np.ones(2)
+    for law in (None, "gamma"):
+        with pytest.raises(ValueError, match="a side the formula reads"):
+            use_limit._weights(form, counts, use_limit.inverse_weights, law)
+        with pytest.raises(ValueError, match="a side the formula reads"):
+            use_limit._root_mean(form, counts, law)
+    assert use_limit._root_mean(form, counts, use_limit.CONSTANT) == pytest.approx(math.sqrt(3.0))
 
 
 def test_formulas_refuse_the_laws_they_do_not_cover():

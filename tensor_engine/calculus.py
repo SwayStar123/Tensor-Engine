@@ -793,7 +793,10 @@ class Transform:
         """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
         correlation over distinct uses is ``law.corr`` (a shared component of the inputs, which G's row space contains, is
         acted on coherently); 1 for inputs without one; ``betas`` as `first_step`'s. A transform without a rule reads the
-        step as isotropic."""
+        step as isotropic, stated on dense uses (`step_constants.ISOTROPIC_ACTION`)."""
+        if law.x is not None and law.context is not None:
+            from .step_constants import ISOTROPIC_ACTION
+            law.context.state(ISOTROPIC_ACTION)
         return 1.0
 
     def action_law(self, geometry: ParamGeometry, declared, **options):
@@ -1121,9 +1124,12 @@ class Identity(Transform):
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
         with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
-        value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
+        value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1). The fourth moments are the Gaussian inputs': gated
+        on their law as the readers of `use_limit` (`step_constants.gaussian_sides`)."""
         if law.x is None or law.uses <= 1:
             return 1.0
+        from .step_constants import gaussian_sides
+        gaussian_sides(law, "SGD's action ratio", (1,))
         n, k, rho = law.cols, law.uses, law.corr
         if law.coherence is not None:      # the same with correlated backward signals and any correlation structure of the uses
             return 1.0 + (n + 1) * law.coherence.sign_action
@@ -1614,7 +1620,7 @@ class Elementwise(Transform):
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it), gated on its inputs' law as the readers of `use_limit`
-        (`step_constants.gaussian_inputs`). The factored step is the sign step on one use; a vector
+        (`step_constants.gaussian_sides`). The factored step is the sign step on one use; a vector
         in one block is a scalar rescaling of g, SGD's ratio; the other factored and block steps are read on the
         law's ensemble (`use_limit.normalised_action`, `use_limit.factored_action`, under
         `step_constants.GAUSSIAN_USES` where they read a side's law)."""
@@ -1630,8 +1636,8 @@ class Elementwise(Transform):
             return use_action(law, functools.partial(use_limit.normalised_action, block=self.moment.value))
         n, k, rho = law.cols, law.uses, law.corr
         if n > 1:       # one column pairs with none: the ratio is 1 whatever the inputs' law
-            from .step_constants import gaussian_inputs
-            gaussian_inputs(law, "the sign step's action ratio")
+            from .step_constants import gaussian_sides
+            gaussian_sides(law, "the sign step's action ratio", (1,))
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)

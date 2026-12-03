@@ -18,6 +18,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import step_constants as SC
 from tensor_engine.claims import MUON_RANK_CAP
@@ -232,10 +233,32 @@ def law_count(case) -> float:
 def count_comparison(case, delta: float, held_out: bool = False, cut: float = 1.0,
                      fault: float = 1.0) -> tuple[float, float]:
     """(gap, standard error) of the law's count (times ``fault``), under the claim as the caller patched it to
-    ``delta``, to the executed E #{(s_j / (||G||_F + eps))^2 >= (cut delta)^2} over the draws, each over its own norm."""
+    ``delta``, to the executed E #{(s_j / (||G||_F + eps))^2 >= (cut delta)^2} over the draws, each over its own norm.
+    Where every draw counted alike the plug-in error is 0 though a rare other count stays possible: the error is then
+    the standard-error equivalent of `unseen` such draws, each off by at most the rank."""
     d = draws(case, held_out)
     counts = executed_count(d, cut * delta, d.norm)
-    return fault * law_count(case) / counts.mean() - 1.0, counts.std(ddof=1) / math.sqrt(DRAWS) / counts.mean()
+    error = counts.std(ddof=1) / math.sqrt(DRAWS)
+    if counts.min() == counts.max():
+        error = unseen(DRAWS) * min(case) / bands.z()
+    return fault * law_count(case) / counts.mean() - 1.0, error / counts.mean()
+
+
+def unseen(observed: int) -> float:
+    """The Clopper-Pearson upper limit, at one band's tail, on the share of draws unlike ``observed`` that all came
+    out alike: 1 - tail^(1 / observed)."""
+    return 1.0 - stats.norm.sf(bands.z()) ** (1.0 / observed)
+
+
+def test_a_count_every_draw_fills_keeps_an_interval(monkeypatch):
+    """On 6 uses of 8 x 16 every draw counts all 6 directions at the claim's delta: the comparison's reach is the
+    limit on a draw that would not (above the rule of three's 3 / draws at this tail), not zero."""
+    case, delta = (6, 8, 16), cap_delta(monkeypatch, None)
+    d = draws(case, held_out=True)
+    counts = executed_count(d, delta, d.norm)
+    assert counts.min() == counts.max() == min(case)
+    _, error = count_comparison(case, delta, held_out=True)
+    assert bands.z() * error == pytest.approx(unseen(DRAWS)) and unseen(DRAWS) > 3 / DRAWS
 
 
 @pytest.mark.parametrize("delta", CAP_DELTAS)

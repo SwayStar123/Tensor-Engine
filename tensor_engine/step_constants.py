@@ -1029,19 +1029,26 @@ GRADIENT_ENSEMBLE = Stated(
     "sign), so the function-space energy, curvature and lr readings it enters are estimates too. A width limit "
     "over rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2 of their "
     "variances), refused at 2 or fewer, where the read moment's relative variance reaches 1: a gate, not an "
-    "accuracy (a factored size reads 20% low at m_eff = 2.1). A row, column, entry, factored, Sinkhorn or "
-    "post-moment gain, size and action ratio on dense uses rests on `GAUSSIAN_USES`; a spectral map and a lookup's "
-    "rows and columns read sums over independent rows, columns or entries as Gaussian; "
+    "accuracy (a factored size reads 20% low at m_eff = 2.1). A reading of a row's or column's own use vector, "
+    "and an inverse step's size, rest on `GAUSSIAN_USES` where their formulas say so (`use_limit`, "
+    "`inverse_square_sum`); a spectral map's other readings and a lookup's rows and columns read sums over "
+    "independent rows, columns or entries as Gaussian; "
     "the ensemble also misses a scale a row or column shares across uses: on K << rows, cols uses a factored gain "
     "goes as rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use vector (docs/findings_log.md, 2026-11-04)")
 
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
-    "a first step's gain, size or action ratio read on each row's and column's own K-use vector (`use_limit`), and "
-    "the sign step's action ratio, take a side's use vectors Gaussian where the formula reads their law. Assumed: "
-    "no sum over the other axis averages a violation away. The law's statistics can only contradict it (`use_law`: "
-    "kurtosis, a declared E|x| or atom; one magnitude on uncorrelated uses is read at its constants); a violation "
-    "at a Gaussian's kurtosis passes unless one is declared")
+    "a first step's gain, size or action ratio that reads a side's K-use vectors beyond second moments (the "
+    "readers of `use_limit`, the sign and SGD steps' action ratios, an inverse step's size) takes them Gaussian. "
+    "Assumed: no sum over the other axis averages a violation away. The law's statistics can only contradict it "
+    "(`use_law`: kurtosis, a declared E|x| or atom; one magnitude on uncorrelated uses is read at its constants); "
+    "a violation at a Gaussian's kurtosis passes unless one is declared")
+
+ISOTROPIC_ACTION = Stated(
+    "isotropic action ratio",
+    "a transform without a rule for its step's action on a use's input (`Transform.action_ratio`) reads the step as "
+    "independent of that input, ratio 1: not derived for it, and low wherever the step keeps the gradient's row "
+    "space (a row-normalised step on K uses of n inputs has 1 + (n - 1) / K)")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1187,7 +1194,10 @@ def inverse_square_sum(law: GradientLaw) -> float:
     """E Sum_j s_j^-2 of the gradient's Gaussian ensemble, exactly, where its uses (a lookup's live columns) are its
     rank and its factors flat: each Gaussian factor's Gram is a Wishart of d degrees on those N directions, whose
     inverse has mean 1 / (d - N - 1), so E tr (G G^T)^-1 = tr(C^-1) / prod_i x_i (d_i - N - 1) on the population C.
-    Infinite for d <= N + 1, and no closed form past the rank or under a non-flat factor: refused."""
+    Infinite for d <= N + 1, and no closed form past the rank or under a non-flat factor: refused. The identity is
+    the Gaussian factors' alone (an inverse moment reads the smallest singular values, which no sum averages), so
+    every side is judged (`gaussian_sides`)."""
+    gaussian_sides(law, "the expected size of an inverse spectral step")
     base, factors = gradient_ensemble(law)
     margins = [x.size - base.size - 1 for x in factors]
     if min(margins) <= 0 or any(len(x.values) > 1 for x in factors):
@@ -1350,12 +1360,14 @@ def _uncontradicted(stat: Stat) -> str | None:
     return None
 
 
-def gaussian_inputs(law: GradientLaw, reading: str) -> None:
-    """``reading`` takes the dense law's inputs' use vectors Gaussian: judged as the readers of `use_limit` are
-    (`use_law`; inputs of one magnitude refused too, the reading having no form for them), `GAUSSIAN_USES` stated."""
-    from .use_limit import GAUSSIAN
-    if use_law(law, 1) != GAUSSIAN:
-        raise FirstStepRefused(f"{reading}: read for Gaussian inputs only, not ones of constant magnitude")
+def gaussian_sides(law: GradientLaw, reading: str, sides: tuple[int, ...] | None = None) -> None:
+    """``reading`` takes the law's use vectors Gaussian on ``sides`` (None: each side it has, the signals' and a
+    dense law's inputs'): judged as the readers of `use_limit` are (`use_law`; a side of one magnitude refused too,
+    the reading having no form for it), `GAUSSIAN_USES` stated."""
+    from .use_limit import GAUSSIAN, SIDES
+    for side in range(1 if law.x is None else 2) if sides is None else sides:
+        if use_law(law, side) != GAUSSIAN:
+            raise FirstStepRefused(f"{reading}: read for Gaussian {SIDES[side]} only, not ones of constant magnitude")
     if law.context is not None:
         law.context.state(GAUSSIAN_USES)
 

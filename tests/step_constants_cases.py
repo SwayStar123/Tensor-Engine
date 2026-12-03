@@ -2336,6 +2336,28 @@ def test_the_sign_steps_action_is_gated_on_its_inputs_law():
     assert sign.action_ratio(one_column, DEFAULT_BETAS) == 1 and GAUSSIAN_USES not in sc.stated
 
 
+def test_the_other_action_ratios_say_what_they_read():
+    """SGD's ratio reads the Gaussian inputs' fourth moments: gated and stated as the sign step's. A transform without
+    a rule reads its step isotropic and states it; a balance of one iteration is the row normalisation (side "out":
+    the columns') and has its ratio, not the default's 1."""
+    from tensor_engine.calculus import Elementwise, Identity
+    from tensor_engine.step_constants import GAUSSIAN_USES, ISOTROPIC_ACTION, StepContext
+    from tensor_engine.update_norms import Balanced
+
+    def stated(transform, **law):
+        sc = StepContext(None, 1, 1, tracked=frozenset())
+        return transform.action_ratio(_use_law(**law, context=sc), DEFAULT_BETAS), set(sc.stated)
+    ratio, said = stated(Identity())
+    assert ratio == pytest.approx(1 + 16 / 8) and GAUSSIAN_USES in said
+    with pytest.raises(FirstStepRefused, match=f"inputs have kurtosis.*{PREMISE}"):
+        Identity().action_ratio(_use_law(inputs=1.8), DEFAULT_BETAS)
+    assert stated(Balanced()) == (1.0, {ISOTROPIC_ACTION})
+    for side, block in (("in", "rows"), ("out", "columns")):
+        ratio, said = stated(Balanced(iterations=1, tau=0.0, side=side))
+        assert ratio == Elementwise(moment=block).action_ratio(_use_law(), DEFAULT_BETAS) > 2
+        assert ISOTROPIC_ACTION not in said and GAUSSIAN_USES in said
+
+
 def test_a_refused_action_ratio_refuses_the_readings_of_it_and_keeps_the_gain():
     """Adam on a gelu MLP: the hidden weights read gelu outputs, whose kurtosis contradicts the sign action's Gaussian
     inputs. The gain and the aligned step do not read the ratio and stand; rms, curvature and the greedy lr refuse
@@ -2391,6 +2413,44 @@ def test_a_products_abs_mean_is_its_factors_and_undeclared_for_a_pass_through():
     assert product_abs(gaussian, gaussian) == pytest.approx(sign_mean() ** 2 * 4.0)
     assert product_abs(declared, signs, scale=-2.0) == pytest.approx(2.0 * 1.2 * 3.0)
     assert product_abs(declared, gaussian) == pytest.approx(1.2 * sign_mean() * 2.0)
+
+
+def test_a_transposed_post_moment_step_reads_the_block_it_executes():
+    """A row normaliser of a matrix stored (in, out) executes column blocks (`PostSecondMoment.stored_block`): its
+    first step and action ratio are the column normaliser's. On inputs shared by all uses the row action reads no law
+    (the ratio is the columns' count), the transposed one reads the inputs' and refuses a kurtosis of 6."""
+    from tensor_engine.calculus import Orthogonal, SecondMoment
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    from tensor_engine.update_norms import PostSecondMoment
+    from tensor_engine.use_kernels import Uses, coherence
+    rows, columns = (PostSecondMoment(Orthogonal(orthogonaliser="exact_polar"), SecondMoment(block), beta=0.95)
+                     for block in ("rows", "columns"))
+    stored, flat = rows.transposed(), Stat(1.0)
+    law = GradientLaw(12, dense_columns(24, 8, flat), 1.0, Stat(0.1), 8.0, True, flat)
+    for read in ("first_step", "action_ratio"):
+        assert getattr(stored, read)(law, DEFAULT_BETAS) == getattr(columns, read)(law, DEFAULT_BETAS)
+        assert getattr(stored, read)(law, DEFAULT_BETAS) != getattr(rows, read)(law, DEFAULT_BETAS)
+    shared, signals = Uses(np.ones((1, 1)), 1.0), Uses(np.ones((1, 1)), 0.0)
+    x = Stat(1.0, kurt=6.0, rho_across=1.0, uses=shared)
+    one_input = GradientLaw(16, dense_columns(16, 8, x), 1.0, Stat(0.1), 8.0, True, x,
+                            coherence=coherence(shared, signals, 8))
+    assert rows.action_ratio(one_input, DEFAULT_BETAS) == 16
+    with pytest.raises(FirstStepRefused, match=f"inputs have kurtosis.*{PREMISE}"):
+        stored.action_ratio(one_input, DEFAULT_BETAS)
+
+
+def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
+    """E Sum s^-2 by the Wishart inverse mean is the Gaussian ensemble's: an inverse moment reads the smallest
+    singular values, so inputs or signals whose statistics contradict a Gaussian's (or have one magnitude) refuse it,
+    and a Gaussian law states `GAUSSIAN_USES`."""
+    from tensor_engine.step_constants import GAUSSIAN_USES, PointMass, StepContext, spectral_response
+    sc = StepContext(None, 1, 1, tracked=frozenset())
+    assert spectral_response(_use_law(context=sc), -1.0).fro > 0 and GAUSSIAN_USES in sc.stated
+    for law in (_use_law(signals=6.0), _use_law(inputs=1.8), _use_law(atom=PointMass(0.5, zero=True))):
+        with pytest.raises(FirstStepRefused, match=PREMISE):
+            spectral_response(law, -1.0)
+    with pytest.raises(FirstStepRefused, match="Gaussian inputs only"):
+        spectral_response(_use_law(inputs=1.0), -1.0)
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():
