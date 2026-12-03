@@ -14,10 +14,10 @@ every sign-updated weight reads an input with no change and a growing fan-in: th
 (stop_gradient), tied uses of a fixed input, or the layers after a sign-trained input layer on SGD. Measured on
 width-input MLPs without desiderata: W0's init_std with W_out on SGD, both init_stds with W0 frozen, nothing with every
 layer on Adam. Each term a reading reaches fails on its own tag. A coefficient's form over the LP is known only by
-construction (the library's gauges, init_std = sigma - multiplier, the library's lr at gradient degree 0: mu - the
-multiplier), the probes confirming it, never establishing it: a renderer constant under every probe can still jump
-in a failure world. So any other gauge or lr, and an SGD lr (mu minus its gradient's peak, read off the gains), keep
-the solve. Re-derived at every vertex of the released tags' box (backward readings nominal, the shadow's model, or at
+construction (the library's gauges and init_std = sigma - multiplier), the probes confirming it, never establishing
+it: a renderer constant under every probe can still jump in a failure world. An lr has none (its step runs its
+transform's code, which a user transform or an instance override replaces), so every lr and any other gauge keep the
+solve. Re-derived at every vertex of the released tags' box (backward readings nominal, the shadow's model, or at
 the same ends), none renders differently, while the kept lr moves by the gain's fall (an executed planted law,
 mu ~ n^-1/2, shows that fall: gain exponent 1 to 1/2).
 Everything else refuses: the zoo MLPs' desiderata read a derived built share; dense Llama's attention depth could be

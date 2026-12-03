@@ -6,21 +6,23 @@ import itertools
 import math
 import statistics
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, Assignment, Graph, MultiplierFree, derive_for, parameterize, premise_tags,
-                           primitives, rule_memo, solve, tagged_solve, torch_ops)
+from tensor_engine import (ADAM, MUON, SGD, Assignment, Chain, Graph, MultiplierFree, derive_for, parameterize,
+                           premise_tags, primitives, rule_memo, solve, tagged_solve, torch_ops)
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, Assumptions
+from tensor_engine.calculus import Elementwise
 from tensor_engine.claims.core import growing, shifted
 from tensor_engine.exponents import ONE, Mono, Var, mono_max, without_axes
 from tensor_engine.model_zoo import models as M
 from tensor_engine.narrowing import Interval, TaggedLP, TaggedRow, release
 from tensor_engine.objectives import MSE
+from tensor_engine.parameterization import LR_FORM
 from tensor_engine.premise_tags import TESTED, axis_pair
 from tensor_engine.primitives import linear
 from tensor_engine.rulelang import ONE_, UPDATE, X, Expr, Ref, Sub, Sum, semantics
@@ -298,14 +300,12 @@ def test_a_released_coefficient_renders_alike_at_every_box_vertex():
 
 
 def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
-    """Regression: SGD's lr is mu minus its gradient's peak, which the backward pass reads off the downstream sign
-    gains: a step of gradient degree 1 has no form known by construction, so it keeps every LP premise, and the low
-    end of W_out's gain moves it."""
+    """SGD's lr is mu minus its gradient's peak, which the backward pass reads off the downstream sign gains: like every
+    lr it has no form, so it keeps every LP premise, and the low end of W_out's gain moves it."""
     for depth, sgd in ((1, "W0"), (2, "W1")):
         d = derive_for(wide(depth), mixed(sgd), NO_DESIDERATA)
         rule = rendered(d, mixed(sgd))[sgd]
-        assert rule.verification["lr"].value.narrowed == (
-            "whole solve: its step has gradient degree 1: its lr reads the gradient's scale",)
+        assert rule.verification["lr"].value.narrowed == ("whole solve: " + LR_FORM,)
         assert COHERENCE in rule.verification["lr"].value.stated
         with world({"W_out": Fraction(-1, 2)}):
             low = derive_for(wide(depth), mixed(sgd), NO_DESIDERATA)
@@ -319,7 +319,7 @@ def test_the_value_part_drops_only_released_premises_and_says_why():
     assert COHERENCE not in w0["init_std"].value.stated and w0["init_std"].value.narrowed == (
         "released by test B on width",)
     assert COHERENCE in w0["init_std"].exists.stated and w0["init_std"].level == out["lr"].level
-    assert COHERENCE in out["lr"].value.stated and out["lr"].value.narrowed[0].startswith("whole solve: test B keeps")
+    assert COHERENCE in out["lr"].value.stated and out["lr"].value.narrowed == ("whole solve: " + LR_FORM,)
     assert out["eps"].value.narrowed[0].startswith("whole solve: its rendering reads")
 
 
@@ -329,7 +329,7 @@ def test_the_zoo_mlp_is_refused_with_its_reason():
     reason = ("whole solve: the rows with nothing built through a weight's transpose are not the solve's: they read a "
               "built share (`Assumptions.propagation`), which another solve derived")
     assert tagged_solve.released(d, form("sigma", "W_h1")) == (frozenset(), reason)
-    assert parameterize(d, ADAM, MultiplierFree())["W_h1"].verification["lr"].value.narrowed == (reason,)
+    assert parameterize(d, ADAM, MultiplierFree())["W_h1"].verification["init_std"].value.narrowed == (reason,)
 
 
 WIDTHS, ROWS, SEEDS = (256, 4096), 32, 16
@@ -475,11 +475,11 @@ def test_no_memoised_rule_call_crosses_a_premise_tagging():
 def test_a_fixed_fan_in_sign_use_bounds_nothing_it_does_not_state():
     """Regression: W0 reads a fixed input, so its use states no tested-use noncancellation, on which the sign gain's
     contract rests (two weighted sign terms may cancel to a residual falling with width). Its reading has no contract,
-    so W0's lr keeps the solve: the gain falling by 1/2 along width moves it."""
+    so test B keeps W0's mu: the gain falling by 1/2 along width moves its lr."""
     d = derive_for(wide(1, fixed_input=True), ADAM, NO_DESIDERATA)
     rules = rendered(d, ADAM)
-    (note,) = rules["W0"].verification["lr"].value.narrowed
-    assert note.startswith("whole solve: width: test B keeps §sign gain 0") and note.endswith("which has no contract")
+    kept, note = tagged_solve.released(d, form("mu", "W0"))
+    assert not kept and note.startswith("whole solve: width: test B keeps §sign gain 0") and note.endswith("which has no contract")
     with world({"W0": Fraction(-1, 2)}):
         low = derive_for(wide(1, fixed_input=True), ADAM, NO_DESIDERATA)
     assert rendered(low, ADAM)["W0"].lr != rules["W0"].lr
@@ -548,30 +548,51 @@ class Jumping(MultiplierFree):
         return jumps(r, self.target)
 
 
-class JumpingLr(type(ADAM)):
-    contract_key = "jumping lr@1"
-
-    def lr(self, r, alpha):
-        return jumps(r, self.target)
-
-
-def test_a_renderer_without_a_form_known_by_construction_keeps_the_solve():
-    """Regression: a gauge or an optimizer's lr that is not the library's has no form known by construction, so it
-    keeps every premise: probes cannot establish one (`Jumping` reads constant under each), and W_out's gain at its low
-    end moves what it renders."""
+def test_a_gauge_without_a_form_known_by_construction_keeps_the_solve():
+    """Regression: a gauge that is not the library's has no form known by construction, so it keeps every premise:
+    probes cannot establish one (`Jumping` reads constant under each), and W_out's gain at its low end moves it."""
     target = at_low_end()
-    optimizer = copy.copy(ADAM)
-    optimizer.__class__, optimizer.target = JumpingLr, target
-    for gauge, c, using in ((Jumping(target), "multiplier", ADAM), (MultiplierFree(), "lr", optimizer)):
-        d = derive_for(frozen_first(), using, NO_DESIDERATA)
-        assert d.params["W_out"].mu.get("width") != target
-        rule = parameterize(d, using, gauge)["W_out"]
-        (note,) = rule.verification[c].value.narrowed
-        assert note.startswith("whole solve: the ") and note.endswith("has no form known by construction"), note
-        assert COHERENCE in rule.verification[c].value.stated
-        with world({"W_out": Fraction(-1, 2)}):
-            low = derive_for(frozen_first(), using, NO_DESIDERATA)
-        assert getattr(parameterize(low, using, gauge)["W_out"], c) != getattr(rule, c)
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    assert d.params["W_out"].mu.get("width") != target
+    rule = parameterize(d, ADAM, Jumping(target))["W_out"]
+    assert rule.verification["multiplier"].value.narrowed == (
+        "whole solve: the mup gauge's multiplier is not a library gauge's, so it has no form known by construction",)
+    assert COHERENCE in rule.verification["multiplier"].value.stated
+    with world({"W_out": Fraction(-1, 2)}):
+        low = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    assert parameterize(low, ADAM, Jumping(target))["W_out"].multiplier != rule.multiplier
+
+
+@dataclass(frozen=True)
+class JumpAdam(Elementwise):
+    """Adam's entry, but n where the stored gradient's width exponent (formal axes dropped) is ``target``."""
+    contract_key = "jump adam@1"
+    target: Fraction = Fraction(0)
+
+    def entry(self, g, fi, fo):
+        hit = without_axes(g, tagged_solve.FORMAL).get("width") == self.target
+        return Mono.of(width=1) if hit else super().entry(g, fi, fo)
+
+
+def test_an_lr_has_no_form_and_keeps_the_solve():
+    """Regression: an lr runs its transform's code, whose form is not known by construction (a user transform's
+    entry, an instance's `_stored` on a library optimizer), so every lr keeps the whole solve; `JumpAdam`'s jumps
+    where W_out's gain is at its low end."""
+    def stored(r, alpha, grad=None):
+        gradient, fan_in, fan_out = Chain._stored(r, alpha, grad)
+        return gradient, fan_in * (2 if r.grad.get("width") < 0 else 1), fan_out     # fan-in squared: not the library's
+    with world({"W_out": Fraction(-1, 2)}):
+        low_grad = derive_for(wide(1), ADAM, NO_DESIDERATA).params["W0"].grad.get("width")
+    muon = copy.copy(MUON)
+    muon.contract_key, muon._stored = "stored muon@1", stored
+    jump = Chain(JumpAdam(target=low_grad), "jump adam")
+    for graph, optimizer, name in ((lambda: wide(1), jump, "W0"), (frozen_first, muon, "W_out")):
+        rule = rendered(derive_for(graph(), optimizer, NO_DESIDERATA), optimizer)[name]
+        assert rule.verification["lr"].value.narrowed == ("whole solve: " + LR_FORM,), name
+        assert set(rule.verification["lr"].exists.stated) <= set(rule.verification["lr"].value.stated)
+    with world({"W_out": Fraction(-1, 2)}):
+        low = derive_for(wide(1), jump, NO_DESIDERATA)
+    assert rendered(low, jump)["W0"].lr != rendered(derive_for(wide(1), jump, NO_DESIDERATA), jump)["W0"].lr
 
 
 def test_a_known_form_the_probes_contradict_keeps_the_solve(monkeypatch):

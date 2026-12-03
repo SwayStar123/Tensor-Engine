@@ -320,8 +320,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     only where every sign-updated weight reads an input with no change (a gain's action on dx has no lower bound), on
     small graphs without desiderata; next the order choices' structural exclusion (dense Llama's first refusal), frozen
     rows through the fixed point's formal system, the budget a tag per term costs, and backward independence / product
-    scale (read in the build's backward runs for typing; not yet instrumented); (b)
-    most contracts are one-sided and unbounded, which needs recession directions in test B; (c) moving prefixes
+    scale (read in the build's backward runs for typing; not yet instrumented); an lr's form
+    (`parameterization.LR_FORM`) needs the library's transform classes registered with entry / resolved /
+    with_settings bound at import and instance-dict shadowing rejected; (b) most contracts are one-sided and
+    unbounded, which needs recession directions in test B; (c) moving prefixes
     (Fourier–Motzkin) and interval coefficients on decision variables are inconclusive; (d) a Lean checker for
     `NarrowingCertificate` (rational duals per stage and world, `Proofs/Solver/Check.lean`'s `combine` / `dualBound`,
     primal witnesses at the box vertices, convexity of the box); (e) the module-checked level (#552) waits for a premise
