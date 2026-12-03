@@ -83,7 +83,7 @@ def test_monte_carlo_agrees_within_its_band(rho):
 
 
 def test_a_reading_beyond_its_reach_refuses():
-    """Logit RMS past `MAX_RMS`: refused, typed (the outer lattice's centre e^(-sigma^2/2) underflows past it)."""
+    """Logit RMS past `MAX_RMS` (a set reach; in practice `MAX_NODES` refuses first, after minutes): refused, typed."""
     with pytest.raises(QuadratureRefused, match="beyond the quadrature's reach"):
         pair_moments(4, 2 * MAX_RMS, 0.5)
     with pytest.raises(ValueError, match="pair moment"):
