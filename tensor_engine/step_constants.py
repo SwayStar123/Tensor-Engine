@@ -1627,12 +1627,12 @@ class ParamStep:
 
 @dataclass(frozen=True)
 class Readings:
-    """`StepConstants.function_space`'s readings by name; one that reads a refused action ratio holds the refusal
-    and raises it when read."""
-    values: Mapping[str, float | FirstStepRefused]
+    """`StepConstants.function_space`'s readings by name; one whose reading was refused (a refused action ratio)
+    holds the refusal and raises it when read."""
+    _values: Mapping[str, float | FirstStepRefused]
 
     def __getitem__(self, name: str) -> float:
-        value = self.values[name]
+        value = self._values[name]
         if isinstance(value, FirstStepRefused):
             raise value
         return value
@@ -1725,8 +1725,9 @@ class StepConstants:
         squared error's is 2 s / K, so 2 V s rms^2; an estimate as rms is. ``greedy``: gain / curvature, the lr that
         minimises this quadratic model: an estimate of the best one-step lr of the group alone (rms's error, and the
         dropped term dL/df . d2f[u, u], have either sign). ``rms``, ``curvature`` and ``greedy`` read every
-        parameter's action ratio: where a transform refused one, they refuse when read (`Readings`), ``gain`` and
-        ``aligned`` do not."""
+        parameter's action ratio: where a transform refused one (or anything else they alone read is refused),
+        they refuse when read (`Readings`), ``gain`` and ``aligned`` do not; two parameters' refused overlap
+        (`ParamStep.cross_factor`) refuses the call."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)

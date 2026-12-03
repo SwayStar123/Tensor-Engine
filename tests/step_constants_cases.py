@@ -2399,9 +2399,9 @@ def _through(op: str):
 
 @pytest.mark.parametrize("op", ["scale", "bias", "dropout"])
 def test_a_pass_through_keeps_an_undeclared_abs_mean_undeclared(op):
-    """A constant-magnitude input that declares no E|x| (kurtosis 1) through a scale, a zero bias or a dropout of
-    rate 0: the weight's
-    inputs still declare none and are read at one magnitude, not refused on a Gaussian E|x| the rule filled in."""
+    """A constant-magnitude input that declares no E|x| (kurtosis 1) through a scale, a zero bias or a dropout of rate
+    0: the weight's inputs still declare none and are read at one magnitude, not refused on a Gaussian E|x| the rule
+    filled in."""
     from tensor_engine import use_limit
     from tensor_engine.step_constants import Stat, use_law
     sc = step_constants(_through(op), ADAM, input_stats={"x": Stat(1.0, kurt=1.0)}, betas=DEFAULT_BETAS)
