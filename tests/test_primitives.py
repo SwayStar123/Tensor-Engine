@@ -1369,7 +1369,7 @@ def test_graph_norm_refuses_the_gain_broadcasting_its_input():
     width = graph.dim("width", width=1, base_size=n)
     pair = graph.dim("pair", base_size=2)
     x = graph.input("x", (width, pair), encoding="dense")
-    pre = graph.bias(x, "pre", dims=())
+    pre = graph.bias(x, "pre", dims=(pair,))
     y = graph.norm(pre, "norm", over=(pair,), eps=0)
     graph.loss(y)
     graph.freeze("pre", "norm")
