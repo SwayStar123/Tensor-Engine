@@ -2400,7 +2400,8 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     draws = np.prod(np.linalg.norm(rng.laplace(scale=math.sqrt(0.5), size=(2, 200_000, 16)), axis=2), axis=0)
     error = draws.std(ddof=1) / math.sqrt(draws.size)
     matched, gaussian = one_use(6.0, 6.0)[0], one_use(3.0, 3.0)[0]
-    assert abs(matched - draws.mean()) < abs(gaussian - draws.mean()) and abs(gaussian - draws.mean()) > bands.z() * error
+    assert abs(matched - draws.mean()) < abs(gaussian - draws.mean())
+    assert abs(gaussian - draws.mean()) > bands.z() * error
     (exact, said), (approximate, admitted) = one_use(3.0, 3.0, rows=1, uses=8), one_use(6.0, 3.0, rows=1, uses=8)
     assert approximate == exact > 0 and ISOLATED_VALUE not in said and ISOLATED_VALUE in admitted
 

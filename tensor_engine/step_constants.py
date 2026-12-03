@@ -1038,7 +1038,8 @@ ISOLATED_VALUE = Stated(
     "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
     "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm over non-flat rows, columns or "
     "uses, or over a side whose statistics contradict a Gaussian's (matched at its kurtosis), is a Gamma at its "
-    "mean and variance (its own law, a chi^2, only for flat Gaussian parts: `GAUSSIAN_USES`); a value above a bulk moves as the product of the norms along its direction, to leading order, the "
+    "mean and variance (its own law, a chi^2, only for flat Gaussian parts: `GAUSSIAN_USES`); a value above a "
+    "bulk moves as the product of the norms along its direction, to leading order, the "
     "bulk's coupling to it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
     "not a proof (near the transition where it joins the bulk neither holds); no error bound")
 
@@ -1183,8 +1184,8 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     Gauss and Gauss-Radau rules of its `EXACT_MOMENTS` exact trace moments (`gaussian_moments.power_bounds`), for
     the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). The
     Gaussian ensemble's alone: a side of another kurtosis moves the moments at O((kurt - 3) / size), the order of the
-    equivalent's own error (`GRADIENT_ENSEMBLE`). None for a zero gradient or an exponent <= 0; refused where the moments do not enclose it (ill-conditioned, or an exponent
-    past them)."""
+    equivalent's own error (`GRADIENT_ENSEMBLE`). None for a zero gradient or an exponent <= 0; refused where the
+    moments do not enclose it (ill-conditioned, or an exponent past them)."""
     ensemble = gradient_ensemble(law)
     if ensemble is None or exponent <= 0:
         return None
