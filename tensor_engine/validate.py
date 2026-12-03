@@ -1968,7 +1968,7 @@ class Evidence(NamedTuple):
 def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (off: its mean moment off the
     side of eps its rule reads, `floor_bound`, as `floor_branch` compares it; below: a row at or below the larger of
-    its executed and traced eps, which a premised location was placed against; unread: rows `_moments` cannot read,
+    its executed and traced eps, which a premised location was placed against, or NaN; unread: rows `_moments` cannot read,
     no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
     off, below, unread, strays = set(), set(), set(), set()
     for op in graph.ops:
@@ -1981,7 +1981,7 @@ def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
         mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
         if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
             off.add(op.output.name)
-        if any(bool((m <= max(eps, traced)).any()) for m, eps, traced in found):
+        if any(bool(((m <= max(eps, traced)) | m.isnan()).any()) for m, eps, traced in found):
             below.add(op.output.name)
         if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | m.isnan()).any())
                for m, eps, traced in found):
@@ -2008,11 +2008,7 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     unread = {c for c, found in inherited.items() if any(p.check != FLOOR_ROWS_CHECK for p in found)}
 
     def read(c: Crossover) -> Crossover:
-        if c in refuted:
-            return c.unlocated()
-        if c in unread:
-            return replace(c.unlocated(), under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
-        return _held_located(c, executed.held)
+        return _unpremised(c) if c in refuted or c in unread else _held_located(c, executed.held)
     crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
     held = _held_over(replace(d, crossovers=crossovers), executed.on_branch)
     return replace(held, crossovers={key: tuple(r if c in refuted else h for c, r, h in zip(
@@ -2024,7 +2020,12 @@ def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
     swept axis or fixed there) moves along an axis the builds held off its base (``held``, `Executed.held`): its base
     value is not the held build's."""
     moved = {axis for axis, ratio in held.items() if ratio != 1}
-    return c.unlocated() if any(b.size.axes & moved for b in c.located_by) else c
+    return _unpremised(c) if any(b.size.axes & moved for b in c.located_by) else c
+
+
+def _unpremised(c: Crossover) -> Crossover:
+    """``c`` unlocated: no location left to rest on a premise (`Crossover.premised`)."""
+    return replace(c.unlocated(), under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
@@ -4939,7 +4940,8 @@ def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | User
     premise is about: ``model``'s, or ``base`` (the base build; None: ``model``'s) for a base value's. Their held
     sites are what ``model``'s build may pass as ``confirmed`` (`parameterization.require_branch`)."""
     checks = sorted({p.check for found in _premised(model.derivation).values() for p in found})
-    return {check: PREMISE_READINGS[check][0](base or model if PREMISE_READINGS[check][1] else model, seeds=seeds,
+    return {check: PREMISE_READINGS[check][0](base if base is not None and PREMISE_READINGS[check][1] else model,
+                                              seeds=seeds,
                                               first_seed=first_seed) for check in checks}
 
 

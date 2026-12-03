@@ -64,7 +64,7 @@ def construct(cfg, *, fast=True, indexer_loss=False):
     )
 
 
-def initialize(cfg, model):
+def initialize(cfg, model, data=None):
     from experiments.nested_init import nest_    # nested_init uses this module's init stds
     info = {}
     if cfg.arm in {"sp", "mup"}:
@@ -81,7 +81,7 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    confirmed = premises_confirmed(cfg, scale)
+    confirmed = premises_confirmed(cfg, scale, data)
     with reference_executors(model):
         traced.init_(model, rules, scale, confirmed=confirmed)
     info = {
@@ -90,7 +90,7 @@ def initialize(cfg, model):
         "rules": rules,
         "stated": [str(item) for item in derivation.stated],
         "confirmed": confirmed,
-        "reference_confirmed": premises_confirmed(cfg, tuned_scale(cfg)),
+        "reference_confirmed": premises_confirmed(cfg, tuned_scale(cfg), data),
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
@@ -100,14 +100,16 @@ def initialize(cfg, model):
     return info
 
 
-def premises_confirmed(cfg, scale) -> frozenset[str]:
+def premises_confirmed(cfg, scale, data=None) -> frozenset[str]:
     """The premises the engine's located crossovers rest on that hold at ``scale``'s build (`validate.premise_readings`
-    on the traced builder; its example ids read as the data's: at init a lookup's rows are draws whatever the ids). One
-    refuted or unread is not confirmed, so the rules resting on it refuse there, naming its location's premises."""
+    on the traced builder), read on ``data`` (token windows of the run's data, (sequences, seq)); without it on the
+    traced example, which is no data law: only ops whose inputs are law-free are read. One refuted or unread is not
+    confirmed, so the rules resting on it refuse there, naming its location's premises."""
     traced, derivation, rules = engine(cfg)
     builder, example = _builders(_engine_key(cfg))
     at = {axis: size for axis, size in scale.items() if axis in traced.build_axes}
-    module = UserModule(builder, example, traced, derivation, rules, inputs_are_data=True, scale=at)
+    module = UserModule(builder, example if data is None else lambda _: (data,), traced, derivation, rules,
+                        inputs_are_data=data is not None, scale=at)
     readings = premise_readings(module, replace(module, scale=None))
     return frozenset().union(*(reading.held for reading in readings.values()))
 
@@ -174,9 +176,9 @@ def _require_adamw_executes_rules(rules, model, groups):
         raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
-def build(cfg, *, fast=True, indexer_loss=False):
+def build(cfg, *, fast=True, indexer_loss=False, data=None):
     model = construct(cfg, fast=fast, indexer_loss=indexer_loss)
-    info = initialize(cfg, model)
+    info = initialize(cfg, model, data)
     return model, make_groups(cfg, model, info), info
 
 

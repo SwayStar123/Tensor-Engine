@@ -8296,7 +8296,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if records:
             out["forward", op.output.name] = tuple(records)
             supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
-            premised[op.output] = {**inherited, **{c.axis: c.under for c in records if c.premised}}
+            premised[op.output] = {**inherited, **{c.axis: tuple(dict.fromkeys(inherited.get(c.axis, ()) + c.under))
+                                                   for c in records if c.premised}}
             moments[op.output] = (*upstream_moments, moment_count)
     return out
 

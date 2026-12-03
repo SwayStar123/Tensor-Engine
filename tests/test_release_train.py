@@ -1682,12 +1682,13 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
-@pytest.mark.parametrize("check", [None, *PREMISE_CHECKS])
+@pytest.mark.parametrize("check", [None, "no data", *PREMISE_CHECKS])
 def test_deepseek_applies_its_width_target_once_the_harness_confirms_its_premises(tmp_path, monkeypatch, check):
     """DeepSeek-V4.1's kv, c and global kv norms read the mHC streams and the compressor pool: each eps-free end is
     located under its premises (`PastCrossover.premise`). The harness reads every premise check they name on its builds
-    (`arms.premises_confirmed`), so the width target applies; one check's reading refuted (``check``, planted on its
-    real reading) refuses the build, naming the sites it refutes."""
+    (`arms.premises_confirmed`) on the run's token windows (here declared: drawn ids), so the width target applies;
+    without data the premises downstream of the token mixing are unread and the build refuses; one check's reading
+    refuted (``check``, planted on its real reading) refuses it, naming the sites it refutes."""
     from tensor_engine import validate
     from tensor_engine.validate import CheckReading
     cfg, _ = _tiny_config(tmp_path, f"deepseek-premises-{check}", "deepseek", width=128)
@@ -1696,9 +1697,14 @@ def test_deepseek_applies_its_width_target_once_the_harness_confirms_its_premise
     assert {p.tensor for p in ends} == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight",
                                         "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
     assert all(p.at is not None and p.premise for p in ends)
+    data = torch.randint(0, cfg.vocab, (arms.TRACE_BATCH, cfg.seq), generator=torch.Generator().manual_seed(0))
     if check is None:
-        _, _, info = build(cfg)
-        assert {s for p in ends for s in p.premise} <= info["confirmed"]
+        _, _, info = build(cfg, data=data)
+        assert {s for p in ends for s in p.premise} <= info["confirmed"] & info["reference_confirmed"]
+        return
+    if check == "no data":
+        with pytest.raises(DerivationError, match="located under the premises of"):
+            build(cfg)
         return
     real, refuted = validate.PREMISE_READINGS[check], []
 
@@ -1708,5 +1714,5 @@ def test_deepseek_applies_its_width_target_once_the_harness_confirms_its_premise
         return CheckReading({site: (0.0,) for site in reading.margins}, reading.unmeasured, reading.partial)
     monkeypatch.setitem(validate.PREMISE_READINGS, check, (planted, real[1]))
     with pytest.raises(DerivationError, match="located under the premises of") as error:
-        build(cfg)
+        build(cfg, data=data)
     assert refuted and any(site in str(error.value) for site in refuted), (refuted, error.value)

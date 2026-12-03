@@ -3028,6 +3028,26 @@ def _clipped_to_a_floor_premise():
     return derive_for(g, ADAM)
 
 
+def test_premise_readings_read_each_check_on_the_build_its_premise_is_about(monkeypatch):
+    """Every premise check is read (`assumptions.PREMISE_CHECKS`): floored rows on the target's own build, a Sinkhorn's
+    and a pool's on the base build (their premise is about the base value, `parameterization.require_branch`)."""
+    from types import SimpleNamespace
+
+    from tensor_engine import validate
+    from tensor_engine.assumptions import FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK, PREMISE_CHECKS, SINKHORN_RANGE_CHECK
+    assert set(validate.PREMISE_READINGS) == set(PREMISE_CHECKS)
+    seen = {}
+    for check, (_, on_base) in list(validate.PREMISE_READINGS.items()):
+        def read(model, check=check, **options):
+            seen[check] = model
+            return validate.CheckReading({}, {})
+        monkeypatch.setitem(validate.PREMISE_READINGS, check, (read, on_base))
+    monkeypatch.setattr(validate, "_premised", lambda d: {None: [SimpleNamespace(check=c) for c in PREMISE_CHECKS]})
+    target, base = SimpleNamespace(derivation=None), SimpleNamespace(derivation=None)
+    assert set(validate.premise_readings(target, base)) == set(PREMISE_CHECKS)
+    assert seen == {FLOOR_ROWS_CHECK: target, SINKHORN_RANGE_CHECK: base, POOL_OUTPUT_CHECK: base}
+
+
 def test_a_refuted_inherited_floor_premise_is_not_held_over():
     """kv's location rests on h's rows only through c_norm's end: runs refuting h's rows leave it unknown even with
     kv's own rows on its branch at every run, never held outside the measured sizes; runs confirming them keep it."""
@@ -3043,14 +3063,17 @@ def test_a_refuted_inherited_floor_premise_is_not_held_over():
     assert all({p.source for p in inherited_premises(d)[c]} == {"h"} for c in kv(d))
     for above, located in ((frozenset(), False), (frozenset({"h"}), True)):     # h refuted; h's rows confirmed
         runs = Executed((), None, True, on_branch=frozenset({"kv", "c_norm"}), above_eps=above)
-        assert all((c.crossover is not None) is located for c in kv(_evidenced(d, runs)))
+        evidenced = _evidenced(d, runs)
+        assert all((c.crossover is not None) is located for c in kv(evidenced))
+        # an unknown location rests on no premise: its premises read again name none
+        assert all(bool(inherited_premises(evidenced)[c]) is located for c in kv(evidenced))
 
 
 @pytest.mark.parametrize("eps,rest,first,clean", [(1e-2, 1e-3, 10.0, 1.0), (1.0, 1e-3, 1.5, 1e-3)])
 def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, clean):
     """A norm on its eps-free branch (eps 1e-2) or floor-bound one (eps 1), rows of RMS ``rest`` but the first's
     ``first``: the mean moment reads on the branch, some row is off it, so the divisor is a stray; a NaN row is a stray
-    too; every row at ``clean``, on its side, none is."""
+    and below eps; every row at ``clean``, on its side, none is."""
     from tensor_engine.primitives.base import floor_bound
     from tensor_engine.validate import _evidence
     g = Graph()
@@ -3064,7 +3087,8 @@ def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, cl
         return _evidence(g, {"x": [rows]})
     off, _, unread, strays = read(rest, first)
     assert not off and strays == {"n"} and not unread
-    assert read(clean, math.nan)[3] == {"n"}
+    _, below, _, strays = read(clean, math.nan)
+    assert below == strays == {"n"}     # a NaN row is no row above eps (`Evidence.above_eps`)
     off, _, _, strays = read(clean, clean)
     assert not off and not strays
 

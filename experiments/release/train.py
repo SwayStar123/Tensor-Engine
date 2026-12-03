@@ -461,7 +461,9 @@ def main(path):
         fast=not cfg.dense_moe_benchmark,
         indexer_loss=cfg.arch == "deepseek",
     )
-    info = arms.initialize(cfg, model)
+    # the premise checks read the run's own windows (`arms.premises_confirmed`)
+    data = torch.from_numpy(np.stack([train.window(j, cfg.seq)[:-1] for j in range(arms.TRACE_BATCH)]))
+    info = arms.initialize(cfg, model, data)
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
