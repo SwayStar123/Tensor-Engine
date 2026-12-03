@@ -1845,6 +1845,23 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 
 
 @requires_lean
+def test_lean_takes_the_l2_count_python_resolves():
+    """An L2 norm's `over` field is its resolved count (`norm.l2_count`: each extent clamped at one, here width), not
+    the declared extents' product (1): Lean answers as Python does on it, and differently on the product."""
+    graph = Graph()
+    grow, shrink = graph.dim("grow", base_size=1, width=1), graph.dim("shrink", base_size=1, width=-1)
+    y = graph.norm(graph.input("x", (grow, shrink), encoding="dense"), "l2", gain=False, kind="l2", eps=0)
+    graph.loss(y)
+    op = y.producer
+    assert op.attrs["over"].size == Mono()
+    query, expected = _call({"forward": rules.forward}, "forward", op, [Mono()], [], None, None, None, Mono(),
+                            Assumptions(), "shared")
+    assert " over=width:1 " in query and expected[0] == (Mono.of(width=Fraction(-1, 2)),)
+    assert _mismatches({query: expected}) == []
+    assert _mismatches({query.replace(" over=width:1 ", " over=1 "): expected})
+
+
+@requires_lean
 @READS
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
@@ -2844,6 +2861,15 @@ def _attribute_accesses(active_reads):
                 active_reads[0] = saved
         return read
 
+    over_size = vocabulary.VARS["over_size"]
+
+    def resolved_size(env):
+        # an L2 norm's count (`norm.l2_count`) is resolved into the `over` field the query carries, like the flags
+        # above: its reads and branches compute that value (`test_lean_takes_the_l2_count_python_resolves`)
+        if env.op.kind == "norm" and env.op.attrs["norm_kind"] == "l2":
+            return unrecorded(over_size)(env)
+        return over_size(env)
+
     def collision_snapshot(op):
         # The protocol carries this structural certificate in one field. Its source mutations are checked by
         # test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it, including structural refusal.
@@ -2858,6 +2884,7 @@ def _attribute_accesses(active_reads):
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
+        patch.setitem(vocabulary.VARS, "over_size", resolved_size)
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 
