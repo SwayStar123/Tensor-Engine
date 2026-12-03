@@ -138,13 +138,14 @@ def laplace_root(law: GaussianImage, k: int) -> float:
     (2 sqrt(pi))^-1 Int_0^inf (1 - L(t)^k) t^-3/2 dt, L the energy's Laplace transform, at t = e^(2u): the integral
     over [u0, u1] by `acb.integral`; below u0, as t E S - t^2 E S^2 / 2 <= 1 - L^k <= t E S (E S = k,
     E S^2 = k^2 + k nu, nu the variance of w), in [2k e^u0 - (k^2 + k nu) e^(3 u0) / 3, 2k e^u0]; above, with L
-    decreasing to the atom p0 = P(w = 0), in [2 (1 - L(e^(2 u1))^k) e^-u1, 2 (1 - p0^k) e^-u1]."""
+    decreasing to the atom p0 = P(w = 0), in [2 (1 - L(e^(2 u1))^k) e^-u1, 2 (1 - p0^k) e^-u1]. L^k = exp(k log L)
+    multiplies log L's error by k: the working precision adds log2 k bits."""
     from flint import acb, arb, ctx
     if not law.enclosed:
         raise DerivationError(f"the energy law of {law.form} has no enclosed Laplace transform")
     if k < 1:
         raise ValueError("a norm needs at least one entry")
-    with ctx.workprec(PRECISION):
+    with ctx.workprec(PRECISION + int(k).bit_length()):
         target = arb(2) ** -NORM_TAIL * arb(k).sqrt()       # E sqrt(S) <= sqrt(k): each tail's width within 2^-64 of it
         second, fourth = law.moments
         spread = k * k + k * (fourth / second ** 2 - 1)     # E S^2

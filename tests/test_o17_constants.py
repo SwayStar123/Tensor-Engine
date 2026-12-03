@@ -312,6 +312,22 @@ def test_laplace_norm_against_monte_carlo(name, r, k):
     assert abs(draws.mean() - rms * laplace_root(_image(name, r), k)) <= bands.mean(draws, tests=3)
 
 
+@pytest.mark.parametrize("k", [2 ** 19, 10 ** 6, 10 ** 7])
+def test_laplace_norm_at_many_entries(k):
+    """The working precision grows with log k (1 - L^k cancels): |Z|'s norm is the chi mean; relu's the outer integral
+    of its closed L(t) = (1 + (1 + 4t)^-1/2) / 2 by 40-digit mpmath quadrature."""
+    with mp.workdps(40):
+        chi = mp.sqrt(2) * mp.exp(mp.loggamma(mp.mpf(k + 1) / 2) - mp.loggamma(mp.mpf(k) / 2))
+        value = laplace_root(_image("abs", 1.0), k)
+        assert abs(mp.mpf(value) - chi) <= math.ulp(value)
+
+        def outer(v):
+            return 2 * k if v == 0 else 2 * -mp.expm1(k * mp.log((1 + 1 / mp.sqrt(1 + 4 * v * v)) / 2)) / (v * v)
+        reference, error = mp.quad(outer, [0, *(mp.mpf(10) ** (e / 2) for e in range(-20, 9)), mp.inf], error=True)
+        value = laplace_root(_image("relu", 1.0), k)
+        assert abs(mp.mpf(value) - reference / (2 * mp.sqrt(mp.pi))) <= math.ulp(value) + error
+
+
 def test_laplace_norm_reads_the_atom_and_refuses_an_overstated_one():
     """relu's atom at 0 (P = 1/2) sets the upper tail bound. Planted: an atom dropped from it leaves a looser bound that
     still holds the value; one overstated (above L(t) at the cut) is refused."""
