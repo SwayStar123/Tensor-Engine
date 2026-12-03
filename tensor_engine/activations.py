@@ -29,10 +29,10 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
-  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
-* ``abs_mean_claim``: the symmetric-law absolute-moment identity; ``gaussian_form``: the executed function's closed
-  form (`gaussian_forms`: exp(a x), piecewise polynomial, or polynomials times Phi and phi), from which its Gaussian
-  kernels are exact or certified (`constants`); checked against the executor by `tests/test_o17_constants.py`.
+  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else its form's).
+* ``abs_mean_claim``: the symmetric-law absolute-moment identity; ``gaussian_form``: the executed function's declared
+  form and derivative (`gaussian_forms`), from which its Gaussian constants are closed forms or arb enclosures
+  (`constants`); that it is the executor is checked on a grid by `tests/test_o17_constants.py`, not proved.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
@@ -74,7 +74,7 @@ from typing import Any, Callable
 
 import numpy as np
 from .errors import DerivationError
-from .gaussian_forms import ErfForm, Exponential, Piecewise
+from .gaussian_forms import Analytic, ErfForm, Exponential, Piecewise, Sine, ball
 
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
@@ -212,6 +212,81 @@ def _hardswish(x):
     return x * _hardsigmoid(x)
 
 
+# ----- declared forms on complex balls (`gaussian_forms.Analytic`): f(x, analytic), honouring acb.integral's flag -----
+
+def _logistic(x):
+    return 1 / (1 + (-x).exp())
+
+
+def _one(x, analytic):
+    return 0 * x + 1
+
+
+def _softplus_ratio(x, analytic):
+    """log(1 + u) / u at u = e^x (analytic, removably at u = 0, where Re(1 + u) > 0; indeterminate elsewhere)."""
+    from flint import acb
+    u = x.exp()
+    return u.log1p() / u if not analytic or (1 + u).real > 0 else acb("nan")
+
+
+def _softplus_ball(x, analytic):
+    return x.exp() * _softplus_ratio(x, analytic)
+
+
+def _sqrt_softplus_ball(x, analytic):
+    """e^{x / 2} sqrt(log(1 + e^x) / e^x): no branch point where log(1 + e^x) is small."""
+    return (x / 2).exp() * _softplus_ratio(x, analytic).sqrt(analytic=analytic)
+
+
+GELU_TANH_CUBIC = F(0.044715)       # torch's kappa, a double: 0.5 x (1 + tanh(sqrt(2 / pi) (x + kappa x^3)))
+
+
+def _gelu_tanh_ball(x, analytic):
+    from flint import arb
+    return x / 2 * (1 + ((2 / arb.pi()).sqrt() * (x + ball(GELU_TANH_CUBIC) * x ** 3)).tanh())
+
+
+def _gelu_tanh_slope(x, analytic):
+    from flint import arb
+    k = (2 / arb.pi()).sqrt()
+    kappa = ball(GELU_TANH_CUBIC)
+    t = (k * (x + kappa * x ** 3)).tanh()
+    return (1 + t) / 2 + x / 2 * (1 - t * t) * k * (1 + 3 * kappa * x * x)
+
+
+def _decay_ball(x):
+    """exp(g sigmoid(x)); indeterminate where the ball nears a pole of sigmoid (exp of a huge ball exhausts memory)."""
+    from flint import acb
+    exponent = DECAY_LOG_FLOOR * _logistic(x)
+    return exponent.exp() if abs(exponent).upper() < 2 ** 20 else acb("nan")
+
+
+def _decay_cap():
+    from flint import acb
+    return acb(1 - ball(F(DECAY_FLOAT32_GAP)))       # an acb: real_min reads an arb argument as garbage
+
+
+TANH_FORM = Analytic((), (lambda x, analytic: x.tanh(),), (lambda x, analytic: 1 - x.tanh() ** 2,))
+SIGMOID_FORM = Analytic((), (lambda x, analytic: _logistic(x),),
+                        (lambda x, analytic: _logistic(x) * (1 - _logistic(x)),))
+SILU_FORM = Analytic((), (lambda x, analytic: x * _logistic(x),),
+                     (lambda x, analytic: _logistic(x) * (1 + x * (1 - _logistic(x))),))
+# torch's softplus returns x above its threshold 20 (a jump of log(1 + e^-20) there), and its derivative 1
+SOFTPLUS_FORM = Analytic((F(20),), (_softplus_ball, lambda x, analytic: x),
+                         (lambda x, analytic: _logistic(x), _one))
+SQRT_SOFTPLUS_FORM = Analytic(
+    (F(20),), (_sqrt_softplus_ball,
+               lambda x, analytic: x.sqrt(analytic=analytic)),
+    (lambda x, analytic: (x / 2).exp() / (2 * (1 + x.exp()) * _softplus_ratio(x, analytic).sqrt(analytic=analytic)),
+     lambda x, analytic: 1 / (2 * x.sqrt(analytic=analytic))))
+GELU_TANH_FORM = Analytic((), (_gelu_tanh_ball,), (_gelu_tanh_slope,))
+# min(exp(g sigmoid x), 1 - 2^-24): the cap is the executed function below x ~ -18.2, where the derivative is 0
+BOUNDED_DECAY_FORM = Analytic(
+    (), (lambda x, analytic: _decay_ball(x).real_min(_decay_cap(), analytic=analytic),),
+    (lambda x, analytic: (DECAY_LOG_FLOOR * _logistic(x) * (1 - _logistic(x)) * _decay_ball(x))
+     * (_decay_cap() - _decay_ball(x)).real_heaviside(analytic=analytic),))
+
+
 def _leaky_relu_numpy(x, slope):
     return np.where(x > 0, x, x * slope)
 
@@ -268,8 +343,8 @@ class Activation:
     taylor: tuple[F, ...] | None = None     # exact Taylor coefficients at 0, degree 0 up (`jets`); None: not stated
     second_moment_claim: str | None = None
     abs_mean_claim: str | None = None      # E|phi(Z)| = E|Z|/2 under a symmetric law
-    # its closed form (`gaussian_forms`): exact Gaussian moments and kernels
-    gaussian_form: Exponential | Piecewise | ErfForm | None = None
+    # its declared form (`gaussian_forms`): closed or enclosed Gaussian moments and kernels
+    gaussian_form: Exponential | Sine | Piecewise | ErfForm | Analytic | None = None
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
@@ -294,11 +369,6 @@ class Activation:
     def linear_halves(self) -> tuple[float, float] | None:
         """Slopes on the negative and positive half-lines where the form is a x + b |x|."""
         return self.gaussian_form.halves() if isinstance(self.gaussian_form, Piecewise) else None
-
-    @property
-    def exponential_rate(self) -> float | None:
-        """a where the executed function is exp(a x)."""
-        return self.gaussian_form.rate if isinstance(self.gaussian_form, Exponential) else None
 
     def __post_init__(self):
         if self.scale not in SCALE_CLASSES:
@@ -460,7 +530,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True, taylor=(F(0), F(1), F(0), F(-1, 3), F(0), F(2, 15), F(0), F(-17, 315)),
-                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
+                       gaussian_form=TANH_FORM),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
@@ -477,7 +548,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
                             derivative_at_zero=0.5, gaussian_mean_nonzero=True, lipschitz=1.12900,
-                            magnitude=(0.0, 1.0, None)),
+                            magnitude=(0.0, 1.0, None), gaussian_form=GELU_TANH_FORM),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
                        forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
@@ -485,14 +556,15 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
+                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None),
+                       gaussian_form=SILU_FORM),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           taylor=(F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0), F(-17, 80640)),
-                          gaussian_mean_nonzero=True,
+                          gaussian_mean_nonzero=True, gaussian_form=SIGMOID_FORM,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
@@ -522,7 +594,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
-                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0), gaussian_form=Sine()),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
@@ -530,7 +602,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
-                                magnitude=(1.0, 0.0, 1.0)),
+                                magnitude=(1.0, 0.0, 1.0), gaussian_form=BOUNDED_DECAY_FORM),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
     # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
@@ -540,7 +612,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
-                           gaussian_mean_nonzero=True,
+                           gaussian_mean_nonzero=True, gaussian_form=SOFTPLUS_FORM,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
@@ -549,7 +621,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
                                 positive_floor="bounded_input", gaussian_mean_nonzero=True, lipschitz=0.31909,
-                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
+                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None),
+                                gaussian_form=SQRT_SOFTPLUS_FORM),
     "leaky_relu": _leaky_relu(0.01),
     # sqrt' = 1 / (2 sqrt x) blows up at 0: Lipschitz (1 / (2 sqrt m)) and bounded below (sqrt m) only on an input
     # floored at a positive constant m (`assumptions.positive_input_floor`, `primitives.base.entry_floor`); refused

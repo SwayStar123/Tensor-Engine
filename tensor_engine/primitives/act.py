@@ -309,6 +309,9 @@ class Act(BaseValue, Primitive):
         fn = op.attrs["fn"]
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
+        if ACTIVATIONS[fn].gaussian_form is not None:
+            from ..constants import DECLARED_FORMS        # its predicted and first-step constants read the form
+            own += (DECLARED_FORMS,)
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
@@ -493,8 +496,8 @@ class Act(BaseValue, Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..constants import (KERNEL_ESTIMATE, act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
-                                 act_derivative_rms, act_kurtosis, act_moment)
+        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
+                                 act_kurtosis, act_moment)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
@@ -503,12 +506,9 @@ class Act(BaseValue, Primitive):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            out = (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
-                                         g.kurt * act_derivative_kurtosis(fn, r)),
-                           along=_derivative_along(hd, correlation, g.along), **radial(g)),)
-            if hd.estimated:
-                sc.state(KERNEL_ESTIMATE)
-            return out
+            return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
+                                          g.kurt * act_derivative_kurtosis(fn, r)),
+                            along=_derivative_along(hd, correlation, g.along), **radial(g)),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean
         activation = ACTIVATIONS[op.attrs["fn"]]
@@ -538,8 +538,6 @@ class Act(BaseValue, Primitive):
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         uses, along = mapped_uses(z, h), _forward_along(xs[0].along, correlation, h, mean)
-        if h.estimated:
-            sc.state(KERNEL_ESTIMATE)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=uses, structured=True,
                         along=along, atom=atom, row_atom=row_atom)
 
