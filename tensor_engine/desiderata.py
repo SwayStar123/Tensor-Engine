@@ -262,10 +262,11 @@ def attained(item: Desideratum, d, weights: dict[str, Fraction]) -> bool:
 
 
 def met(item: Desideratum, d, weights: dict[str, Fraction]) -> bool:
-    """Whether the evaluated ``d`` meets ``item`` along ``weights`` at its bound, as `violates` reads an opened row: a
-    read's upper bound (`Read.scale`), a tensor's change bounds."""
+    """Whether the evaluated order's point ``d`` meets ``item`` along ``weights`` as `violates` reads it there: a read
+    at its attained scale where it has one, else its upper bound (`Read.scale`); a tensor at its change bounds."""
     if item.family == "nondegenerate":
-        return item.subject.scale(d).at(weights) >= 0
+        attained = item.subject.attained_scale(d)
+        return (item.subject.scale(d) if attained is None else attained).at(weights) >= 0
     return not _lazy(d, item.subject, weights, d._own_budget(item.subject))
 
 

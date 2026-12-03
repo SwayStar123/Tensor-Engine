@@ -8,7 +8,7 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, lint, parameterize, solve
 from tensor_engine.bound_types import lower, upper_only
-from tensor_engine.desiderata import Below, Desideratum, violates
+from tensor_engine.desiderata import Below, Desideratum, met, violates
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.graph import Param
@@ -226,7 +226,7 @@ def test_rows_pruned_from_the_necessary_system_are_still_checked_at_it(monkeypat
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
     monkeypatch.setattr(solve, "_violates", violates)
     monkeypatch.setattr(solve, "_attained", lambda item, d, weights: value(d, item.subject, weights) >= 0)
-    monkeypatch.setattr(solve, "_met", lambda item, d, weights: True, raising=False)     # each upper-only term is 0
+    monkeypatch.setattr(solve, "_met", lambda item, d, weights: True)     # each upper-only term is 0
     monkeypatch.setattr(solve, "_evaluated", evaluated)
     d = solve._solve(graph, solve.Assumptions(desiderata=("nondegenerate",)), (), {}, set(), {}, {}, frozenset())
     assert {name: d.params[name].mu for name in mu} == {"x": Mono(), "y": Mono.of(a=-1), "z": Mono.of(a=-1)}
@@ -283,7 +283,7 @@ def _order_solve(monkeypatch, axes, names, desiderata, unwitnessed, violates, me
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])
     monkeypatch.setattr(solve, "_violates", violates)
     monkeypatch.setattr(solve, "_attained", lambda item, d, weights: False)
-    monkeypatch.setattr(solve, "_met", met, raising=False)
+    monkeypatch.setattr(solve, "_met", met)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
     return solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(desiderata=family), (), {}, set(),
                                                         {}, {}, frozenset(), couplings=len(axes) > 1))
@@ -400,3 +400,47 @@ def test_an_exempt_tensors_opened_row_is_checked_at_its_change_bounds():
     assumptions, weights = SimpleNamespace(desiderata=("non_lazy",)), {"width": Fraction(1)}
     assert violates(d, (), (name,), assumptions, weights) == ()
     assert violates(d, (), (name,), assumptions, weights, (row,)) == ("non_lazy",)
+
+
+class _Read:
+    """An enforced read stub: its upper bound and attained scale (None: no attained alternative)."""
+    enforced = True
+
+    def __init__(self, upper: Mono, attained: Mono | None):
+        self.upper, self.attained = upper, attained
+
+    def scale(self, d):
+        return self.upper
+
+    def attained_scale(self, d):
+        return self.attained
+
+
+@pytest.mark.parametrize("upper, attained", [(ONE, Mono.of(width=-1)), (ONE, None), (Mono.of(width=-1), None),
+                                             (ONE, ONE)])
+def test_met_reads_a_read_as_the_exact_check_does_on_the_orders_point(upper, attained):
+    """`desiderata.met`, what the order's point leaves conditional, agrees with `violates` on a read: its attained scale
+    where it has one (a partly witnessed read attained below its threshold fails, its upper bound notwithstanding),
+    else its upper bound."""
+    read = _Read(upper, attained)
+    row = Desideratum.of("nondegenerate", "r read", lower([upper_only(Affine(Mono(), ()))], "r read", unwitnessed=True),
+                         Below(), read)
+    d, weights = SimpleNamespace(graph=Graph()), {"width": Fraction(1)}
+    failing = violates(d, (read,), (), SimpleNamespace(desiderata=("nondegenerate",)), weights)
+    assert met(row, d, weights) is not bool(failing) and met(row, d, weights) is ((attained or upper) == ONE)
+
+
+@pytest.mark.parametrize("change", [ONE, Mono.of(width=-1)])
+def test_met_reads_a_tensor_at_its_change_bounds_as_the_exact_check_does(change):
+    """`desiderata.met` agrees with `violates` on a non-lazy row: the tensor's change bound against its natural
+    scale."""
+    graph = mlp()
+    name = next(t.name for t in graph.tensors.values() if t.producer is not None and not _in_stream(t.producer))
+    names = [t.name for t in graph.tensors.values()]
+    d = SimpleNamespace(graph=graph, forward={name: Mono()}, own=dict.fromkeys(names),
+                        delta={t: change if t == name else None for t in names}, _own_budget=lambda t: ONE)
+    row = Desideratum.of("non_lazy", f"{name}'s own change is not below its init scale",
+                         lower([upper_only(Affine.var(Var("mu", "w")))], name, unwitnessed=True), Below(), name)
+    weights = {"width": Fraction(1)}
+    failing = violates(d, (), (name,), SimpleNamespace(desiderata=("non_lazy",)), weights, (row,))
+    assert met(row, d, weights) is not bool(failing) and met(row, d, weights) is (change == ONE)

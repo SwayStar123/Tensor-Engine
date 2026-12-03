@@ -855,18 +855,14 @@ def test_traced_fused_key_bias_slice_is_redundant(bias):
     redundant = [("redundant", ("qkv.bias",), reason.format("n12 [4-7]", SDPA), *rest)] if bias else []
     assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[len(found) - len(redundant):]] == redundant
     # with the bias, enforcing the scores read on the width still violates it: the order's point is kept, moving no
-    # rule, so every coefficient is named; that point meets the scores' read only at its upper bound
+    # rule, so every coefficient is named
     unresolved = [("unresolved", ("embed.weight", "head.weight", "qkv.bias", "qkv.weight"),
                    "order solution kept: the enforced solution still violates nondegenerate (the desiderata are not "
                    "shown unattainable)")] if bias else []
-    conditional = [("conditional", (), "scaled_dot_product_attention_scores is Theta(1) in training (read by "
-                    "scaled_dot_product_attention_probs): met only where its upper-only terms' net contribution "
-                    "reaches the required threshold")] if bias else []
     assert [(f.kind, f.params, f.reason) for f in found[:len(found) - len(redundant)]] == [
         *unresolved,
         ("vanishing", ("qkv.weight",), "attend 'scaled_dot_product_attention' reads its head-specific score part "
                                        "'scaled_dot_product_attention_scores' below its trained scale"),   # 2 heads
-        *conditional,
         ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "
                                                   "c^-1"),
         # SDPA's fixed 1/sqrt(head dim) where the derived one is 1/head dim: q and k carry n^(-1/4) each, the head v's

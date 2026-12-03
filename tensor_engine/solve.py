@@ -5822,10 +5822,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         lowered = False
         for axis in axes:
             rates = {axis: Fraction(1)}
+            left = ()
             if mode[axis] == "enforced":
                 opened[axis] = None if opened[axis] is None else _left_open(opened[axis], derivation, rates)
                 left = () if opened[axis] is None else opened[axis].items
-            else:       # the order's point: the rows no witnessed term reaches read at their bound
+            elif mode[axis] == "order" and assumptions.desiderata:     # rows no witnessed term reaches, at their bound
                 left = _left_open(Opening(open_rows(), frozenset()), derivation, rates).items
             failing = violated(derivation, rates, left) if mode[axis] != "rejected" else ()
             if mode[axis] != "enforced" and assumptions.desiderata:
@@ -6187,8 +6188,8 @@ def _left_open(opening: Opening, d: Derivation, rates: dict[str, Fraction]) -> O
 
 def _order_open(rows: tuple[Desideratum, ...], d: Derivation, rates: dict[str, Fraction]) -> Opening | None:
     """What the order's point ``d`` leaves conditional along ``rates`` (None: nothing): the ``rows`` (`Build.opened`
-    on the necessary system) it meets at their bound (`desiderata.met`), not through attained terms. Moving no rule;
-    a row it fails is unmet, not conditional."""
+    on the necessary system) it meets as the exact check reads them there (`desiderata.met`), not through attained
+    terms; moving no rule. A row it fails is unmet, not conditional."""
     left = tuple(item for item in rows if not _attained(item, d, rates) and _met(item, d, rates))
     return Opening(left, frozenset()) if left else None
 

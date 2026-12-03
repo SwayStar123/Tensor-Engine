@@ -1354,11 +1354,10 @@ def _rays(d) -> dict[str, dict[str, Fraction]]:
 
 
 def _met_at_bound_only(d) -> dict[str, set[str]]:
-    """By ray, the desiderata the returned point meets only at their bound, derived from the graph and the exponents,
-    not from the solve's records: every non-lazy row the graph's desiderata build leaves with no witnessed term (its
-    tensor's change reads only a one-sided gradient's update or inputs with no attained change; on every ray, its bound
-    at its threshold there), and each enforced read whose attained scale vanishes along the ray while its upper bound
-    holds."""
+    """By ray, the desiderata met only at their bound, read off the graph's desiderata build and the evaluated
+    exponents (not the solve's records, though through the engine's own build and reads): the non-lazy rows with no
+    witnessed term, each tensor's change reading only a one-sided gradient's update or inputs with no attained change;
+    and the enforced reads whose attained scale vanishes along the ray while their upper bound holds."""
     zero = {name for name, p in d.graph.params.items() if p.zero_init}
     built = solve.build(d.graph, solve.resolve_assumptions(d.graph, d.assumptions), {}, zero, {}, True)
     weak, open_members = set(d.unattained_grads[0]), set(d.unattained_non_lazy())
@@ -1379,8 +1378,8 @@ def _met_at_bound_only(d) -> dict[str, set[str]]:
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
     exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients and
-    desiderata met only at their necessary condition (premises, not defects; by ray, `_met_at_bound_only`); nothing dead, lazy, vanishing, unresolved
-    or undetermined. A route selecting on a bias buffer adds what
+    desiderata met only at their necessary condition (premises, not defects; by ray, `_met_at_bound_only`); nothing
+    dead, lazy, vanishing, unresolved or undetermined. A route selecting on a bias buffer adds what
     `test_lint_demo`'s biased routers find: its router's selection margin below its trained scale (a diagnostic, not a
     vanishing read) and liveness unchecked, the buffer being its stacked block's (todo: a buffer inside a repeated
     block), so that arm's dead parameters go unchecked."""
