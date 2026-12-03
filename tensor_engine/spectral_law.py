@@ -170,14 +170,15 @@ def _gamma_moment(shape: float, power: float) -> float:
 
 
 def moment_bounds(shape: float, power: float) -> tuple[float, float]:
-    """The ends of E x^power over every law on x >= 0 of mean 1 and variance 1 / shape, ``power`` in [0, 2]: 1 and
-    (1 + 1 / shape)^(power - 1), log E x^p being convex in p (Lyapunov) and fixed at p = 1 and 2. A Gamma's moment
-    lies between them; two moments give no ends outside [0, 2], but for a fixed x (an infinite shape: 1)."""
+    """An enclosure of E x^power over every law on x >= 0 of mean 1 and variance 1 / shape, ``power`` in [0, 2]: 1
+    and (1 + 1 / shape)^(power - 1), log E x^p being convex in p (Lyapunov) and fixed at p = 1 and 2; at p = 2 the
+    second moment itself, 1 + 1 / shape. A Gamma's moment lies inside; two moments enclose nothing outside [0, 2],
+    but for a fixed x (an infinite shape: 1)."""
     if math.isinf(shape):
         return 1.0, 1.0
     if not 0 <= power <= 2:
         raise ValueError(f"a mean and a variance enclose E x^p for p in [0, 2] only, not p = {power:g}")
-    ends = (1.0, (1 + 1 / shape) ** (power - 1))
+    ends = (1.0 if power < 2 else 1 + 1 / shape, (1 + 1 / shape) ** (power - 1))
     return min(ends), max(ends)
 
 

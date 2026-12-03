@@ -42,7 +42,9 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   sides (16 x 16, three seeds of 200,000), a Gamma at the mean and variance the kurtosis fixes 0.6-0.8% below, both
   inside the two-moment enclosure. The power step clamped that reading into the Gaussian ensemble's enclosure (one
   magnitude: 15.53 for the exact 16): it now holds the sides' own. Over several uses the forms mix a side's
-  coordinates: refused for a side not Gaussian.
+  coordinates: refused for a side not Gaussian. The kurtosis fixes the variance for uncorrelated squares only:
+  16 signs times one shared scale (0 or sqrt 2: a rows' atom, kurtosis 2) have mean norm 0.707 of the RMS one,
+  under the enclosure's 0.970, so a side whose coordinates the law ties is refused.
 - **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
   moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
   bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's

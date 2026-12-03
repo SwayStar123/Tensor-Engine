@@ -109,6 +109,13 @@ def _probed_norm(kurt: float):
     return SC.gradient_spectrum(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x))
 
 
+def _tied_norm(tied: bool):
+    """`SC.gradient_spectrum` of one use on 8 x 8 whose inputs, of kurtosis 2, zero a whole row at once where
+    ``tied``."""
+    x = SC.Stat(1.0, kurt=2.0, row_atom=SC.PointMass(0.5, zero=True) if tied else None)
+    return SC.gradient_spectrum(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x))
+
+
 def _use_laws(*law):
     """`SC.use_law` of both sides of `_dense_law`."""
     law = _dense_law(*law)
@@ -209,7 +216,9 @@ PLANTS = {
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
     "tensor_engine.step_constants:Readings.__getitem__": guards(
         _reading, ("rms", 3.0), [("rms", 6.0), ("greedy", 1.8)], FirstStepRefused),
-    "tensor_engine.step_constants:_single_norms": guards(_probed_norm, (3.0,), [(6.0,), (1.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:_single_norms": (
+        *guards(_probed_norm, (3.0,), [(6.0,), (1.0,)], FirstStepRefused),
+        *guards(_tied_norm, (False,), [(True,)], FirstStepRefused)),
     "tensor_engine.step_constants:gain_bounds": (
         *guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
         *guards(_gain_bounds, (0.5, 1, 6.0), [(2.5, 1, 6.0)], FirstStepRefused)),

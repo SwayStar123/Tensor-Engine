@@ -1020,9 +1020,9 @@ ASSUMPTION_DISPOSITIONS = {
                                "the greedy lr"),
     "rank-one norm at a side's kurtosis": ("approximation, enclosed — one use's squared norms have their mean "
                                            "and variance from each side's kurtosis (coordinates' squares "
-                                           "uncorrelated); the Gamma read at them and every law's moment lie "
-                                           "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
-                                           "in Lean"),
+                                           "uncorrelated; a declared tie refuses); the Gamma read at them and "
+                                           "every law's moment lie inside `spectral_law.moment_bounds`' two-moment "
+                                           "enclosure (Lyapunov), not in Lean"),
     "uses' inputs white at the read": ("approximation, no error bound — a parameter's rms, curvature and greedy lr "
                                        "read its inputs' coordinates as i.i.d. at the uses' correlations; behind a "
                                        "layer that is not an i.i.d. draw the realised correlations of that layer's "
