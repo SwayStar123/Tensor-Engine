@@ -979,11 +979,14 @@ def _named(d) -> dict[str, tuple[set[str], tuple[str, ...]]]:
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     derived = derive_for(graph, ADAM)
-    # the conflicts stability proves name fully witnessed rows; nothing is left open on a refused ray, only the norms'
-    # own changes (no witnessed term) on the width's order point, which moves no rule for them
+    # the conflicts stability proves name fully witnessed rows; the norms' own changes (no witnessed term) are met at
+    # their bound by the order's point on every ray, the refused ones too (kept there beside the conflict), moving no
+    # rule
     assert not any(item.partial for c in derived.desiderata_conflicts.values() for item in c.conflict.desiderata)
+    assert set(derived.desiderata_conflicts) == {"depth=1", "depth=1, width=1"}
+    norms = {f"{name}'s own change is not below its init scale" for name in ("q_norm", "k_norm")}
     assert {ray: ({item.why for item in opening.items}, opening.moved) for ray, opening in derived.opened.items()} == {
-        "width=1": ({f"{name}'s own change is not below its init scale" for name in ("q_norm", "k_norm")}, frozenset())}
+        ray: (norms, frozenset()) for ray in ("depth=1", "width=1", "depth=1, width=1")}
     # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
     assert derived.params["q_norm"].sigma == derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 4))
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))

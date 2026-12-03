@@ -276,7 +276,7 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     own = "mid.norm's own change is not below its init scale"
     assert _derived(opened)
     assert {ray: {item.why for item in opening.items} for ray, opening in opened.opened.items()} == {
-        ray: {own, split} if "outer" in ray else {own} for ray in (
+        ray: {own, split} if ray in ("outer=1", "depth=1, outer=1") else {own} for ray in (
             "depth=1", "inner=1", "outer=1", "depth=1, inner=1", "depth=1, outer=1", "inner=1, outer=1")}
 
 
