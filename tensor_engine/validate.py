@@ -74,8 +74,8 @@ from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_bra
                                parameterize)
 from .index_maps import position_map
 from .primitives import PRIMITIVES, of
-from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps, premised_base,
-                              weights_logits)
+from .primitives.base import (Premise, branch_stated, floor_bound, introduced_premises, lower_premises, other_eps,
+                              premised_base, weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import SelectionTail, eps_selections, selects_every_member
 from .rules import reselects, update_gains
@@ -1968,8 +1968,9 @@ class Evidence(NamedTuple):
 def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (off: its mean moment off the
     side of eps its rule reads, `floor_bound`, as `floor_branch` compares it; below: a row at or below the larger of
-    its executed and traced eps, which a premised location was placed against, or NaN; unread: rows `_moments`
-    cannot read, no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
+    its executed and traced eps, which a premised location was placed against, or non-finite; unread: rows `_moments`
+    cannot read, no evidence either way; strays: a row off that side or non-finite, not shown on its branch row by
+    row)."""
     off, below, unread, strays = set(), set(), set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
@@ -1981,9 +1982,9 @@ def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
         mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
         if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
             off.add(op.output.name)
-        if any(bool(((m <= max(eps, traced)) | m.isnan()).any()) for m, eps, traced in found):
+        if any(bool(((m <= max(eps, traced)) | ~m.isfinite()).any()) for m, eps, traced in found):
             below.add(op.output.name)
-        if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | m.isnan()).any())
+        if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | ~m.isfinite()).any())
                for m, eps, traced in found):
             strays.add(op.output.name)
     return Evidence(off, below, unread, strays)
@@ -4980,7 +4981,7 @@ def _both(at_base: CheckReading, at_build: CheckReading) -> CheckReading:
 
 def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckReading:
     """Per source of a ``check`` premise a location rests on, each seed's smallest ratio, over every tensor introducing
-    it (its `premised_base` rests on it, no input of its producer's does) at each execution at the build ``model``
+    it (`introduced_premises`: each premised value its own obligation) at each execution at the build ``model``
     executes, of the executed RMS to its premised value (off the base build moved there by the tensor's derived
     forward exponent, the location's own extrapolation), and of the RMS of the mean over the dims the reading keeps a
     mean over (its ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the
@@ -4995,9 +4996,7 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     unmeasured: dict[str, str] = {}
     for t in graph.tensors.values():
         base = premised_base(t, graph)
-        upstream = set() if t.producer is None else {
-            p for x in t.producer.inputs if (b := premised_base(x, graph)) is not None for p in b.premises}
-        for p in set(sources) & (set() if base is None else base.premises) - upstream:
+        for p in set(sources) & introduced_premises(t, graph):
             consumer = next((op for op in graph.ops if t in op.inputs), None)
             layout = layout_of(t) or ("batch", "positions", *t.dims)     # the executor's (`layout_of`)
             exponent = model.derivation.forward[t.name]

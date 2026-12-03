@@ -217,12 +217,12 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         """An executed mixing whose producer bounds the mean's per-block share by its logits' range
         (`MixingBound.retention`, claims.STREAM_MEAN_RETENTION): as `keeps_stream_moment` reads it, where the structure
         keeps the share (`retains_along`), for a stream whose start's spread is bounded (`Stream.base_value`)."""
-        axis = self.retains_along(op)
-        if axis is None or not self._bounds_mean(op, base):
+        bound = self._retaining(op)
+        if bound is None or not self._bounds_mean(op, base):
             return None
-        mixing = op.inputs[1]
+        axis = op.attrs["copy_axis"]
         return Retention(Base(base.value, AT_LEAST, mean_over=frozenset({axis})), SINKHORN_RANGE_CHECK,
-                         mixing.producer.output.name, self._mixing_bound(op).retention, axis)
+                         op.inputs[1].producer.output.name, bound.retention, axis)
 
     def retains_along(self, op):
         """Its copy axis where the mixing is not exactly doubly stochastic (such a mixing keeps the mean itself,
@@ -230,13 +230,18 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         write coefficients are nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2) and
         the branch is centred given the stream, the mixing and the coefficients (`centred_write`): each block then keeps
         the spread invariant (claims.STREAM_MEAN_RETENTION)."""
+        return None if self._retaining(op) is None else op.attrs["copy_axis"]
+
+    @classmethod
+    def _retaining(cls, op):
+        """The mixing's bound where the update keeps a share (`retains_along`), else None."""
         stream, mixing, write, branch = op.inputs
-        bound = self._mixing_bound(op)
+        bound = cls._mixing_bound(op)
         if (op.attrs["doubly_stochastic"] or bound is None or bound.retention is None
                 or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
                 or centred_write(branch, stream, mixing, write) is None):
             return None
-        return op.attrs["copy_axis"]
+        return bound
 
     @staticmethod
     def _mixing_bound(op):

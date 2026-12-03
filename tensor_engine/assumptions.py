@@ -1932,6 +1932,12 @@ def lower_premise(check: str, name: str, premises: list) -> Stated:
     raise ValueError(f"{name}: no premise is checked by {check!r}")
 
 
+# where a base value's premise is read (`validate.premise_readings`)
+AT_BOTH_BUILDS = ("It places this crossover's location from the base build's value, applied at another build: it is "
+                  "read at init at the base build and at the build applying it (there the value moved by its derived "
+                  "exponent), on the inputs read; nothing past them or past init is shown.")
+
+
 def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a multi-stream residual's mean rests on
     (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H*."""
@@ -1940,21 +1946,22 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
                   f"{name}: at the base build every executed logit Z of {bounds} has |Z| <= H*, the edge of the range "
                   "where the spread invariant holds and the stream's mean keeps at least 1/2 of its start's mean "
                   "square over the base build's blocks (claims.STREAM_MEAN_RETENTION, claims.SINKHORN_ROW_DEFECT), so "
-                  "the stream's base value is at least its start's times sqrt(1/2), held as executed there. It "
-                  "places this crossover's location only, which reads the base build's base value: it is confirmed on the base build, "
-                  "whatever build the location is applied at.", check=SINKHORN_RANGE_CHECK)
+                  "the stream's base value is at least its start's times sqrt(1/2), held as executed there. "
+                  f"{AT_BOTH_BUILDS}", check=SINKHORN_RANGE_CHECK)
 
 
 def pool_output_floored(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a softmax pool's lower base value rests on
     (`primitives.pool.Pool.base_value`): its executed output's RMS."""
+    from .primitives.pool import LOGIT_SHARE
     floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
     return Stated("pool output at its premised base value",
                   f"{name}: at the base build the executed pooled outputs {floors} have RMS at least the lower base "
-                  "value read (claims.POOLED_BASE_LOWER bounds its Gaussian population moment, which no sampled input "
-                  "RMS certifies for the executed weights). It places this crossover's location only, which reads the "
-                  "base build's base value: it is confirmed on the base build, whatever build the location is applied "
-                  "at.", check=POOL_OUTPUT_CHECK)
+                  f"value read, claims.POOLED_BASE_LOWER at values and logits keeping a declared share {LOGIT_SHARE:g} "
+                  "of their base RMS. That claim bounds a population moment over Gaussian logit-map entries (the "
+                  "logits given the input Gaussian; under another `init_law.InitLaw` only this check confirms it), "
+                  f"which no sampled input RMS certifies for the executed weights. {AT_BOTH_BUILDS}",
+                  check=POOL_OUTPUT_CHECK)
 DIVISOR_ROWS_AT_BUILD = Stated(
     "divisor rows above eps at the build",
     "A floored divisor whose crossover has no derived location is on its eps-free base branch at a build where every "

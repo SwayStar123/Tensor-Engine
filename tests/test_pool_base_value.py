@@ -183,10 +183,11 @@ def test_a_one_slot_pool_keeps_its_values_base():
     assert declared_base(out, g) == declared_base(values, g)
 
 
-def _checked(ratio=2, overlap=False, output_factor=1.0, cancelling=False):
+def _checked(ratio=2, overlap=False, output=None, cancelling=False):
     """`pool_output_floor` of a pool whose output feeds a floored norm through s (so its location rests on the
-    premise), the executed output s reads scaled by ``output_factor``. ``cancelling``: Codex's counterexample, the
-    pool executing values +1, -1 over each block at equal logits 1, each RMS above its floor, so its output is 0."""
+    premise), the executed output s reads mapped by ``output`` (None: as executed). ``cancelling``: Codex's
+    counterexample, the pool executing values +1, -1 over each block at equal logits 1, each RMS above its floor, so
+    its output is 0."""
     g, out, _, _ = _graph(ratio, overlap)
     g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
            CROSS_ENTROPY)
@@ -208,7 +209,7 @@ def _checked(ratio=2, overlap=False, output_factor=1.0, cancelling=False):
         def read(op, i, xs):
             if op.output.name != "s":
                 return xs
-            return (outs[i] if cancelling else xs[0] * output_factor, *xs[1:])
+            return (outs[i] if cancelling else xs[0] if output is None else output(xs[0]), *xs[1:])
         return {op: [(read(op, i, xs), w, ctx) for i, (xs, w, ctx) in enumerate(execs)]
                 for op, execs in found.items() if op in ops}
     return pool_output_floor(Replayed(d, executions), seeds=SEEDS), d, executions
@@ -222,14 +223,49 @@ def test_the_pool_output_check_confirms_its_executed_output_and_refutes_a_shrunk
     (found,) = kept.margins.values()
     assert kept.confirmed and not kept.unmeasured
     factor = 0.9 / max(found)
-    (shrunk,) = (scaled := _checked(ratio, overlap, factor)[0]).margins.values()
+    (shrunk,) = (scaled := _checked(ratio, overlap, lambda x: factor * x)[0]).margins.values()
     assert shrunk == pytest.approx(tuple(factor * m for m in found), rel=1e-9) and not scaled.confirmed
 
 
 def test_a_non_finite_pool_output_refutes_its_premise():
     """A NaN output is no evidence the floor holds: refuted, never skipped."""
-    reading = _checked(output_factor=math.nan)[0]
+    reading = _checked(output=lambda x: x * math.nan)[0]
     assert reading.refuted and all(math.isnan(m) for ms in reading.margins.values() for m in ms)
+
+
+def test_a_pool_output_with_an_infinite_entry_refutes_its_premise():
+    """One +inf entry, no NaN: its RMS is infinite, above any floor, yet no evidence the floor holds: refuted."""
+    def infinite(x):
+        x = x.clone(memory_format=torch.contiguous_format)
+        x.view(-1)[0] = math.inf
+        return x
+    reading = _checked(output=infinite)[0]
+    assert reading.refuted and all(math.isnan(m) for ms in reading.margins.values() for m in ms)
+
+
+def test_the_pool_premise_a_location_rests_on_names_its_share_and_its_gaussian_law():
+    """The stated premise (`assumptions.pool_output_floored`) names `LOGIT_SHARE` and the Gaussian logit-map law the
+    claim's population moment is read under."""
+    g, out, _, _ = _graph(2)
+    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
+           CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    (premise,) = {s for c in d.crossovers["forward", "n"] for s in c.under if s.check == POOL_OUTPUT_CHECK}
+    assert premise in d.stated
+    assert f"share {LOGIT_SHARE:g}" in premise.statement and "Gaussian logit-map entries" in premise.statement
+
+
+def test_a_pool_bound_below_the_float_range_places_no_location():
+    """Two slots at logit base RMS 0.04: log 2 / (`LOGIT_SHARE` 0.04) > 30, so `tail_mean` underflows to 0 and the pool
+    gets no base value; the positive-eps norm its width-scaled output feeds derives, its crossover unlocated."""
+    g, out, _, logits = _graph(2)
+    logits.producer.attrs["base_factor"] = 0.04 / declared_base(logits, g).value
+    assert tail_mean(LOGIT_SHARE * 0.04, math.log(2)) == 0.0
+    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
+           CROSS_ENTROPY)
+    assert premised_base(out, g) is None
+    found = derive_for(g, ADAM).crossovers["forward", "n"]
+    assert found and all(c.crossover is None for c in found)
 
 
 def test_a_pool_whose_output_cancels_is_refuted_though_its_values_and_logits_keep_their_floors():

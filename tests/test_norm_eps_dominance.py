@@ -2029,6 +2029,14 @@ def test_an_unbounded_branch_end_exports_as_strict_json():
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
 
 
+def test_a_base_value_whose_square_underflows_places_no_crossover():
+    """A norm's input at base value 1e-170, its square below the float range: eps over it is no finite ratio, so the
+    derivation leaves the crossover unlocated (None) instead of dividing by zero or building Fraction(inf)."""
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-170), ADAM)
+    found = d.crossovers["forward", "norm"]
+    assert found and all(c.crossover is None for c in found)
+
+
 def test_the_float64_executor_reads_the_premise_at_the_traced_default_eps():
     """Traced in float32 (default eps 2^-23, h's rows at 2^-30 below it), the float64 executor's own eps 2^-52 does
     not confirm the premise: it is read against the larger of the two."""
@@ -2662,16 +2670,19 @@ def _replayed_logits(d, value: float):
                                 seeds=1)
 
 
-def _sublayer(g, X, prefix: str, write: str = "sigmoid", centred: bool = False, branch_factor: float = 1.0):
+def _sublayer(g, X, prefix: str, write: str = "sigmoid", centred: bool = False, branch_factor: float = 1.0,
+              mixing=None):
     """One mHC sublayer on stream X (n, d): sigmoid read, ``write`` gate (``centred``: layer-normalised over the
-    copies, zero mean), Sinkhorn mixing (eps 1e-6) of logits scaled by 0.05, an MLP branch times ``branch_factor``."""
+    copies, zero mean), Sinkhorn mixing (eps 1e-6) of logits scaled by 0.05 (or ``mixing``), an MLP branch times
+    ``branch_factor``."""
     n, d = X.dims
     xh = g.norm(X, prefix + "xh", gain=False)
 
     def gate(dims, name):
         return g.bias(g.linear(xh, dims, "W_" + prefix + name), "S_" + prefix + name, zero_init=True)
-    mixing = g.sinkhorn(g.scale(gate((n, n), "res"), ONE, prefix + "alpha", base_factor=0.05), n, n, prefix + "B",
-                        eps=1e-6)
+    if mixing is None:
+        mixing = g.sinkhorn(g.scale(gate((n, n), "res"), ONE, prefix + "alpha", base_factor=0.05), n, n, prefix + "B",
+                            eps=1e-6)
     h = g.norm(g.mix(g.act(gate((n,), "pre"), "sigmoid", name=prefix + "A"), X, n, prefix + "read"), prefix + "ln")
     branch = g.linear(g.act(g.linear(h, d, prefix + "W_up"), "relu", name=prefix + "act"), d, prefix + "W_down")
     if branch_factor != 1.0:
@@ -2766,15 +2777,32 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
     assert spread / mean <= n.base_size * (n.base_size - 1)
 
 
-def _collapsed_chain(collapse: float):
+def _shared_chain(depth2: int) -> Graph:
+    """`_two_updates`' chained streams, the second of ``depth2`` base blocks, both mixed by one Sinkhorn (eps 1e-6) of
+    zero-initialised logits computed before them (so computed once, `roles.blocks`); the final norm L2 with eps 1e-6,
+    its crossover located under both streams' premises."""
+    g = Graph()
+    vocab, n, d = g.dim("vocab", base_size=64), g.dim("n", base_size=4), g.dim("d", base_size=32, width=1)
+    embedded = g.linear(g.input("tokens", vocab), d, "embed")
+    logits = g.bias(g.linear(embedded, (n, n), "W_B", zero_init=True), "S_B", zero_init=True)
+    mixing = g.sinkhorn(logits, n, n, "B", eps=1e-6)
+    X = g.stream(g.expand(embedded, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
+    X = _sublayer(g, X, "a", mixing=mixing)
+    X = _sublayer(g, g.stream(X, "stream2", depth=Mono.of(depth=1)), "c", mixing=mixing)
+    g.base_depths.update(stream=BLOCKS, stream2=depth2)
+    g.loss(g.linear(g.norm(X, "out", gain=False, kind="l2", eps=1e-6), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _collapsed_chain(collapse: float, shared: bool = False):
     """`sinkhorn_logit_range` of the chained stream (its final norm L2 with eps 1e-6, so its crossover is located under
-    both premises) on its executions with the second stream as every op reads it times ``collapse``."""
+    both premises; ``shared``: `_shared_chain` at equal depths) on its executions with the second stream as every op
+    reads it times ``collapse``."""
     from tensor_engine.validate import sinkhorn_logit_range
-    g = _two_updates("chained")
+    g = _shared_chain(BLOCKS) if shared else _two_updates("chained")
     g.tensors["out"].producer.attrs.update(norm_kind="l2", eps=1e-6)
     d = derive_for(g, ADAM)
-    shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), {"stream": BLOCKS, "stream2": BLOCKS}, batch=4, seq=4,
-                           inputs_are_data=True)
+    shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), dict(g.base_depths), batch=4, seq=4, inputs_are_data=True)
     stream2 = d.graph.tensors["stream2"]
 
     def executions(ops, seed):
@@ -2792,6 +2820,18 @@ def test_a_chained_stream_whose_executed_mean_collapses_refutes_its_sinkhorn_tho
     assert set(found.margins) == {"aB", "cB"} and not found.unmeasured
     assert found.held == ({"aB", "cB"} if collapse == 1.0 else {"aB"})
     assert dict(found.failures) == ({} if collapse == 1.0 else {"cB": "stream below its premised value"})
+
+
+@pytest.mark.parametrize("collapse", [1.0, 1e-3])
+def test_each_equal_depth_stream_sharing_a_sinkhorn_reads_its_own_value(collapse):
+    """Two chained streams of equal depth mixed by one zero-logit Sinkhorn introduce equal premises (one source, one
+    bound), yet each premised value is its own obligation: both streams' values are read every block, and the second
+    shrunk 1e3 below its premised value refutes the Sinkhorn though the first's holds and every logit is 0."""
+    found = _collapsed_chain(collapse, shared=True)
+    assert set(found.margins) == {"B"} and not found.unmeasured
+    assert len(found.margins["B"]) == 1 + 2 * BLOCKS        # its one execution's logits, then each stream per block
+    assert found.held == ({"B"} if collapse == 1.0 else set())
+    assert dict(found.failures) == ({} if collapse == 1.0 else {"B": "stream below its premised value"})
 
 
 @pytest.mark.parametrize("second", ["residual chained", "tanh chained", "linear chained"])
@@ -3073,8 +3113,8 @@ def test_a_refuted_inherited_floor_premise_is_not_held_over():
 @pytest.mark.parametrize("eps,rest,first,clean", [(1e-2, 1e-3, 10.0, 1.0), (1.0, 1e-3, 1.5, 1e-3)])
 def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, clean):
     """A norm on its eps-free branch (eps 1e-2) or floor-bound one (eps 1), rows of RMS ``rest`` but the first's
-    ``first``: the mean moment reads on the branch, some row is off it, so the divisor is a stray; a NaN row is a stray
-    and below eps; every row at ``clean``, on its side, none is."""
+    ``first``: the mean moment reads on the branch, some row is off it, so the divisor is a stray; a NaN or overflowed
+    row is a stray and below eps; every row at ``clean``, on its side, none is."""
     from tensor_engine.primitives.base import floor_bound
     from tensor_engine.validate import _evidence
     g = Graph()
@@ -3088,20 +3128,31 @@ def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, cl
         return _evidence(g, {"x": [rows]})
     off, _, unread, strays = read(rest, first)
     assert not off and strays == {"n"} and not unread
-    _, below, _, strays = read(clean, math.nan)
-    assert below == strays == {"n"}     # a NaN row is no row above eps (`Evidence.above_eps`)
+    for broken in (math.nan, math.inf):     # no non-finite row is above eps (`Evidence.above_eps`) or on a branch
+        _, below, _, strays = read(clean, broken)
+        assert below == strays == {"n"}
     off, _, _, strays = read(clean, clean)
     assert not off and not strays
 
 
-def test_a_sinkhorn_under_several_premises_is_checked_against_the_tightest(monkeypatch):
-    """One Sinkhorn may carry premises of different bounds (a mixing shared by streams of different base depths): the
-    check reads its margin against the smallest, never the last one sorted (break-it on the chained stream rule)."""
+def test_a_sinkhorn_shared_by_streams_of_different_depths_is_checked_against_the_tightest_bound():
+    """One Sinkhorn mixing chained streams of `BLOCKS` and 256 base blocks carries both streams' premises, of bounds
+    H*(256) < H*(BLOCKS) (below 128 blocks H* is the retention's domain edge): its executed logits replayed between the
+    two refute it, past the tighter bound though within the looser (break-it on the chained stream rule)."""
+    from functools import partial
+
     from tensor_engine import validate
-    d = _premised_mhc(logit_scale=0.05)
-    real = validate._premised
-    loose = _logit_range(d).margins["B"]
-    monkeypatch.setattr(validate, "_premised", lambda found: {
-        op: [*(p._replace(bound=p.bound / 4) for p in ps), *ps] for op, ps in real(found).items()})
-    logits = SEEDS * BLOCKS     # the logits' margins come first, then the streams' values', which no bound moves
-    assert _logit_range(d).margins["B"] == pytest.approx((*(m / 4 for m in loose[:logits]), *loose[logits:]))
+    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.primitives.stream import _largest_bound
+    d = derive_for(_shared_chain(256), ADAM)
+    tight, loose = (_largest_bound((partial(mean_retention, 4, 1e-6, 20),), blocks) for blocks in (256, BLOCKS))
+    assert {p.bound for ps in validate._premised(d).values() for p in ps if p.source == "B"} == {tight, loose}
+    shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), dict(d.graph.base_depths), batch=4, seq=4, inputs_are_data=True)
+    sinkhorn, h = d.graph.tensors["B"].producer, math.sqrt(tight * loose)
+
+    def executions(ops, seed):
+        return {op: [((torch.full_like(xs[0], h), *xs[1:]) if op is sinkhorn else xs, *rest) for xs, *rest in found]
+                for op, found in shipped.executions(ops, seed).items()}
+    found = validate.sinkhorn_logit_range(Replayed(d, executions), seeds=1)
+    assert found.margins["B"][0] == pytest.approx(tight / h) and tight / h < 1 < loose / h
+    assert dict(found.failures) == {"B": "logits past H*"}
