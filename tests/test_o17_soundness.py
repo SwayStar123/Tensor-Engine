@@ -287,6 +287,69 @@ def test_a_tied_terms_label_sets_the_crossings_constant():
     assert _within(high, constant, band) and _within(high, 20000 / (16 * crossing.ratio), band)
 
 
+def _tangent(fan):
+    """`scan_gaps`' R = n lifted by L = 16000 - 10000 / n against fan n^2: they meet where x (16000 - 10000 x) = fan,
+    x = 1 / n, twice below 6400, once (a double root at x = 0.8) at 6400 and never above it."""
+    return BaseCount("uses", "uses", Mono.of(width=1), 1), BaseCount("fan", "fan", Mono.of(width=2), fan)
+
+
+def _tangent_meetings(fan):
+    return lag_enclosure.meetings(scan_gaps.Lifted.lag_lift, True, Fraction(1), Fraction(1), fan, Fraction(2), None)
+
+
+@pytest.mark.parametrize("fan", [Fraction(6399), 6400 - Fraction(1, 10 ** 9)])
+def test_each_lifted_meeting_is_isolated_in_its_own_box(fan):
+    """Two meetings, each box isolated and holding exactly one of the exact ratios 10000 / (8000 +- sqrt(64e6 - 10^4
+    fan)) at 50 digits; at 6400 - 1e-9 they are 8e-7 apart (the merged search returned seven boxes)."""
+    with mp.workdps(50):
+        root = mp.sqrt(64 * 10 ** 6 - 10000 * _mp(fan))
+        exact = [10000 / (8000 + sign * root) for sign in (1, -1)]
+        found = _tangent_meetings(fan)
+        assert len(found) == 2 and all(m.isolated for m in found)
+        assert all(sum(_mp(m.box.lo) <= r <= _mp(m.box.hi) for r in exact) == 1 for m in found)
+
+
+@pytest.mark.parametrize("fan", [Fraction(6400), 6400 + Fraction(1, 10 ** 12)])
+def test_a_double_or_unsplit_near_tangent_meeting_is_refused_as_unresolved(fan):
+    """A double root (6400), and no root closer to the tangency than the enclosures split (6400 + 1e-12): each box is
+    unresolved, and the crossings refuse rather than read it as a meeting."""
+    found = _tangent_meetings(fan)
+    assert found and not any(m.isolated for m in found)
+    with pytest.raises(DerivationError, match="zero, one or several times"):
+        _lifted_crossings.__wrapped__("width", Fraction(1), _tangent(fan), scan_gaps.Lifted(), 1)
+
+
+def test_no_meeting_just_past_the_tangency_reads_no_crossing():
+    """At 6400 + 1e-9 R L stays below the fan everywhere, so R's exponent holds on the whole ray: no crossing (the
+    merged search kept a box there and read two)."""
+    fan = 6400 + Fraction(1, 10 ** 9)
+    assert _tangent_meetings(fan) == []
+    assert _lifted_crossings.__wrapped__("width", Fraction(1), _tangent(fan), scan_gaps.Lifted(), 1) == ()
+
+
+def test_a_tie_with_r_over_the_final_meeting_leaves_its_constant_undetermined():
+    """`scan_gaps`' L = 16000 - 10000 / n: R = n meets the fan nextafter(8000, 0) n just below 1.25, R L meets the cap
+    10000 at 1.25 and the fan meets it an ulp above. The final crossing is the fan's with the cap (constant 1), but R
+    L is within the enclosures over that meeting's box, so its pair is not certified: the constant is undetermined
+    (it was L = 8000, read where the stretch's middle names R)."""
+    n, fan = Mono.of(width=1), Fraction(math.nextafter(8000, 0))
+    terms = (BaseCount("uses", "uses", n, 1), BaseCount("fan_in", "fan", n, fan),
+             BaseCount("cap", "cap", Mono.of(), 10000))
+    ((crossing, constant),) = _lifted_crossings.__wrapped__("width", Fraction(0), terms, scan_gaps.Lifted(), 1)
+    assert (crossing.holds, constant) == ("above", None) and Fraction(crossing.ratio) >= 10000 / fan
+
+
+def test_a_certified_pair_names_its_crossings_counts_and_constant():
+    """The same with the fan at 7000 n: it meets the cap at 10/7, well past R L's meetings, so the pair (fan, cap) is
+    certified over its box: constant 1."""
+    n = Mono.of(width=1)
+    terms = (BaseCount("uses", "uses", n, 1), BaseCount("fan_in", "fan", n, 7000),
+             BaseCount("cap", "cap", Mono.of(), 10000))
+    ((crossing, constant),) = _lifted_crossings.__wrapped__("width", Fraction(0), terms, scan_gaps.Lifted(), 1)
+    assert (crossing.holds, crossing.counts, constant) == ("above", terms[1:], 1.0)
+    assert Fraction(crossing.ratio) >= Fraction(10, 7)
+
+
 def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
     """No momentum: L = 1, so R = 2^20 n meets 2^12 n^(5/4) at exactly n = 2^32, past the old R = 2^40 cutoff. A
     regression check only (master also closed-formed a constant lift there, off by its float exp); the plant for the

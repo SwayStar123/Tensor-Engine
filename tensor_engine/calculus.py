@@ -1887,16 +1887,18 @@ def _met(a: BaseCount, b: BaseCount, axis: str) -> I:
 
 @functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
-                      transform: Transform, which: int) -> tuple[tuple[RankCrossing, float], ...]:
+                      transform: Transform, which: int) -> tuple[tuple[RankCrossing, float | None], ...]:
     """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
     R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_lift`; each with its
-    constant (L at it where R is one of its terms, else 1). Every meeting is enclosed in a ratio box (`meetings`, closed
-    form between fixed terms); a box ends a stretch on its safe side. The first stretch of ``derived`` ends in a "below"
-    crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). A term of R's
-    own exponent is no meeting: a crossing's counts are the mins at the middles of the stretches beside it, which may
-    name R where that term is the smaller at the crossing (or the reverse). Refused where the lift is not derived over
-    R's range: R below one direction per lag (the lift's model needs R >= 1) or no lift; and where a meeting may lie
-    past the float range (no float ratio holds it)."""
+    constant (L at it where R is one of its terms, else 1). Every meeting is isolated in a ratio box (`meetings`,
+    closed form between fixed terms); a box ends a stretch on its safe side. The first stretch of ``derived`` ends in a
+    "below" crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). A
+    crossing's counts are the mins at the middles of the stretches beside it, with its term of R's class (of
+    ``derived`` or not) R where R is that class's only term that may be least over the meeting's box, and not R where
+    R cannot be; else (a term of R's own exponent is no meeting, so it may tie R L there) the constant is undetermined
+    (None) unless L is exactly 1. Refused where the lift is not derived over R's range: R below one direction per lag
+    (the lift's model needs R >= 1) or no lift; where a meeting is unresolved (`Meeting.isolated`); and where a
+    meeting may lie past the float range."""
     if not all(math.isfinite(term.base) for term in terms):    # boundary: float — a float base count's finiteness
         raise DerivationError(f"lifted crossings along {axis}: a non-finite base count in {terms}")
     uses, lift = terms[0], transform.lag_lift
@@ -1907,8 +1909,12 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     if e_r >= 0 and all(e == derived for e in exponents):
         return ()
     r_one = _met(uses, _ONE_TERM, axis) if e_r < 0 else None         # where R = 1
-    boxes = [box for other, e in zip(terms[1:], exponents[1:]) if e != e_r      # a tie in exponent changes no exponent
-             for box in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
+    found = [meeting for other, e in zip(terms[1:], exponents[1:]) if e != e_r  # a tie in exponent changes no exponent
+             for meeting in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
+    if unresolved := [meeting.box for meeting in found if not meeting.isolated]:
+        raise DerivationError(f"lifted crossings along {axis} of {terms}: R L may meet a term zero, one or several "
+                              f"times in the ratio box {unresolved[0]} (a double root or an unsplit near-tangency)")
+    boxes = [meeting.box for meeting in found]
     for i, (a, e_a) in enumerate(zip(terms[1:], exponents[1:])):
         for b, e_b in zip(terms[i + 2:], exponents[i + 2:]):
             if e_a != e_b and a.base != b.base:
@@ -1927,14 +1933,17 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         value = ends.high if which == 1 else ends.low
         return I(Decimal(value[0]), Decimal(value[1]))
 
-    mins, holds = [], []
-    for lo, hi in zip(points, points[1:] + ([] if r_one is not None else [INF])):
-        uncertain = any(box.lo < hi and lo < box.hi for box in boxes)
-        ratios = I(lo, hi) if uncertain else (I.of((Fraction(lo) + Fraction(hi)) / 2) if hi < INF else I.of(2 * lo))
+    def least(ratios: I) -> list[tuple[BaseCount, Fraction]]:     # the terms that may be the min over ``ratios``
         values = [_scaled(term.base, ratios, e) * (lifted(ratios) if term is uses else I(DECIMAL_ONE, DECIMAL_ONE))
                   for term, e in zip(terms, exponents)]
         ceiling = min(value.hi for value in values)
-        possible = [(term, e) for term, e, value in zip(terms, exponents, values) if value.lo <= ceiling]
+        return [(term, e) for term, e, value in zip(terms, exponents, values) if value.lo <= ceiling]
+
+    mins, holds = [], []
+    for lo, hi in zip(points, points[1:] + ([] if r_one is not None else [INF])):
+        uncertain = any(box.lo < hi and lo < box.hi for box in boxes)
+        possible = least(I(lo, hi) if uncertain else (I.of((Fraction(lo) + Fraction(hi)) / 2) if hi < INF
+                                                       else I.of(2 * lo)))
         holds.append(all(e == derived for _, e in possible))
         mins.append(next((term for term, e in possible if e != derived), possible[0][0]))
     if r_one is not None:
@@ -1942,12 +1951,22 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         holds.append(False)
 
     def crossing(i, side):      # at points[i], between the min terms of segments i - 1 and i
-        before, after = mins[i - 1], mins[i]
-        other = Fraction((after if side == "below" else before).size.get(axis))
-        c = RankCrossing(axis, side, derived, other, float_bound(points[i], side == "above"), (before, after))
-        if uses not in c.counts or _ONE_TERM in c.counts:
-            return c, 1.0  # boundary: float — the crossing's lift constant (R = 1: unlifted)
-        value = lifted(I(points[i], points[i]))
+        counts, point = [mins[i - 1], mins[i]], points[i]
+        mates = []      # the terms of R's class (of ``derived`` or not) that may be least over the meeting's box
+        if _ONE_TERM not in counts:
+            around = [box for box in boxes if box.lo <= point <= box.hi]
+            meeting = I(min(b.lo for b in around), max(b.hi for b in around)) if around else I(point, point)
+            mates = [term for term, e in least(meeting) if (e == derived) == (e_r == derived)]
+            ours = 0 if (e_r == derived) == (side == "below") else 1        # the side of R's class
+            if mates == [uses] or counts[ours] is uses and mates and uses not in mates:
+                counts[ours] = mates[0]     # R surely is, or is not, the term of its class that meets
+        other = Fraction(counts[side == "below"].size.get(axis))
+        c = RankCrossing(axis, side, derived, other, float_bound(point, side == "above"), tuple(counts))
+        if uses not in mates:
+            return c, 1.0  # boundary: float — the crossing's lift constant (R = 1, or R not least there: unlifted)
+        value = lifted(I(point, point))
+        if mates != [uses]:         # R or a term of its class meets: L or 1
+            return c, 1.0 if value.lo == value.hi == DECIMAL_ONE else None  # boundary: float — L is exactly 1
         return c, float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)
 
     if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
@@ -1991,6 +2010,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
     return RankReading(rank, size, min(count.base for count in terms), limits, crossings, (*premises, LAG_LIFT),
                        lifted_by, tuple(terms), derived, geometry.input_set is not None and geometry.input_drifts)
+
 
 
 def _limit(terms, axis: str | None) -> BaseCount:

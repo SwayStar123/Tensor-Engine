@@ -45,6 +45,7 @@ from tensor_engine.tp import series
 from tensor_engine.tp.series import Families, Origin, Saturated, Series, base_points
 from tensor_engine.use_kernels import Uses
 from tensor_engine import validate as V
+from tests import scan_gaps
 from tests.plants import Plant, calls, guards, raiser
 from tests.plants.engine import product, vjp
 from tests.test_batch_duration import ranged
@@ -138,6 +139,25 @@ def _meet(case: str):
         return lag_enclosure.meetings(lift, True, 16, Fraction(-1 if case == "shrinking" else 1), 64, Fraction(2), None)
 
 
+def _tangent(fan):
+    """`scan_gaps`' lifted R = n against fan n^2: two meetings at 6399, a double root at 6400."""
+    return lag_enclosure.meetings(scan_gaps.Lifted.lag_lift, True, Fraction(1), Fraction(1), Fraction(fan),
+                                  Fraction(2), None)
+
+
+def _tangent_crossings(fan):
+    counts = (BaseCount("uses", "uses", Mono.of(width=1), 1), BaseCount("fan", "fan", Mono.of(width=2), fan))
+    return _lifted_crossings.__wrapped__("width", Fraction(1), counts, scan_gaps.Lifted(), 1)
+
+
+def _tied(fan):
+    """`scan_gaps`' lifted R = n, a fan n of R's exponent and a cap 10000: R ties the fan's meeting with the cap at
+    nextafter(8000, 0), not at 7000."""
+    n = Mono.of(width=1)
+    counts = (BaseCount("uses", "uses", n, 1), BaseCount("fan_in", "fan", n, fan), BaseCount("cap", "cap", ONE, 10000))
+    return _lifted_crossings.__wrapped__("width", Fraction(0), counts, scan_gaps.Lifted(), 1)
+
+
 def _pure_context(attribute: str):
     return getattr(_PureForwardContext(mlp().ops[0], "a planted theorem"), attribute)
 
@@ -163,11 +183,17 @@ HELPERS = {
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
         ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
-        ("cell budget",): DerivationError, ("shrinking",): ValueError}),
+        ("cell budget",): DerivationError, ("shrinking",): ValueError}) + (
+        Plant(lambda: _tangent(6400), lambda: _tangent(6399), lambda found: not any(m.isolated for m in found),
+              lambda found: all(m.isolated for m in found)),),
     "tensor_engine.calculus:_lifted_crossings": guards(
         _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
                                  (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError,
-                                 (Orthogonal(), 1e300): DerivationError}),
+                                 (Orthogonal(), 1e300): DerivationError}) + guards(
+        _tangent_crossings, (6399,), [(6400,)], DerivationError) + (
+        Plant(lambda: _tied(Fraction(math.nextafter(8000, 0))), lambda: _tied(7000),
+              lambda found: any(constant is None for _, constant in found),
+              lambda found: all(constant is not None for _, constant in found)),),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],

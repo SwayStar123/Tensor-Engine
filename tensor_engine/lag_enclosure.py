@@ -476,18 +476,25 @@ def _log_range(value: tuple[float, float]) -> I:
     return I(_log(value[0]).lo, _log(value[1]).hi)
 
 
+class Meeting(NamedTuple):
+    """A ratio box of `meetings`: ``isolated``, it holds exactly one meeting; else unresolved (none, one or several)."""
+    box: I
+    isolated: bool
+
+
 def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, other_base: Fraction,
-             other_exponent: Fraction, end: I | None) -> list[I]:
+             other_exponent: Fraction, end: I | None) -> list[Meeting]:
     """Ratio boxes covering every ratio in [1, ``end``] (None: unbounded) where R L = base ratio^exponent L, L the
     ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent (a different exponent: a
-    term of R's own exponent never changes the min's). Over log ratios s the gap
-    h = log(R L / other) is bisected: a cell is dropped where h at its midpoint exceeds its Lipschitz bound times the
-    half width, or, once narrow, where its own enclosure excludes zero; where h' excludes zero it is narrowed by
-    interval Newton; a narrow cell over which L is one value is decided in closed form (`linear`); a cell still holding
-    zero at relative width `_WIDTH` is kept. Kept boxes no farther apart than the wider of the two are merged: one box
-    per meeting, or around a near-tangency (a double root of h is not resolved: its box is returned). Refused past
-    `_CELLS` cells (each a lift enclosure, `LagLift.enclose`'s cost: a near-tie at momentum 0.999 can take a
-    minute)."""
+    term of R's own exponent never changes the min's). Over log ratios s the gap h = log(R L / other) is bisected: a
+    cell is dropped where h at its midpoint exceeds its Lipschitz bound times the half width, or, once narrow, where its
+    own or its mean-value enclosure excludes zero; where h' excludes zero it is narrowed by interval Newton; a narrow
+    cell over which L is one value is decided in closed form (`linear`); a cell still holding zero at relative width
+    `_WIDTH` is kept. A cell holds exactly one meeting where h' excludes zero and its Newton image lies strictly inside
+    it (h then changes sign over it), or where its closed-form meeting does; its kept boxes merge into one isolated
+    box. Any other kept box is unresolved (a double root of h, or a near-tangency the enclosures cannot split), as is
+    a merge of boxes of different cells. Refused past `_CELLS` cells (each a lift enclosure, `LagLift.enclose`'s cost:
+    a near-tie at momentum 0.999 can take a minute)."""
     if exponent < 0 and end is None:
         raise ValueError(f"lifted meeting of {base} x^{exponent} L: a shrinking R's ratios end at R = 1 (``end``)")
     sigma = exponent - other_exponent
@@ -495,8 +502,12 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
     c = log_base - _ln(other_base)
     limit = end.hi if end is not None else INF
 
-    def clipped(box):
-        return [I(max(ONE, box.lo), min(limit, box.hi))] if box.hi >= ONE and box.lo <= limit else []
+    def clipped(meeting: Meeting) -> list[Meeting]:      # within [1, limit]; a cut box may have lost its meeting
+        box = meeting.box
+        if box.hi < ONE or box.lo > limit:
+            return []
+        inside = I(max(ONE, box.lo), min(limit, box.hi))
+        return [Meeting(inside, meeting.isolated and inside == box)]
 
     def ends(e):
         return (e.high, e.high_slope) if high else (e.low, e.low_slope)
@@ -506,8 +517,8 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
                                    (Fraction(v), -1 / sigma)], up) for v in value for up in (False, True)]
         return I(Decimal(min(bounds)), Decimal(max(bounds)))
 
-    if lift.constant or exponent == 0:          # L fixed along the axis: one closed-form meeting
-        return clipped(root(ends(lift.enclose(*_point(1 / Fraction(base))))[0]))
+    if lift.constant or exponent == 0:          # L fixed along the axis: h is linear in s, one meeting
+        return clipped(Meeting(root(ends(lift.enclose(*_point(1 / Fraction(base))))[0]), True))
 
     def q_of(s: I) -> tuple[float, float]:
         q = exp(-(log_base + I.of(exponent) * s))
@@ -519,20 +530,27 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
         return (c + _log_range(value) + I.of(sigma) * s,
                 I.of(sigma) - I.of(exponent) * I(Decimal(slope[0]), Decimal(slope[1])))
 
-    def linear(a: float, b: float) -> list[I] | None:
-        """Where L is one value v over log ratios [a, b], h is linear there: its meeting in closed form; None where L
-        varies."""
+    def linear(a: float, b: float) -> tuple[list[I], bool] | None:
+        """Where L is one value v over log ratios [a, b], h is linear there: its meeting in closed form, and whether
+        it lies inside the cell (exactly one there); None where L varies."""
         value = ends(lift.enclose(*q_of(I(Decimal(a), Decimal(b)))))[0]
         if value[0] != value[1]:
             return None
-        box, meet = I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi), root(value)
-        return [I(max(meet.lo, box.lo), min(meet.hi, box.hi))] if meet.lo <= box.hi and box.lo <= meet.hi else []
+        start, stop = exp_bounds(Decimal(a)), exp_bounds(Decimal(b))
+        box, meet = I(start.lo, stop.hi), root(value)
+        found = [I(max(meet.lo, box.lo), min(meet.hi, box.hi))] if meet.lo <= box.hi and box.lo <= meet.hi else []
+        inside = (start.hi < meet.lo or a == 0 and start.hi == meet.lo) and meet.hi < stop.lo     # no cell below 0
+        return found, inside
 
-    def kept(a: float, b: float) -> list[I]:      # a meeting's ratio box over log ratios [a, b]
+    def kept(a: float, b: float, home) -> list[tuple[I, tuple[float, float] | None]]:
+        """A meeting's ratio boxes over log ratios [a, b], each with the cell holding exactly one meeting it lies in
+        (``home``, else [a, b] where its closed form is inside it) or None."""
         closed = linear(a, b)
-        return [I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi)] if closed is None else closed
+        if closed is None:
+            return [(I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi), home)]
+        return [(box, home or ((a, b) if closed[1] else None)) for box in closed[0]]
 
-    found = []
+    found = []      # `kept`'s pairs
     if end is not None:
         top = float_bound(ln_bounds(end.hi).hi, True)
     else:   # past q = _SETTLED, every L_t is within `LagLift.settled`
@@ -544,9 +562,9 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
     if not math.isfinite(top):
         raise DerivationError(f"lifted meeting of {base} x^{exponent} L: the lift's range is unbounded (no last "
                               "meeting)")
-    cells, visited = [(0.0, top)], 0
+    cells, visited = [(0.0, top, None)], 0
     while cells:
-        a, b = cells.pop()
+        a, b, home = cells.pop()
         visited += 1
         if visited > _CELLS:
             raise DerivationError(f"lifted meeting of {base} x^{exponent} L with {other_base} x^{other_exponent} "
@@ -563,32 +581,44 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
         if h_m.lo > radius or h_m.hi < -radius:
             continue
         if (b - a) * abs(exponent) <= _BOX:
-            closed = linear(a, b)
-            if closed is not None:
-                found += closed
+            if linear(a, b) is not None:
+                found += kept(a, b, home)
                 continue
             h, dh = at(a, b)
-            if h.lo > 0 or h.hi < 0:
+            mean = h_m + dh * I(Decimal(a) - Decimal(m), Decimal(b) - Decimal(m))
+            if h.lo > 0 or h.hi < 0 or mean.lo > 0 or mean.hi < 0:
                 continue
             if dh.lo > 0 or dh.hi < 0:      # one root at most: interval Newton from the midpoint
                 newton = I(Decimal(m), Decimal(m)) - divide(h_m, dh)
                 lo, hi = max(a, float_bound(newton.lo, False)), min(b, float_bound(newton.hi, True))
                 if lo > hi:
                     continue
+                if Decimal(a) < newton.lo and newton.hi < Decimal(b):       # strictly inside: h changes sign
+                    home = home or (a, b)
                 if hi - lo <= (b - a) / 2:
                     if hi - lo <= _WIDTH * max(1.0, abs(hi)):
-                        found += kept(lo, hi)
+                        found += kept(lo, hi, home)
                     else:
-                        cells.append((lo, hi))
+                        cells.append((lo, hi, home))
                     continue
+            elif h_m.hi - h_m.lo >= max(-dh.lo, dh.hi) * Decimal(b - a) / 2:
+                found += kept(a, b, home)       # halving cannot tighten the mean-value form past h(m)'s own width
+                continue
         if b - a <= _WIDTH * max(1.0, abs(b)) or m in (a, b):
-            found += kept(a, b)
+            found += kept(a, b, home)
         else:
-            cells += [(m, b), (a, m)]
-    boxes = []
-    for box in sorted(found):
-        if boxes and box.lo - boxes[-1].hi <= max(boxes[-1].hi - boxes[-1].lo, box.hi - box.lo):
-            boxes[-1] = I(boxes[-1].lo, max(boxes[-1].hi, box.hi))
+            cells += [(m, b, home), (a, m, home)]
+    homes, parts = {}, []
+    for box, home in found:
+        if home is None:
+            parts.append(Meeting(box, False))
         else:
-            boxes.append(box)
-    return [b for box in boxes for b in clipped(box)]
+            homes.setdefault(home, []).append(box)
+    parts += [Meeting(I(min(x.lo for x in boxes), max(x.hi for x in boxes)), True) for boxes in homes.values()]
+    merged = []
+    for part in sorted(parts):
+        if merged and part.box.lo <= merged[-1].box.hi:
+            merged[-1] = Meeting(I(merged[-1].box.lo, max(merged[-1].box.hi, part.box.hi)), False)
+        else:
+            merged.append(part)
+    return [m for part in merged for m in clipped(part)]
