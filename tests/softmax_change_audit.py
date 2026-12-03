@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import CROSS_ENTROPY, EngineOptimizer, Graph, derive_for, parameterize
 from tensor_engine.checks import Fired
-from tensor_engine.primitives.feature_softmax import CHANGE_DRAWS, change_factor
+from tensor_engine.primitives.feature_softmax import CHANGE_DRAWS, change_factor, joint_ray
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss
@@ -30,6 +30,23 @@ def joint_router() -> Graph:
     return g
 
 
+def frozen_input_router() -> Graph:
+    """`joint_router` with its logits' input frozen (embedding and norm gain): the logits' own step is the whole step."""
+    g = joint_router()
+    g.freeze("embed", "ln")
+    return g
+
+
+def swept(graph: Graph, axis: str) -> tuple[Graph, str]:
+    """(``graph``, ``axis``), or for "ray" its softmax p's mixed ray (`joint_ray`, as `solve` samples it, fastest axis
+    at 1) and that ray's axis."""
+    if axis != "ray":
+        return graph, axis
+    op = graph.tensors["p"].producer
+    ray = joint_ray(op.inputs[0], op.attrs["over"])
+    return graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
+
+
 def tied_router() -> Graph:
     """`joint_router` with its logits' weight read by a second head too: the weight's gradient sums both uses'."""
     g = Graph()
@@ -46,16 +63,16 @@ def _own_step(groups, name: str) -> None:
     EngineOptimizer([g for g in groups if g["name"].rsplit("__", 1)[0] == name]).step()
 
 
-def measured(optimizer) -> Mean:
-    """`joint_router`'s change factor along the width over `RATIOS`: per seed, the least-squares slope of N rms(dp) /
-    rms(ds), ds and dp the logits' and weights' change from one step of the logits' weight alone on `validate.measure`'s
-    path (its groups, inputs, targets and mean loss)."""
-    graph, seq, batch = joint_router(), SETTINGS["seq"], SETTINGS["batch"]
+def measured(optimizer, axis: str = "width") -> Mean:
+    """`joint_router`'s change factor along ``axis`` (`swept`) over `RATIOS`: per seed, the least-squares slope of
+    N rms(dp) / rms(ds), ds and dp the logits' and weights' change from one step of the logits' weight alone on
+    `validate.measure`'s path (its groups, inputs, targets and mean loss)."""
+    (graph, axis), seq, batch = swept(joint_router(), axis), SETTINGS["seq"], SETTINGS["batch"]
     d = derive_for(at_measurement(graph, JOINT_BASE, {}, batch=batch, seq=seq), optimizer)
     rules = _unrefused(parameterize(d, optimizer))
     factors = {r: [] for r in RATIOS}
     for ratio in RATIOS:
-        shape = Shape(JOINT_BASE, _ratios("width", ratio), {})
+        shape = Shape(JOINT_BASE, _ratios(axis, ratio), {})
         for seed in range(SEEDS):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
@@ -73,8 +90,9 @@ def measured(optimizer) -> Mean:
     return Mean.of([log_slope(RATIOS, [factors[r][seed] for r in RATIOS]) for seed in range(SEEDS)])
 
 
-def own_change_misses(optimizer) -> Fired:
-    """Whether `measured` misses the derived slope beyond their difference's band (`Mean.within`: the seeds' spread
-    and the quadrature's standard error)."""
-    slope, se = change_factor(joint_router(), optimizer, "p", "width", ratios=RATIOS, **SETTINGS)
-    return not (measured(optimizer) - Mean(slope, se, CHANGE_DRAWS - 1)).within(0.0)
+def own_change_misses(optimizer, axis: str = "width") -> Fired:
+    """Whether `measured` misses the derived slope (`change_factor`, on the same per-seed estimator) beyond their
+    difference's band (`Mean.within`: the seeds' spread and the quadrature's standard error)."""
+    graph, along = swept(joint_router(), axis)
+    slope, se = change_factor(graph, optimizer, "p", along, ratios=RATIOS, **SETTINGS)
+    return not (measured(optimizer, axis) - Mean(slope, se, CHANGE_DRAWS - 1)).within(0.0)

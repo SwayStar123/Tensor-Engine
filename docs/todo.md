@@ -308,17 +308,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `saturate`'s rows), then the evaluation's `mono_min`, together.
   - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
     a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
-    rules as each axis's added, `JOINT_RAY_READING` (`joint_router`'s ray rows conform once the change carries its
-    derived own-step factor, together with the underived propagated part, O30, findings 2026-12-01; the reading itself
-    is still not derived). Have `solve` leave
+    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
     (docs/research/feature_softmax_joint_growth.md).
   - **O30 A sharp softmax's propagated change (2026-12-01).** The own-step change factor is derived
-    (`feature_softmax.OWN_CHANGE_LAW`); the propagated part (the logits' input changing through the fixed weight) has
-    no derived share or law against p; logits whose use reads no token lookup, logits or a weight another op or
-    use reads, and weights a route selects on are refused, so the MoE case's `delta scores` rows (`WEIGHTS_CHANGE`,
-    O1) stay listed. Muon's own-step factor sits 1.9 SE off its derived slope and Adam's ray residual (-0.12) is
-    not explained.
+    (`feature_softmax.OWN_CHANGE_LAW`) and reaches the change row only where the own step is the whole step; the
+    propagated part (the logits' input changing through the fixed weight) has no derived share or law against p, so
+    `joint_router`'s whole-step rows keep their bound and Muon's ray miss. Refused: logits whose use reads no token
+    lookup, logits, weights or a weight that another op, use or the loss reads, weights a route selects on (the MoE
+    case's `delta scores` rows, `WEIGHTS_CHANGE`, O1, stay listed). Muon's own step sits 1.6 SE above its law on
+    width and ray (24 seeds).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

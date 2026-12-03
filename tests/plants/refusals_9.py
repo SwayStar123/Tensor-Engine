@@ -650,8 +650,8 @@ def _input_softmax(ratios):
 
 
 def _own_change(graph, base):
-    """`sharpness_deviation` of ``graph``'s softmax p along the width at ``base``."""
-    return sharpness_deviation(graph, ADAM, "p", "width", ratios=(1, 2, 4), **{**SETTINGS, "base": base})
+    """`change_factor` of ``graph``'s softmax p along the width at ``base``."""
+    return feature_softmax.change_factor(graph, ADAM, "p", "width", ratios=(1, 2, 4), **{**SETTINGS, "base": base})
 
 
 CLEAN_OWN_STEP = Refusal(joint_router, "", base=SETTINGS["base"])

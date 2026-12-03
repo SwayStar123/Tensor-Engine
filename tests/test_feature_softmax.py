@@ -22,14 +22,16 @@ from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
-                                  seed_mean)
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, _checks, conformance, expect, fired,
+                                    gate, measure, off, seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
 from tests.cached import cache
-from tests.softmax_change_audit import SETTINGS, joint_router, tied_router
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
+from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, swept, tied_router
 
 from .slope_checks import slope_check
 
@@ -566,20 +568,16 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
     assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
 
 
+JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
 JOINT_RAY_SEEDS = 24
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
 @cache
 def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
-    """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as `solve` samples it,
-    fastest axis at 1) over ``ratios``, by (quantity, name), each with its derived offset (`sharpness_deviation`)
-    attached."""
-    graph = joint_router()
-    if axis == "ray":
-        op = graph.tensors["p"].producer
-        ray = joint_ray(op.inputs[0], op.attrs["over"])
-        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
+    """`joint_router`'s weights' forward and change along ``axis`` (`swept`) over ``ratios``, by (quantity, name), each
+    with its derived offset (`sharpness_deviation`) attached."""
+    graph, axis = swept(joint_router(), axis)
     kwargs = {"ratios": ratios, **SETTINGS}
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
@@ -589,47 +587,52 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_conform_at_their_derived_offsets(optimizer, axis):
+def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0), each row with its derived offset attached (the forward's sharpness, the change's factor under the logits' own
-    step), must pass: on the ray Muon's change (-0.61, a listed miss under `JOINT_RAY_READING` alone) meets its
-    derived factor. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    (0). The forward, with its derived sharpness offset attached, must pass; the change, whose step includes the
+    input's (the propagated part, not derived), carries no offset and is gated alone, a listed miss xfailing strictly.
+    The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
     forward, change = rows["forward", "p"], rows["delta", "p"]
     assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
-    assert all(c.expected is not None and c.expected.derived for c in (forward, change)), rows
+    assert forward.expected is not None and forward.expected.derived and change.expected is None, rows
     assert gate([forward], SMALL_SIZES) == ([], []), forward
-    assert gate([change], SMALL_SIZES) == ([], []), change
+    failing, unresolved = gate([change], SMALL_SIZES)
+    assert unresolved == []
+    if (optimizer.name, axis) in JOINT_RAY_MISSES:
+        expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
+    assert failing == []
 
 
 @pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, ratios):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
-    for scale) and falls as width^-1/2, so the factors the rules read at 1 move. Both rows conform at their derived
-    offsets, gated on both sides (the change's upper bound refined by its derived factor under the logits' own step,
-    `OWN_CHANGE_LAW`), and an exponent 1/2 off fires on each either way. Over (1, 2, 4) the forward's offset is -0.22."""
+    for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
+    offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
+    includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side."""
     rows = _joint_router_rows(optimizer, "width", ratios)
     checks = [rows["forward", "p"], rows["delta", "p"]]
     if ratios == (1, 2, 4):
         assert checks[0].expected.offset == pytest.approx(-0.22, abs=0.005), checks
-    assert checks[1].bound.side == UPPER, checks
-    assert all(c.expected is not None and c.expected.derived and c.side is None for c in checks), checks
+    assert checks[0].expected.derived and checks[0].side is None, checks
+    assert checks[1].expected is None and checks[1].side == UPPER, checks
     assert gate(checks, SMALL_SIZES) == ([], []), checks
     for c in checks:
-        for shift in (0.5, -0.5):
+        for shift in (0.5, -0.5) if c.side is None else (-0.5,):
             assert fired([replace(c, engine=c.engine + shift)], SMALL_SIZES), (c, shift)
 
 
+@pytest.mark.parametrize("axis", ["width", "ray"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_change_factor_under_the_logits_own_step_matches_its_law_on_the_shipped_ops(optimizer):
+def test_the_change_factor_under_the_logits_own_step_matches_its_law_on_the_shipped_ops(optimizer, axis):
     """`OWN_CHANGE_LAW` on the shipped path: one step of the logits' weight alone moves `joint_router`'s change factor
-    along the width by the derived slope, within the band of the seeds' spread and the quadrature's SE
-    (`softmax_change_audit`; its plants: the self term dropped, a step not following its gradient)."""
-    assert not audit.own_change_misses(optimizer), (audit.measured(optimizer), change_factor(
-        joint_router(), optimizer, "p", "width", ratios=audit.RATIOS, **SETTINGS))
+    along the width and the mixed ray by the derived slope, within the band of the seeds' spread and the quadrature's
+    SE, no finite-size allowance (`softmax_change_audit`; its plants: the self term dropped, a step not following its
+    gradient)."""
+    assert not audit.own_change_misses(optimizer, axis), audit.measured(optimizer, axis)
 
 
 def fed_router(logits_input: bool, members) -> Graph:
@@ -702,6 +705,15 @@ def _on_the_loss(g, out, scores, vocab):
     return out
 
 
+def _weights_on_the_loss() -> Graph:
+    """A softmax over members of a matrix use of a token embedding, its weights p read by the loss itself."""
+    g = Graph()
+    members = g.dim("members", experts=1)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
+    g.loss(g.feature_softmax(g.linear(x, members, "W"), members, "p"), CROSS_ENTROPY)
+    return g
+
+
 def _second_softmax(g, out, scores, vocab):
     return g.add(out, g.linear(g.feature_softmax(scores, scores.dims[-1], "p2"), vocab, "aux"), "sum")
 
@@ -714,7 +726,7 @@ REFUSAL_BASE = {"vocab": 64, "source": 32, "members": 32, "h": 2, "a": 4, "b": 4
 
 
 class Refusal(NamedTuple):
-    """A graph, the message it is refused with, and `sharpness_deviation`'s settings."""
+    """A graph, the message it is refused with, and `change_factor`'s settings."""
     graph: Callable
     message: str
     optimizer: object = ADAM
@@ -735,6 +747,7 @@ OWN_STEP_REFUSALS = {
                                        "logits W are also read by linear aux"),
     "logits on the loss": Refusal(lambda: own_step_router(_linear, _on_the_loss), "logits W are also read by the loss"),
     "weight tied": Refusal(tied_router, "its weight W_logits is read by 2 uses", base=SETTINGS["base"]),
+    "weights on the loss": Refusal(_weights_on_the_loss, "its weights are read by the loss"),
     "weights selected on by a route": Refusal(lambda: moe_block("softmax", normalize=False),
                                               "its weights are read by route routed", axis="experts", base=MOE_BASE,
                                               softmax="scores"),
@@ -759,8 +772,8 @@ OWN_STEP_REFUSALS = {
 
 
 def _own_step_offsets(case: Refusal):
-    return sharpness_deviation(case.graph(), case.optimizer, case.softmax, case.axis, base=case.base,
-                               ratios=case.ratios, batch=2, seq=16)
+    return change_factor(case.graph(), case.optimizer, case.softmax, case.axis, base=case.base, ratios=case.ratios,
+                         batch=2, seq=16)
 
 
 @pytest.mark.parametrize("case", OWN_STEP_REFUSALS.values(), ids=OWN_STEP_REFUSALS)
@@ -768,18 +781,63 @@ def test_the_own_step_change_is_refused_where_a_premise_of_its_law_fails(case):
     """Each premise of `OWN_CHANGE_LAW` that `feature_softmax._refusal` reads refuses, on the smallest graph breaking
     only it: logits read by anything but their softmax (their gradient is no longer its backward), a weight another
     use reads, weights a route selects on, a weight not stored as members x one fan-in dim, a use count growing
-    with the axis, a step on a sphere."""
+    with the axis, a step on a sphere, weights the loss reads (their cotangent then depends on them)."""
     with pytest.raises(DerivationError, match="own step is not derived: .*" + case.message):
         _own_step_offsets(case)
 
 
 def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeypatch):
-    """A slope whose quadrature SE exceeds `CHANGE_SE_BOUND` is not an exact offset: four draws leave it above."""
+    """A slope whose quadrature SE exceeds `CHANGE_SE_BOUND` is not derived: four draws leave it above."""
     kwargs = {"ratios": (1, 2, 4), **SETTINGS}
-    assert sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)[-1].offset < 0
+    assert change_factor(joint_router(), ADAM, "p", "width", **kwargs)[0] < 0
     monkeypatch.setattr(feature_softmax, "CHANGE_DRAWS", 4)
     with pytest.raises(DerivationError, match=r"quadrature SE \d\.\d{3} exceeds 0\.01"):
-        sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)
+        change_factor(joint_router(), ADAM, "p", "width", **kwargs)
+
+
+def test_the_change_row_carries_the_own_step_factor_only_where_the_own_step_is_the_whole_step():
+    """`joint_router`'s logits' input steps (its embedding), so its change row gets no offset; frozen there, the own
+    step is the whole step and the row carries `change_factor`'s slope and quadrature error (the frozen input's
+    derivation keeps the logits' RMS fixed along the width, so no forward offset)."""
+    kwargs = {"ratios": (1, 2, 4), **SETTINGS}
+    assert [d.quantity for d in sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)] == ["forward"]
+    (change,) = sharpness_deviation(frozen_input_router(), ADAM, "p", "width", **kwargs)
+    assert change.quantity == "delta" and change.derived, change
+    assert (change.offset, change.offset_se) == change_factor(frozen_input_router(), ADAM, "p", "width", **kwargs)
+
+
+def _fixed_sizes_router() -> Graph:
+    """A frozen-input router whose softmax's members, fan-in and logit RMS are fixed along the width (only the
+    readout's vocab grows)."""
+    g = Graph()
+    members = g.dim("members")
+    x = g.norm(g.linear(g.input("tokens", g.dim("ids")), g.dim("source"), "embed"), "ln")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W"), members, "p"), g.dim("vocab", width=1), "out"),
+           CROSS_ENTROPY)
+    g.freeze("embed", "ln")
+    return g
+
+
+def test_a_sweep_that_moves_no_size_of_the_change_factor_derives_no_offset():
+    """Members, fan-in and logit RMS fixed along the sweep: the factor is fixed, so no offset (a zero or roundoff slope
+    is not a deviation)."""
+    base = {"ids": 64, "source": 32, "members": 32, "vocab": 16}
+    assert change_factor(_fixed_sizes_router(), ADAM, "p", "width", base=base, ratios=(1, 2, 4), batch=2,
+                         seq=16) is None
+    assert sharpness_deviation(_fixed_sizes_router(), ADAM, "p", "width", base=base, ratios=(1, 2, 4), batch=2,
+                               seq=16) == ()
+
+
+def test_a_derived_offsets_numerical_error_widens_its_gate():
+    """A row just outside its derived offset's margin at the seeds' error alone passes once the offset's quadrature
+    error joins it in quadrature, and only then; only a derived offset carries one."""
+    dev = Deviation("delta", "p", UPPER, "test", offset=-0.3, derived=True)
+    check = Check("delta", "p", engine=0.0, measured=0.0, se=0.02, seeds=24, expected=dev)
+    outside = replace(check, measured=-0.3 - SMALL_SIZES - check.margin(ERROR_RATE) - 0.01)
+    assert fired([outside], SMALL_SIZES)
+    assert not fired([replace(outside, expected=replace(dev, offset_se=0.05))], SMALL_SIZES)
+    with pytest.raises(ValueError, match="offset SE"):
+        replace(dev, offset_se=0.05, derived=False)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

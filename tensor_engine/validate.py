@@ -201,7 +201,7 @@ class Deviation:
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
     tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes (a prediction, not a known
     miss); ``premises``: what it is derived under, applied only in runs stating every one (`expect`) and checked by
-    them, not by being seen (`stale`)."""
+    them, not by being seen (`stale`); ``offset_se``: its numerical error, carried into the gate's margin."""
     quantity: str
     name: str
     side: str
@@ -211,6 +211,7 @@ class Deviation:
     offset: float | None = None
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
+    offset_se: float = 0.0      # a derived offset's numerical (quadrature) standard error: added to the gate's margin
     premises: tuple[Stated, ...] = ()   # a derived offset's premises: a run not stating one refuses it (`expect`)
 
     def __post_init__(self) -> None:
@@ -227,6 +228,9 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive and finite")
         if self.premises and not self.derived:
             raise ValueError(f"deviation {self.quantity} {self.name}: premises, but not derived")
+        if self.offset_se and not (self.derived and 0 < self.offset_se < math.inf):
+            raise ValueError(f"deviation {self.quantity} {self.name}: offset SE {self.offset_se} not a derived "
+                             "offset's finite positive error")
 
     @property
     def bounded(self) -> bool:
@@ -370,6 +374,8 @@ class Check:
         passes. An undetermined row fails as its named status, any other NaN slope as one; an upper bound's floor is
         gated from below the same way, whatever else is open."""
         margin = self.margin(level)       # fewer than two seeds raise: no gate
+        if self.expected is not None and self.expected.offset_se:   # the offset's own error, independent of the seeds'
+            margin = t_ppf(self._quantile(level), self._df(self.seeds)) * math.hypot(self.se, self.expected.offset_se)
         if self.undetermined is not None:
             return str(self)
         if math.isnan(self.error) or math.isnan(self.se):
