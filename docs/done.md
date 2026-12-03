@@ -2320,7 +2320,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   variance: read. `spectral_law.moment_bounds` is the second moment itself at p = 2.
 - **Action ratios: declared covariance, realised support, undeclared magnitudes (2026-12-03, external review).**
   SGD's and the sign step's ratios refuse declared second moments that are not white (a spectrum of any length, a
-  profile, a covariance: `white_inputs`); a sign step rescaled by its inputs' realised nonzero count refuses an
+  profile, a covariance: `white_inputs`); a sign step rescaled by a side's realised nonzero count refuses an
   atom there (`fixed_support`), and a wrapper dividing by the step's realised RMS refuses that and a linear inner
   (`Wrapper.action_ratio`: LAMB, AdaMuon, a binding clip, LARS); a product, a mixture or a dropout of a law whose
   E|x| is not known declares none, an atom at kurtosis 3 included (`Stat.known_abs`), and a short convolution

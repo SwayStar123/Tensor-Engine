@@ -271,18 +271,22 @@ class Clipped(Wrapper):
         ball = self.inner.unit_ball()
         return ball if ball is not None and ball.radius == (0.0, 0.0) and self.d >= 1 else None
 
+    def _factor(self, law, inner) -> float:
+        """min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the ``inner`` response; 1 at an RMS equal to d."""
+        rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
+        return 1.0 if rms <= self.d or math.isclose(rms, self.d) else self.d / rms
+
     def first_step(self, law, betas):
-        """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
+        """The inner first step times `_factor`."""
         from .step_constants import StepResponse
         inner = self.inner.first_step(law, betas)
-        rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
-        factor = min(1.0, self.d / rms) if rms > 0 else 1.0
+        factor = self._factor(law, inner)
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
     def action_ratio(self, law, betas):
         """Of the step `first_step` reads: the inner's where the clip does not bind on it, else a step divided by
         its realised RMS (`Wrapper.action_ratio`)."""
-        if law.x is None or self.first_step(law, betas).fro == self.inner.first_step(law, betas).fro:
+        if law.x is None or self._factor(law, self.inner.first_step(law, betas)) == 1.0:
             return self.inner.action_ratio(law, betas)
         return super().action_ratio(law, betas)
 
@@ -442,8 +446,7 @@ class Balanced(Transform):
         from .step_constants import fixed_support, use_action
         if law.uses == 1 and _rank_one_is_sign(self.iterations):
             # the sign step times sqrt(n / n_b), n_b the summed side's nonzero count (claim `balanced_rank_one_sign`)
-            if self.side == "in":
-                fixed_support(law, "a balanced step's action ratio on one use")
+            fixed_support(law, "a balanced step's action ratio on one use", (0,) if self.side == "out" else (1,))
             return Elementwise().action_ratio(law, betas)
         if self.iterations > 1:
             return super().action_ratio(law, betas)
@@ -628,7 +631,7 @@ class SignOrthogonal(Orthogonal):
 
     def action_ratio(self, law, betas):
         """One use: the step is Sign(G) over the root of its realised nonzero count (`first_step`), the sign step's
-        ratio where the inputs' count is fixed (`step_constants.fixed_support`). Several uses:
+        ratio where that count is fixed (`step_constants.fixed_support`: no atom on either side). Several uses:
         refused (`_several_uses`; Sign(M) leaves G's row space, so Muon's rule does not carry over,
         `SIGN_SHARED_INPUT`); a lookup's is 1."""
         if law.x is None:
@@ -861,10 +864,10 @@ class PostSecondMoment(Wrapper):
 
     def action_ratio(self, law, betas):
         """One use where `first_step` has a closed form: its step is the sign step (per entry), the sign step over the
-        root of a side's realised nonzero count (a row or column block of a multiple of Sign(G): the sign step's
-        ratio, for a row block where the inputs' count is fixed, `step_constants.fixed_support`), or the block step
-        (a row or column block of a multiple of G), whose ratio it has. Otherwise read in the uses' width limit
-        (`use_limit.normalised_action`) over a spectral inner, refused over any other; a lookup's is 1."""
+        root of a side's realised nonzero count (a row or column block of a multiple of Sign(G): the sign step's ratio
+        where that count is fixed, `step_constants.fixed_support`), or the block step (a row or column block of a
+        multiple of G), whose ratio it has. Otherwise read in the uses' width limit (`use_limit.normalised_action`)
+        over a spectral inner, refused over any other; a lookup's is 1."""
         from . import use_limit
         from .step_constants import fixed_support, use_action
         if law.x is None:
@@ -872,8 +875,9 @@ class PostSecondMoment(Wrapper):
         if self._one_use_closed_form(law):
             along = self.inner.one_use_direction is OneUseDirection.GRADIENT
             block = self.stored_block if along else SecondMoment.ENTRY
-            if not along and self.stored_block is SecondMoment.ROWS:    # each row is Sign(x) sqrt(n) / ||Sign(x)||
-                fixed_support(law, "a row second moment's action ratio over a multiple of Sign(G) on one use")
+            if not along and self.stored_block is not SecondMoment.ENTRY:   # Sign(x) sqrt(n) / ||Sign(x)||, or delta's
+                fixed_support(law, "a block second moment's action ratio over a multiple of Sign(G) on one use",
+                              (1,) if self.stored_block is SecondMoment.ROWS else (0,))
             return Elementwise(moment=block).action_ratio(law, betas)
         singular_map, block = self._spectral_inner(), self.stored_block.value
         return use_action(law, functools.partial(use_limit.normalised_action, block=block, singular_map=singular_map))

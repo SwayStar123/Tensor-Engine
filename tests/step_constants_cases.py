@@ -2573,9 +2573,9 @@ def test_a_sign_step_rescaled_by_its_realised_support_refuses_an_atom():
     """Newton-Schulz of Sign(G), a balanced step and a row or column block moment over it are, on one use, the sign
     step over the root of a side's realised nonzero count. Two inputs, each zero half the time and 1 otherwise: the
     exact polar's action energy is 1 where there is a signal, 8/3 of the isotropic value (sampled), not the sign
-    step's 1.5: an atom on inputs whose count rescales the step refuses the ratio. The signals' count scales the
-    action and the size alike (sampled: the sign step's 2 on inputs of one magnitude), so their atom reads the sign
-    step's."""
+    step's 1.5. Two such signals on inputs of one magnitude: the action energy over the size the step has where
+    there is a signal is 3/4 of the sign step's 2, the step vanishing one draw in four (sampled). An atom on a
+    rescaled side refuses the ratio, and none reads the sign step's."""
     from tensor_engine.calculus import Elementwise, Orthogonal
     from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_columns
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
@@ -2586,8 +2586,9 @@ def test_a_sign_step_rescaled_by_its_realised_support_refuses_an_atom():
     size, ms = (count > 0).mean(), (x * x).mean()
     error = bands.z() * energy.std(ddof=1) / math.sqrt(len(energy)) / (size * ms)
     assert energy.mean() / (size * ms) == pytest.approx(8 / 3, abs=error)
-    live = (rng.random((400_000, 4)) < 0.5).any(axis=1)     # four such signals, two inputs of magnitude 1:
-    assert (4.0 / 2 * live).mean() / live.mean() == pytest.approx(2.0)      # ||Sign(G) x||^2 / nnz over ||.||_F^2
+    acted = 2.0 * (rng.random((400_000, 2)) < 0.5).any(axis=1)      # ||u v^T (1, 1)||^2 = 2 where a signal is not 0
+    error = bands.z() * acted.std(ddof=1) / math.sqrt(len(acted))
+    assert acted.mean() == pytest.approx(1.5, abs=error) and 2.0 - acted.mean() > error
     sparse = Stat(math.sqrt(0.5), 0.0, 0.5, 2.0, atom=PointMass(0.5, zero=True))
     signs = Stat(1.0, kurt=1.0)
 
@@ -2595,16 +2596,17 @@ def test_a_sign_step_rescaled_by_its_realised_support_refuses_an_atom():
         return GradientLaw(2, dense_columns(2, 1, inputs), 1.0, signals, 1.0, True, inputs)
     assert Elementwise().action_ratio(law(signs, sparse), DEFAULT_BETAS) == 1.5         # the sign step's own
     over_sign = SignOrthogonal()
-    rescaled = ((over_sign, True), (Balanced(), True), (Balanced(side="out"), False),
-                (PostSecondMoment(over_sign, "rows"), True), (PostSecondMoment(over_sign, "columns"), False))
-    for transform, by_inputs in rescaled:
-        if by_inputs:
-            with pytest.raises(FirstStepRefused, match="inputs' realised nonzero count"):
-                transform.action_ratio(law(signs, sparse), DEFAULT_BETAS)
-        else:
-            assert transform.action_ratio(law(signs, sparse), DEFAULT_BETAS) == 1.5
-        for signals in (signs, sparse):
-            assert transform.action_ratio(law(signals, signs), DEFAULT_BETAS) == 2.0
+    rescaled = ((over_sign, (0, 1)), (Balanced(), (1,)), (Balanced(side="out"), (0,)),
+                (PostSecondMoment(over_sign, "rows"), (1,)), (PostSecondMoment(over_sign, "columns"), (0,)))
+    for transform, sides in rescaled:
+        for side in (0, 1):
+            read = law(*((sparse, signs) if side == 0 else (signs, sparse)))
+            if side in sides:
+                with pytest.raises(FirstStepRefused, match="realised nonzero count"):
+                    transform.action_ratio(read, DEFAULT_BETAS)
+            else:
+                assert transform.action_ratio(read, DEFAULT_BETAS) == Elementwise().action_ratio(read, DEFAULT_BETAS)
+        assert transform.action_ratio(law(signs, signs), DEFAULT_BETAS) == 2.0
     for exact in (PostSecondMoment(over_sign, "entry"), PostSecondMoment(Orthogonal(), "entry")):   # Sign(G) itself
         assert exact.action_ratio(law(signs, sparse), DEFAULT_BETAS) == 1.5
 
@@ -2613,7 +2615,8 @@ def test_a_scalar_reading_the_steps_rms_keeps_the_ratio_only_where_the_law_fixes
     """A wrapper dividing by the step's realised RMS (`Wrapper.scalar_reads_step`) has the inner's action ratio only
     where that RMS is fixed. Executed on one use of 8 inputs: the unit-RMS sign step on inputs zero half the time has
     8 / (1 - 2^-8), not the sign step's 4.5, and unit-RMS SGD on Gaussian inputs has 8, not SGD's 10. Both refuse (as
-    LAMB, AdaMuon, a binding clip and LARS do); a clip that does not bind and a shape's constant read the inner's."""
+    LAMB, AdaMuon, a binding clip and LARS do, for an atom on the signals too); a clip that does not bind and a
+    shape's constant read the inner's, and one column's ratio is 1."""
     from tensor_engine.calculus import Elementwise, Identity, MemoryClass
     from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_columns
     from tensor_engine.update_norms import ADAMUON_STEP, Clipped, UnitRMS
@@ -2621,8 +2624,8 @@ def test_a_scalar_reading_the_steps_rms_keeps_the_ratio_only_where_the_law_fixes
     sparse = Stat(math.sqrt(0.5), 0.0, 0.5, 2.0, atom=PointMass(0.5, zero=True))
     rng = np.random.default_rng(0)
 
-    def ratio(transform, x, uses=1):
-        law = GradientLaw(16, dense_columns(8, uses, x), 1.0, Stat(0.1), float(uses), True, x)
+    def ratio(transform, x, uses=1, signals=Stat(0.1), cols=8):
+        law = GradientLaw(16, dense_columns(cols, uses, x), 1.0, signals, float(uses), True, x)
         return transform.action_ratio(law, DEFAULT_BETAS)
 
     def executed(inner, inputs):
@@ -2642,13 +2645,15 @@ def test_a_scalar_reading_the_steps_rms_keeps_the_ratio_only_where_the_law_fixes
     found, error = executed(sgd, rng.standard_normal((4000, 8)))
     assert found == pytest.approx(8.0, abs=error) and abs(found - ratio(sgd, Stat(1.0))) > error
     for transform in (UnitRMS(sign, by="actual"), LAMB.transform, ADAMUON_STEP, Clipped(d=0.25)):
-        with pytest.raises(FirstStepRefused, match="realised RMS.*inputs' realised nonzero count"):
-            ratio(transform, sparse)
-        assert ratio(transform, Stat(1.0, kurt=1.0)) == 8.0
+        for atom in ({"x": sparse}, {"x": Stat(1.0, kurt=1.0), "signals": sparse}):
+            with pytest.raises(FirstStepRefused, match="realised RMS.*realised nonzero count"):
+                ratio(transform, **atom)
+        assert ratio(transform, Stat(1.0, kurt=1.0)) == 8.0 and ratio(transform, sparse, cols=1) == 1.0
     for transform in (UnitRMS(sgd, by="actual"), LARS.transform):
         for uses in (1, 8):
             with pytest.raises(FirstStepRefused, match="realised RMS: over a linear step"):
                 ratio(transform, Stat(1.0), uses)
+        assert ratio(transform, Stat(1.0), cols=1) == 1.0 and ratio(sgd, Stat(1.0), cols=1) == 3.0
     for transform in (ADAFACTOR.transform, UnitRMS(sign)):
         assert ratio(transform, sparse) == pytest.approx(4.5)
 

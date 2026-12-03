@@ -38,8 +38,9 @@ the term was counted twice. It now reads only a spread the uses themselves carry
 - **The same premises one layer out (independent review of ae99110e3; one use, executed or sampled):** a step
   divided by its realised RMS is not the inner's ratio where that RMS is random. The unit-RMS sign step (LAMB,
   AdaMuon) on 8 inputs zero half the time has 8 / (1 - 2^-8), read 4.5; unit-RMS SGD (LARS) on 8 Gaussian inputs
-  has 8, read 10: both refused. Only the inputs' support matters: the signals' count scales the action and the
-  size alike (8 x 8, signals zero half the time: 7.968 +- 0.003 = 8 (1 - 2^-8)). An input 0 two times in three,
+  has 8, read 10: both refused. The signals' count cancels in the ratio, but the step vanishes where every
+  signal is zero, which its size does not read (8 x 8, signals zero half the time: 7.968 +- 0.003 = 8 (1 -
+  2^-8) of the size where there is a signal): refused on either side. An input 0 two times in three,
   else +-sqrt 3, has kurtosis 3 and E|x| = 1 / sqrt 3: through a dropout it declared the Gaussian's (sign ratio
   4.34 for 2.753 +- 0.005 at 8 inputs). A short convolution declared a Gaussian input's E|y| for any input (one
   tap of a Laplace input, 16 channels: 7.08 for 5.781 +- 0.007). Each now declares none.

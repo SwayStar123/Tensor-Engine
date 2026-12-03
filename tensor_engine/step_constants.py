@@ -1547,22 +1547,26 @@ def white_inputs(law: GradientLaw, reading: str) -> None:
     x = law.x
     cov = None if x.along is None else x.along.cov
     declared = (None if x.spectrum is None else resolved(x.spectrum), x.profile)
-    flat = all(part is None or np.allclose(part, np.mean(part)) for part in declared)
-    if not flat or (cov is not None and not np.allclose(cov, cov[0, 0] * np.eye(len(cov)))):
+    flat = all(part is None or np.allclose(part, np.mean(part), atol=0.0) for part in declared)
+    if not flat or (cov is not None and not np.allclose(cov / cov[0, 0], np.eye(len(cov)))):
         raise FirstStepRefused(
             f"{reading} on inputs whose declared second moments are not white (a probe spectrum or a profile that "
             "is not flat, or a covariance along fixed axes): it is read for white coordinates only (`WHITE_USES` "
             "contradicted)")
 
 
-def fixed_support(law: GradientLaw, reading: str) -> None:
-    """Refuses ``reading``, of a step that is a sign step rescaled by its inputs' realised nonzero count, where the
-    inputs declare an atom: the count then varies per draw and the rescaled step's action ratio is not the sign
-    step's. The signals' count leaves the ratio: it scales the action and the step's size alike."""
-    if law.x.atom is not None or law.x.row_atom is not None:
-        raise FirstStepRefused(
-            f"{reading}: the step is the sign step over the root of its inputs' realised nonzero count, which a "
-            "declared atom makes random; the ratio under that per-draw normalisation is not derived")
+def fixed_support(law: GradientLaw, reading: str, sides: tuple[int, ...] = (0, 1)) -> None:
+    """Refuses ``reading``, of a step that is a sign step rescaled by the realised count of nonzero entries on
+    ``sides`` (0: the signals, 1: the inputs), where such a side declares an atom. The inputs' count changes the
+    ratio; the signals' cancels in it, but the step vanishes where every signal is zero, which its size does not
+    read."""
+    from .use_limit import SIDES
+    for side in sides:
+        stat = (law.delta, law.x)[side]
+        if stat.atom is not None or stat.row_atom is not None:
+            raise FirstStepRefused(
+                f"{reading}: the step is the sign step over the root of its {SIDES[side]}' realised nonzero count, "
+                "which a declared atom makes random; the ratio under that per-draw normalisation is not derived")
 
 
 def use_law(law: GradientLaw, side: int) -> str:

@@ -236,10 +236,11 @@ class ShortConv(Primitive):
                                corr=sc.pair_correlation(x))
         # E|y| by x's law: a Gaussian's above; one magnitude's output is Gaussian over the taps, variance s^2 taps
         # ms_x; no other law's is derived (it needs the window's norm)
-        known = x.known_abs
+        known, atom = x.known_abs, x.atom or x.row_atom
         if math.isclose(x.kurt, 1.0):
             abs_mean = sign_mean() * scale * x.rms
-        elif math.isclose(x.kurt, 3.0) and known is not None and math.isclose(known, sign_mean() * x.rms):
+        elif (math.isclose(x.kurt, 3.0) and atom is None and known is not None
+              and math.isclose(known, sign_mean() * x.rms)):        # a Gaussian's kurtosis and E|x|, no atom
             abs_mean = abs_factor * x.rms
         else:
             abs_mean = None
