@@ -4104,12 +4104,12 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
-            init = d.gradient_read(name)
+            at_init = d.gradient_read(name)
             grown_read = trained.gradient_read(name) if name in trained.params else None
-            if (not trained.settled or grown_read is None or grown_read.status != "exact" or init.status != "exact"
-                    or above_somewhere(grown_read.value, init.value) or name in premised):
+            if (not trained.settled or grown_read is None or grown_read.status != "exact" or at_init.status != "exact"
+                    or above_somewhere(grown_read.value, at_init.value) or name in premised):
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
-            elif above_somewhere(init.value, grown := grown_read.value):
+            elif above_somewhere(at_init.value, grown := grown_read.value):
                 degree = optimizer.noise_powers(r.param, r.geometry)[0]
                 d.issues.append(NotMaximal(
                     f"{name}'s step, linear in its gradient, is sized at its init-scale gradient {r.grad}, above its "
