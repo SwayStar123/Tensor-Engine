@@ -659,7 +659,7 @@ CLEAN_OWN_STEP = Refusal(joint_router, "", base=SETTINGS["base"])
 
 
 def _own_change_with_draws(draws: int):
-    """`_own_change` of `joint_router` with ``draws`` quadrature draws per size."""
+    """`change_factor` of `joint_router` with ``draws`` quadrature draws per size."""
     with mock.patch.object(feature_softmax, "CHANGE_DRAWS", draws):
         return _own_change(joint_router(), SETTINGS["base"])
 
@@ -750,7 +750,7 @@ FEATURE_SOFTMAX = {
         Plant(lambda case=case: _own_step_refusal(case), lambda: _own_step_refusal(CLEAN_OWN_STEP))
         for case in OWN_STEP_REFUSALS.values()),
     # a refusal's raise, and a quadrature SE over its bound (too few draws)
-    "tensor_engine.primitives.feature_softmax:_own_change": (
+    "tensor_engine.primitives.feature_softmax:change_factor": (
         Plant(lambda: _own_step_offsets(CLEAN_OWN_STEP._replace(optimizer=Sphere(ADAM))),
               lambda: _own_step_offsets(CLEAN_OWN_STEP), raises=DerivationError),
         Plant(lambda: _own_change_with_draws(4), lambda: _own_change_with_draws(feature_softmax.CHANGE_DRAWS),

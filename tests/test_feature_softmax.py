@@ -794,7 +794,7 @@ def test_the_own_step_change_is_refused_where_a_premise_of_its_law_fails(case):
     only it: logits read by anything but their softmax (their gradient is no longer its backward), a weight another
     use reads, weights a route selects on, a weight not stored as members x one fan-in dim, a use count growing
     with the axis, a step on a sphere, weights the loss reads (their cotangent then depends on them), an input not
-    Gaussian at init. `change_factor` raises each (`tests/plants/refusals_9.py`: the `_own_change` plants)."""
+    Gaussian at init. `change_factor` raises each (`tests/plants/refusals_9.py`: the `change_factor` plants)."""
     assert re.search(case.message, _own_step_refusal(case) or ""), _own_step_refusal(case)
 
 
