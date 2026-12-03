@@ -140,11 +140,23 @@ def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(ch
     assert change is None or "not the trace's" in forward.unread["transpose"]
 
 
+def _data_set(x):
+    x.data = x.data.flip(0).clone()
+    return x
+
+
+def _address_reused(x):
+    copy = x.clone()
+    del copy
+    return x * 2
+
+
 _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.flip(0),
               "transposed_copy": lambda x: x.transpose(1, 2).contiguous(),
               "copied_transposed": lambda x: torch.empty_like(x).copy_(x.transpose(1, 2)),
               "written": lambda x: x.mul_(2), "written_copy": lambda x: x.mul_(2).clone(),
-              "copy_written": lambda x: x.clone().mul_(2),
+              "copy_written": lambda x: x.clone().mul_(2), "data_set": _data_set,
+              "negated_view": torch._neg_view, "address_reused": _address_reused,
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -154,7 +166,8 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     """Codex's case: a pre-hook gave the norm its operand transposed along equal-sized axes (its calls are no node's,
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
     other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
-    view of it alike in shape and strides, or a copy of it written before or after. The tensor passed, a view of it alike in
+    view of it alike in shape and strides, or a copy of it written before or after; and a tensor given other storage
+    in place (``.data``), a negated view, a new tensor at a freed copy's address. The tensor passed, a view of it alike in
     layout (an autograd function's, as FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
@@ -224,6 +237,35 @@ def test_a_copy_into_no_elements_is_no_copy():
     observer); its operand is read as passed."""
     forward = _read(_EmptyCopy(), torch.randn(1, 4), {"keep"})
     assert forward.values["keep"].dtype == torch.float32, forward.unread
+
+
+class _Cast(nn.Module):
+    """The kept input cast along ``dtypes`` before an FP32 linear."""
+
+    def __init__(self, dtypes):
+        super().__init__()
+        self.keep, self.lin, self.dtypes = nn.Identity(), nn.Linear(4, 4), dtypes
+
+    def forward(self, x):
+        x = self.keep(x)
+        for dtype in self.dtypes:
+            x = x.to(dtype)
+        return self.lin(x.float())
+
+
+@pytest.mark.parametrize(("source", "dtypes", "read"), [
+    (torch.float32, (torch.int32,), None), (torch.float32, (torch.bool,), None),
+    (torch.float32, (torch.float16, torch.bfloat16), None), (torch.bfloat16, (torch.float16,), torch.float16),
+    (torch.float32, (torch.bfloat16,), torch.bfloat16)])
+def test_a_cast_reads_its_operand_at_the_one_dtype_rounding_it(source, dtypes, read):
+    """Reviewer's cases: a cast to an integer or bool read its operand as passed, as did a cast to a dtype of finer
+    steps but a smaller range (BF16 to FP16 overflows past 65504), and two roundings read as the coarser one. A cast
+    rounding it to one floating dtype reads it there; any other, unread."""
+    forward = _read(_Cast(dtypes), torch.randn(1, 4).to(source), {"keep"})
+    if read is None:
+        assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+    else:
+        assert forward.values["keep"].dtype == read, forward.unread
 
 
 class _Ordered(nn.Module):

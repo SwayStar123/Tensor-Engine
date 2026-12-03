@@ -226,17 +226,21 @@ def _named(key: tuple) -> str:
 
 
 def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
-    """Whether a cast from ``source`` to ``target`` rounds floating values (a widening cast is exact)."""
-    return (source.is_floating_point and target.is_floating_point
-            and torch.finfo(target).eps > torch.finfo(source).eps)
+    """Whether a cast from floating ``source`` to floating ``target`` rounds or overflows values (a widening cast is
+    exact)."""
+    if not (source.is_floating_point and target.is_floating_point):
+        return False
+    wide, narrow = torch.finfo(source), torch.finfo(target)
+    return narrow.eps > wide.eps or narrow.max < wide.max
 
 
 WRITTEN = "written in place"
+LOSSY = "rounded past one floating dtype"    # cast to an integer, or rounded twice
 
 
 def _view(x: torch.Tensor) -> tuple:
-    """Which of its storage's elements ``x`` is, in which order."""
-    return x.storage_offset(), tuple(x.shape), tuple(x.stride())
+    """Which of its storage's elements ``x`` is, in which order, negated or conjugated."""
+    return x.storage_offset(), tuple(x.shape), tuple(x.stride()), x.is_neg(), x.is_conj()
 
 
 def _storage(x: torch.Tensor) -> tuple | None:
@@ -254,11 +258,11 @@ VIEWS = {_aten._unsafe_view.default, _aten.unsafe_split.Tensor,
 
 def _through(source: torch.dtype, cast: torch.dtype, use):
     """A use of a copy of a ``source`` tensor cast to ``cast`` (``use``: as `_Uses` logs it for the copy) as a use of
-    the source: written, or read at the narrowest of the cast and the use (None: as passed)."""
-    if use == WRITTEN:
-        return WRITTEN
-    narrowed = [dtype for dtype in (cast, use) if dtype is not None and _narrower(source, dtype)]
-    return max(narrowed, key=lambda dtype: torch.finfo(dtype).eps) if narrowed else None
+    the source: written, or read at the cast or the use where one narrows it (None: as passed; both: `LOSSY`)."""
+    if use in (WRITTEN, LOSSY):
+        return use
+    narrowed = {dtype for dtype in (cast, use) if dtype is not None and _narrower(source, dtype)}
+    return LOSSY if len(narrowed) > 1 else next(iter(narrowed), None)
 
 
 def _tf32(device: str) -> bool:
@@ -310,8 +314,11 @@ class _Uses(TorchDispatchMode):
                 self.used.setdefault(_storage(x), []).append((self.position, WRITTEN))
             elif COPIES.get(func) == spec.name and outputs:
                 (r,) = outputs
-                self.carried.setdefault(_storage(x), []).append(
-                    (self.position, _storage(r), x.dtype, r.dtype, _view(x), _view(r)))
+                if x.is_floating_point() and not r.is_floating_point():
+                    self.used.setdefault(_storage(x), []).append((self.position, LOSSY))
+                else:
+                    self.carried.setdefault(_storage(x), []).append(
+                        (self.position, _storage(r), x.dtype, r.dtype, _view(x), _view(r)))
             elif fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
                 self.used.setdefault(_storage(x), []).extend(
                     (self.position, use) for use in {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))})
@@ -338,32 +345,48 @@ class _Uses(TorchDispatchMode):
         return found
 
 
-def _written(uses: _Uses, x: torch.Tensor, since: int) -> bool:
-    """Whether an op after position ``since`` wrote ``x``'s storage."""
-    return any(p > since and use == WRITTEN for p, use in uses.used.get(_storage(x), []))
+def _identity(x) -> tuple | None:
+    """What a passed tensor is: its storage's elements (`_view`), dtype and version; None: no tensor, or no storage."""
+    if not isinstance(x, torch.Tensor) or _storage(x) is None:
+        return None
+    return _storage(x), _view(x), x.dtype, x._version
 
 
-def _delivers(uses: _Uses, given, passed, since: int) -> bool:
-    """Whether ``given`` is what was ``passed`` (at `_Uses` position ``since``) element for element: alike in
-    structure, each tensor the passed one (a view alike in layout too) or a whole copy of it made since (`COPIES`), alike
-    in shape and strides, and neither's storage written since (the copy's: since its making)."""
-    old, structure = pytree.tree_flatten(passed)
-    new, delivered_structure = pytree.tree_flatten(given)
-    if structure != delivered_structure:
+def _passed(given, since: int) -> tuple:
+    """What a caller passes or a forward gives (``given``) as the first hook sees it, at `_Uses` position ``since``."""
+    leaves, structure = pytree.tree_flatten(given)
+    return [(leaf, _identity(leaf)) for leaf in leaves], structure, since
+
+
+def _written(uses: _Uses, storage: tuple, since: int) -> bool:
+    """Whether an op after position ``since`` wrote ``storage``."""
+    return any(p > since and use == WRITTEN for p, use in uses.used.get(storage, []))
+
+
+def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
+    """Whether ``given`` is what was ``passed`` (`_passed`) element for element: alike in structure, each tensor the
+    passed one as it was (`_identity`), or a whole copy of it made since (`COPIES`; floating if it is) whose storage
+    no op wrote or allocated again since its making; the passed storage written since by no op (a write no op makes,
+    through a NumPy view, is not seen)."""
+    leaves, delivered = pytree.tree_flatten(given)
+    if delivered != structure:
         return False
-    for a, b in zip(old, new):
+    for (a, known), b in zip(passed, leaves):
         if type(a) is not type(b):
             return False
-        if not isinstance(a, torch.Tensor):
-            if a is not b and a != b:
+        if known is None:
+            if isinstance(a, torch.Tensor) or (a is not b and a != b):
                 return False
-        elif _storage(a) is None or _storage(b) is None or (a.shape, a.stride()) != (b.shape, b.stride()):
+            continue
+        storage, view, dtype, _ = known
+        if _storage(b) is None or _written(uses, storage, since):
             return False
-        elif _written(uses, a, since):
-            return False
-        elif (_storage(a), _view(a), a.dtype) != (_storage(b), _view(b), b.dtype) and not any(
-                p > since and (copy, source, made) == (_storage(b), _view(a), _view(b)) and not _written(uses, b, p)
-                for p, copy, _, _, source, made in uses.carried.get(_storage(a), [])):
+        if _identity(b) == known:
+            continue
+        if dtype.is_floating_point != b.is_floating_point() or view[1:3] != _view(b)[1:3] or not any(
+                p > since and (copy, source, made) == (_storage(b), view, _view(b)) and not _written(uses, copy, p)
+                and all(q <= p for q in uses.allocated.get(copy, []))
+                for p, copy, _, _, source, made in uses.carried.get(storage, [])):
             return False
     return True
 
@@ -381,7 +404,7 @@ class Forward:
         used = used or {None}
         if not isinstance(value, torch.Tensor):
             self.unread[name] = f"{name}: the call observed there gave no tensor"
-        elif WRITTEN in used or len(used) > 1:
+        elif WRITTEN in used or LOSSY in used or len(used) > 1:
             self.unread[name] = (f"{name}: the forward used it as {sorted(map(str, used))} (None: as passed), so the "
                                  "value its ops read is not told")
         else:
@@ -442,7 +465,7 @@ def observed(found: Observation) -> Iterator[Forward]:
 
     def opened(path, module, args, kwargs) -> None:    # first of the hooks: theirs (a wrapper's) make no node's calls
         made.inside += 1
-        passing.append(((args, kwargs), uses.position))
+        passing.append(_passed((args, kwargs), uses.position))
 
     def before(path, module, args, kwargs) -> None:
         delivered(path, (args, kwargs))
@@ -451,7 +474,7 @@ def observed(found: Observation) -> Iterator[Forward]:
 
     def closing(path, module, args, output) -> None:
         made.inside += 1 - opaque(path)
-        passing.append((output, uses.position))
+        passing.append(_passed(output, uses.position))
 
     def after(path, module, args, kwargs, output) -> None:
         delivered(path, output)
