@@ -8660,12 +8660,11 @@ _NOT_PERSISTING = "the growth is not certified to persist: "
 
 
 def _certified_rates(along, state: tuple, period: int, growth: dict, base: dict) -> _Hops | str:
-    """Run: ``period`` hops from the trail's last ``state`` (streams, deviations, context) with each leaf raised by k
-    periods of its ``growth`` (k an `exponents.free` axis: every whole k >= 0 the orbit visits at once). Must hold: the
-    map is extractable and certified (else why, a str); the hops end at the start plus one ``growth``, leaf by leaf;
-    each row is one monomial in t and k at every hop, with one power of k; a row not rising has one slope at every
-    hop. Then: the orbit is affine in the periods for good, a rising row reading ``base`` (the fixed point's slopes)
-    plus its rise per hop, a flat one its slope. Otherwise no reading (rates None), with why."""
+    """Run: ``period`` hops from ``state`` (the trail's last) with each leaf raised by k periods of its ``growth``, k
+    free (`exponents.free`). Must hold: the map is extractable and certified (else why, a str); the period ends at the
+    start plus one ``growth``; each row is one monomial in t and k at every hop, its power of k fixed, a flat row's
+    slope too. Then the orbit is affine in k for every whole k >= 0: a rising row reads ``base`` plus its rise per
+    hop, a flat one its slope (else rates None, with why)."""
     streams, deviations, ctx = state
     axis = f":free {len(sweeping())}.periods"
     last = _hop_leaves(streams, deviations, ctx.deviation_parts)

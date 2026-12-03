@@ -16,7 +16,7 @@ from scipy.stats import binom, binomtest
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
-from tensor_engine import crossover, derive_for, validate
+from tensor_engine import crossover, derive_for, solve, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
@@ -67,13 +67,13 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
                                                                      batch=2, seq=2) if c.quantity in gate.QUANTITIES}
-    reached = gate.step_reach(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1], ADAM, "width", 1)
+    reached, sampled = gate.step_reach(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1], ADAM, "width", 1)
     compared = [s for s in stats if s.reason is None]
     assert {(s.quantity, s.name) for s in compared} == set(checks)
     assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, False)
+        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, sampled)
         assert (s.engine, s.side, s.shift, s.floor) == (c.engine, c.side, shift, c.floor), (s, c)
         assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
@@ -84,7 +84,7 @@ def test_a_trained_crossover_absent_at_step_one_does_not_hide_a_step_one_miss():
     fires there; at the trained reading's range the same slope would be unresolved or agree."""
     d = derive_for(readout_into_stack(), SGD)
     key = ("delta", "merge")
-    trained, first = (gate.step_reach(d, SGD, "inner", step).get(key, ()) for step in (2, 1))
+    trained, first = (gate.step_reach(d, SGD, "inner", step)[0].get(key, ()) for step in (2, 1))
     assert any(r.direction == LOWERS for r in trained) and not any(r.direction == LOWERS for r in first)
     x = tuple(np.log(np.array(RATIOS, dtype=float)))
     rng = np.random.default_rng(4)
@@ -112,6 +112,58 @@ def test_a_reach_read_off_sampled_hops_leaves_the_shift_unresolved(cycle):
     stat = synthetic(np.random.default_rng(4), slope(-5.0), 0.02)
     verdicts = [CALIBRATED.judge([dataclasses.replace(stat, shift=shift)])[0].verdict for shift in (derived, sampled)]
     assert verdicts == ["mismatch", "unresolved"]
+
+
+@pytest.mark.parametrize("sampling", ["step one", "derivation"])
+def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes_from(monkeypatch, sampling):
+    """`gate.slopes` on mlp, whose step-3 reading is its derivation and whose step-1 reading is its own
+    (`step_reach`), with one of them reading its hops sampled (`crossover.CYCLE_PERSISTS`, planted on `solve._reach`):
+    every compared row of that step is unresolved on both sides, a row no crossover reaches included, and the other
+    step's rows keep their derived ranges (a step-1 reading made after the derivation's reach was read does not
+    inherit its reach statements, `validate.held_reading`)."""
+    marked, derived = set(), []
+    reach, judged, first = solve._reach, gate.judged, validate.first_step_reading
+
+    def sampled_reach(d, axis):
+        found = reach(d, axis)
+        if id(d) not in marked:
+            return found
+        d.stated = (*d.stated, crossover.CYCLE_PERSISTS)
+        return {key: tuple(dataclasses.replace(r, sampled=True) for r in rs) for key, rs in found.items()}
+
+    def judged_marking(*args, **kwargs):
+        graph, d = judged(*args, **kwargs)
+        derived.append(d)
+        if sampling == "derivation":
+            marked.add(id(d))
+            d.crossover_reach("width")      # read before the step-1 reading is made
+        return graph, d
+
+    def first_marking(d, optimizer):
+        found = first(d, optimizer)
+        if sampling == "step one":
+            marked.add(id(found[1]))
+        return found
+
+    monkeypatch.setattr(solve, "_reach", sampled_reach)
+    monkeypatch.setattr(gate, "judged", judged_marking)
+    monkeypatch.setattr(validate, "first_step_reading", first_marking)
+    stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1, 3),
+                        base={"in": 16, "hidden": 32, "out": 16}, batch=2, seq=2)
+    sampled_step = 1 if sampling == "step one" else 3
+    (d,) = derived
+    assert validate.held_reading(d) is d
+    for step in (1, 3):
+        reached, sampled = gate.step_reach(d, ADAM, "width", step)
+        compared = [s for s in stats if s.step == step and s.reason is None]
+        assert compared and sampled == (step == sampled_step)
+        if sampled:
+            assert all(s.shift == (-math.inf, math.inf) for s in compared)
+            assert any((s.quantity, s.name) not in reached for s in compared)     # no reach, unresolved all the same
+        else:
+            assert all(s.shift == gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, False)
+                       for s in compared)
+            assert any(all(map(math.isfinite, s.shift)) for s in compared)
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():

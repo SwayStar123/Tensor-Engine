@@ -239,6 +239,7 @@ CYCLE_PERSISTS = Stated(
     "A raised probe's reading off the last hops of a finite trail (a growing row's growth per hop, `CYCLE_RATE`; a "
     "settled row's slope) persists for every later hop, and every reach read with it rests on that: not certified, "
     "because the hop's map is not extractable on a free count of periods (`solve._certified_rates`).")
+REACH_STATED = (CROSSOVER_PROBE, CYCLE_RATE, CYCLE_PERSISTS)    # what reading a derivation's reach states (`solve._reach`)
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
