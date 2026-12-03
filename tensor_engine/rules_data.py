@@ -736,10 +736,8 @@ def _load_verification(level, links, value, exists: Part, where: str, *, undeter
 
 
 def _require_charged(owner: str, rests_on: set[str], solve: Part, found) -> None:
-    """A consistency check of ``owner``'s (a parameter's, or the derivation's) verification parts, the existence part
-    ``solve`` and its coefficients' ``found``: refuse their union dropping an assumption it ``rests_on`` or naming one
-    beyond it and ``solve``. Which coefficient a premise reaches needs the rendering, which load does not have: not
-    checked."""
+    """`load_rules`' check of ``owner``'s (a parameter's, or the derivation's) assumptions ``rests_on`` against the
+    union of ``solve`` and its coefficients' value parts ``found``."""
     named = set(solve.stated).union(*(v.value.stated for v in found))
     if dropped := sorted(rests_on - named):
         raise ValueError(f"{owner}: no verification part names its assumptions {dropped}")
@@ -748,10 +746,8 @@ def _require_charged(owner: str, rests_on: set[str], solve: Part, found) -> None
 
 
 def _require_exists(solve: Part, rests_on: set[str], decided, recorded) -> None:
-    """A consistency check of the existence part ``solve`` against the export's own records: its assumptions among the
-    derivation's (``rests_on``), every open decision of ``decided`` among its issues (`open_decisions`) and each of
-    them an open decision or ``recorded`` (the diagnostics and upstream issues). An issue other than an open decision
-    dropped from it, or a claim (none is recorded beside it), is taken as stored."""
+    """`load_rules`' check of the existence part ``solve`` against the derivation's assumptions ``rests_on``, its
+    ``decided`` obligations and its ``recorded`` diagnostics and upstream issues."""
     if unknown := sorted(set(solve.stated) - rests_on):
         raise ValueError(f"exists: assumptions {unknown} are not among derivation_rests_on")
     if dropped := sorted(set(open_decisions(decided)) - set(solve.issues)):
@@ -814,8 +810,11 @@ def _load_capture(data, name: str) -> Capture | None:
 def load_rules(data: Mapping) -> LoadedRules:
     """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
     checked against their parameters' entries and rests_on; a factor's are taken as stored. Verification parts are
-    checked for consistency only (`_require_charged`, `_require_exists`; a level against its parts), not re-derived:
-    which coefficient a premise reaches, the claims and an issue other than an open decision are taken as stored."""
+    checked for consistency, not re-derived: each level against its parts; no assumption an owner rests on missing
+    from every part, none named beyond it and the existence part (`_require_charged`); the existence part's
+    assumptions among derivation_rests_on, every open decision among its issues and each issue an open decision,
+    diagnostic or upstream issue (`_require_exists`). Which coefficient a premise reaches, the claims and an issue
+    other than an open decision are taken as stored."""
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}

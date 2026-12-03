@@ -76,6 +76,7 @@ class UnitInit(Gauge):
 # the gauges whose `reads_solve` (the rendered coefficients reading the solve's scales, hand-declared for the class's
 # own `multiplier` and every helper it calls) the probe of `tests/test_verification.py` executes (`solve_reads`)
 PROBED_GAUGES = (MultiplierFree, UnitInit)
+PROBED_MULTIPLIERS = {kind: kind.multiplier for kind in PROBED_GAUGES}     # as imported: the functions the probe runs
 
 
 def _schedule_factor(base, factor):
@@ -576,12 +577,12 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 
 
 def solve_reads(gauge: Gauge) -> tuple[str, ...]:
-    """``gauge``'s `reads_solve` where it is a probed gauge (`PROBED_GAUGES`) rendering by its class's own
-    `multiplier`; else (any other gauge, a subclass, an instance's override) every coefficient a gauge renders."""
+    """``gauge``'s `reads_solve` where it is a probed gauge rendering by the `multiplier` the probe ran
+    (`PROBED_MULTIPLIERS`); else (any other gauge, a subclass, a replaced or overridden multiplier) every coefficient a
+    gauge renders."""
     kind = type(gauge)
-    own = kind.__dict__.get("multiplier") if kind in PROBED_GAUGES else None
     bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
-    return kind.reads_solve if own is not None and bound is own else GAUGED
+    return kind.reads_solve if kind in PROBED_GAUGES and bound is PROBED_MULTIPLIERS[kind] else GAUGED
 
 
 def _gauged(gauge: Gauge, stated: tuple[Stated, ...]) -> dict[str, Reads]:
