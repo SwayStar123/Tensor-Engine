@@ -400,7 +400,9 @@ def crossings(crossovers, ratios: Mapping[str, float], confirmed: Evidence | Non
     Every admitting path reads evidence here: ``confirmed``, the `CheckReading.held_at` of `validate.own_floor_rows` or
     `validate.upstream_floor_rows` (the same statistic), holds its divisors only at ``build``, the effective build at
     ``ratios`` the coefficients are applied to (`evidence.Build`, keyed by `evidence.build_key`), computed by the
-    caller from what it builds; names alone, or evidence without the build, are refused."""
+    caller from what it builds; names alone, or evidence without the build, are refused. `Traced` and
+    `torch_model.param_groups` compute the build from the model; at `torch_bridge.param_groups` it is declared, checked
+    against the parameters (`torch_bridge._of_build`), and that the rules come from ``build.graph`` stays declared."""
     held = _held(confirmed, ratios, build)
     off = [(p, p._own(held)) for p in crossovers if p._off(ratios, held, reference, steps)]
     return [p for p, own in off if not own], tuple(dict.fromkeys(own_floor_rows(p.tensor) for p, own in off if own))

@@ -7,6 +7,7 @@ with ratios such as ``{"width": width / base_width}``.
 from __future__ import annotations
 
 import copy
+import math
 from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
@@ -15,15 +16,16 @@ import torch
 from . import certified
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
-from .evidence import Build, Evidence
+from .evidence import Build, Evidence, run_dtype
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
-from .graph import Graph, Param
+from .graph import Dim, Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND, Stated
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
+from . import roles
 from .roles import stream_sides
 from .errors import DerivationError, UnsupportedMeasurementError
 
@@ -70,7 +72,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``, ``build``: as `parameterization.crossings` reads them at ``branch_ratios``,
     the build's sizes over the derivation's base build where each branch is selected (default ``ratios``); a group
-    admitted past a branch's end carries what that rests on (key "stated": the statements, as strings).
+    admitted past a branch's end carries what that rests on (key "stated": the statements, as strings). With evidence,
+    ``params`` must be ``build``'s (`_of_build`); that ``rules`` were derived from ``build.graph`` stays the caller's
+    declaration here (`Traced` and `torch_model.param_groups` compute the build from the model themselves).
     ``branch_reference``: the base values' build over it (default: the base build itself).
     """
     if optimizer is None and not stock:
@@ -81,6 +85,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
+    if confirmed is not None and build is not None:
+        _of_build(params, build, engine_name, graph)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
     run_steps = (base_steps.steps() if isinstance(base_steps, Run) else base_steps[0] if isinstance(base_steps, tuple)
@@ -188,6 +194,32 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
                                           "optimizer cannot run them; use EngineOptimizer")
     return groups
+
+
+def _of_build(params: Mapping[str, torch.Tensor], build: Build, engine_name: Callable[[str], str],
+              graph: Graph | None) -> None:
+    """Refuse evidence read at ``build`` for trainable ``params`` that are not that build's: of another graph, dtype,
+    or entry count per engine parameter (its stored extents at the build's sizes, times its stack's depth)."""
+    g, shape = build.graph, build.shape
+    trainable = {key: p for key, p in params.items() if p.requires_grad}
+    if graph is not None and graph is not g:
+        raise ValueError("the groups' graph is not the build's: evidence read at a build admits only its parameters")
+    if (dtype := run_dtype(trainable.values())) != build.dtype:
+        raise ValueError(f"parameters in {dtype}, not the build's dtype {build.dtype}")
+    if unknown := sorted(key for key in trainable if engine_name(key) not in g.params):
+        raise ValueError(f"{unknown}: not the build's parameters (no parameter of its graph)")
+    copies = {op.param.name: shape.blocks(g, stream) for stream, block in roles.blocks(g).items()
+              for op in block.ops if op.param is not None}
+    stored = {op.param.name: op.attrs.get("parameter_shape", op.param.shape) for op in reversed(g.ops)
+              if op.param is not None}
+    given: dict[str, int] = {}
+    for key, p in trainable.items():
+        given[engine_name(key)] = given.get(engine_name(key), 0) + p.numel()
+    for name, count in given.items():
+        built = copies.get(name, 1) * math.prod(shape.size(g, e.name) if isinstance(e, Dim) else e
+                                                for e in stored[name])
+        if count != built:
+            raise ValueError(f"{name}: {count} entries given, {built} at the build: not the build's parameters")
 
 
 def stated_text(item: Stated) -> str:

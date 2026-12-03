@@ -14,12 +14,14 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.evidence import _MINT, Build, Evidence, build_key
+from tensor_engine.evidence import _MINT, Build, Evidence, _read, build_key
 from tensor_engine.parameterization import (STEP_FIELDS, _held, factor_branches, require_branch,
                                            require_factor_branch)
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE, floor_bound, floor_certificate, other_eps
 from tensor_engine.primitives.route import SelectionTail
+from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import CheckReading, ShippedModel, floor_branch, own_floor_rows, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.test_far_side import _declared_chain, _flattening
@@ -145,6 +147,27 @@ def _default_eps() -> Graph:
     return g
 
 
+@cache
+def _feed():
+    d = derive_for(eps._gelu_feed(1.0), ADAM)
+    return d, parameterize(d, ADAM)
+
+
+def _bridged(change: str | None):
+    """The bridge's groups for the GELU feed's model at 2x in float64 with its norm held at its build there, the model
+    or call ``change``d: another base size, dtype, graph, or an extra parameter."""
+    d, rules = _feed()
+    base = {name: dim.base_size for name, dim in d.graph.dims.items()} | ({"hidden": 64} if change == "base" else {})
+    model = GraphModel(d.graph, d, rules, Shape(base, {"width": 2.0}, {}))
+    model = model.half() if change == "dtype" else model.double()
+    params = dict(model.params) | ({"ghost": torch.nn.Parameter(torch.zeros(1, dtype=torch.float64))}
+                                   if change == "extra" else {})
+    build = Build.of(d.graph, {"width": 2.0}, torch.float64)
+    return param_groups(params, rules, {"width": 2.0}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                        engine_name=lambda key: key.rsplit("__", 1)[0], confirmed=_read({"norm"}, build),
+                        build=build, graph=eps._gelu_feed(1.0) if change == "graph" else None, stock=True)
+
+
 def _declared_op(epsilon: float):
     """A norm declaring its eps-dominated branch, with epsilon ``epsilon`` (0: no floored divisor)."""
     g = Graph()
@@ -251,6 +274,8 @@ PLANTS = {
         (_read_at({"norm"}, 128, 128)["confirmed"], 128),
         [(frozenset({"norm"}), 128), (_read_at({"norm"}, 128, 128)["confirmed"], None),
          (_read_at({"norm"}, 128, 128)["confirmed"], 64)]),
+    "tensor_engine.torch_bridge:_of_build": guards(       # parameters that are not the evidence's build's
+        _bridged, (None,), [("base",), ("dtype",), ("graph",), ("extra",)], raises=ValueError),
     "tensor_engine.validate:CheckReading.__post_init__": guards(      # a held_at that is not the reading's own
         lambda names: CheckReading({"norm": (2.0,)}, {}, at={"width": 128}, held_at=_read_at(names, 128, 128)[
             "confirmed"]), ({"norm"},), [({"another"},)]),

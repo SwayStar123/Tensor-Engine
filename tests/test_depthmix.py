@@ -1231,7 +1231,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     refused(32)
     shipped = ShippedModel(d, ADAM, batch=2, seq=16, inputs_are_data=True, ratios={"depth": 3})
     held = own_floor_rows(shipped).held_at
-    assert keys <= held
+    assert keys <= held.held
     refused(32, held, depth=4)      # a reading at depth 3 admits no other build
     with pytest.raises(OpenBranchConstants, match="q_out.eps"):
         t.param_groups(AttnResGPT(32, 3), rules, {"width": 32, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),

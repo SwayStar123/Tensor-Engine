@@ -1600,6 +1600,26 @@ def test_an_own_rows_reading_admits_only_the_build_it_executed(build):
             groups()
 
 
+@pytest.mark.parametrize("params", ["another base size", "another dtype"])
+def test_the_bridge_refuses_evidence_with_its_own_build_for_parameters_of_another(params):
+    """At the low-level bridge the build is declared: genuine `own_floor_rows` evidence with its own build (the shipped
+    model's at 2x the GELU feed's width) is refused for parameters that are not that build's (a model of hidden 64,
+    not 32, at the same ratio; or the build's own model in another dtype)."""
+    from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.validate import own_floor_rows
+    feed = derive_for(_gelu_feed(1.0), ADAM)
+    shipped = ShippedModel(feed, ADAM, batch=4, seq=4, ratios={"width": 2})
+    held, build = own_floor_rows(shipped, seeds=SEEDS).held_at, shipped.build(torch.float64)
+    base = {name: dim.base_size for name, dim in feed.graph.dims.items()}
+    base |= {"hidden": 64} if params == "another base size" else {}
+    rules = parameterize(feed, ADAM)
+    model = GraphModel(feed.graph, feed, rules, Shape(base, {"width": 2.0}, {}))
+    model = model.double() if params == "another base size" else model.half()
+    with pytest.raises(ValueError, match="not the build's"):
+        param_groups(dict(model.params), rules, {"width": 2.0}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                     engine_name=lambda key: key.rsplit("__", 1)[0], confirmed=held, build=build, stock=True)
+
+
 @pytest.mark.parametrize("base_factor, stays", [(1.0, True), (2e-3, False)], ids=["stays", "leaves"])
 def test_an_unknown_location_is_compared_only_where_the_measured_runs_stay_on_its_branch(base_factor, stays):
     """The location is unknown in both, so every rule names it. A measurement compares the rows resting on it only
