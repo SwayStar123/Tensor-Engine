@@ -1563,7 +1563,7 @@ def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_i
 
 def test_a_bounded_deviation_is_gated_on_both_sides():
     """An offset gates two-sided around engine + offset (the lookup's -1/2, the use mean's); a cap gates the open side
-    at the cap (the piecewise, dual crossovers): each fires beyond its edge plus k se, on either side."""
+    at the cap (the piecewise crossovers): each fires beyond its edge plus k se, on either side."""
     k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     offset = Deviation("forward", "x", UPPER, "a known offset", offset=-0.5)
     cap = Deviation("forward", "x", LOWER, "a capped rise", cap=0.55)
@@ -2603,9 +2603,11 @@ _expect = validate.expect
 
 
 def _redundant(dev, checks) -> bool:
-    """Whether a derived bound of ``checks`` already opens ``dev``'s side of its row."""
-    return any((c.quantity, c.name) == (dev.quantity, dev.name) and c.bound is not None and c.bound.side == dev.side
-               and not dev.derived for c in checks)
+    """Whether a bound of ``checks`` opens ``dev``'s side of its row; never a parameter's, which `expect` copies onto
+    its damped row (a collision there still raises)."""
+    return dev.quantity != "param" and not dev.derived and any(
+        (c.quantity, c.name) == (dev.quantity, dev.name) and c.bound is not None and c.bound.side == dev.side
+        for c in checks)
 
 
 def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
@@ -2616,8 +2618,8 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
         if rule == "forward" and kind in CERTIFIED_FORWARD:
             patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
-        # the mutant's derivation may bound a row the shipped run lists a deviation on, side for side: that listing is
-        # then redundant (`expect` refuses it), so it is dropped, which leaves every row's open sides unchanged
+        # a listing the mutant's derivation bounds on its side is refused by `expect`: the row is gated as the bound
+        # alone, as the mutant's derivation would be in production
         patch.setattr(validate, "expect", lambda checks, deviations, axis: _expect(
             checks, [dev for dev in deviations if not _redundant(dev, checks)], axis))
         try:

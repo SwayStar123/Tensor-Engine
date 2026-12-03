@@ -14,8 +14,8 @@ too little of the row's energy (share x gap > `SMALL_SIZES`); the own row then t
 fail it or the forward row). Measured: the transformer head's own change is flat (0.016, n^0) while its whole change falls
 0.11 -> 0.06 over widths 1-8x (own share 2-7 %). This derives the hand-listed `HEAD_CHANGE` deviations of grouped and
 the transformer's width head in every run, and of depth_read under Adam; DUAL's grouped `W_o` crossover cap along groups
-(own share 5 %); and the ffn-axis transformer's crossed-projection caps (W_up0 floored, the others upper-only). A mutant
-run drops a listing its own derivation bounds side for side (redundant, no side opened). Not derived, kept: depth_read's head under Muon
+(own share 5 %); and the ffn-axis transformer's crossed-projection caps (W_up0 floored, the others upper-only). Not
+derived, kept: depth_read's head under Muon
 (-0.44), whose own row crosses its rank reading's crossover at 2x the base width; delta_rule's `W_out` and the zero-init
 branch's readout (O22),
 whose own steps sit at n^-1/2 below their rows' n^0 (the own step is the dropped term, the propagated one leads: a floor

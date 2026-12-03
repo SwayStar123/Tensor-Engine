@@ -906,7 +906,7 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
               if quantity == "delta" and bound.side == UPPER}
     gate("ffn")
     floored = {c.name for c in gate("width") if c.quantity == "delta" and c.bound is not None
-               and c.bound.stated is UNIT_CROSSOVER_CONSTANT}
+               and c.bound.side == UPPER and c.bound.stated is UNIT_CROSSOVER_CONSTANT}
     assert floored and set(names) <= marked | floored, (marked, floored)
 
 
