@@ -75,7 +75,8 @@ def _unbounded(found):
 
 
 def _saturated(found):
-    """Whether a crossover with no interval is saturated: certified past the largest float, no finite ratio."""
+    """Whether a crossover with no interval is certified past the largest float: no finite ratio to read or scale by
+    (refused either way: an "above" one is never reached; a "below" one's decay bound has no finite end ratio)."""
     return found.span is None and found.crossover == math.inf
 
 
@@ -246,8 +247,11 @@ def proposal(layout, derived, widths, steps, failing):
         for name in positions:
             for quantity in coord.QUANTITIES:
                 for r in _reaches(derivation, (quantity, name), steps):
-                    if _unbounded(r.crossover) or _saturated(r.crossover):
-                        (unbounded if _unbounded(r.crossover) else saturated).append(str(r.crossover))
+                    if _unbounded(r.crossover):
+                        unbounded.append(str(r.crossover))
+                        continue
+                    if _saturated(r.crossover):
+                        saturated.append(str(r.crossover))
                         continue
                     if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue

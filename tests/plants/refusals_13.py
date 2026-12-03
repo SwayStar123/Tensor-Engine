@@ -87,7 +87,8 @@ def _dense(act: str | None, dropout: bool = False):
     per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied
     across x's coordinates; "heads": a dense per-position gain on a heads axis (base 1) copied across a width axis,
     times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
-    weights (4); "regroup": dense (4 heads x 8) regrouped to 32) -> W (width) -> (``dropout``) -> head, 128 uses per
+    weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads (heads) of
+    width / heads) -> W (width) -> (``dropout``) -> head, 128 uses per
     step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
@@ -112,6 +113,8 @@ def _dense(act: str | None, dropout: bool = False):
     elif act == "regroup":
         heads = g.input("heads", (g.dim("h", base_size=4), g.dim("dh", width=1, base_size=8)), encoding="dense")
         x = g.reshape(heads, (d,), "regrouped")
+    elif act == "split":
+        x = g.reshape(x, (g.dim("h", heads=1, base_size=4), g.dim("dh", width=1, heads=-1, base_size=8)), "split")
     elif act == "linear":
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:

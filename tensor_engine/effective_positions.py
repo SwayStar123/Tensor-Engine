@@ -234,8 +234,8 @@ def uncorrelated(graph, op, init: dict) -> str | None:
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
     distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
     fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
-    coordinates (`Primitive.carried`) and spreads no fixed-size input across them (`_copies`: each position's
-    energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are i.i.d.,
+    coordinates (`Primitive.carried`) and spreads no input across an axis it does not grow along (`_copies`: each
+    position's energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are i.i.d.,
     which a declared data law declares (`of_read`)."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
@@ -263,17 +263,19 @@ def uncorrelated(graph, op, init: dict) -> str | None:
 
 
 def _copies(op) -> bool:
-    """Whether ``op`` spreads an input across a growing output axis it is no axis of (`Primitive.axis_links`) while
-    the input's coordinates do not grow along that axis: on that axis's ray its few entries are copied across the
-    coordinates, their share of each position's energy not averaging out (a regroup or a repeat of a growing axis keeps
-    every position's energy an average). Checked per axis, as each law is read along one axis at a time.
+    """Whether ``op`` spreads an input across a growing output axis it is no axis of (`Primitive.axis_links`) along an
+    axis the output grows on and the input does not: on that axis's ray the input's entries are copied across the
+    coordinates, their share of each position's energy not averaging out (a regroup, split or merge, or a repeat of a
+    growing axis keeps every position's energy an average). Per axis, as each law is read along one axis at a time.
     Conservative: a fixed-size input concatenated along a growing axis also fires, though it copies nothing."""
+    def grows(tensor, axis):
+        return sum(p for d in tensor.dims for a, p in d.size.powers if a == axis) > 0
+
     links = of(op).axis_links(op)
     for k, dim in enumerate(op.output.dims):
         linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
-        for axis in (a for a, p in dim.size.powers if p > 0):
-            if any(i not in linked and sum(p for d in t.dims for a, p in d.size.powers if a == axis) <= 0
-                   for i, t in enumerate(op.inputs)):
+        for axis in (a for a, p in dim.size.powers if p > 0 and grows(op.output, a)):
+            if any(i not in linked and not grows(t, axis) for i, t in enumerate(op.inputs)):
                 return True
     return False
 

@@ -225,4 +225,5 @@ def test_the_derived_p_eff_leaves_the_routed_down_projections_meeting_undecided(
         chosen, why = finite_width.branch(declared(), name, lr, {"width": DEFAULT_RATIOS[-1], **held}, "width", what)
         assert chosen is None and "undetermined" in why, why
     assert _meetings()[:2] == (None, None)
-    assert "reported, deciding nothing" in _past_every_meeting(SimpleNamespace(ratios={"width": 1}, past={}))
+    diagnostic = _past_every_meeting(SimpleNamespace(ratios={"width": 1}, past={}))
+    assert ISOTROPIC_COTANGENTS.name in diagnostic.split("conditional scenario")[1], diagnostic
