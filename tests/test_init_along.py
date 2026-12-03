@@ -164,9 +164,9 @@ def _square(kind: str) -> Graph:
 
 
 def _carved(consumer: str) -> Graph:
-    """A fresh map's k = 4 entries copied along a growing axis c, regrouped so that fixed axes n are carved out of c:
-    entries along them repeat. ``consumer``: "layernorm" (over the n of (d, c2, n): exact copies centre to 0) or
-    "sinkhorn" (of the (n, n) of (c2, n, n), each matrix one constant: uniform)."""
+    """A fresh map's k entries copied along a growing axis c, regrouped so that fixed axes n are carved out of c:
+    entries along them repeat, as many fixed entries as the input's. ``consumer``: "layernorm" (over the n of (d, c2,
+    n): exact copies centre to 0) or "sinkhorn" (of the (n, n) of (c2, n, n), each matrix one constant: uniform)."""
     g = Graph()
     vocab, d, k, n = g.dim("vocab"), g.dim("d", width=1), g.dim("k"), g.dim("n")
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
@@ -242,7 +242,7 @@ CASES = {
     **{f"square_{kind}": (lambda kind=kind: _square(kind), BASE, {"width": 1.0}, {})
        for kind in ("normed", "biased", "sinkhorn", "rows")},
     "carved_layernorm": (lambda: _carved("layernorm"), BASE | {"d": 16, "k": 4, "c": 8, "c2": 8}, {"width": 1.0}, {}),
-    "carved_sinkhorn": (lambda: _carved("sinkhorn"), BASE | {"k": 4, "c": 16, "c2": 4}, {"width": 1.0}, {}),
+    "carved_sinkhorn": (lambda: _carved("sinkhorn"), BASE | {"k": 16, "c": 16, "c2": 16}, {"width": 1.0}, {}),
     **{f"routed_{values}": (lambda values=values: _routed(values), BASE | {"k": 2}, {"width": 1.0}, {})
        for values in ("copies", "fresh")},
     **{f"unread_{kind}": (lambda kind=kind: _centred_unread(kind), BASE | {"n": 2 if kind == "paired" else 4, "one": 1},
