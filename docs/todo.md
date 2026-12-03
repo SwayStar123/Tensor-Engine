@@ -244,8 +244,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
-    moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
+    (a) Left of the softmax moments (the rest exact, enclosed): `MemberMoments.root` = E Σ √w (√ does not factor
+    through the Gamma identity; routes: the Hölder enclosure (E w)^{3/2}/(E w²)^{1/2} ≤ E √w ≤ (E w)^{1/2}, 10-96 %
+    wide at N 8-1024, RMS 0.3-3, or Gauss–Radau on power-sum moments; or ‖v‖ = √(π/2) E|g·v|); the pool's
+    `_gram_energy_draws` / `_shared_gram_energy`; the top-k backward score-row law (refused).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`

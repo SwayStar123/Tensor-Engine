@@ -2290,3 +2290,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O17(a) softmax moments exact (2026-12-02).** Softmax row moments, `mean_sum_p2`, `cross_entropy_gradient_ms`, the
+  row-law tables, `member_moments` (but `root`), `sharpness_factors`, `_slot_kurtoses` and the two-row
+  `pair_moments` / `correlation_map` are enclosed quadratures (`float_intervals`, round-to-nearest checked at import),
+  each reading within `softmax_moments.BUDGET` or refused, typed; history-free tables, bounded caches. Two rows by the
+  c-decomposition (one c-lattice shared with the outer nodes), continuous to rho = 1; top-k masks by hypergeometric
+  weights. `attend_out` returns the covariance ratio its consumers read (two known misses gone).

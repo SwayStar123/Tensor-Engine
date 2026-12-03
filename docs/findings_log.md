@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-02 — The seeded softmax moments were biased; attend_out read unequal row powers at their mean
+
+O17(a) made the softmax row moments exact (enclosed quadrature, `softmax_moments` / `softmax_pairs`). Against a 2e6-draw
+Monte Carlo the exact readings lie within 3.1 SE everywhere; master's 20 000 seed-0 draws were off by up to 18 SE: the
+rare moment E c^4 of a row with one constant key (G = 8, RMS 3) 24 % low (the exact value 31.5 % above it), the 1024-key
+overlap E Sum p q at RMS 3, rho 0.5 3.8 % high. `attend_out`'s correlation was the live rows' mean cosine, which reads
+unequal row powers (a sink's row masses) at their mean: 0.5572 / 0.6642 at value rho 0.5 / 1 against the covariance
+ratio its consumers read, 0.55400 / 0.65117 (exact). It now returns that ratio; both listed misses are gone.
+`mean_cosine` keeps the same reading in `attend_overlap` and the sink's share (not changed here).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
