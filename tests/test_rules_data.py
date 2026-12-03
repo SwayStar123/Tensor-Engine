@@ -1,4 +1,5 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
+import copy
 import json
 import math
 from copy import deepcopy
@@ -28,7 +29,7 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
-from tensor_engine.model_zoo.models import hdit_graph, mlp, two_stage_stack
+from tensor_engine.model_zoo.models import attention_block, hdit_graph, mlp, two_stage_stack
 from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -908,10 +909,10 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     diagnostic = next(iter(data["provenance"]["requires"].values()))
     assert diagnostic == ["solver failure: impossible alternative"]
     assert all(messages == diagnostic for messages in data["provenance"]["requires"].values())
-    # every refused alternative's knob is charged to every coefficient with a value, none to one without
+    # every refused alternative's knob is charged to every exported entry, with a value or not
     knobs = {":".join(label.split(":")[:2]) for label in data["provenance"]["requires"]}
     entries = [entry for parameter in data["parameters"].values() for entry in parameter["entries"].values()]
-    assert knobs and all(set(entry["depends_on"]) == (knobs if "level" in entry else set()) for entry in entries)
+    assert knobs and all(set(entry["depends_on"]) == knobs for entry in entries)
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.provenance_computed is True
     assert loaded.provenance_requires == {label: tuple(messages)
@@ -968,7 +969,7 @@ def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
     label = "assumption:activation_alignment:independent"
     d = derive_for(two_stage_stack(), ADAM)
     derived = _one_ablation(monkeypatch, d, label)
-    found, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    found, _, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
     (ablated,) = derived[1:]
     assert _diagnostics(ablated) and set(_diagnostics(ablated)) <= set(_diagnostics(d))     # inherited, and only that
     assert label not in requires and not any(labels for entries in found.values() for labels in entries.values())
@@ -981,7 +982,7 @@ def test_a_knob_changing_an_entry_s_status_is_charged_where_no_value_moves(monke
     d = derive_for(two_stage_stack(), ADAM)
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:propagation:merge:None")
-    found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived[1:])
     assert rules["merge"].qualified_by and not changed.qualified_by
     assert all(getattr(changed, c) == getattr(rules["merge"], c) for c in ("lr", "eps", "weight_decay"))
@@ -995,7 +996,7 @@ def test_a_knob_changing_only_what_coefficients_rest_on_is_charged(monkeypatch):
     d = derive(_hand_graph())
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:copy_common:in")
-    found, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, _, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     (changed,) = (parameterize(ablated, ADAM) for ablated in derived[1:])
     assert not requires and all(getattr(changed[n], c) == getattr(rule, c) for n, rule in rules.items()
                                 for c in COEFFICIENTS)
@@ -1018,7 +1019,7 @@ def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkey
             rendered["out"] = replace(rendered["out"], refused=("planted",))
         return rendered
     monkeypatch.setattr(rules_data, "parameterize", refusing)
-    found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS if getattr(rules["out"], c) is not None)
     assert not any(found["in"].values())
 
@@ -1045,23 +1046,68 @@ def test_a_baseline_exporting_otherwise_leaves_the_coefficients_it_differs_on_no
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, d, "assumption:copy_common:in")
     _planted_documents(monkeypatch, 2, lambda doc: doc["parameters"]["out"]["entries"]["lr"].update(level="planted"))
-    found, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, _, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     (why,) = found["out"]["lr"]
     assert why.startswith("not computed") and requires["baseline"] == [why]
     assert all(found[n][c] == ("assumption:copy_common",) for n, rule in rules.items() for c in COEFFICIENTS
                if getattr(rule, c) is not None and (n, c) != ("out", "lr"))
 
 
-def test_a_knob_moving_only_a_factor_is_charged_to_every_coefficient(monkeypatch):
-    """Planted: `structures:in:flat`, whose alternative otherwise exports as the derivation does, moves a factor (an
-    exported coefficient without provenance of its own): every coefficient with a value rests on the knob."""
-    d = derive(_hand_graph())
+def test_what_each_change_of_the_exported_document_charges():
+    """`rules_data._moved` on attention_block's document (it derives a factor, `scores`): no change charges nothing; an
+    entry (its status too), that entry; a rule's block, every entry of the rule; a factor, that factor; the
+    shared existence part, every entry and factor."""
+    d = derive_for(attention_block(), ADAM)
     rules = parameterize(d, ADAM)
-    _one_ablation(monkeypatch, d, "assumption:structures:in:flat")
-    _planted_documents(monkeypatch, 3, lambda doc: doc["factors"].update(planted={"expression": "moved"}))
-    found, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
-    assert not requires and all(found[n][c] == ("assumption:structures",) for n, rule in rules.items()
-                                for c in COEFFICIENTS if getattr(rule, c) is not None)
+    original = rules_data._document(d, rules, ADAM, {}, {name: rule.contract for name, rule in rules.items()})
+
+    def moved(change):
+        changed = copy.deepcopy(original)
+        change(changed)
+        return rules_data._moved(original, changed)
+    assert moved(lambda doc: None) == (set(), set())
+    assert moved(lambda doc: doc["parameters"]["W_q"]["entries"]["lr"].update(level="planted")) == (
+        {("W_q", "lr")}, set())
+    assert moved(lambda doc: doc["parameters"]["W_q"]["entries"]["eps"].update(status="planted")) == (
+        {("W_q", "eps")}, set())
+    assert moved(lambda doc: doc["parameters"]["W_q"].update(refused=["planted"])) == (
+        {("W_q", c) for c in COEFFICIENTS}, set())
+    assert moved(lambda doc: doc["factors"]["scores"].update(expression="planted")) == (set(), {"scores"})
+    assert moved(lambda doc: doc["exists"].update(stated=[])) == (
+        {(name, c) for name in rules for c in COEFFICIENTS}, {"scores"})
+
+
+def test_a_factor_s_provenance_is_exported(monkeypatch):
+    """A factor's `depends_on` names the knobs that change it: here one that changes the shared existence part."""
+    d = derive_for(attention_block(), ADAM)
+    _one_ablation(monkeypatch, d, "assumption:copy_common:scores")
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8, "heads": 2},
+                        include_provenance=True)
+    assert data["factors"]["scores"]["depends_on"] == ["assumption:copy_common"]
+    assert load_rules(json.loads(json.dumps(data))).factor_provenance == {"scores": ("assumption:copy_common",)}
+
+
+def test_an_entry_without_a_value_is_charged(monkeypatch):
+    """mlp's zero-init biases have no init std: a knob changing the shared existence part reaches that entry too."""
+    d = derive(mlp(2))
+    rules = parameterize(d, ADAM)
+    assert rules["b_h1"].init_std is None
+    _one_ablation(monkeypatch, d, "assumption:copy_common:h1")
+    found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert found["b_h1"]["init_std"] == ("assumption:copy_common",)
+
+
+def test_provenance_re_derives_under_the_derivation_s_recorded_optimizer(monkeypatch):
+    """Exported under an equivalent optimizer object, the alternatives are still derived under the one the derivation
+    recorded (`Derivation.pretrain`)."""
+    d = derive_for(_hand_graph(), ADAM)
+    equivalent = copy.copy(ADAM)
+    assert equivalent is not ADAM and d.pretrain.optimizer is ADAM
+    seen, rederive = [], rules_data._rederive
+    monkeypatch.setattr(rules_data, "_rederive", lambda derivation, assumptions, optimizer, **kwargs: seen.append(
+        optimizer) or rederive(derivation, assumptions, optimizer, **kwargs))
+    rules_data._provenance(d, parameterize(d, equivalent), equivalent, MultiplierFree(), None, "update", None)
+    assert seen and all(optimizer is ADAM for optimizer in seen)
 
 
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):

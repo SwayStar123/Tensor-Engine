@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 import math
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 import typing
 
 from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
@@ -53,6 +53,7 @@ class LoadedRules:
     factors: dict[str, Mono | Envelope]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
+    factor_provenance: dict[str, tuple[str, ...]]   # each factor's ``depends_on``, as `provenance` a coefficient's
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
 
 
@@ -503,33 +504,36 @@ def _parameter(rule: Rule, contract: Contract | None, depends_on: Mapping[str, S
 
 
 PROVENANCE_METHOD = ("single-toggle ablation of the whole exported document; a knob whose alternative is not derived "
-                     "rests every coefficient on it; every LP premise sits on every coefficient, so nearly every knob "
-                     "is charged everywhere (conservative)")
+                     "rests every entry and factor on it; every LP premise sits on every coefficient, so nearly every "
+                     "knob is charged everywhere (conservative)")
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
-                run: DecayRun | None) -> tuple[dict, dict]:
-    """By rule (``rules``: ``derivation``'s rendered ones) and coefficient, the knobs (`_ablations`, of the derivation
-    and of each pretraining run) whose single-toggle ablation changes the exported document (`_document`, `_moved`)
-    where it reaches the coefficient. Each knob applies wherever it is one: the derivation's and each run's own resolved
-    assumptions, as given and with their derived shares derived again (`_shares_rederived`), derived as the derivation
-    was (`derive` or `derive_for`). And by knob, what its alternative could not derive: a refusal or a diagnostic the
-    derivation itself does not have, which every coefficient with a value then rests on. The derivation re-derived the
-    same way must export as it does: where it does not, the coefficients that differ are not computed (with why), as
-    are all where a pretraining run has runs of its own, whose baseline would not reproduce from resolved
-    assumptions."""
-    def not_computed(key: str, why: str) -> tuple[dict, dict]:
-        why = f"not computed: {why}"
-        return {name: {c: (why,) if (name, c) in valued else () for c in COEFFICIENTS} for name in rules}, {key: [why]}
+                run: DecayRun | None) -> tuple[dict, dict, dict]:
+    """By rule (``rules``: ``derivation``'s rendered ones) and coefficient, and by derived factor, the knobs
+    (`_ablations`, of the derivation and of each pretraining run) whose single-toggle ablation changes the exported
+    document where it reaches that entry (`_moved`). Each knob applies wherever it is one: the derivation's and each
+    run's own resolved assumptions, as given and with their derived shares derived again (`_shares_rederived`), derived
+    as the derivation was (`derive`, or `derive_for` under its recorded optimizer). And by knob, what its alternative
+    could not derive: a refusal or a diagnostic the derivation itself does not have, which every entry then rests on.
+    The derivation re-derived the same way must export as it does: where it does not, the entries that differ are not
+    computed (with why), as are all where a pretraining run has runs of its own, whose baseline would not reproduce
+    from resolved assumptions."""
+    every = ({(name, c) for name in rules for c in COEFFICIENTS}, set(derivation.factors))
 
-    valued = {(name, c) for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None}
+    def not_computed(key: str, why: str) -> tuple[dict, dict, dict]:
+        why = (f"not computed: {why}",)
+        return ({name: dict.fromkeys(COEFFICIENTS, why) for name in rules}, dict.fromkeys(derivation.factors, why),
+                {key: list(why)})
+
     if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
         return not_computed("pretraining", f"the pretraining runs of {nested} have their own, whose baseline a "
                             "re-derivation from resolved assumptions would not reproduce")
-    made_for = _pretrain_of(derivation).optimizer is not None       # `derive_for`'s record names its optimizer
-    # derived again as it was: by `derive_for` under ``optimizer``, or by `derive` sizing eps as it did (`eps_sized`)
-    derived_with = optimizer if made_for else derivation.eps_sized
+    record = _pretrain_of(derivation)
+    made_for = record.optimizer is not None         # `derive_for`'s record names its optimizer
+    # derived again as it was: by `derive_for` under its optimizer, or by `derive` sizing eps as it did (`eps_sized`)
+    derived_with = record.optimizer if made_for else derivation.eps_sized
 
     def document(d: Derivation, rendered: Mapping[str, Rule]) -> dict:
         return _document(d, rendered, optimizer, {}, {name: rule.contract for name, rule in rendered.items()})
@@ -542,11 +546,12 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     reference, baseline = alternative({}, derivation.assumptions)
     if missing := sorted(rules.keys() - baseline.keys()):
         raise ValueError(f"the derivation re-derived renders no rules for {missing}")
-    unreproduced = _moved(original, document(reference, baseline), rules)
+    unreproduced = _moved(original, document(reference, baseline))
     why = "the derivation re-derived as the alternatives are exports otherwise"
-    if unreproduced == valued:
+    if unreproduced[0] >= every[0]:
         return not_computed("baseline", why)
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
+    factors = {name: [] for name in derivation.factors}
     requires = {}
     init = derivation.derived_with[1]
     outer = dict(_ablations(derivation))
@@ -554,10 +559,14 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     in_runs = {key: dict(_ablations(sub)) for key, sub in subs.items()}
     inherited = set(_diagnostics(derivation))         # the derivation's own: no alternative fails by them
 
-    def rests_on(dependency: str, entries) -> None:
+    def rests_on(dependency: str, moved) -> None:
+        entries, factor_names = moved
         for name, coefficient in entries:
             if dependency not in result[name][coefficient]:
                 result[name][coefficient].append(dependency)
+        for name in factor_names:
+            if dependency not in factors[name]:
+                factors[name].append(dependency)
     for label in dict.fromkeys([*outer, *(label for found in in_runs.values() for label in found)]):
         assumptions = outer.get(label, derivation.assumptions)     # a run-only knob leaves the derivation's as it is
         runs = {key: _shares_rederived(subs[key], found[label]) for key, found in in_runs.items() if label in found}
@@ -572,37 +581,41 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             raise
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
-            rests_on(dependency, valued)
+            rests_on(dependency, every)
             continue
         if diagnostics := [why for why in _diagnostics(ablated) if why not in inherited]:
             requires[label] = diagnostics
-            rests_on(dependency, valued)
+            rests_on(dependency, every)
             continue
-        rests_on(dependency, _moved(original, document(ablated, changed), rules))
-    for name, coefficient in unreproduced:
-        result[name][coefficient] = [f"not computed: {why}"]
-    if unreproduced:
+        rests_on(dependency, _moved(original, document(ablated, changed)))
+    if unreproduced != (set(), set()):
         requires["baseline"] = [f"not computed: {why}"]
+    for name, coefficient in unreproduced[0]:
+        result[name][coefficient] = [f"not computed: {why}"]
+    for name in unreproduced[1]:
+        factors[name] = [f"not computed: {why}"]
     dependencies = {name: {coefficient: tuple(labels) for coefficient, labels in entries.items()}
                     for name, entries in result.items()}
-    return dependencies, requires
+    return dependencies, {name: tuple(labels) for name, labels in factors.items()}, requires
 
 
-def _moved(old: dict, new: dict, rules: Mapping[str, Rule]) -> set[tuple[str, str]]:
-    """The coefficients (of ``rules``: ``old``'s) an alternative's exported document ``new`` changes from ``old``
-    (`_document`): an entry, that coefficient; a rule's block, its coefficients with a value; anything else (the
-    shared existence part, the factors, the derivation's records), every coefficient with a value."""
-    valued = {(name, c) for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None}
-    if ({k: v for k, v in old.items() if k != "parameters"} != {k: v for k, v in new.items() if k != "parameters"}
-            or old["parameters"].keys() != new["parameters"].keys()):
-        return valued
+def _moved(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
+    """The exported entries an alternative's document ``new`` changes from ``old`` (`_document`), as (the parameters'
+    coefficients, the factors): an entry, that one; a rule's block, every entry of the rule; a factor, that factor;
+    anything else (the shared existence part, the derivation's records, which parameters or factors there are), every
+    entry and factor of ``old``."""
+    entries = {(name, c) for name in old["parameters"] for c in COEFFICIENTS}
+    rest = ("parameters", "factors")
+    if ({k: v for k, v in old.items() if k not in rest} != {k: v for k, v in new.items() if k not in rest}
+            or old["parameters"].keys() != new["parameters"].keys() or old["factors"].keys() != new["factors"].keys()):
+        return entries, set(old["factors"])
     moved = set()
     for name, block in old["parameters"].items():
         other = new["parameters"][name]
         if {**block, "entries": None} != {**other, "entries": None}:
-            moved |= {(name, c) for c in COEFFICIENTS if (name, c) in valued}
+            moved |= {(name, c) for c in COEFFICIENTS}
         moved |= {(name, c) for c in COEFFICIENTS if block["entries"][c] != other["entries"][c]}
-    return moved
+    return moved, {name for name, factor in old["factors"].items() if factor != new["factors"][name]}
 
 
 def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
@@ -645,9 +658,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
     gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
-    requires = {}
+    factor_provenance, requires = {}, {}
     if include_provenance:
-        provenance, requires = _provenance(derivation, rendered, optimizer, gauge, training, decay_radius, run)
+        provenance, factor_provenance, requires = _provenance(derivation, rendered, optimizer, gauge, training,
+                                                              decay_radius, run)
     # a factor's verification is failed by the misses every rule carries (`failed`)
     shared = {v.misses for rule in rules.values() for v in rule.verification.values()} or {()}
     if len(shared) != 1:
@@ -657,15 +671,17 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             **_document(derivation, rules, optimizer, provenance, {name: r.contract for name, r in rendered.items()},
-                        shared.pop()),
+                        shared.pop(), factor_provenance),
             "base_gains": gains}
 
 
 def _document(derivation: Derivation, rules: Mapping[str, Rule], optimizer, provenance: Mapping,
-              contracts: Mapping[str, Contract | None], misses: tuple[str, ...] = ()) -> dict:
+              contracts: Mapping[str, Contract | None], misses: tuple[str, ...] = (),
+              factor_provenance: Mapping[str, Sequence[str]] = MappingProxyType({})) -> dict:
     """`export_rules`' document of ``derivation`` and its ``rules`` but its sizes, provenance metadata and base gains
-    (with each coefficient's ``provenance`` and each rule's rendered contract, ``contracts``), the factors' verification
-    failed by ``misses``: what a provenance alternative is compared by (`_provenance`)."""
+    (with each coefficient's and each factor's provenance, ``provenance`` and ``factor_provenance``, and each rule's
+    rendered contract, ``contracts``), the factors' verification failed by ``misses``: what a provenance alternative is
+    compared by (`_provenance`)."""
     qualified_by = coefficient_premises(derivation)
     parameters = {name: _parameter(rule, contracts[name], provenance.get(name, {})) for name, rule in rules.items()}
     sized = eps_sized_for(derivation, optimizer)        # what `parameterize` rendered and charged
@@ -688,7 +704,8 @@ def _document(derivation: Derivation, rules: Mapping[str, Rule], optimizer, prov
             "factors": {name: {"expression": _expression(value),
                                "premises": [_stated(item) for item in qualified_by[name]],
                                "level": factor.level.value, "value": _part(factor.value),
-                               "verification": _links({name: factor})}
+                               "verification": _links({name: factor}),
+                               "depends_on": list(factor_provenance.get(name, ()))}
                         for name, value in sorted(derivation.factors.items())}}
 
 PART = ("uncredited", "stated", "issues")       # a `verification.Part`'s links
@@ -1065,7 +1082,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, numeric_scales, factors, premises, factor_verification, dict(gains))
+                       metadata["computed"], requires, numeric_scales, factors, premises, factor_verification,
+                       {name: tuple(entry["depends_on"]) for name, entry in data["factors"].items()}, dict(gains))
 
 
 def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:
