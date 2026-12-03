@@ -637,7 +637,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
         if relative_se > GRAM_MAX_RELATIVE_SE:
             refuse(f"Monte Carlo logit-map energy factor is unresolved "
                    f"(relative SE {relative_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%})")
-        factor = shared / rows.unit_energy      # the exact i.i.d. score-row baseline (`softmax.build_score_rows`)
+        factor = shared / rows.unit_energy      # the enclosed i.i.d. score-row baseline (`softmax.build_score_rows`)
         return Coupling(h, factor, factor * relative_se)
 
     a, b = covariance_moments(widths)

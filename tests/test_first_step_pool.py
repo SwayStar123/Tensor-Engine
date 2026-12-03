@@ -303,7 +303,7 @@ def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
     assert abs(sampled - closed) <= sampling_sds(pool_module.GRAM_SAMPLES, 2) * sampled * relative_se
 
 
-def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
+def test_random_pool_factor_multiplies_the_enclosed_score_row_baseline():
     d, r = BASE["d"], BASE["block"]
     graph = chain_graph((d,), overlap=True, logit_scale=1.23449)
     result = predict(graph, SGD, dict(BASE, h0=d), {}, BATCH, SEQ)
