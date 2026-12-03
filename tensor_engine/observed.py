@@ -144,6 +144,11 @@ def _carries(result: torch.Tensor, x: torch.Tensor) -> bool:
             and torch.equal(result.reshape(-1), x.reshape(-1).to(result.dtype)))
 
 
+def _tf32(device: str) -> bool:
+    """Whether an op on ``device`` run now may round its fp32 operands to TF32 inside the kernel."""
+    return device == "cuda" and (torch.get_float32_matmul_precision() != "highest" or torch.backends.cudnn.allow_tf32)
+
+
 class _Uses(TorchDispatchMode):
     """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
     storage (`WRITTEN`; narrowed into a floating result of lower precision: its dtype; read as passed: None; a view:
@@ -157,7 +162,7 @@ class _Uses(TorchDispatchMode):
         self.used: dict[tuple, list[tuple[int, object]]] = {}
         self.carried: dict[tuple, list[tuple[int, tuple]]] = {}
         self.opaque: set[str] = set()      # ops run on a tensor with no storage of its own
-        self.devices: set[str] = set()
+        self.rounded: set[str] = set()     # ops run with TF32 on: their kernels round fp32 operands
         self.paused = False
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
@@ -173,14 +178,15 @@ class _Uses(TorchDispatchMode):
         if any(_storage(x) is None for x in (*(x for _, x in operands), *outputs)):
             self.opaque.add(str(func))
             return out
-        self.devices.update(x.device.type for _, x in operands)
         storages = {_storage(x) for _, x in operands}
         for r in outputs:
             if (storage := _storage(r)) not in storages:
                 self.allocated.setdefault(storage, []).append(self.position)
         if self.paused:
             return out
-        results, aliased = [r.dtype for r in outputs if r.is_floating_point()], {_storage(r) for r in outputs}
+        if any(_tf32(x.device.type) for _, x in operands):
+            self.rounded.add(str(func))
+        aliased = {_storage(r) for r in outputs}
         for spec, x in operands:
             written = spec.alias_info is not None and spec.alias_info.is_write
             if _storage(x) in aliased and not written:      # a view (`_unsafe_view` included: no schema mark)
@@ -188,21 +194,24 @@ class _Uses(TorchDispatchMode):
             carriers = [] if written else [r for r in outputs if _carries(r, x)]
             for r in carriers:
                 self.carried.setdefault(_storage(x), []).append((self.position, _storage(r)))
-            if not carriers:
-                narrowed = [dtype for dtype in results if _narrower(x.dtype, dtype)]
-                found = {WRITTEN} if written else {None} if len(narrowed) < len(results) or not results else set()
-                if narrowed and not written:    # beside a result not narrower, it is used both ways
-                    found.add(max(narrowed, key=lambda d: torch.finfo(d).eps))
-                self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)
+            others = [r.dtype for r in outputs if r.is_floating_point() and not any(r is c for c in carriers)]
+            narrowed = [dtype for dtype in others if _narrower(x.dtype, dtype)]
+            if written:
+                found = {WRITTEN}
+            elif carriers and not others:    # its uses are the carriers'
+                found = set()
+            else:                            # beside a result not narrower, a narrowed one uses it both ways
+                found = {None} if len(narrowed) < len(others) or not others else set()
+                found |= {max(narrowed, key=lambda d: torch.finfo(d).eps)} if narrowed else set()
+            self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)
         return out
 
     def unseen(self) -> str | None:
         """Why some use in the forward is not seen (None: every one is)."""
         if self.opaque:
             return f"ops ran on tensors with no storage of their own (a wrapper subclass): {sorted(self.opaque)}"
-        if "cuda" in self.devices and (torch.get_float32_matmul_precision() != "highest"
-                                       or torch.backends.cudnn.allow_tf32):
-            return "TF32 was enabled for CUDA ops, which round inside their kernels"
+        if self.rounded:
+            return f"ops ran with TF32 on, rounding inside their kernels: {sorted(self.rounded)}"
         return None
 
     def of(self, storage: tuple, at: int, since: int | None = None) -> set:

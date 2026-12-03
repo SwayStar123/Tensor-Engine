@@ -2,7 +2,9 @@
 import pytest
 import torch
 from torch import nn
+from torch.testing._internal.two_tensor import TwoTensor
 
+from tensor_engine import observed as observed_module
 from tensor_engine.frontend import _symbolic_trace, canonical_graph
 from tensor_engine.observed import observation, observed
 from tensor_engine.torch_ops import sinkhorn
@@ -213,21 +215,75 @@ def test_a_value_written_in_place_after_it_is_taken_is_unread():
 
 
 @torch.library.custom_op("tensor_engine_tests::halves", mutates_args=())
-def _halves(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    return x.to(torch.bfloat16), x * 2
+def _halves(x: torch.Tensor, copy: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    return x.to(torch.bfloat16), x.clone() if copy else x * 2
 
 
 class _Halved(nn.Module):
-    def __init__(self):
+    def __init__(self, copy):
         super().__init__()
-        self.keep = nn.Identity()
+        self.keep, self.copy = nn.Identity(), copy
 
     def forward(self, x):
-        low, high = torch.ops.tensor_engine_tests.halves(self.keep(x))
+        low, high = torch.ops.tensor_engine_tests.halves(self.keep(x), self.copy)
         return low.float() + high
 
 
-def test_an_op_giving_a_narrower_and_a_full_result_uses_its_operand_both_ways():
-    """Reviewer's case: one narrower result marked every operand narrowed, though the op also reads it in FP32."""
-    forward = _read(_Halved(), torch.randn(1, 4), {"x"})
+@pytest.mark.parametrize("copy", [False, True])
+def test_an_op_giving_a_narrower_and_a_full_result_uses_its_operand_both_ways(copy):
+    """Reviewers' cases: one narrower result marked every operand narrowed, though the op also reads it in FP32; and,
+    the full result a copy of it, the narrowed use was dropped for the copy's."""
+    forward = _read(_Halved(copy), torch.randn(1, 4), {"x"})
     assert not forward.values and "used it as" in forward.unread["x"], forward.unread
+
+
+class _Wrapping(nn.Module):
+    """``wrap``: the eager forward also runs an op on a wrapper subclass, which the trace does not see."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin, self.wrap = nn.Linear(4, 4), False
+
+    def forward(self, x):
+        if self.wrap:
+            TwoTensor(x, x) * 2
+        return self.lin(x)
+
+
+@pytest.mark.parametrize("wrap", [False, True])
+def test_an_op_on_a_tensor_without_its_own_storage_leaves_every_value_unread(wrap):
+    model, x = _Wrapping(), torch.randn(1, 4)
+    found = _found(model, x, {"lin"})
+    model.wrap = wrap
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert (not forward.values and "no storage of their own" in forward.unread["lin"]) == wrap, forward.unread
+
+
+def test_a_wrapper_subclass_taken_is_unread():
+    model, x = _Wrapping(), torch.randn(1, 4)
+    found = _found(model, x, {"x"})
+    with torch.no_grad(), observed(found) as forward:
+        model(TwoTensor(x, x))
+    assert not forward.values and "wrapper subclass" in forward.unread["x"], forward.unread
+
+
+@pytest.mark.parametrize("precision, cudnn, device, rounds", [
+    ("highest", False, "cuda", False), ("high", False, "cuda", True), ("highest", True, "cuda", True),
+    ("high", True, "cpu", False)])
+def test_tf32_is_seen_on_cuda_under_either_flag(monkeypatch, precision, cudnn, device, rounds):
+    monkeypatch.setattr(torch.backends.cudnn, "allow_tf32", cudnn)
+    previous = torch.get_float32_matmul_precision()
+    torch.set_float32_matmul_precision(precision)
+    try:
+        assert observed_module._tf32(device) == rounds
+    finally:
+        torch.set_float32_matmul_precision(previous)
+
+
+@pytest.mark.parametrize("rounds", [False, True])
+def test_an_op_run_with_tf32_on_leaves_every_value_unread(monkeypatch, rounds):
+    """The CUDA flags as `_tf32` reads them at each op (no GPU here): one op rounding refuses every value."""
+    monkeypatch.setattr(observed_module, "_tf32", lambda device: rounds)
+    forward = _read(_Mixed(), torch.randn(3, 4), {"lin", "unflatten"})
+    assert (not forward.values and "TF32" in forward.unread["lin"]) == rounds, forward.unread
