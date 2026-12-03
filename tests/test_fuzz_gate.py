@@ -294,15 +294,33 @@ def test_the_init_readings_crossovers_are_the_limits():
 NO_LIMIT_WHY = "the row has no limit as its zero-init parameters vanish"
 
 
+REFUSED_INIT = "its init reading is refused: zn: its divisor's moment vanishes"
+
+
 def test_the_gate_reads_each_row_of_a_refused_init_reading_undetermined_at_the_init_scale():
     """`gate.slopes` at the fuzz runs' init gradient scale on a graph whose init reading is refused (`NoLimit`): each
-    forward, gradient and parameter row it reads is unresolved with the refusal, none a failure (a9e953e: the case
-    raised, a failure record losing every row)."""
+    forward, gradient, parameter and eps row is unresolved, by the refusal or as a structural zero, none a failure
+    (a9e953e: the case raised, a failure record losing every row)."""
     stats = gate.slopes(partial(_floored, zero_normed=True), ADAM, "width", ratios=RATIOS, looks=(2,), steps=(1,),
                         base={"d_model": 16, "vocab": 32}, batch=2, seq=2, gradient_scale="init")
-    refused = {(s.quantity, s.name) for s in stats if s.reason and "its init reading is refused" in s.reason}
-    assert {q for q, _ in refused} == {"forward", "grad", "param"} and ("param", "z") in refused
-    assert not any(s.failed for s in stats)
+    read = {"forward", "grad", "param", "damped"}
+    assert {s.quantity for s in stats if s.reason and REFUSED_INIT in s.reason} == read
+    for s in stats:
+        assert not s.failed, s
+        if s.quantity in read:
+            assert REFUSED_INIT in s.reason or s.reason.startswith("structural zero the engine predicts"), s
+
+
+def test_a_refused_init_reading_sizes_no_row_on_its_first_gradient():
+    """`validate.conformance` on that graph at the init scale: each row sized on a parameter's first gradient (its own
+    and whole first update, its eps) is undetermined with the refusal (6bcbedc: an eps row went on to the checks of a
+    determined gradient, here its executed branch's, then the trained derivation's gradient bound)."""
+    checks = validate.conformance(_floored(zero_normed=True), ADAM, "width", RATIOS, {"d_model": 16, "vocab": 32},
+                                  gradient_scale="init", batch=2, seq=2, seeds=2)
+    sized = [c for c in checks if c.quantity in ("own", "update", "damped")]
+    assert {(c.quantity, c.name) for c in sized} >= {(q, "z") for q in ("own", "update", "damped")}
+    for c in sized:
+        assert math.isnan(c.engine) and REFUSED_INIT in c.undetermined, c
 
 
 def test_a_row_with_no_limit_is_mixed_alone(monkeypatch):

@@ -2,7 +2,7 @@ import math
 
 from experiments.release import coord
 from experiments.release.arms import predicted
-from tensor_engine import ADAM, derive_for
+from tensor_engine import ADAM, derive_for, validate
 from tests.release_coord import _CHECKS, _row, _run_coord
 from tests.test_crossovers import _floored
 
@@ -39,4 +39,6 @@ def test_coord_reads_the_forward_rows_of_a_refused_init_reading_undetermined():
     for key in keys[:2]:
         assert rows[key]["predicted"] is None and rows[key]["undetermined"].startswith(
             "the derivation's forward exponent is undetermined (its init reading is refused: zn: its divisor's"), key
-    assert rows["delta", "embed"]["undetermined"] is None and rows["delta", "embed"]["predicted"] == 0
+    assert rows["delta", "embed"]["undetermined"] is None
+    derived = validate.engine_slope(coord.compared(d).delta["embed"], "width", widths)
+    assert rows["delta", "embed"]["predicted"] == derived

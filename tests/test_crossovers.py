@@ -556,16 +556,18 @@ def test_a_refused_init_reading_leaves_each_forward_row_undetermined():
     checks = {(c.quantity, c.name): c for c in validate.compare(d.graph, d, "width", ratios, data)}
     for key in keys[:2]:
         assert math.isnan(checks[key].engine) and "its init reading is refused" in checks[key].undetermined, key
-    assert checks["delta", "res"].undetermined is None and checks["delta", "res"].engine == 0
+    assert checks["delta", "res"].undetermined is None
+    assert checks["delta", "res"].engine == validate.engine_slope(reading.delta["res"], "width", ratios)
 
 
 def test_a_refused_init_reading_leaves_each_row_it_reads_undetermined_at_the_init_scale():
     """At the init gradient scale (the fuzz runs'), a first pass reads its gradient and parameter rows off the init
     reading too: refused (`NoLimit`), they are undetermined with its reason as the forward rows are, the change rows
-    compared (a9e953e: `validate.gradient_reading` raised `NoLimit`, so the whole comparison was lost)."""
+    and an own row no first step sizes (it reads no gradient) compared (a9e953e: `validate.gradient_reading` raised
+    `NoLimit`, so the whole comparison was lost; 6bcbedc: the own row was undetermined too)."""
     d = derive_for(_floored(zero_normed=True), ADAM)
     ratios = (1.0, 2.0, 4.0)
-    keys = [("forward", "res"), ("grad", "res"), ("param", "z"), ("delta", "res")]
+    keys = [("forward", "res"), ("grad", "res"), ("param", "z"), ("delta", "res"), ("own", "z")]
     data = {r: {k: [r ** 0.5 * (1 + 0.01 * s) for s in range(3)] for k in keys} for r in ratios}
     grads = validate.gradient_reading(d, "init", True)[0]
     earliest = validate.earliest_on(grads, "width", ratios)
@@ -575,7 +577,10 @@ def test_a_refused_init_reading_leaves_each_row_it_reads_undetermined_at_the_ini
     for key in keys[:3]:
         assert math.isnan(checks[key].engine) and checks[key].undetermined.startswith(
             "undetermined (its init reading is refused: zn: its divisor's moment vanishes"), key
-    assert checks["delta", "res"].undetermined is None and checks["delta", "res"].engine == 0
+    delta = validate.compared_reading(d, first_pass=True).delta["res"]
+    assert checks["delta", "res"].undetermined is None
+    assert checks["delta", "res"].engine == validate.engine_slope(delta, "width", ratios)
+    assert checks["own", "z"].undetermined is None and math.isfinite(checks["own", "z"].engine)
 
 
 def _stream():

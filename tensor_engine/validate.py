@@ -2055,9 +2055,9 @@ def forward_reading(d: Derivation, first_pass: bool) -> Derivation:
 
 def init_or_refused(d: Derivation, gradient_scale) -> Derivation:
     """``d``'s init reading under ``gradient_scale`` (`onset.init_reading`), or where it is refused (`NoLimit`) ``d``
-    with every row it reads (forward, gradient, parameter gradient, their layers) undetermined with the reason and
-    nothing read off them (no crossover, unsoundness, statement or reach): which rows the missing limit reaches is not
-    derived."""
+    with every row it reads (forward, gradient, parameter gradient, their layers) undetermined with the reason and no
+    crossover, unsoundness, statement or reach (`_checks` reads no bound of an undetermined row): which rows the
+    missing limit reaches is not derived."""
     try:
         return init_reading(d, gradient_scale)
     except NoLimit as error:
@@ -2260,6 +2260,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
                                     undetermined=f"its eps is undetermined: {m}"))
                 continue
+            if isinstance(gradient := grads.params[name].grad, Undetermined):   # a refused init reading
+                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
+                                    undetermined=f"its eps is sized on its gradient, which is {gradient}"))
+                continue
             if damped_rows[name][3] and (few := executed.blocks.get(in_stream.get(name))) is not None and \
                     few < EARLIEST_DEPTH:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
@@ -2273,7 +2277,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "own":
             first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
             gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
-            gradient = grads.params[name].grad      # undetermined: a refused init reading (`init_or_refused`)
+            # undetermined: a refused init reading (`init_or_refused`); no first step reads no gradient
+            gradient = None if first_step is None else grads.params[name].grad
             scales = next((v for v in (gain, gradient) if isinstance(v, Undetermined)), None)
             if scales is None and first_step is not None:
                 scales = first_scales(derived, name, first_step, rules[name].multiplier, gradient, gain)
@@ -2282,7 +2287,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
                 own_stated += (FIRST_STEP_ALIGNMENT,)
             try:
-                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
+                unread = None
+                if isinstance(scales, Undetermined):
+                    unread = f"its first {'gradient' if scales is gradient else 'update'} is {scales}"
                 if unread is None:
                     # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
                     # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
