@@ -19,8 +19,6 @@ from fractions import Fraction
 from functools import cached_property
 from typing import ClassVar, NamedTuple
 
-from scipy import integrate
-
 from . import primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
@@ -44,9 +42,17 @@ UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for th
 
 
 def _moment(f, u: float) -> float:
-    """E f(|Z|, u) over Z ~ N(0, 1), by quadrature."""
-    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0, epsrel=1e-13)
-    return value * math.sqrt(2 / math.pi)
+    """E f(|Z|, u) over Z ~ N(0, 1) for a rational f with f(z, u) <= z^2 at z >= 1 (each `SignAction.moments`
+    integrand), enclosed in arb: `acb.integral` over [0, EDGE], the rest at most
+    2 / sqrt(2 pi) (EDGE e^(-EDGE^2 / 2) + sqrt(pi / 2) erfc(EDGE / sqrt(2)))."""
+    from flint import arb, ctx
+
+    from .scalar_integrals import EDGE, PRECISION, determined, integral
+    with ctx.workprec(PRECISION):
+        ub, edge, normal = arb(u), arb(EDGE), (arb.pi() / 2).sqrt()
+        body = integral(lambda z, analytic: f(z, ub) * (-z * z / 2).exp(), [arb(0), edge])
+        tail = edge * (-edge * edge / 2).exp() + normal * (edge / arb(2).sqrt()).erfc()
+        return determined((body + arb(0, tail.upper())) / normal, f"a sign action moment at damping {u:g}")
 
 
 class Onsets(NamedTuple):

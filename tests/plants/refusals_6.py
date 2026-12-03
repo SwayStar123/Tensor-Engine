@@ -923,7 +923,7 @@ STEP = {
     "tensor_engine.step_constants:mix_uses": guards(
         lambda parts: mix_uses(_sc(), parts), (((Stat(1.0), 1.0), (Stat(1.0), 1.0)),),
         [(((Stat(1.0, positions=2), 1.0), (Stat(1.0, positions=3), 1.0)),)]),
-    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,),
+    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean(lambda t: 1.0, 1.0, dof, 0.0), (8.0,),
                                                      [(2.0,)], FirstStepRefused),
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),

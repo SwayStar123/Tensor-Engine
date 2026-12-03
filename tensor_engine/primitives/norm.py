@@ -714,7 +714,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
         def expected(f):
             if gaussian:
-                return chi2_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, eps)
+                return chi2_mean(f, ms, dof, eps)
             return f(r) / (ms + eps)
 
         def backward(g):

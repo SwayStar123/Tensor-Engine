@@ -42,7 +42,7 @@ CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 
 def concentrated(monkeypatch):
     """Mutant: the statistic at its mean (the rule before findings 2026-11-12)."""
-    monkeypatch.setattr(step_constants, "chi2_mean", lambda h, ms, dof, eps: h(ms))
+    monkeypatch.setattr(step_constants, "chi2_mean", lambda f, ms, dof, eps: f(ms / (ms + eps)) / (ms + eps))
 
 
 def projected_twice(monkeypatch):
@@ -91,7 +91,7 @@ def test_the_chi2_mean_matches_its_closed_form_at_few_entries(dof, eps):
     e^eps E1(eps)."""
     exact = (math.sqrt(math.pi / (2 * eps)) * special.erfcx(math.sqrt(eps / 2)) if dof == 1
              else math.exp(eps) * special.exp1(eps))
-    assert chi2_mean(lambda m: 1 / (m + eps), 1.0, dof, eps) == pytest.approx(exact, rel=1e-8)
+    assert chi2_mean(lambda t: 1, 1.0, dof, eps) == pytest.approx(exact, rel=1e-8)
 
 
 @pytest.mark.parametrize("dof", [3, 8, 64, 768, 4096, 1e5, 1e6, 1e9])
@@ -99,11 +99,11 @@ def test_the_chi2_mean_matches_its_closed_form_at_few_entries(dof, eps):
 def test_the_chi2_mean_holds_at_small_mean_squares_and_many_entries(dof, ms):
     """Without eps E 1/m = dof / (dof - 2) / ms exactly; with eps, at dof >= 1e5, the second-order delta method
     (1 + 2 ms^2 / (dof (ms + eps)^2)) / (ms + eps), whose next term is O(dof^-2)."""
-    assert chi2_mean(lambda m: 1 / m, ms, dof, 0.0) * ms == pytest.approx(dof / (dof - 2), rel=1e-10)
+    assert chi2_mean(lambda t: 1, ms, dof, 0.0) * ms == pytest.approx(dof / (dof - 2), rel=1e-10)
     if dof >= 1e5:
         for eps in (1e-6, 1e-5 * ms, ms):
             expected = (1 + 2 * ms ** 2 / (dof * (ms + eps) ** 2)) / (ms + eps)
-            assert chi2_mean(lambda m: 1 / (m + eps), ms, dof, eps) == pytest.approx(expected, rel=1e-8)
+            assert chi2_mean(lambda t: 1, ms, dof, eps) == pytest.approx(expected, rel=1e-8)
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-12])

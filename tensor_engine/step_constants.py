@@ -594,32 +594,45 @@ def union_mass(atoms: Sequence[PointMass]) -> float:
     return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
 
-def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) -> float:
-    """E h(m) for m ~ ms chi^2_dof / dof (the mean square of dof i.i.d. Gaussian entries of mean square ``ms``) and h
-    varying on the scale of m + eps (as 1 / (m + eps)). Quadrature over w = log(m / ms), whose density is proportional to
-    exp(k (w - e^w + 1)), k = dof / 2: normalised by its own quadrature, split at the peak (w = 0), at +-1 and +-5 of
-    its width 1/sqrt(k) and at m = eps. The limits drop under e^-40 of the density's mass (and, without eps, of E 1/m:
-    w < -40 / (k - 1); m above 1e-300 ms cuts this short only for dof < 2.12). Without eps, E 1/m is infinite for
-    dof <= 2 (refused)."""
-    from scipy import integrate
+CHI2_PRECISION = 128     # arb bits for `chi2_mean`: its exponent k (w - e^w) at k up to ~1e9 cancels ~30 of them
+CHI2_SPAN = 40          # `chi2_mean` integrates +-40 of the density's width 1 / sqrt(k) (and the e^(kw) left tail)
+
+
+def chi2_mean(f: Callable, ms: float, dof: float, eps: float) -> float:
+    """E f(t) / (m + eps), t = m / (m + eps), for m ~ ms chi^2_dof / dof (the mean square of dof i.i.d. Gaussian entries
+    of mean square ``ms``) and f a polynomial evaluable on arb balls, enclosed in arb: with k = dof / 2 and m = ms e^w,
+    w has density k^k / Gamma(k) exp(k (w - e^w)), integrated (`acb.integral`) over w in [L, R] in steps of
+    1 / sqrt(k); |f| <= F on [0, 1] (f on the ball [0, 1]) bounds the tails. Below L < 0, w - e^w <= L - e^L + c (w - L)
+    with c = 1 - e^L, and 1 / (m + eps) <= e^(-jw) / ms (j = 1, eps = 0) or 1 / eps (j = 0): at most
+    k^k / Gamma(k) F e^(k (L - e^L) - jL) / ((kc - j) (ms or eps)). Above R >= 0, w - e^w <= -1 - w^2 / 2 and
+    1 / (m + eps) <= 1 / ms: at most k^k / Gamma(k) F / ms e^-k sqrt(pi / 2k) erfc(R sqrt(k / 2)). Without eps,
+    E 1/m is infinite for dof <= 2 (refused)."""
+    from flint import arb, ctx
+
+    from .scalar_integrals import determined, integral
     k = dof / 2.0
     if eps == 0 and k <= 1.0:
         raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
-    width = 1.0 / math.sqrt(k)
-    left = 40.0 / (k - 1.0 if eps == 0 else k) + 40.0 * width
-    low = max(-left, math.log(1e-300))
-    high = math.log1p(40.0 / k + 40.0 * width)
-    cuts = {w for w in (-5 * width, -width, 0.0, width, 5 * width) if low < w < high}
-    if eps > 0 and low < math.log(eps / ms) < high:
-        cuts.add(math.log(eps / ms))
-    bounds = [low, *sorted(cuts), high]
+    with ctx.workprec(CHI2_PRECISION):
+        kb, msb, epsb = arb(k), arb(ms), arb(eps)
+        scale = (kb * kb.log() - kb - kb.lgamma()).exp()     # k^k e^-k / Gamma(k): the integrand has e^(k (1 + w - e^w))
+        bound = abs(f(arb(0.5, 0.5)) + arb(0)).upper()
+        width = 1 / kb.sqrt()
+        spread = kb - 1 if eps == 0 else kb
+        low = -(CHI2_SPAN * width + (CHI2_SPAN * CHI2_SPAN / 2 + abs(kb.log()) + 1) / spread)
+        high = CHI2_SPAN * width
+        steps = int(math.ceil(float(((high - low) / width).upper())))
 
-    def density(w):
-        return math.exp(k * (w - math.expm1(w)))
-
-    def integral(f):
-        return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
-    return integral(lambda w: h(ms * math.exp(w)) * density(w)) / integral(density)
+        def integrand(w, analytic):
+            m = msb * w.exp()
+            return f(m / (m + epsb)) / (m + epsb) * (-kb * (w.expm1() - w)).exp()
+        ends = [low + (high - low) * j / steps for j in range(steps + 1)]
+        body = integral(integrand, ends)
+        j = 0 if eps else 1
+        left = (kb * (1 + low - low.exp()) - j * low).exp() / ((kb * -low.expm1() - j) * (epsb if eps else msb))
+        right = (arb.pi() / (2 * kb)).sqrt() * (high * (kb / 2).sqrt()).erfc() / msb
+        tails = arb(0, ((left + right) * bound).upper())
+        return determined(scale * (body + tails), f"E f(t) / (m + eps) over chi^2_{dof:g}")
 
 
 def vector_norm(stat: Stat, count: float, context: StepContext | None) -> float:
