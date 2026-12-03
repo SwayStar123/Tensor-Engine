@@ -882,18 +882,15 @@ def lack_of_fit(fit, level) -> Record:
 
 def reach_stated(derivation, reached, mixed: bool, below=()) -> list[str]:
     """The names of the statements a row read through its ``reached`` crossovers (``mixed``: as a path mix,
-    `row_law`) and its ``below`` ones rests on. Where ``derivation`` read some hops sampled (`sampled_hops`) every row
-    states it: that a crossover so read leaves a row unreached rests on the sample as its reaches do."""
+    `row_law`) and its ``below`` ones rests on. Where ``derivation`` read some hops sampled
+    (`crossover.CYCLE_PERSISTS` among its statements) every row states it: that a crossover so read leaves a row
+    unreached rests on the sample as its reaches do."""
     return ([s.name for s in crossover.stated([r.crossover for r in reached] + list(below))]
             + ([crossover.CROSSOVER_PROBE.name] if reached else [])
             + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
-            + ([crossover.CYCLE_PERSISTS.name] if sampled_hops(derivation) else [])
+            + ([crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in derivation.stated else [])
             + ([crossover.PATH_MIX.name] if mixed else []))
 
-
-def sampled_hops(derivation) -> bool:
-    """Whether ``derivation``'s crossover reach read some probe's hops sampled (`crossover.CYCLE_PERSISTS`)."""
-    return crossover.CYCLE_PERSISTS in derivation.stated
 
 
 def row_law(reached) -> tuple:
