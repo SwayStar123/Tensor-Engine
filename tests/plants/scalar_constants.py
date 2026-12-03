@@ -39,7 +39,7 @@ def _laplace_root(law, k):
 
 
 def _fresh():
-    for cached in (gaussian_forms.moment, gaussian_forms.correlation, gaussian_forms.hermite_energies):
+    for cached in (gaussian_forms.moment, gaussian_forms.correlation):
         cached.cache_clear()
 
 
@@ -63,22 +63,31 @@ def _square_cut_at_one(tail: bool):
     return enclosure_misses(ball, REFERENCES["moments"]["tanh"]["f 1.0"]["square"], 1e-38)
 
 
-def _mehler_at_64(tail: bool):
-    """tanh's C(0.999) at r = 1 from 64 Mehler terms, the Parseval tail kept or (the fault) dropped."""
+def _conditioned_at_one(tail: bool):
+    """tanh's C(0.5) at r = 1 with the outer and inner integrals (`gaussian_forms._smoothed`) cut at one standard
+    deviation, their Gaussian tail bounds kept or (the fault) dropped."""
     _fresh()
-    with mock.patch.object(gaussian_forms, "TERMS", (64,)), \
-            mock.patch.object(gaussian_forms, "_parseval_tail", wraps=gaussian_forms._parseval_tail) as bound:
+    with mock.patch.object(gaussian_forms, "HALF_WIDTH", 1), \
+            mock.patch.object(gaussian_forms, "_least_tail", wraps=gaussian_forms._least_tail) as bound:
         if not tail:
             bound.side_effect = lambda *args: arb(0)
-        ball = gaussian_forms.correlation(*TANH, 1.0, 0.999)
+        ball = gaussian_forms.correlation(*TANH, 1.0, 0.5)
     _fresh()
-    value, error = REFERENCES["kernels"]["tanh f 1.0 0.999"]
+    value, error = REFERENCES["kernels"]["tanh f 1.0 0.5"]
     return enclosure_misses(ball, value, float(error))
+
+
+def _kurtosis(second):
+    """tanh's kurtosis read from planted moment balls: E f^4 = 1 and E f^2 = ``second``."""
+    with mock.patch.object(constants, "moment", lambda form, bound, r, h: arb(1) if h is gaussian_forms.FOURTH
+                           else arb(second)):
+        return constants._kurtosis("tanh", 1.0, False)
 
 
 PLANTS = {
     "tensor_engine.constants:_value": guards(lambda ball: constants._value(ball, "planted"), (arb(1),),
-                                             [(arb("inf"),), (arb(1, 1e-10),)], DerivationError),
+                                             [(arb("inf"),), (arb(1, 1e-10),), (arb("1e-320"),)], DerivationError),
+    "tensor_engine.constants:_kurtosis": guards(_kurtosis, (1,), [(0,)], DerivationError),
     "tensor_engine.gaussian_forms:Analytic.derivative": guards(lambda slopes: Analytic((), (TANH[0].functions[0],),
                                                                                       slopes).derivative(),
                                                                (TANH[0].slopes,), [(None,)]),
@@ -87,7 +96,7 @@ PLANTS = {
     "tests.constant_references:enclosure_misses": (
         Plant(lambda: _absolute_slope(False), lambda: _absolute_slope(True)),
         Plant(lambda: _square_cut_at_one(False), lambda: _square_cut_at_one(True)),
-        Plant(lambda: _mehler_at_64(False), lambda: _mehler_at_64(True))),
+        Plant(lambda: _conditioned_at_one(False), lambda: _conditioned_at_one(True))),
     "tensor_engine.step_constants:Column.root_mean": guards(lambda root: Column(1, 1.0, root).root_mean(), (0.5,),
                                                             [(None,)], DerivationError),
     "tensor_engine.gaussian_forms:Piecewise.__post_init__": guards(

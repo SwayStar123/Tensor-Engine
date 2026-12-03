@@ -7,8 +7,8 @@ rest below 1e-55 relative), split at the kinks and sign changes; 40 digits recor
 E f(X) f(Y) / E f(X)^2: at rho = -1, 0 and 1e-8 (the Hermite series to n = 3, its rest below rho^4) the same 1-D
 mpmath integrals; elsewhere a product Gauss-Legendre rule in long double, the inner panels split where Y crosses a
 kink, recorded with its error estimate (the change from 24 to 48 nodes per panel, at least 64 ulps of the
-evaluation). A kernel is kept only where the engine answers, else recorded as refused.
-``python -m tests.constant_references --write`` (about 90 minutes on three processes).
+evaluation).
+``python -m tests.constant_references --write`` (a few hours on three processes).
 """
 from __future__ import annotations
 
@@ -27,8 +27,9 @@ from tensor_engine.activations import DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR
 PATH = Path(__file__).with_name("constant_references.json")
 DIGITS = 45                 # working digits of the 1-D integrals; 40 are recorded
 SCALES = (0.01, 0.3, 1.0, 3.0, 30.0)
-RHOS = (-1.0, -0.9999, -0.9, -0.5, 0.0, 1e-8, 0.5, 0.9, 0.999, 0.9999, 1 - 1e-12)
-KERNEL_SCALES = {0.3: RHOS, 1.0: RHOS, 3.0: (-0.9, 0.5, 0.9), 0.01: (-1.0, 0.0, 1e-8), 30.0: (-1.0, 0.0, 1e-8)}
+RHOS = (-1.0, -0.9999, -0.999, -0.9, -0.5, 0.0, 1e-8, 0.5, 0.9, 0.999, 0.9999, 1 - 1e-12)
+# r = 30's product rule has 1080 panels a side (~1 minute a point): its rho near +-1 and one inside
+KERNEL_SCALES = {0.01: RHOS, 0.3: RHOS, 1.0: RHOS, 3.0: RHOS, 30.0: (-1.0, -0.999, 0.0, 1e-8, 0.9, 0.999)}
 DEGREE = 4                  # mpmath's Gauss-Legendre degree of the 2-D rule's panels: 3 2^(DEGREE - 1) = 24 nodes
 HALF_WIDTH = 9              # its panels cover |z| <= 9 on each axis (the rest is below 1e-18; exp's: 9 + 2 r)
 KAPPA = 0.044715            # torch's gelu tanh approximation (a double)
@@ -145,8 +146,6 @@ def moments(name):
         f, d, kinks = definitions()[name]
         for which, g in (("f", f), ("d", d)):
             for r in SCALES:
-                if name == "exp" and r == 30.0:
-                    continue        # e^{(4 r)^2 / 2} overflows a float: refused by the engine
                 rm, reach = mp.mpf(r), _reach(name, r)
                 values = {"mean": _expect(lambda z: g(rm * z), r, kinks, reach),
                           "square": _expect(lambda z: g(rm * z) ** 2, r, kinks, reach),
@@ -213,14 +212,13 @@ def _product(g, kinks, r, rho, degree, reach):
     return cross / np.sum(g(r * x) * outer)
 
 
+def _feasible(name, r, rho):
+    """exp's product rule at r = 30 would span |z| <= 9 + 2 r = 69, 8280 panels a side: only its 1-D points."""
+    return not (name == "exp" and r == 30.0) or rho in (-1.0, 0.0) or abs(rho) < 1e-6
+
+
 def kernel(job):
     name, which, r, rho = job
-    from tensor_engine import constants
-    from tensor_engine.errors import DerivationError
-    try:
-        constants.act_corr_map(name, r, which == "d")(rho)
-    except DerivationError:
-        return job, "refused"
     if rho in (-1.0, 0.0) or abs(rho) < 1e-6:
         with mp.workdps(DIGITS):
             f, d, kinks = definitions()[name]
@@ -237,7 +235,7 @@ def kernel(job):
 def main():
     names = list(definitions())
     jobs = [(name, which, r, rho) for name in names for which in "fd" for r, rhos in KERNEL_SCALES.items()
-            for rho in rhos]
+            for rho in rhos if _feasible(name, r, rho)]
     with Pool(3) as pool:
         out = {"moments": dict(pool.map(moments, names)), "kernels": {}}
         for (name, which, r, rho), value in pool.imap_unordered(kernel, jobs):

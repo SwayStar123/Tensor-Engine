@@ -15,13 +15,31 @@ from tensor_engine import constants, gaussian_forms
 from tensor_engine.activations import ACTIVATIONS, key, resolve
 from tensor_engine.errors import DerivationError
 from tensor_engine.formats import E4M3, E5M2, BlockScaled
-from tensor_engine.gaussian_forms import RADIUS, Piecewise, moment
+from tensor_engine.gaussian_forms import Piecewise, moment
 from tensor_engine.precision.range import block_fractions
 from tensor_engine import scalar_integrals
 from tensor_engine.scalar_integrals import GaussianImage, interpolation_root, laplace_root
 from tests import bands
 from tensor_engine.step_constants import (MOMENT_MATCHED_NORM, GradientLaw, Stat, StepContext, block_rank_one_step,
                                           dense_columns, expected_l1)
+
+
+def determined(actual, reference, scale=None):
+    """``actual`` is the float an enclosure of ``reference`` (exact to 40 digits) determines
+    (`scalar_integrals.determined`: within one float spacing, at ``scale`` or else at the value, of every point of the
+    enclosure)."""
+    spacing = math.ulp(abs(float(actual)) if scale is None else scale)
+    with mp.workdps(40):
+        assert abs(mp.mpf(actual) - mp.mpf(reference)) <= spacing, (actual, reference)
+
+
+def rounded(actual, reference, operations):
+    """``actual`` is a float formula of ``operations`` correctly rounded operations (libm's within one ulp: two) away
+    from the exact ``reference``: within (1 + 2^-53)^operations - 1 relative."""
+    with mp.workdps(40):
+        reference = mp.mpf(reference)
+        assert abs(mp.mpf(actual) - reference) <= ((1 + mp.mpf(2) ** -53) ** operations - 1) * abs(reference), \
+            (actual, reference)
 
 
 def checked(actual, reference, tolerance=2e-12):
@@ -38,7 +56,8 @@ def test_absolute_mean_reads_the_claim_without_quadrature(monkeypatch, name, sca
 
     monkeypatch.setattr(constants, "moment", forbidden)
     with mp.workdps(60):
-        checked(constants.act_abs(name, scale), mp.mpf(scale) / mp.sqrt(2 * mp.pi), 2e-15)
+        # r sqrt(2 / pi) / divisor: a division and sqrt inside, a product and a division outside
+        rounded(constants.act_abs(name, scale), mp.mpf(scale) / mp.sqrt(2 * mp.pi), 4)
 
 
 @pytest.mark.parametrize("name,derivative", [
@@ -62,9 +81,9 @@ def test_derivative_moments_against_independent_exact_derivatives(name, derivati
             return mp.quad(integrand, [-mp.inf, *sorted(set(zeros) | {0}), mp.inf])
 
         second = moment(2)
-        checked(constants.act_derivative_rms(name, scale), mp.sqrt(second), 2e-12)
-        checked(constants.act_derivative_abs(name, scale), moment(1, True), 2e-12)
-        checked(constants.act_derivative_kurtosis(name, scale), moment(4) / second ** 2, 2e-12)
+        determined(constants.act_derivative_rms(name, scale), mp.sqrt(second))
+        determined(constants.act_derivative_abs(name, scale), moment(1, True))
+        determined(constants.act_derivative_kurtosis(name, scale), moment(4) / second ** 2)
 
 
 def _autograd(name, x):
@@ -82,10 +101,13 @@ def test_declared_linear_halves_and_autograd_kinks(name):
     actual = _autograd(name, np.array([-2.0, 0.0, 3.0]))
     np.testing.assert_array_equal(actual, [slopes[0], activation.derivative_at_zero, slopes[1]])
     assert actual[0] != slopes[0] + 0.25
-    checked(constants.act_derivative_rms(name, 2.3), math.sqrt(sum(v * v for v in slopes) / 2), 2e-15)
-    checked(constants.act_derivative_abs(name, 2.3), sum(abs(v) for v in slopes) / 2, 2e-15)
-    checked(constants.act_derivative_kurtosis(name, 2.3),
-            2 * sum(v ** 4 for v in slopes) / sum(v * v for v in slopes) ** 2)
+    with mp.workdps(40):
+        exact = [mp.mpf(v) for v in slopes]
+        # (|a|^p + |b|^p) / 2: two powers, a sum and a halving; then a sqrt, or a quotient of a square
+        rounded(constants.act_derivative_rms(name, 2.3), mp.sqrt(sum(v * v for v in exact) / 2), 5)
+        rounded(constants.act_derivative_abs(name, 2.3), sum(abs(v) for v in exact) / 2, 3)
+        rounded(constants.act_derivative_kurtosis(name, 2.3), 2 * sum(v ** 4 for v in exact) / sum(v * v for v in exact)
+                ** 2, 10)
 
 
 @pytest.mark.parametrize("scale", [0.0, 1.3, 9.0])
@@ -96,14 +118,15 @@ def test_declared_exponential_uses_the_gaussian_moment_generating_function(monke
     monkeypatch.setattr(gaussian_forms, "_integral", forbidden)
     with mp.workdps(60):
         variance = mp.mpf(scale) ** 2
-        checked(constants.act_abs("exp", scale), mp.exp(variance / 2), 3e-14)
-        checked(constants.act_rms("exp", scale), mp.exp(variance), 3e-14)
-        checked(constants.act_moment("exp", 4, scale), mp.exp(8 * variance), 3e-14)
-        checked(constants.act_derivative_abs("exp", scale), mp.exp(variance / 2), 3e-14)
-        checked(constants.act_derivative_rms("exp", scale), mp.exp(variance), 3e-14)
-        checked(constants.act_derivative_kurtosis("exp", scale), mp.exp(4 * variance), 3e-14)
+        determined(constants.act_abs("exp", scale), mp.exp(variance / 2))
+        determined(constants.act_rms("exp", scale), mp.exp(variance))
+        determined(constants.act_moment("exp", 4, scale), mp.exp(8 * variance))
+        determined(constants.act_derivative_abs("exp", scale), mp.exp(variance / 2))
+        determined(constants.act_derivative_rms("exp", scale), mp.exp(variance))
+        determined(constants.act_derivative_kurtosis("exp", scale), mp.exp(4 * variance))
         for derivative in (False, True):
-            checked(constants.act_corr_map("exp", scale, derivative)(0.7), mp.exp(variance * (mp.mpf(0.7) - 1)), 3e-14)
+            determined(constants.act_corr_map("exp", scale, derivative)(0.7), mp.exp(variance * (mp.mpf(0.7) - 1)),
+                       1.0)
 
 
 @pytest.mark.parametrize("rho", [-0.999999, -0.3, 0.6, 0.999999])
@@ -533,17 +556,6 @@ def test_declared_forms_are_the_executed_functions_and_derivatives(name):
             _agrees([wrong(v) for v in x], _executed(name, x), x)
 
 
-def _within(actual, reference, relative, scale=0.0):
-    """|actual - reference| within the engine's budget ``relative`` of max(|reference|, scale), plus 4 ulps of
-    rounding."""
-    assert abs(actual - reference) <= relative * max(abs(reference), scale) + 4 * ULP * abs(reference), \
-        (actual, reference)
-
-
-def _reference(name, which, r):
-    return {k: float(v) for k, v in REFERENCES["moments"][name][f"{which} {r!r}"].items()}
-
-
 MOMENTS = [(name, which, r) for name in REFERENCES["moments"] for which in "fd"
            for r in (0.01, 0.3, 1.0, 3.0, 30.0)]
 
@@ -551,41 +563,49 @@ MOMENTS = [(name, which, r) for name in REFERENCES["moments"] for which in "fd"
 @pytest.mark.parametrize("name,which,r", MOMENTS)
 def test_moment_enclosures_hold_the_independent_references(name, which, r):
     """E h(f(rZ)) of the declared form or derivative, h in (y, y^2, y^4, |y|): the enclosure overlaps the generator's
-    40-digit value (`tests/constant_references.py`) and is within RADIUS; exp's at r = 30 overflows a float and is
-    refused."""
+    40-digit value (`tests/constant_references.py`) and determines its float (a mean: at the RMS)."""
     from tests.constant_references import enclosure_misses
+    from tensor_engine.scalar_integrals import determined as reads
     form, bound = constants._form(name, which == "d")
     selectors = {"mean": gaussian_forms.MEAN, "square": gaussian_forms.SQUARE, "fourth": gaussian_forms.FOURTH,
                  "absolute": gaussian_forms.ABSOLUTE}
-    if name == "exp" and r == 30.0:
-        with pytest.raises(DerivationError, match="not a finite float"):
-            constants.act_moment(name, 4, r)
-        return
+    references = REFERENCES["moments"][name][f"{which} {r!r}"]
     for kind, h in selectors.items():
-        reference = REFERENCES["moments"][name][f"{which} {r!r}"][kind]
         ball = moment(form, bound, r, h)
-        scale = math.sqrt(float(REFERENCES["moments"][name][f"{which} {r!r}"]["square"])) if kind == "mean" else 0.0
-        assert enclosure_misses(ball, reference, 1e-38 * max(abs(float(reference)), scale)) is None
-        assert float(ball.rad()) <= RADIUS * abs(float(ball.mid())) or kind == "mean"
+        scale = math.sqrt(float(references["square"])) if kind == "mean" else None
+        assert enclosure_misses(ball, references[kind], 1e-38 * max(abs(float(references[kind])), scale or 0)) is None
+        if math.isfinite(float(references[kind])):
+            reads(ball, kind, scale)
 
 
 @pytest.mark.parametrize("name,which,r", MOMENTS)
 def test_moment_readers_against_the_independent_references(name, which, r):
-    """Every moment reader (act_moment, act_rms, act_abs, act_kurtosis and the derivative's) against the 40-digit
-    references, to the engine's own budget RADIUS (a claim or a pair of slopes: to its float rounding)."""
-    if name == "exp" and r == 30.0:
-        return      # refused: the enclosure test above
-    m = _reference(name, which, r)
+    """Every moment reader (act_moment, act_rms, act_abs, act_kurtosis and the derivative's) is the float its
+    enclosure determines (`determined`) of the 40-digit references; a claim or a pair of slopes is its float formula's
+    rounding (`rounded`); a value past the float range is refused."""
+    with mp.workdps(40):
+        m = {k: mp.mpf(v) for k, v in REFERENCES["moments"][name][f"{which} {r!r}"].items()}
+    activation = ACTIVATIONS[name]
+    if not m["fourth"] < mp.mpf(np.finfo(float).max):
+        with pytest.raises(DerivationError, match="not a finite float"):
+            constants.act_moment(name, 4, r)
+        return
     if which == "f":
         for p, kind in ((1, "mean"), (2, "square"), (4, "fourth")):
-            _within(constants.act_moment(name, p, r), m[kind], RADIUS, math.sqrt(m["square"]) if p == 1 else 0.0)
-        _within(constants.act_rms(name, r), math.sqrt(m["square"]), RADIUS)
-        _within(constants.act_abs(name, r), m["absolute"], RADIUS)
-        _within(constants.act_kurtosis(name, r), m["fourth"] / m["square"] ** 2, 3 * RADIUS)
-    elif m["square"] > 0:
-        _within(constants.act_derivative_rms(name, r), math.sqrt(m["square"]), RADIUS)
-        _within(constants.act_derivative_abs(name, r), m["absolute"], RADIUS)
-        _within(constants.act_derivative_kurtosis(name, r), m["fourth"] / m["square"] ** 2, 3 * RADIUS)
+            determined(constants.act_moment(name, p, r), m[kind], float(mp.sqrt(m["square"])) if p == 1 else None)
+        if activation.second_moment_claim is None:
+            determined(constants.act_rms(name, r), mp.sqrt(m["square"]))
+        else:       # r sqrt(second moment): a float(), a sqrt and a product
+            rounded(constants.act_rms(name, r), mp.sqrt(m["square"]), 3)
+        if activation.abs_mean_claim is None:
+            determined(constants.act_abs(name, r), m["absolute"])
+        else:
+            rounded(constants.act_abs(name, r), m["absolute"], 4)
+        determined(constants.act_kurtosis(name, r), m["fourth"] / m["square"] ** 2)
+    elif activation.linear_halves is None:
+        determined(constants.act_derivative_rms(name, r), mp.sqrt(m["square"]))
+        determined(constants.act_derivative_abs(name, r), m["absolute"])
+        determined(constants.act_derivative_kurtosis(name, r), m["fourth"] / m["square"] ** 2)
 
 
 KERNELS = sorted(REFERENCES["kernels"])
@@ -594,16 +614,15 @@ KERNELS = sorted(REFERENCES["kernels"])
 @pytest.mark.parametrize("entry", KERNELS)
 def test_correlations_against_the_independent_references(entry):
     """C(rho) of the activation or its derivative against the generator's reference (1-D mpmath at 40 digits, or a
-    long-double product rule within its recorded error), to the budget RADIUS; where the enclosure does not close
-    within TERMS (or E f^2 overflows a float) it refuses, typed; C(1) = 1."""
+    long-double product rule within its recorded error): the float the enclosure determines at 1 (the map's range);
+    a x + b |x|'s arc-cosine / arc-sine kernel, a float formula of 20 roundings (libm's counted twice) at most;
+    C(1) = 1."""
     name, which, r, rho = entry.split()
     mapped = constants.act_corr_map(name, float(r), which == "d")
-    if REFERENCES["kernels"][entry] == "refused":
-        with pytest.raises(DerivationError, match="wider than the budget|not a finite float"):
-            mapped(float(rho))
-        return
     value, error = REFERENCES["kernels"][entry]
-    assert abs(mapped(float(rho)) - float(value)) <= RADIUS + float(error) + 4 * ULP
+    with mp.workdps(40):
+        rounding = math.ulp(1.0) if ACTIVATIONS[name].linear_halves is None else (1 + mp.mpf(2) ** -53) ** 20 - 1
+        assert abs(mp.mpf(mapped(float(rho))) - mp.mpf(value)) <= rounding + float(error)
     assert mapped(1.0) == 1.0
 
 

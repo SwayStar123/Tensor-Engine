@@ -6,29 +6,30 @@ or pieces arb evaluates on complex balls (`Analytic`). Every value below is an a
 declared form's value; that the form is the executed function is a grid test (tests/test_o17_constants.py), not a
 proof (`constants.DECLARED_FORMS`). X, Y ~ N(0, r^2) with correlation rho.
 
-* Moments E h(f(X)): closed for exp and sin; else `acb.integral` over each piece of [-R r, R r] (rigorous for an
-  integrand analytic on each ball it is evaluated on with the flag set: pieces with a branch cut or a kink honour it)
-  plus the Gaussian tail of the declared growth bound |f(x)| <= min(a + b |x|, cap).
-* Correlation E f(X) f(Y): closed for exp and sin; a piecewise polynomial by conditioning on X: g(x) = E f(Y) | X = x
-  is a sum of polynomials times Phi and phi of complex arguments, so E f(X) g(X) is one integral as above, exact at
-  every |rho| < 1. Otherwise Mehler, Sum_n c_n^2 rho^n with c_n^2 = I_n^2 / n!, I_n = E f(X) He_n(X / r) = n! a_n
-  for a_n the Taylor coefficients of the entire G(t) = E f(r (Z + t)) = Int f(r z) phi(z - t) dz: a discrete Cauchy
-  integral of M samples on |t| = rho_c, its aliasing bounded by Cauchy's estimate on |t| = 2 rho_c, and the
-  truncation by Parseval, |rho|^N (E f^2 - Sum_{n<N} c_n^2). rho = -1: E f(X) f(-X), one integral.
+* Moments E h(f(X)): closed for exp, sin (its |.| integrated below SINE_SERIES) and a homogeneous piecewise form
+  (s_+- |x|^d: relu, abs, the identity); else `acb.integral` over each piece of [-R r, R r] (rigorous for an integrand
+  analytic on each ball it is evaluated on with the flag set: pieces with a branch cut or a kink honour it) to a
+  relative goal, plus the Gaussian tail of the declared growth bound |f(x)| <= min(a + b |x|, cap).
+* Correlation E f(X) f(Y): closed for exp and sin; else by conditioning on X: E f(X) g(X), g(x) = E f(rho x + sigma U)
+  entire in x, so one integral as above, exact at every |rho| < 1. g is closed for a piecewise polynomial (Phi and phi
+  of complex arguments) and else an inner `acb.integral` (`_smoothed`). rho = -1: E f(X) f(-X), one integral.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 from fractions import Fraction
-from functools import lru_cache
+from functools import lru_cache, reduce
+from itertools import product
 from typing import Callable
 
-PRECISION = 128     # arb working bits: the balls carry every rounding; 128 keeps them far below RADIUS
+PRECISION = 128     # arb working bits: the balls carry every rounding; 128 keeps them far below a float's spacing
 HALF_WIDTH = 12     # integrals run over |X| <= HALF_WIDTH r; past it the tail bound (2 P(Z > 12) ~ 4e-33 per unit)
-# Mehler truncations tried; the last is the budget: ~1-2 s cold per form at r = 1, up to ~20 s at r = 3, and doubling it
-# quadruples that
-TERMS = (64, 128, 256)
+EVALUATIONS = 100_000   # acb.integral's work budget per integral: past it the ball is wide and the reader refuses it
+PASSES = 24         # integrations to a relative goal: each refines the absolute goal to the magnitude found
+SKETCH = 10_000     # acb.integral's budget where only a magnitude is wanted (an inner integral on a wide ball)
+WORK = 50_000_000   # evaluations of f a correlation's inner integrals may spend (~5 minutes); past it: indeterminate
+GOAL = 64           # a correlation's integrals aim at 2^-GOAL of its scale: 11 bits finer than the float it determines
 
 
 def ball(value):
@@ -77,7 +78,7 @@ def _scaled(p: tuple[Fraction, ...], factor: Fraction) -> tuple[Fraction, ...]:
     return _add(tuple(factor * c for c in p))
 
 
-# ----- forms -----------------------------------------------------------------------------------------------------------
+# ----- forms ----------------------------------------------------------------------------------------------------------
 
 class _Pieces:
     """A form given by pieces on the line, ``pieces()``: (low, high, fn) with Fraction ends (None: infinite) and fn(x,
@@ -182,7 +183,7 @@ class Analytic(_Pieces):
         return tuple((ends[i], ends[i + 1], fn) for i, fn in enumerate(self.functions))
 
 
-# ----- integrals -------------------------------------------------------------------------------------------------------
+# ----- integrals ------------------------------------------------------------------------------------------------------
 
 def _tail(bound, half_width) -> object:
     """Int_{|z| > half_width} B(|z|) phi(z) dz for B a polynomial in |z| (ascending arb coefficients), an arb ball."""
@@ -193,12 +194,6 @@ def _tail(bound, half_width) -> object:
     return sum((c * t[k] for k, c in enumerate(bound)), arb(0))
 
 
-def _growth(bound, r) -> list:
-    """|f(r z)| <= this polynomial in |z| (ascending), from the declared (a, b, cap)."""
-    a, b, cap = bound
-    return [ball(cap)] if cap is not None else [ball(a), ball(b) * r]
-
-
 def _times(p, q) -> list:
     out = [0] * (len(p) + len(q) - 1)
     for i, x in enumerate(p):
@@ -207,18 +202,44 @@ def _times(p, q) -> list:
     return out
 
 
-def _integral(pieces, r, weight, half_width=None):
-    """Sum over pieces (low, high, h) of Int h(x, analytic) weight(x) dx clipped to |x| <= half_width r (Fraction
-    ends; None: HALF_WIDTH), an acb ball."""
+def _least_tail(factors, half_width):
+    """Int_{|z| > half_width} prod_i min_j B_ij(|z|) phi(z) dz, at most that of every choice of one polynomial B_ij per
+    factor (each min is at most each of its polynomials): the least of those bounds, an arb upper bound."""
+    from flint import arb
+    tails = [_tail(reduce(_times, choice, [arb(1)]), half_width).upper() for choice in product(*factors)]
+    return min(tails, key=float)
+
+
+def _growth(bound, centre, slope) -> list:
+    """The polynomials in |u| bounding |f(centre + slope u)| for real centre, from the declared |f(x)| <= min(a + b |x|,
+    cap): a + b |centre| + b slope |u| and the cap."""
+    a, b, cap = bound
+    return [[ball(a) + ball(b) * abs(centre), ball(b) * slope]] + ([[ball(cap)]] if cap is not None else [])
+
+
+def _integral(pieces, low: Fraction, high: Fraction, weight, tolerance, limit=None):
+    """Sum over pieces (a, b, h) of Int h(x, analytic) weight(x) dx over their overlap with [low, high] (None ends:
+    unbounded), an acb ball; ``tolerance``: acb.integral's absolute goal, ``limit`` its work budget (None:
+    `EVALUATIONS`; past it the ball is wide and the reader refuses it)."""
     from flint import acb
-    reach = Fraction(HALF_WIDTH if half_width is None else half_width) * Fraction(r)
     total = acb(0)
-    for low, high, h in pieces:
-        low = -reach if low is None else max(low, -reach)
-        high = reach if high is None else min(high, reach)
-        if low < high:
-            total += acb.integral(lambda x, analytic: h(x, analytic) * weight(x), ball(low), ball(high))
+    for a, b, h in pieces:
+        a = low if a is None else max(a, low)
+        b = high if b is None else min(b, high)
+        if a < b:
+            total += acb.integral(lambda x, analytic: h(x, analytic) * weight(x), ball(a), ball(b),
+                                  abs_tol=tolerance, eval_limit=EVALUATIONS if limit is None else limit)
     return total
+
+
+def _split(pieces, cuts) -> list:
+    """``pieces`` (low, high, fn) cut further at ``cuts`` (Fractions)."""
+    out = []
+    for low, high, fn in pieces:
+        inside = sorted(c for c in set(cuts) if (low is None or low < c) and (high is None or c < high))
+        ends = [low, *inside, high]
+        out += [(a, b, fn) for a, b in zip(ends, ends[1:])]
+    return out
 
 
 def _normal(r):
@@ -228,17 +249,47 @@ def _normal(r):
     return weight
 
 
-def _expectation(form, bound, r: float, h) -> object:
-    """E h(f(X)) for h(y, analytic) with |h(y)| <= |y|^power, ``power`` its degree: (h, power)."""
+def _expectation(form, bound, r: float, h, tolerance, cuts=()) -> object:
+    """E h(f(X)) for h(y, analytic) with |h(y)| <= |y|^power, ``power`` its degree: (h, power), integrated over
+    |X| <= HALF_WIDTH r (split at ``cuts``) plus the tail of the declared bound; ``tolerance``: the absolute goal, None
+    for 2^-PRECISION relative."""
     from flint import arb
     h, power = h
     rb = arb(r)
-    pieces = [(low, high, lambda x, analytic, fn=fn: h(fn(x, analytic), analytic)) for low, high, fn in form.pieces()]
-    growth = [arb(1)]
-    for _ in range(power):
-        growth = _times(growth, _growth(bound, rb))
-    tail = _tail(growth, arb(HALF_WIDTH))
-    return _integral(pieces, r, _normal(rb)).real + arb(0, tail.upper())
+    pieces = [(low, high, lambda x, analytic, fn=fn: h(fn(x, analytic), analytic))
+              for low, high, fn in _split(form.pieces(), cuts)]
+    reach = HALF_WIDTH * Fraction(r)
+    tail = _least_tail([_growth(bound, arb(0), rb)] * power, arb(HALF_WIDTH))
+    if tolerance is not None:
+        return _integral(pieces, -reach, reach, _normal(rb), tolerance).real + arb(0, tail)
+    tolerance = arb(2) ** -PRECISION
+    for _ in range(PASSES):         # a relative goal: the absolute one follows the magnitude found
+        value = _integral(pieces, -reach, reach, _normal(rb), tolerance).real + arb(0, tail)
+        goal = abs(value).upper() * arb(2) ** -PRECISION
+        if goal > tolerance / 2 ** 16:
+            break
+        tolerance = goal
+    return value
+
+
+def _homogeneous(form) -> tuple[int, Fraction, Fraction] | None:
+    """(d, s_-, s_+) for a form s_+- |x|^d on either side of 0 (a piecewise form with edges at most {0} whose pieces are
+    monomials of one degree d), else None."""
+    if not isinstance(form, Piecewise) or form.edges not in ((), (Fraction(0),)):
+        return None
+    sides = (form.polynomials[0], form.polynomials[-1])
+    degrees = {len(p) - 1 for p in sides if p}
+    if len(degrees) > 1 or any(c for p in sides for c in p[:-1]):
+        return None
+    d = degrees.pop() if degrees else 0
+    negative, positive = (p[-1] if p else Fraction(0) for p in sides)
+    return d, negative * (-1) ** d, positive
+
+
+def _absolute_moment(j: int):
+    """E |Z|^j = 2^{j / 2} Gamma((j + 1) / 2) / sqrt(pi)."""
+    from flint import arb
+    return arb(2) ** (arb(j) / 2) * (arb(j + 1) / 2).gamma() / arb.pi().sqrt()
 
 
 MEAN = (lambda y, analytic: y, 1)
@@ -249,17 +300,36 @@ ABSOLUTE = (lambda y, analytic: y.real_abs(analytic=analytic), 1)
 
 @lru_cache(maxsize=1024)
 def moment(form, bound, r: float, h) -> object:
-    """E h(f(X)), h one of MEAN, SQUARE, FOURTH, ABSOLUTE; ``bound``: the declared (a, b, cap) growth bound of f."""
-    from flint import arb, ctx
+    """E h(f(X)), h one of MEAN, SQUARE, FOURTH, ABSOLUTE; ``bound``: the declared (a, b, cap) growth bound of f.
+    Closed for exp, sin and a homogeneous form (`_homogeneous`: E h(s |X|^d) = h(s) r^{d p} E|Z|^{d p}, h of degree p);
+    else integrated to a relative goal (an absolute one of 2^-PRECISION sqrt(E f^2) for the mean, which may be 0)."""
+    from flint import acb, arb, ctx
     with ctx.workprec(PRECISION):
         rb = arb(r)
+        power = h[1]
         if isinstance(form, Exponential):        # E e^{p a X} = e^{(p a r)^2 / 2}
-            power = {MEAN: 1, SQUARE: 2, FOURTH: 4, ABSOLUTE: 1}[h]
             factor = abs(ball(form.factor)) if h is ABSOLUTE else ball(form.factor)
             return factor ** power * (ball(power * form.rate) ** 2 * rb * rb / 2).exp()
-        if isinstance(form, Sine):
+        if isinstance(form, Sine) and (h is not ABSOLUTE or r >= SINE_SERIES):
             return _sine_moment(form.quarter, rb, h)
-        return _expectation(form, bound, r, h)
+        homogeneous = _homogeneous(form)
+        if homogeneous is not None:
+            d, *sides = homogeneous
+            each = sum((h[0](acb(ball(s)), False).real for s in sides), arb(0)) / 2
+            return each * rb ** (d * power) * _absolute_moment(d * power)
+        tolerance = None if h is not MEAN else moment(form, bound, r, SQUARE).sqrt().upper() * arb(2) ** -PRECISION
+        return _expectation(form, bound, r, h, tolerance, _sine_zeros(form, r) if isinstance(form, Sine) else ())
+
+
+SINE_SERIES = 1 / 32    # E|sin| by its series at r >= this (~8 / r terms), else integrated (at most one zero inside)
+
+
+def _sine_zeros(form: Sine, r: float) -> list:
+    """The zeros k pi - quarter pi / 2 of sin(x + quarter pi / 2) within HALF_WIDTH r, as Fractions (cuts, at which a
+    kink of |sin| sits within a rounding of the cut)."""
+    reach = HALF_WIDTH * r
+    first, last = math.floor((-reach / math.pi) + form.quarter / 2), math.ceil(reach / math.pi + form.quarter / 2)
+    return [Fraction(k * math.pi - form.quarter * math.pi / 2) for k in range(first, last + 1)]
 
 
 def _sine_moment(quarter: int, r, h):
@@ -281,7 +351,7 @@ def _sine_moment(quarter: int, r, h):
     return 2 / arb.pi() - 4 / arb.pi() * (series + arb(0, rest.upper()))
 
 
-# ----- correlation -----------------------------------------------------------------------------------------------------
+# ----- correlation ----------------------------------------------------------------------------------------------------
 
 def _reflected_product(form) -> list:
     """The pieces of f(x) f(-x)."""
@@ -335,106 +405,103 @@ def _inner(form: Piecewise, mean, sigma):
     return total
 
 
-def _conditional(form: Piecewise, bound, r: float, rho: float):
-    """E f(X) f(Y) for a piecewise polynomial: E f(X) g(X), g(x) = E f(rho x + sigma U) (`_inner`), entire in x; the
-    integral is split where g turns fastest (x = edge / rho) as well as at f's edges."""
-    from flint import arb
-    rb, c = arb(r), arb(rho)
-    sigma = rb * (1 - c * c).sqrt()
-    cuts = {Fraction(float(e) / rho) for e in form.edges} if rho else set()
-    split = []
-    for low, high, fn in form.pieces():
-        inside = sorted(x for x in cuts if (low is None or low < x) and (high is None or x < high))
-        ends = [low, *inside, high]
-        split += [(a, b, lambda x, analytic, fn=fn: fn(x, analytic) * _inner(form, c * x, sigma))
-                  for a, b in zip(ends, ends[1:])]
-    a, b, cap = bound
-    given = [ball(cap)] if cap is not None else [ball(a) + ball(b) * sigma, ball(b) * rb]   # |g| <= a + b(|x| + s)
-    tail = _tail(_times(_growth(bound, rb), given), arb(HALF_WIDTH))
-    return _integral(split, r, _normal(rb)).real + arb(0, tail.upper())
-
-
-@lru_cache(maxsize=64)
-def hermite_energies(form, bound, r: float, count: int) -> list:
-    """c_n^2 = I_n^2 / n! for n < count, arb balls: I_n = n! a_n, a_n the Taylor coefficients of G(t) = E f(r (Z + t))
-    from M = 2 count samples on |t| = rho_c = sqrt(count / e) (the radius balancing the rounding of the first and last
-    coefficients), less the aliasing Sum_{j >= 1} a_{n + j M} rho_c^{n + j M}, bounded through |a_m| <= B / (2 rho_c)^m,
-    B >= max |G| on |t| = 2 rho_c (|G(t)| <= e^{Im(t)^2 / 2} E|f(r (Z + Re t))|)."""
-    from flint import acb, arb, ctx
-    with ctx.workprec(PRECISION + count // 2):     # the samples reach e^{rho_c^2 / 2} = e^{count / 2e}
-        rb, samples = arb(r), 2 * count
-        radius = (arb(count) / arb(1).exp()).sqrt()
-        half_width = math.ceil(math.sqrt(HALF_WIDTH ** 2 + 2 * count / math.e) + math.sqrt(count / math.e))
+def _smoothed(pieces, bound, mean, sigma, tolerance):
+    """E f(mean + sigma U), U ~ N(0, 1), analytic in a complex ball ``mean`` (h = |Im mean|, K = HALF_WIDTH + h /
+    sigma). Where one piece of f is analytic on the rectangle R = [Re mean - K sigma, Re mean + K sigma] x [0, Im mean]
+    (its function finite on R with the flag set), along the shifted line Int_{-K}^{K} f(mean + sigma u) phi(u) du (the
+    contour moved across R: no growth in h), plus the two sides of R, below 2 h max |f| e^{-(K^2 - (h / sigma)^2) / 2}
+    / (sigma sqrt(2 pi)); else along the real line, Int f(y) phi((y - mean) / sigma) / sigma dy over the same span
+    (|phi| grows by e^{h^2 / 2 sigma^2} there, so the caller's ball narrows only as h does). The real tails past K sigma
+    from Re mean are below e^{h^2 / 2 sigma^2} times the declared bound's Gaussian tail past K."""
+    from flint import acb, arb
+    h = arb(abs(mean.imag).upper())
+    # a ``mean`` wider than the goal (the caller bounding g on a ball) gets a magnitude: SKETCH evaluations
+    limit = EVALUATIONS if mean.rad() <= tolerance else SKETCH
+    lift = (h * h / (2 * sigma * sigma)).exp()
+    reach = Fraction(math.ceil(HALF_WIDTH + float((h / sigma).upper())) + 1)     # one sigma for the span's rounding
+    span = (mean.real - ball(reach) * sigma).union(mean.real + ball(reach) * sigma)
+    piece = next((fn for a, b, fn in pieces if (a is None or ball(a) < span) and (b is None or span < ball(b))), None)
+    k, height = ball(reach), arb(0).union(mean.imag)
+    if piece is not None and piece(acb(span, height), True).is_finite():
+        body = acb.integral(lambda u, analytic: piece(mean + sigma * u, analytic) * _phi(u), -k, k,
+                            abs_tol=tolerance, eval_limit=limit)
+        size = max((abs(piece(acb(mean.real + side * k * sigma, height), True)) for side in (-1, 1)), key=float)
+        sides = 2 * h * size * (-(k * k - (h / sigma) ** 2) / 2).exp() / (sigma * (2 * arb.pi()).sqrt())
+        bound_ = lift * _least_tail([_growth(bound, abs(mean.real), sigma)], k) + sides.upper()
+        return body + acb(arb(0, bound_), arb(0, bound_))
+    centre = Fraction(float(mean.real.mid()))
+    width = reach * Fraction(float(sigma.mid()))
+    distance = (ball(width) - abs(mean.real - ball(centre))) / sigma     # in sigmas, from Re mean to the span's ends
+    if not distance > HALF_WIDTH:          # a wide real ball: |g| <= min(a + b (|mean| + sigma), cap)
+        if not mean.imag.is_zero():
+            return acb("nan")
         a, b, cap = bound
-        values = []
-        for k in range(samples // 2 + 1):
-            t = radius * acb.exp_pi_i(acb(2 * k) / samples)
+        crude = (ball(a) + ball(b) * (abs(mean.real) + sigma)).upper()
+        return acb(arb(0, crude if cap is None else min(crude, ball(cap), key=float)))
 
-            def weight(x, t=t):
-                z = x / rb - t
-                return (-z * z / 2).exp() / ((2 * arb.pi()).sqrt() * rb)
-            # beyond |z| = half_width: e^{Im(t)^2 / 2} Int_{|u| > half_width - rho_c} (a + b r (rho_c + |u|)) phi(u)
-            near = [ball(cap)] if cap is not None else [ball(a) + ball(b) * rb * radius, ball(b) * rb]
-            tail = (radius * radius / 2).exp() * _tail(near, arb(half_width) - radius)
-            value = _integral(form.pieces(), r, weight, half_width) + acb(arb(0, tail.upper()), arb(0, tail.upper()))
-            values.append(value)
-        values += [v.conjugate() for v in reversed(values[1:samples // 2])]
-        coefficients = acb.dft(values)
-        outer = 2 * radius
-        largest = (outer * outer / 2).exp() * (ball(cap) if cap is not None else ball(a) + ball(b) * rb * (outer + 1))
-        ratio = arb(2) ** -samples
-        aliasing = largest * ratio / (1 - ratio)
-        energies, factorial = [], arb(1)
-        for n in range(count):
-            factorial *= max(n, 1)
-            a_n = (coefficients[n].real / samples) / radius ** n + arb(0, (aliasing / outer ** n).upper())
-            energies.append(a_n * a_n * factorial)
-        return energies
+    def weight(y):
+        u = (y - mean) / sigma
+        return (-u * u / 2).exp() / ((2 * arb.pi()).sqrt() * sigma)
+    body = _integral(pieces, centre - width, centre + width, weight, tolerance, limit)
+    bound_ = lift * _least_tail([_growth(bound, abs(mean.real), sigma)], distance)
+    return body + acb(arb(0, bound_), arb(0, bound_))
 
 
-def _parseval_tail(x, norm, energies):
-    """|Sum_{n >= N} c_n^2 x^n| <= |x|^N (E f^2 - Sum_{n < N} c_n^2), an upper bound (Parseval)."""
-    return abs(x) ** len(energies) * (norm - sum(energies, x * 0)).upper()
+def _conditional(form, bound, r: float, rho: float, norm):
+    """E f(X) f(Y) = E f(X) g(X), g(x) = E f(rho x + sigma U), sigma = r sqrt(1 - rho^2): closed for a piecewise
+    polynomial (`_inner`), else `_smoothed`; g is entire, the integral split where it turns fastest (x = edge / rho) as
+    well as at f's edges. |g(x)| <= min(a + b (sigma + |rho x|), cap) bounds the tail."""
+    from flint import acb, arb
+    rb, c = arb(r), arb(rho)
+    sigma = rb * ((1 - c) * (1 + c)).sqrt()
+    goal = norm.upper() * arb(2) ** -GOAL
+    if isinstance(form, Piecewise):
+        def inner(x):
+            return _inner(form, c * x, sigma)
+    else:
+        spent = [0]
 
+        def counted(fn):
+            def evaluate(y, analytic):
+                spent[0] += 1
+                return fn(y, analytic)
+            return evaluate
+        smoothing = [(low, high, counted(fn)) for low, high, fn in form.pieces()]
 
-def _mehler(form, bound, r: float, rho: float):
-    """E f(X) f(Y) / E f^2 by Mehler's series (`hermite_energies`) to the first truncation in TERMS whose enclosure
-    is within RADIUS (else the last, wider one: the reader refuses it)."""
-    from flint import arb, arb_poly, ctx
-    norm = moment(form, bound, r, SQUARE)
-    with ctx.workprec(PRECISION):
-        x = arb(rho)
-    for count in TERMS:
-        energies = hermite_energies(form, bound, r, count)
-        with ctx.workprec(PRECISION):
-            tail = _parseval_tail(x, norm, energies)
-            value = (arb_poly(energies)(x) + (arb(0, tail) if rho < 0 else arb(tail / 2, tail / 2))) / norm
-        if float(value.rad()) <= RADIUS:
-            break
-    return value
-
-
-RADIUS = 2.0 ** -46     # widest accepted half-width of a correlation (and relative, of a moment): ~64 float64 ulps
+        def inner(x):           # past the budget, indeterminate: the integral's ball is then not finite (refused)
+            if spent[0] > WORK:
+                return acb("nan")
+            return _smoothed(smoothing, bound, c * x, sigma, norm.sqrt().upper() * arb(2) ** -GOAL)
+    edges = [e for low, high, _ in form.pieces() for e in (low, high) if e is not None]
+    pieces = [(low, high, lambda x, analytic, fn=fn: fn(x, analytic) * inner(x))
+              for low, high, fn in _split(form.pieces(), [e / Fraction(rho) for e in edges])]
+    reach = HALF_WIDTH * Fraction(r)
+    a, b, cap = bound
+    given = [[ball(a) + ball(b) * sigma, ball(b) * abs(c) * rb]] + ([[ball(cap)]] if cap is not None else [])
+    tail = _least_tail([_growth(bound, arb(0), rb), given], arb(HALF_WIDTH))
+    return _integral(pieces, -reach, reach, _normal(rb), goal).real + arb(0, tail)
 
 
 @lru_cache(maxsize=4096)
 def correlation(form, bound, r: float, rho: float):
-    """C(rho) = E f(X) f(Y) / E f(X)^2, an arb ball, for 0 < r and -1 <= rho < 1."""
+    """C(rho) = E f(X) f(Y) / E f(X)^2, an arb ball, for 0 < r and -1 <= rho < 1: closed for exp and sin; (E f)^2 at
+    rho = 0; E f(X) f(-X), one integral, at rho = -1; else `_conditional`."""
     from flint import arb, ctx
     if not -1 <= rho < 1:
         raise ValueError(f"rho must be in [-1, 1), got {rho}")
     with ctx.workprec(PRECISION):
         rb, c = arb(r), arb(rho)
+        norm = moment(form, bound, r, SQUARE)
         if isinstance(form, Exponential):
             return (ball(form.rate) ** 2 * rb * rb * (c - 1)).exp()
         if isinstance(form, Sine):
             sign = 1 - 2 * (form.quarter % 2)
-            return ((-rb * rb * (1 - c)).exp() - sign * (-rb * rb * (1 + c)).exp()) / 2 / moment(form, bound, r,
-                                                                                               SQUARE)
-        norm = moment(form, bound, r, SQUARE)
+            return ((-rb * rb * (1 - c)).exp() - sign * (-rb * rb * (1 + c)).exp()) / 2 / norm
+        if rho == 0:
+            return moment(form, bound, r, MEAN) ** 2 / norm
         if rho == -1:
-            tail = _tail(_times(_growth(bound, rb), _growth(bound, rb)), arb(HALF_WIDTH))
-            return (_integral(_reflected_product(form), r, _normal(rb)).real + arb(0, tail.upper())) / norm
-        if isinstance(form, Piecewise):
-            return _conditional(form, bound, r, rho) / norm
-    return _mehler(form, bound, r, rho)
+            tail = _least_tail([_growth(bound, arb(0), rb)] * 2, arb(HALF_WIDTH))
+            reach = HALF_WIDTH * Fraction(r)
+            goal = norm.upper() * arb(2) ** -GOAL
+            return (_integral(_reflected_product(form), -reach, reach, _normal(rb), goal).real + arb(0, tail)) / norm
+        return _conditional(form, bound, r, rho, norm) / norm
