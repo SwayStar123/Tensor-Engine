@@ -112,7 +112,7 @@ def _outer_table(sigma: float) -> Table:
     return Table(lambda l, u: _tilted(sigma, u, l, LN2), STEP)
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=4)    # four rows x columns boxes, 16 B a cell: 43 MB at logit RMS 8, under 2 MB at 1
 def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
     """log X_ij on the outer grid lo..hi (rows u, columns u') for (i, j) in {0, 1}^2, enclosed (module docstring)."""
     rule = _c_rule(sigma, rho)
