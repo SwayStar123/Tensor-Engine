@@ -87,20 +87,19 @@ def causal_rows(op) -> bool:
 
 DECLARED_EXTENTS = Stated(
     "declared causal extents",
-    "a causal mask's key or query extent the graph does not derive (`base.pair_scale`) is its declared one (a trace's "
-    "executed sizes): its rows' counts are proved for the executed shape only (claims.SOFTMAX_ROW_COUNT)",
+    "a causal mask's key or query extent the graph does not derive (`base.pair_scale`) is the declared one, unchecked "
+    "(a trace's executed sizes): its rows' counts are proved for the executed shape only (claims.SOFTMAX_ROW_COUNT)",
     consequence=("softmax_row_count",))
 
 
+def declared_stated(op) -> tuple[Stated, ...]:
+    """`DECLARED_EXTENTS` where `executed_pairs` read ``op``'s extents as declared."""
+    return (DECLARED_EXTENTS,) if op.attrs.get("declared_extents") else ()
+
+
 def row_stated(op) -> tuple[Stated, ...]:
-    """`ROW_LAW` over `causal_rows`; `DECLARED_EXTENTS` where `executed_pairs` read a declaration."""
-    return tuple(stated for stated, holds in ((ROW_LAW, causal_rows(op)), (DECLARED_EXTENTS, declared_extents(op)))
-                 if holds)
-
-
-def declared_extents(op) -> bool:
-    """Whether `executed_pairs` read ``op``'s extents as declared (`DECLARED_EXTENTS`)."""
-    return bool(op.attrs.get("declared_extents"))
+    """`ROW_LAW` over `causal_rows`, and `declared_stated`."""
+    return ((ROW_LAW,) if causal_rows(op) else ()) + declared_stated(op)
 
 
 def row_premises(op) -> tuple[Stated, ...]:

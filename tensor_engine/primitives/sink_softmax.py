@@ -67,8 +67,7 @@ SINK_RANGE = Stated(
 
 def sink_premises(op) -> tuple[Stated, ...]:
     """What the sink's readings rest on: spread attention, `SINK_RANGE` and, where read, the declared extents."""
-    declared = (softmax.DECLARED_EXTENTS,) if softmax.declared_extents(op) else ()
-    return (SPREAD_ATTENTION, SINK_RANGE) + declared
+    return (SPREAD_ATTENTION, SINK_RANGE) + softmax.declared_stated(op)
 
 
 class SinkSoftmax(Primitive):

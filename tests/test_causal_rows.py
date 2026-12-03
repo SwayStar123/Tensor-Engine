@@ -309,3 +309,16 @@ def test_extents_the_graph_does_not_derive_are_read_as_declared_and_stated():
     assert all(op.attrs["declared_extents"] for op in traced.graph.ops if op.kind == "softmax")
     assert DECLARED_EXTENTS in derive(traced.graph).stated
     assert DECLARED_EXTENTS not in derive(_causal_attention("softmax")).stated
+
+
+def test_a_derived_extent_is_read_as_derived_beside_a_declared_one():
+    """Only the queries' extent underived (`base.pair_scale` patched for them) and declared: it is read as declared,
+    the derived keys as derived, and the op is marked to state `softmax.DECLARED_EXTENTS`."""
+    from unittest import mock
+    from tensor_engine.primitives import softmax
+    pair_scale = softmax.pair_scale
+    with mock.patch.object(softmax, "pair_scale", lambda graph, t, count, building: None if count == "queries" else
+                           pair_scale(graph, t, count, building)):
+        probs = next(op for op in _shaped(Mono.of(seq=2), declared=Mono.of(seq=2)).ops if op.kind == "softmax")
+    assert probs.attrs["key_extent"] == Mono.of(seq=1) and probs.attrs["queries"] == Mono.of(seq=2)
+    assert softmax.row_stated(probs) == (softmax.ROW_LAW, softmax.DECLARED_EXTENTS)
