@@ -115,8 +115,8 @@ COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
 # quantity, and the stated deviation's, which must lie beyond it. 12 seeds give every check k se within them
 LAW_SIZES, DEVIATION_SIZES = 0.1, 0.3
 RAW_SEEDS = 12
-ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`): the "
-                   "selected weights' slope is above the engine's")
+ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`, "
+                   "docs/research/feature_softmax_joint_growth.md): the selected weights' slope is above the engine's")
 
 
 @pytest.fixture(scope="module")
@@ -161,10 +161,9 @@ def _predicted(sigma: float) -> dict[str, float]:
     (("grad", "gate"), "values"), (("grad", "glu"), "values"),
     (("grad", "W_router"), "logits")], ids=str)
 def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law):
-    """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
-    the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
-    quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
-    RMS, not the engine's exponent."""
+    """A stated deviation, not a tolerance (`ORDER_STATISTIC`; the conformance case's expected entries cite this
+    test): read without renormalising, each quantity carrying the selected weights follows its slope under the stated
+    Gaussian logit law at the measured logit RMS, not the engine's exponent."""
     checks, sigma, _ = raw_router
     check = checks[quantity]
     assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []

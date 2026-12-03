@@ -1440,7 +1440,7 @@ READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
-# flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
+# flip (`attainment.InitStructure.charged`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
 _GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
                                                                 ACT_GELU_BACKWARD_LOWER))

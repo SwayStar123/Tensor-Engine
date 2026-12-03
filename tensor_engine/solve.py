@@ -2636,6 +2636,16 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
     return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
 
 
+def _reading_params(charging) -> set[str]:
+    """The parameters whose rules read the rows charging a reading (`InitStructure.charged`'s (key, op) pairs): a
+    backward or change row maps the gradients and changes of the op's inputs and parameter, so every parameter
+    upstream of it and its own (a parameter after the op sizes its update at its own output). A forward row's reading
+    stays in `Derivation.stated` only: its output's size reaches the rules after the op and, through their backward,
+    those before it."""
+    return {name for key, op in charging if key[1] != "forward"
+            for name in upstream_params(list(op.inputs)) | ({op.param.name} if op.param is not None else set())}
+
+
 class RowSource(NamedTuple):
     """What an LP row bounds, recorded where `build` emits it: ``kind`` "term" (a term of the upper-bound variable
     ``var``), "stream" (a term of the residual stream change ``var``) or "bound" (``var`` <= 1)."""
@@ -5870,7 +5880,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
+    for reading, charging in structure.charged().items():
+        if reading not in derivation.stated:
+            derivation.stated += (reading,)
+        for name in sorted(_reading_params(charging)):
+            derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + (reading,)))
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}

@@ -28,8 +28,8 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
-                           torch_ops)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
+                           roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
@@ -1075,7 +1075,21 @@ def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_it
         how, detail = positivity.ATTAINS[key].split(": ", 1)
         read = attainment.gated(key, (how, detail), lambda: init.met(p.producer))[0]
         assert read == ("conditional" if spread else "upper_only"), (key, read)
-    assert (positivity.SPREAD_MEMBERS in init.readings()) is spread
+    assert (positivity.SPREAD_MEMBERS in init.charged()) is spread
+
+
+@pytest.mark.parametrize("members, spread", [({"experts": 1}, True), ({"base_size": 1}, False)])
+def test_the_spread_premise_is_exported_on_the_rules_reading_the_softmax_derivative(members, spread):
+    """A router's `SPREAD_MEMBERS` is in the exported `Rule.assumes` of the parameters whose gradient or change its
+    derivative maps (W_logits and the embedding before it) where it is charged, and not of W_out, read after it."""
+    g = Graph()
+    n = g.dim("members", **members)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, n, "W_logits"), n, "p"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("W_logits", "embed"):
+        assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
+    assert positivity.SPREAD_MEMBERS not in found["W_out"].assumes
 
 
 @pytest.mark.parametrize("bounded", [True, False])
