@@ -201,21 +201,22 @@ def test_the_norm_mean():
 
 def test_the_norm_root_readings():
     """E sqrt(sum of K i.i.d. energies) for a heavy-tailed entry (a gelu output, kurtosis 7), Gamma-matched and stated:
-    off Monte Carlo by at most the stated bound (`MOMENT_MATCHED_NORM`: both lie in [sqrt(E S / (1 + nu / K)),
-    sqrt(E S)]) plus the draws' band; the Gaussian case is the chi mean and constant energies give sqrt(K), both
-    unstated."""
+    it lies in the bracket `MOMENT_MATCHED_NORM` states, [sqrt(E S / (1 + nu / K)), sqrt(E S)] (Hoelder, Jensen), and
+    so does Monte Carlo within the draws' band; the Gaussian case is the chi mean and constant energies give sqrt(K),
+    both unstated."""
     from tensor_engine import constants
-    r = 1.0
+    r, count = 1.0, 8
     ms = constants.act_rms("gelu", r) ** 2
     kurt = constants.act_kurtosis("gelu", r)
     g = torch.Generator().manual_seed(4)
-    z = torch.randn(400_000, 8, generator=g, dtype=D)
+    z = torch.randn(400_000, count, generator=g, dtype=D)
     x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
     context = sc.StepContext(None, 1, 1, frozenset())
     heavy = sc.Stat(math.sqrt(ms), abs_mean=constants.act_abs("gelu", r), kurt=kurt)
     draws = x.pow(2).sum(1).sqrt().numpy()
-    bound = math.sqrt(8 * ms) * (1 - (1 + (kurt - 1) / 8) ** -0.5)
-    assert abs(draws.mean() - sc.vector_norm(heavy, 8, context)) <= bound + bands.mean(draws)
+    low, high = math.sqrt(count * ms / (1 + (kurt - 1) / count)), math.sqrt(count * ms)
+    assert low <= sc.vector_norm(heavy, count, context) <= high
+    assert low - bands.mean(draws) <= draws.mean() <= high + bands.mean(draws)
     assert list(context.stated) == [sc.MOMENT_MATCHED_NORM]
     exact = sc.StepContext(None, 1, 1, frozenset())
     assert sc.vector_norm(sc.Stat(1.0), 8, exact) == sc.chi_mean(8)
