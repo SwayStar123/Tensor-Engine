@@ -1054,8 +1054,9 @@ ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
     "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
     "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm over non-flat rows, columns or "
-    "uses is a Gamma at its mean and variance (its own law, a chi^2, only where they are flat: then nothing is "
-    "stated); a value above a bulk moves as the product of the norms along its direction, to leading order, the "
+    "uses, or over a side whose statistics contradict a Gaussian's (matched at its kurtosis), is a Gamma at its "
+    "mean and variance (its own law, a chi^2, only for flat Gaussian parts: `GAUSSIAN_USES`); a value above a "
+    "bulk moves as the product of the norms along its direction, to leading order, the "
     "bulk's coupling to it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
     "not a proof (near the transition where it joins the bulk neither holds); no error bound")
 
@@ -1149,11 +1150,37 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     if ensemble is None or frob <= 0:
         return None, 0.0
     spectrum = spectral_law(*ensemble)
+    if spectrum.single.any():
+        spectrum = _single_norms(law, spectrum)
     if law.context is not None:
         law.context.state(GRADIENT_ENSEMBLE)
         if spectrum.matched:
             law.context.state(ISOLATED_VALUE)
     return spectrum, frob
+
+
+def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
+    """``spectrum`` with the norm of a rank-one gradient of flat parts, the one reading of `SpectralLaw.norms` that
+    is exact (unmatched), at the law's sides: it is exact for Gaussian sides (`GAUSSIAN_USES` stated). Where a side's
+    statistics say otherwise, a dense law of one use direction has the signals' form over the rows and the inputs'
+    over the columns, independent coordinates of each side's own law: one magnitude fixes its norm, and a side that
+    contradicts both readings is matched at its kurtosis, the shape times 2 / (kurt - 1) (the form's variance); any
+    other rank-one gradient's forms run over the uses' vectors or a lookup's summed signals and stay the Gaussian
+    ones. Both are approximations (``matched``, `ISOLATED_VALUE`), as every other single value's motion already is."""
+    from .use_limit import CONSTANT, GAUSSIAN
+    if spectrum.matched:
+        return spectrum
+    sides = (law.delta,) if law.x is None else (law.delta, law.x)
+    taken = [_uncontradicted(stat) for stat in sides]
+    if law.context is not None and GAUSSIAN in taken:
+        law.context.state(GAUSSIAN_USES)
+    if all(side == GAUSSIAN for side in taken):
+        return spectrum
+    if law.x is None or spectrum.population.size > 1:
+        return replace(spectrum, matched=True)
+    norms = tuple(math.inf if side == CONSTANT else shape if side == GAUSSIAN else shape * 2 / (stat.kurt - 1)
+                  for shape, stat, side in zip(spectrum.norms, sides, taken, strict=True))
+    return replace(spectrum, norms=norms, matched=None in taken)
 
 
 def _own_norm(law: GradientLaw, spectrum: SpectralLaw, step: str) -> None:
@@ -1172,9 +1199,10 @@ def _own_norm(law: GradientLaw, spectrum: SpectralLaw, step: str) -> None:
 def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None:
     """An enclosure of E Sum_j s_j^(2 exponent) over the gradient's Gaussian ensemble at its finite sizes: the
     Gauss and Gauss-Radau rules of its `EXACT_MOMENTS` exact trace moments (`gaussian_moments.power_bounds`), for
-    the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). None for a
-    zero gradient or an exponent <= 0; refused where the moments do not enclose it (ill-conditioned, or an exponent
-    past them)."""
+    the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). The
+    Gaussian ensemble's alone: a side of another kurtosis moves the moments at O((kurt - 3) / size), the order of the
+    equivalent's own error (`GRADIENT_ENSEMBLE`). None for a zero gradient or an exponent <= 0; refused where the
+    moments do not enclose it (ill-conditioned, or an exponent past them)."""
     ensemble = gradient_ensemble(law)
     if ensemble is None or exponent <= 0:
         return None
@@ -1197,13 +1225,13 @@ def inverse_square_sum(law: GradientLaw) -> float:
     Infinite for d <= N + 1, and no closed form past the rank or under a non-flat factor: refused. The identity is
     the Gaussian factors' alone (an inverse moment reads the smallest singular values, which no sum averages), so
     every side is judged (`gaussian_sides`)."""
-    gaussian_sides(law, "the expected size of an inverse spectral step")
     base, factors = gradient_ensemble(law)
     margins = [x.size - base.size - 1 for x in factors]
     if min(margins) <= 0 or any(len(x.values) > 1 for x in factors):
         raise FirstStepRefused(f"the expected size of an inverse spectral step on {base.size:g} uses of factors of "
                                f"sizes {', '.join(f'{x.size:g}' for x in factors)}: infinite within one of the rank "
                                "plus one, and not derived past the rank or under a non-flat factor")
+    gaussian_sides(law, "the expected size of an inverse spectral step")
     inverse = sum(c / v for v, c in zip(base.values, base.counts)) / math.prod(
         m * x.values[0] for m, x in zip(margins, factors))
     energy = base.size * base.moment(1) * math.prod(x.size * x.values[0] for x in factors)

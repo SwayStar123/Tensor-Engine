@@ -805,12 +805,12 @@ class PostSecondMoment(Wrapper):
         """V_1 = (1 - beta) mean_block(Q^2) (zero-initialised, uncorrected), so the step is Q / sqrt(V_1) at eps = 0:
         each block of the inner's first step Q at unit RMS, over sqrt(1 - beta).
 
-        Blocks are the stored matrix's (`stored_block`). One use without a population part (G = k delta x^T): where the inner declares Q a positive multiple of G or of
-        Sign(G) (`Transform.one_use_direction`), each block's step is a closed form in the law. Per entry it is Sign(G),
-        the sign step. Per row it is sign(delta_i) b sqrt(n) / ||b||, b = x or Sign(x): gain |k| ||delta||_1 ||x||
-        sqrt(n), or the sign step's gain times sqrt(n / active columns). Per column, symmetrically: |k| ||x||_1 ||delta||
-        sqrt(m), or the sign step's. ||x|| and ||delta|| are read as root mean squares (Jensen upper bounds, exact as the
-        coordinates' squares concentrate).
+        Blocks are the stored matrix's (`stored_block`). One use without a population part (G = k delta x^T): where the
+        inner declares Q a positive multiple of G or of Sign(G) (`Transform.one_use_direction`), each block's step is a
+        closed form in the law. Per entry it is Sign(G), the sign step. Per row it is sign(delta_i) b sqrt(n) / ||b||, b
+        = x or Sign(x): gain |k| ||delta||_1 ||x|| sqrt(n), or the sign step's gain times sqrt(n / active columns). Per
+        column, symmetrically: |k| ||x||_1 ||delta|| sqrt(m), or the sign step's. ||x|| and ||delta|| are read as root
+        mean squares (Jensen upper bounds, exact as the coordinates' squares concentrate).
 
         Otherwise (several uses, a population mean, an inner declaring no one-use direction) the inner must be a spectral
         map (`Transform.singular_map`), read in the uses' width limit (`use_limit.normalised_step`; refused otherwise,

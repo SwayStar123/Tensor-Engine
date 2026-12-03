@@ -2443,7 +2443,8 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
     """E Sum s^-2 by the Wishart inverse mean is the Gaussian ensemble's: an inverse moment reads the smallest
     singular values, so inputs or signals whose statistics contradict a Gaussian's (or have one magnitude) refuse it,
     and a Gaussian law states `GAUSSIAN_USES`."""
-    from tensor_engine.step_constants import GAUSSIAN_USES, PointMass, StepContext, spectral_response
+    from tensor_engine.step_constants import (GAUSSIAN_USES, GradientLaw, PointMass, Stat, StepContext,
+                                              gaussian_sides, lookup_columns, spectral_response)
     sc = StepContext(None, 1, 1, tracked=frozenset())
     assert spectral_response(_use_law(context=sc), -1.0).fro > 0 and GAUSSIAN_USES in sc.stated
     for law in (_use_law(signals=6.0), _use_law(inputs=1.8), _use_law(atom=PointMass(0.5, zero=True))):
@@ -2451,6 +2452,43 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
             spectral_response(law, -1.0)
     with pytest.raises(FirstStepRefused, match="Gaussian inputs only"):
         spectral_response(_use_law(inputs=1.0), -1.0)
+    for kurt in (3.0, 6.0):         # a lookup has no inputs' law: its signals alone are judged
+        signals = Stat(0.1, kurt=kurt)
+        lookup = GradientLaw(16, lookup_columns([2.0] * 8, signals), 1.0, signals, 16.0, True, None)
+        if kurt == 3:
+            gaussian_sides(lookup, "a reading")
+        else:
+            with pytest.raises(FirstStepRefused, match=f"signals have kurtosis.*{PREMISE}"):
+                gaussian_sides(lookup, "a reading")
+
+
+def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
+    """One use: ||G||_F = |k| ||delta|| ||x||, each norm its own side's. Gaussian sides read chi means
+    (`GAUSSIAN_USES`), a side whose kurtosis contradicts a Gaussian's a Gamma match at it (`gamma_root`;
+    `ISOLATED_VALUE`), one magnitude a fixed norm. On Laplace sides (kurtosis 6) the matched E ||G||_F is closer to
+    the draws' than the Gaussian reading, which is off them; a rank-one gradient over several uses (one row) keeps
+    its Gaussian forms over the uses, stated as the approximation they then are."""
+    from tensor_engine.spectral_law import CHECKED
+    from tensor_engine.step_constants import (GAUSSIAN_USES, ISOLATED_VALUE, GradientLaw, Stat, StepContext,
+                                              dense_columns, gamma_root, muon_spectrum_response, ns_iterate)
+
+    def one_use(signals, inputs, rows=16, uses=1):
+        sc, x = StepContext(None, 1, 1, tracked=frozenset()), Stat(1.0, kurt=inputs)
+        law = GradientLaw(rows, dense_columns(16, uses, x), 1.0, Stat(1.0, kurt=signals), float(uses), True, x,
+                          context=sc)
+        return muon_spectrum_response(law).gain / ns_iterate(5, 1.0), set(sc.stated)
+    for signals, inputs, stated in ((3.0, 3.0, GAUSSIAN_USES), (6.0, 6.0, ISOLATED_VALUE), (1.0, 6.0, ISOLATED_VALUE)):
+        norm, said = one_use(signals, inputs)
+        assert norm == pytest.approx(gamma_root(16, 1.0, signals) * gamma_root(16, 1.0, inputs), rel=CHECKED)
+        assert said & {GAUSSIAN_USES, ISOLATED_VALUE} == {stated}
+    rng = np.random.default_rng(0)
+    draws = np.prod(np.linalg.norm(rng.laplace(scale=math.sqrt(0.5), size=(2, 200_000, 16)), axis=2), axis=0)
+    error = draws.std(ddof=1) / math.sqrt(draws.size)
+    matched, gaussian = one_use(6.0, 6.0)[0], one_use(3.0, 3.0)[0]
+    assert abs(matched - draws.mean()) < abs(gaussian - draws.mean())
+    assert abs(gaussian - draws.mean()) > bands.z() * error
+    (exact, said), (approximate, admitted) = one_use(3.0, 3.0, rows=1, uses=8), one_use(6.0, 3.0, rows=1, uses=8)
+    assert approximate == exact > 0 and ISOLATED_VALUE not in said and ISOLATED_VALUE in admitted
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():

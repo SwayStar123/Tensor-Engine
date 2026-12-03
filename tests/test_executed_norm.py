@@ -245,14 +245,15 @@ def count_comparison(case, delta: float, held_out: bool = False, cut: float = 1.
 
 
 def unseen(observed: int) -> float:
-    """The Clopper-Pearson upper limit, at one band's tail, on the share of draws unlike ``observed`` that all came
-    out alike: 1 - tail^(1 / observed)."""
-    return 1.0 - stats.norm.sf(bands.z()) ** (1.0 / observed)
+    """The Clopper-Pearson upper limit on the share of draws unlike ``observed`` that all came out alike, 1 -
+    tail^(1 / observed), at the tail of the widest family a count is judged in (one band per held-out shape): its
+    standard-error equivalent at one band then covers every quantile the file applies to it."""
+    return 1.0 - stats.norm.sf(bands.z(tests=len(CAP_HELD_OUT))) ** (1.0 / observed)
 
 
 def test_a_count_every_draw_fills_keeps_an_interval(monkeypatch):
     """On 6 uses of 8 x 16 every draw counts all 6 directions at the claim's delta: the comparison's reach is the
-    limit on a draw that would not (above the rule of three's 3 / draws at this tail), not zero."""
+    limit on a draw that would not (`unseen`; above the rule of three's 95% figure, 3 / draws), not zero."""
     case, delta = (6, 8, 16), cap_delta(monkeypatch, None)
     d = draws(case, held_out=True)
     counts = executed_count(d, delta, d.norm)
@@ -279,12 +280,12 @@ def test_the_rank_caps_count_is_established_on_held_out_shapes(case, delta, monk
 @pytest.mark.parametrize("case, delta", REFUTED)
 def test_the_count_budget_is_refuted_on_a_listed_held_out_shape(case, delta, monkeypatch):
     """A listed miss: a held-out count whose lower confidence limit is above the budget frozen from the calibration
-    shapes, its gap the pinned one to the pin's standard error. It fails once the gap closes or moves."""
+    shapes, at its pinned gap and standard error (seeded draws: to rounding). It fails once either moves."""
     assert case in CAP_HELD_OUT and delta in CAP_DELTAS
     gap, error = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
-    assert outside(case, (gap, error), COUNT_BUDGETS[delta], tests=1), "closed: remove it from tests/known_misses.py"
     pinned = REFUTED[case, delta]
-    assert abs(gap - pinned.value) <= bands.z() * pinned.se, (gap, error)
+    assert max(abs(gap - pinned.value), abs(error - pinned.se)) <= FLOAT32, "moved: update tests/known_misses.py"
+    assert outside(case, (gap, error), COUNT_BUDGETS[delta], tests=1), "not refuted: remove it from known_misses"
 
 
 @pytest.mark.parametrize("delta", CAP_DELTAS)
