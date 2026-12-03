@@ -22,7 +22,7 @@ from tensor_engine.primitives import softmax
 from tensor_engine.errors import FirstStepRefused, QuadratureRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.softmax_moments import PowerSums, Row, set_partitions
+from tensor_engine.softmax_moments import PowerSums, Row
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -321,29 +321,22 @@ def test_random_pool_factor_multiplies_the_enclosed_score_row_baseline():
     rows = sum(count for _, count in layouts)
     scalar = 3 + rows + 1 + 4 * len(layouts) + 1
     assert abs(factor.energy * baseline - shared) <= gamma(scalar) * shared
-    # the backward reads the row law's sandwich (`ScoreRows.source`), the baseline the claim's power sums: two linear
-    # maps of the moment tables, so they agree within both enclosures (per row composition) and the sandwich's
-    # roundoff, gamma of the deepest rounding path to one output entry (Higham 3.5) times its condition. On it: one
-    # einsum's non-zero terms (its 0/1 key masks make every key outside a summed row an exact zero, so a row letter
-    # takes at most the rows seeing a key and a summed key letter the keys of one row; across's two rows, two key
-    # pairs), a product's factors (V, the weights, across's row mask, two kappas, a mask per key letter, two
-    # diagonals), the patterns added one by one, the four terms, across plus within, the halves' fold, the diagonal mean
+    # the backward reads the row law's sandwich (`ScoreRows.source`), the baseline the claim's power sums: per row
+    # composition each `RowLaw.enclose` bounds its term's error, then float adds: the four terms, across plus within,
+    # the halves' fold, the diagonal mean (gamma of that path times the terms' absolute sum)
     keys = pool_module._SlotKeys(r, True, SEQ)
-    rows_per_key, keys_per_row = keys.visible.sum(axis=0).max(), keys.visible.sum(axis=1).max()
-    patterns = len(list(set_partitions(tuple(range(softmax.DEGREE)))))
-    path = (rows_per_key ** 2 * keys_per_row ** 2 + softmax.DEGREE + 6 + patterns + len(softmax._SANDWICH) + 1
-            + keys.halves + 1 + keys.positions + 1)
+    path = len(softmax._SANDWICH) + 1 + keys.halves + 1 + keys.positions + 1
     relative = 0.0
     for layout, _ in layouts:
         slots = sum(layout)
         law = softmax.row_law(np.ones((1, slots), dtype=bool), score_rms, softmax.DEGREE)
         eye = np.eye(slots)
-        terms = [(sign, law.enclose((("t", a + b),), [(eye, s), (eye, "ji")], "t")) for sign, a, b, s in
+        terms = [(sign, *law.enclose((("t", a + b),), [(eye, s), (eye, "ji")], "t")) for sign, a, b, s in
                  softmax._SANDWICH]
-        value = sum(sign * part[0] for sign, part in terms).item()
-        error, magnitude = (sum(part[i] for _, part in terms).item() for i in (1, 2))
+        value = sum(sign * v for sign, v, _ in terms).item()
+        error = sum(e for *_, e in terms).item() + gamma(path) * sum(abs(v) for _, v, _ in terms).item()
         powers = SOFTMAX_BACKWARD_SECOND_MOMENT.formula.expect(Row(slots, 0, score_rms))
-        relative = max(relative, (error + powers.bound) / value + gamma(path) * magnitude / value)
+        relative = max(relative, (error + powers.bound) / value)
     # the backward's scalars (unit times scale, its root, its square), the test's scale and shared products, the factor
     scale = result.forward["W_v"][-1].rms ** 2 * result.backward["pooled"][-1] / (2 * SEQ)
     band = relative + gamma(3 + 2 + 1 + scalar)

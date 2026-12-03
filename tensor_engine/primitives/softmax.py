@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 import string
 from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
@@ -19,7 +20,7 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..float_intervals import Box
+from ..float_intervals import TINY, UNIT, Box, up
 from ..softmax_moments import BUDGET, Certified, PowerSums, Row, mobius, moment, power_sum, set_partitions
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
@@ -459,13 +460,14 @@ class RowLaw:
 
     @cached_property
     def _coefficients(self) -> dict:
-        """Per pattern and row: kappa's midpoint, |midpoint| + its half-width and |midpoint|, stacked (`expect`)."""
+        """Per pattern and row: kappa's midpoint, |midpoint| + its half-width (rounded up), |midpoint| and whether it
+        is non-zero, stacked (`enclose`)."""
         tables = {row: _pattern_coefficients(*row, self.degree, self.sink) for row in set(self.compositions)}
         found = {}
         for key in tables[self.compositions[0]]:
             kappa = [tables[row][key] for row in self.compositions]
-            middle = np.array([k.value for k in kappa])
-            found[key] = np.stack([middle, np.abs(middle) + np.array([k.bound for k in kappa]), np.abs(middle)])
+            middle, bound = np.array([k.value for k in kappa]), np.array([k.bound for k in kappa])
+            found[key] = np.stack([middle, up(np.abs(middle) + bound), np.abs(middle), (middle != 0) | (bound != 0)])
         return found
 
     def _patterns(self, row: str, keys: str, stack: str):
@@ -484,26 +486,31 @@ class RowLaw:
         """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
         (row letter, key letters) is one row's weights at those keys, rows of different groups independent; `enclose`'s
         value, refused past `BUDGET`."""
-        value, error, _ = self.enclose(groups, operands, out)
+        value, error = self.enclose(groups, operands, out)
         if not np.all(error <= BUDGET * np.abs(value).max(initial=0.0)):
-            raise QuadratureRefused(f"expectation of {groups} under the row law: the moment tables' widths reach "
-                                    f"{error.max() / np.abs(value).max(initial=0.0):.3g} of its largest entry, past "
-                                    f"{BUDGET:g}")
+            raise QuadratureRefused(f"expectation of {groups} under the row law: its enclosure's half-width "
+                                    f"{error.max():.3g} is past {BUDGET:g} of its largest entry "
+                                    f"{np.abs(value).max(initial=0.0):.3g}")
         return value
 
-    def enclose(self, groups, operands, out: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """`expect`'s value before its budget check, a bound on its error from the tables' widths and its terms'
-        absolute sum: each pattern's kappas are summed three ways along a stacking letter, at their midpoints, and with
-        |operands| at |midpoint| + half-width and at |midpoint| (the absolute sum; the two's difference is the bound)."""
+    def enclose(self, groups, operands, out: str) -> tuple[np.ndarray, np.ndarray]:
+        """`expect`'s value before its budget check and a bound on its error, outward-rounded: each pattern's kappas
+        are summed four ways along a stacking letter, at their midpoints (the value), with |operands| at |midpoint| +
+        half-width (A) and at |midpoint| (B), and as the count n of non-zero products. Any summation order of a float
+        sum of products of f factors is within gamma_{n + f} of its absolute sum plus each multiplication's underflow
+        (Higham 2002, 3.5): the tables' widths add at most A - B, the roundings of value, A and B at most
+        3 gamma (A + U) / (1 - gamma), U = 2 n f TINY times the factors' largest product of maxima above 1."""
         if any(len(keys) > self.degree for _, keys in groups):
             raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
         used = set(out).union(*(s for _, s in operands), *(row + keys for row, keys in groups))
         stack = min(set(string.ascii_letters) - used)
         extent = {letter: np.shape(a)[i] for a, s in operands for i, letter in enumerate(s)}
-        operands = [(np.stack([np.asarray(a), np.abs(a), np.abs(a)]), stack + s) for a, s in operands]
+        operands = [(np.stack([np.asarray(a), np.abs(a), np.abs(a), np.not_equal(a, 0)]), stack + s)
+                    for a, s in operands]
         extent |= {row: len(self.visible) for row, _ in groups}
         extent |= {key: self.visible.shape[1] for _, keys in groups for key in keys}
-        total = np.zeros([3] + [extent[letter] for letter in out])      # no pattern at all when no row sees a key
+        total = np.zeros([4] + [extent[letter] for letter in out])      # no pattern at all when no row sees a key
+        most, scale = 0, 1.0                # the most factors of a product, their largest product of maxima above 1
         for patterns in itertools.product(*(self._patterns(row, keys, stack) for row, keys in groups)):
             find = _union([pair for _, merges in patterns for pair in merges])
             ops = [(a, "".join(map(find, s))) for a, s in [*operands, *(f for factors, _ in patterns for f in factors)]]
@@ -517,7 +524,14 @@ class RowLaw:
                     letter = new
                 target += letter
             total = total + np.einsum(f"{','.join(s for _, s in ops)}->{target}", *(a for a, _ in ops), optimize=True)
-        return total[0], total[1] - total[2], total[2]
+            most = max(most, len(ops))
+            scale = max(scale, math.prod(max(1.0, float(np.abs(a).max(initial=0.0))) for a, _ in ops))
+        value, spread, magnitude, count = total
+        gamma = (Box.of(count) + most) * UNIT / (1 - (Box.of(count) + most) * UNIT)
+        underflow = 2 * Box.of(count) * most * TINY * up(scale)
+        widest = (Box.of(spread) + underflow) / (1 - gamma)
+        error = (Box.of(spread) - Box.of(magnitude) + 3 * gamma * widest + 3 * underflow).hi
+        return value, np.where(count > 0, error, 0.0)       # no non-zero product: exactly zero
 
     def across(self, left: str, right: str, operands, out: str) -> np.ndarray:
         """`expect` over pairs of distinct rows t != u (letters t, u): ``left``'s weights in row t, ``right``'s in row u."""

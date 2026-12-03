@@ -1,12 +1,15 @@
 """The two-class score-row law (`softmax.RowLaw`: Gaussian keys and constant keys, one score RMS per row) under `ScoreRows`
 and `attend`'s transports, against Monte Carlo of the shipped softmax and its backward under the stated law."""
 import dataclasses
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+from tensor_engine.errors import QuadratureRefused
+from tensor_engine.float_intervals import TINY
 from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_sequence_covariance,
                                              attend_output_correlation, attend_value_covariance, weight_moments)
 from tensor_engine.primitives.key_law import fixed
@@ -395,3 +398,14 @@ def test_attend_output_with_no_live_row_raises():
     from tensor_engine.primitives.attend import attend_out
     with pytest.raises(DerivationError, match="every query row's output is exactly zero"):
         attend_out(2, 4, 1.0, 1.0, 0.0, Visibility("blocks", block=2, sink=0.0))
+
+
+@pytest.mark.parametrize("operand", ([1.0, 1e17, -1e17], [TINY] * 3))
+def test_the_row_law_bounds_its_own_rounding_and_underflow(operand):
+    """`RowLaw.enclose`'s bound holds the contraction's rounding (terms cancelling in float) and underflow, not only the
+    tables' widths, so `expect` refuses: three keys at zero score RMS weigh exactly 1/3 each."""
+    law = row_law(np.ones((1, 3), dtype=bool), 0.0, 1)
+    value, error = law.enclose((("t", "a"),), [(np.array(operand), "a")], "t")[:2]
+    assert abs(Fraction(value.item()) - sum(map(Fraction, operand)) / 3) <= Fraction(error.item())
+    with pytest.raises(QuadratureRefused):
+        law.expect((("t", "a"),), [(np.array(operand), "a")], "t")
