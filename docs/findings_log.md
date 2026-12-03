@@ -17,6 +17,11 @@ and now reads queries, its contraction narrowed (visible-pair and whole-tensor R
 -p_k p_sink db has its own aggregate, C^4 = sum K_q / sum K_q^-3 ~ min(Tq m, m^4) (`causal_sink_rows`, within
 [e^{-8M} / 16, 6 e^{8M}]): square rms T^-1, not the T^-2 of reading the count twice (`softmax.sink_count`).
 Causal rows over queries and keys scaled on independent axes now refuse (min of two power laws differs by ray).
+Round 2: the counts are read only from the executed shape (`softmax.executed_pairs`: two executed queries with
+default counts read T, off by a power; a declaration other than the derived extents refuses). The sink gradient's
+independent part has its own aggregate, D^3 = Tq / sum K_q^-3 ~ min(Tq, m^3) (`causal_sink_noise`; square rms
+T^-1/2, not T^-3/2), and the sink readings state `sink logit range` (rows of zero spread log T below the sink have
+p_sink = 1/2). Square rows stay whole on `causal_coverage` (visible pairs between half and all of Tq Tk).
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors

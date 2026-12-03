@@ -69,12 +69,10 @@ theorem rows_counts {Tq Tk : ℕ} (r : Fin Tq → Fin Tk) (hq : 0 < Tq) (hr : �
   have hmk : m ≤ Tk := by rw [hm]; exact_mod_cast Nat.min_le_right _ _
   have hmq : m ≤ Tq := by rw [hm]; exact_mod_cast Nat.min_le_left _ _
   have hTq : (0 : ℝ) < Tq := by exact_mod_cast hq
-  have hTk' : (0 : ℝ) < Tk := by exact_mod_cast hTk
   have b := fun i => rows_basic r hr i
   have hK1 : ∀ i, 1 ≤ K i := fun i => (b i).1
   have hK0 : ∀ i, 0 < K i := fun i => lt_of_lt_of_le one_pos (hK1 i)
   have hKm : ∀ i, K i ≤ m := fun i => (b i).2.1
-  have hcard : ∑ _i : Fin Tq, (1 : ℝ) = Tq := by simp
   -- 1/K_i ≤ 1/(i+1) + 1/Tk, and its cube
   have hinv : ∀ i : Fin Tq, 1 / K i ≤ 1 / (((i : ℕ) : ℝ) + 1) + 1 / Tk := fun i => by
     rcases (b i).2.2.2 with h | h
@@ -412,6 +410,39 @@ theorem rows_cube_agg (E c : ℝ) (hc : 0 ≤ c) :
     calc c * SK ≤ c * (min ((Tq : ℝ) * m) (m ^ 4) * S3) := mul_le_mul_of_nonneg_left (h2.trans hS) hc
       _ = min ((Tq : ℝ) * m) (m ^ 4) * (c * S3) := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_left hE hmin0
+
+/-- Σ 1/K_i³ over the executed rows, scaled by min(Tq, m³), lies in [Tq, 3 Tq]. -/
+theorem rows_cube_count :
+    (Tq : ℝ) ≤ min (Tq : ℝ) (((min Tq Tk : ℕ) : ℝ) ^ 3) * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 3 ∧
+    min (Tq : ℝ) (((min Tq Tk : ℕ) : ℝ) ^ 3) * ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 3 ≤ 3 * Tq := by
+  obtain ⟨-, -, -, -, h5, h6, h7⟩ := rows_counts r hq hr
+  have hTk : 0 < Tk := lt_of_le_of_lt (Nat.zero_le _) (r ⟨0, hq⟩).isLt
+  have hm0 : (0 : ℝ) < ((min Tq Tk : ℕ) : ℝ) := by exact_mod_cast lt_min hq hTk
+  have hTq : (0 : ℝ) < Tq := by exact_mod_cast hq
+  set m := ((min Tq Tk : ℕ) : ℝ)
+  set S3 := ∑ i, 1 / (((r i : ℕ) : ℝ) + 1) ^ 3
+  refine ⟨?_, ?_⟩
+  · rcases le_total (Tq : ℝ) (m ^ 3) with h | h
+    · rw [min_eq_left h]
+      nlinarith
+    · rw [min_eq_right h]
+      calc (Tq : ℝ) = m ^ 3 * (Tq / m ^ 3) := by field_simp
+        _ ≤ m ^ 3 * S3 := mul_le_mul_of_nonneg_left h6 (by positivity)
+  · have ha : min (Tq : ℝ) (m ^ 3) * 2 ≤ 2 * Tq := by nlinarith [min_le_left (Tq : ℝ) (m ^ 3)]
+    have hb : min (Tq : ℝ) (m ^ 3) * (Tq / m ^ 3) ≤ Tq := by
+      calc min (Tq : ℝ) (m ^ 3) * (Tq / m ^ 3) ≤ m ^ 3 * (Tq / m ^ 3) :=
+            mul_le_mul_of_nonneg_right (min_le_right _ _) (by positivity)
+        _ = Tq := by field_simp
+    have hmin0 : 0 ≤ min (Tq : ℝ) (m ^ 3) := le_min hTq.le (by positivity)
+    calc min (Tq : ℝ) (m ^ 3) * S3 ≤ min (Tq : ℝ) (m ^ 3) * (2 + Tq / m ^ 3) := mul_le_mul_of_nonneg_left h7 hmin0
+      _ ≤ 3 * Tq := by linarith
+
+/-- With keys no more than queries the executed rows cover between half and all of the Tq Tk pairs. -/
+theorem rows_coverage (hk : Tk ≤ Tq) :
+    (Tq : ℝ) * Tk / 2 ≤ ∑ i, (((r i : ℕ) : ℝ) + 1) ∧ ∑ i, (((r i : ℕ) : ℝ) + 1) ≤ (Tq : ℝ) * Tk := by
+  obtain ⟨h1, h2, -⟩ := rows_counts r hq hr
+  rw [Nat.min_eq_right hk] at h1 h2
+  exact ⟨h1, h2⟩
 
 end aggregate
 

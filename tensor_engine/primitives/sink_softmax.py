@@ -51,6 +51,18 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 # a row's p_k and p_sink at the count its sink change's rows aggregate to (`softmax.sink_count`)
 SINK_KEYS = Need(Attr("sink_keys"), "attrs[sink_keys]")
 SINK_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_KEYS), 0, 1)
+# a row's p_sink and its weights' energy at the count the sink gradient's independent part aggregates to
+# (`softmax.sink_noise_count`)
+SINK_NOISE = Need(Attr("sink_noise"), "attrs[sink_noise]")
+NOISE_WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=SINK_NOISE), 0, 1)
+
+SINK_RANGE = Stated(
+    "sink logit range",
+    "a sink logit within a bound independent of the scaling axes of every visible score of its rows (|b - s_k| <= 2M): "
+    "every p_sink and p_k is then within e^{+-2M} of 1/(K + 1), as the sink change's and the sink gradient's readings "
+    "need (claims.SOFTMAX_ROW_COUNT `causal_sink_rows`, `causal_sink_noise`). A bounded score spread does not give it: "
+    "rows whose scores all sit log T below the sink put p_sink near 1",
+    consequence=("softmax_row_count", "sink_softmax_normalisation"))
 
 
 class SinkSoftmax(Primitive):
@@ -116,15 +128,16 @@ class SinkSoftmax(Primitive):
                      Under(row_premises, present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE),
                            softmax.VISIBLE)),
                   Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
-                     Under((SPREAD_ATTENTION,), Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS))),
+                     Under((SPREAD_ATTENTION, SINK_RANGE), Sum(UPDATE, SINK_WEIGHT, SINK_WEIGHT), SINK_KEYS))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         backward=(Under(row_premises, claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE), softmax.VISIBLE),),
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
-        # sink's copies, one per key's weight), whose common part is all of it once training aligns the terms, else of
-        # relative size keys^-1/2
-        param_activation=Sum(WEIGHT, broadcast_pick(
-            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
-            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
+        # sink's copies, one per key's weight): its common part p_sink (1 - p_sink) g at the rows' count, its
+        # independent part, of variance p_sink^2 sum_k p_k^2, at its own aggregate `SINK_NOISE`
+        param_activation=Under((SPREAD_ATTENTION, SINK_RANGE), broadcast_pick(Cat(
+            Sum(WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_), 0)),
+            Sum(NOISE_WEIGHT, Term(claim("CONVEX_MEAN_PLUS_NOISE", size=SINK_NOISE, mean=ONE_, noise=ONE_), 1))),
+            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE), softmax.VISIBLE))
     claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

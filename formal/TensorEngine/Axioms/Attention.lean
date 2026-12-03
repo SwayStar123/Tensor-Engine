@@ -30,6 +30,8 @@ namespace TensorEngine
 #print axioms softmax_row_count_row_law_aggregate_holds
 #print axioms softmax_row_count_causal_rows_holds
 #print axioms softmax_row_count_causal_sink_rows_holds
+#print axioms softmax_row_count_causal_sink_noise_holds
+#print axioms softmax_row_count_causal_coverage_holds
 #print axioms attend_backward_values_identity_holds
 #print axioms attend_backward_values_scaling_holds
 #print axioms attend_backward_probs_identity_holds

@@ -171,6 +171,7 @@ BRIDGES = {
     'sinkhorn_step_derivative': 'one-sided',
     'softmax_backward_second_moment': 'undeclared',
     'softmax_derivative': 'conditional',
+    'softmax_row_count': 'undeclared',
     'softmax_uniform_init': 'conditional',
     'sparse_aligned_sum': 'conditional',
     'sparse_rms': 'rule',

@@ -669,6 +669,9 @@ ASSUMPTION_DISPOSITIONS = {
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
                                        "unverified and its error bound eps_K is not derived"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
+    "sink logit range": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (viii), (ix) bound a "
+                         "causal sink row's change and its sink gradient's independent part at their aggregates; rows "
+                         "of zero spread sitting log T below the sink break it (tests/test_causal_rows.py)"),
     "row cotangent law": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (iii) bounds a causal "
                           "softmax's score gradient by its rows' aggregate; a cotangent concentrated on a short row "
                           "breaks it (tests/test_claims_attention.py's training and init controls)"),

@@ -76,12 +76,20 @@ def test_a_traced_causal_routes_query_gradient_follows_its_rows_aggregate(route)
         assert not ratios.rejects(0.0, at=full) and ratios.rejects(full, at=0.0), (T, ratios)
 
 
-def _rectangular(queries: Mono, keys: Mono = Mono.of(seq=1)) -> Graph:
+def _rectangular(queries: Mono, keys: Mono = Mono.of(seq=1), kind: str = "softmax",
+                 declared: Mono | None = None) -> Graph:
+    """Causal attention (a ``kind`` softmax) of ``queries`` query positions (their executed extent, recorded in the
+    queries' layout; ``declared``: the counts declared instead) over ``keys`` key positions."""
+    declared = queries if declared is None else declared
     g = Graph(seq=keys)
-    x, head = g.input("x", g.dim("width"), encoding="dense"), g.dim("head")
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=queries)
-    g.attend(g.softmax(scores, "probs", mask="causal", queries=queries), g.linear(x, head, "W_v"), "out",
-             queries=queries)
+    width, head = g.dim("width"), g.dim("head")
+    x, memory = g.input("query", width, encoding="dense"), g.input("keys", width, encoding="dense")
+    g.position_extents[("query", 1)] = (4, queries)
+    x.layout = ("batch", ("input", "query", 1), *x.dims)
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores",
+                        queries=declared)
+    g.attend(getattr(g, kind)(scores, "probs", mask="causal", queries=declared), g.linear(memory, head, "W_v"), "out",
+             queries=declared)
     return g
 
 
@@ -192,11 +200,7 @@ def test_the_sink_change_reads_its_own_aggregate(e_q):
     from tensor_engine import rules
     from tensor_engine.primitives.sink_softmax import sink_softmax
     from tests.test_claims_attention import _Ctx
-    queries = Mono.of(seq=e_q)
-    g = Graph(seq=Mono.of(seq=1))
-    x, head = g.input("x", g.dim("width"), encoding="dense"), g.dim("head")
-    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores", queries=queries)
-    op = g.sink_softmax(scores, "probs", mask="causal", queries=queries).producer
+    op = next(op for op in _rectangular(Mono.of(seq=e_q), kind="sink_softmax").ops if op.kind == "sink_softmax")
     (read,) = rules.delta(op, [ONE], [None], rules.ParamScales(ONE, ONE, ONE), _Ctx())
     e = read.get("seq")
     for T in (16, 64):
@@ -209,3 +213,85 @@ def test_the_sink_change_reads_its_own_aggregate(e_q):
         assert 1 / 16 <= ms * min(Tq * m, m ** 4) <= 6 and 1 / 16 <= ms * T ** (-2 * e) <= 6
         if e_q >= 1 and T == 64:          # the count read twice, m^4: a power off where Tq m < m^4
             assert ms * m ** 4 > 6
+
+
+def test_causal_counts_are_read_from_the_executed_shape():
+    """Two executed queries over T keys (`tests/test_claims_attention.py`'s `_rectangular`, the queries' extent
+    recorded in their layout): with its counts left at the sequence's default the causal softmax reads the executed
+    shape's, min(2, T) = ONE, as with them declared; a declaration other than the executed shape refuses. Executed at
+    zero logits, a cotangent (1, -1) on the two-key row (the uniform row law, rho = 1) keeps its score gradient's
+    energy 1/2 over 3 visible pairs at every T: the reading T^-1 a default count of T keys gives is a power low."""
+    from tensor_engine.errors import DerivationError
+    from tests.test_claims_attention import _op, _rectangular as two_queries
+    for graph in (two_queries(), two_queries(counts=False)):
+        probs = _op(graph, "softmax")
+        assert probs.attrs["keys"] == probs.attrs["queries"] == ONE
+        assert of(probs).backward(probs, [ONE], ONE, None, None, None) == [ONE]
+    with pytest.raises(DerivationError, match="queries declared seq, executed 1"):
+        _rectangular(ONE, declared=Mono.of(seq=1))
+    for T in (16, 64, 256):
+        scores = torch.zeros(1, 2, T, dtype=torch.float64, requires_grad=True)
+        cotangent = torch.zeros(1, 2, T, dtype=torch.float64)
+        cotangent[0, 1, :2] = torch.tensor([1.0, -1.0])
+        (ds,) = torch.autograd.grad(softmax(scores, "causal"), scores, cotangent)
+        assert float(ds.square().sum()) / 3 == pytest.approx(1 / 6, rel=1e-12)
+
+
+def _sink_change(scores, sink):
+    """The executed causal sink rows' change per unit change of their sink logit (forward-mode, `sink_softmax`)."""
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    return torch.func.jvp(lambda b: sink_softmax(scores, b, causal=True), (sink,), (torch.ones_like(sink),))[1]
+
+
+def test_the_sink_update_states_the_sink_logit_range():
+    """The sink change's reading rests on the sink logit's range against every visible score (`SINK_RANGE`, its own
+    statement, logged where the update reads it), not implied by the scores' spread: T^3 queries over T keys at sink
+    logit 0, a 1 / log^2 T share of the full rows shifted to -log T (every row of zero spread, the scores' RMS 1).
+    Executed, the change's mean square per visible pair times sink_count^4 = T^4 is f T^2 / 16 there (p_sink = 1/2),
+    out of `causal_sink_rows`' band [1/16, 6] and growing; unshifted it stays in it."""
+    from tensor_engine.primitives.sink_softmax import SINK_RANGE
+    from tensor_engine.solve import derive
+    assert SINK_RANGE in derive(_causal_attention("sink_softmax")).stated
+    scaled = []
+    for T in (16, 64):
+        Tq, sink = T ** 3, torch.zeros(1, dtype=torch.float64)
+        scores = torch.zeros(1, 1, Tq, T, dtype=torch.float64)
+        pairs = float(_executed_counts(Tq, T).sum())
+        assert 1 / 16 <= float(_sink_change(scores, sink).square().sum()) / pairs * T ** 4 <= 6
+        full = torch.arange(T, Tq)
+        share = int(len(full) / math.log(T) ** 2)
+        scores[0, 0, full[torch.randperm(len(full), generator=torch.Generator().manual_seed(T))[:share]]] = -math.log(T)
+        assert float(scores.square().mean()) <= 1
+        scaled.append(float(_sink_change(scores, sink).square().sum()) / pairs * T ** 4)
+    assert scaled[1] > 6 and scaled[1] > 4 * scaled[0]
+
+
+def test_the_sink_gradient_reads_its_independent_parts_aggregate():
+    """The sink logit's gradient over square causal rows at zero scores and sink, under independent unit-sign
+    cotangents (a vanishing mean: the independent part alone), executed per use (E db^2 summed over the T queries,
+    sampled over seeds): its mean square, mean_q K_q / (K_q + 1)^4, is (ix)'s min(T, T^3)^-1 = T^-1 within its band,
+    which the rule reads (`sink_noise`); reading each row at the rows' count m (T^-3/2, the reading before) leaves it.
+    Unmasked rows read keys^-3/2 as before."""
+    from dataclasses import replace
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions, BroadcastMean
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    from tests.test_claims_attention import _op, _sequence_attention
+    reads = {}
+    for mask in ("causal", "none"):
+        op = _op(_sequence_attention(mask=mask, sink=True), "sink_softmax")
+        a = replace(Assumptions(), broadcast_means=((op.output.name, BroadcastMean(None, "independent signs")),))
+        reads[mask] = rules.param_activation(op, [ONE], a)
+    assert reads["none"] == Mono.of(seq=Fraction(-3, 2))
+    e = reads["causal"].get("seq")
+    for T in (16, 64, 256):
+        g = torch.Generator().manual_seed(T)
+        squares = []
+        for _ in range(SEEDS * 8):
+            sink = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+            weights = sink_softmax(torch.zeros(1, 1, T, T, dtype=torch.float64), sink, causal=True)
+            signs = torch.randint(0, 2, weights.shape, generator=g).double() * 2 - 1
+            (db,) = torch.autograd.grad(weights, sink, signs)
+            squares.append(float(db.square()))
+        per_use = sum(squares) / len(squares) / T
+        assert 1 / 16 <= per_use * T ** (-2 * e) <= 3 < per_use * T ** 3
