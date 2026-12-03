@@ -1,7 +1,7 @@
 """The values a module's own eager forward gives nodes of its FX trace, each taken once at a call the trace keeps as a
 node (a leaf module's, by hooks; an engine function's, patched where autowrap patches it): the call making it, else its
-first consumer. A difference from the trace leaves a node unread: a call's key, order or site, or a literal argument of
-a torch call its value passes through. Every op on a value's storage tells how the forward uses it, through its views
+first consumer. A difference from the trace leaves a node unread: a call's key, order or site, or the torch calls
+(their arguments too) at a call site its value passes through. Every op on a value's storage tells how the forward uses it, through its views
 and its copies and casts (by the op's semantics): read narrowed where a cast narrows it; written, or used both ways,
 unread. Rounding inside a kernel (TF32) or on a tensor without its own storage (a wrapper subclass) refuses all."""
 from __future__ import annotations
@@ -80,96 +80,61 @@ class Observation:
     sites: Mapping[tuple, tuple]
     counts: Mapping[tuple, int]
     unread: Mapping[str, str]
-    made: Mapping[tuple, int]           # (call site, function) -> the trace's calls of it outside observed calls
-    literals: Mapping[str, list]        # node -> each (site, function, index, leaves) its value passes through
+    made: Mapping[tuple, dict]          # call site -> function -> the trace's calls of it there: their `_leaves`
+    passes: Mapping[str, set]           # node -> the call sites its value passes through
     executors: Collection[str]          # modules whose forward runs other code than the trace's
 
 
-class _Any:
-    def __repr__(self) -> str:
-        return "<value>"
-
-
-_ANY = _Any()       # a call's argument the trace takes from another node: a tensor, or a size it read
-
-
-class _ReadInt(int):
-    """An int the trace computes (a size it read): any value alike in the forward."""
-
-
-class _ReadFloat(float):
-    """A float the trace computes."""
-
-
-def _read(value):
-    """``value``, a node's, its numbers marked computed (`_ReadInt`, `_ReadFloat`)."""
-    if isinstance(value, (list, tuple)):
-        return type(value)(map(_read, value)) if type(value) in (list, tuple) else tuple(map(_read, value))
-    if type(value) is int:
-        return _ReadInt(value)
-    return _ReadFloat(value) if type(value) is float else value
-
-
 def _leaves(value) -> list:
-    """A call's arguments flattened (sequences, mappings, slices opened), each tensor or computed number `_ANY`."""
+    """A call's arguments flattened (sequences, mappings, slices opened), each tensor as its shape."""
     if isinstance(value, (list, tuple)):
         return [leaf for item in value for leaf in _leaves(item)]
     if isinstance(value, dict):
         return [leaf for key in sorted(value, key=str) for leaf in (key, *_leaves(value[key]))]
     if isinstance(value, slice):
         return _leaves((value.start, value.stop, value.step))
-    return [_ANY if isinstance(value, (torch.Tensor, _ReadInt, _ReadFloat)) else value]
-
-
-def _agrees(traced: list, made: list) -> bool:
-    """Whether a call's arguments ``made`` (`_leaves`) are the trace's ``traced``: every literal the same."""
-    return len(traced) == len(made) and all(t is _ANY or (m is not _ANY and m == t) for t, m in zip(traced, made))
+    return [("tensor", tuple(value.shape)) if isinstance(value, torch.Tensor) else value]
 
 
 class _Calls(TorchFunctionMode):
-    """Within it, each torch function or method the code calls outside an observed call (``inside``: how many are
-    running), with its arguments' `_leaves`, by (its node of the trace being run, ``node``, else its call site,
-    function), in order."""
+    """Within it, each torch function or method the code calls outside an observed call or another's hook
+    (``inside``: how many are running), with its arguments' `_leaves`, by its node of the trace being run (``node``),
+    else its call site, then function, in order."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.made: dict[tuple, list] = {}
+        self.made: dict[tuple, dict] = {}
         self.inside = 0
         self.node: str | None = None
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
         if not self.inside:
-            self.made.setdefault((self.node or _calling_site(), func), []).append(_leaves((args, kwargs)))
+            self.made.setdefault(self.node or _calling_site(), {}).setdefault(func, []).append(_leaves((args, kwargs)))
         return func(*args, **kwargs)
 
 
-def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple) -> dict[str, list]:
-    """Each node's torch calls when ``raw`` runs on ``inputs``: [(function, leaves)] (``module``'s state kept)."""
+def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple) -> dict[str, dict]:
+    """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept)."""
     calls = _Calls()
 
     class Run(fx.Interpreter):
         def run_node(self, node):
             calls.node = node.name
-            with self._set_current_node(node):
-                args, kwargs = fx.node.map_arg((node.args, node.kwargs), lambda source: _read(self.env[source]))
-                return getattr(self, node.op)(node.target, args, kwargs)
+            return super().run_node(node)
     with torch.no_grad(), _state_restored(module), calls:
         Run(raw).run(*inputs)
-    found = {}
-    for (name, func), made in calls.made.items():
-        found.setdefault(name, []).extend((func, leaves) for leaves in made)
-    return found
+    return calls.made
 
 
 def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[str], inputs: tuple,
                 executors: Collection[str] = ()) -> Observation:
-    """The `Observation` of ``nodes`` on ``module``'s eager forward by ``raw`` (``module``'s trace on ``inputs`` before
-    the canonical rewrites, whose calls the forward makes, with stack traces; a node they keep keeps its value,
+    """The `Observation` of ``nodes`` on ``module``'s eager forward by ``raw`` (``module``'s trace on the forward's own
+    ``inputs`` before the canonical rewrites, with stack traces; a node they keep keeps its value,
     `frontend.canonical_graph`): each taken at the call making it, else at its first consumer taking it positionally,
-    with the torch calls its value passes through and their literal arguments (a transpose's axes), which the forward
-    must make alike (`_traced_calls`), but inside ``executors``: modules whose forward runs other code than the
-    trace's, checked to compute the traced function (a sparse executor of a dense path), by their calls alone."""
+    with the call sites its value passes through, where the forward's torch calls must be the trace's, arguments
+    included (`_traced_calls`); inside ``executors`` (modules whose forward runs other code than the trace's, checked
+    to compute the traced function: a sparse executor of a dense path) only their calls count."""
     functions = {fn for _, _, fn in _bound(module)}
     order, counts, sites = {}, Counter(), {}
     for node in raw.graph.nodes:
@@ -178,15 +143,14 @@ def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[
             sites[key, counts[key]] = _traced_site(node)
             counts[key] += 1
     repeated = {key for key in counts if len({sites[key, k] for k in range(counts[key])}) < counts[key]}
-    traced, made, through = _traced_calls(module, raw, inputs), Counter(), {}
+    traced, made, through = _traced_calls(module, raw, inputs), {}, {}
     for node in raw.graph.nodes:
-        if node.name not in order and not _within(node, executors):
-            site = _traced_site(node)
-            for func, leaves in traced.get(node.name, ()):
-                through.setdefault(node.name, []).append((site, func, made[site, func], leaves))
-                made[site, func] += 1
+        if node.name in traced and node.name not in order and not _within(node, executors):
+            through[node.name] = site = _traced_site(node)
+            for func, leaves in traced[node.name].items():
+                made.setdefault(site, {}).setdefault(func, []).extend(leaves)
     found = {n.name: n for n in raw.graph.nodes}
-    points, unread, literals = {}, {}, {}
+    points, unread, passes = {}, {}, {}
 
     def refuse(name: str, why: str) -> None:
         unread[name] = f"{name}: {why}"
@@ -198,19 +162,19 @@ def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[
         users = ((order[user.name], user.args.index(node)) for user in node.users
                  if user.name in order and node in user.args)
         taken = (order[node.name], None) if node.name in order else next(users, None)
-        calls = [call for a in _ancestry(node) for call in through.get(a, ())]
+        calls = {through[a] for a in _ancestry(node) if a in through}
         if taken is None:
             refuse(name, "no call the trace keeps as a node (a leaf module's or an engine function's) makes it or takes "
                          "it as a positional argument, so no observer sees its value")
         elif (point := taken[0])[0] in repeated or sites[point] is None:
             refuse(name, f"the trace's calls of {_named(point[0])} share a call site or record none, so which eager "
                          "call is the traced one is not told")
-        elif any(site is None for site, *_ in calls):
+        elif None in calls:
             refuse(name, "a torch call its value passes through records no call site, so the forward's is not told")
         else:
             points.setdefault(point, []).append((name, taken[1]))
-            literals[name] = calls
-    return Observation(module, points, sites, dict(counts), unread, dict(made), literals, frozenset(executors))
+            passes[name] = calls
+    return Observation(module, points, sites, dict(counts), unread, made, passes, frozenset(executors))
 
 
 def _within(node: fx.Node, modules: Collection[str]) -> bool:
@@ -248,29 +212,47 @@ def _storage(x: torch.Tensor) -> tuple | None:
     return None if is_traceable_wrapper_subclass(x) else (x.device, x.untyped_storage().data_ptr())
 
 
+def _probes(a: torch.Tensor, generator: torch.Generator) -> list[torch.Tensor]:
+    """Random stand-ins for operand ``a``, alike in dtype, shape and layout, one per draw: floats of magnitudes 2^-10
+    to 2^10, then negated, then at the dtype's largest either way (past any clamp's bound, either side of any partner);
+    bools drawn, then negated; other values ``a``'s own permuted (indices stay in range)."""
+    if a.is_floating_point():
+        scale = torch.exp2(torch.rand(a.shape, generator=generator, device=a.device, dtype=torch.float64) * 20 - 10)
+        base = torch.randn(a.shape, generator=generator, device=a.device, dtype=torch.float64) * scale
+        largest = base.sign() * torch.finfo(a.dtype).max
+        draws = [base, -base, largest, -largest]
+    elif a.dtype == torch.bool:
+        drawn = torch.rand(a.shape, generator=generator, device=a.device) < 0.5
+        draws = [drawn, ~drawn] * 2
+    else:
+        draws = [a.reshape(-1)[torch.randperm(a.numel(), generator=generator, device=a.device)].reshape(a.shape)] * 4
+    return [torch.empty_like(a).copy_(values) for values in draws]
+
+
 def _copied(func, args: tuple, kwargs: dict, x: torch.Tensor, outputs: list) -> dict[int, torch.dtype]:
     """The ``outputs`` (by index) that are operand ``x`` element for element cast to their dtype by the op's semantics:
-    equal to it here and to the op's result with a random tensor in its place (equal values alone can be chance: a
-    maximum against a smaller tensor, two zero inits); run again on copies of what it writes (`copy_` into a buffer
-    is a cast too), never where it draws randomness."""
+    equal to it here and, with every tensor operand replaced by a random one, to ``x``'s stand-in on each draw
+    (`_probes`; equal values alone can be chance: a maximum against a smaller tensor, an add of a zero init, an
+    all-true mask, a clamp past them); never where the op draws randomness, nor where a draw changes its results'
+    shapes."""
     if not x.is_floating_point() or torch.Tag.nondeterministic_seeded in func.tags:
         return {}
     candidates = [i for i, r in enumerate(outputs) if r.is_floating_point() and r.numel() == x.numel()
                   and _storage(r) != _storage(x) and torch.equal(r.reshape(-1), x.reshape(-1).to(r.dtype))]
     if not candidates:
         return {}
-    generator = torch.Generator(x.device).manual_seed(0)
-    probe = torch.randn(x.shape, generator=generator, dtype=x.dtype, device=x.device)
-    named = {spec.name: spec for spec in func._schema.arguments}
-    written = [w for spec, given in [*zip(func._schema.arguments, args), *((named[k], v) for k, v in kwargs.items())]
-               if spec.alias_info is not None and spec.alias_info.is_write
-               for w in (given if isinstance(given, (list, tuple)) else (given,)) if isinstance(w, torch.Tensor)]
-    swapped_args, swapped_kwargs = pytree.tree_map(
-        lambda a: probe if a is x else a.clone() if any(a is w for w in written) else a, (args, kwargs))
-    again = [r for r in pytree.tree_leaves(func(*swapped_args, **swapped_kwargs))
-             if isinstance(r, torch.Tensor) and r.numel()]
-    return {i: outputs[i].dtype for i in candidates
-            if torch.equal(again[i].reshape(-1), probe.reshape(-1).to(outputs[i].dtype))}
+    generator, probes = torch.Generator(x.device).manual_seed(0), {}
+    for draw in range(4):
+        swapped_args, swapped_kwargs = pytree.tree_map(
+            lambda a: probes.setdefault(id(a), _probes(a, generator))[draw] if isinstance(a, torch.Tensor) else a,
+            (args, kwargs))
+        again = [r for r in pytree.tree_leaves(func(*swapped_args, **swapped_kwargs))
+                 if isinstance(r, torch.Tensor) and r.numel()]
+        if [r.shape for r in again] != [r.shape for r in outputs]:
+            return {}
+        probe = probes[id(x)][draw].reshape(-1)
+        candidates = [i for i in candidates if torch.equal(again[i].reshape(-1), probe.to(outputs[i].dtype))]
+    return {i: outputs[i].dtype for i in candidates}
 
 
 def _through(source: torch.dtype, cast: torch.dtype, use):
@@ -395,11 +377,11 @@ def observed(found: Observation) -> Iterator[Forward]:
             elif isinstance(x := given[slot], torch.Tensor) and _storage(x) is None:
                 forward.unread.setdefault(name, f"{name}: a wrapper subclass, with no storage of its own")
             elif isinstance(x, torch.Tensor):
-                uses.paused, made.inside = True, made.inside + 1
+                uses.paused = True
                 try:
                     taken[name] = (x.detach().clone(), _storage(x), uses.position)
                 finally:
-                    uses.paused, made.inside = False, made.inside - 1
+                    uses.paused = False
             else:
                 taken[name] = (x, None, uses.position)
 
@@ -416,31 +398,42 @@ def observed(found: Observation) -> Iterator[Forward]:
     def leave(point, output) -> None:
         take(point, {None: output}, True)
 
+    def opaque(path) -> bool:
+        return ("module", path) in found.counts or path in found.executors    # its calls are no node's
+
+    def opened(path, *_) -> None:     # first of the hooks: theirs (a wrapper's) and the observer's make no node's calls
+        made.inside += 1
+
     def before(path, module, args, kwargs) -> None:
         scopes.append((path, enter(("module", path), args)))
-        made.inside += ("module", path) in found.counts or path in found.executors    # a leaf's calls are no node
+        made.inside += opaque(path) - 1
+
+    def closing(path, *_) -> None:
+        made.inside += 1 - opaque(path)
 
     def after(path, module, args, kwargs, output) -> None:
-        made.inside -= ("module", path) in found.counts or path in found.executors
         leave(scopes.pop()[1], output)
+        made.inside -= 1
 
     def wrapped(fn):
         @functools.wraps(fn)
         def call(*args, **kwargs):
-            point = enter(("function", scopes[-1][0] if scopes else "", fn), args)
             made.inside += 1
             try:
+                point = enter(("function", scopes[-1][0] if scopes else "", fn), args)
                 out = fn(*args, **kwargs)
+                leave(point, out)
             finally:
                 made.inside -= 1
-            leave(point, out)
             return out
         return call
 
     handles = []
     for path, module in found.module.named_modules():
-        handles.append(module.register_forward_pre_hook(functools.partial(before, path), with_kwargs=True))
-        handles.append(module.register_forward_hook(functools.partial(after, path), with_kwargs=True))
+        handles += [module.register_forward_pre_hook(functools.partial(opened, path), prepend=True),
+                    module.register_forward_pre_hook(functools.partial(before, path), with_kwargs=True),
+                    module.register_forward_hook(functools.partial(closing, path), prepend=True),
+                    module.register_forward_hook(functools.partial(after, path), with_kwargs=True)]
     patched = _bound(found.module)
     wrappers = {fn: wrapped(fn) for _, _, fn in patched}
     try:
@@ -458,12 +451,11 @@ def observed(found: Observation) -> Iterator[Forward]:
             for name, _ in at:
                 forward.unread.setdefault(name, f"{name}: the forward made {calls[key]} calls of {_named(key)}, the "
                                                 f"trace {found.counts[key]}")
-    for name, through in found.literals.items():
-        for site, func, k, leaves in through:
-            if len(executed := made.made.get((site, func), [])) != found.made[site, func] or not _agrees(
-                    leaves, executed[k]):
-                forward.unread.setdefault(name, f"{name}: the forward's calls of {getattr(func, '__name__', func)} at "
-                                                f"{site} are not the trace's (its call {k} takes {leaves})")
+    for name, sites in found.passes.items():
+        for site in sorted(sites):
+            if made.made.get(site, {}) != found.made[site]:
+                forward.unread.setdefault(name, f"{name}: the forward's torch calls at {site} are not the trace's "
+                                                f"({sorted(getattr(f, '__name__', str(f)) for f in found.made[site])})")
     unseen = uses.unseen()
     for name, (value, storage, at) in taken.items():
         if unseen is not None:

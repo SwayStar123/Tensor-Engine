@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import math
 import os
 import sys
 import tempfile
@@ -72,9 +73,10 @@ class Reader:
             del self.run.forwards[k]
 
 
-def reader(cfg, model: torch.nn.Module, device) -> Reader | None:
-    """The `Reader` of ``model`` (initialised, on ``device``, not yet wrapped) for ``cfg``'s engine arm; None where no
-    location rests on a premise. Its graph is the model's own canonical trace, checked against the base build's."""
+def reader(cfg, model: torch.nn.Module, device, inputs: torch.Tensor) -> Reader | None:
+    """The `Reader` of ``model`` (initialised, on ``device``, not yet wrapped) for ``cfg``'s engine arm, traced on its
+    first forward's ``inputs``; None where no location rests on a premise. Its graph is the model's own canonical trace,
+    checked against the base build's."""
     traced, derivation, rules = arms.engine(cfg)
     if not arms.premised(derivation):
         return None
@@ -82,7 +84,7 @@ def reader(cfg, model: torch.nn.Module, device) -> Reader | None:
     executors = arms.executors(model)       # the trained forward's, which the trace's path stands for
     with arms.reference_executors(model):     # the traced function's graph
         return Reader(*run_reader(builder, example, traced, derivation, rules, model,
-                                  tuple(x.to(device) for x in example(model)), built(cfg, arms.target_scale(cfg)),
+                                  (inputs,), built(cfg, arms.target_scale(cfg)),
                                   str(device), executors))
 
 
@@ -113,13 +115,18 @@ def _decoded(readings) -> dict[str, CheckReading]:
             for check, found in readings.items()}
 
 
+def read_as(cfg, device, world: int) -> dict:
+    """What two runs share, besides code and data, for one's reading to be evidence for the other's coefficients: the
+    engine (its key, the window length included), the seed and init (the data's order too), and the executed path
+    (device type and autocast, the parameters' dtype in the forward, executors)."""
+    return {"engine": repr(arms._engine_key(cfg)), "seed": cfg.seed, "nested_init": cfg.nested_init,
+            "device": torch.device(device).type, "param_dtype": str(arms.param_dtype(cfg, world, device)),
+            "dense_moe": cfg.dense_moe_benchmark}
+
+
 def source(cfg, commit: str, edits: str, data: str, device, world: int) -> dict:
-    """What two runs share for one's reading to be evidence for the other's coefficients: the engine (its key, the
-    window length included), the code, the seed and init, the data (``data``: its training split's identity) and its
-    order, and the executed path (device type and autocast, the parameters' dtype in the forward, executors)."""
-    return {"engine": repr(arms._engine_key(cfg)), "commit": commit, "edits": edits, "seed": cfg.seed,
-            "nested_init": cfg.nested_init, "data": data, "device": torch.device(device).type,
-            "param_dtype": str(arms.param_dtype(cfg, world, device)), "dense_moe": cfg.dense_moe_benchmark}
+    """`read_as`, the code and the data (``data``: its training split's identity)."""
+    return {**read_as(cfg, device, world), "commit": commit, "edits": edits, "data": data}
 
 
 def same(found: dict | None, of: dict) -> bool:
@@ -139,20 +146,29 @@ def _record_at(root, of: dict, sizes: dict) -> dict | None:
             for check in checks}
 
 
+def split(world: int, micro: int, batch: int) -> dict:
+    """The forwards step 0's ``batch`` windows are read in on ``world`` ranks of micro-batch ``micro`` (a check reads
+    each forward whole, an RMS over its windows): the ranks', the micro-batch cut to divide a rank's share."""
+    if batch % world:
+        raise ValueError(f"a batch of {batch} windows does not split over {world} ranks")
+    return {"batch": batch, "ranks": world, "micro": math.gcd(micro, batch // world)}
+
+
 def builds(cfg) -> dict:
-    """The builds a run's evidence is read for, each with the batch read (its step 0's windows): its own (the target)
-    and the base on its batch, the tuned reference on the reference's."""
-    return {"target": {**built(cfg, arms.target_scale(cfg)), "batch": cfg.batch_seqs},
-            "base": {**base_build(cfg), "batch": cfg.batch_seqs},
-            "reference": {**built(cfg, arms.tuned_scale(cfg)), "batch": cfg.reference["batch_seqs"]}}
+    """The builds a run's evidence is read for, each with the forwards read (`split`, on the run's ranks): its own (the
+    target) and the base on its batch, the tuned reference on the reference's."""
+    world = cfg.nodes * cfg.ranks_per_node
+    own, tuned = (split(world, cfg.micro_seqs, batch) for batch in (cfg.batch_seqs, cfg.reference["batch_seqs"]))
+    return {"target": {**built(cfg, arms.target_scale(cfg)), **own}, "base": {**base_build(cfg), **own},
+            "reference": {**built(cfg, arms.tuned_scale(cfg)), **tuned}}
 
 
 def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> tuple:
     """(confirmed, reference_confirmed, the run's `RECORD`: its readings ``at_build`` with their provenance): what the
     target and the reference build may pass (`validate.transferable`, off the base build against the base's reading
-    on the same batch), each from its own run's readings (same source; none recorded: none confirmed)."""
-    found = builds(cfg)
-    target, base = found["target"], found["base"]
+    on the same forwards), each from its own run's readings (same source; none recorded: none confirmed)."""
+    found, sizes = builds(cfg), base_build(cfg)
+    target = found["target"]
     record = {"source": of, "built": target, "init_digest": digest, "windows": windows,
               "readings": _encoded(at_build)}
 
@@ -162,7 +178,7 @@ def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> 
     def held(build: dict) -> frozenset[str]:
         if (found := read(build)) is None:
             return frozenset()
-        on_base = {**base, "batch": build["batch"]}
+        on_base = {**build, **sizes}
         readings = transferable(found, read(on_base), build != on_base)
         return frozenset().union(*(reading.held for reading in readings.values()))
     return held(target), held(found["reference"]), record
@@ -174,6 +190,7 @@ def _published(path, record: dict) -> None:
     text = json.dumps(record, indent=1)
     descriptor, staged = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
+        os.chmod(staged, 0o644)     # mkstemp's 0600 would hide the record from the group's readers
         with os.fdopen(descriptor, "w") as stream:
             stream.write(text)
             stream.flush()

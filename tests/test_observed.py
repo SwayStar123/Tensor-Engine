@@ -110,6 +110,33 @@ def test_a_call_with_other_literals_than_the_traces_leaves_its_values_unread(axe
     assert axes == (1, 2) or "not the trace's" in forward.unread["transpose"]
 
 
+class _Relaid(nn.Module):
+    """A norm of its input transposed along axes computed from its rank (``back``), or (``extra``) permuted back on the
+    same line: the trace's run computes both alike."""
+
+    def __init__(self):
+        super().__init__()
+        self.norm, self.back, self.extra = nn.LayerNorm(4), 1, False
+
+    def forward(self, x):
+        d = x.dim() - self.back
+        return self.norm(x.transpose(d - 1, d).permute(0, 2, 1) if self.extra else x.transpose(d - 1, d))
+
+
+@pytest.mark.parametrize("change", [None, "back", "extra"])
+def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(change):
+    """Reviewer's cases: axes the trace computes from a size it read (a wildcard once) taken otherwise by the forward,
+    and a call the trace has not at a call site it has (a permute after the transpose): the norm's operand is another
+    layout of the same shape, so it is unread. Unchanged, it is read."""
+    model, x = _Relaid(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"transpose"})
+    model.back, model.extra = (2 if change == "back" else 1), change == "extra"
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert ("transpose" in forward.values) == (change is None), forward.unread
+    assert change is None or "not the trace's" in forward.unread["transpose"]
+
+
 class _Switched(nn.Module):
     """``fast``: another executor of the same function (the doubling by an add in place of a multiply)."""
 
@@ -221,8 +248,15 @@ _LIBRARY_SEMANTICS.define("doubled_half(Tensor x) -> Tensor")
 _LIBRARY_SEMANTICS.impl("doubled_half", lambda x: (x * 2).to(torch.bfloat16), "CompositeExplicitAutograd")
 
 
+_EQUAL = {"maximum": lambda x: torch.maximum(x, torch.zeros(x.shape)),
+          "add_zeros": lambda x: x + torch.zeros(x.shape),
+          "mul_ones": lambda x: x * torch.ones(x.shape),
+          "all_true": lambda x: torch.where(torch.ones(x.shape, dtype=torch.bool), x, torch.zeros(x.shape)),
+          "clamped": lambda x: torch.clamp(x, -50, 50)}
+
+
 class _Equal(nn.Module):
-    """``op`` on the kept input: an FP32 maximum against zeros (equal to the positive input, no copy of it) read by a
+    """``op`` on the kept input: an FP32 op giving the input's values back on it but no copy of it (`_EQUAL`) read by a
     BF16 linear, or an op computing in FP32 that casts only its result."""
 
     def __init__(self, op):
@@ -231,16 +265,17 @@ class _Equal(nn.Module):
 
     def forward(self, x):
         x = self.keep(x)
-        if self.op == "maximum":
-            return self.lin(torch.maximum(x, torch.zeros(x.shape)).to(torch.bfloat16).float())
+        if self.op in _EQUAL:
+            return self.lin(_EQUAL[self.op](x).to(torch.bfloat16).float())
         return torch.ops.tensor_engine_semantics.doubled_half(x).float()
 
 
-@pytest.mark.parametrize("op", ["maximum", "doubled_half"])
+@pytest.mark.parametrize("op", [*_EQUAL, "doubled_half"])
 def test_an_op_whose_result_equals_or_narrows_its_operand_by_chance_reads_it_whole(op):
-    """Codex's cases: a result equal to the operand (a maximum against smaller values) counted as a copy, so the BF16
-    cast after it read the operand narrowed; an op computing in FP32 counted as narrowing for its BF16 result. Only an
-    op that is a copy or cast of its operand (on a random operand too) passes its use on."""
+    """Codex's and the reviewer's cases: a result equal to the operand (a maximum against smaller values, an add of
+    zeros, a product with ones, an all-true select, a clamp past its values) counted as a copy, so the BF16 cast after
+    it read the operand narrowed; an op computing in FP32 counted as narrowing for its BF16 result. Only an op that is
+    a copy or cast of its operand (on random operands too) passes its use on."""
     forward = _read(_Equal(op), torch.rand(1, 4) + 0.5, {"x"})
     assert forward.values["x"].dtype == torch.float32, forward.unread
 

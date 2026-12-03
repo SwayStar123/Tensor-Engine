@@ -35,21 +35,22 @@ def _reader():
     return premises.Reader(None, None, [{"c": CheckReading({"s": (2.0,)}, {})}])
 
 
-@pytest.mark.parametrize("batch, held", [(128, ["s"]), (512, [])])
-def test_the_reference_builds_evidence_is_read_on_the_references_batch(monkeypatch, tmp_path, batch, held):
+@pytest.mark.parametrize("batch, micro, held", [(128, 16, ["s"]), (512, 16, []), (128, 32, [])])
+def test_the_reference_builds_evidence_is_read_on_the_references_batch(monkeypatch, tmp_path, batch, micro, held):
     """Codex's case: T's reference premise run read its target's 512-window batch though the tuned reference trained
-    on 128; a record of the reference build on another batch than the reference's is no evidence for it."""
+    on 128; a record of the reference build on another batch than the reference's is no evidence for it. Nor is one
+    split into other forwards than the run's (the reviewer's case: a check reads each forward whole)."""
     from types import SimpleNamespace
 
     from tensor_engine.assumptions import FLOOR_ROWS_CHECK
-    cfg = SimpleNamespace(batch_seqs=512, reference={"batch_seqs": 128})
+    cfg = SimpleNamespace(batch_seqs=512, reference={"batch_seqs": 128}, nodes=1, ranks_per_node=4, micro_seqs=16)
     monkeypatch.setattr(premises.arms, "target_scale", lambda cfg: {"width": 512})
     monkeypatch.setattr(premises.arms, "tuned_scale", lambda cfg: {"width": 256})
     monkeypatch.setattr(premises, "built", lambda cfg, scale: dict(scale))
     monkeypatch.setattr(premises, "base_build", lambda cfg: {"width": 256})
     record = tmp_path / "runs" / "reference" / premises.RECORD
     record.parent.mkdir(parents=True)
-    record.write_text(json.dumps({"source": SOURCE, "built": {"width": 256, "batch": batch}, "readings": {
+    record.write_text(json.dumps({"source": SOURCE, "built": {"width": 256, "batch": batch, "ranks": 4, "micro": micro}, "readings": {
         FLOOR_ROWS_CHECK: {"margins": {"s": [2.0]}, "unmeasured": {}, "partial": {}, "failures": {}}}}))
     _, reference_confirmed, _ = premises.evidence(cfg, tmp_path, SOURCE, "x", {}, "w")
     assert sorted(reference_confirmed) == held
@@ -149,20 +150,17 @@ def test_the_engine_key_holds_no_traced_axis_so_the_base_run_shares_its_source()
 
 def test_an_engine_run_off_its_base_build_registers_its_premise_runs():
     """A DeepSeek W run at 8 experts needs the base build's run (256 / 1 / 4) and the tuned reference's (the proxy at
-    8 experts), each at its source: same seed, reference and executed path (one rank: unwrapped; more: FSDP's BF16
-    forward on one node), one step; an SP run needs none, a run at both builds none."""
+    8 experts), each at its source (same seed, reference and executed path) and split into the run's forwards (its
+    nodes, ranks and micro-batch), one step; an SP run needs none, a run at both builds none."""
     config = _deepseek()
     runs = sweep.premise_runs(config)
     proxy = sweep.PROTOCOL["proxy"]["deepseek"]
     assert [(r["width"], r["depth"], r["experts"]) for r in runs] == [(256, 1, 4), (*proxy, 8)]
     for run in runs:
         assert run["stage"] == sweep.PREMISE and run["tokens"] == run["batch_seqs"] * run["seq"]
-        assert (run["seed"], run["reference"], run["parallel"], run["nodes"]) == (
-            config["seed"], config["reference"], config["parallel"], 1)
-        assert (run["ranks_per_node"] > 1) == (config["nodes"] * config["ranks_per_node"] > 1)
+        kept = ("seed", "reference", "parallel", "nodes", "ranks_per_node", "micro_seqs")
+        assert [run[k] for k in kept] == [config[k] for k in kept]
         assert arms._engine_key(_cfg(run)) == arms._engine_key(_cfg(config))
-    one_per_node = sweep.premise_runs({**config, "nodes": 2, "ranks_per_node": 1})    # reviewer's case: FSDP still
-    assert all((run["nodes"], run["ranks_per_node"]) == (1, 2) for run in one_per_node)    # within the target's world
     assert sweep.premise_runs({**config, "arm": "sp"}) == []
     assert sweep.premise_runs(runs[0]) == [{**runs[1], "tokens": runs[0]["tokens"]}]
 
@@ -179,33 +177,45 @@ def _registered(variant):
 
 
 @pytest.mark.parametrize("variant", ["small", "medium"])
-def test_every_prerequisite_run_is_a_runnable_config(variant, tmp_path):
-    """Codex's cases, as a dry run of the launch: every premise run of every registered engine run is a valid
-    `RunConfig` (a bench run's controls were refused at stage premise), its batch splits into whole micro-batches on
-    its ranks (one step: as many as its target has up to a node's), and its reference build's is on the reference's
-    batch (T and XT's targets trained on another)."""
+def test_every_prerequisite_run_is_a_runnable_config(variant, tmp_path, monkeypatch):
+    """Codex's and the reviewer's cases, as a dry run of the launch: every premise run of every registered engine run is a
+    valid `RunConfig` (a bench run's controls were refused at stage premise), one step whose batch splits into whole
+    micro-batches on its ranks, and what it records is what its target looks up (`premises.evidence`): the base or
+    the reference build's evidence on its batch (the reference's on the reference's: T and XT's targets trained on
+    another), read as the target reads (`premises.read_as`) and split into forwards as it splits them. Builds are
+    taken on the traced axes (`premises.built` filters both sides alike to the builder's; deriving every registered
+    engine would not fit in memory)."""
+    monkeypatch.setattr(premises, "built", lambda cfg, scale: {axis: scale[axis] for axis in cfg.trace_axes})
+    monkeypatch.setattr(premises, "base_build", lambda cfg: sweep.trace_base(vars(cfg)))
     checked = 0
     for config in _registered(variant):
-        world = config["nodes"] * config["ranks_per_node"]
-        tuned = {axis: config["reference"][axis] for axis in config["trace_axes"]}
+        target = RunConfig(**{**config, "name": "t"})
+        wanted = premises.builds(target)
         for run in sweep.premise_runs(config):
             (path := tmp_path / "p.json").write_text(json.dumps({**run, "name": "p"}))
             cfg = RunConfig.load(path)      # as the trainer reads it
-            assert (cfg.nodes, cfg.ranks_per_node) == (1, min(world, sweep.GPUS_PER_NODE))
-            assert cfg.batch_seqs % (cfg.ranks_per_node * cfg.micro_seqs) == 0 and cfg.tokens == cfg.batch_seqs * cfg.seq
-            assert cfg.batch_seqs in (config["batch_seqs"], config["reference"]["batch_seqs"])
-            if {axis: run[axis] for axis in tuned} == tuned:
-                assert cfg.batch_seqs == config["reference"]["batch_seqs"], (config["stage"], run)
+            world = cfg.nodes * cfg.ranks_per_node
+            assert cfg.batch_seqs % (world * cfg.micro_seqs) == 0 and cfg.tokens == cfg.batch_seqs * cfg.seq
+            assert premises.read_as(cfg, "cuda", world) == premises.read_as(target, "cuda", world)
+            on_base = {**wanted["reference"], **premises.base_build(target)}    # `premises.evidence`'s
+            assert premises.builds(cfg)["target"] in (wanted["base"], wanted["reference"], on_base), run
             checked += 1
     assert checked
 
 
 def test_a_grids_runs_share_their_premise_runs():
-    """Codex's case: a premise run kept its target's lr and other training controls, so a seven-point grid launched
-    seven equivalent reads per seed; step 0's forward reads none of them."""
+    """Codex's and the reviewer's cases: a premise run kept its target's lr and other training controls (betas, eps,
+    decay, clip, schedule, evaluation), so a seven-point grid launched seven equivalent reads per seed; step 0's forward
+    reads none of them. A premise run is named by what its reading is evidence about: another seed, or another split
+    of the batch into forwards, is another run."""
     config = _deepseek()
-    scanned = [{**config, "log2_lr": lr, "role_lr": {"embed": 1.0} if lr > -9 else {}} for lr in (-10.0, -9.0, -8.0)]
-    assert all(sweep.premise_runs(c) == sweep.premise_runs(config) for c in scanned)
+    names = lambda c: [sweep.run_name(run) for run in sweep.premise_runs(c)]
+    trained = [{"log2_lr": -10.0, "role_lr": {"embed": 1.0}}, {"betas": [0.8, 0.9], "eps": 1e-6},
+               {"weight_decay": 0.3, "clip": 0.5, "warmup_frac": 0.2, "final_lr_frac": 0.5},
+               {"eval_tokens": 1024, "final_eval_tokens": 2048, "engine_hold_betas": True, "ckpt_minutes": 5}]
+    assert all(names({**config, **controls}) == names(config) for controls in trained)
+    read = [{"seed": config["seed"] + 1}, {"micro_seqs": config["micro_seqs"] // 2}]
+    assert all(not set(names({**config, **change})) & set(names(config)) for change in read)
     bench = {**config, "stage": "bench", "bench": True, "planned_stage": "W", "dense_moe_benchmark": True}
     assert all(RunConfig(**{**run, "name": "p"}).dense_moe_benchmark for run in sweep.premise_runs(bench))
 
@@ -214,10 +224,8 @@ def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered
     """The `premises` phase registers each premise run of the stage's registered runs once; `gates.authorize` passes
     each of those and refuses a premise run of another seed and an ordinary run marked a premise run."""
     configs = sweep.phase_configs("small", "smoke", "premises", [])
-    expected = [r for c in sweep.stage_configs("small", "smoke", []) for r in sweep.premise_runs(c)]
-    assert configs and {json.dumps(c, sort_keys=True) for c in configs} == {
-        json.dumps(c, sort_keys=True) for c in expected}
-    assert len({json.dumps(c, sort_keys=True) for c in configs}) == len(configs)
+    expected = {sweep.run_name(r) for c in sweep.stage_configs("small", "smoke", []) for r in sweep.premise_runs(c)}
+    assert configs and sorted(sweep.run_name(c) for c in configs) == sorted(expected)
     (tmp_path / "data").mkdir()
     check = gates.authorizer(tmp_path)
     assert all(check(sweep.stamped(config, tmp_path)) is None for config in configs)

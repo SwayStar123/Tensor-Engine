@@ -25,6 +25,7 @@ from experiments import verdicts
 from .arms import TUNED_ROLES
 from .config import RunConfig
 from .data import manifest_identity
+from . import premises
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
@@ -468,34 +469,28 @@ def trace_base(config):
 
 
 PREMISE = "premise"     # a run read for its step-0 premise evidence at a build another engine run needs
-UNREAD_CONTROLS = {"log2_lr": 0.0, "role_lr": {}, "group_lr": {}, "scan_role": None, "transfer_source": None,
-                   "duration_factor": 1.0, "stop_at_step": None, "bench": False, "planned_stage": None}
-"""Training controls step 0's forward does not read (the optimizer's): a premise run holds them fixed, so the runs of
-a grid or a scan share one."""
 
 
 def premise_runs(config):
     """The runs whose step-0 premise readings ``config``'s engine run needs besides its own (`premises.evidence`): at
     the trace's base build on ``config``'s batch, at the tuned reference's on the reference's batch (the windows each
     build's coefficients were set on) and at the base build on that batch too (off the base build a base value's
-    premise needs it), where one is not its own. Each is ``config`` at that build with the same source (engine, seed,
-    data, the parameters' dtype in the forward, executors), `UNREAD_CONTROLS` fixed, one step long, on one node of as
-    many ranks as ``config`` has up to a node's (FSDP's forward where it has more than one), its micro-batch the
-    largest dividing both ``config``'s and its batch's share of a rank; an SP or μP run reads none."""
+    premise needs it), where one is not its own. Each is ``config`` at that build, one step long, split into forwards
+    as ``config`` reads that batch (`premises.split`); named by its evidence (`run_name`); an SP or μP run reads none."""
     if config["arm"] in ("sp", "mup"):
         return []
     axes = list(config["trace_axes"])
-    ranks = min(config["nodes"] * config["ranks_per_node"], GPUS_PER_NODE)
     base, tuned = trace_base(config), {axis: config["reference"][axis] for axis in axes}
     own, tuned_batch = ({axis: config[axis] for axis in axes}, config["batch_seqs"]), config["reference"]["batch_seqs"]
-    runs = []
-    for build, batch in ((base, config["batch_seqs"]), (tuned, tuned_batch), (base, tuned_batch)):
-        run = {**config, **UNREAD_CONTROLS, **build, "stage": PREMISE, "batch_seqs": batch,
-               "tokens": batch * config["seq"], "micro_seqs": math.gcd(config["micro_seqs"], batch // ranks),
-               "eval_every": 0, "nodes": 1, "ranks_per_node": ranks}
-        if (build, batch) != own and run not in runs:
-            runs.append(run)
-    return runs
+    reads = []
+    for read in ((base, config["batch_seqs"]), (tuned, tuned_batch), (base, tuned_batch)):
+        if read != own and read not in reads:
+            reads.append(read)
+    world = config["nodes"] * config["ranks_per_node"]
+    return [{**config, **build, "stage": PREMISE, "batch_seqs": batch, "tokens": batch * config["seq"],
+             "micro_seqs": premises.split(world, config["micro_seqs"], batch)["micro"], "stop_at_step": None,
+             "eval_every": 0, "bench": False, "planned_stage": None}    # a bench's controls are its stage's
+            for build, batch in reads]
 
 
 EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes")
@@ -519,16 +514,33 @@ def _content(config, dropped):
     return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()
 
 
+def _identity(config, dropped):
+    """`_content` of ``config`` but ``dropped``; a premise run's, what its reading is evidence about alone (as
+    `premises.evidence` matches records: `premises.read_as` on the release's GPUs, its data, its traced sizes, batch
+    and split, `premises.builds`), so the runs of a grid or a scan reading alike are one."""
+    content = _content(config, dropped)
+    if config["stage"] != PREMISE:
+        return content
+    cfg = RunConfig(**{**config, "name": PREMISE})    # named by this
+    world = cfg.nodes * cfg.ranks_per_node
+    read = {"read": premises.read_as(cfg, "cuda", world), "data_identity": config.get("data_identity", ""),
+            "built": {axis: config[axis] for axis in config["trace_axes"]},
+            "split": (cfg.batch_seqs, world, cfg.micro_seqs)}
+    kept = {key: value for key, value in read.items() if key not in dropped}
+    return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()
+
+
 def run_name(config):
     """A run's name and directory: its stage and the hash of its whole content (all but its name and recipe stamp, the
-    data's identity and the topology included), so a completed run, its checkpoint and its resume are bound to exactly
-    this config."""
-    return f"{config['stage']}-{_content(config, ('name', 'recipe'))}"
+    data's identity and the topology included; a premise run's evidence, `_identity`), so a completed run, its
+    checkpoint and its resume are bound to exactly this config."""
+    return f"{config['stage']}-{_identity(config, ('name', 'recipe'))}"
 
 
 def recipe_id(config):
-    """The canonical id of ``config``'s evidence: `_content` but `EXECUTION` and `VERIFIED`; readers take runs by it."""
-    return _content(config, EXECUTION + VERIFIED)
+    """The canonical id of ``config``'s evidence: `_identity` but `EXECUTION` and `VERIFIED`; readers take runs by
+    it."""
+    return _identity(config, EXECUTION + VERIFIED)
 
 
 POINT = ("log2_lr", "seed")    # a curve's points differ in these alone
@@ -1338,8 +1350,10 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
         c.update(transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
         configs.append(c)
     elif phase == "premises":
-        for config in stage_configs(variant, stage, rows):
-            configs += [run for run in premise_runs(config) if run not in configs]
+        named = {}
+        for run in (run for config in stage_configs(variant, stage, rows) for run in premise_runs(config)):
+            named.setdefault(run_name(run), run)    # one per evidence: the first run reading it
+        configs += named.values()
     else:
         raise ValueError(f"unsupported phase {phase}")
     return configs
@@ -1388,9 +1402,10 @@ def main(argv=None):
         for c in configs:
             path = out / f"{c['name']}.json"
             content = json.dumps(c, indent=2) + "\n"
-            if path.exists() and path.read_text() != content:
-                raise RuntimeError(f"refusing to overwrite different config: {path}")
-            path.write_text(content)
+            if not path.exists():
+                path.write_text(content)
+            elif path.read_text() != content and run_name(json.loads(path.read_text())) != c["name"]:
+                raise RuntimeError(f"refusing to overwrite different config: {path}")    # one of its name is that run
             groups.setdefault(c["nodes"], []).append(str(path.resolve()))
         for nodes, paths in groups.items():
             (out.parent / f"{stage}-{a.phase}-n{nodes}.list").write_text(

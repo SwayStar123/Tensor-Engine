@@ -103,9 +103,10 @@ class RunConfig:
             raise ValueError("bench stage requires bench=true and a planned W/L/P/T stage")
         if self.stage != "bench" and (self.bench or self.planned_stage is not None):
             raise ValueError("bench controls require stage='bench'")
+        # a premise run executes its target's path
         if self.dense_moe_benchmark and (
             self.stage not in ("bench", "premise") or self.arch != "deepseek"
-        ):    # a premise run executes its target's path
+        ):
             raise ValueError("dense_moe_benchmark requires a DeepSeek bench config or its premise run")
 
     @classmethod

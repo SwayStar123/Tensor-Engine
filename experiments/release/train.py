@@ -497,7 +497,8 @@ def main(path):
         arms.assert_fast_matches_reference(model)
     model.to(device)
     # an engine arm's premises are read on its own first forwards (`premises`), before any wrapper shards the model
-    reader = premises.reader(cfg, model, device) if engine_arm else None
+    first = Order.rank_slice(order.global_batch(0, cfg.batch_seqs), rank, world)[:cfg.micro_seqs]
+    reader = premises.reader(cfg, model, device, _batch(train, order, first, cfg.seq, device)[0]) if engine_arm else None
     commit, edits = git_commit(), git_edits()
     source = premises.source(cfg, commit, edits, train.identity, device, world) if engine_arm else None
     # the groups before the wrappers below add hooks (setup checks the traced forward), kept by parameter name

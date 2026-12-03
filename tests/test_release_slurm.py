@@ -925,7 +925,12 @@ def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_v
         assert "--kill-on-invalid-dep=yes" in call.split(), call
     (requeue,) = [call for call in submitted[1:] if "--signal=B:USR1@300" in call]
     bench = _phase_arrays(submitted[1:])
-    assert any(_premises(call) for call in submitted)
+    premised = [call for call in submitted if _premises(call)]
+    for call in premised:    # each on its runs' nodes: a premise run splits its batch as its four-node target does
+        *_, path, _ = call.split()
+        listed = {json.loads(Path(line).read_text())["nodes"] for line in Path(path).read_text().split()}
+        assert listed == {int(_option(call, "nodes", None))}, call
+    assert {int(_option(call, "nodes", None)) for call in premised} > {1}
     assert _option(requeue, "dependency", "") == "afterok:4242,afterany:" + ":".join(["4242"] * len(bench))    # after the bench
 
 
