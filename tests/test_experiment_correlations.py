@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 
+from experiments import step_correlation
 from experiments.attn_seq_nonlazy import linear_positions
 from experiments.step_correlation import CHUNK, MeasuredMap, chunk_seed, sample_correlations
 
@@ -54,6 +55,22 @@ def test_sample_correlations_match_high_precision_scalar_cosines():
                 row.append(float(dot / norm))
             expected.append(row)
     np.testing.assert_allclose(values, expected, rtol=1e-14, atol=1e-15)
+
+
+def test_sample_correlations_draw_one_batch_at_a_time(monkeypatch):
+    drawn = []
+    randn = torch.randn
+
+    def recorded(*shape, **kwargs):
+        drawn.append(math.prod(shape))
+        return randn(*shape, **kwargs)
+
+    monkeypatch.setattr(step_correlation, "BATCH", 12, raising=False)
+    monkeypatch.setattr(torch, "randn", recorded)
+    values = sample_correlations(lambda value: value, 2, 3, np.array([0.5]), 1)
+    assert values.shape == (CHUNK, 1)
+    assert sum(drawn) == CHUNK * 2 * 6
+    assert max(drawn) == 2 * 12
 
 
 def test_measured_map_is_the_base_plus_the_piecewise_linear_correction():

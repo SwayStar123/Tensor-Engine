@@ -11,6 +11,7 @@ import torch
 GRID = tuple(round(0.05 * k, 2) for k in range(1, 20)) + (0.975, 0.99)
 CHUNK = 128           # samples per seed; the first chunk's spread fixes how many the requested standard error needs
 MAX_SAMPLES = 50_000
+BATCH = 2 ** 21       # matrix entries drawn and vmapped at once, bounding the memory
 
 
 class MeasuredMap:
@@ -49,13 +50,12 @@ def sample_correlations(step: Callable, rows: int, cols: int, grid: np.ndarray, 
         u = u.double()
         return u / u.norm(dim=(1, 2), keepdim=True)
 
-    pairs = torch.randn(CHUNK * 2 * rows * cols, generator=torch.Generator().manual_seed(chunk_seed(chunk)))
-    pairs = pairs.reshape(CHUNK, 2, rows, cols)
+    generator = torch.Generator().manual_seed(chunk_seed(chunk))
     batched = torch.func.vmap(step)
-    size = max(1, 2 ** 21 // (rows * cols))         # samples vmapped at once, bounding the memory
+    size = max(1, BATCH // (rows * cols))
     out = []
     for start in range(0, CHUNK, size):
-        a, z = pairs[start:start + size].unbind(1)
+        a, z = torch.randn(min(size, CHUNK - start), 2, rows, cols, generator=generator).unbind(1)
         ua = unit(batched(a))
         out.append(np.stack([(ua * unit(batched(rho * a + math.sqrt(1 - rho * rho) * z))).sum(dim=(1, 2)).numpy()
                              for rho in grid], axis=1))
