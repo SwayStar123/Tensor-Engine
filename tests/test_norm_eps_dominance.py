@@ -389,7 +389,7 @@ def test_norm_gain_gradient_can_concentrate_on_the_cotangent_at_one_use():
         assert x.square().mean().item() == pytest.approx(1)
         assert cotangent.square().mean().item() == pytest.approx(1) and (x * cotangent).sum() == 0
         rms = grad.square().mean().sqrt().item()
-        assert rms == pytest.approx(n ** 0.5 / (2 * (1 + 1e-12) ** 0.5))
+        assert rms == pytest.approx((n / 2) ** 0.5 / (1 + 1e-12) ** 0.5)     # entries +-(n / 2) / sqrt(1 + eps)
         gradients.append(rms)
     assert gradients[1] == pytest.approx(2 * gradients[0])
 
