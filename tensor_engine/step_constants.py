@@ -65,7 +65,7 @@ from . import constants
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
                           SpectralProbe, Stated)
 from . import init_law, measurable
-from .along import INDEPENDENT, Along, of_inputs, structured
+from .along import INDEPENDENT, Along, or_inputs, structured
 from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
@@ -1831,7 +1831,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-    along = y.along if rule.structured else of_inputs([x.along for x in xs])
+    along = or_inputs(y.along if rule.structured else None, [x.along for x in xs])
     inherited = inherited_atoms(xs)
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors

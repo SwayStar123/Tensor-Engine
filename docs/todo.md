@@ -277,8 +277,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     independent entries with nonzero means on both sides (orthogonal); a `residual`'s, a `score_bias`'s and a
     constant bias's sum (the means' cross term read zero: these derive no along, so a LayerNorm of a residual stream
     reads an underived mean as zero against its eps); a norm's statistic over a fixed-size group read at its mean
-    (Jensen: 0.8 % at 64 entries with eps equal to it); the first step's along after a rule that declares none (a
-    `feature_softmax` or `concat` over a fixed axis reads independent).
+    (Jensen: 0.8 % at 64 entries with eps equal to it); the first step's along where no rule derives one (a
+    `feature_softmax` or `concat` over a fixed axis, an RMS norm over a fixed group, a kernel, a known or reused
+    matrix): independent wherever every input's are, where `predict`'s consumers refuse.
     (d) An activation reads its input Gaussian: stated for entries correlated along fixed axes (`GAUSSIAN_ENTRIES`),
     not for its marginal. Straight after a read of copies (a scale mixture: one weight sum per position) or a
     LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts 0.635 against
