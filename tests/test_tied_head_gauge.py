@@ -308,8 +308,8 @@ def test_a_tied_parameter_with_only_free_uses_trades_nothing():
 def test_a_partly_witnessed_read_conflicts_only_where_its_upper_bound_cannot_reach():
     """The fixed scores' read, witnessed by its init alone, at a smaller multiplier: at n^-1 its update terms can still
     reach Theta(1) (left open, no conflict); at n^-2 no stable point reaches even that upper bound, so the conflict is
-    real and names the read's necessary condition (`Desideratum.at_bound`), while the kept order's point still meets the
-    matrices' unwitnessed rows only at their bound (conditional alongside the conflict)."""
+    real and names the read's necessary condition (`Desideratum.at_bound`), while the kept order's point still leaves the
+    matrices' unwitnessed rows conditional."""
     init = {"W_s": ONE}
     read = "scores is Theta(1) in training (read by probs)"
     reachable = derive_for(shared_free(Mono.of(width=-1)), ADAM, init=init)
