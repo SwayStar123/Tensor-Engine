@@ -431,17 +431,18 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
-                     lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
+                     lambda necessary=False: (SimpleNamespace(upper=False),), lambda d, w, opened=(): ("non_lazy",),
+                     unmet=unmet,
+                     conflicts=conflicts, describe=lambda error, w, asked: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
         assert "HiGHS Infeasible; stability constraints are infeasible" in str(conflicts[ray])
     else:
         assert conflicts == {} and set(unmet) == {ray}
-        assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
-                              "not shown unattainable)")
-    reported = str(conflicts.get(ray, unmet.get(ray)))
+        assert unmet[ray].why == ("order solution kept: the enforced solution still violates non_lazy (the desiderata "
+                                  "are not shown unattainable)")
+    reported = str(conflicts[ray] if ray in conflicts else unmet[ray].why)
     assert "Fraction(" not in reported and "{'" not in reported
 
 
@@ -533,7 +534,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
-                        met={})
+                        met={}, unwitnessed=())
     monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
@@ -577,7 +578,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
                         forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
-                        met={})
+                        met={}, unwitnessed=())
     real_along = solve.along_graph
 
     def along(g, rates):
@@ -589,7 +590,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
                                 {}, {}, {}, {})
 
-    def violates(d, reads, exempt, assumptions, weights):
+    def violates(d, reads, exempt, assumptions, weights, opened=()):
         rates = getattr(d.graph, "rates", weights)
         value = d.params["weight"].mu.get(next(iter(weights)))
         return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()
@@ -718,10 +719,11 @@ def test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the
     unmet = {}
     solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
                      {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at,
-                     desiderata=lambda: ("probe",), violated=lambda d, weights: ("probe",), unmet=unmet)
+                     desiderata=lambda necessary=False: (SimpleNamespace(upper=False),),
+                     violated=lambda d, weights, opened=(): ("probe",), unmet=unmet)
     assert enforced and unmet
-    assert all(why.startswith(f"order solution kept: {CAPPED}") and why.endswith(solve.NOT_SHOWN)
-               for why in unmet.values())
+    assert all(u.why.startswith(f"order solution kept: {CAPPED}") and u.why.endswith(solve.NOT_SHOWN)
+               for u in unmet.values())
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
@@ -729,10 +731,10 @@ def test_coupled_unmet_is_reported_when_axis_checks_pass():
     `coupled_unmet` tests its reporting."""
     d = derive_for(mlp(), ADAM)
     assert d.unmet() == {}
-    d.coupled_unmet["depth=1, width=1"] = "order solution kept: conflicting requirements"
-    assert d.unmet() == {"coupled": d.coupled_unmet}
+    d.coupled_unmet["depth=1, width=1"] = solve.Unresolved("order solution kept: conflicting requirements", None)
+    assert d.unmet() == {"coupled": {"depth=1, width=1": "order solution kept: conflicting requirements"}}
     assert d.issues == []
-    d.unmet()["coupled"].clear()
+    d.unmet()["coupled"].clear()      # a copy
     assert d.coupled_unmet
 
 

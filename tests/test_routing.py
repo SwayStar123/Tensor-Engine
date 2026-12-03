@@ -1793,7 +1793,8 @@ def test_a_partly_witnessed_read_is_no_stability_conflict(monkeypatch):
     assert not d.desiderata_conflicts, d.desiderata_conflicts
     opened = [(ray, item) for ray, opening in d.opened.items() for item in opening.items]
     reads = {f"routed{i} is Theta(1) in training (read by squash{i})" for i in range(2)}
-    assert {item.why for _, item in opened} == reads and all(item.partial for _, item in opened)
+    # each asked at its necessary condition (`Desideratum.at_bound`) and partly witnessed
+    assert {item.why for _, item in opened} == reads and all(item.upper and item.witness.terms for _, item in opened)
     (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
     rays = {why: [ray for ray, item in opened if item.why == why] for why in reads}
     assert stated == partly_witnessed_open([f"{why} on {', '.join(found)}" for why, found in rays.items()])

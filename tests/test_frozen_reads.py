@@ -247,9 +247,10 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
     (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
     certified, not stated. With the desiderata, the tanh reads of W_a and split (their changes, through tanh(W_in)
-    and the summed stream, only upper bounds) cannot be met from their witnessed terms: left open
-    (`solve._necessary_retry`), no ray refused, the same rules, stated (an opened row reads the held reads
-    uncertified)."""
+    and the summed stream, only upper bounds) and mid.norm's non-laziness (no witnessed term) cannot be met from
+    witnessed terms: every row is asked at its necessary condition (`solve._necessary_retry`), no ray refused, the
+    same rules, stated (an opened row reads the held reads uncertified). Left open: split's read and mid.norm's own
+    change; W_a's read is met through attained terms at the returned point (`desiderata.attained`)."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
@@ -264,9 +265,9 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     opened = derive_for(readout_into_stack(), ADAM)
     assert not opened.desiderata_conflicts and _stated(opened) and _rules(opened) == _rules(d)
     split = "split is Theta(1) in training (read by tanh(split))"
-    w_a = "W_a is Theta(1) in training (read by tanh(W_a))"
+    own = "mid.norm's own change is not below its init scale"
     assert {ray: {item.why for item in opening.items} for ray, opening in opened.opened.items()} == {
-        "outer=1": {w_a, split}, "depth=1, outer=1": {split}}
+        "outer=1": {own, split}, "depth=1, outer=1": {own, split}}
 
 
 def _attained_minimums(system: frozen_reads.Formal) -> list:
