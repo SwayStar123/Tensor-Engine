@@ -14,11 +14,11 @@ misses by 2.6-8.9 SE, and the count that fits is a post-hoc approximation. The l
 - **Law.** ds = dW x + W0 dx + dW dx. The own step dW x is the sign action (`finite_width.SignAction`): coherent part
   n^0, the row's exponent, incoherent part n^-1/2, meeting at pi P_eff / 2 - 1. W0 dx is the init logits (n^-1/2 by
   the init rule) times the input's relative change: it carries the router's init, not its lr.
-- **Measured** (enc.0, enc.1, dec.0, dec.1): own -0.243 ± 0.013, -0.259 ± 0.011, -0.257 ± 0.018, -0.232 ± 0.008;
-  W0 dx -0.434 ± 0.037, -0.526 ± 0.019, -0.527 ± 0.039, -0.508 ± 0.018, at 0.45, 1.23, 2.06, 2.84 times the own term
-  at the base; total -0.283 ± 0.014, -0.396 ± 0.016, -0.447 ± 0.040, -0.459 ± 0.018. kappa = rms(W0 dx) rms(x) /
-  (rms(s) rms(dx)) is 0.96 .. 1.01 and dx is flat (± 0.02): dx is random against W0. Predicted and missed: W0 dx at
-  -0.75 (dx was expected to fall).
+- **Measured** (enc.0, enc.1, dec.0, dec.1): own -0.243 ± 0.013, -0.259 ± 0.011, -0.257 ± 0.018, -0.232 ± 0.008; W0 dx
+  -0.434 ± 0.037, -0.526 ± 0.019, -0.527 ± 0.039, -0.508 ± 0.018, at 0.45, 1.23, 2.06, 2.84 times the own term at the
+  base; total -0.283 ± 0.014, -0.396 ± 0.016, -0.447 ± 0.040, -0.459 ± 0.018. kappa = rms(W0 dx) rms(x) / (rms(s)
+  rms(dx)) is 0.96 .. 1.01 and dx is flat (± 0.02): W0 dx has the second moment of a dx random against W0 (agreement of
+  second moments, not independence). Predicted and missed: W0 dx at -0.75 (dx was expected to fall).
 - **Own term.** At the declared P_eff = 128 the law gives -0.303; measured -0.23 .. -0.26, a miss of 2.6-8.9 SE (enc.0
   4.6, enc.1 4.0, dec.0 2.6, dec.1 8.9) that stands. A post-hoc approximation, chosen after seeing it: count the
   repeated token ids as shared inputs (V = 256 ids over P = 128 positions), P_eff = P / (1 + (P - 1) / V) = 85.6, at
@@ -27,17 +27,19 @@ misses by 2.6-8.9 SE, and the count that fits is a post-hoc approximation. The l
   occurrences of one token reach the router after attention with different contexts, so their inputs are not equal and
   the router's P_eff is not established by it (derived separately, task b7785f41). `finite_width.counted` declares 128
   under `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
-- **Not O30's cause.** The own term is the only path for the scores' backward or the top-k order statistic; at the
-  routers' init x 0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls to it
-  (-0.256, -0.268, -0.260, -0.257). The excess is linear in the init logits.
+- **Not O30's cause, at the scope tested.** The own term carries the scores' backward and the top-k order statistic at
+  fixed dx; a changed backward could also move upstream gradients and so dx, not isolated here. At the routers' init x
+  0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls to it (-0.256, -0.268,
+  -0.260, -0.257). The excess is linear in the init logits.
 - **Planted fault** (`--plant q`: the routers' lr x ratio^q). Every router planted, the own term moves by q exactly and
   the total by less: dec.0 -0.447 to -0.195 ± 0.036 (q = 1/2) and -0.561 ± 0.041 (q = -1/2). An upstream router's step
-  reaches a later router's dx through its selected weights, so W0 dx's sensitivity was measured, not assumed: at q = 1/2
-  on every router W0 dx moves +0.006 on enc.1, dec.0 and dec.1 (same seeds; enc.0, with no router upstream, 0.000),
-  against seed SEs of 0.02-0.04. Planted on dec.0 alone (`--planted`, q = ±1/2): its own term moves by ±0.500, its W0 dx
-  stays -0.527 ± 0.039 (base -0.527) both ways, its total reads -0.197 ± 0.036 / -0.559 ± 0.041 (q = +1/2 / -1/2);
-  dec.1's W0 dx reads -0.505 / -0.508 (base -0.508). Every router planted at q = -1/2 was not rerun for W0 dx. A
-  two-sided reading at 0 with the 0.25 allowance fails the derived lr and passes one wrong by n^1/2.
+  reaches a later router's dx through its selected weights, so W0 dx's sensitivity was measured, not assumed (the lr
+  plants change step sizes with every backward pass fixed: they isolate W0 dx from the routers' lr, not from their
+  backward): at q = 1/2 on every router W0 dx moves +0.006 on enc.1, dec.0 and dec.1 (same seeds; enc.0, with no router
+  upstream, 0.000), against seed SEs of 0.02-0.04. Planted on dec.0 alone (`--planted`, q = ±1/2): its own term moves by
+  ±0.500, its W0 dx stays -0.527 ± 0.039 (base -0.527) both ways, its total reads -0.197 ± 0.036 / -0.559 ± 0.041 (q =
+  +1/2 / -1/2); dec.1's W0 dx reads -0.505 / -0.508 (base -0.508). Every router planted at q = -1/2 was not rerun for W0
+  dx. A two-sided reading at 0 with the 0.25 allowance fails the derived lr and passes one wrong by n^1/2.
 - **Past the declared meetings** (`--seeds 4 --ratios 8 12 16`; ratio 32 does not fit 16 GB). Held out by width only:
   its seeds 0 .. 3 are the 8-seed sweep's, and its predictions rest on an assumed W0 dx slope that missed on three
   routers (below). Predicted before this run, with P_eff 85.6 and W0 dx's base values taken from the 64 .. 256 data and
