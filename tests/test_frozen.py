@@ -446,7 +446,8 @@ def test_re_deriving_a_re_derivation_keeps_its_runs():
 
 
 def test_provenance_of_nested_pretraining_runs_is_not_computed():
-    """An ablation reaches the pretraining runs but not their own: every coefficient says so, none reads []."""
+    """An ablation reaches the pretraining runs but not their own: every coefficient with a value says so, none reads
+    []; one without a value rests on nothing."""
     from tensor_engine.parameterization import MultiplierFree
     from tensor_engine.rules_data import _provenance
     graph = mlp(2, zero_bias=False)
@@ -454,7 +455,9 @@ def test_provenance_of_nested_pretraining_runs_is_not_computed():
     graph.freeze("W_out", "b_out", pretrained=True)
     d = derive_for(graph, ADAM)
     found, requires = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    assert all(entry and entry[0].startswith("not computed") for rule in found.values() for entry in rule.values())
+    rules = parameterize(d, ADAM)
+    assert all(bool(found[n][c]) == (getattr(rule, c) is not None) for n, rule in rules.items() for c in COEFFICIENTS)
+    assert all(entry[0].startswith("not computed") for rule in found.values() for entry in rule.values() if entry)
     assert requires["pretraining"][0].startswith("not computed")
 
 

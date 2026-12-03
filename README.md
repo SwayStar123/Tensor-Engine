@@ -167,15 +167,17 @@ json.dumps(rule_document)  # versioned, JSON-safe coefficients for another train
 ```
 
 Every coefficient is an exact rational monomial or min/max envelope, zero initialization, or not applicable. With
-provenance enabled, entries record observed single-toggle sensitivities: any change to a coefficient's exported entry
-charges the knob to it (to its rule's block, to every coefficient of the rule; to the shared `exists` links, to every
-coefficient); an alternative that is not derived (a refusal, or a diagnostic the derivation itself lacks) is reported
-under `requires` and its knob listed in the `depends_on` of every entry with a value (the export's `method` says so);
-untoggleable primitive statements remain global. It intentionally omits O(1) constants such as the base learning rate:
-theory does not determine them. Record the optimizer and gauge beside the document. `load_rules` reconstructs the rules
-and their reference sizes. Every rule carries its graph-derived data exposure (`Rule.exposure`, exported under
-`exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`, exported under `capture`). The
-derivation's issues and unmet desiderata are exported under `diagnostics`.
+provenance enabled, entries record observed single-toggle sensitivities: any change to the exported document charges the
+knob (to an entry, to that coefficient; to a rule's block, to every coefficient of the rule; anywhere else, such as the
+shared `exists` links or the factors, to every coefficient), so with every LP premise on every coefficient nearly every
+knob is charged everywhere; a baseline re-derived as the alternatives are that exports otherwise leaves the coefficients
+it differs on not computed; an alternative that is not derived (a refusal, or a diagnostic the derivation itself lacks)
+is reported under `requires` and its knob listed in the `depends_on` of every entry with a value (the export's `method`
+says so); untoggleable primitive statements remain global. It intentionally omits O(1) constants such as the base
+learning rate: theory does not determine them. Record the optimizer and gauge beside the document. `load_rules`
+reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure (`Rule.exposure`,
+exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`, exported under
+`capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
 Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` and `value` links, with
 the shared top-level `exists` links and its parameter's `verification` misses), its weakest link: `proved` (every claim
