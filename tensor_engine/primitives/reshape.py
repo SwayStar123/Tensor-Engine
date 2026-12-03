@@ -629,8 +629,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         elif "physical_index" in op.attrs:
             return kept <= Counter(fixed_dims(x))
         sizes = [ctx.size(d) for d in x]
-        for k, (lo, hi) in op.attrs.get("select", {}).items():
-            sizes[k] = round(hi * sizes[k]) - round(lo * sizes[k])
+        if select := op.attrs.get("select"):
+            for k, (lo, hi) in select.items():
+                sizes[k] = round(hi * sizes[k]) - round(lo * sizes[k])
         fixed_in, fixed_out = [not d.size.powers for d in x], [not d.size.powers for d in out]
         sizes_out = [ctx.size(d) for d in out]
         return (_function_of(sizes_out, fixed_out, sizes, fixed_in)
