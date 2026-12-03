@@ -3498,11 +3498,13 @@ def _pretraining_runs(d: Derivation) -> list[tuple[tuple[str, ...], Derivation]]
                                                                                 d.upstream, strict=True)]
 
 
-def _run_override(run: Derivation, assumptions: Assumptions) -> Assumptions:
-    """``assumptions`` (``run``'s resolved ones, altered) as its `Pretrain.runs` entry: shares the run derived and the
-    alteration keeps are left to derive again, so the run states them derived, not given."""
-    derived = run.pretrain is not None and run.pretrain.assumptions.propagation is None
-    keeps = assumptions.propagation == run.assumptions.propagation
+def _shares_rederived(d: Derivation, assumptions: Assumptions) -> Assumptions:
+    """``assumptions`` (``d``'s resolved ones, altered) to re-derive ``d`` (or, for a pretraining run, as its
+    `Pretrain.runs` entry) from: shares ``d`` derived and the alteration keeps are left to derive again, so the
+    re-derivation states them derived, as ``d`` did (given shares read differently: a `NESTED_BUILT_SHARE`'s text, and
+    the held inits a float may certify), and an alteration that moves them moves them there too."""
+    derived = d.pretrain is not None and d.pretrain.assumptions.propagation is None
+    keeps = assumptions.propagation == d.assumptions.propagation
     return replace(assumptions, propagation=None) if derived and keeps else assumptions
 
 
