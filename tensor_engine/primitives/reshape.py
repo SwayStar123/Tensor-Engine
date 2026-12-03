@@ -762,7 +762,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return model.linear_map(op, xs[0], lambda value: target.tape(self.run(op, [source.physical(value)], None,
                                                                                     model.ctx)), name)
         fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].pairwise:
+        if xs[0].pairwise:
             if "physical_index" in op.attrs:
                 raise LimitRefusal(f"{name}: a pairwise tensor's physical index requires a physical layout")
             if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):

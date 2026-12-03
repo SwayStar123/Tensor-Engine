@@ -3197,7 +3197,7 @@ def test_spatial_map_then_physical_reshape_preserves_executed_order(kind):
     output = graph.reshape(mapped, mapped.dims, "tokens")
     output.producer.attrs.update(physical_shape=("batch", 6, feature), source_batch_axis=0)
     model = _fixed_map_model(graph, {"feature": 2})
-    model.ctx = SimpleNamespace(size=model.layout.vsize)
+    model.ctx = SimpleNamespace(size=model.layout.vsize, guard_shape_counts=True)
     coefficients = torch.arange(12, dtype=torch.float64).reshape(1, 2, 2, 3)
     node = Node.leaf(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
     intermediate = of(mapped.producer).limit(mapped.producer, model, [node], 0, "mapped@0")
