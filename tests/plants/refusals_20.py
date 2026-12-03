@@ -2,6 +2,7 @@
 refusals, and of the refusals where a law normalised at E ||G||_F^2 meets a step that divides by each one's norm."""
 from __future__ import annotations
 
+import dataclasses
 from fractions import Fraction
 from unittest import mock
 
@@ -107,10 +108,13 @@ def _rms_scaled_ratio(inner, mass: float = 0.0):
     return UnitRMS(inner, by="actual").action_ratio(law, DEFAULT_BETAS)
 
 
-def _fixed_support(mass: float):
-    """`SC.fixed_support` of one dense use on 8 inputs, each zero with probability ``mass``."""
-    x = SC.Stat(1.0, atom=SC.PointMass(mass, zero=True) if mass else None)
-    return SC.fixed_support(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x), "a reading")
+def _fixed_support(mass: float, side: int = 1):
+    """`SC.fixed_support` of one dense use of 8 signals on 8 inputs, each entry of ``side`` (0: the signals, 1: the
+    inputs) zero with probability ``mass``."""
+    sides = [SC.Stat(0.1), SC.Stat(1.0)]
+    sides[side] = dataclasses.replace(sides[side], atom=SC.PointMass(mass, zero=True) if mass else None)
+    signals, x = sides
+    return SC.fixed_support(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, signals, 1.0, True, x), "a reading")
 
 
 def _sign_step(input_kurt: float):
@@ -242,7 +246,8 @@ PLANTS = {
     "tensor_engine.calculus:Wrapper.action_ratio": guards(
         _rms_scaled_ratio, (Elementwise(memory_class="fixed"),),
         [(Elementwise(memory_class="fixed"), 0.5), (Identity(memory_class="fixed"),)], FirstStepRefused),
-    "tensor_engine.step_constants:fixed_support": guards(_fixed_support, (0.0,), [(0.5,)], FirstStepRefused),
+    "tensor_engine.step_constants:fixed_support": guards(_fixed_support, (0.0,), [(0.5,), (0.5, 0)],
+                                                         FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.incoherent": guards(
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
     "tensor_engine.step_constants:Readings.__getitem__": guards(

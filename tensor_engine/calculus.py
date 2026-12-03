@@ -965,15 +965,12 @@ class Wrapper(Transform):
     full_rank_rms = _inner_hook("full_rank_rms")
 
     def action_ratio(self, law, betas):
-        """The inner's. Under a scalar that reads the step's realised RMS (`scalar_reads_step`) the step has a fixed
-        size: one column's ratio is then 1 (x^2 over its mean), and the inner's carries over only where the inner's
-        RMS is fixed too. Not derived otherwise: refused over a linear inner, whose RMS is the gradient's, and over
-        one use's sign step, whose RMS is its support's, where an atom makes that random
+        """The inner's. Under a scalar that reads the step's realised RMS (`scalar_reads_step`) it carries over only
+        where the inner's RMS is fixed. Not derived otherwise: refused over a linear inner, whose RMS is the
+        gradient's, and over one use's sign step, whose RMS is its support's, where an atom makes that random
         (`step_constants.fixed_support`)."""
         if self.scalar_reads_step and law.x is not None:
             from .step_constants import fixed_support
-            if law.cols == 1:
-                return 1.0
             reading = f"the action ratio of {self.name}, which divides the step by its realised RMS"
             if self.inner.linear:
                 raise FirstStepRefused(f"{reading}: over a linear step that RMS is the gradient's, random under "
