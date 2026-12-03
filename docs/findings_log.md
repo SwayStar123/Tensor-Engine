@@ -45,10 +45,11 @@ declared, so every Llama row's law is undetermined and no design certifies; `coo
 A declared Gram concentration is a limit: it gives the asymptotic count T, no finite-width meeting
 (`EffectivePositions.limit`; G_n = diag(1 + 2048/n, 1) concentrates yet P_eff is 66 at fan 32, T = 2), so it cannot
 certify a gate row. A lookup read whose ids are distinct per step (`DataLaw.distinct`) has S = I given them: P_eff = T
-exactly at every width for every cotangent (the CPU dense Llama's block-0 Q / K / V); i.i.d. ids keep the collision
-bracket. Gate 1a.1, every arm: block 0's Q / K / V need a distinct-id sampler (the registered one draws i.i.d.) and a
-design trace whose block 0 reads the embedding alone (it reads `blocks.stream`, carrying every block's writes); every
-read past attention, and the head, needs a finite-width P_eff bound from its own Gram (#556).
+exactly at every width for every cotangent independent of the inputs (the CPU dense Llama's block-0 Q / K / V); i.i.d.
+ids keep the collision bracket; neither law holds when uses are not one id each (`EffectivePositions.misses`).
+Gate 1a.1, every arm: block 0's Q / K / V need a distinct-id sampler (the registered one draws i.i.d.) and a design
+trace whose block 0 reads the embedding alone (it reads `blocks.stream`, carrying every block's writes); every read
+past attention, and the head, needs a finite-width P_eff bound from its own Gram (#556).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

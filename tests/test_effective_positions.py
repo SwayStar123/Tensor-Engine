@@ -713,7 +713,8 @@ def test_the_gram_premise_is_trace_weighted_as_the_law_reads_trace_weighted_mean
     q = weights * grams.sum(1) / (weights @ grams.sum(1))
     assert q[1] == pytest.approx(1 / 3, rel=1e-5) and grams[1, 1] / grams[1].sum() == pytest.approx(1, rel=1e-5)
     statement = ep.GRAM_CONCENTRATION.statement
-    assert "under dQ = tr G / E tr G dP" in statement and "the asymptotic count, no bound at a finite width" in statement
+    assert "under dQ = tr G / E tr G dP" in statement
+    assert "the asymptotic count, no bound at a finite width" in statement
 
 
 def test_refused_catches_duplicated_uses_across_a_fixed_axis():

@@ -53,6 +53,14 @@ def _misses(ids: int, sign: bool = False):
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
+def _more_uses(case: str):
+    """`misses` of the distinct-id law at W's traced uses per step in `scoped`'s ``case``."""
+    d = derive_for(scoped(case), ADAM)
+    uses = 256 if case == "more uses" else 128
+    law = EffectivePositions(1 / uses, (SIGN_LAW,), scope=IdScope(256, uses), bounded=True)
+    return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
+
+
 def _op(d, tensor: str = "W1"):
     return next(op for op in d.graph.ops if op.output.name == tensor)
 
@@ -180,12 +188,12 @@ HALF = Share(ONE, Fraction(1, 2))     # a member at half exposure, the same alon
 def _of_read(tokens: int, cotangents=None, skewed: bool = False, concentrated: bool = False,
              share: Share | None = None, distinct: bool = False, positions: int = 128):
     """The norm case's read W over ``positions`` uses at its member's ``share`` (None: dense) under ``tokens`` uniform
-    token probabilities (its lookup has 256 ids), ``distinct`` ids per step, a ``skewed`` target law (else uniform),
+    token probabilities (its lookup has 256 ids) or ``distinct`` ids per step, a ``skewed`` target law (else uniform),
     the declared ``cotangents`` and W's Gram declared ``concentrated``."""
     d = _scoped()
     targets = (0.7, 0.1, 0.1, 0.1) if skewed else None
-    law = DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids", concentrated=("W",) * concentrated,
-                  distinct=distinct)
+    law = DataLaw(tokens=None if distinct else (1 / tokens,) * tokens, targets=targets, tokens_of="ids",
+                  concentrated=("W",) * concentrated, distinct=distinct)
     return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), positions, share, law, cotangents)
 
 
@@ -196,7 +204,10 @@ PLANTS = {
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED)]),     # a conditional's own conditional
-    "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
+    # faults: a P_eff for 255 ids, for W counting 256 uses of 128 ids per step; clean: 256 ids, one use each
+    "tensor_engine.effective_positions:EffectivePositions.misses": (
+        Plant(lambda: _misses(255), lambda: _misses(256)), Plant(lambda: _more_uses("more uses"),
+                                                                 lambda: _more_uses("norm"))),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense

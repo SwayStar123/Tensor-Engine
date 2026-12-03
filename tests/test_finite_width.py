@@ -556,7 +556,8 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
 
 
 SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
-          "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses")
+          "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses", "copied heads",
+          "more uses")
 
 
 def scoped(case: str):
@@ -564,7 +565,8 @@ def scoped(case: str):
     premise holds for W after a norm, not after an activation (odd: not Gaussian, `Primitive.law`; gelu: a mean),
     dropout (fresh masks), an added position embedding, a linear map (coordinates correlated across the fan), a lookup
     of 4-id segments, on a dense input, from a zero-initialised, pretrained or constant (a gain's) table, an id count
-    growing or unknown, unknown uses per step, nor for a head tied to the embedding."""
+    growing or unknown, unknown uses per step, for a head tied to the embedding, the lookup copied into 2 fixed heads
+    W reads at each, nor W counting 256 uses per step of a lookup read at 128."""
     g = Graph()
     sizes = {"growing vocab": {"base_size": 256, "width": 1}, "gain table": {"base_size": 256, "width": 1},
              "unknown vocab": {}}
@@ -587,8 +589,11 @@ def scoped(case: str):
                               base_uses=128), "sum")
     elif case == "segments":
         e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
+    elif case == "copied heads":
+        e = g.expand(e, (g.dim("h", base_size=2), d), "copied", new=(0,))
     h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
-                 **({} if case == "unknown uses" else {"base_uses": 128}))
+                 **({} if case == "unknown uses" else {"base_uses": 256 if case == "more uses" else 128}),
+                 **({"over": (d,)} if case == "copied heads" else {}))
     if case == "tied":
         g.loss(g.linear(g.norm(e, "ln_f"), vocab, "head", shared="embed", parameter_transpose=True, base_uses=128))
     else:
@@ -609,7 +614,8 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
               "linear": "W_up starts a new coordinate space", "zero table": "not a fresh i.i.d. draw",
               "pretrained table": "not a fresh i.i.d. draw", "gain table": "not a fresh i.i.d. draw",
               "growing vocab": "grows along an axis", "unknown vocab": "ids at the base build are unknown",
-              "unknown uses": "uses per step at the base build are unknown"}[case]
+              "unknown uses": "uses per step at the base build are unknown", "copied heads": "copied is not an odd map",
+              "more uses": "traced at 256 uses per step, not the T = 128"}[case]
     tensor = "head" if case == "tied" else "W"
     if reason is None:
         assert reads[tensor].undetermined is None and reads[tensor].law is not None
@@ -795,7 +801,8 @@ def two_lookups(shared: bool) -> Graph:
 
 def test_the_dense_llamas_block_zero_qkv_read_t_with_distinct_ids_and_their_collisions_without():
     """The CPU dense Llama (256 ids, T = 128): block 0's Q / K / V read a normed lookup of the ids. Drawn distinct per
-    step (`DataLaw.distinct`), S = I given them: P_eff = T exactly, for every cotangent, at every width; drawn i.i.d.
+    step (`DataLaw.distinct`), S = I given them: P_eff = T exactly, for every cotangent independent of the inputs (a
+    premise attention downstream leaves recorded as not established), at every width; drawn i.i.d.
     (a repeat with positive probability at fixed T and vocabulary) they keep the collision bracket [1/T, E c_max / T].
     The reads past attention are unchanged either way."""
     from tensor_engine.assumptions import DataLaw
@@ -803,16 +810,34 @@ def test_the_dense_llamas_block_zero_qkv_read_t_with_distinct_ids_and_their_coll
     d = dense().derivation
     qkv = [f"blocks.0.mixer.w{k}.weight" for k in "qkv"]
     iid = DataLaw(tokens=(1 / 256,) * 256, tokens_of="tok_ids")
-    distinct = replace(iid, distinct=True)
+    distinct = DataLaw(tokens_of="tok_ids", distinct=True)
     skewed = replace(distinct, targets=(0.7,) + (0.3 / 255,) * 255)
     with_repeats, without = fw.counted(d, iid), fw.counted(d, distinct)
     for name in qkv:
         assert without[name].span == (1 / 128, 1 / 128) and without[name].stated[0].name == "distinct-id read"
+        assert "cotangent premise not established" in {s.name for s in without[name].stated}
         assert fw.counted(d, skewed, WHITE_COTANGENTS)[name].span == (1 / 128, 1 / 128)
         low, high = with_repeats[name].span
         assert low == 1 / 128 < high < 1 and with_repeats[name].stated[0].name == "token-collision read"
     assert {n: law.span for n, law in without.items() if n not in qkv} == {
         n: law.span for n, law in with_repeats.items() if n not in qkv}
+
+
+def test_an_id_law_needs_one_id_per_use():
+    """W counting 256 uses per step of a lookup read at 128 ids per step: its uses are not one id each, so neither the
+    distinct-id nor the collision law applies (`EffectivePositions.misses`), P_eff >= 1 only. (The lookup copied into
+    fixed heads stops at the copy, not an odd map: `scoped`.) 128 distinct ids per step of 64 are refused."""
+    from tensor_engine.assumptions import DataLaw
+    d = derive_for(scoped("more uses"), ADAM)
+    for data in (DataLaw(tokens_of="ids", distinct=True), DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids")):
+        read = fw.counted(d, data)["W"]
+        assert read.span == (0.0, 1.0) and "not one id per use" in read.stated[0].statement
+    g = Graph()
+    d = g.dim("d", width=1, base_size=32)
+    e = g.linear(g.input("ids", g.dim("vocab", base_size=64)), d, "embed", base_uses=128)
+    g.loss(g.linear(g.norm(e, "ln"), g.dim("out", base_size=10), "head", base_uses=128))
+    with pytest.raises(DerivationError, match="reads 128 ids per step of the 64 of ids"):
+        fw.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True))
 
 
 def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_establish():

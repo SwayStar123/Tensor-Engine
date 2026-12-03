@@ -160,6 +160,21 @@ def _drawn(extents=None):
         return V.draw_inputs(model, 2, 3)
 
 
+def _distinct_ids(batch: int):
+    """`draw_inputs` of ``batch`` x 3 distinct ids (`DataLaw.distinct`) from a lookup of 4: refused above 4."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    g.loss(g.linear(g.linear(g.input("ids", g.dim("vocab", base_size=4)), d, "embed"), g.dim("out", base_size=4),
+                    "head"), CROSS_ENTROPY)
+    derived = derive_for(g, ADAM)
+    model = GraphModel(g, derived, parameterize(derived, ADAM), Shape({"vocab": 4, "d": 4, "out": 4},
+                                                                      {"width": 1.0}, {})).double()
+    drawn = V.draw_inputs(model, batch, 3, DataLaw(tokens_of="ids", distinct=True))["ids"]
+    if len(set(drawn.argmax(-1).flatten().tolist())) != batch * 3:
+        raise AssertionError("distinct ids drawn with a repeat")
+    return drawn
+
+
 def _noise(layers: str):
     model = _mlp_model()
     return V.measure_noise(model, V.draw_inputs(model, 2, 3), layers=layers)
@@ -270,7 +285,8 @@ VALIDATE = {
     "tensor_engine.validate:_structural_position": guards(
         lambda name, positions: V._structural_position(TRACED, positions, name), ("t", {"x": ("outside", 0)}),
         [("u", {}), ("t", {})], U),
-    "tensor_engine.validate:draw_inputs": guards(_drawn, (), [([2, 3],)], U),
+    "tensor_engine.validate:draw_inputs": (*guards(_drawn, (), [([2, 3],)], U),
+                                           *guards(_distinct_ids, (1,), [(2,)], ValueError)),
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
         ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},),
         ({"nulls": {1: None}},)]) + (
@@ -443,6 +459,10 @@ KAPPA = {
     "tensor_engine.tp.kappa:first_steps": guards(lambda kw: _first_steps(**kw), ({},),
                                                  [({"replicas": 1},), ({"virtual": 3},)]),
     "tensor_engine.tp.kappa:probe.<locals>.draw": guards(_drawn_probe, (None,), [((0.5, 0.5),)]),
+    # fault: distinct ids declared, which the probe does not draw; clean: i.i.d.
+    "tensor_engine.tp.kappa:probe": Plant(
+        lambda: kappa.probe(_sphere_mlp(), KAPPA_BASE, 2, 2, DataLaw(tokens_of="x", distinct=True),
+                            torch.Generator().manual_seed(0)), lambda: _drawn_probe(None), raises=ValueError),
     "tensor_engine.tp.kappa:ratio": guards(_ratio, (4,), [(3,)]),
 }
 

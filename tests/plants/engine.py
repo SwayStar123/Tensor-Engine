@@ -16,7 +16,7 @@ from torch.utils.checkpoint import checkpoint
 from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
                            finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, DataLaw
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
@@ -835,10 +835,18 @@ def _counted_reads(conflicting: bool) -> dict:
     return finite_width.counted(d)
 
 
+def _distinct_reads(vocab: int) -> dict:
+    """`counted` with distinct ids per step declared for a lookup of ``vocab`` ids read at 128 uses per step."""
+    g = Graph()
+    e = g.linear(g.input("ids", g.dim("vocab", base_size=vocab)), g.dim("d", width=1, base_size=32), "embed",
+                 base_uses=128)
+    g.loss(g.linear(g.norm(e, "ln"), g.dim("out", base_size=10), "head", base_uses=128))
+    return finite_width.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True))
+
+
 def _two_lookups(named: str | None, concentrated: tuple[str, ...] = ()) -> dict:
     """`counted` on `tests.test_finite_width.two_lookups` (one input each) at a uniform token law over 256 ids for the
     tensor ``named``, Gram concentration declared for the reads ``concentrated``."""
-    from tensor_engine.assumptions import DataLaw
     from tests.test_finite_width import two_lookups
     law = DataLaw(tokens=(1 / 256,) * 256, tokens_of=named, concentrated=concentrated)
     return finite_width.counted(derive_for(two_lookups(False), ADAM), law)
@@ -861,6 +869,7 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                 # law naming its one-hot input
                 "tensor_engine.finite_width:counted": (
                     *guards(_counted_reads, (False,), [(True,)], DerivationError),
+                    *guards(_distinct_reads, (256,), [(64,)], DerivationError),      # 128 distinct ids of 64
                     *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",), ("W_a",), ("ids_a", ("no_read",)),
                                                       ("ids_a", ("W_a",)), ("ids_a", ("embed_a",))], DerivationError)),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read

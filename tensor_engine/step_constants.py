@@ -1573,6 +1573,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
+    if data.distinct:
+        raise ValueError("DataLaw.distinct: the first-step constants read i.i.d. ids (`token_probs`); distinct ids "
+                         "are not supported here")
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():

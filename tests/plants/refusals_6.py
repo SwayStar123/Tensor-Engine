@@ -90,9 +90,12 @@ ASSUMPTIONS = {
         ({"broadcast_means": (("h", 1),)},), ({"desiderata": ("bogus",)},), ({"route_margin_exponent": "x"},),
         ({"route_margin_exponent": 0},), ({"steps": -1},)]),
     "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
-    # faults: a token law not summing to 1, a Gram concentration naming a read by a bare string; clean: a law
+    # faults: a token law not summing to 1, a Gram concentration naming a read by a bare string, distinct ids beside a
+    # token law or for no input; clean: a law
     "tensor_engine.assumptions:DataLaw.__post_init__": guards(
-        lambda law, named=(): DataLaw(tokens=law, concentrated=named), ((0.5, 0.5),), [((0.5,),), ((0.5, 0.5), "W")]),
+        lambda law, named=(), distinct=False, of=None: DataLaw(tokens=law, concentrated=named, distinct=distinct,
+                                                                tokens_of=of),
+        ((0.5, 0.5),), [((0.5,),), ((0.5, 0.5), "W"), ((0.5, 0.5), (), True, "ids"), (None, (), True)]),
     "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "derived", "r"), [("", "derived", "r")]),
     "tensor_engine.assumptions:Stated.__post_init__": guards(
         lambda kw: Stated("data law", "s", **kw), ({"irreducible": _supplied_mark()},),
@@ -896,7 +899,8 @@ STEP = {
         Plant(lambda: _step(*_two_losses()), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
-        Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
+        Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused),
+        Plant(lambda: _step(*_readout(), data=DataLaw(tokens_of="in", distinct=True)), _clean_step, raises=ValueError)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
         _own_rows, _correlated_product, lambda: _step(*_series()),
         lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon)),

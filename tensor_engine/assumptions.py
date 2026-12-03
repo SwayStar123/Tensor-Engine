@@ -2200,6 +2200,9 @@ SPREAD_IDS = Stated(
     check="uniform_ids")
 
 
+DISTINCT_TOKENS = Stated(
+    "distinct tokens", "the declared token input's ids distinct within a step, drawn uniformly without replacement, "
+    "and targets independent of the inputs (`DataLaw.distinct`)")
 INDEPENDENT_TOKENS = Stated(
     "independent tokens and targets",
     "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the "
@@ -2220,7 +2223,7 @@ class DataLaw:
     targets' law is the tokens' (`from_counts` without target counts), not declared. ``tokens_of``: the one-hot input
     ``tokens`` is the law of. ``concentrated``: the reads (their outputs' names) whose uses' normalized input Gram the
     user declares concentrated on the identity along the ray (`effective_positions.GRAM_CONCENTRATION`). ``distinct``:
-    ``tokens_of``'s ids within a step are distinct (drawn without replacement; ``tokens`` then i.i.d. no longer). Given
+    ``tokens_of``'s ids within a step are distinct (drawn uniformly without replacement; no ``tokens`` law). Given
     to `finite_width.counted` it declares ``tokens`` for ``tokens_of``'s lookups, ``targets`` where given and not
     filled, that concentration for ``concentrated`` and distinct ids where ``distinct``; a None law declares nothing
     there."""
@@ -2236,8 +2239,9 @@ class DataLaw:
     def __post_init__(self):
         if not (type(self.concentrated) is tuple and all(type(n) is str for n in self.concentrated)):
             raise ValueError(f"DataLaw.concentrated: {self.concentrated!r}, not a tuple of read names")
-        if type(self.distinct) is not bool or self.distinct and self.tokens_of is None:
-            raise ValueError(f"DataLaw.distinct: {self.distinct!r}, not a bool, or true for no input (`tokens_of`)")
+        if type(self.distinct) is not bool or self.distinct and (self.tokens_of is None or self.tokens is not None):
+            raise ValueError(f"DataLaw.distinct: {self.distinct!r}, not a bool, or true for no input (`tokens_of`) or "
+                             "beside an i.i.d. token law (`tokens`)")
         for name in ("tokens", "targets"):
             law = getattr(self, name)
             if law is not None and not (type(law) is tuple and law
@@ -2275,8 +2279,10 @@ class DataLaw:
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
         targets = "the tokens' law (filled in)" if self.targets_filled else describe(self.targets)
-        stated = Stated("data law", f"token inputs {describe(self.tokens)}; targets {targets}")
-        return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
+        tokens = f"{self.tokens_of}'s distinct within a step" if self.distinct else describe(self.tokens)
+        stated = Stated("data law", f"token inputs {tokens}; targets {targets}")
+        return (stated if self.targets_filled else supplied(self, stated)), (
+            DISTINCT_TOKENS if self.distinct else INDEPENDENT_TOKENS)
 
 
 INPUT_TYPES = (DataLaw,)    # the user-input types whose ``declares`` decide assumptions (`supplied`)

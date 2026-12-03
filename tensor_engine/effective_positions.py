@@ -129,10 +129,14 @@ class EffectivePositions:
             elif ids is None or uses is None:
                 why = f"its {'ids' if ids is None else 'uses per step'} at the base build are unknown"
             elif ids != self.scope.ids:
-                why = f"its lookup reads {ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
+                why = f"its lookup reads {ids} ids, not the {self.scope.ids} its id law was computed for"
             elif uses != self.scope.uses:
-                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
+                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} its id law was "
                        "computed for: trace at, or compute it for, the run's shape")
+            elif uses != (read := next((c.base for c in of(lookup).base_counts(lookup, graph)
+                                        if c.input == "positions"), None)):
+                why = (f"its {uses} uses per step read the {read} ids per step of {lookup.output.name} (broadcast or "
+                       "copied past the lookup): not one id per use, which its id law reads")
         return why
 
 
@@ -234,7 +238,7 @@ GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
     "for its fixed count M of uses per step, G / tr G (G their inputs' Gram) tends to I / M in probability along the "
     "ray under dQ = tr G / E tr G dP; then 1/P_eff = E_Q[d'G^2d / (d'Gd tr G)], each moving row's quotient between "
-    "the extreme eigenvalues of G / tr G, tends to 1/T: the asymptotic count, no bound at a finite width; structure "
+    "the extreme eigenvalues of G / tr G, tends to 1/M: the asymptotic count, no bound at a finite width; structure "
     "can only refuse it (`refused`)")
 
 
@@ -304,16 +308,15 @@ def _uniform_gain(op, zero: frozenset) -> bool:
     """Whether ``op`` multiplies its one input entrywise by its parameter (`Primitive.parameter_multiplied_inputs`), one
     nonzero value g across its entries at init ``zero`` (`provenance.zero_params`) from its declared init, not read
     through a map: a constant start (a traced "const" law, else the primitive's `constant_param` ones; G to g^2 G, Q
-    unchanged), or a single entry drawn at random (`sign_symmetric_draw`, 0 < E g^2 < inf) read nowhere else, so
-    independent of the Gram it scales (its law under Q unchanged)."""
+    unchanged), or a single entry drawn at random (`sign_symmetric_draw`, 0 < E g^2 < inf) read nowhere else (not
+    tied), so independent of the Gram it scales (its law under Q unchanged)."""
     p, rule = op.param, of(op)
     if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.name in zero
             or "parameter_map" in op.attrs):
         return False
     if unknown_value(op) is None:
         return p.init_law == "const" or (p.init_law is None and rule.constant_param)
-    alone = not p.tied and p.name not in {o.param.name for o in Graph.upstream_ops(op.inputs) if o.param is not None}
-    return all(d.extent == 1 for d in p.shape) and sign_symmetric_draw(op) and alone
+    return all(d.extent == 1 for d in p.shape) and sign_symmetric_draw(op) and not p.tied
 
 
 def _copies(op) -> bool:
@@ -380,8 +383,9 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     """The read ``op``'s P_eff over ``positions`` uses per step at its member's ``share`` (None: dense; a share below
     one at the base or moving along the ray: a routed member, read at the base's exposure) from structure and the
     user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
-    covered lookup read's collision count (`collisions`) or bracket, a dense read's T where its Gram concentration is
-    declared and not `refused`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
+    covered lookup read's T where its ids are distinct per step (`DataLaw.distinct`), else its collision count
+    (`collisions`) or bracket, a dense read's asymptotic T where its Gram concentration is declared and not `refused`,
+    else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
     zero set."""
     if share is not None and share.constant is None:
         raise ValueError(f"{op.output.name}: an unrecorded share has no base exposure to read P_eff at")
@@ -435,8 +439,9 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
             raise DerivationError(f"{op.output.name}: DataLaw.distinct draws {positions} distinct ids per step from "
                                   f"the {ids} of {lookup.output.name}")
         law = _distinct(positions, ids)
-        return law if (why := law.misses(graph, op, init)) is None else correlated(positions, 1.0, why, against,
-                                                                                    isotropic)
+        if (why := law.misses(graph, op, init)) is not None:
+            return correlated(positions, 1.0, why, against, isotropic)
+        return _noted(law, downstream)
     tokens = None if data is None or lookup.inputs[0].name != data.tokens_of else data.tokens
     if tokens is not None and len(tokens) != ids:
         raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(tokens)} entries for the {ids} ids of "
@@ -478,8 +483,8 @@ def _distinct(positions: int, ids: int) -> EffectivePositions:
     return EffectivePositions(1 / positions, (Stated(
         "distinct-id read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
         "`IdScope`); its T uses per step read distinct ids (`DataLaw.distinct`), whose inputs are centred and "
-        "independent given them: S = I, d'S^2d / d'Sd = 1 per draw for every cotangent, 1/P_eff = 1/T at every "
-        "width"), SIGN_LAW), scope=IdScope(ids, positions), bounded=True)
+        "independent given them: S = I, d'S^2d / d'Sd = 1 per draw for every cotangent independent of the inputs, "
+        "1/P_eff = 1/T at every width"), SIGN_LAW), scope=IdScope(ids, positions), bounded=True)
 
 
 @functools.cache

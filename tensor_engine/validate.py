@@ -5315,7 +5315,8 @@ class StepMeasure:
 
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
-    i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
+    i.i.d. from ``data.tokens`` (uniform by default; ``data.tokens_of``'s distinct in the batch where
+    ``data.distinct``), position indices as the encoding builds them; one position axis
     each, of its recorded extent at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their
     tokens' map (`graph.IdMap`)."""
     from .torch_ops import ENCODINGS, input_ids, token_range
@@ -5334,8 +5335,14 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
             size_of = partial(shape.dim_size, graph)
-            tokens = (torch.randint(0, token_range(t, size_of), (batch, positions)) if p is None else
-                      torch.multinomial(p, batch * positions, True).view(batch, positions))
+            count = token_range(t, size_of)
+            if data is not None and data.distinct and t.name == data.tokens_of:
+                if batch * positions > count:
+                    raise ValueError(f"DataLaw.distinct: {batch * positions} distinct ids per step from {count}")
+                tokens = torch.randperm(count)[:batch * positions].view(batch, positions)
+            else:
+                tokens = (torch.randint(0, count, (batch, positions)) if p is None else
+                          torch.multinomial(p, batch * positions, True).view(batch, positions))
             ids = input_ids(t, tokens, size_of)
             inputs[t.name] = enc.build(ids, size).double()
         else:
