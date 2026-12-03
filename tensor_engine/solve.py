@@ -8282,12 +8282,19 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     return out
 
 
-def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | None:
-    """Of ``op``'s floored divisor (`Primitive.eps_moment`; None: none) at forward scales ``fwd``: (its moment's scale;
-    eps over its base value; whether that value bounds the moment on the side its branch (`floor_bound`) makes a
-    crossover location conservative, so the location is derived; what the location rests on; its premise: an upper
-    bound through floored norms read as a lower one under their rows' `floor_rows_above_eps`; whether the location is
-    the crossover's own, the value exact and unpremised, not a bound the moment crosses at or beyond)."""
+class FloorReading(NamedTuple):
+    """A floored divisor's moment read against its eps (`floor_reading`)."""
+    moment: Mono
+    eps: float | None       # eps over the moment's base value (None: not derived)
+    known: bool             # the value bounds the moment on the side its branch makes a location conservative
+    under: tuple[str, ...]  # what the location rests on
+    premise: tuple[str, ...]    # an upper bound through floored norms read as a lower one (`floor_rows_above_eps`)
+    exact: bool             # the location is the crossover's own (exact, unpremised), not one it crosses at or beyond
+
+
+def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> FloorReading | None:
+    """Of ``op``'s floored divisor (`Primitive.eps_moment`; None: none) at forward scales ``fwd``, read on the side
+    its branch (`floor_bound`) makes a crossover location conservative."""
     primitive = primitives.of(op)
     found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
     if found is None:
@@ -8302,7 +8309,7 @@ def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | N
         if lower[2] in sides:
             eps, side = lower[1], lower[2]
             premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
-    return moment, eps, side in sides, under, premise, side == EXACT and not premise
+    return FloorReading(moment, eps, side in sides, under, premise, side == EXACT and not premise)
 
 
 Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived
