@@ -79,11 +79,16 @@ def _quadrature_with(**patched):
         return QF._quadrature(QF._ROOT, np.array([1.0, 2.0]), np.array([3.0, 4.0]), np.zeros(1))
 
 
-def _use_laws(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
-    """`SC.use_law` of both sides of a dense law of 4 uses whose signals and inputs have the given kurtoses (an entry
-    atom and a mean absolute value on the inputs)."""
+def _dense_law(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
+    """A dense law of 4 uses whose signals and inputs have the given kurtoses (an entry atom and a mean absolute
+    value on the inputs)."""
     x = SC.Stat(1.0, kurt=input_kurt, atom=atom, abs_mean=abs_mean)
-    law = SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
+    return SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
+
+
+def _use_laws(*law):
+    """`SC.use_law` of both sides of `_dense_law`."""
+    law = _dense_law(*law)
     return SC.use_law(law, 0), SC.use_law(law, 1)
 
 
@@ -171,6 +176,10 @@ PLANTS = {
             (SHARED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
             (FLAT, (UL.GAUSSIAN, "gamma"), "a row step", (1,)): ValueError,
             (FLAT, (UL.GAUSSIAN, UL.CONSTANT), "a column step's action", (1,), (1,)): FirstStepRefused}),
+    "tensor_engine.use_limit:_taken": guards(UL._taken, (UL.GAUSSIAN,), [(None,), ("gamma",)]),
+    "tensor_engine.step_constants:gaussian_sides": guards(
+        lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
+        [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:gain_bounds": guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
     "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
     "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(

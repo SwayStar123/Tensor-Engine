@@ -106,9 +106,16 @@ def _premise(spaces, laws, reading: str, gaussian: tuple[int, ...] = (), sides: 
     return taken
 
 
+def _taken(law: str) -> str:
+    """``law``, a side's law a formula took (`_premise`): never the None of a side it did not read."""
+    if law not in (GAUSSIAN, CONSTANT):
+        raise ValueError(f"a form over the law {law!r}: one of {GAUSSIAN!r}, {CONSTANT!r} (a side the formula reads)")
+    return law
+
+
 def _root_mean(form: np.ndarray, counts: np.ndarray, law: str) -> float:
     """E sqrt(Q), Q = Sum form_k u_k^2 over ``counts``: u Gaussian, or u_k^2 = 1 (`CONSTANT`)."""
-    return root_mean(form, counts).value if law == GAUSSIAN else math.sqrt(float(counts @ form))
+    return root_mean(form, counts).value if _taken(law) == GAUSSIAN else math.sqrt(float(counts @ form))
 
 
 def _weights(form: np.ndarray, counts: np.ndarray, kind, law: str = GAUSSIAN) -> np.ndarray:
@@ -117,7 +124,7 @@ def _weights(form: np.ndarray, counts: np.ndarray, kind, law: str = GAUSSIAN) ->
     u_k^2 = 1 (`CONSTANT`: 1 / Q, 1 / sqrt(Q) at the fixed Q)."""
     out = np.zeros_like(form)
     live = form > 0
-    if live.any() and law == GAUSSIAN:
+    if live.any() and _taken(law) == GAUSSIAN:
         out[live] = kind(form[live], counts[live]).value
     elif live.any():
         out[live] = float(counts @ form) ** (-0.5 if kind is inverse_root_weights else -1.0)

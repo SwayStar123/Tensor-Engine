@@ -790,7 +790,7 @@ class PostSecondMoment(Wrapper):
         """V_1 = (1 - beta) mean_block(Q^2) (zero-initialised, uncorrected), so the step is Q / sqrt(V_1) at eps = 0:
         each block of the inner's first step Q at unit RMS, over sqrt(1 - beta).
 
-        One use without a population part (G = k delta x^T): where the inner declares Q a positive multiple of G or of
+        Blocks are the stored matrix's (`stored_block`). One use without a population part (G = k delta x^T): where the inner declares Q a positive multiple of G or of
         Sign(G) (`Transform.one_use_direction`), each block's step is a closed form in the law. Per entry it is Sign(G),
         the sign step. Per row it is sign(delta_i) b sqrt(n) / ||b||, b = x or Sign(x): gain |k| ||delta||_1 ||x||
         sqrt(n), or the sign step's gain times sqrt(n / active columns). Per column, symmetrically: |k| ||x||_1 ||delta||
@@ -809,9 +809,9 @@ class PostSecondMoment(Wrapper):
         if self._one_use_closed_form(law):
             l1, nonzero, k = law.grad_l1(), law.nonzero(), abs(law.multiplier)
             along = direction is OneUseDirection.GRADIENT
-            if self.block is SecondMoment.ENTRY:
+            if self.stored_block is SecondMoment.ENTRY:
                 gain, size = l1, nonzero
-            elif self.block is SecondMoment.ROWS:
+            elif self.stored_block is SecondMoment.ROWS:
                 size = law.rows * profile_active(law.delta) * law.cols          # a zero row steps by zero
                 x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
                 gain = (k * law.rows * profile_root(law.delta) * law.delta.abs * math.sqrt(law.cols * x2) if along
@@ -822,9 +822,9 @@ class PostSecondMoment(Wrapper):
                 x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
-        singular_map, block = self._spectral_inner(), self.block.value
+        singular_map, block = self._spectral_inner(), self.stored_block.value
         step = use_step(law, functools.partial(use_limit.normalised_step, block=block, singular_map=singular_map))
-        if self.block is not SecondMoment.ENTRY:
+        if self.stored_block is not SecondMoment.ENTRY:
             return StepResponse(scale * step.gain, scale * step.fro)
         sign = use_step(law, functools.partial(use_limit.normalised_step, block=block))
         agreement = step.gain / sign.gain if sign.gain > 0 else 0.0
@@ -839,11 +839,11 @@ class PostSecondMoment(Wrapper):
             return 1.0
         if self._one_use_closed_form(law):
             along = self.inner.one_use_direction is OneUseDirection.GRADIENT
-            block = self.block if along else SecondMoment.ENTRY
+            block = self.stored_block if along else SecondMoment.ENTRY
             return Elementwise(moment=block).action_ratio(law, betas)
         from . import use_limit
         from .step_constants import use_action
-        singular_map, block = self._spectral_inner(), self.block.value
+        singular_map, block = self._spectral_inner(), self.stored_block.value
         return use_action(law, functools.partial(use_limit.normalised_action, block=block, singular_map=singular_map))
 
     def _one_use_closed_form(self, law) -> bool:
@@ -865,6 +865,12 @@ class PostSecondMoment(Wrapper):
 
     def transposed(self):
         return dataclasses.replace(self, inner=self.inner.transposed(), flipped=not self.flipped)
+
+    @property
+    def stored_block(self) -> SecondMoment:
+        """The block of the matrix as stored, which the step executes and its first step reads: ``block``'s transpose
+        where it is stored (in, out) (``flipped``)."""
+        return self.block.transposed() if self.flipped else self.block
 
     def full_rank_rms(self, rows, cols):
         return None         # Q / sqrt(V)'s RMS follows V's history (zero-initialised, uncorrected), not the shape
@@ -888,7 +894,7 @@ class PostSecondMoment(Wrapper):
 
         u = self._inner_step(g, state, t, betas, eps, weight)
         beta = self._beta(betas)
-        square = (self.block.transposed() if self.flipped else self.block).mean(u.square())
+        square = self.stored_block.mean(u.square())
         if "v" not in state:
             state["v"] = torch.zeros_like(square)
         state["v"].mul_(beta).add_(square, alpha=1 - beta)
