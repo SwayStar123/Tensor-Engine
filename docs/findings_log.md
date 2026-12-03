@@ -24,6 +24,13 @@ Todo O14, review of #538.
   A round whose inner loops need an exact solve is not extractable and is refused. multi_stream's rounds cut to the
   solve reproduce its derivation. Inside `fixpoint.bounded`, what is derived or solved above a round read at a
   bound is refused.
+- **The solved system is the sweep's map only where the sweep stays above the iterate.** The exact solve reads the
+  system max(iterate, sweep); a sweep that falls below the iterate at a state the orbit reaches is hidden by the
+  max. Rounds x -> min(x + 1, 10, 7 + 3y), y -> min(1, max(6 - x, x - 8, 0)) go (5, 1), (6, 1), (7, 0) and stay; the
+  system solved (10, 1), a fixed point of the rounds too (Codex, #538). Now checked on the raw map: the sweep of
+  every state between the iterate and the solution is above the iterate (of every state above it, before a
+  divergence or jump is called derived); else refused. The value is the orbit's limit; nothing is claimed of fixed
+  points below the iterate.
 - **A round without a result has no next round.** `_sweep` went on to read copy deviations off streams derived to
   diverge and added their refusals; that round's divergence ends the rounds (their limit is defined through it).
 - **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised
