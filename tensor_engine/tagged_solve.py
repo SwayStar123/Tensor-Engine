@@ -48,12 +48,10 @@ CLAIMS = frozenset({"sign_update_coherence"})   # the claims whose every reading
 
 @dataclass(frozen=True)
 class AxisLPs:
-    """One axis's LPs (the order's, then the desiderata's where the build has desiderata), its solve, and by tag the
-    quantity it shifts (`premise_tags.read`'s key)."""
+    """One axis's LPs (the order's, then the desiderata's where the build has desiderata) and its solve."""
     traced: solve.TracedAxis
     lps: tuple[TaggedLP, ...]
     index: dict[Var, int]
-    quantities: dict[str, tuple]
     # what every reading its tags shift names (`premise_tags.Failure.premises`); None: no reading reaches its rows
     premises: frozenset[str] | None
     ends: dict = field(default_factory=dict, compare=False)     # by (LP, component's variables): nominal, `end_stages`
@@ -190,11 +188,9 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
         lps = _axis_lps(traced, rows, (stability + mandatory, enforced), axis, found.readings, stated)
         if isinstance(lps, str):
             return f"{axis.axis}: {lps}"
-        read = {name: name.partition(SPLIT)[0].removesuffix(TESTED) for lp in lps for name in lp.tags if SPLIT in name}
-        keys = {tag: key for key, tag in tags.items()}
-        named = [frozenset(found.readings[tag].failure.premises) for tag in read.values()]
-        out.append(AxisLPs(axis, lps, index, {name: keys[tag] for name, tag in read.items()},
-                           frozenset.intersection(*named) if named else None))
+        read = {name.partition(SPLIT)[0].removesuffix(TESTED) for lp in lps for name in lp.tags if SPLIT in name}
+        named = [frozenset(found.readings[tag].failure.premises) for tag in read]
+        out.append(AxisLPs(axis, lps, index, frozenset.intersection(*named) if named else None))
     return out
 
 

@@ -25,7 +25,7 @@ from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
 from .graph import Tensor
-from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
+from .calculus import Assignment, Chain, DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono, NotUniform, Var, is_envelope, is_mono, swept
@@ -58,6 +58,7 @@ class MultiplierFree(Gauge):
     `docs/papers/tp5.md:67-76`)."""
     name = "mup"
     reads_solve = ("init_std",)     # the multiplier is ONE for every solution
+    multiplier_form = ()            # its form over the solve's scales (`known_multiplier`)
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE
@@ -69,6 +70,7 @@ class UnitInit(Gauge):
     name = "unit"
     unit = True
     reads_solve = ("multiplier",)   # a nonzero init is sigma - sigma = ONE for every solution
+    multiplier_form = (("sigma", Fraction(1)),)     # a nonzero init's; a zero init's is ONE
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE if r.sigma is None else r.sigma
@@ -557,7 +559,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         clock = (Reads(stated=common) if extra is not None
                  else Reads(solve=False, rendering=False, stated=common))     # unscheduled: ONE
         form = ("a scheduled lr reads the schedule's exposures over the solve's trained uses" if extra is not None
-                else _solve_form(r, lambda q: optimizer.lr(q, gauge.multiplier(q)), axes))
+                else _confirmed(r, lambda q: optimizer.lr(q, gauge.multiplier(q)), axes, known_lr(optimizer, gauge, r)))
         reads[name] = {**_gauged(gauge, exchanges + unit_base, r, axes), "lr": Reads(stated=step, form=form),
                        "eps": Reads(stated=step + onset_eps), "weight_decay": Reads(stated=step),
                        "one_minus_beta1": clock, "one_minus_beta2": clock}
@@ -583,23 +585,85 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     return d, {name: rules[name] for name in d.source.params if name in rules}, reads
 
 
-def solve_reads(gauge: Gauge) -> tuple[str, ...]:
-    """``gauge``'s `reads_solve` where it is a probed gauge rendering by the `multiplier` the probe ran
-    (`PROBED_MULTIPLIERS`); else (any other gauge, a subclass, a replaced or overridden multiplier) every coefficient a
-    gauge renders."""
+def _probed(gauge: Gauge) -> bool:
+    """Whether ``gauge`` is a probed gauge rendering by the `multiplier` the probe ran (`PROBED_MULTIPLIERS`), not a
+    subclass or a replaced or overridden multiplier."""
     kind = type(gauge)
     bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
-    return kind.reads_solve if kind in PROBED_GAUGES and bound is PROBED_MULTIPLIERS[kind] else GAUGED
+    return kind in PROBED_GAUGES and bound is PROBED_MULTIPLIERS[kind]
+
+
+def solve_reads(gauge: Gauge) -> tuple[str, ...]:
+    """``gauge``'s `reads_solve` where it is `_probed`; else every coefficient a gauge renders."""
+    return type(gauge).reads_solve if _probed(gauge) else GAUGED
+
+
+def known_multiplier(gauge: Gauge, r: ParamResult) -> dict[str, Fraction] | str:
+    """``gauge``'s multiplier as a form over ``r``'s `SOLVED` scales, known by construction where it is `_probed`
+    (its declared `multiplier_form`; a zero init's multiplier is ONE), else why none."""
+    if not _probed(gauge):
+        return f"the {gauge.name} gauge's multiplier is not a library gauge's, so it has no form known by construction"
+    return {} if r.sigma is None else dict(type(gauge).multiplier_form)
+
+
+# the optimizers whose lr is the library's `Optimizer.lr`, (mu - alpha) - step_entry: their import-time functions
+KNOWN_STEPS = {Chain: {"lr": Optimizer.lr, "step_entry": Chain.step_entry},
+               Assignment: {"lr": Assignment.lr, "step_entry": Assignment.step_entry}}
+
+
+def _library(optimizer, *methods: str) -> bool:
+    """Whether ``optimizer`` is exactly a `KNOWN_STEPS` class running its import-time ``methods``."""
+    known = KNOWN_STEPS.get(type(optimizer), {})
+    return all(m in known and getattr(getattr(optimizer, m, None), "__func__", None) is known[m] for m in methods)
+
+
+def _less(form: dict[str, Fraction], alpha: dict[str, Fraction]) -> dict[str, Fraction]:
+    return {f: form.get(f, 0) - alpha.get(f, 0) for f in form.keys() | alpha.keys()}
+
+
+def known_lr(optimizer, gauge: Gauge, r: ParamResult) -> dict[str, Fraction] | str:
+    """``optimizer``'s lr under ``gauge`` as a form over ``r``'s `SOLVED` scales, known by construction where the
+    gauge's multiplier alpha is (`known_multiplier`) and the library's own lr and step_entry run (`KNOWN_STEPS`, an
+    `Assignment` delegating to a `Chain` with no manifold) a step of gradient degree 0 that is not weight-relative: its
+    entry reads no solved scale, so lr is mu - alpha. Else why none."""
+    if isinstance(alpha := known_multiplier(gauge, r), str):
+        return alpha
+    if not _library(optimizer, "lr", "step_entry"):
+        return f"the {optimizer.name} optimizer's lr is not the library's, so it has no form known by construction"
+    inner = optimizer
+    if type(optimizer) is Assignment:
+        inner, manifold = optimizer._update(r.param, r.geometry)
+        if manifold is not None or type(inner) is not Chain or not _library(inner, "step_entry"):
+            return "its step is on a manifold or not the library's, so its lr has no form known by construction"
+    if (degree := optimizer.noise_powers(r.param, r.geometry)[0]) != 0:
+        return f"its step has gradient degree {degree}: its lr reads the gradient's scale"
+    if inner._for(r.param, r.geometry).weight_relative:
+        return "its step is weight-relative: its lr reads the weight's scale"
+    return _less({"mu": Fraction(1)}, alpha)
+
+
+def _confirmed(r: ParamResult, value, axes: tuple[str, ...],
+               known: dict[str, Fraction] | str) -> tuple[tuple[Var, Fraction], ...] | str:
+    """The ``known`` form (by construction) as `verification.Reads.form` where the probes confirm it (`_solve_form`),
+    else why none: a probe never establishes a form."""
+    if isinstance(known, str):
+        return known
+    form = tuple((Var(f, r.param.name), c) for f, c in known.items() if c)
+    probed = _solve_form(r, value, axes)
+    if isinstance(probed, str) or set(probed) == set(form):
+        return probed
+    return f"its probed form {probed} is not its form by construction {form}"
 
 
 def _gauged(gauge: Gauge, stated: tuple[Stated, ...], r: ParamResult, axes: tuple[str, ...]) -> dict[str, Reads]:
     """What ``gauge``'s coefficients read: the solve where it says so (`solve_reads`), and ``stated``; their forms over
-    the LP's variables (`_solve_form`, verified along the solve's ``axes``)."""
-    found, reads = {}, solve_reads(gauge)
+    the LP's variables where known by construction (`known_multiplier`) and confirmed (`_confirmed`)."""
+    found, reads, alpha = {}, solve_reads(gauge), known_multiplier(gauge, r)
     values = {"multiplier": gauge.multiplier, "init_std": lambda q: q.sigma - gauge.multiplier(q)}
+    known = {"multiplier": alpha, "init_std": alpha if isinstance(alpha, str) else _less({"sigma": Fraction(1)}, alpha)}
     for c in GAUGED:
         solve = c in reads
-        form = _solve_form(r, values[c], axes) if solve and r.sigma is not None else "it reads no init scale"
+        form = _confirmed(r, values[c], axes, known[c]) if solve and r.sigma is not None else "it reads no init scale"
         found[c] = Reads(solve=solve, rendering=solve, stated=stated, form=form)
     return found
 

@@ -1,6 +1,7 @@
 """The final solve as tagged LPs (`tensor_engine.tagged_solve`): the shadow build is the solve's LP with each sign
 gain's exact shift, every released coefficient renders alike at every vertex of its tags' box, and a premise whose
 failure moves a coefficient stays charged."""
+import copy
 import itertools
 import math
 import statistics
@@ -50,6 +51,12 @@ def frozen_first(act: str = "relu") -> Graph:
     return g
 
 
+def quantity_of(d, tag: str) -> tuple:
+    """The key (`premise_tags.read`'s) of the quantity ``tag`` shifts: `§sign gain i` is the nominal key pass's i-th."""
+    keys = tagged_solve._shadow(d.traced, d.traced.inputs[1], None)[0].keys
+    return keys[int(tag.partition(tagged_solve.SPLIT)[0].removesuffix(TESTED).rsplit(" ", 1)[1])]
+
+
 def form(kind: str, name: str) -> tuple:
     return ((Var(kind, name), Fraction(1)),)
 
@@ -77,7 +84,7 @@ def test_a_reading_reaching_two_terms_shifts_each_on_a_tag_of_its_own():
     on_x = next(row for row in lp.rows if row.form.get(mu) and row.form.get(names.index("F[relu(W0)]")))
     on_dx = next(row for row in lp.rows if row.form.get(mu) and row.form.get(names.index("Dshared[relu(W0)]")))
     assert on_x.shifts.keys() != on_dx.shifts.keys()
-    (quantity,) = {axis.quantities[tag] for tag in (*on_x.shifts, *on_dx.shifts)}       # one reading, two tags
+    (quantity,) = {quantity_of(d, tag) for tag in (*on_x.shifts, *on_dx.shifts)}       # one reading, two tags
     assert quantity[:2] == ("W_out", "sign gain")
     assert all(lp.contracts[tag] == Interval(Fraction(-1, 2), Fraction(0), ("tested-use noncancellation",))
                and tag.partition(tagged_solve.SPLIT)[0].endswith(TESTED) for tag in on_x.shifts)
@@ -215,8 +222,8 @@ def vertices(d) -> list[tuple[dict[str, Fraction], dict[str, str]]]:
     quantity per op here), with the end ("lo" or "hi") each op takes."""
     (axis,) = tagged_solve.tagged_lps(d)
     (lp,) = axis.lps
-    ends = {axis.quantities[tag][0]: (c.lo, c.hi) for tag, c in lp.contracts.items()}
-    assert len({axis.quantities[tag] for tag in lp.contracts}) == len(ends)     # each op's tags: one reading's copies
+    ends = {quantity_of(d, tag)[0]: (c.lo, c.hi) for tag, c in lp.contracts.items()}
+    assert len({quantity_of(d, tag) for tag in lp.contracts}) == len(ends)     # each op's tags: one reading's copies
     return [({op: ends[op][k] for op, k in zip(ends, corner)}, {op: ("lo", "hi")[k] for op, k in zip(ends, corner)})
             for corner in itertools.product((0, 1), repeat=len(ends))]
 
@@ -292,11 +299,13 @@ def test_a_released_coefficient_renders_alike_at_every_box_vertex():
 
 def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
     """Regression: SGD's lr is mu minus its gradient's peak, which the backward pass reads off the downstream sign
-    gains: its form reads `grad_peak`, so it keeps every LP premise, and the low end of W_out's gain moves it."""
+    gains: a step of gradient degree 1 has no form known by construction, so it keeps every LP premise, and the low
+    end of W_out's gain moves it."""
     for depth, sgd in ((1, "W0"), (2, "W1")):
         d = derive_for(wide(depth), mixed(sgd), NO_DESIDERATA)
         rule = rendered(d, mixed(sgd))[sgd]
-        assert rule.verification["lr"].value.narrowed == ("whole solve: it reads the grad_peak",)
+        assert rule.verification["lr"].value.narrowed == (
+            "whole solve: its step has gradient degree 1: its lr reads the gradient's scale",)
         assert COHERENCE in rule.verification["lr"].value.stated
         with world({"W_out": Fraction(-1, 2)}):
             low = derive_for(wide(depth), mixed(sgd), NO_DESIDERATA)
@@ -385,7 +394,7 @@ def test_the_order_and_desiderata_lps_must_both_release_and_render_alike():
 
     def released(found, renderer):
         axis = tagged_solve.AxisLPs(solve.TracedAxis("width", {}, frozenset(), "enforced", {x: 1, y: 1}), found,
-                                    {x: 0, y: 1}, {"§t": ("a",)}, frozenset(SIGN_PREMISES))
+                                    {x: 0, y: 1}, frozenset(SIGN_PREMISES))
         return tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [axis], renderer)
     assert released(lps(Fraction(1), Fraction(0)), form("sigma", "a")) == (
         frozenset(SIGN_PREMISES), "released by test B on width")
@@ -395,7 +404,7 @@ def test_the_order_and_desiderata_lps_must_both_release_and_render_alike():
     order, single = lps(Fraction(0))
     axis = solve.TracedAxis("width", {}, frozenset(), "enforced", {x: 0, y: 1})
     assert tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [tagged_solve.AxisLPs(
-        axis, (order, single), {x: 0, y: 1}, {"§t": ("a",)}, frozenset(SIGN_PREMISES))], form("sigma", "a")) == (
+        axis, (order, single), {x: 0, y: 1}, frozenset(SIGN_PREMISES))], form("sigma", "a")) == (
         frozenset(), "whole solve: width: the order's and the desiderata's optima render it differently (0, 1), and "
                      "a failure world may take either")
 
@@ -407,7 +416,7 @@ def test_a_release_resting_on_an_unstated_given_premise_refuses():
                                TaggedRow({1: Fraction(1)}, Fraction(1), {"§t": Fraction(1)})), (0, 1),
                   {"§t": Interval(Fraction(-1, 2), Fraction(0), ("G",))})
     axis = tagged_solve.AxisLPs(solve.TracedAxis("width", {}, frozenset(), "order", {x: 1, y: 1}), (lp,), {x: 0, y: 1},
-                                {"§t": ("a",)}, frozenset(SIGN_PREMISES))
+                                frozenset(SIGN_PREMISES))
     stated = SimpleNamespace(name="G")
     assert tagged_solve._released(SimpleNamespace(stated=(), param_stated={}), [axis], form("sigma", "a")) == (
         frozenset(), "whole solve: the release rests on G, which the derivation does not state")
@@ -518,24 +527,61 @@ def test_each_gain_reading_s_prerequisite_is_what_its_own_use_states():
         assert {op for op, fan_in, _ in found if not growing(fan_in)} == fixed, found
 
 
-class WidthPart(MultiplierFree):
-    """A multiplier of mu's width exponent alone: an axis projection, which cancels a probe carried on its own axis."""
+def at_low_end() -> Fraction:
+    """mu[W_out]'s width exponent on `frozen_first` in the failure world at the low end of W_out's gain."""
+    with world({"W_out": Fraction(-1, 2)}):
+        return derive_for(frozen_first(), ADAM, NO_DESIDERATA).params["W_out"].mu.get("width")
+
+
+def jumps(r, target: Fraction) -> Mono:
+    """n where W_out's mu, its formal axes dropped, has width exponent ``target``, else 1: constant under every probe
+    and +-1 move, not affine."""
+    hit = r.param.name == "W_out" and r.mu is not None and without_axes(r.mu, tagged_solve.FORMAL).get("width") == target
+    return Mono.of(width=1) if hit else ONE
+
+
+class Jumping(MultiplierFree):
+    def __init__(self, target: Fraction):
+        self.target = target
 
     def multiplier(self, r):
-        return ONE if r.mu is None else r.mu - without_axes(r.mu, "width")
+        return jumps(r, self.target)
 
 
-def test_a_form_the_probes_cannot_verify_keeps_the_solve():
-    """Regression: `WidthPart`'s multiplier reads mu[W_out] though its probe cancels; moving mu along width moves it,
-    so its form is not verified and it keeps every premise, and W_out's gain at its low end moves it."""
-    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
-    rule = parameterize(d, ADAM, WidthPart())["W_out"]
-    (note,) = rule.verification["multiplier"].value.narrowed
-    assert note.startswith("whole solve: its form is not verified: mu moved by 1 along width")
-    assert COHERENCE in rule.verification["multiplier"].value.stated
-    with world({"W_out": Fraction(-1, 2)}):
-        low = derive_for(wide(1), ADAM, NO_DESIDERATA)
-    assert parameterize(low, ADAM, WidthPart())["W_out"].multiplier != rule.multiplier
+class JumpingLr(type(ADAM)):
+    contract_key = "jumping lr@1"
+
+    def lr(self, r, alpha):
+        return jumps(r, self.target)
+
+
+def test_a_renderer_without_a_form_known_by_construction_keeps_the_solve():
+    """Regression: a gauge or an optimizer's lr that is not the library's has no form known by construction, so it
+    keeps every premise: probes cannot establish one (`Jumping` reads constant under each), and W_out's gain at its low
+    end moves what it renders."""
+    target = at_low_end()
+    optimizer = copy.copy(ADAM)
+    optimizer.__class__, optimizer.target = JumpingLr, target
+    for gauge, c, using in ((Jumping(target), "multiplier", ADAM), (MultiplierFree(), "lr", optimizer)):
+        d = derive_for(frozen_first(), using, NO_DESIDERATA)
+        assert d.params["W_out"].mu.get("width") != target
+        rule = parameterize(d, using, gauge)["W_out"]
+        (note,) = rule.verification[c].value.narrowed
+        assert note.startswith("whole solve: the ") and note.endswith("has no form known by construction"), note
+        assert COHERENCE in rule.verification[c].value.stated
+        with world({"W_out": Fraction(-1, 2)}):
+            low = derive_for(frozen_first(), using, NO_DESIDERATA)
+        assert getattr(parameterize(low, using, gauge)["W_out"], c) != getattr(rule, c)
+
+
+def test_a_known_form_the_probes_contradict_keeps_the_solve(monkeypatch):
+    """The probes confirm a form known by construction, never establish it: a wrong declaration keeps the solve."""
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    assert rendered(d, ADAM)["W0"].verification["init_std"].value.narrowed == ("released by test B on width",)
+    monkeypatch.setattr(MultiplierFree, "multiplier_form", (("mu", Fraction(1)),))
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    (note,) = rendered(d, ADAM)["W0"].verification["init_std"].value.narrowed
+    assert note.startswith("whole solve: its probed form") and " is not its form by construction " in note, note
 
 
 def test_a_release_frees_only_what_every_reading_names():
@@ -544,7 +590,7 @@ def test_a_release_frees_only_what_every_reading_names():
     lp = TaggedLP(("x",), (TaggedRow({0: Fraction(1)}, Fraction(1)),), (0,))
 
     def axis(name, premises):
-        return tagged_solve.AxisLPs(solve.TracedAxis(name, {}, frozenset(), "order", {x: 1}), (lp,), {x: 0}, {},
+        return tagged_solve.AxisLPs(solve.TracedAxis(name, {}, frozenset(), "order", {x: 1}), (lp,), {x: 0},
                                     frozenset(premises))
     d = SimpleNamespace(stated=(), param_stated={})
     assert tagged_solve._released(d, [axis("width", "AB"), axis("depth", "B")], form("sigma", "a")) == (
