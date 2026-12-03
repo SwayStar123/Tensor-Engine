@@ -484,8 +484,6 @@ class RowLaw:
         """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
         (row letter, key letters) is one row's weights at those keys, rows of different groups independent; `enclose`'s
         value, refused past `BUDGET`."""
-        if any(len(keys) > self.degree for _, keys in groups):
-            raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
         value, error, _ = self.enclose(groups, operands, out)
         if not np.all(error <= BUDGET * np.abs(value).max(initial=0.0)):
             raise QuadratureRefused(f"expectation of {groups} under the row law: the moment tables' widths reach "
@@ -494,9 +492,11 @@ class RowLaw:
         return value
 
     def enclose(self, groups, operands, out: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """`expect`'s value unchecked, a bound on its error from the tables' widths and its terms' absolute sum: each
-        pattern's kappas are summed three ways along a stacking letter, at their midpoints, and with |operands| at
-        |midpoint| + half-width and at |midpoint| (the absolute sum; the two's difference is the bound)."""
+        """`expect`'s value before its budget check, a bound on its error from the tables' widths and its terms'
+        absolute sum: each pattern's kappas are summed three ways along a stacking letter, at their midpoints, and with
+        |operands| at |midpoint| + half-width and at |midpoint| (the absolute sum; the two's difference is the bound)."""
+        if any(len(keys) > self.degree for _, keys in groups):
+            raise ValueError(f"expectation of {groups} reads more than {self.degree} weights of a row")
         used = set(out).union(*(s for _, s in operands), *(row + keys for row, keys in groups))
         stack = min(set(string.ascii_letters) - used)
         extent = {letter: np.shape(a)[i] for a, s in operands for i, letter in enumerate(s)}
