@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import float_intervals, softmax_moments
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.errors import QuadratureRefused, RoundingModeError
-from tensor_engine.float_intervals import Box, log_one_minus, one_minus_exp
+from tensor_engine.float_intervals import Box, log_one_minus, one_minus_exp, positive_inner, positive_sum
 from tensor_engine.softmax_moments import BUDGET, Certified, Row, moment, power_sum
 from tests import bands
 
@@ -72,6 +72,17 @@ def test_the_indeterminate_end_forms_take_their_interval_values():
     for function in (Box.exp, Box.log):
         with pytest.raises(ValueError, match="NaN"):
             function(box(0.0, np.nan))
+
+
+def test_sums_whose_lower_float_sum_overflows_keep_an_enclosure():
+    """`positive_sum` / `positive_inner` past the largest float: a finite lower end (the largest term, or 0) and an
+    upper end of inf around the exact sum."""
+    terms = [1e308, 1e308, 5e307]
+    found = positive_sum(Box.of(np.array(terms)))
+    assert np.isfinite(found.lo) and Fraction(float(found.lo)) <= sum(map(Fraction, terms)) and found.hi == np.inf
+    inner = positive_inner(Box.of(np.array([terms])), Box.of(np.array([[2.0, 2.0, 2.0]])))
+    exact = sum(Fraction(t) * 2 for t in terms)
+    assert np.isfinite(inner.lo).all() and Fraction(float(inner.lo[0, 0])) <= exact and inner.hi[0, 0] == np.inf
 
 
 def _series_arguments() -> dict:
