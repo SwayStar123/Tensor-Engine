@@ -193,7 +193,7 @@ PLANTS = {
         raises=FloatingPointError),
     "tensor_engine.validate:pool_output_floor": Plant(lambda: pools._checked(cancelling=True)[0],
                                                        lambda: pools._checked()[0]),
-    "tensor_engine.validate:_premised_values": tuple(Plant(lambda f=f: pools._checked(output_factor=f)[0],
+    "tensor_engine.validate:_premised_values": tuple(Plant(lambda f=f: pools._checked(output=lambda x: f * x)[0],
                                                            lambda: pools._checked()[0]) for f in (1e-3, math.nan)),
     "tensor_engine.validate:_on_base_build": Plant(
         lambda: _base_build_reading(2), lambda: _base_build_reading(1),
