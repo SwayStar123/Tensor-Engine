@@ -235,7 +235,8 @@ GRAM_CONCENTRATION = Stated(
     "vanishing cross terms, no duplicated uses, and no rare high-energy steps carrying the mean energy), so 1/P_eff = "
     "E_Q[d'G^2d / (d'Gd tr G)], bounded and continuous at I / M, tends to 1/T (T the routed count); in P-probability "
     "alone does not suffice (G = diag(1, n) with probability 1/n carries Q-mass near 1/3: P_eff 3/2 for T = 2); "
-    "scale-free, so a gain uniform across the uses keeps it; structure can only refuse it (`refused`)")
+    "scale-free, so a gain uniform across the uses and drawn independently of the data keeps it; structure can only "
+    "refuse it (`refused`)")
 
 
 def refused(graph, op, init: dict) -> str | None:
@@ -308,7 +309,9 @@ def _uniform_gain(op) -> bool:
     if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.zero_init
             or p.pretrained is not None or "parameter_map" in op.attrs):
         return False
-    return all(d.extent == 1 for d in p.shape) or p.init_law == "const" or (p.init_law is None and rule.constant_param)
+    single = all(d.extent == 1 for d in p.shape)
+    constant = p.init_law == "const" or (p.init_law is None and rule.constant_param)
+    return single or constant
 
 
 def _copies(op) -> bool:
