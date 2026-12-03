@@ -524,8 +524,20 @@ def test_declared_forms_are_the_executed_functions_and_derivatives(name):
             _agrees([wrong(v) for v in x], _executed(name, x), x)
 
 
-MOMENTS = [(name, which, r) for name in REFERENCES["moments"] for which in "fd"
-           for r in (0.01, 0.3, 1.0, 3.0, 30.0)]
+def _grid():
+    from tests.constant_references import grid
+    return grid()
+
+
+MOMENTS = _grid()[1]
+
+
+def test_the_references_hold_the_generators_grid():
+    """The JSON holds exactly the generator's grid (`constant_references.grid`): no entry missing or left over."""
+    kernels, moments = _grid()
+    assert sorted(REFERENCES["kernels"]) == sorted(f"{n} {w} {r!r} {rho!r}" for n, w, r, rho in kernels)
+    assert sorted((n, k) for n, entries in REFERENCES["moments"].items() for k in entries) == \
+        sorted((n, f"{w} {r!r}") for n, w, r in moments)
 
 
 @pytest.mark.parametrize("name,which,r", MOMENTS)
