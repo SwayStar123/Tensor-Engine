@@ -86,7 +86,7 @@ def _with_terms(claim, terms):
     return replace(claim, terms=terms)
 
 
-def _graph(memory=None, l2=True, erase=True):
+def _graph(memory=None, l2=True, erase=True, beta=True):
     g = Graph(seq=Mono.of(seq=1))
     d, heads, dk, dv, hv = g.dim("d", width=1), g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1), \
         g.dim("hv", width=1)
@@ -95,7 +95,7 @@ def _graph(memory=None, l2=True, erase=True):
     if l2:
         q, k = (g.norm(t, f"{t.name}_l2", gain=False, over=(dk,), kind="l2") for t in (q, k))
     v = g.linear(h, (heads, dv), "W_v")
-    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
@@ -106,7 +106,8 @@ def _graph(memory=None, l2=True, erase=True):
 def test_a_named_inputs_readings_sit_on_its_rows():
     """Roles naming inputs by slot (``in_k:``, ``dx_beta``) or behind a variant (``bounded_decay: dx0``) place a
     reading on that input's gradient row, and on the change row only where each change it reads is live (the data
-    input's is not); a role naming no operand raises; every charged reading reaches the key projection's rule."""
+    input's is not); an entry naming an absent slot is not the op's and sits on no row; every charged reading reaches
+    the key projection's rule."""
     from tensor_engine.claims.attainment import operand_names
     from tensor_engine.solve import _entry_rows, _init_structure
     g = _graph()
@@ -120,9 +121,9 @@ def test_a_named_inputs_readings_sit_on_its_rows():
     assert _entry_rows(d, ("delta_rule", "delta", "", 0, "dx_beta+2*gain-x_beta"), op) == [("delta", "o")]
     assert _entry_rows(d, ("act", "delta", "", 0, "bounded_decay: dx0"), decay) == [("delta", "decay")]
     assert _entry_rows(d, ("linear", "delta", "", 0, "dx0"), embed) == []
-    for role in ("in_z: g", "dx_z+gain"):
-        with pytest.raises(ValueError, match="names no"):
-            _entry_rows(d, ("delta_rule", "backward" if ":" in role else "delta", "", 0, role), op)
+    no_beta = next(o for o in _graph(beta=False).ops if o.kind == "delta_rule")
+    for direction, role in (("backward", "in_beta: g+x_k"), ("delta", "dx_beta+gain"), ("delta", "dx_k+x_beta")):
+        assert _entry_rows(d, ("delta_rule", direction, "", 0, role), no_beta) == [], role
     charged = _init_structure(g, {name for name, s in d.scales.items() if s.sigma is None}).charged()
     assert charged and set(charged) <= set(parameterize(d, ADAM)["W_k"].assumes)
 

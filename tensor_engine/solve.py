@@ -2649,22 +2649,22 @@ def downstream(graph: Graph, starts) -> set[Tensor]:
 def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
     """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys, its role read as `attainment.symbols`
     names operands: its forward row; its change row where each change it reads (``dx<name>``, ``mu``) is live; the
-    gradient of the input its backward role names (``in<name>:``; every input's without one); its parameter's row."""
+    gradient of the input its backward role names (``in<name>:``; every input's without one); its parameter's row.
+    None for an entry naming an operand op lacks (an absent optional slot's): it is not a term of op's rules."""
     direction, out, names = key[1], op.output.name, operand_names(op)
     role = key[4].removeprefix(role_prefix(op))
+    head, named, terms = role.partition(": ")
+    tokens = [token.rpartition("*")[2] for token in re.split("[+-]", terms if named else role)]
+    if any(token[token.startswith("dx") + 1:] not in names for token in tokens if token.startswith(("x", "dx"))):
+        return []
     if direction == "forward":
         return [("forward", out)]
     if direction == "param_activation":
         return [] if op.param is None else [("param", op.param.name)]
     if direction == "backward":
-        head, named, _ = role.partition(": ")
-        found = [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
-        if not found:
-            raise ValueError(f"{op.output.name}: backward role {key[4]!r} names no input of {names}")
-        return found
+        return [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
     assert direction == "delta", key
-    return [("delta", out)] if all(_change_live(d, op, names, token.rpartition("*")[2])
-                                   for token in re.split("[+-]", role)) else []
+    return [("delta", out)] if all(_change_live(d, op, names, token) for token in tokens) else []
 
 
 def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> bool:
@@ -2672,11 +2672,7 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     changes; any other token reads no change."""
     if token == "mu":
         return op.param is not None and op.param.trainable
-    if not token.startswith("dx"):
-        return True
-    if token[2:] not in names:
-        raise ValueError(f"{op.output.name}: change token {token!r} names no operand of {names}")
-    return d.delta.get(rules.operands(op)[names.index(token[2:])].name) is not None
+    return not token.startswith("dx") or d.delta.get(rules.operands(op)[names.index(token[2:])].name) is not None
 
 
 def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
