@@ -1763,13 +1763,17 @@ def test_the_premises_are_read_on_the_trained_forward(tmp_path, monkeypatch):
 @pytest.mark.parametrize("seed", [7, 8])
 def test_a_resume_carries_only_its_own_draws_evidence(tmp_path, monkeypatch, seed):
     """A checkpoint carries its run's init read with its provenance (seed, code, init digest): a run of the same draw
-    resumes from it; one at another seed (whose draw the evidence is not about) refuses before training on it."""
+    resumes from it at 2x the base width; one at another seed (whose draw the evidence is not about) refuses before
+    training on it."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     monkeypatch.setattr(train, "_prune", lambda run, final: None)    # its final checkpoint is resumed below
     _write_data(tmp_path)
-    _deepseek_run(tmp_path, "deepseek-first")
-    cfg, path = _tiny_config(tmp_path, f"deepseek-resumed-{seed}", "deepseek", seed=seed)
-    shutil.copytree(tmp_path / "runs" / "deepseek-first" / "ckpt", tmp_path / "runs" / cfg.name / "ckpt")
+    _deepseek_run(tmp_path, "deepseek-base")
+    _deepseek_run(tmp_path, "deepseek-first", width=128)
+    cfg, path = _tiny_config(tmp_path, f"deepseek-resumed-{seed}", "deepseek", width=128, seed=seed)
+    first, resumed = tmp_path / "runs" / "deepseek-first", tmp_path / "runs" / cfg.name
+    shutil.copytree(first / "ckpt", resumed / "ckpt")
+    shutil.copy(first / "log.jsonl", resumed / "log.jsonl")
     if seed == 7:
         assert train_main(path) == 0
         return
