@@ -14,8 +14,8 @@ from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import (SIGN_LAW, EffectivePositions, ceiling, collisions, declared,
-                                             from_kernels, gaussian)
+from tensor_engine.effective_positions import (SIGN_LAW, EffectivePositions, collisions, declared, from_kernels,
+                                             gaussian)
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.update_norms import Clipped, UnitRMS
