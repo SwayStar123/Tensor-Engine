@@ -47,6 +47,12 @@ Todo O14, review of #538.
 - **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised
   W_res deviation probe was always a refusal (its deviation map is not extractable), so its reach is now mixed and
   its `CYCLE_RATE` reading is gone.
+- **A row's crossover law is its own reading's.** A forward row measured before any step is the init reading's (each
+  zero-init parameter exactly zero). The gate and the coordinate check read its reach off the trained sweep, which
+  gave a zero-init write's stream a lowering allowance its init value has not (Codex, #538). The init reading now
+  lists and probes its crossovers in its limit: a vanishing term is no term, a rising one refuses. An eps-free divisor
+  of a vanishing moment has no init reading (eps dominates at every size, the old reading was order one): every row
+  read off it is undetermined.
 
 ## 2026-12-01 — Stream loops solved, not capped: the caps were never reached, a counter could loop, mHC's deviation map is not extractable
 
