@@ -7165,7 +7165,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if any(top[p] is not None and v is None for p, v in _leaves(streams).items()):
             return None
         try:
-            _least_fixed_point(sweep, streams, {p for p, v in _leaves(streams).items() if v is not None}, solve=False)
+            _least_fixed_point(sweep, streams, {p for p, v in _leaves(streams).items() if v is not None}, ceiling)
             results = sweep(ceiling, checking)
         except (NotUniform, Unsolved, ScaleTooComplex):
             return None
@@ -7226,20 +7226,21 @@ def _outcome(error: Exception) -> Unreached:
     return Unreached(f"are refused: no exact least fixed point: {error}", REFUSED)
 
 
-def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) -> dict:
-    """The limit of ``sweep``'s orbit from the iterate ``streams``: its least fixed point above it (nothing is claimed
-    of fixed points below), in the changes at the paths ``solved``, the others held (``solve`` False: ``streams``,
-    once the checks hold). ``sweep(state, False)``: its certifying context, its readings, the next state.
-    Run: one sweep of the state b + s (b a monomial floor of each solved change, s its `exponents.free` axis,
-    requirements off, which only record issues): the map and the readings on every state above b, each read alike on
-    all of them or `NotUniform`.
-    Must hold: the map certified, with the same live leaves; the iterate below its sweep; the system
+def _least_fixed_point(sweep, streams: dict, solved: set, ceiling: dict | None = None) -> dict:
+    """The limit of ``sweep``'s orbit from the iterate ``streams`` (its least fixed point above it: nothing is claimed
+    of fixed points below), in the changes at the paths ``solved``, the others held; given a ``ceiling`` (a pre-fixed
+    point above the iterate), ``streams`` once the orbit is shown to stay below it. ``sweep(state, False)``: its
+    certifying context, its readings, the next state.
+    Run: one sweep of b + s (b a monomial floor of each solved change, s its `exponents.free` axis; requirements
+    off, which only record issues): the map and the readings on every state above b, each read alike on all of them
+    or `NotUniform`.
+    Must hold: the map certified, its live leaves unchanged; the iterate below its sweep; the system
     s -> max(iterate, sweep) monotone (`fixpoint.check_monotone`); the sweep of every state between the iterate and
-    the solution above the iterate (of every state above the iterate, for a derived divergence or jump and for
-    ``solve`` False); and, where the state is read at a bound (``solve`` False, a threshold inside
-    `fixpoint.bounded`), every reading nondecreasing in the state.
-    Then the system's orbit from the iterate is the sweep's and rises to the solution, and a bound of the state
-    bounds each reading. Else refused (`Unsolved`: `FALLS`, `READS_FALL`, the solver's reason)."""
+    the solution (the ceiling) above the iterate (`FALLS`; of every state above the iterate, for a derived divergence
+    or jump); and, where the state is read at a bound (the ceiling, a threshold inside `fixpoint.bounded`), every
+    reading there at least its reading on each state between the iterate and it (`READS_FALL`).
+    Then the system's orbit from the iterate is the sweep's and rises to the solution; a bound of the state bounds
+    each reading at the limit. Else `Unsolved`."""
     current = _leaves(streams)
     solved = sorted(solved, key=str)        # the elimination order: deterministic
     axes = {path: f":free {len(sweeping())}.{i}" for i, path in enumerate(solved)}
@@ -7258,12 +7259,14 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
         mapped = _leaves(swept_state)
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
 
-        def stays(upto: dict | None) -> bool:
-            """Whether the sweep of every state from the iterate up (to ``upto``, if given) is above the iterate."""
+        def upward(upto: dict | None) -> dict:
+            """Every state from the iterate up (to ``upto``, if given), by free axis."""
             reach = {axis: s + Mono.of(**{axis: 1}) for axis, s in at_iterate.items()}
-            if upto is not None:
-                reach = {axis: mono_min([s, upto[axis]]) for axis, s in reach.items()}
-            return all(current[p].le(substituted(mapped[p], reach)) for p in solved)
+            return reach if upto is None else {axis: mono_min([s, upto[axis]]) for axis, s in reach.items()}
+
+        def stays(upto: dict | None) -> bool:
+            """Whether the sweep of each of those states is above the iterate."""
+            return all(current[p].le(substituted(mapped[p], upward(upto))) for p in solved)
         with uncapped():        # the map's scales, as the pass's
             if not swept_ctx.certified_map:
                 refused = "the sweep is not the engine's propagation: its map is not certified"
@@ -7274,11 +7277,15 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
                 refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
             else:
                 system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
-                if not solve:
+                if ceiling is not None:
                     fixpoint.check_monotone(system)
-                    if stays(None) and _rising(readings, axes.values()):
+                    top = {axes[p]: _leaves(ceiling)[p] - base[p] for p in solved}
+                    if not stays(top):
+                        refused = FALLS
+                    elif not _at_most(readings, upward(top), top):
+                        refused = READS_FALL
+                    else:
                         return streams
-                    refused = READS_FALL if stays(None) else FALLS
                 else:
                     bounds = fixpoint.bounds()
                     mark = None if bounds is None else len(bounds)
@@ -7286,7 +7293,7 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
                         found = fixpoint._stream_solve(system, base)
                         if not stays(found):
                             refused = FALLS
-                        elif mark is not None and len(bounds) > mark and not _rising(readings, axes.values()):
+                        elif mark is not None and len(bounds) > mark and not _at_most(readings, upward(found), found):
                             refused = READS_FALL
                     except (Diverges, Jumps) as error:      # the system's, the orbit's only while it stays
                         if stays(None):
@@ -7311,17 +7318,18 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
 # `_least_fixed_point`'s refusals: the solved system is not shown to be the sweep's map on the orbit (the states
 # checked hold the orbit, which need not visit the one that falls); a bound of the state bounds no such reading
 FALLS = "the sweep of a state the solve must cover above the iterate falls below the iterate"
-READS_FALL = "a reading of the sweep falls as the state rises, so the state's bound bounds no reading"
+READS_FALL = "a reading of the sweep is not shown to be at most its reading at the state's bound: no bound of it"
 
 
-def _rising(readings, axes) -> bool:
-    """Whether no scale among ``readings`` (nested dicts, lists and tuples; None: no reading) has a monomial falling
-    in one of ``axes``. A reading of any other type is not known to rise: False."""
+def _at_most(readings, states: dict, top: dict) -> bool:
+    """Whether every scale among ``readings`` (nested dicts, lists and tuples; None: no reading), read on each of
+    ``states`` (free axis -> its range), is at most its reading at ``top``. A reading of any other type is not known
+    to be: False."""
     if isinstance(readings, (Mono, Envelope)):
-        return not any(m.get(axis) < 0 for m in fixpoint._monomials(readings) for axis in axes)
+        return substituted(readings, states).le(substituted(readings, top))
     if isinstance(readings, dict):
         readings = tuple(readings.values())
-    return readings is None or isinstance(readings, (list, tuple)) and all(_rising(r, axes) for r in readings)
+    return readings is None or isinstance(readings, (list, tuple)) and all(_at_most(r, states, top) for r in readings)
 
 
 def _floor(x) -> Mono:

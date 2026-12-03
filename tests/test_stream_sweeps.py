@@ -548,48 +548,58 @@ def test_a_fall_between_the_orbits_points_is_refused_without_calling_it_reached(
     assert ctx.unreached[why] == solve.REFUSED and solve.FALLS in why and "reach" not in solve.FALLS
 
 
-@pytest.mark.parametrize("falling", [False, True])
-def test_a_reading_falling_in_the_state_is_not_read_at_the_states_bound(monkeypatch, falling):
+@pytest.mark.parametrize("kind", ["rising", "humped", "falling"])
+def test_a_reading_falling_in_the_state_is_not_read_at_the_states_bound(monkeypatch, kind):
     """The stream sweep x -> max(1, min(x w / d, w^10)) jumps (w^10 where w > d, 1 elsewhere); inside
-    `fixpoint.bounded` it is read at its threshold w^10, above the limit where w <= d. A reading rising with x (z = x)
-    is bounded by its value there; one falling with x (z = w^10 / x, which is w^10 at the limit where w = d) is not:
-    refused, the bound unread."""
+    `fixpoint.bounded` it is read at its threshold w^10, above the limit where w <= d. A reading at most its value
+    there on every state up to it (`_reading`'s rising and humped ones) is bounded by it; one falling with x
+    (w^10 / x, which is w^10 at the limit where w = d) is not: refused, the bound unread."""
     def stream_pass(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, *rest):
         x = streams["s"]["c"] if streams else ONE
         ctx = SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
         after = mono_max([ONE, mono_min([x + n(width=1, depth=-1), n(width=10)])])
-        return ctx, {"z": n(width=10) - x if falling else x}, {}, {"s": {"c": after}}
+        return ctx, {"z": _reading(kind, x, n(width=10))}, {}, {"s": {"c": after}}
     monkeypatch.setattr(solve, "_pass", stream_pass)
     with fixpoint.bounded() as raised:
         ctx, fwd, _, _ = solve._sweep_changes(conformance_graph(), {}, Assumptions(), {}, None, {},
                                               weak=(set(), set()))
-    if falling:
+    if kind == "falling":
         (why,) = ctx.unsettled
         assert ctx.unreached[why] == solve.REFUSED and solve.READS_FALL in why and raised == []
     else:
-        assert ctx.settled and fwd == {"z": n(width=10)} and len(raised) == 1
+        assert ctx.settled and fwd == {"z": _reading(kind, n(width=10), n(width=10))} and len(raised) == 1
 
 
-@pytest.mark.parametrize("falling", [False, True])
-def test_a_reading_falling_in_the_state_is_not_read_at_a_ceiling(monkeypatch, falling):
+def _reading(kind: str, x, top):
+    """A reading of the state x in width exponents: "rising" (x); "falling" (``top`` / x); "humped",
+    max(min(x, n^3 / x), min(x^2 / n, n^2)), which rises (slopes 1, then 2) and stays at n^2 though one of its
+    pieces falls."""
+    w = n(width=1)
+    return {"rising": x, "falling": top - x,
+            "humped": mono_max([mono_min([x, w * 3 - x]), mono_min([x * 2 - w, w * 2])])}[kind]
+
+
+@pytest.mark.parametrize("kind", ["rising", "humped", "falling"])
+def test_a_reading_falling_in_the_state_is_not_read_at_a_ceiling(monkeypatch, kind):
     """The stream sweep x -> max(x, w + x/2) (limit 2w), its exact solve refused (planted), inside `fixpoint.bounded`
-    with the ceiling 3w, a pre-fixed point: a reading rising with x (z = x) is read there as a bound; one falling with
-    x (z = w^3 / x, w at the limit and 1 at the ceiling) is not: unsettled, no bound recorded."""
+    with the ceiling 3w, a pre-fixed point: a reading at most its value there on every state up to it (`_reading`'s
+    rising and humped ones) is read there as a bound; one falling with x (w at the limit, 1 at the ceiling) is not:
+    unsettled, no bound recorded."""
     w = n(width=1)
 
     def stream_pass(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, *rest):
         x = streams["s"]["c"] if streams else ONE
         ctx = SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
-        return ctx, {"z": w * 3 - x if falling else x}, {}, {"s": {"c": mono_max([x, w + x / 2])}}
+        return ctx, {"z": _reading(kind, x, w * 3)}, {}, {"s": {"c": mono_max([x, w + x / 2])}}
     monkeypatch.setattr(solve, "_pass", stream_pass)
     monkeypatch.setattr(solve, "_solved", lambda *args: fixpoint.Unsolved("planted"))
     with fixpoint.bounded() as raised:
         ctx, fwd, _, _ = solve._sweep_changes(conformance_graph(), {}, Assumptions(), {}, None, {},
                                               weak=(set(), set()), ceiling={"s": {"c": w * 3}})
-    if falling:
+    if kind == "falling":
         assert not ctx.settled and raised == []
     else:
-        assert ctx.settled and fwd == {"z": w * 3} and len(raised) == 1
+        assert ctx.settled and fwd == {"z": _reading(kind, w * 3, w * 3)} and len(raised) == 1
 
 
 def test_a_bound_read_by_the_solve_of_the_round_is_refused(monkeypatch):

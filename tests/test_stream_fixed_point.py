@@ -456,11 +456,10 @@ def _halving(x, y):
 
 
 def _solve_refused(monkeypatch):
-    """`solve._least_fixed_point` refuses every solve; its map check (``solve=False``) runs."""
+    """`solve._least_fixed_point` refuses every solve; its map check below a ceiling runs."""
     real = solve._least_fixed_point
-    monkeypatch.setattr(solve, "_least_fixed_point",
-                        lambda sweep, streams, solved, solve=True: _refused() if solve else real(sweep, streams, solved,
-                                                                                                  solve=False))
+    monkeypatch.setattr(solve, "_least_fixed_point", lambda sweep, streams, solved, ceiling=None: (
+        _refused() if ceiling is None else real(sweep, streams, solved, ceiling)))
 
 
 @pytest.mark.parametrize("ceiling, bounded, settled", [({"x": n(width=3), "y": n()}, True, True),
@@ -527,19 +526,19 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
 
 @pytest.mark.parametrize("writes, y, monotone", [(_halving, n(), True), (_non_monotone_held, n(width=1), False)])
 def test_the_ceiling_s_map_check_refuses_a_sweep_that_is_not_monotone(writes, y, monotone):
-    """`above`'s check (`solve._least_fixed_point` without the solve) above the iterate x = 3/2, y = 1: `_halving`'s
-    map is monotone; `_non_monotone_held`'s y decreases in x past 2, so a ceiling is never read on it (y: each one's
-    own floor)."""
+    """`above`'s check (`solve._least_fixed_point` below a ceiling, x = 3) above the iterate x = 3/2, y = 1:
+    `_halving`'s map is monotone; `_non_monotone_held`'s y decreases in x past 2, so a ceiling is never read on it
+    (y: each one's own floor)."""
     def sweep(state, checking):
         x, y = writes(state["s"]["x"], state["s"]["y"])
         return SweepContext(issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
     streams = {"s": {"x": n(width="3/2"), "y": y}}
-    paths = set(solve._leaves(streams))
+    paths, ceiling = set(solve._leaves(streams)), {"s": {"x": n(width=3), "y": y}}
     if monotone:
-        assert solve._least_fixed_point(sweep, streams, paths, solve=False) == streams
+        assert solve._least_fixed_point(sweep, streams, paths, ceiling) == streams
     else:
         with pytest.raises(fixpoint.Unsolved, match="not monotone"):
-            solve._least_fixed_point(sweep, streams, paths, solve=False)
+            solve._least_fixed_point(sweep, streams, paths, ceiling)
 
 
 def test_inside_bounded_a_solve_that_bounded_nothing_must_be_a_fixed_point(monkeypatch):

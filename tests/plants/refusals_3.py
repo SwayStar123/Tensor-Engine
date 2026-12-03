@@ -1044,7 +1044,7 @@ def _dipping(state):
 
 
 def _least(**sweep):
-    return solve._least_fixed_point(_sweep_to(**sweep), _STREAMS, {("s", "c")}, solve=False)
+    return solve._least_fixed_point(_sweep_to(**sweep), _STREAMS, {("s", "c")}, {"s": {"c": Mono.of(width=3)}})
 
 
 def _least_solved(falling: bool):
