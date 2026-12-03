@@ -213,9 +213,10 @@ SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
 
 @pytest.mark.parametrize("case", SLOT_CASES)
 def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
-    """Conditional on `SPREAD_POOLING` where an output the loss reads has several live slots: a block of several, or
-    overlap over growing output positions, one past the first read (the first's previous half is padding)."""
-    from tensor_engine.assumptions import SPREAD_POOLING
+    """Conditional on `SPREAD_POOLING_DERIVATIVE` where an output the loss reads has several live slots: a block of
+    several, or overlap over growing output positions, one past the first read (the first's previous half is
+    padding)."""
+    from tensor_engine.assumptions import SPREAD_POOLING_DERIVATIVE
     from tensor_engine.claims import attainment
     from tensor_engine.onset import zero_at_init
     *built, several = SLOT_CASES[case]
@@ -225,7 +226,7 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
         how, detail = C.ATTAINS_ENTRIES[key].split(": ", 1)
         assert attainment.gated(key, (how, detail), lambda: init.met(out.producer))[0] == (
             "conditional" if several else "upper_only"), key
-    assert (out.producer in {op for _, op in init.charged().get(SPREAD_POOLING, ())}) is several
+    assert (out.producer in {op for _, op in init.charged().get(SPREAD_POOLING_DERIVATIVE, ())}) is several
 
 
 @pytest.mark.parametrize("positions", [1, 4, 16])
@@ -240,14 +241,31 @@ def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
 
 
 @pytest.mark.parametrize("case", SLOT_CASES)
-def test_the_pools_spread_premise_is_exported_on_the_rules_reading_its_derivative(case):
-    """`SPREAD_POOLING` is in `Rule.assumes` of the parameters before a pool charging it, never of W_out after it."""
-    from tensor_engine.assumptions import SPREAD_POOLING
+def test_the_pools_spread_premises_are_exported_on_the_rules_reading_its_rows(case):
+    """The weight bound (`SPREAD_POOLING`) is in `Rule.assumes` of every stepped rule reading the pool's rows, W_out's
+    included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
+    each, W_out's through its training-scale gradient reading the pooled change."""
+    from tensor_engine.assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
     block, overlap, seq, compressed, read, several = SLOT_CASES[case]
     found = parameterize(derive_for(_pool_graph(block, overlap, seq, compressed, read)[0], ADAM), ADAM)
-    for name, charged in (("W_z", several), ("W_v", several), ("W_h", several or compressed)):
-        assert (SPREAD_POOLING in found[name].assumes) is charged, name
-    assert SPREAD_POOLING not in found["W_out"].assumes
+    for name in ("W_h", "W_v", "W_out"):
+        assert SPREAD_POOLING in found[name].assumes, name
+    for name in ("W_h", "W_v", "W_z", "W_out"):
+        assert (SPREAD_POOLING_DERIVATIVE in found[name].assumes) is (several or compressed), name
+
+
+def test_values_pooled_by_fixed_logits_rest_on_the_weight_bound_alone():
+    """Fixed logits and no bias: no derivative row of the pool is live (no logits' change, no bias), so W_v's rule
+    carries the weight bound (`SPREAD_POOLING`) and not the derivative premise."""
+    from tensor_engine.assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
+    g = Graph()
+    d = g.dim("d", width=1)
+    values = g.linear(g.linear(g.input("h", g.dim("vocab")), d, "W_h"), d, "W_v")
+    pooled = g.pool(values, g.input("z", d, encoding="dense"), g.dim("block", base_size=4), "pooled", bias=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("W_h", "W_v", "W_out"):
+        assert SPREAD_POOLING in found[name].assumes and SPREAD_POOLING_DERIVATIVE not in found[name].assumes, name
 
 
 def test_convex_mean_plus_noise_exactly_on_a_finite_space():

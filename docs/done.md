@@ -2293,7 +2293,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **MoE routers' gradients attained under their stated spread (2026-12-02).** The block softmax's derivative (feature_softmax,
   pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
   are now conditional on that premise, stated per weight (each in [a/n, b/n]; a logit RMS rate is not enough) with
-  each mapped signal not concentrated on its mean (over a pool's live slots), exported on the rules upstream of the op,
-  and withheld over one member or slot (overlap counts only over a growing sequence); `test_damped`'s W_z check
-  passes. Now two-sided, the joint router's sharp-base change along the width is a listed
+  each mapped signal not concentrated on its mean (over a pool's live slots) a separate derivative premise, withheld
+  over one member or live slot (overlap counts only past the first output the loss reads). Each reading and an op's
+  per-row premise (`row_stated`: the weight bound) is exported on the rules reading its rows (`rests_on`'s closure;
+  over-inclusive, O32); `test_damped`'s W_z check passes. Now two-sided, the joint router's sharp-base change along the width is a listed
   miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).

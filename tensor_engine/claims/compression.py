@@ -24,7 +24,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`
 mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
-from ..assumptions import SPREAD_POOLING
+from ..assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 
@@ -266,7 +266,7 @@ _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs)
 _SPREAD = ("read with spread weights (each ~ 1/size), attained under SPREAD_ATTENTION_BEYOND_SAMPLE, but trained "
            "attention need not stay spread (findings 2026-11-10, P49: it concentrates after three updates)")
 # the pooling weights' derivative (logits' and bias gradients, weights' change): two-sided under its stated spread
-READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING
+READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING_DERIVATIVE
             for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(
                 ('delta', role) for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')))}
 

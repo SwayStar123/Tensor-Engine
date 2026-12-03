@@ -626,6 +626,11 @@ class Primitive:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
         return None
 
+    def row_stated(self, op: Op) -> tuple[Stated, ...]:
+        """Premises of `own_stated` each of this op's rows (forward, change, backward) rests on: carried by the rules
+        reading those rows (`solve.rests_on`, `Rule.assumes`)."""
+        return ()
+
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()

@@ -2636,12 +2636,57 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
     return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
 
 
-def _reading_params(charging) -> set[str]:
-    """The parameters upstream of the ops whose backward or delta rows charge a reading, and their own: those rows map
-    their gradients and changes (a later parameter's update is sized by its own term, not one passed through). A
-    forward row's reading stays in `Derivation.stated`: its output's size reaches every rule."""
-    return {name for key, op in charging if key[1] != "forward"
-            for name in upstream_params(list(op.inputs)) | ({op.param.name} if op.param is not None else set())}
+def downstream(graph: Graph, starts) -> set[Tensor]:
+    """``starts`` and the tensors computed from them."""
+    found = set(starts)
+    for op in graph.ops:
+        if found.intersection(op.inputs):
+            found.add(op.output)
+    return found
+
+
+def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
+    """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys: its forward or change row (a change
+    entry only where each change its role reads is live: input K's (``dxK``), the parameter's (``mu``)), the gradient
+    of the input its backward role names (``inK:``; every input's without one), its parameter's row."""
+    direction, role, out = key[1], key[4], op.output.name
+    if direction == "forward":
+        return [("forward", out)]
+    if direction == "param_activation":
+        return [] if op.param is None else [("param", op.param.name)]
+    if direction == "backward":
+        named = role.split(":")[0]
+        return [("grad", t.name) for i, t in enumerate(op.inputs) if not named.startswith("in") or named == f"in{i}"]
+    live = all(d.delta.get(op.inputs[int(token[2:])].name) is not None if token.startswith("dx")
+               else op.param is not None and op.param.trainable if token == "mu" else True
+               for token in role.split("+"))
+    return [("delta", out)] if live else []
+
+
+def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
+    """Per trainable parameter, the premises the rows its rule reads rest on (`rests_on` at the training gradient
+    scale, a superset of the init one's reads): the readings of the ATTAINS entries charged (`InitStructure.charged`)
+    and each op's `Primitive.row_stated` premises, on the rows they sit on; its rule reads the forward rows its uses
+    feed, their change rows and its own gradient row (as `parameterization.past_crossovers`). Over-inclusive: a row
+    read is not one a coefficient's exponent depends on (exact: per-row premise provenance, todo O32)."""
+    own: dict[tuple[str, str], tuple] = {}
+    for reading, charging in structure.charged().items():
+        for key, op in charging:
+            for row in _entry_rows(d, key, op):
+                own[row] = _union(own.get(row, ()), (reading,))
+    for op in d.graph.ops:
+        if stated := primitives.of(op).row_stated(op):
+            for row in [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]:
+                own[row] = _union(own.get(row, ()), stated)
+    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), d.gradient_sized)
+    found = {}
+    for name, p in d.graph.params.items():
+        uses = [op.output for op in d.graph.ops if op.param is p]
+        rows = ([("forward", t.name) for t in downstream(d.graph, uses)] + [("delta", t.name) for t in uses]
+                + [("param", name)])
+        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows))):
+            found[name] = premises
+    return found
 
 
 class RowSource(NamedTuple):
@@ -3935,6 +3980,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for name, stated in readings.items():
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
+    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None})
+    for name, stated in _premises_by_rule(d, structure).items():     # the premises its rule's rows rest on
         by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     facts = measurable.analyse(graph)
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
@@ -5878,11 +5926,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    for reading, charging in structure.charged().items():
-        if reading not in derivation.stated:
-            derivation.stated += (reading,)
-        for name in sorted(_reading_params(charging)):
-            derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + (reading,)))
+    derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -8663,9 +8707,11 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             for t in op.inputs:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
             if op.param is not None:
-                param[op.param.name] = param.get(op.param.name, 0) | grad.get(out, 0) | acts
+                param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
+                                        | grad.get(out, 0) | acts)
             for t in op.inputs:
-                grad[t.name] = grad.get(t.name, 0) | grad.get(out, 0) | fwd.get(out, 0) | acts
+                grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
+                                | fwd.get(out, 0) | acts)
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:

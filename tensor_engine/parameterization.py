@@ -34,7 +34,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
-from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
+from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
@@ -147,14 +147,6 @@ class PastCrossover:
                 f"{self.branch} branch of {self.tensor}{limit}")
 
 
-def _downstream(d: Derivation, starts) -> set:
-    found = set(starts)
-    for op in d.graph.ops:
-        if found.intersection(op.inputs):
-            found.add(op.output)
-    return found
-
-
 def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
     found: dict[Crossover, tuple[str, ...]] = {}
@@ -190,7 +182,7 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
     forward rows its ``uses`` (their outputs) feed (the multiplier and init the solve reads off them, `rests_on`'s
     closure) and their change rows' and its own gradient row's (the step's coefficients); and its eps operand's
     ``selections`` (`route.eps_selections`), each once."""
-    rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
+    rows = {("forward", t.name): ("multiplier", "init_std") for t in downstream(d.graph, uses)}
     return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
             + tuple(PastCrossover(("eps",), tail.tensor, ", ".join(tail.axes), "selection", None, "unselected members",
                                   None, tail.selected[1], tail=tail)
@@ -200,7 +192,7 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
     """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
     applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
-    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
+    return {name: _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])})
             for name in d.factors}
 
 

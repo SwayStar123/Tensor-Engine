@@ -78,6 +78,9 @@ class FeatureSoftmax(Primitive):
         joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
         return super().own_stated(op, assumptions) + ((JOINT_RAY_READING,) if joint else ())
 
+    def row_stated(self, op):
+        return tuple(s for s in self.own_stated(op) if s is SPREAD_MEMBERS)
+
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
 

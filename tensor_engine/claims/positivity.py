@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS,
-                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -681,8 +681,8 @@ _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
 # two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention);
 # over one member J = 0
-SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role): SPREAD_MEMBERS
-                           for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
+SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role):
+                           SPREAD_MEMBERS_DERIVATIVE for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
