@@ -69,7 +69,7 @@ from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
-                           beside, floor_attained, floor_branch)
+                           beside, declared_branch, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -563,6 +563,9 @@ class Primitive:
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
+
+    # whether its rules read the floor-bound branch of its `eps_moment` (`floor_bound`)
+    floor_branches: bool = False    # Top: a crossover of its moment then has no derived far side (`far_side`)
 
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
@@ -1628,6 +1631,8 @@ def product_sum(what: str, term: Scale, op: Op, d: Derivation, assumes: tuple[St
 # how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
 # `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.UNIT_CROSSOVER_CONSTANT`: it proves no side)
 EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
+# a floored divisor's branches (`floor_bound`): D^2 ~ m, or D = sqrt(eps); an op attribute ``branch`` declares one
+EPS_FREE, EPS_DOMINATED = "eps-free", "eps-dominated"
 
 
 # ----- optional rules: a primitive with the rule inherits its class; on any other op the fact is not derived -----------
@@ -1760,10 +1765,13 @@ def _input_base(t: Tensor) -> Base | None:
 
 
 def floor_bound(op: Op) -> bool:
-    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
-    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free). Read without the graph
-    (a rule's op): only upper or exact sides decide it, which a stream never adds (`declared_base`)."""
+    """Whether ``op``'s rules read the divisor at the epsilon (floor-bound branch) rather than at the quantity
+    (eps-free): its declared ``branch`` attribute, else whether its `Primitive.eps_moment` is proved at or below its
+    epsilon at the base build. Read without the graph (a rule's op): only upper or exact sides decide it, which a
+    stream never adds (`declared_base`)."""
     from . import of
+    if "branch" in op.attrs:
+        return op.attrs["branch"] == EPS_DOMINATED
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
 
@@ -1840,12 +1848,15 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
-    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis (`assumptions.declared_branch` where
+    its branch is declared); None where the branches agree."""
     from . import of
     bases = {t.name: declared_base(t, d.graph) for t in of(op).eps_sources(op, d.graph)}
     found = forward_eps(op, d.graph, lambda t: d.forward[t.name], lambda t: bases[t.name])
     if found is None or not found[0].axes:
         return None
+    if "branch" in op.attrs:
+        return declared_branch(op.output.name, op.attrs["branch"])
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
                      for name, base in bases.items())
     eps = default_eps(op) if found[2] != UNIT else None

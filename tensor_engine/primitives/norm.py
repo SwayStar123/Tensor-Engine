@@ -25,8 +25,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
+from .base import (first_order, ANY, AT_LEAST, AT_MOST, EPS_DOMINATED, EPS_FREE, EXACT, FEATURES, MAPS, NORMALISED,
+                   PARAM, POSITION, SCALE, UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
@@ -131,9 +131,8 @@ def through_floor(nominal):
     max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
     the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
     (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
-    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
-    coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
-    not read."""
+    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the other
+    branch is read by declaring it (`far_side`); the limit, D^2 ~ max(m, eps), is not read."""
     return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
 
 
@@ -152,6 +151,7 @@ KINDS = get_args(Kind)
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
+    floor_branches = True
     unit_constant = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
@@ -271,11 +271,13 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float = 1e-12,
              constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False,
-             param_name: str | None = None) -> Tensor:
+             param_name: str | None = None, branch: str | None = None) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
         positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
         below at its eps (`F.normalize`) instead of eps added to its square. ``param_name``: the gain's name, reused if
-        declared."""
+        declared. ``branch``: the floor's branch its rules read (`floor_bound`; default: the base moment's)."""
+        if branch not in (None, EPS_FREE, EPS_DOMINATED):
+            raise ValueError(f"norm {name}: branch {branch!r}: {EPS_FREE!r}, {EPS_DOMINATED!r} or None")
         if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
         if eps < 0:
@@ -290,6 +292,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             attrs["default_eps"] = True
         if constant_gain != 1.0:
             attrs["constant_gain"] = constant_gain
+        if branch is not None:
+            attrs["branch"] = branch
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)

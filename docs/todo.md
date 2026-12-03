@@ -279,18 +279,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
-  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
-    selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
-    limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
-    self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
-    solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
+  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** Done: the far side is the other branch's own
+    maximal solve, the branch declared and its condition checked (`far_side`; per field in `Rule.past_crossover`:
+    kept, the far side's, or undetermined with why). Open:
+    (a) applying a far side: a build past a crossover is still refused for the fields it changes (the base constant
+    re-based at the crossover, a single axis first);
+    (b) where the condition binds (`readout_into_stack`: the trained moment is above eps past the crossover) the regime
+    is mixed, init rows eps-dominated and trained rows eps-free: the branch read per row, not per op;
+    likewise a just-flipped divisor whose moment stays flat at its eps (a clamped l2) is on neither branch;
+    (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`): their order is not
+    derived, so nothing past them is; (d) a joint move across axes past a crossover (a far regime's crossover on
+    another axis gates every field). Next: the eps-dominated Lean theorems for the norm's forward, change, backward
+    and gain gradient.
     Depth (2026-12-02): a Block AttnRes's norms are located along depth where the data's scale is declared (base
     values through the depth stack, its pushes and a zero query's read), at the earliest layer's forward too under
     `EARLIEST_LAYER`. Open: (e) its reads' key divisors stay unlocated (they need a lower side for an attention
     output and a norm's output, O26(b)): a traced AttnRes gets groups off its base depth only where the target build's
-    own floored rows are confirmed by execution (`validate.own_floor_rows`, stated on each group); (f) `q_out`'s eps
-    envelope along depth is open off the base build (`OpenBranchConstants`): that one parameter is still refused;
-    (g) no shipped graph records an earliest-layer crossover (tested on a synthetic forward).
+    own floored rows are confirmed by execution (`validate.own_floor_rows`, stated on each group; the base branch
+    then holds there whatever the far side reads); (f) `q_out`'s eps envelope along depth is open off the base build
+    (`OpenBranchConstants`): that one parameter is still refused; (g) no shipped graph records an earliest-layer
+    crossover (tested on a synthetic forward).
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and

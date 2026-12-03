@@ -166,16 +166,21 @@ def test_crossovers_reach_the_export_and_load_back():
 
 
 def test_a_larger_only_crossover_reaches_the_export_and_loads_back():
-    """`Crossover.larger_only` (and the `PastCrossover` built from it) survive export and load."""
+    """`Crossover.larger_only` and a `PastCrossover` carrying it with a far side's coefficient (``beyond``) and an
+    undetermined field's why survive export and load."""
+    from dataclasses import replace
     from tests.test_norm_eps_dominance import _outgrown
     derivation = derive_for(_outgrown(Mono.of(width=-1)), ADAM)
     rules = parameterize(derivation, ADAM)
+    first = rules["W_out"].past_crossover[0]
+    rules["W_out"].past_crossover += (replace(first, fields=("eps",), beyond=(("lr", Mono.of(width=-2)),),
+                                              why="far side: planted", larger_only=True),)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     loaded = load_rules(data)
     assert any(c.larger_only for found in derivation.crossovers.values() for c in found)
     assert loaded.crossovers == derivation.crossovers
     assert loaded.rules["W_out"].past_crossover == rules["W_out"].past_crossover
-    assert all(p.larger_only for p in loaded.rules["W_out"].past_crossover)
+    assert any(p.larger_only and p.beyond and p.why for p in loaded.rules["W_out"].past_crossover)
 
 
 def test_derivation_diagnostics_reach_the_export():
@@ -492,7 +497,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 35     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

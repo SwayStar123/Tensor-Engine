@@ -60,7 +60,7 @@ def _then(*edits):
 
 
 CHOSEN = _rules(_run_chosen)
-PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", 0, (("width", 1),))
+PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", (("width", 1),))
 EVERY = CONSUMERS
 
 # field -> (case, the edit both runs share (None: none), the perturbation, the consumers executing it, what a
@@ -130,7 +130,8 @@ RECORDS = {
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
         "stated", "param_stated", "decided", "attained_forward", "row_floors", "gradient_sized", "claims_read",
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",
-        "derived_with", "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
+        "derived_with", "derived_by", "far_chains", "far_derived", "source", "unstepped", "unreached", "given_inits",
+        "scales", "evaluated_factors",
         "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
         "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",

@@ -10,17 +10,17 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from functools import partialmethod
 
-from . import certified, finite_width
+from . import certified, far_side, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
-                          EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived,
-                          Stated, own_floor_rows)
+                          EXCHANGE_EXECUTION_ARITHMETIC, FAR_SIDE_CONTINUATION, MAXIMALITY_UNCHECKED,
+                          ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS, UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated, own_floor_rows)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -35,6 +35,8 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
+from .primitives import of
+from .primitives.base import floored_sources, forward_eps
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient, structure_mismatch)
@@ -148,27 +150,23 @@ def _read(names, at: Mapping[str, float]) -> Confirmed:
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's region its eps operand reads
-    its base regime in (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not:
-    ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset
-    the branch holds only above; "selection": outside ``tail``), where ``branch`` holds. ``limit``: a divisor's output
-    attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
-    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
-    moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
-    ``premise``: the floored norms upstream whose rows its location assumes above eps
-    (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads the location as not derived.
-    ``larger_only``: its moment's lower side holds at builds no smaller along any axis
-    (`crossover.Crossover.larger_only`): a build smaller along any axis is off it."""
+    """A floored divisor's crossover (`far_side.Chain`) or a selection's region (`route.eps_selections`): ``side`` it
+    ("past", "below" an onset, "selection": outside ``tail``), where ``branch`` holds, ``fields`` are undetermined
+    (``why``) and ``beyond`` holds the far side's coefficients; other fields keep theirs. ``orders``: the moment's
+    order per axis (a joint move read along ``axis``); ``premise``: the upstream floored norms its location assumes
+    above eps (`assumptions.floor_rows_above_eps`). ``larger_only``: its moment's lower side holds at builds no smaller
+    along any axis (`crossover.Crossover.larger_only`): a build smaller along any axis is off it."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
     side: str
     at: float | None        # the crossover's ratio to the base build (None: not derived)
     branch: str             # "eps-dominated" or "eps-free"; a selection's "unselected members"
-    limit: Fraction | None
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
     tail: SelectionTail | None = None
+    beyond: tuple[tuple[str, Mono | Envelope | None], ...] = ()
+    why: str | None = None
     larger_only: bool = False
 
     def __post_init__(self):
@@ -201,15 +199,22 @@ class PastCrossover:
         beyond = certified.sign_of_log([*moved, (Fraction(at), Fraction(-1))])
         return beyond >= 0 if self.side == "past" else beyond < 0
 
+    @property
+    def gated(self) -> frozenset[str]:
+        """The fields a build on its far side may not apply as the base side's: undetermined, or taking ``beyond``."""
+        return frozenset(self.fields) | {name for name, _ in self.beyond}
+
     def __str__(self) -> str:
         if self.tail is not None:
             return f"{', '.join(self.fields)} undetermined {self.tail}"
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
         under += ", read at builds no smaller along any axis" if self.larger_only else ""
-        limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
-        return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
-                f"{self.branch} branch of {self.tensor}{limit}")
+        where = f"{self.side} crossover at {self.axis} {at}{under}: {self.branch} branch of {self.tensor}"
+        found = [f"{', '.join(f'{name} = {value}' for name, value in self.beyond)} {where}"] if self.beyond else []
+        if self.fields:
+            found.append(f"{', '.join(self.fields)} undetermined {where}" + (f" ({self.why})" if self.why else ""))
+        return "; ".join(found)
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -227,7 +232,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         for c in d.crossovers.get(key, ()):
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
-    from .primitives.base import floored_sources, forward_eps
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
@@ -244,8 +248,7 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
-                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c),
-                               larger_only=c.larger_only)
+                               orders(c.tensor), premise(c), larger_only=c.larger_only)
                  for c, fields in found.items())
 
 
@@ -258,15 +261,158 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
     return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
             + tuple(PastCrossover(("eps",), tail.tensor, ", ".join(tail.axes), "selection", None, "unselected members",
-                                  None, tail.selected[1], tail=tail)
+                                  tail.selected[1], tail=tail)
                     for tail in dict.fromkeys(selections)))
 
 
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
-    """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
-    applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
+    """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds, read
+    against their far side (`_continued`): what applying it is checked against (`require_factor_branch`); data, as
+    `Rule.past_crossover` is."""
+    return _continued(d, _factor_entries(d), _factor_values(d),
+                      lambda far: (_factor_values(far), _factor_entries(far)))
+
+
+def _factor_entries(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
     return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
             for name in d.factors}
+
+
+def _factor_values(d: Derivation) -> dict[str, dict[str, Mono | Envelope]]:
+    return {name: {"factor": value} for name, value in d.factors.items()}
+
+
+COMPARED = ("multiplier", "init_std") + STEP_FIELDS    # the coefficients a far side's are compared on
+
+
+def _rule_values(rules: Mapping[str, Rule]) -> dict[str, dict[str, object]]:
+    return {name: {field: getattr(rule, field) for field in COMPARED} for name, rule in rules.items()}
+
+
+Values = Callable[[Derivation], tuple[Mapping[str, Mapping], Mapping[str, tuple[PastCrossover, ...]]]]
+
+
+def _continued(d: Derivation, entries: Mapping[str, tuple[PastCrossover, ...]], base: Mapping[str, Mapping],
+               values: Values) -> dict[str, tuple[PastCrossover, ...]]:
+    """``entries`` (by key) read against `far_side.chain`: a field a regime changes takes its coefficient (``beyond``);
+    where the chain stops, every field on a crossover still ahead is undetermined from there; past a regime with a
+    crossover on another axis the base's entries for that key do not hold, every field, and with a selection they do
+    not hold, the fields it names; a larger-only entry keeps its fields undetermined at builds smaller along any axis
+    (`_smaller`), which no chain reads. ``base`` and ``values(far)``: by key, each field's coefficient (and a far
+    regime's entries)."""
+    out = {key: [p if p.tail is not None else _smaller(p) for p in found if p.tail is not None or p.larger_only]
+           for key, found in entries.items()}
+    recorded: dict[str, dict[tuple, list[PastCrossover]]] = {key: {} for key in entries}
+    for key, found in entries.items():
+        for p in found:
+            if p.tail is None:
+                recorded[key].setdefault((p.tensor, p.axis, p.side), []).append(p)
+    rendered: dict[frozenset, tuple | str] = {}      # by the branches declared: one render across the axes
+    for axis, side in sorted({(p.axis, p.side) for found in entries.values() for p in found if p.tail is None}):
+        chain = far_side.chain(d, axis, side)
+        why, at, under, ahead, before, last, declared = chain.why, chain.at, chain.premise, chain.ahead, base, None, {}
+        for regime in chain.regimes:
+            declared |= dict(regime.flipped)
+            branches = frozenset(declared.items())
+            if branches not in rendered:
+                try:
+                    rendered[branches] = values(regime.derivation)
+                except DerivationError as error:
+                    rendered[branches] = f"the far side renders no coefficients: {error}"
+            if isinstance(rendering := rendered[branches], str):
+                why, at, under, ahead = rendering, regime.at, regime.premise, regime.ahead
+                break
+            after, own = rendering
+            for key in out:
+                out[key] += _changed(regime, axis, side, before.get(key), after.get(key))
+                fresh = [p for p in own.get(key, ()) if p.tail is None and p.axis != axis
+                         and not _covered(p, declared, recorded[key])]
+                tails = [p for p in own.get(key, ()) if p.tail is not None and p not in entries[key]]
+                out[key] += _unrecorded(regime, axis, side, after.get(key) or before.get(key) or {}, fresh, tails)
+            before, last = after, (regime, own)
+        stopped = entries if last is None else last[1]
+        for key in out:
+            out[key] += [_stopped(p, last, why, at, under) for p in stopped.get(key, ()) if p.tail is None
+                         and (p.axis, p.side) == (axis, side) and why is not None and p.tensor in ahead]
+    return {key: tuple(found) for key, found in out.items()}
+
+
+def _smaller(p: PastCrossover) -> PastCrossover:
+    """A larger-only entry gating the builds smaller along some axis alone: its location moved to where no larger
+    build lies past it (`PastCrossover._off` refuses the smaller ones first)."""
+    return replace(p, at=math.inf if p.side == "past" else 0.0, beyond=(),
+                   why="its moment is read at builds no smaller along any axis only")
+
+
+def _covered(p: PastCrossover, declared: Mapping[str, str], recorded: Mapping[tuple, list[PastCrossover]]) -> bool:
+    """Whether the base's entries for the key (``recorded``, by crossing) hold ``p``, a far regime's entry: the same
+    crossing (orders and location equal), or, for a divisor the regime declared, its own crossing back: a recorded one
+    reversed, the same moment (orders equal) meeting eps at the same ratio. The far location comes from the far
+    derivation's own crossover reading, so it is usually that ratio rounded toward the other side (equal or adjacent
+    floats, `certified.bound`), not always: a miss over-gates."""
+    if any(q.orders == p.orders and q.at == p.at for q in recorded.get((p.tensor, p.axis, p.side), ())):
+        return True
+    back = recorded.get((p.tensor, p.axis, {"past": "below", "below": "past"}[p.side]), ())
+    return p.tensor in declared and any(q.orders == p.orders and _rounded_alike(q.at, p.at) for q in back)
+
+
+def _rounded_alike(a: float | None, b: float | None) -> bool:
+    """Whether two locations are one ratio's roundings toward opposite sides (None: both not derived)."""
+    if a is None or b is None:
+        return a is b
+    return b in (a, math.nextafter(a, b))     # boundary: float — two directed roundings compared
+
+
+def _unrecorded(regime: far_side.Regime, axis: str, side: str, fields: Mapping, fresh: list[PastCrossover],
+                tails: list[PastCrossover]) -> list[PastCrossover]:
+    """Past ``regime``, every field undetermined where its own entries ``fresh`` cross on other axes than ``axis``
+    where the base's entries for the key do not (their chains start from the base's regime, not this one), and the
+    fields a selection names where its ``tails`` are not the base's."""
+    tensor, branch = regime.flipped[0]          # the gate's location is the regime's start, where all flip together
+    flips = ", ".join(name for name, _ in regime.flipped)
+
+    def gate(names, why):
+        return PastCrossover(tuple(names), tensor, axis, side, regime.at, branch, regime.orders[tensor],
+                             regime.premise, why=f"past the flip of {flips}, {why}")
+
+    if not fields:      # the key has no coefficient on either side: nothing to gate
+        return []
+    found = [gate(t.fields, f"the far side reads a selection the base does not: {t}") for t in tails]
+    if fresh:
+        crossings = ", ".join(f"{p.tensor} along {p.axis} ({p.side})" for p in fresh)
+        found.append(gate(fields, f"the far side crosses where the base records no crossover: {crossings}"))
+    return found
+
+
+def _stopped(p: PastCrossover, last, why: str, at: float | None, under: tuple[str, ...]) -> PastCrossover:
+    """``p`` (the base's entry, or ``last``'s regime's own) undetermined with ``why`` where its chain stops: a far
+    regime's own location is off the base build's, so it gates from ``at`` (`far_side.Chain.at`) under that location's
+    premise ``under``."""
+    if last is None:
+        return replace(p, why=why)
+    return replace(p, at=at, premise=under, beyond=(), why=why)
+
+
+def _changed(regime: far_side.Regime, axis: str, side: str, before: Mapping | None,
+             after: Mapping | None) -> list[PastCrossover]:
+    """One key's crossovers at ``regime``'s start: its coefficients ``before`` it against ``after`` (None: no such
+    key on that side, every field the other side has undetermined)."""
+    out = []
+    for tensor, branch in regime.flipped:
+        if before is None or after is None:
+            fields, beyond = tuple(before or after or ()), ()
+            why = f"the {'far side' if after is None else 'regime before it'} derives no such coefficient"
+        else:
+            moved = [name for name in before if before[name] != after[name]]
+            fields = tuple(name for name in moved if isinstance(before[name], Undetermined)
+                           or isinstance(after[name], Undetermined))
+            beyond = tuple((name, after[name]) for name in moved if name not in fields)
+            why = "; ".join(f"far side: {after[name].reason}" for name in fields
+                            if isinstance(after[name], Undetermined)) or None
+        if fields or beyond:
+            out.append(PastCrossover(fields, tensor, axis, side, regime.at, branch, regime.orders[tensor],
+                                     regime.premise, beyond=beyond, why=why))
+    return out
 
 
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
@@ -276,7 +422,7 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
     `require_branch`); else what the admitted ones rest on (`crossings`)."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    split = {name: crossings(branches[name], ratios, confirmed) for name in names}
+    split = {name: crossings([p for p in branches[name] if p.gated], ratios, confirmed) for name in names}
     if off := [f"{name}: {p}" for name, (crossed, _) in split.items() for p in crossed]:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
     return tuple(dict.fromkeys(s for _, told in split.values() for s in told))
@@ -285,13 +431,13 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> tuple[Stated, ...]:
-    """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on;
-    else what the builds admitted past a branch's end rest on (`crossings`), to be carried with the coefficients
+    """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on (past
+    a crossover where they are undetermined or take the far side's coefficients, `PastCrossover.gated`); else what the builds admitted past a branch's end rest on (`crossings`), to be carried with the coefficients
     applied there. ``confirmed``: the floored divisors whose rows a build at ``ratios`` was shown above eps
     (`CheckReading.held_at` of `validate.upstream_floor_rows` or `validate.own_floor_rows` there, either: the same
     statistic), checked against that build; names alone are refused (`crossings`). ``reference``: the build the base
     values hold at, ``steps``: the run's steps there."""
-    crossed, told = crossings([p for p in rule.past_crossover if set(p.fields) & set(fields)], ratios, confirmed,
+    crossed, told = crossings([p for p in rule.past_crossover if p.gated & set(fields)], ratios, confirmed,
                               reference, steps)
     if crossed:
         off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}" for p in crossed]
@@ -515,6 +661,22 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
 
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+    """`_rendered_rules`, each rule's crossovers read against their far side (`_continued`)."""
+    rules = _rendered_rules(d, optimizer, gauge, training, decay_radius, run)
+    def values(far):
+        found = _rendered_rules(far, optimizer, gauge, training, decay_radius, run)
+        return _rule_values(found), {name: rule.past_crossover for name, rule in found.items()}
+
+    past = _continued(d, {name: rule.past_crossover for name, rule in rules.items()}, _rule_values(rules), values)
+    for name, rule in rules.items():
+        rule.past_crossover = past[name]
+        if any(p.beyond for p in past[name]):
+            rule.assumes = tuple(dict.fromkeys(rule.assumes + (FAR_SIDE_CONTINUATION,)))
+    return rules
+
+
+def _rendered_rules(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius,
+                    run) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value

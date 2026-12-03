@@ -200,7 +200,7 @@ def _loaded(stock, eps=Mono(), transform="adam"):
     return _load_stock(stock, "w", False, Mono(), eps, (transform, False))
 
 
-CROSSOVER = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
+CROSSOVER = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free",
                           (("width", Fraction(1)), ("depth", Fraction(1))))
 
 

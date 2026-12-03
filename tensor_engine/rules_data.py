@@ -28,7 +28,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -573,10 +573,11 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
                                 "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
-                                "limit": None if c.limit is None else str(c.limit),
                                 "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "tail": None if c.tail is None else _tail(c.tail), "larger_only": c.larger_only,
-                                "text": str(c)}
+                                "tail": None if c.tail is None else _tail(c.tail),
+                                "beyond": {field: None if value is None else _expression(value)
+                                           for field, value in c.beyond},
+                                "why": c.why, "larger_only": c.larger_only, "text": str(c)}
                                for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
@@ -871,12 +872,14 @@ def load_rules(data: Mapping) -> LoadedRules:
                             capture=_load_capture(parameter["capture"], name),
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
                                                                math.inf if c["at"] == "inf" else c["at"], c["branch"],
-                                                               None if c["limit"] is None else Fraction(c["limit"]),
                                                                tuple((axis, Fraction(order))
                                                                      for axis, order in c["orders"].items()),
                                                                tuple(c["premise"]),
                                                                None if c["tail"] is None else _load_tail(c["tail"]),
-                                                               c["larger_only"])
+                                                               tuple((field, None if value is None else
+                                                                      _decode_expression(value, f"{name}.{field}"))
+                                                                     for field, value in c["beyond"].items()),
+                                                               c["why"], c["larger_only"])
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

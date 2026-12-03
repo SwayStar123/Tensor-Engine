@@ -169,7 +169,8 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
+CHECKS = {"floor_branch": ("floored divisor base branch", "floored divisor declared branch"),
+          "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
@@ -1942,9 +1943,36 @@ def floor_branch(name: str, bound: bool, bases: str) -> Stated:
     return Stated("floored divisor base branch",
                   f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
                   f"the rules read the {branch} branch, whose exponents differ from the other's along the axes the "
-                  f"moment moves on, up to its recorded crossover (past it undetermined). Read from {bases}, with the "
-                  "data's scale, the init constants and every other base constant the rules leave open at 1.",
+                  f"moment moves on, up to its recorded crossover (past it, its far side: `far_side`). Read from "
+                  f"{bases}, with the data's scale, the init constants and every other base constant the rules "
+                  "leave open at 1.",
                   check="floor_branch")
+
+
+def declared_branch(name: str, branch: str) -> Stated:
+    """The branch of its floor ``name``'s rules read as declared on the graph (`primitives.base.floor_bound`; `far_side`
+    declares it past a crossover), stated where the branches' exponents differ."""
+    return Stated("floored divisor declared branch",
+                  f"{name}: its rules read the {branch} branch its op declares, whose exponents differ from the "
+                  "other's along the axes its normalising second moment moves on: they hold at the builds where the "
+                  "mean of its rows' moment is on that side of its epsilon.",
+                  check="floor_branch")
+
+
+# Past a floored divisor's crossover, the coefficients continued from it (`far_side`).
+FAR_SIDE_CONTINUATION = Stated(
+    "floored divisor far side",
+    "past a floored divisor's crossover its branch is the one its moment moved into, and the coefficients are that "
+    "branch's own maximal solve (the branch declared, every other input the same), checked self-consistent there (its "
+    "moment's init order keeps to the branch, and on the eps-dominated one its trained order too; on the eps-free one "
+    "a change is read as adding to the moment, as the crossover's reading does, `solve._eps_crossovers`). Its base "
+    "constants are assumed to be the near side's coefficients at the crossover, the O(1) of the transition taken as "
+    "1; a later crossing in a chain is placed with it at 1, so its location is assumed likewise. Nothing applies the "
+    "far side's coefficients: `require_branch` refuses a field past the crossover where the far side changes it or "
+    "leaves it undetermined, and admits one equal on both sides. A far side reading a selection the base does not, or "
+    "with a just-flipped moment flat along the axis (at its eps there), is read as not derived. Another consistent "
+    "solution may exist (the near branch with its moment held on its side by rescaling other weights); it is not "
+    "read.")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

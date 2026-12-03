@@ -449,6 +449,12 @@ class Derivation(DesiderataReport):
     tensor_layers: dict[str, tuple] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # the public entry that made it, its optimizer and assumptions as given (`far_side`); None: no public entry did
+    derived_by: tuple | None = None
+    # `far_side`'s chains, by axis and side, memoised on this derivation (a copy starts its own, as ``orders_memo``)
+    far_chains: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    # `far_side`'s far derivations (or why none), by the branches declared
+    far_derived: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
     # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
     # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
@@ -3406,6 +3412,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
     with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        d.derived_by = ("derive_for", optimizer, assumptions)     # before certify: its rules read the far side
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
@@ -4519,6 +4526,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
     d.claims_read = frozenset(read)
+    d.derived_by = ("derive", optimizer, assumptions)
     return d
 
 
@@ -8253,36 +8261,18 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     leaves it unknown (None). It is read only over the interval where every upstream divisor whose output reads it
     (`Primitive.divisor_sets_output`) holds its reading (`_inside`; outside it the moment moves at another order). A
     moment of exponent 0 has none: both branches share the exponents. Read at init: an input's change adds to the
-    moment. Fields resting on a crossover are undetermined on its far side
+    moment. Fields resting on a crossover are read on its far side by `far_side`
     (`parameterization.PastCrossover`)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
-
-    def base(t):
-        found = declared_base(t, graph)
-        return None if found is None else found.extrapolates(lambda name: fwd.get(graph.tensors[name]))
     for op in graph.ops:
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
-        primitive = primitives.of(op)
-        found = forward_eps(op, graph, fwd.__getitem__, base)
+        found = floor_reading(op, graph, fwd)
         if found is None:
             continue
-        moment, eps, side = found
+        moment, eps, known, under, premise, larger_only = found
         bound = floor_bound(op)
-        sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
-        under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
-        premise = ()
-        if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            lower = forward_eps(op, graph, fwd.__getitem__, lambda t: None if (b := base(t)) is None else b.premised())
-            if lower[2] in sides:
-                eps, side = lower[1], lower[2]
-                premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
-        known = side in sides
-        sources = primitive.eps_sources(op, graph)       # several: read at the least base and fastest fall
-        # a bound divisor reads no lower side (`sides`): several or proved_at sources leave it unknown, not larger_only
-        larger_only = not bound and (len(sources) > 1 or any(
-            b.proved_at for t in sources if (b := declared_base(t, graph)) is not None))
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
@@ -8299,7 +8289,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(axis, order, leading, dropped, "below" if (order > 0) == bound else "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
-            if primitive.divisor_sets_output(op):
+            if primitives.of(op).divisor_sets_output(op):
                 supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
     return out
 
@@ -8321,6 +8311,36 @@ def _earliest_eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono], earliest: di
                                                    if c not in represented.get(key, ()))):
                 own[key] = _union(own.get(key, ()), extra)
     return rests_on(graph, own, assumptions) if own else {}
+
+
+def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | None:
+    """Of ``op``'s floored divisor (`Primitive.eps_moment` over its `Primitive.eps_sources`; None: none) at forward
+    scales ``fwd``: (its moment's scale; eps over its base value, each source's read only at an order it is proved at,
+    `Base.extrapolates`; whether that value bounds the moment on the side its branch (`floor_bound`) makes a
+    crossover location conservative, so the location is derived; what the location rests on; its premise: an upper
+    bound through floored norms read as a lower one under their rows' `floor_rows_above_eps`; whether that lower side
+    holds at builds no smaller along any axis only, `Crossover.larger_only`)."""
+    def base(t):
+        found = declared_base(t, graph)
+        return None if found is None else found.extrapolates(lambda name: fwd.get(graph.tensors[name]))
+    found = forward_eps(op, graph, fwd.__getitem__, base)
+    if found is None:
+        return None
+    moment, eps, side = found
+    bound = floor_bound(op)
+    sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
+    under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
+    premise = ()
+    if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
+        lower = forward_eps(op, graph, fwd.__getitem__, lambda t: None if (b := base(t)) is None else b.premised())
+        if lower[2] in sides:
+            eps, side = lower[1], lower[2]
+            premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
+    sources = primitives.of(op).eps_sources(op, graph)       # several: read at the least base and fastest fall
+    # a bound divisor reads no lower side (`sides`): several or proved_at sources leave it unknown, not larger_only
+    larger_only = not bound and (len(sources) > 1 or any(
+        b.proved_at for t in sources if (b := declared_base(t, graph)) is not None))
+    return moment, eps, side in sides, under, premise, larger_only
 
 
 Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived

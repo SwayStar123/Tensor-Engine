@@ -191,7 +191,7 @@ def test_setup_steps_keep_the_forward_state_and_reuse_the_check(monkeypatch):
 
 def test_a_crossover_read_at_ratios_omitting_its_axis_is_refused():
     """A reference that omits an axis the crossover moves on was read as ratio 1."""
-    crossover = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
+    crossover = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free",
                               (("width", Fraction(1)), ("depth", Fraction(1))))
     assert crossings([crossover], {"width": 8, "depth": 1})[0]
     with pytest.raises(ValueError, match=r"omit axes \['depth'\] its crossover moves on"):
@@ -412,7 +412,7 @@ def test_a_loaded_crossover_on_an_axis_its_moment_does_not_move_on_is_refused_by
     from tests.test_norm_eps_dominance import _scaled_mlp
     d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
     data = json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32})))
-    (crossover,) = data["parameters"]["W_out"]["past_crossover"]
+    (crossover,) = data["parameters"]["norm"]["past_crossover"]
     crossover["axis"] = "batch"
     with pytest.raises(ValueError, match="its crossover's axis 'batch' is no axis its moment moves on"):
         load_rules(data)

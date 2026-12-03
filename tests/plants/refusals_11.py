@@ -29,7 +29,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.latent import LATENT_QUADRATURE
 from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
-from tensor_engine.parameterization import MultiplierFree, _rendered
+from tensor_engine.parameterization import MultiplierFree, _rendered_rules
 from tensor_engine.primitives import PRIMITIVES, install, traced_functions
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.unfold import _require_layouts
@@ -464,8 +464,8 @@ REST = {
         ("conflict",), ("cycle",)], liveness.Unexecuted) + (
         Plant(lambda: _held_buffer(True), lambda: _held_buffer(False), raises=liveness.Unexecuted),),
     "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
-    "tensor_engine.parameterization:_rendered": guards(
-        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(
+    "tensor_engine.parameterization:_rendered_rules": guards(
+        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered_rules(
             _adam_mlp(), optimizer, MultiplierFree(), training, radius, run), (ADAM,), [
             (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
             (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
