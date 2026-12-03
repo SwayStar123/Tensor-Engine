@@ -2380,30 +2380,41 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
 def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     """One use: ||G||_F = |k| ||delta|| ||x||, each norm its own side's. Gaussian sides read chi means
     (`GAUSSIAN_USES`), a side whose kurtosis contradicts a Gaussian's a Gamma match at it (`gamma_root`;
-    `ISOLATED_VALUE`), one magnitude a fixed norm. On Laplace sides (kurtosis 6) the matched E ||G||_F is closer to
-    the draws' than the Gaussian reading, which is off them; a rank-one gradient over several uses (one row) keeps
-    its Gaussian forms over the uses, stated as the approximation they then are."""
+    `ISOLATED_VALUE`), one magnitude a fixed norm, with a spectrum declared too. On Laplace sides (kurtosis 6) the
+    matched E ||G||_F is closer to the draws' than the Gaussian reading, which is off them, and a match under one
+    coordinate's size is refused. Over several uses (one row, or one use direction: fully correlated inputs) a
+    side's form sums its uses, so the per-use kurtosis is not its own: the Gaussian forms are kept, stated as the
+    approximation they then are."""
     from tensor_engine.spectral_law import CHECKED
     from tensor_engine.step_constants import (GAUSSIAN_USES, ISOLATED_VALUE, GradientLaw, Stat, StepContext,
                                               dense_columns, gamma_root, muon_spectrum_response, ns_iterate)
+    from tensor_engine.use_kernels import Coherence, Uses
 
-    def one_use(signals, inputs, rows=16, uses=1):
+    def norm(signals, inputs, rows=16, uses=1, coherence=None):
         sc, x = StepContext(None, 1, 1, tracked=frozenset()), Stat(1.0, kurt=inputs)
-        law = GradientLaw(rows, dense_columns(16, uses, x), 1.0, Stat(1.0, kurt=signals), float(uses), True, x,
+        signals = signals if isinstance(signals, Stat) else Stat(1.0, kurt=signals)
+        law = GradientLaw(rows, dense_columns(16, uses, x), 1.0, signals, float(uses), True, x, coherence=coherence,
                           context=sc)
         return muon_spectrum_response(law).gain / ns_iterate(5, 1.0), set(sc.stated)
-    for signals, inputs, stated in ((3.0, 3.0, GAUSSIAN_USES), (6.0, 6.0, ISOLATED_VALUE), (1.0, 6.0, ISOLATED_VALUE)):
-        norm, said = one_use(signals, inputs)
-        assert norm == pytest.approx(gamma_root(16, 1.0, signals) * gamma_root(16, 1.0, inputs), rel=CHECKED)
+    shaped = Stat(1.0, kurt=1.0, abs_mean=1.0, spectrum=np.ones(16))
+    for signals, inputs, stated in ((3.0, 3.0, GAUSSIAN_USES), (6.0, 6.0, ISOLATED_VALUE), (1.0, 6.0, ISOLATED_VALUE),
+                                    (shaped, 6.0, ISOLATED_VALUE)):
+        found, said = norm(signals, inputs)
+        kurt = signals.kurt if isinstance(signals, Stat) else signals
+        assert found == pytest.approx(gamma_root(16, 1.0, kurt) * gamma_root(16, 1.0, inputs), rel=CHECKED)
         assert said & {GAUSSIAN_USES, ISOLATED_VALUE} == {stated}
     rng = np.random.default_rng(0)
     draws = np.prod(np.linalg.norm(rng.laplace(scale=math.sqrt(0.5), size=(2, 200_000, 16)), axis=2), axis=0)
     error = draws.std(ddof=1) / math.sqrt(draws.size)
-    matched, gaussian = one_use(6.0, 6.0)[0], one_use(3.0, 3.0)[0]
+    matched, gaussian = norm(6.0, 6.0)[0], norm(3.0, 3.0)[0]
     assert abs(matched - draws.mean()) < abs(gaussian - draws.mean())
     assert abs(gaussian - draws.mean()) > bands.z() * error
-    (exact, said), (approximate, admitted) = one_use(3.0, 3.0, rows=1, uses=8), one_use(6.0, 3.0, rows=1, uses=8)
-    assert approximate == exact > 0 and ISOLATED_VALUE not in said and ISOLATED_VALUE in admitted
+    with pytest.raises(FirstStepRefused, match="effective size 0.4 < 1"):
+        norm(6.0, 3.0, rows=1)
+    one_direction = Coherence(8.0, 1.0, 1.0, inputs=Uses(np.ones((8, 8)), 0.0), signals=Uses(np.eye(8), 0.0), batch=1)
+    for several in ({"rows": 1, "uses": 8}, {"uses": 8, "coherence": one_direction}):
+        (exact, said), (approximate, admitted) = norm(3.0, 3.0, **several), norm(6.0, 3.0, **several)
+        assert approximate == exact > 0 and ISOLATED_VALUE not in said and ISOLATED_VALUE in admitted
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():

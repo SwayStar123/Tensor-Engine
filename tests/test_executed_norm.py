@@ -31,7 +31,8 @@ from tests.patching import patch_claim, with_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-FLOAT32 = 1e-6              # relative rounding of the executed float32 quintic
+# relative rounding of the executed float32 quintic; a seeded count reproduces exactly and is recorded to it
+FLOAT32 = 1e-6
 DRAWS = 10000
 CALIBRATION = [(8, 8, 8), (4, 16, 16), (8, 4, 16), (16, 8, 8), (3, 64, 64), (2, 64, 64), (32, 16, 16)]   # (uses, rows, cols)
 HELD_OUT = [(6, 12, 12), (5, 32, 32), (12, 8, 24), (24, 12, 16), (4, 48, 64), (3, 40, 40), (20, 16, 16)]
