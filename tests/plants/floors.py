@@ -21,7 +21,7 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
                                             require_factor_branch)
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _on_build,
+from tensor_engine.validate import (CheckReading, ShippedModel, UserModule, _both, _checked_mode, _configuration, _Entries, _on_build,
                                    _Same, divisor_rows, floor_branch, premise_readings, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
@@ -220,6 +220,14 @@ def _scaled_branch(width: int):
     return floor_branch(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale=scale), seeds=1)
 
 
+def _reread(seed: int):
+    """`UserModule._recorded` of `_LatentModule`'s own seed-0 draw, read in place at ``seed`` (an instance is one draw:
+    refused off seed 0)."""
+    build, example, traced, d, rules = eps._latent_traced(None)
+    drawn = UserModule(build, example, traced, d, rules)._recorded(0, False)[0]
+    return UserModule(build, example, traced, d, rules, instance=drawn)._recorded(seed, False)
+
+
 def _unexecuted():
     """B's model whose executions return nothing."""
     return floor_branch(eps.Replayed(_floor_bound().derivation, lambda ops, seed: {}), seeds=1)
@@ -281,6 +289,15 @@ PLANTS = {
         lambda: _readings(1e-5), lambda: _readings(1.0),
         fired=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].refuted == ("h",),
         silent=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].confirmed),
+    "tensor_engine.validate:UserModule._recorded": Plant(lambda: _reread(1), lambda: _reread(0), raises=ValueError),
+    # a premise holds only where it holds at both builds: a refusal or a gap at either one stands
+    "tensor_engine.validate:_both": (
+        Plant(lambda: _both(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (0.5,)}, {})),
+              lambda: _both(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
+              fired=lambda found: found.refuted == ("s",)),
+        Plant(lambda: _both(CheckReading({}, {"s": "no consumer"}), CheckReading({"s": (1.5,)}, {})),
+              lambda: _both(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
+              fired=lambda found: found.unmeasured == {"s": "base build: no consumer"})),
     "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
                                                    raises=ValueError),
     "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
