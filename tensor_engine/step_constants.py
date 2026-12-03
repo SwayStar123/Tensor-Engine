@@ -237,8 +237,8 @@ class Stat:
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
     # its entries' law up to scale, which a norm reads (`norm_root`; None: moments only): GAUSSIAN by default, resting
     # on assumption (1), while no rule derives other moments (kurt 3, abs_mean None) and the entries carry no atom, row
-    # atom or per-use factors (`gated`: a fixed-size sum's scale mixture); else as a rule declares it (`declared`), at the
-    # (kurt, abs_mean, rms) of ``law_at``. Any change of those drops it (`__post_init__`): a law is never carried
+    # atom or per-use factors (`gated`: a fixed-size sum's scale mixture); else as a rule declares it (`declared`), at
+    # the (kurt, abs_mean, rms) of ``law_at``. Any change of those drops it (`__post_init__`): a law is never carried
     # through a rule that changed the entries' moments
     law: GaussianImage | None = field(default=GAUSSIAN, compare=False, repr=False)
     law_at: tuple | None = field(default=None, compare=False, repr=False)
