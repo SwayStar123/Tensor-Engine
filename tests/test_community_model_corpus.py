@@ -342,7 +342,8 @@ T5_PLACED = ({**_moves((*(f"model.decoder.block.0.layer.0.SelfAttention.{p}.weig
 # fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
 # attention; placements: the decoder's scores and tied head (its final norm carries the head's n^-1), the encoder's
 # scores
-WHISPER_LINT = ("vanishing", "vanishing", "vanishing", *("gauge",) * 6)
+# width=1's enforced solve still violates nondegenerate, so the order's point is kept: reported unresolved
+WHISPER_LINT = ("unresolved", "vanishing", "vanishing", "vanishing", *("gauge",) * 6)
 # theory: Whisper's fixed n^-1/2 on q (derived 1) and unscaled scores (derived n^-1) rescale each self-attention's q
 # (weight and bias) and k, n^(-1/4) each (their exchange split equally), and the cross-attention's k, n^(-1/2); the
 # decoder's also moves the tied head (unscaled against the derived n^-1), carried by the decoder's final norm (weight
@@ -365,8 +366,8 @@ SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in (
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
 # projection's scale and trade their gains; no fixed multiplier: no placement
 # Qwen3-MoE's per-head q / k norm gains: their gradient's coherent sum over the heads is an upper bound only
-MIXTRAL_LINT = ("vanishing",) * 2 + ("gauge",) * 4
-QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 10
+MIXTRAL_LINT = ("unresolved",) + ("vanishing",) * 2 + ("gauge",) * 4     # unresolved as Whisper's
+QWEN3_MOE_LINT = ("unresolved",) + ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 10
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
