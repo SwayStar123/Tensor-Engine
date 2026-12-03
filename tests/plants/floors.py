@@ -14,7 +14,7 @@ from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.model_zoo.models import readout_into_stack
-from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE, floor_certificate, other_eps
+from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE, floor_bound, floor_certificate, other_eps
 from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
 from tests.test_far_side import _declared_chain, _flattening
@@ -116,6 +116,12 @@ def _inconsistency(case: str):
     return far_side.inconsistency(derive_for(stack, ADAM), ["mid.norm"], ["mid.norm"], "outer", "past")
 
 
+def _declared_op(eps: float):
+    """A norm declaring its eps-dominated branch, with epsilon ``eps`` (0: no floored divisor)."""
+    g = Graph()
+    return g.norm(g.input("x", g.dim("in", base_size=16)), "norm", eps=eps, branch=EPS_DOMINATED).producer
+
+
 @cache
 def _free():
     """A free factor after a gainless norm whose branch ends at ~3.16x the base width, past which it grows."""
@@ -178,6 +184,8 @@ PLANTS = {
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
+    "tensor_engine.primitives.base:floor_bound": Plant(lambda: floor_bound(_declared_op(0)),
+                                                       lambda: floor_bound(_declared_op(1e-6)), raises=DerivationError),
     "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(lambda: _declared(1e-1), lambda: _declared(1e-4))),
     "tensor_engine.far_side:inconsistency": (Plant(lambda: _inconsistency("grows"), lambda: _inconsistency("clean")),

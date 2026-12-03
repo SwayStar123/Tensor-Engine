@@ -1741,11 +1741,14 @@ def floor_bound(op: Op) -> bool:
     """Whether ``op``'s rules read the divisor at the epsilon (floor-bound branch) rather than at the quantity
     (eps-free): its declared ``branch`` attribute, else whether its `Primitive.eps_moment` is proved at or below its
     epsilon at the base build. Read without the graph (a rule's op): only upper or exact sides decide it, which a
-    stream never adds (`declared_base`)."""
+    stream never adds (`declared_base`). A branch declared where there is no floored divisor is refused."""
     from . import of
-    if "branch" in op.attrs:
-        return op.attrs["branch"] == EPS_DOMINATED
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
+    if "branch" in op.attrs:
+        if found is None:
+            raise DerivationError(f"{op.output.name}: branch {op.attrs['branch']!r} declared, but its divisor has no "
+                                  "epsilon (`Primitive.eps_moment`): there is no floor branch to read")
+        return op.attrs["branch"] == EPS_DOMINATED
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
 
 

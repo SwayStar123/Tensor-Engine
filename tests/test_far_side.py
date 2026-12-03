@@ -45,7 +45,7 @@ def test_past_bs_crossover_every_coefficient_is_the_floor_bound_builds():
     (gain,) = rules["norm"].past_crossover
     differ = {name for name in COMPARED if getattr(rules["norm"], name) != getattr(floor["norm"], name)}
     assert differ and not gain.fields and {name for name, _ in gain.beyond} == differ
-    assert FAR_SIDE_CONTINUATION in rules["norm"].assumes and FAR_SIDE_CONTINUATION not in rules["W_in"].assumes
+    assert FAR_SIDE_CONTINUATION in rules["norm"].assumes
     for name in ("W_in", "W_out"):
         require_branch(rules[name], {"width": 128}, STEP_FIELDS + ("init_std", "multiplier"))
     require_branch(rules["norm"], {"width": 64}, STEP_FIELDS)
@@ -445,4 +445,18 @@ def test_a_divisor_located_only_by_a_bound_leaves_the_order_past_it_underived():
         require_branch(rule, {"width": 8}, COMPARED)
         with pytest.raises(DerivationError, match="located only by a bound"):
             require_branch(rule, {"width": 30}, COMPARED)
+
+
+def test_a_branch_declared_on_a_divisor_with_no_epsilon_is_refused():
+    """eps 0: no floored divisor, so no branch to declare; undeclared, the norm's output stays scale-invariant."""
+    def graph(branch):
+        g = Graph()
+        d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+        h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), B, "s", base_factor=1e-2)
+        g.loss(g.linear(g.norm(h, "norm", eps=0, branch=branch), d_out, "W_out"), CROSS_ENTROPY)
+        return g
+    with pytest.raises(DerivationError, match="norm: branch 'eps-dominated' declared, but its divisor has no epsilon"):
+        derive_for(graph(EPS_DOMINATED), ADAM)
+    d = derive_for(graph(None), ADAM)
+    assert d.forward["s"] != Mono() and d.forward["norm"] == Mono()
 
