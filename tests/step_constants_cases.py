@@ -2382,13 +2382,15 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     (`GAUSSIAN_USES`), one magnitude a fixed norm, any other side a Gamma at its squared norm's mean and variance,
     which its kurtosis fixes (`gamma_root`; `KURTOSIS_NORM`). The power step reads the same norm inside
     `gain_bounds`, whose two-moment ends hold the draws of two laws of kurtosis 6 (Laplace; a sparse one of two
-    magnitudes) where the Gaussian reading is off them; a match under one coordinate's size is refused. Over several
-    uses (one row, or one use direction: fully correlated inputs) or non-flat parts a side's form mixes its
-    coordinates: read for Gaussian sides only."""
+    magnitudes) where the Gaussian reading is off them; a match under one coordinate's size is refused. A lookup's
+    one live column is its signals' norm alone, at their kurtosis on one use. A row profile
+    keeps the signals' own coordinates (their form's shape at the kurtosis); a probe spectrum's eigenbasis, or several
+    uses (one row, or one use direction: fully correlated inputs), mix them: read for Gaussian sides only."""
     from tensor_engine.spectral_law import CHECKED
-    from tensor_engine.step_constants import (GAUSSIAN_USES, ISOLATED_VALUE, KURTOSIS_NORM, GradientLaw, Stat,
-                                              StepContext, dense_columns, gain_bounds, gamma_root,
-                                              muon_spectrum_response, ns_iterate, spectral_response)
+    from tensor_engine.step_constants import (GAUSSIAN_USES, GRADIENT_ENSEMBLE, ISOLATED_VALUE, KURTOSIS_NORM,
+                                              GradientLaw, Stat, StepContext, dense_columns, gain_bounds,
+                                              gamma_root, lookup_columns, muon_spectrum_response, ns_iterate,
+                                              spectral_response)
     from tensor_engine.use_kernels import Coherence, Uses
 
     def law(signals, inputs, rows=16, uses=1, coherence=None):
@@ -2422,6 +2424,17 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
         assert abs(matched - draws.mean()) < abs(gaussian - draws.mean()) and abs(gaussian - draws.mean()) > error
     with pytest.raises(FirstStepRefused, match="effective size 0.4 < 1"):
         norm(6.0, 3.0, rows=1)
+
+    def column(kurt, uses=1):
+        signals = Stat(1.0, kurt=kurt)
+        read = GradientLaw(16, lookup_columns([uses] + [0] * 15, signals), 1.0, signals, float(uses), True,
+                           context=StepContext(None, 1, 1, tracked=frozenset()))
+        return muon_spectrum_response(read).gain / ns_iterate(5, 1.0), set(read.context.stated)
+    for kurt, stated in ((3.0, GAUSSIAN_USES), (6.0, KURTOSIS_NORM)):   # a lookup's one live column: the signals alone
+        assert column(kurt) == (pytest.approx(gamma_root(16, 1.0, kurt), rel=CHECKED), {stated, GRADIENT_ENSEMBLE})
+    assert column(3.0, uses=8)[0] == pytest.approx(math.sqrt(8) * column(3.0)[0], rel=CHECKED)
+    with pytest.raises(FirstStepRefused, match="of 8 uses.*Gaussian premise contradicted"):
+        column(6.0, uses=8)
     one_direction = Coherence(8.0, 1.0, 1.0, inputs=Uses(np.ones((8, 8)), 0.0), signals=Uses(np.eye(8), 0.0), batch=1)
     sloped = {"spectrum": np.linspace(0.5, 1.5, 16)}
     for mixed in ({"rows": 1, "uses": 8}, {"uses": 8, "coherence": one_direction}):
@@ -2432,8 +2445,16 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
         with pytest.raises(FirstStepRefused, match="not ones of constant magnitude"):
             norm(1.0, 3.0, **mixed)
     assert ISOLATED_VALUE in norm(3.0, Stat(1.0, **sloped))[1]
-    with pytest.raises(FirstStepRefused, match="Gaussian premise contradicted"):
+    with pytest.raises(FirstStepRefused, match="probe spectrum.*Gaussian premise contradicted"):
         norm(3.0, Stat(1.0, kurt=6.0, **sloped))
+    profile = np.linspace(0.5, 1.5, 16)
+    found, said = norm(Stat(1.0, kurt=6.0, profile=profile), Stat(1.0, **sloped))
+    shape = profile.sum() ** 2 / (5 * (profile ** 2).sum())
+    root = math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape)) / math.sqrt(shape)
+    assert found == pytest.approx(4 * root * norm(3.0, Stat(1.0, **sloped))[0] / gamma_root(16, 1.0, 3.0), rel=CHECKED)
+    assert said >= {KURTOSIS_NORM, GAUSSIAN_USES, ISOLATED_VALUE}
+    draws = np.linalg.norm(np.sqrt(profile) * rng.laplace(scale=math.sqrt(0.5), size=(200_000, 16)), axis=1)
+    assert abs(4 * root - draws.mean()) < abs(gamma_root(16, 1.0, 3.0) - draws.mean())
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():
@@ -3275,9 +3296,10 @@ def test_a_loss_without_a_first_step_law_is_refused():
 
 
 def test_probe_group_constants_use_unprobed_theory():
+    """A sloped probe: one direction alone is a rank-one gradient over the batch, read for Gaussian signals only."""
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
-    probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
+    probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.linspace(1.75, 0.25, 16)})
     pure = step_constants(model, MUON, batch=32, betas=DEFAULT_BETAS)
     measured = step_constants(model, MUON, batch=32, probe=probe, betas=DEFAULT_BETAS)
     groups = {"first": ["W_in"], "head": ["W_out"]}

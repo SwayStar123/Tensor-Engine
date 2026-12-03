@@ -86,6 +86,12 @@ def _dense_law(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
     return SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
 
 
+def _probed_norm(kurt: float):
+    """`SC.gradient_spectrum` of one use on 8 x 8 whose inputs, of kurtosis ``kurt``, have a sloped probe spectrum."""
+    x = SC.Stat(1.0, kurt=kurt, spectrum=np.linspace(0.5, 1.5, 8))
+    return SC.gradient_spectrum(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x))
+
+
 def _use_laws(*law):
     """`SC.use_law` of both sides of `_dense_law`."""
     law = _dense_law(*law)
@@ -153,7 +159,7 @@ PLANTS = {
         (FLAT, 11, 64), {(FLAT, 10, 64): ValueError, (COHERENT, 11, 4096): FirstStepRefused}),
     "tensor_engine.spectral_law:_gamma_shape": (
         *guards(SL._norm_rule, (0.5,), [(0.49,)], FirstStepRefused),
-        *guards(SL.gamma_moment, (0.5, 0.5), [(0.49, 0.5)], FirstStepRefused)),
+        *guards(SL._gamma_moment, (0.5, 0.5), [(0.49, 0.5)], FirstStepRefused)),
     "tensor_engine.spectral_law:Spectrum.of": guards(
         SL.Spectrum.of, ([1.0, 2.0],), [([1.0, 2.0], [1.0]), ([1.0, float("nan")],), ([1.0, 2.0], [1.0, -1.0])]),
     "tensor_engine.spectral_law:spectral_law": (
@@ -176,11 +182,13 @@ PLANTS = {
             (CORRELATED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
             (SHARED, (UL.CONSTANT, UL.GAUSSIAN), "a row step", (1,)): FirstStepRefused,
             (FLAT, (UL.GAUSSIAN, "gamma"), "a row step", (1,)): ValueError,
+            (FLAT, (UL.GAUSSIAN, None), "a row step", (1,)): ValueError,
             (FLAT, (UL.GAUSSIAN, UL.CONSTANT), "a column step's action", (1,), (1,)): FirstStepRefused}),
     "tensor_engine.use_limit:_taken": guards(UL._taken, (UL.GAUSSIAN,), [(None,), ("gamma",)]),
     "tensor_engine.step_constants:gaussian_sides": guards(
         lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
         [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
+    "tensor_engine.step_constants:_single_norms": guards(_probed_norm, (3.0,), [(6.0,), (1.0,)], FirstStepRefused),
     "tensor_engine.step_constants:gain_bounds": (
         *guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
         *guards(_gain_bounds, (0.5, 1, 6.0), [(2.5, 1, 6.0)], FirstStepRefused)),

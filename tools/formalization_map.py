@@ -1018,7 +1018,7 @@ ASSUMPTION_DISPOSITIONS = {
     "sign action Gaussian substitution": ("approximation, no error bound — the sign step's action ratio reads "
                                           "dense inputs as Gaussian where their statistics contradict 'Gaussian "
                                           "use vectors'; ungated while its definition is open (todo O33)"),
-    "rank-one norm at a side's kurtosis": ("approximation, enclosed — one dense use's squared norms have their mean "
+    "rank-one norm at a side's kurtosis": ("approximation, enclosed — one use's squared norms have their mean "
                                            "and variance from each side's kurtosis (coordinates' squares "
                                            "uncorrelated); the Gamma read at them and every law's moment lie "
                                            "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
