@@ -1,7 +1,7 @@
 """Versioned, JSON-safe interchange for parameter scaling rules."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 import math
@@ -432,6 +432,81 @@ def _diagnostics(derivation: Derivation) -> list[str]:
     return diagnostics
 
 
+def _exists(rules: Mapping[str, Rule]) -> Part | None:
+    """The existence part ``rules``' coefficients share (`verification.statuses`); None: no coefficient."""
+    return next((v.exists for rule in rules.values() for v in rule.verification.values()), None)
+
+
+def _parameter(rule: Rule, contract: Contract | None, depends_on: Mapping[str, Sequence[str]]) -> dict:
+    """``rule``'s exported block: its entries (each coefficient's, ``depends_on`` its provenance) and the rest, with
+    the rendered ``contract`` (the rule's update, labelled by the exported optimizer)."""
+    entries = {}
+    kinds = [item.name for item in rule.qualified_by]
+    for coefficient in COEFFICIENTS:
+        value = getattr(rule, coefficient)
+        if value is None:
+            zero = coefficient == "init_std" and rule.status is not Status.UNREACHED
+            status = "zero_init" if zero else "not_applicable"
+            entries[coefficient] = {"status": status, "depends_on": list(depends_on.get(coefficient, ()))}
+        elif isinstance(value, Undetermined):
+            entries[coefficient] = {"status": "undetermined", "reason": value.reason,
+                                    "depends_on": list(depends_on.get(coefficient, ()))}
+        elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
+            entries[coefficient] = {"status": "qualified", "expression": _expression(value),
+                                    "premises": kinds, "depends_on": list(depends_on.get(coefficient, ()))}
+        else:
+            entries[coefficient] = {"status": "exponent", "expression": _expression(value),
+                                    "depends_on": list(depends_on.get(coefficient, ()))}
+        if value is not None:
+            found = rule.verification[coefficient]
+            entries[coefficient]["level"] = found.level.value
+            entries[coefficient]["value"] = _part(found.value)
+            entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
+                                                   for axis, outcome, why in found.conformance]
+    # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
+    # at load against the update's transform and manifold (`Rule.update_identity`).
+    return {
+        "shape": rule.shape,
+        "status": rule.status.value,
+        "stock": rule.stock,
+        "update": None if rule.update_identity is None else dict(zip(("transform", "manifold"),
+                                                                      rule.update_identity)),
+        "unit": rule.unit,
+        "gradient_coupled_l2": rule.gradient_coupled_l2,
+        # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
+        "contract": None if contract is None else {
+            "optimizer": contract.optimizer, "update": list(contract.update)},
+        "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
+        "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
+        "rests_on": [_stated(item) for item in rule.assumes],
+        "decided": [_decided(item) for item in rule.decided],
+        "premises": [_stated(item) for item in rule.qualified_by],
+        "diagnostics": {
+            "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
+            "offset_certificate_status": (None if rule.offset_certificate_status is None else
+                                          rule.offset_certificate_status.value),
+            "biased_drift": rule.biased_drift,
+            "augmented_state": rule.augmented_state,
+            "memory_class": rule.memory_class,
+            "response_source": rule.response_source,
+        },
+        "capture": None if rule.capture is None else _capture(rule.capture),
+        "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
+                            "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
+                            "limit": None if c.limit is None else str(c.limit),
+                            "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
+                            "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
+                           for c in rule.past_crossover],
+        "step_share": _share_data(rule.step_share),
+        "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
+        "decay_readings": [_reading(item) for item in rule.decay_readings],
+        "lr_crossovers": list(rule.lr_crossovers),
+        "verification": _links(rule.verification),
+        "refused": list(rule.refused),
+        "entries": entries,
+    }
+
+
 PROVENANCE_METHOD = "single-toggle ablation; a knob whose alternative is not derived rests every coefficient on it"
 
 
@@ -439,13 +514,15 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
                 run: DecayRun | None) -> tuple[dict, dict]:
     """By rule and coefficient, the knobs (`_ablations`, of the derivation and of each pretraining run) whose
-    single-toggle ablation moves it (its value, or its rule's refusals or qualifying premises, which set the entry's
-    status), each applied wherever it is a knob: the derivation's and each run's own resolved assumptions, their derived
-    shares derived again (`_shares_rederived`: a knob may move them); and by knob, what its alternative could not
-    derive: a refusal (a bounded copy sum included) or a diagnostic the derivation itself does not have. Every
-    coefficient with a value then rests on that knob (it is not shown not to; a coefficient the rule does not have,
-    None, rests on nothing). Pretraining runs with runs of their own leave every coefficient's not computed: a nested
-    run's baseline would not reproduce from its resolved assumptions."""
+    single-toggle ablation moves it: any part of its exported entry (`_parameter`: value, status, level, links), or
+    of its rule's exported block or the shared existence part, which reach every coefficient of the rule or of every
+    rule with a value in either, compared with the baseline re-derived as the alternatives are. Each knob applies
+    wherever it is one: the derivation's and each run's own resolved assumptions, their derived shares derived again
+    (`_shares_rederived`: a knob may move them). And by knob, what its alternative could not derive: a refusal or a
+    diagnostic the baseline itself does not have; every coefficient with a value then rests on that knob (it is not
+    shown not to; a coefficient the rule does not have, None, rests on nothing). Pretraining runs with runs of their
+    own leave every coefficient's not computed: a nested run's baseline would not reproduce from its resolved
+    assumptions."""
     if nested := [key for key, sub in _pretraining_runs(derivation) if sub.upstream]:
         why = (f"not computed: the pretraining runs of {nested} have their own, whose baseline a re-derivation from "
                "resolved assumptions would not reproduce")
@@ -458,7 +535,10 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     in_runs = {key: dict(_ablations(sub)) for key, sub in subs.items()}
 
     every = [(name, c) for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None]
-    inherited = set(_diagnostics(derivation))         # the baseline's own: no alternative fails by them
+    # the baseline re-derived as the alternatives are: what an alternative's export is compared with
+    reference = _rederive(derivation, _shares_rederived(derivation, derivation.assumptions), optimizer)
+    inherited = {*_diagnostics(derivation), *_diagnostics(reference)}     # no alternative fails by the baseline's own
+    baseline = parameterize(reference, optimizer, gauge, training, decay_radius, run)
 
     def rests_on(dependency: str, entries) -> None:
         for name, coefficient in entries:
@@ -486,14 +566,16 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             rests_on(dependency, every)
             continue
         changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
-        for name, rule in rules.items():
-            if name not in changed:
+        shared = _exists(changed) != _exists(baseline)      # the existence part every coefficient shares
+        for name in rules:
+            if name not in changed or name not in baseline:
                 raise ValueError(f"provenance ablation {label} omitted parameter {name!r}")
-            other = changed[name]
-            if rule.refused != other.refused or rule.qualified_by != other.qualified_by:      # the entries' status
+            rule, other = baseline[name], changed[name]
+            old, new = (_parameter(r, r.contract, {}) for r in (rule, other))
+            if shared or {**old, "entries": None} != {**new, "entries": None}:     # the rule's own block
                 rests_on(dependency, [(name, c) for c in COEFFICIENTS
                                       if getattr(rule, c) is not None or getattr(other, c) is not None])
-            rests_on(dependency, [(name, c) for c in COEFFICIENTS if getattr(rule, c) != getattr(other, c)])
+            rests_on(dependency, [(name, c) for c in COEFFICIENTS if old["entries"][c] != new["entries"][c]])
     dependencies = {name: {coefficient: tuple(labels) for coefficient, labels in entries.items()}
                     for name, entries in result.items()}
     return dependencies, requires
@@ -545,71 +627,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             derivation, rules, optimizer, gauge, training, decay_radius, run)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
-        entries = {}
-        kinds = [item.name for item in rule.qualified_by]
-        for coefficient in COEFFICIENTS:
-            value = getattr(rule, coefficient)
-            if value is None:
-                zero = coefficient == "init_std" and rule.status is not Status.UNREACHED
-                status = "zero_init" if zero else "not_applicable"
-                entries[coefficient] = {"status": status, "depends_on": list(provenance[name][coefficient])}
-            elif isinstance(value, Undetermined):
-                entries[coefficient] = {"status": "undetermined", "reason": value.reason,
-                                        "depends_on": list(provenance[name][coefficient])}
-            elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
-                entries[coefficient] = {"status": "qualified", "expression": _expression(value),
-                                        "premises": kinds, "depends_on": list(provenance[name][coefficient])}
-            else:
-                entries[coefficient] = {"status": "exponent", "expression": _expression(value),
-                                        "depends_on": list(provenance[name][coefficient])}
-            if value is not None:
-                found = rule.verification[coefficient]
-                entries[coefficient]["level"] = found.level.value
-                entries[coefficient]["value"] = _part(found.value)
-                entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
-                                                       for axis, outcome, why in found.conformance]
-        # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
-        # at load against the update's transform and manifold (`Rule.update_identity`).
-        parameters[name] = {
-            "shape": rule.shape,
-            "status": rule.status.value,
-            "stock": rule.stock,
-            "update": None if rule.update_identity is None else dict(zip(("transform", "manifold"),
-                                                                          rule.update_identity)),
-            "unit": rule.unit,
-            "gradient_coupled_l2": rule.gradient_coupled_l2,
-            # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
-            "contract": None if (contract := rendered[name].contract) is None else {
-                "optimizer": contract.optimizer, "update": list(contract.update)},
-            "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
-            "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
-            "rests_on": [_stated(item) for item in rule.assumes],
-            "decided": [_decided(item) for item in rule.decided],
-            "premises": [_stated(item) for item in rule.qualified_by],
-            "diagnostics": {
-                "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
-                "offset_certificate_status": (None if rule.offset_certificate_status is None else
-                                              rule.offset_certificate_status.value),
-                "biased_drift": rule.biased_drift,
-                "augmented_state": rule.augmented_state,
-                "memory_class": rule.memory_class,
-                "response_source": rule.response_source,
-            },
-            "capture": None if rule.capture is None else _capture(rule.capture),
-            "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
-                                "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
-                                "limit": None if c.limit is None else str(c.limit),
-                                "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
-                               for c in rule.past_crossover],
-            "step_share": _share_data(rule.step_share),
-            "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
-            "decay_readings": [_reading(item) for item in rule.decay_readings],
-            "lr_crossovers": list(rule.lr_crossovers),
-            "verification": _links(rule.verification),
-            "refused": list(rule.refused),
-            "entries": entries,
-        }
+        parameters[name] = _parameter(rule, rendered[name].contract, provenance[name])
     sized = eps_sized_for(derivation, optimizer)        # what `parameterize` rendered and charged
     rests_on = [_stated(item) for item in charged(sized, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}

@@ -330,9 +330,9 @@ def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
     _one_ablation(monkeypatch, "assumption:structures:W_in:sign")
     tried, rederive = [], rules_data._rederive
     monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: tried.append(
-        (kwargs["runs"], rederive(*args, **kwargs))) or tried[-1][1])
+        (kwargs.get("runs"), rederive(*args, **kwargs))) or tried[-1][1])
     rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
-    ((runs, ablated),) = tried
+    ((runs, ablated),) = tried[1:]          # after the baseline's own re-derivation
     assert set(runs) == {key} and dict(ablated.upstream[0].assumptions.structures)["W_in"] == "sign"
 
 

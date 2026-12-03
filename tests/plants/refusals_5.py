@@ -44,6 +44,7 @@ from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
+from tensor_engine.solve import _rederive
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import spaces, subleading
@@ -242,6 +243,9 @@ def _provenance(extra=()):
 
 
 def _invalid_certificate(*args, **kwargs):
+    """`_rederive` whose alternatives' (not the baseline's own re-derivation's) solver certificates are invalid."""
+    if "runs" not in kwargs:
+        return _rederive(*args, **kwargs)
     raise CertificateValidationError("planted: an ablation's solver certificate is invalid")
 
 
