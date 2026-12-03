@@ -968,7 +968,11 @@ def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavaila
         if not uniform_gain_at_init(op) or (cfg is not None and (rule is None or rule.init_std is None)):
             return refuse("the learned gain does not have a known nonzero uniform init")
     x, over = op.inputs[0], op.attrs["over"]
-    if (over.axes is not None or over.groups != 1 or over.extents != x.dims or "channel_axis" in op.attrs
+    # a fixed group of trailing dims reads its own iid Gaussian coordinates (`_fixed_norm_forward`); a growing one the
+    # whole tensor's mean square
+    group = over.extents == x.dims or (not grows(over.extents)
+                                       and over.extents == x.dims[len(x.dims) - len(over.extents):])
+    if (over.axes is not None or over.groups != 1 or not group or "channel_axis" in op.attrs
             or feature_axes(x) != trailing(x)):
         return refuse(f"a norm over {over}, outside the whole trailing feature statistic")
     if growing and not grows(over.extents):
