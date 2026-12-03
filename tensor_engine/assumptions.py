@@ -1746,23 +1746,26 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
 # conditional reading rests (`positivity.READINGS`)
 SPREAD_POOLING = Stated(
     "spread pooling",
-    "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
-    "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
-    "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the signal "
-    "they map (the values, the logits' change, the positional bias's update) not concentrated on its mean over the "
-    "block (|v - mean v| >= eps |v|, eps fixed): a constant one has none at any weights",
+    "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed (the logits' range over "
+    "them O(1), as at init: sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' "
+    "independent part (an output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then "
+    "under-estimate. Only a growing block size makes this an exponent; at a fixed r it is a constant. The derivative's "
+    "lower bound |J v| >= (a/n) |v - mean v| also takes each signal it maps (the values, the logits' change, the "
+    "positional bias's update) not concentrated on its mean over the live slots (|v - mean v| >= eps |v|, eps fixed; "
+    "not derived from the graph): one constant there, however it varies over padded slots, has J v = 0",
     consequence=("convex_mean_plus_noise", "block_softmax_weights", "block_softmax_derivative"))
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
-    "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
-    "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
-    "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
-    "move too: the forward's by `sharpness_deviation`, the change's only conditionally (`sharpness_bracket`). The "
-    "derivative's lower bound also takes the signal it maps (the logits' change, the weights' output gradient) not "
-    "concentrated on its mean over the N entries (|v - mean v| >= eps |v|, eps fixed): a constant one has none at any "
-    "weights",
+    "each of the N weights is in [a/N, b/N], a, b > 0 fixed (the logits' range over the N entries O(1)): the "
+    "weights' exponent -N, the derivative's v - N (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). "
+    "Gaussian logits of scale O(1 / sqrt(log N)) meet it with high probability; a logit RMS rate alone does not "
+    "(logits (2 ln N, 0, ..., 0): RMS -> 0, one weight -> 1, the rest Theta(N^-2)). At O(1) logits of RMS sigma the "
+    "rules omit e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, "
+    "0.3 at N = 256 for sigma = 1), so a sharp softmax is under-estimated; along an axis that moves sigma or N the "
+    "forward's factor moves by `sharpness_deviation`, the change's is not derived (todo O30). The derivative's lower "
+    "bound |J v| >= (a/N) |v - mean v| also takes each signal it maps not concentrated on its mean over the N entries "
+    "(|v - mean v| >= eps |v|, eps fixed; not derived from the graph): the change row's logits' change and the "
+    "backward row's weights' cotangent, each in its own direction (a constant one has J v = 0 at any weights)",
     consequence=("block_softmax_weights", "block_softmax_derivative"))
 SPREAD_ATTENTION = Stated(
     "spread attention",

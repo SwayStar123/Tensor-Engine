@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from ..assumptions import SPREAD_POOLING
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART, VALUE_CHANGE_READING
+from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
@@ -269,6 +269,14 @@ _SPREAD = ("read with spread weights (each ~ 1/size), attained under SPREAD_ATTE
 READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING
             for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(
                 ('delta', role) for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')))}
+
+
+def _several_slots(op, init) -> bool:
+    """More than one slot per block (`positivity.several`; overlap adds the previous block's): one slot's J is 0."""
+    return op.attrs["overlap"] or several(op.attrs["block"])
+
+
+STRUCTURAL = {key: {"several slots": _several_slots} for key in READINGS}
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")

@@ -146,6 +146,66 @@ def test_block_softmax_derivative_is_two_sided_under_its_spread_premise():
     assert float((jv ** 2).sum()) < (1e-6 / n) ** 2 * float(((v - v.mean()) ** 2).sum())
 
 
+def test_a_logit_rms_rate_does_not_give_the_spread_derivative():
+    """Why `SPREAD_MEMBERS` states per-weight bounds, not a logit RMS rate: logits (2 ln N, 0, ..., 0) have RMS
+    2 ln N / sqrt(N) -> 0, yet the other weights are Theta(N^-2), and a centred v on them has |J v| = Theta(N^-2) |v|,
+    below (c / N) |v| for any fixed c."""
+    from tensor_engine.primitives import of
+    for n in (64, 256, 1024):
+        graph = Graph()
+        members = graph.dim("members", base_size=n)
+        op = graph.feature_softmax(graph.input("x", members, encoding="dense"), members, "p").producer
+        z = torch.zeros(n, dtype=DT)
+        z[0] = 2 * math.log(n)
+        v = torch.zeros(n, dtype=DT)
+        v[1], v[2] = 1.0, -1.0
+        jv = torch.func.jvp(lambda x: of(op).run(op, [x], None, None), (z,), (v,))[1]
+        assert float(z.square().mean().sqrt()) == pytest.approx(2 * math.log(n) / math.sqrt(n))
+        assert float(jv.norm() / v.norm()) * n ** 2 == pytest.approx(1, rel=2 / n)
+
+
+def _pool_logit_gradient(live: torch.Tensor) -> torch.Tensor:
+    """The shipped pool's (r = 4, overlap) first output's gradient in its block's logits (at 0: each live slot 1/r),
+    its values ``live`` on that block's second channel half; its other r slots are padding (values 0, logits -inf)."""
+    from tensor_engine.primitives.pool import pool
+    values = torch.zeros(1, 8, 2, dtype=DT)
+    values[0, :4, 1] = live
+    logits = torch.zeros(1, 8, 2, dtype=DT, requires_grad=True)
+    pool(values, logits, 4, overlap=True)[0, 0, 0].backward()
+    return logits.grad[0, :4, 1]
+
+
+def test_the_pools_spread_derivative_centres_on_its_live_slots():
+    """`SPREAD_POOLING`'s noncancellation is over the live slots: through the shipped pool with overlap, the first
+    output's padded slots (weight 0) count neither way. Values constant on every live slot while varying across the
+    padded ones (0 there) give a zero logit gradient; varying live values give |J v| = (1/r) |v - mean v| over them."""
+    assert torch.equal(_pool_logit_gradient(torch.full((4,), 0.7, dtype=DT)), torch.zeros(4, dtype=DT))
+    live = torch.tensor([0.3, -1.0, 2.0, 0.5], dtype=DT)
+    assert torch.allclose(_pool_logit_gradient(live), (live - live.mean()) / 4)
+
+
+@pytest.mark.parametrize("block, overlap, several", [(4, False, True), (1, True, True), (1, False, False)])
+def test_a_pools_derivative_is_conditional_only_over_several_slots(block, overlap, several):
+    """The pool's derivative rows rest on `SPREAD_POOLING` where a block has several slots (overlap adds the previous
+    block's) and read upper only, charging nothing, over one slot (weight 1, J = 0)."""
+    from tensor_engine.assumptions import SPREAD_POOLING
+    from tensor_engine.claims import attainment
+    from tensor_engine.onset import zero_at_init
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.input("h", g.dim("vocab"))
+    values, logits = (g.linear(h, d, f"W_{m}") for m in "vz")
+    out = g.pool(values, logits, g.dim("block", base_size=block), "pooled", overlap=overlap,
+                 out=g.dim("half", width=1) if overlap else None)
+    g.loss(g.linear(out, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    for key in C.READINGS:
+        how, detail = C.ATTAINS_ENTRIES[key].split(": ", 1)
+        assert attainment.gated(key, (how, detail), lambda: init.met(out.producer))[0] == (
+            "conditional" if several else "upper_only"), key
+    assert (SPREAD_POOLING in init.readings()) is several
+
+
 def test_convex_mean_plus_noise_exactly_on_a_finite_space():
     """Rademacher noise (pairwise independent, mean 0, second moment s^2) over all sign patterns, exact rationals."""
     w = [F(1, 2), F(1, 3), F(1, 6)]
