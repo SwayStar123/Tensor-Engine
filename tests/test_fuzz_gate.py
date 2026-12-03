@@ -233,6 +233,22 @@ def test_a_readings_forward_rows_take_the_reach_of_the_derivation_they_come_from
         key: found for key, found in theirs.items() if key[0] == "delta"}
 
 
+@pytest.mark.parametrize("rows, listed", [("forward", "delta"), ("delta", "forward")])
+def test_a_readings_rows_are_probed_under_the_crossovers_they_list(rows, listed):
+    """A crossover only the other derivation's rows list is that sweep's claim: a ``rows`` row's crossover at another
+    ratio, listed on a ``listed`` row alone (planted, as an evaluation at other scales gives it), is not probed on the
+    ``rows`` rows' sweep, whose reach stays (a9a0bb4: read onto them a second time)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.held_reading(d)
+    reached = reading.crossover_reach("width")
+    mine, theirs = (next(key for key, found in reached.items() if key[0] == part and found) for part in (rows, listed))
+    twin = dataclasses.replace(reached[mine][0].crossover, crossover=2 * reached[mine][0].crossover.crossover)
+    planted = dataclasses.replace(reading, reach={}, crossovers={
+        **reading.crossovers, theirs: reading.crossovers[theirs] + (twin,)}).crossover_reach("width")
+    assert {key: found for key, found in planted.items() if key[0] == rows} == {
+        key: found for key, found in reached.items() if key[0] == rows}
+
+
 def test_a_readings_forward_probe_states_its_premises_on_the_reading(monkeypatch):
     """The derivation's raised probes derived to diverge and hopped, their hops reading the probe's rows sampled
     (planted; the held evaluation's probes are the shipped ones): the held reading's forward rows' reach is marked

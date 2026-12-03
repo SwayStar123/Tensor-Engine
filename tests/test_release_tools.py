@@ -750,6 +750,16 @@ def test_gate_1a1_fails_a_result_not_stating_every_gated_arm(tmp_path, stated):
                          "so what their pass rests on is unknown; llama engine stated: premise | **FAIL** |"), line
 
 
+@pytest.mark.parametrize("gated", [None, 3])
+def test_gate_1a1_fails_a_result_whose_gated_tensors_are_no_map(tmp_path, gated):
+    """Every arm stated and every row passing: a ``gated`` that maps no arm to its tensors is a failed coordinate
+    result (a9a0bb4: `coord.unstated_arms` raised on it)."""
+    _write_coord(tmp_path, "llama", _coord_result())
+    _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"), "gated": gated})
+    assert coord.unstated_arms({**_coord_result("deepseek"), "gated": gated}) == []
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
 def test_coord_refuses_an_existing_output_not_stating_every_gated_arm(tmp_path):
     """An existing output is replayed only once it states every gated arm (`coord.unstated_arms`): a legacy one is
     refused, not taken as complete."""

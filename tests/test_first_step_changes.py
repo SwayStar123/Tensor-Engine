@@ -135,7 +135,7 @@ def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_probes_it
     assert changes and changes == {k: v for k, v in expected.items() if k[0] == "delta"}
     assert any(r.direction != crossover.MIXED for found in changes.values() for r in found), changes
     # a forward row is the derivation's, probed on its sweep (planted: head's forward row given head's change crossover,
-    # which moves no forward row there, so it reaches none; not mixed); test_routing's routed write reaches one
+    # which moves no forward row there, so it reaches none; not mixed); test_fuzz_gate's routed write reaches one
     claim = changes["delta", "head.weight"][0].crossover
     key = ("forward", "head.weight")
     other = replace(first, crossovers={**first.crossovers, key: (claim,)}, reach={})

@@ -909,11 +909,10 @@ def arms_stated(stated: dict) -> str:
 def unstated_arms(result: dict) -> list[str]:
     """The gated arms (`ARMS` and ``result``'s ``gated``) a published result's ``arms_stated`` gives no list of names:
     what a pass of theirs rests on is unknown."""
-    stated = result.get("arms_stated")
-    stated = stated if isinstance(stated, dict) else {}
-    return [arm for arm in dict.fromkeys((*ARMS, *result.get("gated", {})))
+    stated, gated = (value if isinstance(value, dict) else {}
+                     for value in (result.get("arms_stated"), result.get("gated")))
+    return [arm for arm in dict.fromkeys((*ARMS, *gated))
             if not (isinstance(stated.get(arm), list) and all(isinstance(name, str) for name in stated[arm]))]
-
 
 
 def row_law(reached) -> tuple:
