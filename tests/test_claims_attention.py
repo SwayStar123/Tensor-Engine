@@ -1289,6 +1289,7 @@ def test_a_fixed_table_of_more_axes_than_its_input_is_refused_before_any_coeffic
         with pytest.raises(DerivationError, match="tabled: its fixed table has . axes, its input W_.* [34]:"):
             build()
     assert TABLE_WITHIN_INPUT not in derive_for(recorded(3), SGD).stated
+    # no executed layout is derived for a pairwise tensor, so the scores' rank is not proved: stated, not refused
     assert TABLE_WITHIN_INPUT in derive_for(_thin_attention(scores=_tabled((1,) * 5)), SGD).stated
 
 
