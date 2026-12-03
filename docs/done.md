@@ -2303,5 +2303,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their inputs' law like the readers of `use_limit`; a transform's refused ratio is raised by rms, curvature and the
   greedy lr (`step_constants.Readings`), and the gain and the aligned step stand. A transform without a ratio rule
   states its isotropic reading (`ISOTROPIC_ACTION`); a balance of one iteration has the row normalisation's ratio.
-  Pass-throughs (bias, eval dropout, expand, stream, stop-gradient, reshape, scale; a product or concatenation that is
-  one factor's law) keep an undeclared E|x| undeclared, and `Stat.abs` is the RMS at kurtosis 1.
+  Pass-throughs (bias, an eval or rate-0 dropout, expand, stream, stop-gradient, reshape, scale; a product or
+  concatenation that is one factor's law) keep an undeclared E|x| undeclared, and `Stat.abs` is the RMS at kurtosis 1.

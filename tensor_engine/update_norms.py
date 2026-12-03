@@ -427,7 +427,8 @@ class Balanced(Transform):
     def action_ratio(self, law, betas):
         """Of the step `first_step` reads: one use's sign outer product has the sign step's ratio; one iteration is the
         row normalisation (side "out": the columns'), whose ratio it has (`use_limit.normalised_action`); a longer
-        balance on several uses has no derived ratio and reads the isotropic default, stated; a lookup's is 1."""
+        balance on several uses has no derived ratio and reads the isotropic default, stated; a lookup's is 1. Rows
+        under ``tau`` move it by O(their share), as the step, whose refusal of a larger share precedes it."""
         if law.x is None:
             return 1.0
         if law.uses == 1 and _rank_one_is_sign(self.iterations):

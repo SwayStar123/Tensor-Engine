@@ -209,12 +209,13 @@ class Dropout(Primitive):
 
         def masked(stat):
             """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
+            fourth by q^3 (kurtosis / q), E|y| = E|x| (q = 1: x itself, an undeclared one kept so); the covariance of two uses is unchanged, so against the variances
             (each divided by q) it is multiplied by q, and each position's variance stays its share."""
             u = sc.uses_of(stat)
             within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
             across = q * u.across_matrix
-            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
+            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs_mean if q == 1 else stat.abs,
+                           kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)

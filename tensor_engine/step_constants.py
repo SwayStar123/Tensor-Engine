@@ -1625,16 +1625,17 @@ class ParamStep:
                 * self.action_ratio)
 
 
-class Readings(dict):
-    """`StepConstants.function_space`'s readings by name; with ``refused``, the readings it does not hold raise that
-    refusal when read."""
+@dataclass(frozen=True)
+class Readings:
+    """`StepConstants.function_space`'s readings by name; one that reads a refused action ratio holds the refusal
+    and raises it when read."""
+    values: Mapping[str, float | FirstStepRefused]
 
-    def __init__(self, values: Mapping[str, float], refused: FirstStepRefused | None = None):
-        super().__init__(values)
-        self.refused = refused
-
-    def __missing__(self, name: str) -> float:
-        raise self.refused or KeyError(name)
+    def __getitem__(self, name: str) -> float:
+        value = self.values[name]
+        if isinstance(value, FirstStepRefused):
+            raise value
+        return value
 
 
 @dataclass
@@ -1751,7 +1752,7 @@ class StepConstants:
                           if id(p) in aligned else 0.0), 0.0)
                    for p in params]
         except FirstStepRefused as refusal:
-            return Readings(first_order, refusal)
+            return Readings(first_order | dict.fromkeys(("rms", "curvature", "greedy"), refusal))
         total = coherent + sum(own)
         rms_sq = total / (k * v)
         # the seed s multiplies the gradient (its mean square by s^2) and the Hessian: a squared error's is 2 s / K per

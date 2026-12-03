@@ -2352,10 +2352,14 @@ def test_the_other_action_ratios_say_what_they_read():
     with pytest.raises(FirstStepRefused, match=f"inputs have kurtosis.*{PREMISE}"):
         Identity().action_ratio(_use_law(inputs=1.8), DEFAULT_BETAS)
     assert stated(Balanced()) == (1.0, {ISOTROPIC_ACTION})
+    ratios = {}
     for side, block in (("in", "rows"), ("out", "columns")):
         ratio, said = stated(Balanced(iterations=1, tau=0.0, side=side))
-        assert ratio == Elementwise(moment=block).action_ratio(_use_law(), DEFAULT_BETAS) > 2
+        assert ratio == Elementwise(moment=block).action_ratio(_use_law(), DEFAULT_BETAS)
         assert ISOTROPIC_ACTION not in said and GAUSSIAN_USES in said
+        ratios[side] = ratio
+    # a row step spans its K uses' inputs: 1 + (n - 1) / K on flat uses; the columns' is another number
+    assert ratios["in"] == pytest.approx(1 + 15 / 8) and not ratios["out"] == pytest.approx(ratios["in"], rel=0.01)
 
 
 def test_a_refused_action_ratio_refuses_the_readings_of_it_and_keeps_the_gain():
@@ -2385,16 +2389,18 @@ def _through(op: str):
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     x = g.input("x", d_in, encoding="dense")
-    passed = {"scale": lambda: g.scale(x, Mono(), "passed", base_factor=2.0), "bias": lambda: g.bias(x, "b_x")}[op]()
+    passed = {"scale": lambda: g.scale(x, Mono(), "passed", base_factor=2.0), "bias": lambda: g.bias(x, "b_x"),
+              "dropout": lambda: g.dropout(x, 0.0, "passed")}[op]()
     g.loss(g.linear(g.act(g.linear(passed, n, "W_in"), "relu"), d_out, "W_out"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"in": 8, "hidden": 16, "out": 4},
                                                                            {"width": 1.0}, {}))
 
 
-@pytest.mark.parametrize("op", ["scale", "bias"])
+@pytest.mark.parametrize("op", ["scale", "bias", "dropout"])
 def test_a_pass_through_keeps_an_undeclared_abs_mean_undeclared(op):
-    """A constant-magnitude input that declares no E|x| (kurtosis 1) through a scale or a zero bias: the weight's
+    """A constant-magnitude input that declares no E|x| (kurtosis 1) through a scale, a zero bias or a dropout of
+    rate 0: the weight's
     inputs still declare none and are read at one magnitude, not refused on a Gaussian E|x| the rule filled in."""
     from tensor_engine import use_limit
     from tensor_engine.step_constants import Stat, use_law

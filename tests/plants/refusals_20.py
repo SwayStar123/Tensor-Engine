@@ -14,8 +14,10 @@ from tensor_engine import newton_schulz as NS
 from tensor_engine import spectral_law as SL
 from tensor_engine import step_constants as SC
 from tensor_engine import use_limit as UL
+from tensor_engine.calculus import Elementwise
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.quadratic_forms import QuadratureError
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests.plants import Plant, guards
 
 ONE = Fraction(1)
@@ -84,6 +86,21 @@ def _dense_law(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
     value on the inputs)."""
     x = SC.Stat(1.0, kurt=input_kurt, atom=atom, abs_mean=abs_mean)
     return SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
+
+
+def _sign_step(input_kurt: float):
+    """The sign step's `ParamStep` on `_dense_law` of Gaussian signals, as `_Entry.step` composes it (its action ratio
+    refused off Gaussian inputs)."""
+    entry = SC._Entry(None, _dense_law(3.0, input_kurt), Elementwise(), DEFAULT_BETAS, 1.0, False, 1.0, True, 0.0, 1.0,
+                      False)
+    return entry.step(("w", 0), entry.law, None)
+
+
+def _reading(name: str, input_kurt: float) -> float:
+    """`StepConstants.function_space`'s reading ``name`` of `_sign_step` alone (2 sequences of 2 positions)."""
+    constants = SC.StepConstants({("w", 0): _sign_step(input_kurt)}, loss_gradient_ms=1e-3, batch=2, seq_len=2,
+                                 classes=4, loss_seed=1.0, law="cross_entropy", betas=DEFAULT_BETAS, loss_rows=4)
+    return constants.function_space()[name]
 
 
 def _use_laws(*law):
@@ -180,6 +197,10 @@ PLANTS = {
     "tensor_engine.step_constants:gaussian_sides": guards(
         lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
         [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
+    "tensor_engine.step_constants:ParamStep.incoherent": guards(
+        lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
+    "tensor_engine.step_constants:Readings.__getitem__": guards(
+        _reading, ("rms", 3.0), [("rms", 6.0), ("greedy", 1.8)], FirstStepRefused),
     "tensor_engine.step_constants:gain_bounds": guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
     "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
     "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(
