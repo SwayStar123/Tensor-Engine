@@ -2465,7 +2465,7 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
 def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     """One use: ||G||_F = |k| ||delta|| ||x||, each norm its own side's. Gaussian sides read chi means
     (`GAUSSIAN_USES`), a side whose kurtosis contradicts a Gaussian's a Gamma match at it (`gamma_root`;
-    `ISOLATED_VALUE`), one magnitude a fixed norm, with a spectrum declared too. On Laplace sides (kurtosis 6) the
+    `ISOLATED_VALUE`), one magnitude a fixed norm, with a flat spectrum declared too. On Laplace sides (kurtosis 6) the
     matched E ||G||_F is closer to the draws' than the Gaussian reading, which is off them, and a match under one
     coordinate's size is refused. Over several uses (one row, or one use direction: fully correlated inputs) a
     side's form sums its uses, so the per-use kurtosis is not its own: the Gaussian forms are kept, stated as the
