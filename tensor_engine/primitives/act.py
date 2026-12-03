@@ -488,17 +488,19 @@ class Act(BaseValue, Primitive):
 
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_corr_map, act_moment, act_rms
-        fn, (r, rho) = executed(op), xs[0]
+        fn, (r, rho), activation = executed(op), xs[0], ACTIVATIONS[op.attrs["fn"]]
         along = xs[0].along
-        if along is not None:
-            # the output's entries along fixed axes: the activation's Mehler map of their correlation, about its mean
-            # (an odd activation of a centred Gaussian has mean zero exactly)
-            ms = 0.0 if ACTIVATIONS[op.attrs["fn"]].odd else act_moment(fn, 2, r)
-            mean = act_moment(fn, 1, r) / math.sqrt(ms) if ms > 0 else 0.0
-            correlation = _input_correlation(along)
-            if along.cov is not None and correlation is not _UNDERIVED:
-                ctx.state(GAUSSIAN_ENTRIES)
-            along = _forward_along(along, correlation, act_corr_map(fn, r), mean)
+        if not activation.preserves_values:
+            ctx.state(GAUSSIAN_INPUT)
+        if along is not None and not activation.preserves_values:
+            # the output's entries along fixed axes: the activation's Mehler map of their correlation, about its mean;
+            # an odd activation's is zero exactly where its input's law is derived sign-symmetric, else not derived
+            if activation.odd:
+                mean = 0.0 if ctx.sign_symmetric is not None and ctx.sign_symmetric(op.inputs[0]) else None
+            else:
+                ms = act_moment(fn, 2, r)
+                mean = act_moment(fn, 1, r) / math.sqrt(ms) if ms > 0 else 0.0
+            along = _forward_along(along, _input_correlation(along), act_corr_map(fn, r), mean)
         return Moments(act_rms(fn, r), act_corr(fn, r, rho), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -561,11 +563,13 @@ class Act(BaseValue, Primitive):
 _UNDERIVED = object()
 
 
-GAUSSIAN_ENTRIES = Stated(
-    "jointly gaussian entries",
-    "an activation of entries correlated along fixed axes reads them jointly Gaussian (the Mehler map of their "
-    "correlation): exact for copies and sums of Gaussian entries, not for the bounded entries of a normalised fixed "
-    "group or of a Sinkhorn")
+GAUSSIAN_INPUT = Stated(
+    "gaussian activation input",
+    "an activation's init moments read each input entry as a centred Gaussian at its RMS, and entries correlated along "
+    "fixed axes as jointly Gaussian (the Mehler map of their correlation): exact in the width limit of a sum of "
+    "independent terms over a growing fan-in, and for a moment needing only the sign symmetry the input has (relu's "
+    "mean square of a symmetric law); a skewed, bounded or scale-mixture entry (a normalised fixed group, a Sinkhorn) "
+    "has other moments")
 
 
 def _input_correlation(along):
@@ -582,13 +586,13 @@ def _input_correlation(along):
 
 
 def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a derived zero-mean
-    input, else not derived); correlated ones take the Mehler map of their correlation."""
+    """The output's along: independent entries stay independent (their mean ``mean`` for a derived zero-mean input, else
+    not derived); correlated ones take the Mehler map of their correlation (None where ``mean`` is not derived)."""
     if along is None:
         return None
     if along.cov is None:
-        return Along(mean) if along.mean == 0 else Along()
-    if correlation is _UNDERIVED:
+        return Along(mean if along.mean == 0 else None)
+    if correlation is _UNDERIVED or mean is None:
         return None
     second = h(correlation)
     np.fill_diagonal(second, 1.0)

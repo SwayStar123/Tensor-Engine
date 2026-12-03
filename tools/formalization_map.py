@@ -1132,8 +1132,9 @@ ASSUMPTION_DISPOSITIONS = {
         "unit column sums over copies, an overestimate for streams that differ)"),
     "underived mean read zero": ("approximation, not proved — a sum reads a summand whose mean no rule derives as "
         "orthogonal to the others, dropping the cross term of their means"),
-    "jointly gaussian entries": ("approximation, not proved — an activation maps the correlation of entries along "
-        "fixed axes by its Mehler map, exact for jointly Gaussian entries"),
+    "gaussian activation input": ("approximation, not proved — an activation's init moments read each input entry "
+        "as a centred Gaussian at its RMS and correlated entries along fixed axes as jointly Gaussian (its Mehler "
+        "map), exact in the width limit of a CLT sum and for a moment needing only a symmetry the input has"),
     "uniform sinkhorn entries": ("approximation, not proved — a Sinkhorn whose logits the quadrature does not read is "
         "read as the uniform matrix 1 / n, a lower bound on its entries' RMS at eps = 0"),
 }

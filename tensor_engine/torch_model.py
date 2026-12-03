@@ -34,7 +34,7 @@ from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
-from . import roles
+from . import measurable, roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
@@ -209,7 +209,7 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, sign_symmetric=self._sign_symmetric)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -235,6 +235,9 @@ class GraphModel(torch.nn.Module):
         if name not in self._runtime_shapes:
             raise ValueError(f"runtime extent source input {name!r} was not provided")
         return self._runtime_shapes[name][axis]
+
+    def _sign_symmetric(self, t: Tensor) -> bool:
+        return measurable.analyse(self.graph, self.derivation_init).sign_symmetric(t)
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]

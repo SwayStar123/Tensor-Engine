@@ -3,6 +3,7 @@ streams (mHC) has its second moments along the stream axis and unit scaling's op
 (the AttnRes stack, which has no such read, is checked the same way).
 Every expectation is the engine's prediction against the executed `GraphModel`, within the sampling band of the inits
 (`tests.bands.mean_rel`, Bonferroni over the tensors compared)."""
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -10,14 +11,16 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, UnitInit, derive_for, parameterize
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import UNDERIVED_MEAN, Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.act import GAUSSIAN_ENTRIES
+from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.mix import STREAM_MOMENTS
+from tensor_engine.primitives.base import Moments
+from tensor_engine.primitives.mix import ORTHOGONAL_TERMS, STREAM_MOMENTS, Mix
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -107,6 +110,31 @@ def _centred_copies(noise: bool) -> Graph:
     return g
 
 
+def _odd_read(skewed: bool) -> Graph:
+    """A read of n copies of the embedding weighted by tanh of a LayerNorm, over a growing m, of a fresh map z
+    (``skewed``: of relu(z), whose centred entries are skewed): its input's zero mean is derived either way."""
+    g = Graph()
+    vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.linear(g.norm(e, "ln", gain=False), (n, m), "W_gate")
+    centred = g.norm(g.act(z, "relu", name="open") if skewed else z, "centred", gain=False, kind="layer", over=(m,))
+    read = g.mix(g.act(centred, "tanh", name="gate"), g.expand(e, (n, d), "copies", new=(0,)), n, "read")
+    g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _negated_read() -> Graph:
+    """A read of a fresh map's n entries (independent along n) by another's, the constant -1 fused into it (as the
+    frontend fuses a traced -mix)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    read = g.mix(g.linear(x, (n,), "W_gate"), g.linear(x, (n, d), "W_values"), n, "read")
+    read.producer.attrs["base_factor"] = -1.0
+    g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _projection(n: int = 6, dropped: bool = False) -> Graph:
     """relu(B * Z): an n x n Sinkhorn B of a fresh map's logits (``dropped``: through a dropout, which derives no
     along) times another fresh map's Z."""
@@ -157,6 +185,9 @@ CASES = {
     "bounded_read": (lambda: _read("bounded"), BASE | {"n": 2}, {"width": 1.0}, {}),
     **{f"{kind}_sum": (lambda kind=kind: _sum(kind), BASE, {"width": 1.0}, {})
        for kind in ("gates", "shifted", "negated", "dropped", "unresolved")},
+    **{f"{kind}_odd_read": (lambda skewed=skewed: _odd_read(skewed), BASE | {"m": 32}, {"width": 1.0}, {})
+       for kind, skewed in (("skewed", True), ("symmetric", False))},
+    "negated_read": (_negated_read, BASE, {"width": 1.0}, {}),
     "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
     "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
     "floored_sum": (lambda: _sum("floored"), BASE | {"d": 512}, {"width": 1.0}, {}),   # wide: its rows' spread is small
@@ -227,14 +258,16 @@ def test_predicted_init_moments_match_the_executed_model(case, unit):
 
 @pytest.mark.parametrize("case", STACKS)
 def test_a_stack_s_unit_gauge_pass_states_what_its_op_constants_read(case):
-    """The stream moments and the Sinkhorn quadrature exactly where the graph has their ops (the constants' executed
-    scale is `test_predicted_init_moments_match_the_executed_model`'s)."""
+    """The statements of the passes that emit the constants (`GraphModel.unit_op_scales`, run by the unit model's
+    construction): the stream moments, the Sinkhorn quadrature and the Gaussian input reading exactly where the graph
+    has their ops (the constants' executed scale is `test_predicted_init_moments_match_the_executed_model`'s)."""
     model = _model(case, True)
-    assert model.op_scale
-    model.predicted_rms(SEQ)
+    emitted, stated = dict(model.op_scale), model.init_stated
+    assert emitted and model.unit_op_scales(SEQ) == emitted and model.init_stated == stated
     kinds = {op.kind for op in model.graph.ops}
-    assert (STREAM_MOMENTS in model.init_stated) == ("mix" in kinds)
-    assert (SINKHORN_QUADRATURE in model.init_stated) == ("sinkhorn" in kinds)
+    assert (STREAM_MOMENTS in stated) == ("mix" in kinds)
+    assert (SINKHORN_QUADRATURE in stated) == ("sinkhorn" in kinds)
+    assert (GAUSSIAN_INPUT in stated) == _nonlinear(model.graph)
 
 
 def _reads(case: str) -> set:
@@ -326,16 +359,54 @@ def test_a_sum_with_a_summand_of_underived_mean_states_its_orthogonal_reading():
     assert ("sum", 0) in _misses("dropped_sum", False)
 
 
+def _nonlinear(graph: Graph) -> bool:
+    """Whether ``graph`` has an activation that does not return its input unchanged."""
+    return any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in graph.ops)
+
+
 def test_an_activation_of_correlated_entries_states_its_gaussian_reading():
     """gelu of a LayerNorm over two entries (bounded, summing to 0) reads them jointly Gaussian, stated
-    (`GAUSSIAN_ENTRIES`): the read of copies it weights misses the executed model."""
+    (`GAUSSIAN_INPUT`): the read of copies it weights misses the executed model."""
     model = _model("bounded_read", False)
     model.predicted_rms(SEQ)
-    assert GAUSSIAN_ENTRIES in model.init_stated
+    assert GAUSSIAN_INPUT in model.init_stated
     assert ("read", 0) in _misses("bounded_read", False)
-    plain = _model("gated_read", False)
-    plain.predicted_rms(SEQ)
-    assert GAUSSIAN_ENTRIES not in plain.init_stated
+
+
+@pytest.mark.parametrize("case", ["gated_read", "flipped_read", "linear_read", "centred_read"])
+def test_a_pass_states_the_gaussian_input_reading_exactly_where_a_nonlinear_activation_is(case):
+    model = _model(case, False)
+    model.predicted_rms(SEQ)
+    assert (GAUSSIAN_INPUT in model.init_stated) == _nonlinear(model.graph)
+
+
+def test_an_odd_activation_of_skewed_centred_entries_derives_no_mean(monkeypatch):
+    """tanh of a LayerNorm of relu gates: the LayerNorm's zero mean is derived, but its law is not sign-symmetric, so
+    tanh's mean is not derived and the read of copies it weights is refused; waived, the read's orthogonal reading
+    drops the means' cross term and misses the executed read. Of a fresh map's LayerNorm (odd in the map's draw) the
+    mean is a derived zero and the read derives."""
+    with pytest.raises(DerivationError, match="read: mix reads the entries of copies along n as uncorrelated"):
+        _model("skewed_odd_read", False).predicted_rms(SEQ)
+    assert _model("symmetric_odd_read", False).predicted_rms(SEQ)["read"]
+    monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
+    assert ("read", 0) in _misses("skewed_odd_read", False)
+
+
+def test_a_negated_read_s_rms_is_positive():
+    predicted = _model("negated_read", False).predicted_rms(SEQ)["read"][0]
+    assert predicted > 0 and not _misses("negated_read", False)
+
+
+def test_an_orthogonal_read_of_operands_with_derived_means_states_it():
+    """Its cross term of the means is dropped (`ORTHOGONAL_TERMS`); with zero-mean weights there is none. A pass
+    reaches this branch only past the refusal of values that may share a mean (`GraphModel._along_refusal`), so the
+    rule is called on such moments directly."""
+    model = _model("negated_read", False)
+    op = model.graph.tensors["read"].producer
+    for weights, stated in ((Along(0.9), True), (Along(0.0), False)):
+        ctx = replace(model.ctx, stated={})
+        Mix().predict(op, [Moments(0.5, 0.0, weights), Moments(1.0, 0.0, Along(0.5))], ctx)
+        assert (ORTHOGONAL_TERMS in ctx.stated) == stated
 
 
 def test_independent_zero_mean_weights_carry_any_values():

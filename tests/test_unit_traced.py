@@ -16,7 +16,9 @@ from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers, _load_check_parameters, _record,
                                     _run_check_graph, _symbolic_trace, trace)
 from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.parameterization import UnitInit, factor_branches
+from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.primitives.mix import STREAM_MOMENTS, mix
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
@@ -182,13 +184,16 @@ def test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling(case
 @pytest.mark.parametrize("case, assumed", [("gated_read", {STREAM_MOMENTS}), ("projection", {SINKHORN_QUADRATURE}),
                                            ("swiglu", set())])
 def test_a_plan_states_what_its_op_constants_assume(case, assumed):
-    """`SetupPlan.stated` names `STREAM_MOMENTS` exactly where an op constant reads a weighted sum of streams and
-    `SINKHORN_QUADRATURE` exactly where one reads a Sinkhorn's moments."""
+    """`SetupPlan.stated` names `STREAM_MOMENTS` exactly where an op constant reads a weighted sum of streams,
+    `SINKHORN_QUADRATURE` exactly where one reads a Sinkhorn's moments and `GAUSSIAN_INPUT` exactly where the graph
+    has an activation that changes its input."""
     traced, d, rules = _traced(case)
     build, _, _, _, scale, seq_len = CASES[case]
     plan = setup_plan(traced, build(scale), rules, scale,
                       multipliers=Multipliers(dict(d.factors), factor_branches(d), d, seq_len))
-    assert {STREAM_MOMENTS, SINKHORN_QUADRATURE} & set(plan.stated) == assumed
+    nonlinear = any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in traced.graph.ops)
+    assert {STREAM_MOMENTS, SINKHORN_QUADRATURE, GAUSSIAN_INPUT} & set(plan.stated) == assumed | (
+        {GAUSSIAN_INPUT} if nonlinear else set())
 
 
 @pytest.mark.parametrize("case", ["gpt_tied", "swiglu"])
