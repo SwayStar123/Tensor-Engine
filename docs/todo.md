@@ -691,6 +691,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     witness can create a conflict; a conflict certificate's stability rows on upper-only terms prove only that no
     certifiably stable point exists; the opened set is one conflict per round (order-dependent); lint does not report
     `coupled` fallbacks (DeepSeek's width: the enforced point's norm divisors are frozen, `dec.stream` diverges).
+    The copy-deviation early exit rests on the streams' monotonicity in the deviations (stated, unproved); the
+    op-order shortcut (`streams = frozenset()` in `_derive_with`) is not re-decided when the grown starts change.
   - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
     coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
