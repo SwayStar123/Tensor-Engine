@@ -131,3 +131,29 @@ def test_an_operand_used_both_as_passed_and_narrowed_is_unread():
     with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16), observed(found) as forward:
         model(x)
     assert not forward.values and "used it as" in forward.unread["x"], forward.unread
+
+
+class _Copied(nn.Module):
+    """A call narrowing its operand with no cast: it copies it into a BF16 buffer, then works in FP32."""
+
+    def forward(self, x):
+        return torch.empty_like(x, dtype=torch.bfloat16).copy_(x).float() * 2
+
+
+class _CopiedOuter(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.copied = _Copied()
+
+    def forward(self, x):
+        return self.copied(x)
+
+
+def test_an_operand_copied_into_a_narrower_tensor_is_read_narrowed():
+    """Reviewer's case: only a cast counted as narrowing, so an operand copied into a BF16 tensor read as passed. Any
+    op giving a floating result of lower precision from it narrows it."""
+    model, x = _CopiedOuter(), torch.tensor([[1.001, -1.0, 1.0, -1.0]])
+    raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=("copied",))
+    with torch.no_grad(), observed(observation(model, raw, {"x": {"copied"}})) as forward:
+        model(x)
+    assert forward.values["x"].dtype == torch.bfloat16 and forward.values["x"].sum().item() == 0.0, forward.unread

@@ -415,11 +415,11 @@ def _require(cfg, info, evidence, missing=""):
         raise DerivationError(f"{error}{f' ({missing})' if evidence is None else ''}") from error
 
 
-def _read_only(run, cfg, rank):
+def _read_only(run, cfg, rank, commit, edits):
     """End a premise run (`sweep.PREMISE`) once its step-0 reading is recorded (none where it has no premise to read):
-    it is evidence for other runs, so it applies no coefficient and takes no step."""
+    it is evidence for other runs, so it applies no coefficient and takes no step; its code (`premises.pending`)."""
     if rank == 0:
-        _finish(run, {**_final_config(cfg), "steps": 0, "finished": True})
+        _finish(run, {**_final_config(cfg), "steps": 0, "finished": True, "git_commit": commit, "git_edits": edits})
     return 0
 
 
@@ -595,7 +595,7 @@ def main(path):
             },
         )
     if cfg.stage == sweep.PREMISE and reader is None:
-        return _read_only(run, cfg, rank)
+        return _read_only(run, cfg, rank, commit, edits)
     accumulation = cfg.batch_seqs // (world * cfg.micro_seqs)
     diverged = None
     latest_tokens_per_s = None
@@ -644,7 +644,7 @@ def main(path):
                 if rank == 0:
                     _log(log_path, {"kind": "premises", **evidence, "windows": windows})
                 if cfg.stage == sweep.PREMISE:
-                    return _read_only(run, cfg, rank)
+                    return _read_only(run, cfg, rank, commit, edits)
                 _require(cfg, info, evidence)
                 reader = None
                 _compile(cfg, stacks)     # no forward is read any more

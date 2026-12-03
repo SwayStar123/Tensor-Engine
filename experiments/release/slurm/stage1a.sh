@@ -25,9 +25,9 @@ for arch in llama deepseek; do    # gate 1a.1: the registered looks (coord_chain
 done
 count=$(awk 'NF && $1 !~ /^#/' "$list" | wc -l)
 elements=$(( (count + 3) / 4 ))
-premises=$(premise_jobs small smoke)    # the base and reference builds' runs the engine runs read first
+premise_jobs small "" smoke    # the base and reference builds' runs the engine runs read first
 after_premises=()
-[[ -z $premises ]] || after_premises=(--dependency=afterany:"$premises")
+[[ -z $premise_ids ]] || after_premises=(--dependency=afterany:"$premise_ids")
 if $dry; then
     echo "stage1a: $count tasks in $elements array elements"
 else

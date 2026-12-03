@@ -293,7 +293,7 @@ def reference_run(cfg) -> Run:
     return Run(Fraction(cfg.reference["tokens"], cfg.reference["batch_seqs"] * cfg.seq), EXECUTED)
 
 
-HELD = ("depth", "experts")     # sizes a config holds where the trace takes no such axis (0 experts: none)
+HELD = ("depth", "experts")     # sizes a config holds where the trace takes no such axis
 
 
 def _engine_key(cfg):
@@ -308,7 +308,7 @@ def _engine_key(cfg):
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
         cfg.mixers,
-        tuple((axis, getattr(cfg, axis)) for axis in HELD if axis not in cfg.trace_axes and getattr(cfg, axis)),
+        tuple((axis, getattr(cfg, axis)) for axis in HELD if axis not in cfg.trace_axes),
         cfg.reference.get("trace_seqs", TRACE_BATCH),
     )
 
@@ -340,6 +340,8 @@ def _builders(key):
     held = dict(held)
     example = lambda model: (torch.randint(0, vocab, (sequences, seq)),)
     if arch == "llama":
+        if experts := held.pop("experts", 0):
+            raise EngineRefusal(f"a Llama build holds no experts, not {experts}")
         builder = lambda **sizes: Llama(**held, **sizes, vocab=vocab, seq=seq, head_dim=head_dim, qk_norm=qk_norm,
                                         mixers=mixers)
     else:

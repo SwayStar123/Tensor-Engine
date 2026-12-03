@@ -37,7 +37,8 @@ def _reader():
 
 def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
     """Codex's case: each rank scanned the records itself, so one could refuse while another trained on. Rank 0
-    decides and every rank takes its decision, a failure (I/O included) raising on all of them."""
+    decides and every rank takes its decision, a failure (I/O included) raising on all of them. The collectives are
+    stubbed (one process): this shows what each rank sends and does with what it receives."""
     sent = []
 
     def broadcast(found, src):
@@ -64,7 +65,7 @@ def test_a_record_is_published_whole_or_not_at_all(tmp_path):
     premises._published(path, {"readings": 1})
     with pytest.raises(TypeError):
         premises._published(path, {"readings": object()})
-    assert json.loads(path.read_text()) == {"readings": 1}
+    assert json.loads(path.read_text()) == {"readings": 1} and [p.name for p in tmp_path.iterdir()] == [path.name]
 
 
 def test_a_checkpoint_without_premise_evidence_loads_as_none(tmp_path):
@@ -115,13 +116,15 @@ def test_an_engine_run_off_its_base_build_registers_its_premise_runs():
             config["seed"], config["reference"], config["parallel"], 1)
         assert (run["ranks_per_node"] > 1) == (config["nodes"] * config["ranks_per_node"] > 1)
         assert arms._engine_key(_cfg(run)) == arms._engine_key(_cfg(config))
+    one_per_node = sweep.premise_runs({**config, "nodes": 2, "ranks_per_node": 1})    # reviewer's case: FSDP still
+    assert all(run["nodes"] == 1 and run["ranks_per_node"] > 1 for run in one_per_node)
     assert sweep.premise_runs({**config, "arm": "sp"}) == []
     assert sweep.premise_runs(runs[0]) == [{**runs[1], "tokens": runs[0]["tokens"]}]
 
 
 def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered_runs_premise_runs(tmp_path):
     """The `premises` phase registers each premise run of the stage's registered runs once; `gates.authorize` passes
-    those and refuses any other premise run."""
+    each of those and refuses a premise run of another seed and an ordinary run marked a premise run."""
     configs = sweep.phase_configs("small", "smoke", "premises", [])
     expected = [r for c in sweep.stage_configs("small", "smoke", []) for r in sweep.premise_runs(c)]
     assert configs and {json.dumps(c, sort_keys=True) for c in configs} == {
@@ -129,6 +132,19 @@ def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered
     assert len({json.dumps(c, sort_keys=True) for c in configs}) == len(configs)
     (tmp_path / "data").mkdir()
     check = gates.authorizer(tmp_path)
-    assert check(sweep.stamped(configs[0], tmp_path)) is None
-    other = sweep.stamped({**configs[0], "seed": 99}, tmp_path)
-    assert "premise run of no run registered now" in check(other)
+    assert all(check(sweep.stamped(config, tmp_path)) is None for config in configs)
+    for other in ({**configs[0], "seed": 99}, {**sweep.stage_configs("small", "smoke", [])[0], "stage": sweep.PREMISE}):
+        assert "premise run of no run registered now" in check(sweep.stamped(other, tmp_path))
+
+
+def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):
+    """Reviewer's case: a finished premise run counted as done whatever its code, though its evidence binds the code:
+    one finished at other code is moved aside (its record kept) and listed again; one at this code is not."""
+    runs = tmp_path / "runs"
+    for name, commit in (("old", "c0"), ("current", "c1")):
+        (runs / name).mkdir(parents=True)
+        (runs / name / "final.json").write_text(json.dumps({"git_commit": commit, "git_edits": "e"}))
+    listed = premises.pending(tmp_path, ["configs/old.json", "configs/current.json", "configs/new.json"], "c1", "e")
+    assert listed == ["configs/old.json", "configs/new.json"]
+    assert sorted(p.name for p in runs.iterdir()) == ["current", "old.code-c0-e"]
+    assert premises.pending(tmp_path, ["configs/current.json"], None, None) == ["configs/current.json"]

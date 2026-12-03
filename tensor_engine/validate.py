@@ -4789,7 +4789,7 @@ class RunModule(UserModule):
             return str(error)
         return self.instance, _RunRecorder(self.graph, forward), {}
 
-    def _nodes(self, tensors) -> set[str]:
+    def _holding(self, tensors) -> set[str]:
         """The nodes holding ``tensors`` (`_located`; one not located: none)."""
         nodes = set()
         for position, layout in [] if isinstance(found := self._located(tensors), str) else found:
@@ -4805,8 +4805,8 @@ class RunModule(UserModule):
         consumed (none: no node of the op takes it, so it is unread)."""
         found = {}
         for op in ops:
-            readers = self._nodes([op.output])
-            for node in self._nodes(op.inputs):
+            readers = self._holding([op.output])
+            for node in self._holding(op.inputs):
                 found.setdefault(node, set()).update(r for r in readers if node in self.graph.inputs.get(r, ()))
         return found
 

@@ -87,9 +87,6 @@ if $dry; then
     echo "submit phase: $phase, after its premise runs (--phase premises)"
     exit 0
 fi
-premises=$(premise_jobs "$variant" $stages)    # the base and reference builds' runs its engine runs read first
-after_premises=()
-[[ -z $premises ]] || after_premises=(--dependency=afterany:"$premises")
 "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage $stages --phase "$sweep_phase"
 # one list per node count over the phase's stages, of the runs without a final.json (sweep names configs after runs)
 configs=$RELEASE_ROOT/configs/$variant
@@ -118,6 +115,9 @@ done
 ((${#lists[@]})) || { echo "phase $phase generated no work"; exit 1; }
 arrays=$(array_jobs "${pairs[@]}")    # the phase's arrays run at once: together within MAX_NODES
 readarray -t arrays <<<"$arrays"
+premise_jobs "$variant" "" $stages    # the base and reference builds' runs its engine runs read first
+after_premises=()
+[[ -z $premise_ids ]] || after_premises=(--dependency=afterany:"$premise_ids")
 jobs=()
 for array in "${arrays[@]}"; do
     read -r i nodes offset size throttle <<<"$array"

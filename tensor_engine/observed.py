@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 import torch
 from torch import fx
+from torch.utils import _pytree as pytree
 from torch.utils._python_dispatch import TorchDispatchMode
 
 from .frontend import _leaf_functions
@@ -132,29 +133,34 @@ WRITTEN = "written in place"
 
 class _Uses(TorchDispatchMode):
     """Within it, how each operand of an open call (``open``: per call, {name: operand}) is used by the ops run while
-    it is open: narrowed by a cast (its dtype), written in place (`WRITTEN`) or read as passed (None)."""
+    it is open: written in place (`WRITTEN`), narrowed (into a floating result of lower precision: its dtype) or read
+    as passed (None); none while ``paused`` (the observer's own copies)."""
 
     def __init__(self) -> None:
         super().__init__()
         self.open: list[dict] = []
         self.uses: list[dict] = []      # per open call, {name: its uses}
+        self.paused = False
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
-        if self.open and not func.is_view:
-            cast = kwargs.get("dtype") if func is torch.ops.aten._to_copy.default else None
+        out = func(*args, **kwargs)
+        if self.open and not self.paused and not func.is_view:
+            results = [r.dtype for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor) and r.is_floating_point()]
             named = {spec.name: spec for spec in func._schema.arguments}
-            for spec, x in [*zip(func._schema.arguments, args), *((named[k], x) for k, x in kwargs.items())]:
-                if type(x) is not torch.Tensor:
-                    continue
-                use = (WRITTEN if spec.alias_info is not None and spec.alias_info.is_write
-                       else cast if cast is not None and _narrower(x.dtype, cast) else None)
-                storage = x.untyped_storage().data_ptr()
-                for operands, uses in zip(self.open, self.uses):
-                    for name, operand in operands.items():
-                        if operand.untyped_storage().data_ptr() == storage:
-                            uses.setdefault(name, set()).add(use)
-        return func(*args, **kwargs)
+            for spec, given in [*zip(func._schema.arguments, args), *((named[k], x) for k, x in kwargs.items())]:
+                for x in given if isinstance(given, (list, tuple)) else (given,):
+                    if type(x) is not torch.Tensor or x.numel() == 0:
+                        continue
+                    narrowed = [dtype for dtype in results if _narrower(x.dtype, dtype)]
+                    use = (WRITTEN if spec.alias_info is not None and spec.alias_info.is_write
+                           else max(narrowed, key=lambda dtype: torch.finfo(dtype).eps) if narrowed else None)
+                    storage = x.untyped_storage().data_ptr()
+                    for operands, uses in zip(self.open, self.uses):
+                        for name, operand in operands.items():
+                            if operand.untyped_storage().data_ptr() == storage:
+                                uses.setdefault(name, set()).add(use)
+        return out
 
 
 @dataclass
@@ -164,23 +170,26 @@ class Forward:
     values: dict[str, torch.Tensor] = field(default_factory=dict)
     unread: dict[str, str] = field(default_factory=dict)
 
+    def refuse(self, name: str, why: str) -> None:
+        self.values.pop(name, None)
+        self.unread.setdefault(name, f"{name}: {why}")
+
     def keep(self, name: str, value, used: set | None) -> None:
-        """``value``, operand ``name`` as a call received it, as that call used it (``used``, `_Uses`); unread where
-        it is no tensor, is written in place or used both as passed and narrowed, or another consumer used another
-        value."""
+        """Operand ``name`` as its call received it (``value``), as that call used it (``used``, `_Uses`)."""
         if name in self.unread:
             return
         used = used or {None}
         if not isinstance(value, torch.Tensor):
-            self.unread[name] = f"{name}: the call observed there gave no tensor"
+            self.refuse(name, "the call observed there gave no tensor")
         elif WRITTEN in used or len(used) > 1:
-            self.unread[name] = (f"{name}: the call consuming it used it as {sorted(map(str, used))} (None: as "
-                                 "passed), so the value its op reads is not told")
+            self.refuse(name, f"the call consuming it used it as {sorted(map(str, used))} (None: as passed), so the "
+                              "value its op reads is not told")
         else:
             value = value if (dtype := next(iter(used))) is None else value.to(dtype)
-            if name in self.values and not torch.equal(self.values[name], value):
-                self.values.pop(name)
-                self.unread[name] = f"{name}: its consumers used different values"
+            known = self.values.get(name)
+            if known is not None and (known.dtype != value.dtype or known.shape != value.shape
+                                      or not torch.equal(known, value)):
+                self.refuse(name, "its consumers used different values")
             else:
                 self.values[name] = value
 
@@ -196,11 +205,19 @@ def observed(found: Observation) -> Iterator[Forward]:
         calls[key] += 1
         if (expected := found.sites.get((key, order))) is not None and site != expected:
             for name, _ in found.points.get((key, order), ()):
-                forward.unread.setdefault(name, f"{name}: the forward's call {order} of {_named(key)} is made at "
-                                                f"{site}, the trace's at {expected}")
-        at = {name: args[slot] for name, slot in found.points.get((key, order), ()) if slot < len(args)}
+                forward.refuse(name, f"the forward's call {order} of {_named(key)} is made at {site}, the trace's "
+                                     f"at {expected}")
+        at = {}
+        for name, slot in found.points.get((key, order), ()):
+            if slot < len(args):
+                at[name] = args[slot]
+            else:
+                forward.refuse(name, f"the forward's call {order} of {_named(key)} passes it by keyword, the "
+                                     "trace's positionally")
+        uses.paused = True
         kept = {name: x.detach().clone() if isinstance(x, torch.Tensor) else x for name, x in at.items()}
-        uses.open.append({name: x for name, x in at.items() if isinstance(x, torch.Tensor)})    # after the copy
+        uses.paused = False
+        uses.open.append({name: x for name, x in at.items() if isinstance(x, torch.Tensor)})
         uses.uses.append({})
         return kept
 

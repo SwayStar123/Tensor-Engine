@@ -6,7 +6,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import torch
 import torch.distributed as dist
@@ -161,9 +163,9 @@ def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> 
 
 def _published(path, record: dict) -> None:
     """Write ``record`` to ``path`` whole or not at all (a reader scanning the records never sees part of one)."""
-    staged = path.with_name(f".{path.name}.tmp")
+    text, staged = json.dumps(record, indent=1), path.with_name(f".{path.name}.tmp")
     with staged.open("w") as stream:
-        stream.write(json.dumps(record, indent=1))
+        stream.write(text)
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(staged, path)
@@ -209,3 +211,25 @@ def require_premises(cfg, info, confirmed: frozenset[str], reference_confirmed: 
         require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
         require_branch(rule, ratios, STEP_FIELDS, confirmed, tuned, arms.reference_run(cfg))
     require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios, confirmed)
+
+
+def pending(root, configs, commit: str | None, edits: str | None) -> list[str]:
+    """The paths of the premise run ``configs`` not finished at this code (``commit``, ``edits``): its evidence binds
+    the code (`source`), so a run finished at other code is moved aside, its record kept under its old source, and
+    runs again."""
+    out = []
+    for path in configs:
+        run = Path(root) / "runs" / Path(path).stem
+        if (run / "final.json").exists():
+            found = json.loads((run / "final.json").read_text())
+            code = (found.get("git_commit"), found.get("git_edits"))
+            if code == (commit, edits) and None not in code:
+                continue
+            os.replace(run, run.with_name(f"{run.name}.code-{code[0]}-{code[1]}"))
+        out.append(path)
+    return out
+
+
+if __name__ == "__main__":     # preflight.sh `premise_jobs`: <root> <config list>
+    from experiments.release.train import git_commit, git_edits
+    print("\n".join(pending(sys.argv[1], Path(sys.argv[2]).read_text().split(), git_commit(), git_edits())))
