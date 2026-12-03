@@ -8,6 +8,7 @@ from functools import cache
 import pytest
 
 from tensor_engine import rules
+from tensor_engine.assumptions import ATTAINED_ACT_VJP
 from tensor_engine.bound_types import UPPER_MARK, _tags, tagging
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
@@ -239,13 +240,27 @@ def _summed(branch: str | None):
     return g
 
 
-@pytest.mark.parametrize("branch, stated", [("relu", None), ("gelu_tanh", "W (2 consumers)"),
-                                            (None, "W (1 consumers, 2 uses)")])
+@pytest.mark.parametrize("branch, stated", [("relu", None), ("gelu_tanh", None), (None, "W (1 consumers, 2 uses)")])
 def test_a_consumer_sum_is_witnessed_only_by_a_witnessed_dominant_part(branch, stated):
-    """A contribution strictly above the others witnesses the sum only through its witnessed part: relu's backward is
-    attained (`act_backward_lower`), gelu_tanh's an upper_only row, so its larger contribution witnesses nothing. A
-    tensor read twice by one op sums two uses of one consumer: nothing witnesses it."""
+    """A contribution strictly above the others witnesses the sum only through its witnessed part: an activation's
+    VJP is attained given its energy-share premise (`ATTAINED_ACT_VJP`), stated on the weight it witnesses. A tensor
+    read twice by one op sums two uses of one consumer: nothing witnesses it."""
     from tensor_engine import ADAM, derive_for
     d = derive_for(_summed(branch), ADAM)
     found = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
     assert (found is None) if stated is None else found.statement.startswith(f"{stated}:")
+    assert (ATTAINED_ACT_VJP in d.param_stated["W"]) == (branch is not None)
+
+
+def test_an_unattained_claim_tags_only_the_backward_results_its_primitive_cuts():
+    """claims.COEFFICIENT_GRADIENT is unattained for hyper_residual's mixing gradient only
+    (`HyperResidual.unattained_inputs`): its reading for the write's gradient keeps its witnessed part whole, the
+    mixing's has none."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.solve import _unattained, _witnessed, derive_for
+    from tensor_engine import ADAM
+    d = derive_for(conformance_graph(random_biases=True, eps=1e-6), ADAM)
+    (op,) = [op for op in d.graph.ops if op.kind == "hyper_residual"]
+    mixing, write = op.inputs.index(d.graph.tensors["B"]), op.inputs.index(d.graph.tensors["C"])
+    some, whole = _witnessed(_unattained(d.graph, set()), op, "backward", {mixing, write}, d.assumptions)
+    assert write in whole and mixing not in some
