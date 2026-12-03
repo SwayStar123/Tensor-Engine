@@ -192,7 +192,7 @@ class _Uses(TorchDispatchMode):
             carriers = [] if written else [r for r in fresh if _carries(r, x)]
             for r in carriers:
                 self.carried.setdefault(_storage(x), []).append((self.position, _storage(r)))
-            others = [r.dtype for r in fresh if r.is_floating_point() and not any(r is c for c in carriers)]
+            others = [r.dtype for r in fresh if not any(r is c for c in carriers)]    # an integer one reads it whole
             narrowed = [dtype for dtype in others if _narrower(x.dtype, dtype)]
             if written:
                 found = {WRITTEN}
