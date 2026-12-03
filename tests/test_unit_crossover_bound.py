@@ -2,13 +2,15 @@
 where the rule's crossover between them is placed only by a unit constant (`Crossover.unit_located`) and the measured
 own step carries too little of the row's energy, the row is bounded between its exponent and its dropped term's
 (`validate.dropped_term_led`), not judged two-sided at the exponent. On three stacked MoE blocks, whose head reads a
-stream many classes move, as the DeepSeek-V4.1 replica's routers do (findings 2026-12-02)."""
+stream many classes move (findings 2026-12-03 'A change row led by its input's change is floored at its dropped
+term')."""
 from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM
+from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS
 from tensor_engine.bounds import UPPER, Bound
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.exponents import Mono
@@ -16,11 +18,13 @@ from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import derive_for
-from tensor_engine.validate import SMALL_SIZES, Check, at_measurement, conformance, dropped_term_led, fired, gate
+from tensor_engine.validate import (SMALL_SIZES, Check, at_measurement, conformance, dropped_term_led, fired,
+                                    first_step_reading, gate)
 from tests.cached import cache
 
 RATIOS = (1, 2, 4)
 FIRST, LATER, HEAD = "W_router", ("W_router1", "W_router2"), "unembed"
+MOE = {"base": MOE_BASE, "batch": 2, "seq": 16}
 
 
 def _graph():
@@ -30,9 +34,14 @@ def _graph():
 @cache
 def _rows() -> dict:
     """Three stacked MoE blocks' change rows along the width, by name."""
-    checks = conformance(_graph(), ADAM, "width", seeds=8, ratios=RATIOS, base=MOE_BASE, batch=2, seq=16,
-                         gradient_scale="init")
+    checks = conformance(_graph(), ADAM, "width", seeds=8, ratios=RATIOS, gradient_scale="init", **MOE)
     return {c.name: c for c in checks if c.quantity == "delta"}
+
+
+def _unit_split(d, name: str):
+    """The one unit-located crossover of ``d``'s change row ``name`` (its own propagation split)."""
+    (found,) = (c for c in d.crossovers_along("width", step=1)["delta", name] if c.tensor == name and c.unit_located)
+    return found
 
 
 @cache
@@ -46,93 +55,104 @@ def _derived(shared: bool = False):
     return derive_for(at_measurement(g, {"vocab": 64, "n": 32}, {}, batch=2, seq=16), ADAM)
 
 
-OWN = Check("own", "", 0.0, 0.0, 0.01, 8)     # a decided two-sided own row
+def _gap() -> Fraction:
+    split = _unit_split(_derived(), HEAD)
+    return split.leading - split.dropped
 
 
-def _led(planted=None, own: float = 0.36, name: str = HEAD, own_row: Check | None = OWN, step: int = 1,
+def _led(planted=None, own: float = 0.36, name: str = HEAD, own_row: Check | None | bool = True, step: int = 1,
          shared: bool = False):
-    """`dropped_term_led` of the two heads' row ``name`` of exponent 0 along the width, its own step's RMS ``own`` of
-    the row's 1 at every ratio (the replica's decoder routers: 0.33 to 0.44), with ``planted`` crossovers of the row
-    (default: the derivation's) and its parameter's own row ``own_row`` (None: none), at optimizer step ``step``."""
+    """`dropped_term_led` of the two heads' row ``name`` at its derived exponent along the width, its own step's RMS
+    ``own`` of the row's 1 at every ratio, with ``planted`` crossovers of the row (default: the derivation's) and its
+    parameter's own row ``own_row`` (True: decided, two-sided, at the row's exponent; None: none)."""
     d = _derived(shared)
     if planted is not None:
         d = replace(d, crossovers={**d.crossovers, ("delta", name): tuple(planted)})
-    param = d.graph.tensors[name].producer.param.name
+    m, param = d.delta[name], d.graph.tensors[name].producer.param.name
+    if own_row is True:
+        own_row = Check("own", param, float(m.get("width")), 0.0, 0.01, 8)
     data = {r: {("delta", name): [1.0, 1.0], ("own", param): [own, own]} for r in RATIOS}
-    return dropped_term_led(d, name, Mono(), "width", RATIOS, step, data, {} if own_row is None else {param: own_row})
+    return dropped_term_led(d, name, m, "width", RATIOS, step, data, {} if own_row is None else {param: own_row})
 
 
 def _split(**changes):
     """The head's own propagation split along the width, with ``changes`` of its fields."""
-    (found,) = (c for c in _derived().crossovers_along("width", step=1)["delta", HEAD]
-                if c.tensor == HEAD and c.unit_located)
-    return replace(found, **changes)
+    return replace(_unit_split(_derived(), HEAD), **changes)
 
 
 @pytest.mark.slow
 def test_a_head_led_by_its_inputs_change_is_floored_and_a_router_led_by_its_own_step_stays_two_sided():
-    """The head reads a stream every block moves: its own step carries under a tenth of its change row's energy, and
-    the row is an upper bound stating `UNIT_CROSSOVER_CONSTANT`, floored at the dropped term's -1/2. The first block's
-    router, led by its own step, stays two-sided and still fails an exponent 1/2 off on either side. The later
-    routers' rows, upper bounds already (an unattained part), keep no floor: the merged bound claims none."""
+    """The head reads a stream every block moves: its change row is an upper bound stating `UNIT_CROSSOVER_CONSTANT`
+    and `NONCANCELLING_CHANGE_TERMS`, floored at the dropped term of its first-step reading. The first block's router,
+    led by its own step, stays two-sided and still fails an exponent 1/2 off on either side. The later routers' rows,
+    upper bounds already (an unattained part), keep no floor: the merged bound claims none."""
     rows = _rows()
     head, first = rows[HEAD], rows[FIRST]
+    reading = first_step_reading(derive_for(at_measurement(_graph(), MOE_BASE, {}, batch=2, seq=16), ADAM), ADAM)[1]
+    split = _unit_split(reading, HEAD)
     assert head.bound.side == UPPER and head.bound.stated is UNIT_CROSSOVER_CONSTANT, head
-    assert (head.engine, head.floor) == (0.0, -0.5), head
+    assert NONCANCELLING_CHANGE_TERMS in head.stated
+    assert head.floor == float(reading.delta[HEAD].get("width") - (split.leading - split.dropped)), head
     assert first.bound is None and gate([head, first], SMALL_SIZES) == ([], []), (head, first)
     for shift in (0.5, -0.5):
         assert gate([replace(first, engine=first.engine + shift)], SMALL_SIZES)[0], shift
     assert all(rows[name].bound.side == UPPER and rows[name].floor is None for name in LATER)
 
 
-@pytest.mark.slow
-def test_a_floored_row_passes_at_its_dropped_term_where_the_two_sided_reading_fails():
+def test_a_floored_row_passes_between_its_terms_where_the_two_sided_reading_fails():
     """A floored row measured at the replica's decoder routers' slope (-0.454 +- 0.023, 8 seeds: their input's change
-    leads at the measured widths) passes; the two-sided reading at the leading exponent alone, the check as it was,
-    fails it. The floored reading still fails a row above its exponent or below its floor by more than the allowance."""
-    row = replace(_rows()[HEAD], measured=-0.454, se=0.023)
+    leads at the measured widths) passes; the two-sided reading at the leading exponent fails it. The floored reading
+    still fails a row above its exponent or below its floor by more than the allowance."""
+    m, gap = float(_derived().delta[HEAD].get("width")), float(_gap())
+    row = Check("delta", HEAD, m, m - 0.454, 0.023, 8, bound=_led(), floor=m - gap)
     assert gate([row], SMALL_SIZES) == ([], [])
     assert gate([replace(row, bound=None, floor=None)], SMALL_SIZES)[0]
-    for measured in (0.45, -0.95):
+    for measured in (m + 2 * SMALL_SIZES, m - gap - 2 * SMALL_SIZES):
         assert gate([replace(row, measured=measured)], SMALL_SIZES)[0], measured
 
 
 def test_the_floor_needs_a_unit_located_crossover_of_the_rows_own_rule_and_a_measured_own_step_that_does_not_lead():
     """`dropped_term_led` on a head's row with planted own steps and crossovers: an own step at 0.36 of the row's RMS
-    (energy share 0.13) floors it a gap below; an own step carrying half the energy keeps the slope within the
-    allowance (share x gap = `SMALL_SIZES`), just less does not; of two such crossovers the lower dropped term is the
-    floor; no floor where the crossover is located (a derived constant, an upper bound on its place), another op's or
-    another row's; nor on a row with no such crossover (the hidden layer's)."""
+    floors it a gap below its exponent; an own step whose rest's share times the gap is just within `SMALL_SIZES` does
+    not, just beyond does; of two such crossovers with one leading term the lower dropped term is the floor, with two
+    leading terms none; no floor where the crossover is located (a derived constant, an upper bound on its place),
+    another op's or another row's; nor on a row with no such crossover (the hidden layer's)."""
     bound = _led()
     assert bound.side == UPPER and bound.stated is UNIT_CROSSOVER_CONSTANT
-    assert bound.floor.get("width") == Fraction(-1, 2)
-    assert _led(own=0.5 ** 0.5) is None and _led(own=0.7) is not None
+    assert bound.floor == _derived().delta[HEAD] + Mono.of(width=-_gap())
+    edge = (1 - SMALL_SIZES / float(_gap())) ** 0.5     # the own RMS at which share x gap is the allowance
+    assert _led(own=edge + 0.02) is None and _led(own=edge - 0.02) is not None
     for located in (_split(unit=(), constant=Fraction(1)), _split(conservative=True), _split(tensor="hidden"),
                     _split(quantity="forward")):
         assert _led([located]) is None, located
-    assert _led([_split(), _split(dropped=_split().dropped - Fraction(1, 2))]).floor.get("width") == -1
+    lower = _split(dropped=_split().dropped - Fraction(1, 2))
+    assert _led([_split(), lower]).floor == _derived().delta[HEAD] + Mono.of(width=-_gap() - Fraction(1, 2))
+    assert _led([_split(), replace(lower, leading=_split().leading - Fraction(1, 4))]) is None
     assert _led(name="hidden") is None
 
 
-def test_the_floor_needs_a_two_sided_decided_own_row_at_the_first_step():
+def test_the_floor_needs_a_two_sided_decided_own_row_at_the_rows_exponent_at_the_first_step():
     """The own row is what tests the step once the change row is floored: no floor where it is missing, undetermined,
     itself one-sided, or below the row's exponent (the own step is then the dropped term, the leading one propagated:
-    the planted wrong decomposition of the zero-init branch's readout and delta_rule's W_out), nor past the first step
-    (the own row is the class probe's, step one's)."""
-    assert _led() is not None
-    for own_row in (None, replace(OWN, undetermined="measured across a crossover"),
-                    replace(OWN, bound=Bound(UPPER, "an unattained claim")), replace(OWN, engine=-0.5)):
+    the planted wrong decomposition, as at a zero-init branch's readout and delta_rule's W_out), nor past the first
+    step (the own row is the class probe's, step one's)."""
+    m = float(_derived().delta[HEAD].get("width"))
+    own = Check("own", HEAD, m, 0.0, 0.01, 8)
+    assert _led(own_row=own) is not None
+    for own_row in (None, replace(own, undetermined="measured across a crossover"),
+                    replace(own, bound=Bound(UPPER, "an unattained claim")), replace(own, engine=m - float(_gap()))):
         assert _led(own_row=own_row) is None, own_row
     assert _led(step=2) is None
 
 
-def test_a_wrong_decomposition_is_not_floored_or_fails_the_floor():
-    """The planted wrong decompositions: an own step carrying more energy than its row (a rest opposing it, so the
-    slope is not bracketed by the two exponents) keeps the row two-sided; a row falling past the dropped term (the rest
-    not led by it) fails the floor."""
-    assert _led(own=1.2) is None and _led(own=1.0) is None
-    row = replace(Check("delta", HEAD, 0.0, -0.95, 0.02, 8), bound=_led(), floor=-0.5)
-    assert gate([row], SMALL_SIZES)[0] and gate([replace(row, measured=-0.6)], SMALL_SIZES) == ([], [])
+def test_an_opposed_rest_is_not_floored_and_a_rest_past_the_dropped_term_fails_the_floor():
+    """The planted wrong decompositions: an own step carrying more energy than its row (a rest anticorrelated with it,
+    against `NONCANCELLING_CHANGE_TERMS`) keeps the row two-sided; a row falling past the dropped term (a rest not led
+    by it) fails the floor."""
+    assert _led(own=1.2) is None
+    m, gap = float(_derived().delta[HEAD].get("width")), float(_gap())
+    row = Check("delta", HEAD, m, m - gap - 2 * SMALL_SIZES, 0.02, 8, bound=_led(), floor=m - gap)
+    assert gate([row], SMALL_SIZES)[0] and gate([replace(row, measured=m - gap)], SMALL_SIZES) == ([], [])
 
 
 def test_a_weight_another_use_reads_carries_no_floor():
@@ -150,11 +170,12 @@ def test_a_weight_another_use_reads_carries_no_floor():
                                                      ("init_std", Fraction(1, 2), "forward")])
 def test_a_planted_coefficient_of_the_floored_head_fails_another_row(coefficient, shift, row):
     """The planted faults: the floored head run with its lr half a power of the width off either way fails its own
-    row, and with its init half a power off its forward row; the floor hides neither."""
+    row, and with its init half a power off either way its forward row (a larger init lets the rest lead more, toward
+    the floor); the floor hides none."""
     def planted(rules):
         moved = getattr(rules[HEAD], coefficient) + Mono.of(width=shift)
         return {**rules, HEAD: replace(rules[HEAD], **{coefficient: moved})}
-    checks = conformance(_graph(), ADAM, "width", seeds=8, ratios=RATIOS, base=MOE_BASE, batch=2, seq=16,
-                         gradient_scale="init", edit_rules=planted)
+    checks = conformance(_graph(), ADAM, "width", seeds=8, ratios=RATIOS, gradient_scale="init", edit_rules=planted,
+                         **MOE)
     failing = fired(checks, SMALL_SIZES)
     assert any(f.split()[:2] == [row, HEAD] for f in failing), failing

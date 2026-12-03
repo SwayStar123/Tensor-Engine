@@ -63,8 +63,8 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity it judges (`gate.QUANTITIES`) has the engine slope and seed-mean
     slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side and
-    floor the check's and its shift its step-1 reading's crossovers' range on these ratios (`gate._shift`,
-    `step_reach`)."""
+    floor the check's and its shift its step-1 reading's crossovers' range on these ratios past its floor
+    (`gate._shift`, `gate._beyond_floor`, `step_reach`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
@@ -75,7 +75,7 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
+        shift = gate._shift(gate._beyond_floor(c, reached.get((s.quantity, s.name), ())), RATIOS, s.x)
         assert (s.engine, s.side, s.shift, s.floor) == (c.engine, c.side, shift, c.floor), (s, c)
         assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 

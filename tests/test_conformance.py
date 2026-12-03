@@ -911,7 +911,9 @@ def test_transformer_width_head_change_is_floored_where_its_input_change_leads()
     heads = [next(c for c in _transformer_width(opt, "gaussian") if (c.quantity, c.name) == ("delta", "unembed"))
              for opt in WIDTH_OPTIMIZERS]
     assert all(c.bound is not None and c.bound.stated is UNIT_CROSSOVER_CONSTANT for c in heads), heads
-    assert any(gate([replace(c, bound=None, floor=None)], TRANSFORMER_SIZES)[0] for c in heads), heads
+    levels = [validate.ERROR_RATE / validate.n_tests(_transformer_width(opt, "gaussian")) for opt in WIDTH_OPTIMIZERS]
+    assert any(gate([replace(c, bound=None, floor=None)], TRANSFORMER_SIZES, level)[0]
+               for c, level in zip(heads, levels)), heads
 
 
 @pytest.mark.parametrize("batch", [4, 16])

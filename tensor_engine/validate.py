@@ -46,9 +46,9 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
-                          Stated, Structure)
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, NONCANCELLING_CHANGE_TERMS,
+                          SMALL_POLAR_RETRACTION, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw,
+                          GradientScale, SpectralProbe, Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
@@ -2450,8 +2450,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     own_rows = {c.name: c for c in checks if isinstance(c, Check) and c.quantity == "own"}
     for i, c in enumerate(checks):
         if isinstance(c, Check) and c.quantity == "delta" and c.undetermined is None and c.bound is None and (
-                led := dropped_term_led(derived, c.name, changes.delta[c.name], axis, ratios, step, data, own_rows)):
-            checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios))
+                led := dropped_term_led(changes, c.name, changes.delta[c.name], axis, ratios, step, data, own_rows)):
+            checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios),
+                                stated=tuple(dict.fromkeys((*c.stated, NONCANCELLING_CHANGE_TERMS))))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
@@ -2516,23 +2517,14 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
 
 def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, data: Mapping,
                      own_rows: Mapping[str, Check]) -> Bound | None:
-    """The bound parameter use ``name``'s first-step change row of exponent ``m`` carries where a crossover of its own
-    rule placed only by a unit constant (`Crossover.unit_located`: the dropped term's size against the leading one's
-    is neither derived nor bounded) is measured on its dropped side.
-    Premise: the row is its class's own step (``data``'s own row, the class probe's at step one, of exponent ``m``)
-    plus a rest led by the dropped terms, which does not oppose it. Then d log|row| / d log n is ``m`` less the gap
-    times the rest's share (its energy share 1 - own^2 / delta^2 of the seeds' mean squares, exact for an
-    uncorrelated rest, at least the share for an aligned one): the slope lies between ``m`` and the lowest dropped
-    term. An opposed rest reads an own share above 1 (no floor); a rest falling past the dropped term fails the floor.
-    Where share x gap (the largest over ``ratios``) exceeds the suite's finite-size allowance (`SMALL_SIZES`), ``m``
-    no longer bounds the slope from below: an upper bound floored at the lowest dropped term. The threshold only picks
-    where the weaker reading is needed (the floored reading holds under the premise at any share); a case gated at a
-    smaller allowance fails such a row rather than passing it.
-    None where ``step`` is past the first, ``m`` is an envelope, the rule has no such crossover, its weight has another
-    use (the own row pools a weight's uses), the share keeps the slope within the allowance, or its own row
-    (``own_rows``) is undetermined, one-sided or of another exponent than ``m`` (the own step is then not the leading
-    term but a dropped one, and its small share is the derivation's claim, not a sign the rest leads): the row is then
-    all that tests the leading exponent from below."""
+    """The bound parameter use ``name``'s first-step change row (exponent ``m`` in reading ``d``) carries where its
+    rule's crossovers placed only by a unit constant (`Crossover.unit_located`) are measured on their dropped side.
+    Premise (`assumptions.NONCANCELLING_CHANGE_TERMS`): the row is its class's own step alone (``data``'s own row, of
+    exponent ``m``) plus a rest led by the dropped terms, not anticorrelated with it. Its slope is then ``m`` less the
+    gap times the rest's share, at most its energy share 1 - own^2 / delta^2: between ``m`` and the lowest dropped
+    term. Where share x gap (the largest over ``ratios``) exceeds `SMALL_SIZES`, an upper bound floored there; the
+    threshold only picks where the weaker reading is needed. None unless the own row (``own_rows``) is decided,
+    two-sided and at ``m``, the weight has one use, ``step`` is the first and the crossovers share one leading term."""
     op = d.graph.tensors[name].producer
     own = None if op is None or op.param is None else own_rows.get(op.param.name)
     if (step != 1 or own is None or own.undetermined is not None or own.bound is not None or not is_mono(m)
@@ -2540,14 +2532,14 @@ def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, 
         return None
     found = [c for c in d.crossovers_along(axis, step=step).get(("delta", name), ())
              if (c.tensor, c.quantity) == (name, "delta") and c.unit_located]
-    if not found:
+    if len({c.leading for c in found}) != 1:
         return None
-    gap, key = max(c.leading - c.dropped for c in found), ("own", op.param.name)
+    gap, key = found[0].leading - min(c.dropped for c in found), ("own", op.param.name)
     rest = max(1.0 - np.mean(np.square(data[r][key])) / np.mean(np.square(data[r]["delta", name])) for r in ratios)
     if rest * gap <= SMALL_SIZES:
         return None
     return Bound(UPPER, f"its own step carries {1.0 - rest:.2f} of its energy at the least, so its dropped terms may "
-                        f"lead (floored at the lowest, taking the rest as led by them): {'; '.join(map(str, found))}",
+                        f"lead (floored at the lowest): {'; '.join(map(str, found))}",
                  UNIT_CROSSOVER_CONSTANT, m + Mono.of(**{axis: -gap}))
 
 

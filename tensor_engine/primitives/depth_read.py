@@ -496,7 +496,7 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     Muon, gradients compared at init, the tolerance of the transformer width check (0.3). The three primitives share
     the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
     depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
-    recorded entries; along width, two the plain pre-norm transformer shows at the same settings. Its 2-8 blocks are
+    recorded entries; along width, the final gain's gradient mean the plain pre-norm transformer shows too. Its 2-8 blocks are
     below the depth range of the queries' eps reading (`solve.EARLIEST_DEPTH`): their damped rows are undetermined
     there, checked at 8-32 by `test_attnres_query_eps_holds_from_eight_blocks`."""
     from ..validate import ConformanceCase, Miss
