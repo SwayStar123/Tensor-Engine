@@ -26,6 +26,25 @@ def shared_qk_attention() -> Graph:
     return g
 
 
+def memory_values_attention() -> Graph:
+    """`shared_qk_attention`'s shape with its own keys and values a memory input's, their position axis of no recorded
+    extent: the attend's key axes are not derived at one scale (`axes_match` false, where that graph has it true)."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    memory = g.input("memory", d, encoding="dense")
+    memory.layout = ("batch", ("input", "memory", 1), d)
+    q, k = g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k")
+    v = g.linear(memory, (heads, head_dim), "W_v")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    h = g.add(h, g.linear(o, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
 def dropout_both_kinds(p: float = 0.1) -> Graph:
     """A bias-free relu MLP with a per-coordinate mask after the first hidden layer and a per-example mask after the
     second: each noise channel is also called on the other mask's op, whose own channel it is not."""
