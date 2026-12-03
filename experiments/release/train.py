@@ -418,7 +418,7 @@ def _require(cfg, info, evidence, missing=""):
 
 def _read_only(run, cfg, rank, commit, edits):
     """End a premise run (`sweep.PREMISE`) once its step-0 reading is recorded (none where it has no premise to read):
-    it is evidence for other runs, so it applies no coefficient and takes no step; its code (`premises.pending`)."""
+    it is evidence for other runs, so it takes no step; its final record names its code (`premises.pending`)."""
     if rank == 0:
         _finish(run, {**_final_config(cfg), "steps": 0, "finished": True, "git_commit": commit, "git_edits": edits})
     return 0
@@ -642,8 +642,7 @@ def main(path):
             if read:    # the gate, before the first optimizer step
                 windows = (f"step 0's {accumulation} micro-batches of {cfg.micro_seqs} windows on each of {world} "
                            f"ranks, {device.type}{' under BF16 autocast' if device.type == 'cuda' else ''}, "
-                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as the forward uses "
-                           "it, narrowing casts included)")
+                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained")
                 evidence = premises.gate(cfg, root, run, source, drawn, reader, windows, rank, world,
                                          functools.partial(_log, log_path))
                 if cfg.stage == sweep.PREMISE:
