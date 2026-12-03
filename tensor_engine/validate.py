@@ -1968,8 +1968,8 @@ class Evidence(NamedTuple):
 def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (off: its mean moment off the
     side of eps its rule reads, `floor_bound`, as `floor_branch` compares it; below: a row at or below the larger of
-    its executed and traced eps, which a premised location was placed against, or NaN; unread: rows `_moments` cannot read,
-    no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
+    its executed and traced eps, which a premised location was placed against, or NaN; unread: rows `_moments`
+    cannot read, no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
     off, below, unread, strays = set(), set(), set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
@@ -2008,7 +2008,11 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     unread = {c for c, found in inherited.items() if any(p.check != FLOOR_ROWS_CHECK for p in found)}
 
     def read(c: Crossover) -> Crossover:
-        return _unpremised(c) if c in refuted or c in unread else _held_located(c, executed.held)
+        if c in refuted:
+            return c.unlocated()
+        if c in unread:
+            return replace(c.unlocated(), under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
+        return _held_located(c, executed.held)
     crossovers = {key: tuple(map(read, cs)) for key, cs in d.crossovers.items()}
     held = _held_over(replace(d, crossovers=crossovers), executed.on_branch)
     return replace(held, crossovers={key: tuple(r if c in refuted else h for c, r, h in zip(
@@ -2020,12 +2024,7 @@ def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
     swept axis or fixed there) moves along an axis the builds held off its base (``held``, `Executed.held`): its base
     value is not the held build's."""
     moved = {axis for axis, ratio in held.items() if ratio != 1}
-    return _unpremised(c) if any(b.size.axes & moved for b in c.located_by) else c
-
-
-def _unpremised(c: Crossover) -> Crossover:
-    """``c`` unlocated: no location left to rest on a premise (`Crossover.premised`)."""
-    return replace(c.unlocated(), under=tuple(s for s in c.under if s.check not in PREMISE_CHECKS))
+    return c.unlocated() if any(b.size.axes & moved for b in c.located_by) else c
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
