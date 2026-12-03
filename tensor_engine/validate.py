@@ -74,8 +74,8 @@ from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_bra
                                parameterize)
 from .index_maps import position_map
 from .primitives import PRIMITIVES, of
-from .primitives.base import (Premise, branch_stated, floor_bound, introduced_premises, lower_premises, other_eps,
-                              premised_base, weights_logits)
+from .primitives.base import (Premise, branch_stated, floor_bound, introduced_premises, other_eps, premised_base,
+                              weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import SelectionTail, eps_selections, selects_every_member
 from .rules import reselects, update_gains
