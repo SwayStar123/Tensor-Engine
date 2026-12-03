@@ -1,4 +1,6 @@
 """`tensor_engine.observed`: what an eager forward gives the nodes of its module's trace, as the forward uses them."""
+import os
+
 import pytest
 import torch
 from torch import nn
@@ -137,6 +139,23 @@ def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(ch
     assert change is None or "not the trace's" in forward.unread["transpose"]
 
 
+def test_another_hooks_calls_are_not_the_forwards():
+    """Reviewer's case: a wrapper's hook on the norm (FSDP's unshard) makes torch calls at the norm's call site, where
+    the transpose the norm reads is made: they are no call of the forward, which still reads the value. The hook's code
+    is a library's (its frames are no user call site), as FSDP's is."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"transpose"})
+    library = os.path.join(os.path.dirname(torch.__file__), "wrapper_hook.py")
+    namespace = {"torch": torch}
+    exec(compile("def hook(module, *_):\n    torch.zeros(1).add_(1)\n", library, "exec"), namespace)
+    hook = namespace["hook"]
+    model.norm.register_forward_pre_hook(hook)
+    model.norm.register_forward_hook(hook)
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert "transpose" in forward.values, forward.unread
+
+
 class _Switched(nn.Module):
     """``fast``: another executor of the same function (the doubling by an add in place of a multiply)."""
 
@@ -252,7 +271,9 @@ _EQUAL = {"maximum": lambda x: torch.maximum(x, torch.zeros(x.shape)),
           "add_zeros": lambda x: x + torch.zeros(x.shape),
           "mul_ones": lambda x: x * torch.ones(x.shape),
           "all_true": lambda x: torch.where(torch.ones(x.shape, dtype=torch.bool), x, torch.zeros(x.shape)),
-          "clamped": lambda x: torch.clamp(x, -50, 50)}
+          "clamped": lambda x: torch.clamp(x, -50, 50),
+          "add_int_zeros": lambda x: x + torch.zeros(x.shape, dtype=torch.long),
+          "mul_int_ones": lambda x: x * torch.ones(x.shape, dtype=torch.long)}
 
 
 class _Equal(nn.Module):
@@ -273,7 +294,8 @@ class _Equal(nn.Module):
 @pytest.mark.parametrize("op", [*_EQUAL, "doubled_half"])
 def test_an_op_whose_result_equals_or_narrows_its_operand_by_chance_reads_it_whole(op):
     """Codex's and the reviewer's cases: a result equal to the operand (a maximum against smaller values, an add of
-    zeros, a product with ones, an all-true select, a clamp past its values) counted as a copy, so the BF16 cast after
+    zeros, a product with ones, either of them integer, an all-true select, a clamp past its values) counted as a
+    copy, so the BF16 cast after
     it read the operand narrowed; an op computing in FP32 counted as narrowing for its BF16 result. Only an op that is
     a copy or cast of its operand (on random operands too) passes its use on."""
     forward = _read(_Equal(op), torch.rand(1, 4) + 0.5, {"x"})

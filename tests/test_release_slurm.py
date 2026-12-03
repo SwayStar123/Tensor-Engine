@@ -931,6 +931,9 @@ def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_v
         listed = {json.loads(Path(line).read_text())["nodes"] for line in Path(path).read_text().split()}
         assert listed == {int(_option(call, "nodes", None))}, call
     assert {int(_option(call, "nodes", None)) for call in premised} > {1}
+    first = int(_option(premised[0], "nodes", None))    # one node count after another: their nodes never add up
+    assert all(("afterany:" in _option(call, "dependency", "")) == (int(_option(call, "nodes", None)) != first)
+               for call in premised), premised
     assert _option(requeue, "dependency", "") == "afterok:4242,afterany:" + ":".join(["4242"] * len(bench))    # after the bench
 
 

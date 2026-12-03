@@ -1401,12 +1401,12 @@ def main(argv=None):
         groups = {}
         for c in configs:
             path = out / f"{c['name']}.json"
-            content = json.dumps(c, indent=2) + "\n"
             if not path.exists():
-                path.write_text(content)
-            elif path.read_text() != content and run_name(json.loads(path.read_text())) != c["name"]:
-                raise RuntimeError(f"refusing to overwrite different config: {path}")    # one of its name is that run
-            groups.setdefault(c["nodes"], []).append(str(path.resolve()))
+                path.write_text(json.dumps(c, indent=2) + "\n")
+            kept = json.loads(path.read_text())    # a premise run's file: whichever run reading its evidence came first
+            if kept != c and not (kept["name"] == run_name(kept) == c["name"] and kept["recipe"] == recipe_id(kept)):
+                raise RuntimeError(f"refusing to overwrite different config: {path}")
+            groups.setdefault(kept["nodes"], []).append(str(path.resolve()))
         for nodes, paths in groups.items():
             (out.parent / f"{stage}-{a.phase}-n{nodes}.list").write_text(
                 "\n".join(paths) + "\n"

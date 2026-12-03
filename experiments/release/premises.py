@@ -118,10 +118,12 @@ def _decoded(readings) -> dict[str, CheckReading]:
 def read_as(cfg, device, world: int) -> dict:
     """What two runs share, besides code and data, for one's reading to be evidence for the other's coefficients: the
     engine (its key, the window length included), the seed and init (the data's order too), and the executed path
-    (device type and autocast, the parameters' dtype in the forward, executors)."""
+    (device type and autocast, the wrapper and the parameters' dtype in the forward, compilation, checkpointing,
+    deterministic kernels, executors)."""
     return {"engine": repr(arms._engine_key(cfg)), "seed": cfg.seed, "nested_init": cfg.nested_init,
             "device": torch.device(device).type, "param_dtype": str(arms.param_dtype(cfg, world, device)),
-            "dense_moe": cfg.dense_moe_benchmark}
+            "parallel": cfg.parallel, "compile": cfg.compile, "act_ckpt": cfg.act_ckpt,
+            "deterministic": cfg.deterministic, "dense_moe": cfg.dense_moe_benchmark}
 
 
 def source(cfg, commit: str, edits: str, data: str, device, world: int) -> dict:

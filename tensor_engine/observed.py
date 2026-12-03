@@ -212,20 +212,19 @@ def _storage(x: torch.Tensor) -> tuple | None:
     return None if is_traceable_wrapper_subclass(x) else (x.device, x.untyped_storage().data_ptr())
 
 
-def _probes(a: torch.Tensor, generator: torch.Generator) -> list[torch.Tensor]:
-    """Random stand-ins for operand ``a``, alike in dtype, shape and layout, one per draw: floats of magnitudes 2^-10
-    to 2^10, then negated, then at the dtype's largest either way (past any clamp's bound, either side of any partner);
-    bools drawn, then negated; other values ``a``'s own permuted (indices stay in range)."""
+def _probes(a: torch.Tensor, seed: int) -> list[torch.Tensor]:
+    """Random stand-ins for a float or bool operand ``a``, alike in dtype, shape and layout, one per draw: floats of
+    magnitudes 2^-10 to 2^10, then negated, then at the dtype's largest either way (past any clamp's bound, either side
+    of any partner); bools drawn, then negated; ``seed``: the operand's own (two operands never draw alike)."""
+    generator = torch.Generator(a.device).manual_seed(seed)
     if a.is_floating_point():
         scale = torch.exp2(torch.rand(a.shape, generator=generator, device=a.device, dtype=torch.float64) * 20 - 10)
         base = torch.randn(a.shape, generator=generator, device=a.device, dtype=torch.float64) * scale
         largest = base.sign() * torch.finfo(a.dtype).max
         draws = [base, -base, largest, -largest]
-    elif a.dtype == torch.bool:
+    else:
         drawn = torch.rand(a.shape, generator=generator, device=a.device) < 0.5
         draws = [drawn, ~drawn] * 2
-    else:
-        draws = [a.reshape(-1)[torch.randperm(a.numel(), generator=generator, device=a.device)].reshape(a.shape)] * 4
     return [torch.empty_like(a).copy_(values) for values in draws]
 
 
@@ -233,19 +232,21 @@ def _copied(func, args: tuple, kwargs: dict, x: torch.Tensor, outputs: list) -> 
     """The ``outputs`` (by index) that are operand ``x`` element for element cast to their dtype by the op's semantics:
     equal to it here and, with every tensor operand replaced by a random one, to ``x``'s stand-in on each draw
     (`_probes`; equal values alone can be chance: a maximum against a smaller tensor, an add of a zero init, an
-    all-true mask, a clamp past them); never where the op draws randomness, nor where a draw changes its results'
+    all-true mask, a clamp past them); never where the op draws randomness, takes another tensor than a float or bool
+    one (indices, or an integer constant: no stand-in keeps them valid and drawn), or a draw changes its results'
     shapes."""
-    if not x.is_floating_point() or torch.Tag.nondeterministic_seeded in func.tags:
+    tensors = [a for a in pytree.tree_leaves((args, kwargs)) if isinstance(a, torch.Tensor)]
+    if (not x.is_floating_point() or torch.Tag.nondeterministic_seeded in func.tags
+            or any(not (a.is_floating_point() or a.dtype == torch.bool) for a in tensors)):
         return {}
     candidates = [i for i, r in enumerate(outputs) if r.is_floating_point() and r.numel() == x.numel()
                   and _storage(r) != _storage(x) and torch.equal(r.reshape(-1), x.reshape(-1).to(r.dtype))]
     if not candidates:
         return {}
-    generator, probes = torch.Generator(x.device).manual_seed(0), {}
+    probes = {id(a): _probes(a, seed) for seed, a in enumerate(tensors)}
     for draw in range(4):
         swapped_args, swapped_kwargs = pytree.tree_map(
-            lambda a: probes.setdefault(id(a), _probes(a, generator))[draw] if isinstance(a, torch.Tensor) else a,
-            (args, kwargs))
+            lambda a: probes[id(a)][draw] if isinstance(a, torch.Tensor) else a, (args, kwargs))
         again = [r for r in pytree.tree_leaves(func(*swapped_args, **swapped_kwargs))
                  if isinstance(r, torch.Tensor) and r.numel()]
         if [r.shape for r in again] != [r.shape for r in outputs]:
