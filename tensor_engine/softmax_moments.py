@@ -234,7 +234,7 @@ def _complement(sigma, u: np.ndarray) -> Box:
     centre = np.full_like(u, sf)
     for _ in range(30):                     # the mode: -z + sigma g(e^(u + sigma z)) = 0, g(x) = x / (e^x - 1)
         x = np.exp(np.minimum(u + sf * centre, 700.0))
-        with np.errstate(over="ignore"):
+        with np.errstate(over="ignore", invalid="ignore"):          # 0 / 0 where x underflows: masked
             g = np.where(x > 1e-8, x / np.expm1(x), 1 - x / 2)
         centre = centre + (-centre + sf * g) / (1 + sf * sf * g)
 
