@@ -13,9 +13,11 @@ past attention 35-85, falling with depth (block 3's V 35.1, its MLP 49.6), below
 meetings at 2.1x" reading of #572 (P 85.6 everywhere) holds for no general class of read.
 Now `effective_positions.of_read` derives per read: the exact collision law where its scope holds (a dense read of a
 coordinate-carrying odd map of a fresh lookup, at the stated `DataLaw` token and target laws); the routed count where
-structure makes the uses uncorrelated (`uncorrelated`: no lookup input, every op position-wise); else only the
+structure makes a dense read's uses orthogonal (`uncorrelated`: its input odd in sign-symmetric data read
+position-wise, `provenance.position_mean` ZERO); else (routed members included) only the
 interval 1 <= P_eff <= the routed count (`correlated`; its upper end by Cauchy-Schwarz under stated isotropic
-cotangents, which a test shows are needed: correlated cotangents give P_eff > T). The meeting is then certified
+cotangents, which a test shows are needed: correlated cotangents give P_eff > T). A cotangent premise that an op
+downstream (attention) leaves unestablished is recorded on every law, the collision law included. The meeting is then certified
 only up to the old one: dense Llama's deep reads [0.018, 6.25]x the base fan (was 6.25x), block 0's Q / K / V 4.19x;
 every replica read follows rotary attention, so each replica meeting is [~0, old]x (3.13x for the 64-fan dense
 reads): "3.13x -> 2.1x" is not derivable. Executed: the shipped collision prediction follows the lookup reads and

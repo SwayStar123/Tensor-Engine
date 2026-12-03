@@ -376,8 +376,9 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
-- A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
-  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A routed parameter's routed count Theta(1 + P k/N) is the upper end of its sign-update P_eff (Lean count mean and
+  variance; stated balance and spread weights; executed-route slopes); its selection follows its input, so only
+  [1, that count] is certified (findings 2026-12-03).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising

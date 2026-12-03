@@ -8,6 +8,7 @@ traces (which is its upper bound when the cotangents are isotropic, P300 #8).
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -245,40 +246,47 @@ def correlated(positions: int, exposure: float, why: str, against: str | None = 
                               (1 - count.inverse) / 2, (count.inverse, 1.0), certified=False, bounded=True)
 
 
-def _against_isotropy(graph, op, data: DataLaw) -> str | None:
-    """What contradicts `ISOTROPIC_COTANGENTS` for the read ``op``: an op downstream mixing positions in the backward
-    (`PositionMap.rows`), or a skewed target law (a cotangent mean shared by every use); None: nothing."""
-    found = [f"{o.output.name} mixes positions downstream" for t in graph.downstream_tensors([op.output])
-             if (o := t.producer) is not None and o is not op and position_map(o).rows != 1][:1]
-    if data.targets is not None and max(data.targets) - min(data.targets) > 0:
-        found.append("the declared target law is skewed (a shared cotangent mean)")
-    return "; ".join(found) or None
+def _downstream(graph, op) -> str | None:
+    """An op downstream of the read ``op`` that reads another position, a table or randomness (`PositionMap.rows`):
+    its backward need not keep the cotangents independent and isotropic across uses; None: none."""
+    return next((f"{o.output.name} downstream reads another position, a table or randomness"
+                 for t in graph.downstream_tensors([op.output])
+                 if (o := t.producer) is not None and o is not op and position_map(o).rows != 1), None)
+
+
+def _noted(law: EffectivePositions, downstream: str | None) -> EffectivePositions:
+    """``law`` with its cotangent premise recorded as not established by structure (``downstream``, `_downstream`)."""
+    return law if downstream is None else dataclasses.replace(law, stated=(*law.stated, Stated(
+        "cotangent premise not established", f"the law's cotangent premise is stated, not established: {downstream}")))
 
 
 def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw) -> EffectivePositions:
     """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s), derived from structure and
     the stated ``data`` law: `collisions` where it covers the read (`EffectivePositions.misses`, a dense read: exposure
     1) at ``data``'s token law (None: uniform over the lookup's ids) and target law; `routed` where its uses are
-    uncorrelated by structure (`uncorrelated`); else `correlated`'s interval. ``init``: `derive`'s zero set."""
+    orthogonal by structure (`uncorrelated`) and it is dense; else `correlated`'s interval. A cotangent premise that
+    structure downstream does not establish is recorded (`_noted`). ``init``: `derive`'s zero set."""
+    downstream = _downstream(graph, op)
+    skewed = data.targets is not None and max(data.targets) > min(data.targets)
+    against = "; ".join(filter(None, (downstream, "the declared target law is skewed (a shared cotangent mean)"
+                                      if skewed else None))) or None
+    if exposure < 1:
+        return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}): its selection follows "
+                          "its router's read of the input", against)
     lookup = _lookup(op, zero_params(graph, init))[0]
-    against = _against_isotropy(graph, op, data)
     if lookup is None:
         found = uncorrelated(graph, op, init)
-        return routed(positions, exposure) if found is None else correlated(positions, exposure, found, against)
-    if exposure < 1:
-        return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}) of {lookup.output.name}'s "
-                          "ids: its selection follows the id", against)
+        return _noted(routed(positions, 1.0), against) if found is None else correlated(positions, 1.0, found, against)
     dims = lookup.inputs[0].dims
     if any(d.base_size is None for d in dims):
-        return correlated(positions, exposure, f"the ids of {lookup.output.name} at the base build are unknown",
-                          against)
+        return correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown", against)
     ids = math.prod(d.base_size for d in dims)
     if data.tokens is not None and len(data.tokens) != ids:
         raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(data.tokens)} entries for the {ids} ids of "
                               f"{lookup.output.name}")
     law = _collision_law(positions, ids, data.tokens, data.targets)
     why = law.misses(graph, op, init)
-    return law if why is None else correlated(positions, exposure, why, against)
+    return _noted(law, downstream) if why is None else correlated(positions, 1.0, why, against)
 
 
 @functools.cache

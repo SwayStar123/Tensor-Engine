@@ -737,3 +737,18 @@ def test_counted_reads_the_declared_token_law():
     assert router.inverse == collisions(1, tokens, list(data.tokens)).inverse > collisions(1, tokens, vocab=32).inverse
     with pytest.raises(DerivationError, match="DataLaw.tokens has 31 entries for the 32 ids"):
         fw.counted(d, DataLaw(tokens=(1 / 31,) * 31))
+
+
+def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_establish():
+    """The CPU dense Llama: block 0's Q / K / V get the collision law, its cotangent premise recorded as not established
+    (attention reads other positions downstream); the head, with nothing downstream, records none."""
+    r = dense()
+    found = fw.counted(r.derivation)
+    params = {op.output.name: op.param.name for op in r.traced.graph.ops if op.param is not None}
+    noted = {params[name] for name, law in found.items()
+             if any(s.name == "cotangent premise not established" for s in law.stated)}
+    lookups = {params[name] for name, law in found.items() if law.certified}
+    assert len(lookups) == 3 and lookups <= noted
+    (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
+    statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
+    assert head not in noted and "isotropic cotangents not established" not in statement

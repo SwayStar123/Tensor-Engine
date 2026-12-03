@@ -269,7 +269,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
-    `finite_width.counted` derives every sign read's P_eff from structure (findings 2026-12-03): every replica read
+    `finite_width.counted` derives each sign read's P_eff or its certified interval from structure (findings 2026-12-03): every replica read
     follows token mixing, so only meetings up to 0.78-6.25x the base width are certified (no lower end); the miss
     rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM (lead
     v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
