@@ -149,13 +149,14 @@ def _refused(d):
     return ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def _of_read(tokens: int, cotangents=None, skewed: bool = False):
-    """The norm case's read W under ``tokens`` uniform token probabilities (its lookup has 256 ids), a ``skewed``
-    target law (else uniform) and the declared ``cotangents``."""
+def _of_read(tokens: int, cotangents=None, skewed: bool = False, concentrated: bool = False,
+             exposure: float = 1.0):
+    """The norm case's read W at ``exposure`` under ``tokens`` uniform token probabilities (its lookup has 256 ids), a
+    ``skewed`` target law (else uniform), the declared ``cotangents`` and W's Gram declared ``concentrated``."""
     d = _scoped()
     targets = (0.7, 0.1, 0.1, 0.1) if skewed else None
-    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0,
-                      DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids"), cotangents)
+    law = DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids", concentrated=("W",) * concentrated)
+    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, exposure, law, cotangents)
 
 
 PLANTS = {
@@ -179,9 +180,11 @@ PLANTS = {
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,
-    # isotropy declared against a skewed target law; clean: over 256, undeclared
+    # isotropy declared against a skewed target law, a Gram concentration declared on the lookup read or on it as a
+    # routed member; clean: over 256, undeclared
     "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), {
-        (128,): DerivationError, (256, SIGN_LAW): ValueError, (256, ep.ISOTROPIC_COTANGENTS, True): DerivationError}),
+        (128,): DerivationError, (256, SIGN_LAW): ValueError, (256, ep.ISOTROPIC_COTANGENTS, True): DerivationError,
+        (256, None, False, True): DerivationError, (256, None, False, True, 0.5): DerivationError}),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

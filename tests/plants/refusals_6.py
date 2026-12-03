@@ -90,8 +90,9 @@ ASSUMPTIONS = {
         ({"broadcast_means": (("h", 1),)},), ({"desiderata": ("bogus",)},), ({"route_margin_exponent": "x"},),
         ({"route_margin_exponent": 0},), ({"steps": -1},)]),
     "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
-    "tensor_engine.assumptions:DataLaw.__post_init__": guards(lambda law: DataLaw(tokens=law), ((0.5, 0.5),),
-                                                               [((0.5,),)]),
+    # faults: a token law not summing to 1, a Gram concentration naming a read by a bare string; clean: a law
+    "tensor_engine.assumptions:DataLaw.__post_init__": guards(
+        lambda law, named=(): DataLaw(tokens=law, concentrated=named), ((0.5, 0.5),), [((0.5,),), ((0.5, 0.5), "W")]),
     "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "derived", "r"), [("", "derived", "r")]),
     "tensor_engine.assumptions:Stated.__post_init__": guards(
         lambda kw: Stated("data law", "s", **kw), ({"irreducible": _supplied_mark()},),
