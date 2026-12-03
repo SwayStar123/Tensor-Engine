@@ -14,6 +14,11 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   row or column is the sign step (the limit read 1.21x there), 2 or fewer effective refuse. **Post-moment over Muon**
   (NorMuon): within 1% on 128 rows, +5.7% on the 10-row readout at 8 uses (a fixed-uses limit); refused past min(rows,
   cols) uses.
+- **A rank-one norm on one use** is its sides' own: the Gaussian forms read 3.9-4.1% above the draws of Laplace
+  sides (16 x 16, three seeds of 200,000), a Gamma at the mean and variance the kurtosis fixes 0.6-0.8% below, both
+  inside the two-moment enclosure. The power step clamped that reading into the Gaussian ensemble's enclosure (one
+  magnitude: 15.53 for the exact 16): it now holds the sides' own. Over several uses the forms mix a side's
+  coordinates: refused for a side not Gaussian.
 - **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
   moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
   bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's

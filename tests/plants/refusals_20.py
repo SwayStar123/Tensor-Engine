@@ -92,10 +92,11 @@ def _use_laws(*law):
     return SC.use_law(law, 0), SC.use_law(law, 1)
 
 
-def _gain_bounds(exponent: float):
-    """`SC.gain_bounds` on a flat dense gradient of 4 uses over 8 x 8."""
-    x = SC.Stat(1.0)
-    return SC.gain_bounds(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1), 4.0, True, x), exponent)
+def _gain_bounds(exponent: float, uses: int = 4, kurt: float = 3.0):
+    """`SC.gain_bounds` on a flat dense gradient of ``uses`` uses over 8 x 8, its inputs of kurtosis ``kurt``."""
+    x = SC.Stat(1.0, kurt=kurt)
+    law = SC.GradientLaw(8, SC.dense_columns(8, uses, x), 1.0, SC.Stat(0.1), float(uses), True, x)
+    return SC.gain_bounds(law, exponent)
 
 
 def _own_norm(uses: int, rows: int, cols: int) -> None:
@@ -152,7 +153,7 @@ PLANTS = {
         (FLAT, 11, 64), {(FLAT, 10, 64): ValueError, (COHERENT, 11, 4096): FirstStepRefused}),
     "tensor_engine.spectral_law:_gamma_shape": (
         *guards(SL._norm_rule, (0.5,), [(0.49,)], FirstStepRefused),
-        *guards(SL._gamma_moment, (0.5, 0.5), [(0.49, 0.5)], FirstStepRefused)),
+        *guards(SL.gamma_moment, (0.5, 0.5), [(0.49, 0.5)], FirstStepRefused)),
     "tensor_engine.spectral_law:Spectrum.of": guards(
         SL.Spectrum.of, ([1.0, 2.0],), [([1.0, 2.0], [1.0]), ([1.0, float("nan")],), ([1.0, 2.0], [1.0, -1.0])]),
     "tensor_engine.spectral_law:spectral_law": (
@@ -180,7 +181,10 @@ PLANTS = {
     "tensor_engine.step_constants:gaussian_sides": guards(
         lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
         [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
-    "tensor_engine.step_constants:gain_bounds": guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
+    "tensor_engine.step_constants:gain_bounds": (
+        *guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
+        *guards(_gain_bounds, (0.5, 1, 6.0), [(2.5, 1, 6.0)], FirstStepRefused)),
+    "tensor_engine.spectral_law:moment_bounds": guards(SL.moment_bounds, (3.2, 0.5), [(3.2, 2.5), (3.2, -0.5)]),
     "tensor_engine.step_constants:_own_norm": guards(_own_norm, (8, 8, 8), [(2, 2, 2), (8, 2, 64)], FirstStepRefused),
     "tensor_engine.newton_schulz:orthogonal_linear_fraction": guards(
         NS.orthogonal_linear_fraction, (4, 4), [(2, 2), (3, 2)], FirstStepRefused),

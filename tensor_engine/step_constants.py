@@ -71,7 +71,7 @@ from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .gaussian_moments import power_bounds, trace_moments
-from .spectral_law import SpectralLaw, Spectrum, resolved, spectral_law
+from .spectral_law import SpectralLaw, Spectrum, gamma_moment, moment_bounds, resolved, spectral_law
 from .use_kernels import (Block, Coherence, Template, Uses, coherence, cross_shared, equicorrelated, indicator_uses,
                           mean_offdiagonal)
 from .graph import DENSE, POSITION_INDEX, Tensor
@@ -1036,13 +1036,19 @@ SIGN_ACTION_SUBSTITUTION = Stated(
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
     "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
-    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm is a Gamma at its forms' mean "
-    "and variance, its own law (a chi^2) only for flat Gaussian parts (`GAUSSIAN_USES`); the variance is the "
-    "Gaussian form's over non-flat rows, columns or uses, and over a side whose statistics contradict a Gaussian's "
-    "that side's at its kurtosis (coordinates read uncorrelated) on one use, the Gaussian form's on more; a value "
-    "above a bulk moves as the product of the norms along its direction, to leading order, the bulk's coupling to "
-    "it dropped, and its component's unit mass is the equivalent's evidence that it is one value, "
-    "not a proof (near the transition where it joins the bulk neither holds); no error bound")
+    "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm is a Gamma at its Gaussian "
+    "forms' mean and variance, its own law (a chi^2) only for flat parts (`GAUSSIAN_USES`); a value above a bulk "
+    "moves as the product of the norms along its direction, to leading order, the bulk's coupling to it dropped, "
+    "and its component's unit mass is the equivalent's evidence that it is one value, not a proof (near the "
+    "transition where it joins the bulk neither holds); no error bound")
+
+KURTOSIS_NORM = Stated(
+    "rank-one norm at a side's kurtosis",
+    "on one dense use ||G||_F is |k| ||delta|| ||x||, the sides independent; a side whose statistics are not a "
+    "Gaussian's has its squared norm's mean and variance exactly from its kurtosis, its coordinates' squares "
+    "uncorrelated and of one mean, and is read Gamma at them: exact for one magnitude; for any other law the "
+    "moment of order p in [0, 2] the step reads lies, with the reading, between the mean's power and "
+    "(1 + (kurt - 1) / n)^(p - 1) times it (`spectral_law.moment_bounds`), n the side's size")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
 
@@ -1143,27 +1149,36 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     return spectrum, frob
 
 
-def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
-    """``spectrum``, a rank-one gradient's of flat parts (non-flat ones are matched already), at the law's sides.
-    Gaussian sides have the chi^2 forms it holds, exactly (`GAUSSIAN_USES` stated). On one dense use ||G||_F is
-    ||delta|| ||x||, each squared norm a sum over its side's own coordinates: one magnitude fixes it (exact), any
-    other contradicting side is matched at its kurtosis, the shape times 2 / (kurt - 1), its coordinates read
-    uncorrelated. Over more uses or a lookup's summed signals the forms mix a side's coordinates and stay the
-    Gaussian ones. The last two are approximations (``matched``, `ISOLATED_VALUE`)."""
+def _own_sides(law: GradientLaw) -> list[str | None] | None:
+    """One dense use's sides as `_uncontradicted` reads them, where one is not taken Gaussian: ||G||_F is then
+    |k| ||delta|| ||x|| on each side's own coordinates (`_single_norms`). None for any other law."""
     from .use_limit import GAUSSIAN
-    if spectrum.matched:
-        return spectrum
-    sides = (law.delta,) if law.x is None else (law.delta, law.x)
-    taken = [_uncontradicted(stat) for stat in sides]
-    if law.context is not None and GAUSSIAN in taken:
-        law.context.state(GAUSSIAN_USES)
-    if all(side == GAUSSIAN for side in taken):
-        return spectrum
     if law.x is None or round(law.uses) > 1:        # the uses the ensemble holds (`use_spaces`)
-        return replace(spectrum, matched=True)
+        return None
+    taken = [_uncontradicted(stat) for stat in (law.delta, law.x)]
+    return None if all(side == GAUSSIAN for side in taken) else taken
+
+
+def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
+    """``spectrum`` at the law's sides where it is a rank-one gradient's (a value above a bulk is `ISOLATED_VALUE`'s).
+    Its forms are Gaussian ones: over several uses, a lookup's summed signals or non-flat parts they mix a side's
+    coordinates, so every side is judged (`gaussian_sides`). On one dense use of flat parts each squared norm is a
+    sum over its side's own coordinates: a side not taken Gaussian is read at its kurtosis, the shape times
+    2 / (kurt - 1) (one magnitude: fixed), `KURTOSIS_NORM` stated where that is not exact."""
+    from .use_limit import GAUSSIAN
+    if spectrum.rank != 1:
+        return spectrum
+    taken = _own_sides(law)
+    if taken is None or spectrum.matched:
+        gaussian_sides(law, "a rank-one gradient's norm over several uses, a lookup's rows or non-flat parts")
+        return spectrum
+    if law.context is not None:
+        for side, statement in ((GAUSSIAN, GAUSSIAN_USES), (None, KURTOSIS_NORM)):
+            if side in taken:
+                law.context.state(statement)
     norms = tuple(math.inf if math.isclose(stat.kurt, 1.0) else shape * 2 / (stat.kurt - 1)
-                  for shape, stat in zip(spectrum.norms, sides, strict=True))
-    return replace(spectrum, norms=norms, matched=None in taken)
+                  for shape, stat in zip(spectrum.norms, (law.delta, law.x), strict=True))
+    return replace(spectrum, norms=norms)
 
 
 def _own_norm(law: GradientLaw, spectrum: SpectralLaw, step: str) -> None:
@@ -1184,11 +1199,23 @@ def gain_bounds(law: GradientLaw, exponent: float) -> tuple[float, float] | None
     Gauss and Gauss-Radau rules of its `EXACT_MOMENTS` exact trace moments (`gaussian_moments.power_bounds`), for
     the ensemble whose spectra and E ||G||_F^2 are exactly the floats given (their rationals throughout). The
     Gaussian ensemble's alone: a side of another kurtosis moves the moments at O((kurt - 3) / size), the order of the
-    equivalent's own error (`GRADIENT_ENSEMBLE`). None for a zero gradient or an exponent <= 0; refused where the
-    moments do not enclose it (ill-conditioned, or an exponent past them)."""
+    equivalent's own error (`GRADIENT_ENSEMBLE`). One use read on its sides' own coordinates (`_own_sides`) is
+    enclosed by them instead: E ||G||_F^(2 exponent) is the product of the sides' moments, a Gaussian's or one
+    magnitude's exact, any other's between its two-moment ends (`spectral_law.moment_bounds`). None for a zero
+    gradient or an exponent <= 0; refused where the moments do not enclose it (ill-conditioned, or an exponent past
+    them)."""
     ensemble = gradient_ensemble(law)
     if ensemble is None or exponent <= 0:
         return None
+    if (taken := _own_sides(law)) is not None:
+        spectrum, frob = gradient_spectrum(law)
+        try:
+            ends = [moment_bounds(shape, exponent) if side is None else (gamma_moment(shape, exponent),) * 2
+                    for shape, side in zip(spectrum.norms, taken, strict=True)]
+        except ValueError as error:
+            raise FirstStepRefused(
+                f"no enclosure of E ||G||_F^{2 * exponent:g} from a side's kurtosis: {error}") from error
+        return tuple(frob ** (2 * exponent) * math.prod(end) for end in zip(*ends, strict=True))
     base, factors = ensemble
     rows, cols, *uses = ((x.values, x.counts) for x in (*factors, base))
     moments = trace_moments(EXACT_MOMENTS, rows, cols, *uses)

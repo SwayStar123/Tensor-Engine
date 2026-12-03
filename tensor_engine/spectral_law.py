@@ -117,7 +117,7 @@ class SpectralLaw:
         one value is ||G||_F itself (tau = 1), and ||G||_F^2 over its mean is exactly xi = prod_i q_i / E q_i, the
         q_i independent Gaussian quadratic forms (`spectral_law`); each is read Gamma at its mean and variance:
         its own law (a chi^2) where it is flat, a moment match otherwise, and E xi^power is the Gammas' moments in
-        closed form (`_gamma_moment`). A value isolated from a bulk is read to
+        closed form (`gamma_moment`). A value isolated from a bulk is read to
         leading order: its square moves as xi over the factors' forms along its direction and ||G||_F^2 with it, by
         D = 1 + tau (xi - 1), so every tau moves to tau / D; the bulk's coupling to it is dropped and several
         single values add at first order (``matched``: a single value is read this way; False for the exact rank-one
@@ -128,7 +128,7 @@ class SpectralLaw:
         if not self.single.any():
             return out
         if self.rank == 1:
-            return out * math.prod(_gamma_moment(shape, power) for shape in self.norms)
+            return out * math.prod(gamma_moment(shape, power) for shape in self.norms)
         rules = [_norm_rule(shape) for shape in self.norms]
         xi = functools.reduce(np.multiply.outer, [x for x, _ in rules]).ravel()
         weight = functools.reduce(np.multiply.outer, [w for _, w in rules]).ravel()
@@ -159,13 +159,23 @@ def _gamma_shape(shape: float) -> float:
     return shape
 
 
-def _gamma_moment(shape: float, power: float) -> float:
+def gamma_moment(shape: float, power: float) -> float:
     """E x^power of x ~ Gamma(shape) / shape (mean 1): Gamma(shape + power) / (Gamma(shape) shape^power); 1 at an
     infinite shape (x fixed)."""
     shape = _gamma_shape(shape)
     if math.isinf(shape):
         return 1.0
     return math.exp(math.lgamma(shape + power) - math.lgamma(shape) - power * math.log(shape))
+
+
+def moment_bounds(shape: float, power: float) -> tuple[float, float]:
+    """The ends of E x^power over every law on x >= 0 of mean 1 and variance 1 / shape, ``power`` in [0, 2]: 1 and
+    (1 + 1 / shape)^(power - 1), log E x^p being convex in p (Lyapunov) and fixed at p = 1 and 2. A Gamma's moment
+    (`gamma_moment`) lies between them; two moments give no ends outside [0, 2]."""
+    if not 0 <= power <= 2:
+        raise ValueError(f"a mean and a variance enclose E x^p for p in [0, 2] only, not p = {power:g}")
+    ends = (1.0, (1 + 1 / shape) ** (power - 1))
+    return min(ends), max(ends)
 
 
 def _norm_rule(shape: float) -> tuple[np.ndarray, np.ndarray]:
