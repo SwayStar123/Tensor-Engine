@@ -190,8 +190,9 @@ def test_past_the_law_budget_chernoff_s_bound_decides():
 
 def test_a_weak_shared_part_past_the_law_budget_is_decided_or_unmeasured():
     """300 examples of 32 units sharing a weak part (0.15 of each unit's spread): its binned law too coarse to
-    decide within the budget, Chernoff's bound confirms it; under its null (below its median here) the cancelling tail's Chernoff bound puts the
-    aligned p above the level: not shown, decided. Above its median nothing bounds p from below: undecided."""
+    decide within the budget, Chernoff's bound confirms it; under its null (below its median here) the cancelling
+    tail's Chernoff bound puts the aligned p above the level: not shown, decided. Above its median nothing bounds p
+    from below: undecided."""
     rng = np.random.default_rng(0)
     shared, null = ([v @ v.T for v in (rng.standard_normal((32, 8)) + c for _ in range(300))] for c in (0.15, 0.0))
     p = coherence_p_values(shared, ERROR_RATE)[0]

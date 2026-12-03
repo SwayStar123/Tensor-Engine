@@ -5273,10 +5273,10 @@ def _chernoff_rate(centres: np.ndarray, counts: np.ndarray, shift: Fraction) -> 
     def exponent(u: float) -> float:
         z = 2.0 ** u * centres + logs
         top = z.max(1, keepdims=True)
-        return float((top[:, 0] + np.log(np.exp(z - top).sum(1))).sum() - 2.0 ** u * shift)
-    if not (rate := float(shift) / variance) > 0:
+        return float((top[:, 0] + np.log(np.exp(z - top).sum(1))).sum() - 2.0 ** u * target)
+    target = float(shift)
+    if not (rate := target / variance) > 0:
         return None
-    shift = float(shift)
     a, b = math.log2(rate) - 30, math.log2(rate) + 30
     golden = (math.sqrt(5) - 1) / 2
     while b - a > 2 ** -10:

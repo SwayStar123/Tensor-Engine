@@ -11,8 +11,8 @@ it); past it, Cantelli's bound. `use_sum_noncancellation` is a randomisation tes
 (contiguous blocks, at most 16 per example) with two upper bounds on each tail: an exact rational bracket (exact
 per-example values, binned with a bounded error, exactly convolved, refined at the level, formed only while its law fits
 2**24 bits: up to 662 examples of 16 blocks) and a Chernoff bound over the same subgroup, rounded up in floats assuming
-libm exp and log within 2**12 ulps (not an enclosure), linear in the examples (4000 examples of 32 units: about 4 s CPU,
-75 MiB). It reports the lesser; a tail whose bounds straddle the level is unmeasured, never a verdict. 1000 copies of
+libm exp and log within 2**12 ulps and log 2 within 2 ulps (not an enclosure), linear in the examples (4000 examples of
+32 units: about 4 s CPU, 75 MiB). It reports the lesser; a tail whose bounds straddle the level is unmeasured, never a verdict. 1000 copies of
 one aligned 32-unit example confirm (p below 1e-300); the bracket alone read them p = 1. On the grid's ADAM models with
 inputs declared data (the shipped default reads neither check): 144 parameters on 14 models, 58 confirmed, 86 not shown,
 none undecided (seed-0 draws: 60 and 84); the two lost are 32-unit examples in blocks of 2 (`deep_normalized_logit`,
