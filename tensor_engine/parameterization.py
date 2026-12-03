@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
+from types import MappingProxyType
 
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
@@ -76,9 +77,10 @@ class UnitInit(Gauge):
 # the gauges whose `reads_solve` (the rendered coefficients reading the solve's scales, hand-declared for the class's
 # own `multiplier`) the probe of `tests/test_verification.py` executes (`solve_reads`)
 PROBED_GAUGES = (MultiplierFree, UnitInit)
-# their multiplier functions as imported, which the declaration is bound to: a function they called would not be
-# (they call none), so a replaced helper would go undetected
-PROBED_MULTIPLIERS = {kind: kind.multiplier for kind in PROBED_GAUGES}
+# their multiplier functions and declarations as imported, which the probe ran and `solve_reads` honours (a function
+# they called would not be bound: they call none, so a replaced helper would go undetected)
+PROBED_MULTIPLIERS = MappingProxyType({kind: kind.multiplier for kind in PROBED_GAUGES})
+PROBED_READS = MappingProxyType({kind: kind.reads_solve for kind in PROBED_GAUGES})
 
 
 def _schedule_factor(base, factor):
@@ -579,12 +581,12 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 
 
 def solve_reads(gauge: Gauge) -> tuple[str, ...]:
-    """``gauge``'s `reads_solve` where it is a probed gauge rendering by the `multiplier` the probe ran
-    (`PROBED_MULTIPLIERS`); else (any other gauge, a subclass, a replaced or overridden multiplier) every coefficient a
-    gauge renders."""
+    """``gauge``'s `reads_solve` as imported (`PROBED_READS`) where it is a probed gauge rendering by the `multiplier`
+    the probe ran (`PROBED_MULTIPLIERS`); else (any other gauge, a subclass, a replaced or overridden multiplier)
+    every coefficient a gauge renders."""
     kind = type(gauge)
     bound = getattr(getattr(gauge, "multiplier", None), "__func__", None)
-    return kind.reads_solve if kind in PROBED_GAUGES and bound is PROBED_MULTIPLIERS[kind] else GAUGED
+    return PROBED_READS[kind] if kind in PROBED_GAUGES and bound is PROBED_MULTIPLIERS[kind] else GAUGED
 
 
 def _gauged(gauge: Gauge, stated: tuple[Stated, ...]) -> dict[str, Reads]:
