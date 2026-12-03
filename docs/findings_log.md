@@ -6,18 +6,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — Validation nulls are exact or bounded, never drawn
 
 `uniform_ids`'s collision tail is exact (an integer recursion over occupancy, grouped by equal probability for a
-declared law) within a budget of word products (a count, not a time: at most 2.7 s on the grid, 0.01 to about 10 s
-near it); past it, Cantelli's bound. `use_sum_noncancellation` is a randomisation test over a data-independent
-sign subgroup (contiguous blocks, at most 16 per example) with two upper bounds on each tail: an exact rational bracket
-(exact per-example values, binned with a bounded error, exactly convolved, refined at the level, formed only while its
-law fits 2**24 bits: up to 662 examples of 16 blocks) and an outward-rounded Chernoff bound over the same subgroup,
-linear in the examples (4000 examples of 32 units: about 4 s CPU, 75 MiB). It reports the lesser; a tail whose bounds
-straddle the level is unmeasured, never a verdict. 1000 copies of one aligned 32-unit example confirm (p below 1e-300);
-the bracket alone read them p = 1. On the grid's ADAM models with inputs declared data (the shipped default reads
-neither check): 144 parameters on 14 models, 58 confirmed, 86 not shown, none undecided (seed-0 draws: 60 and 84); the
-two lost are 32-unit examples in blocks of 2 (`deep_normalized_logit`, `deep_normalized_alpha_half` `W_down`: drawn
-0.0027, subgroup bound 0.0085, level 0.0056 / 0.0063; 20 blocks recover neither at 4x the cost), 4.3 s in all. 23 id
-inputs: all exact, all confirmed.
+declared law) within a budget of word products (a count, not a time: at most 2.7 s on the grid, 0.01 to about 10 s near
+it); past it, Cantelli's bound. `use_sum_noncancellation` is a randomisation test over a data-independent sign subgroup
+(contiguous blocks, at most 16 per example) with two upper bounds on each tail: an exact rational bracket (exact
+per-example values, binned with a bounded error, exactly convolved, refined at the level, formed only while its law fits
+2**24 bits: up to 662 examples of 16 blocks) and a Chernoff bound over the same subgroup, rounded up in floats assuming
+libm exp and log within 2**12 ulps (not an enclosure), linear in the examples (4000 examples of 32 units: about 4 s CPU,
+75 MiB). It reports the lesser; a tail whose bounds straddle the level is unmeasured, never a verdict. 1000 copies of
+one aligned 32-unit example confirm (p below 1e-300); the bracket alone read them p = 1. On the grid's ADAM models with
+inputs declared data (the shipped default reads neither check): 144 parameters on 14 models, 58 confirmed, 86 not shown,
+none undecided (seed-0 draws: 60 and 84); the two lost are 32-unit examples in blocks of 2 (`deep_normalized_logit`,
+`deep_normalized_alpha_half` `W_down`: drawn 0.0027, subgroup bound 0.0085, level 0.0056 / 0.0063; 20 blocks recover
+neither at 4x the cost), 4.3 s in all. 23 id inputs: all exact, all confirmed.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
