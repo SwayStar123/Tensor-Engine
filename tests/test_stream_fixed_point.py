@@ -478,6 +478,20 @@ def test_a_refused_solve_reads_the_streams_at_a_pre_fixed_ceiling_inside_bounded
     assert (state == ceiling and len(raised) == 1 and "read at the pre-fixed point" in raised[0]) == settled
 
 
+@pytest.mark.parametrize("dip, settled", [(5, True), ("7/2", False)], ids=["past the ceiling", "below the ceiling"])
+def test_a_ceiling_is_read_where_the_sweep_falls_only_past_it(monkeypatch, dip, settled):
+    """x -> max(x, w sqrt(x)) (limit w^2) with y -> min(w, max(w^dip / x, 1)), the solver refused, inside
+    `fixpoint.bounded` with the ceiling (w^3, w): y's sweep falls below its iterate w where x passes w^(dip - 1). Past
+    the ceiling the sweeps never get there: read at the ceiling, a bound recorded. Below it: unsettled."""
+    def writes(x, y):
+        return mono_max([x, n(width=1) + x / 2]), mono_min([n(width=1), mono_max([n(width=dip) - x, n()])])
+    _solve_refused(monkeypatch)
+    with fixpoint.bounded() as raised:
+        ctx, state = _swept_channels(writes, monkeypatch, {"x": n(width=3), "y": n(width=1)})
+    assert ctx.settled == settled and (len(raised) == 1) == settled
+    assert not settled or state == {"x": n(width=3), "y": n(width=1)}
+
+
 def _bumped(x, y, z):
     """x' = max(x, 1 + x/2, 100y - 99, min(x/2 + 5/2, 10z)), y' = max(1, min(x - 17/20, 59/20 - x)),
     z' = max(z, 100y - 100): y bumps above 1 as x passes 1.85, which lifts z and then x past 4, though at x = 3,
