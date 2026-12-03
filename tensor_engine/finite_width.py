@@ -28,6 +28,7 @@ from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, of_read
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
+from .graph import ONE_HOT
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -369,11 +370,12 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
     count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1), under the data law the user declares
     (None: undeclared; `of_read` reads what it declares) and the cotangent law the user declares (``cotangents``;
     None: undeclared). Left out (undeclared): an unknown count or exposure. Refused:
-    crossovers counting differently, several exposures, a token law naming no input or another tensor."""
+    crossovers counting differently, several exposures, a token law naming no input or no one-hot input."""
     if data is not None and data.tokens is not None and data.tokens_of is None:
         raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
-    if data is not None and data.tokens_of is not None and data.tokens_of not in d.graph.tensors:
-        raise DerivationError(f"DataLaw.tokens_of names {data.tokens_of!r}, no input of the graph")
+    named = None if data is None or data.tokens_of is None else d.graph.tensors.get(data.tokens_of)
+    if data is not None and data.tokens_of is not None and (named is None or named.encoding != ONE_HOT):
+        raise DerivationError(f"DataLaw.tokens_of names {data.tokens_of!r}, no one-hot input of the graph")
     init = provenance.zero_set(d)
     out = {}
     with provenance.memoized(init):

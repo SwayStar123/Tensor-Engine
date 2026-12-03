@@ -258,7 +258,7 @@ def test_the_runs_config_reads_the_design(monkeypatch):
 def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
     """A row reached by a declared step-one crossover (`finite_width.declare`) records its interval and the premises it
     rests on beside the scalar cap; an interval without an upper end (a premise undeclared) refuses the row, its law
-    undetermined, before any reading of the crossover's value."""
+    undetermined, before any reading of the crossover's value, and proposes no count."""
     from types import SimpleNamespace
     from tensor_engine import Mono
     from tensor_engine.assumptions import Stated
@@ -273,5 +273,11 @@ def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
         derivation = SimpleNamespace(delta={"dec.stream": Mono.of()})
         record = design._row("engine", derivation, ("delta", "dec.stream"), (reach(span),), WIDTHS, {})
         assert record["span"] == span and record["premises"] == [premise.name] and record["largest"] == span[1]
-        assert any("at or above the smallest width" in why for why in record["reasons"]) == (span[1] >= 1)
-        assert any("has no upper end" in why for why in record["reasons"]) == (span[1] == math.inf)
+        unbounded = span[1] == math.inf
+        undetermined = ("law undetermined: a step-one crossover's interval has no upper end (a premise undeclared; it "
+                        "rests on declared cotangent law)")
+        assert record["reasons"][:1] == ([undetermined] if unbounded else [])
+        derived = {"engine": (None, SimpleNamespace(crossover_reach=lambda axis, r=reach(span): {
+            ("delta", "dec.stream"): (r,)}), ["dec.stream"])}
+        proposed, why = design.proposal(design.START, derived, WIDTHS, 1, set())
+        assert (proposed is None and why.startswith("undetermined: crossovers without an upper end")) == unbounded

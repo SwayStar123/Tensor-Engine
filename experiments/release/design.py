@@ -152,16 +152,16 @@ def _row(arm, derivation, key, reached, widths, cache):
               "span": (min(c.span[0] for c in spanned), max(c.span[1] for c in spanned)) if spanned else None,
               "premises": list(dict.fromkeys(s.name for c in spanned for s in c.under)),
               "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": []}
+    if any(c.span[1] == math.inf for c in spanned):     # undetermined before any reading of the crossover's value
+        record["reasons"].append("law undetermined: a step-one crossover's interval has no upper end (a premise "
+                                 f"undeclared; it rests on {', '.join(record['premises'])})")
+        return record
     if unit:
         worst = max(unit, key=lambda r: math.inf if _ratio(r) is None else _ratio(r))
         at = "unknown ratio" if _ratio(worst) is None else f"x{_ratio(worst):.4g} = width {_ratio(worst) * widths[0]:.0f}"
         record["reasons"].append(
             f"{len(unit)} of {len(reached)} crossovers at or above the smallest width {widths[0]}, largest "
             f"{worst.crossover.claim} at {worst.crossover.tensor} ({at})")
-    if any(c.span[1] == math.inf for c in spanned):
-        record["reasons"].append("law undetermined: a step-one crossover's interval has no upper end (a premise "
-                                 f"undeclared; it rests on {', '.join(record['premises'])})")
-        return record
     why, power, drops, _, mix = coord.law_terms(reached, len(widths))
     if why:
         record["reasons"].append(f"law undetermined: {why}")
@@ -225,13 +225,16 @@ def proposal(layout, derived, widths, steps, failing):
     ``failing`` row ({(arm, quantity, tensor)}: a refusal its window does not explain, such as a decay bound without
     power on K), scales its own count by 1 / max(ratio, 1) (uses per step: positions; the vocabulary: the head's
     fan-out), rounded down to the grid strictly. A proposal, which the next derivation verifies: nothing rests on the
-    crossover's linearity in the count."""
-    uses, vocab, stuck = layout.uses, layout.vocab, []
+    crossover's linearity in the count. A crossover without an upper end (a premise undeclared) proposes nothing."""
+    uses, vocab, stuck, unbounded = layout.uses, layout.vocab, [], []
     for arm, derivation, positions in _derivations(derived):
         for name in positions:
             for quantity in coord.QUANTITIES:
                 for r in _reaches(derivation, (quantity, name), steps):
                     if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
+                        continue
+                    if _ratio(r) == math.inf:
+                        unbounded.append(str(r.crossover))
                         continue
                     scale = max(_ratio(r), 1)
                     counts = {c.input: c.base for c in r.crossover.base}
@@ -241,6 +244,8 @@ def proposal(layout, derived, widths, steps, failing):
                         vocab = min(vocab, below(layout.vocab / scale) or 0)
                     else:
                         stuck.append(str(r.crossover))
+    if unbounded:
+        return None, f"undetermined: crossovers without an upper end (a premise undeclared): {sorted(set(unbounded))}"
     if stuck:
         return None, f"crossovers whose counts the design does not set: {sorted(set(stuck))}"
     if uses < 2 or vocab < 2:

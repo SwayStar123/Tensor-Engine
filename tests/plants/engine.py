@@ -854,10 +854,11 @@ def _unlocated(positions) -> str | None:
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff); a token law naming no
-                # input or a tensor the graph lacks; clean: their own, a law naming its input
+                # input, a tensor the graph lacks or a produced tensor (W_a: binds no lookup); clean: their own, a
+                # law naming its one-hot input
                 "tensor_engine.finite_width:counted": (
                     *guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
-                    *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",)], DerivationError)),
+                    *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",), ("W_a",)], DerivationError)),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),

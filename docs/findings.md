@@ -377,9 +377,10 @@ before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's routed count Theta(1 + P k/N) is the upper end of its sign-update P_eff (Lean count mean and
-  variance; stated balance and spread weights; executed-route slopes) under isotropic cotangents; its selection
-  follows its input, so [1, that count] decides only where they are declared, else only P_eff >= 1 (findings
-  2026-12-03). Balanced exposure stays a stated premise of every routed rule, not a per-read declaration.
+  variance; stated balance and spread weights; executed-route slopes) under isotropic cotangents (rotation-invariant,
+  their mean energy independent of the count); its selection follows its input, so [1, that count] decides only where
+  they are declared, else only P_eff >= 1 (findings 2026-12-03). Balanced exposure stays a stated premise of every
+  routed rule, not a per-read declaration.
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising

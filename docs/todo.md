@@ -270,10 +270,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
     `finite_width.counted` derives each sign read's P_eff or its interval from structure and declared cotangent laws
-    (findings 2026-12-03): every replica read follows token mixing, so under the gate's declared isotropic cotangents
-    only meetings up to 0.78-6.25x the base width are certified (no lower end); the miss
-    rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM (lead
-    v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
+    (findings 2026-12-03): every replica read follows token mixing, so every meeting is undecided (no upper end) and
+    the routed down-projections' rows stay undetermined; the isotropic-cotangent scenario (meetings up to 0.78-6.25x
+    the base width) is reported only, never deciding or scheduling a sweep. The miss rows are measured across those
+    widths: the release gate fails on each listed cell, "coverage lost", until a meeting is decided and measurable.
     Open: a read's input Gram past token mixing at init (repeated ids plus attention's shared means) and its
     cotangent law from structure, which would turn the interval into a P_eff (`step_constants`' use kernels carry the
     Gram but refuse the dense Llama's gated norm).

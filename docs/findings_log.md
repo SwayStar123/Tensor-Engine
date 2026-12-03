@@ -21,9 +21,9 @@ coordinate-carrying position-wise ops: T at a declared data law (S = cI; a per-p
 at (1, 2); a random linear map gives the data's sample Gram). Other reads, routed members included: P_eff >= 1, the
 interval up to the routed count deciding under declared isotropy (correlated cotangents give P_eff 20 > T = 2).
 Meetings (base fan multiples): dense Llama block 0 [0.018, 6.25]x undeclared, 4.19x fully declared; other reads
-[0.018, inf), [0.018, 6.25]x under declared isotropy. Replica: every read correlated, [~0, inf) undeclared, up to the
-old meetings (3.13x for the 64-fan dense reads) under the isotropy its gate declares: "3.13x -> 2.1x" is not
-derivable. Executed: fully declared, the collision count follows the lookup reads; past attention 64 held-out seeds
+[0.018, inf), [0.018, 6.25]x under declared isotropy. Replica: every read correlated, [~0, inf), its gate's verdicts
+on them undetermined; their isotropic scenario reaches the old meetings (3.13x for the 64-fan dense reads), reported
+only (a measured isotropy decides no release verdict): "3.13x -> 2.1x" is not derivable. Executed: fully declared, the collision count follows the lookup reads; past attention 64 held-out seeds
 reject T everywhere and the collision count at some reads.
 Replica routers (`experiments/router_change_terms.py`, committed after the runs; predictions written to a scratch
 file before them, not to git: unverified): predicted P 85.97 (seeds 100-107) and 26.0 for 32 of 256 ids (seeds

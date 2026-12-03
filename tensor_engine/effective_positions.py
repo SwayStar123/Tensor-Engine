@@ -72,9 +72,8 @@ class EffectivePositions:
     count), which decides nothing (`span`); ``scope``: what the law asks of a read (None: nothing, the declarer's
     premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
     it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
-    zero, so the action is the moving rows' law times it, its meeting theirs); ``conditional``: the law under a premise
-    neither structure establishes nor the user declares (its stated names it), reported only: this one holds without
-    it and alone decides."""
+    zero, so the action is the moving rows' law times it, its meeting theirs); ``conditional``: the law under undeclared
+    premises (its stated names them), reported only; this one decides."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -228,8 +227,9 @@ WHITE_COTANGENTS = Stated(
     "white cotangents",
     "a read's output cotangents at the first step are independent equal-variance Gaussians across its uses plus a mean "
     "shared through the targets' law (a cross-entropy readout at init), independent of its inputs: the closure "
-    "`collisions` evaluates, isotropic (`ISOTROPIC_COTANGENTS`) where the target law is uniform; a readout coefficient "
-    "every use shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
+    "`collisions` evaluates, rotation-invariant where the target law is uniform (`ISOTROPIC_COTANGENTS` for a fixed "
+    "count of uses; a routed count also needs their mean energy independent of it); a readout coefficient every use "
+    "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
 DECLARED_DATA = Stated("declared data law", "declared by the user (`finite_width.counted`'s `DataLaw`): its dense data "
                        "inputs' positions i.i.d.")
 
@@ -239,7 +239,8 @@ def uncorrelated(graph, op, init: dict) -> str | None:
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
     distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
     fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
-    coordinates (`Primitive.carried`), so S = cI where the data's positions are i.i.d., which a declared data law
+    coordinates (`Primitive.carried`) and copies no entry across them (`_copies`: each position's energy averages over
+    its own coordinates, a common diagonal), so S = cI where the data's positions are i.i.d., which a declared data law
     declares (`of_read`)."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
@@ -260,7 +261,19 @@ def uncorrelated(graph, op, init: dict) -> str | None:
                    if any(not any(t is c for c in of(o).carried(o)) for t in o.inputs)]:
         return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
                 "space or a per-position weight shares across coordinates, not S = cI")
+    if copied := [o.output.name for o in upstream if _copies(o)]:
+        return (f"{copied[0]} copies an input's entry across its coordinates (`Primitive.axis_links`): a per-position "
+                "gain they share, S = diag(g^2) given the data, not cI")
     return None
+
+
+def _copies(op) -> bool:
+    """Whether an output axis of ``op`` is no axis of one of its inputs (`Primitive.axis_links`): that input's entry is
+    copied across it (a repeat, a new axis, a broadcast)."""
+    links = of(op).axis_links(op)
+    linked = [{slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
+              for k in range(len(op.output.dims))]
+    return any(inputs != set(range(len(op.inputs))) for inputs in linked)
 
 
 def correlated(positions: int, exposure: float, why: str, against: str | None = None,
@@ -304,12 +317,10 @@ def _noted(law: EffectivePositions, downstream: str | None) -> EffectivePosition
 
 def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw | None,
             cotangents: Stated | None = None) -> EffectivePositions:
-    """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s) from structure and the laws
-    the user declares: ``data`` (`DataLaw`; None: none) and ``cotangents`` (`WHITE_COTANGENTS`,
-    `ISOTROPIC_COTANGENTS`, None). A covered lookup read (`collisions`): its count with white cotangents and token and
-    target laws, else `ceiling`'s bracket ([1/T, 1] without a token law). An `uncorrelated` dense read at a data law:
-    T (S = cI). Else `correlated`, its upper end under declared isotropy. Undeclared values are `conditional`.
-    Refused: isotropy against a declared skewed target law. ``init``: `derive`'s zero set."""
+    """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s) from structure and the
+    user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
+    covered lookup read's collision count (`collisions`) or bracket, an `uncorrelated` dense read's T, else
+    `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s zero set."""
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
     targets = None if data is None or data.targets_filled else data.targets
@@ -320,11 +331,14 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
     downstream = _downstream(graph, op)
     declaration = None if cotangents is None else Stated(
         "declared cotangent law", f"declared by the user, not established by structure: {cotangents.name}")
-    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and \
-        targets is not None and not skewed else None
+    # white cotangents at a uniform target law are isotropic; the routed cap also needs the uses' mean energy
+    # independent of their count M, which white cotangents leave open unless M is fixed (exposure 1)
+    white = cotangents is WHITE_COTANGENTS and targets is not None and not skewed
+    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or white and exposure == 1 else None
     against = "; ".join(filter(None, (downstream, "no target law is declared" if targets is None else None,
                                       "the declared target law is skewed (a shared cotangent mean)" if skewed
-                                      else None))) or None
+                                      else None, "white cotangents leave the uses' mean energy across their count "
+                                      "open" if white and exposure < 1 else None))) or None
     if exposure < 1:
         return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}): its selection follows "
                           "its router's read of the input", against, isotropic)

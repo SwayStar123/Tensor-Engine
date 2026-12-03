@@ -605,21 +605,50 @@ def test_a_dense_reads_routed_count_decides_only_at_a_declared_data_law():
     assert ep.DECLARED_DATA in declared.stated and ep.DECLARED_DATA not in undeclared.stated
 
 
-def test_uncorrelated_needs_every_upstream_op_to_carry_every_input(monkeypatch):
-    """An op carrying one input's coordinates but not another's (here x * x^2, odd, with the outer product declared to
-    carry x alone) weights x's coordinates by a map the read cannot see through: `uncorrelated` refuses it by
-    `carried`, as it refuses an op carrying none."""
-    from tensor_engine import ADAM, Graph, derive_for, provenance
-    from tensor_engine.primitives import of
-    g = Graph()
-    d = g.dim("d", width=1, base_size=32)
-    x = g.input("x", d, encoding="dense")
-    h = g.linear(g.mul(x, g.mul(x, x, "sq"), "prod"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
-    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
-    derived = derive_for(g, ADAM)
-    op = next(o for o in derived.graph.ops if o.output.name == "W")
-    init = provenance.zero_set(derived)
-    assert ep.uncorrelated(derived.graph, op, init) is None
-    prod = op.inputs[0].producer
-    monkeypatch.setattr(type(of(prod)), "carried", lambda self, o: o.inputs[:1])
-    assert "prod does not carry every input's coordinates" in ep.uncorrelated(derived.graph, op, init)
+def test_uncorrelated_needs_every_upstream_op_to_carry_every_input():
+    """A position-wise mix of dense values by dense weights is odd in the data and carries the values' coordinates but
+    not the weights' (`Primitive.carried`): `uncorrelated` refuses it, so `counted` at a declared data law gives the
+    correlated bracket, not T."""
+    from tensor_engine import finite_width, provenance
+    from tensor_engine.assumptions import DataLaw
+    from tests.plants.refusals_13 import _dense, _op
+    d = _dense("mix")
+    assert "mixed does not carry every input's coordinates" in ep.uncorrelated(d.graph, _op(d, "W"),
+                                                                                 provenance.zero_set(d))
+    assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
+
+
+def test_uncorrelated_needs_no_entry_copied_across_coordinates():
+    """A dense per-position scalar g copied across x's coordinates (`expand`) times dense x: position-wise, carrying
+    every input, odd in the data, yet given g its Gram is S = diag(g^2) (gains (1, 2): P_eff 5/3 at white cotangents,
+    not T = 2). `uncorrelated` refuses the copy (`Primitive.axis_links`); a declared data law gives no T."""
+    from tensor_engine import finite_width, provenance
+    from tensor_engine.assumptions import DataLaw
+    from tests.plants.refusals_13 import _dense, _op
+    d = _dense("expand")
+    assert "copied copies an input's entry across its coordinates" in ep.uncorrelated(d.graph, _op(d, "W"),
+                                                                                         provenance.zero_set(d))
+    assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
+    assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
+
+
+def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():
+    """At a uniform target law white cotangents are rotation-invariant, which caps a dense read at its routed count;
+    a routed member's cap also needs its uses' mean energy independent of their count M (two half-exposure members,
+    M = 1, 2 equally often, energies 1, 4: 1/P_eff = E[s_M / M] / E[s_M] = 3/5, P_eff 5/3 above the cap 4/3).
+    White cotangents leave it open: the member decides only P_eff >= 1; declared isotropy (which states it) caps it."""
+    from tensor_engine import provenance
+    from tensor_engine.assumptions import DataLaw
+    from tests.plants.refusals_13 import _dense, _op
+    d = _dense("gelu")
+    uniform = DataLaw(targets=(0.1,) * 10)
+
+    def read(exposure, cotangents):
+        return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 2, exposure, uniform, cotangents)
+    assert (0.5 * 1 / 1 + 0.5 * 4 / 2) / (0.5 * 1 + 0.5 * 4) == pytest.approx(3 / 5)
+    assert 1 / (3 / 5) > 1 / ep.routed(2, 0.5).inverse     # P_eff 5/3 above the cap 4/3
+    member = read(0.5, ep.WHITE_COTANGENTS)
+    assert member.span == (0.0, 1.0) and member.conditional.span == (ep.routed(2, 0.5).inverse, 1.0)
+    assert "mean energy across their count open" in member.stated[0].statement
+    assert read(0.5, ep.ISOTROPIC_COTANGENTS).span == (ep.routed(2, 0.5).inverse, 1.0)
+    assert read(1.0, ep.WHITE_COTANGENTS).span == (0.5, 1.0)
