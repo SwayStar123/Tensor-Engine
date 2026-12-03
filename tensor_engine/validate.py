@@ -36,6 +36,7 @@ import signal
 import struct
 import time
 import warnings
+import weakref
 from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
@@ -2871,29 +2872,20 @@ def engine_slope(m, axis, ratios) -> float:
 class _ModuleRecorder(torch.fx.Interpreter):
     """Execute the user's canonical FX graph (`frontend.canonical_graph`), retaining every node's floating value
     (``values``) and other tensor (``ids``). Nodes at ``reference_positions`` execute their reference path (forward and
-    backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their intermediates are
-    retained under ``(node, role)``.
+    backward; `fused_reference`), checked equal to the fused op in float64 (``checked``: not on the class probes, which
+    rest on the checks of the passes they lie between), and their intermediates are retained under ``(node, role)``.
     ``keep_values``: every node's value stays in ``env`` (`rerun`)."""
 
-    def __init__(self, graph, traced, reference_positions=frozenset(), keep_values=False):
+    def __init__(self, graph, traced, reference_positions=frozenset(), keep_values=False, checked=True):
         super().__init__(graph, garbage_collect_values=not keep_values)
-        stacks = traced.stack_outside
         self.reference_positions = reference_positions
+        self.checked = checked
         self.values = {}
         self.recorded = set()       # ids of the node values in ``values`` (which keeps them alive)
         self.ids = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
-        self.positions = _node_positions(self.module, stacks)
-        self.blocks = {prefix: [] for prefix in stacks}             # per stack, its blocks in execution order
-        for node in self.module.graph.nodes:
-            if (found := node_block(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
-                self.blocks[found[0]].append(found[1])
-        try:
-            self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: node_block(n, stacks),
-                                               traced.stream_carried)
-        except FrontendError as exc:
-            raise UnsupportedMeasurementError(str(exc)) from exc
+        self.positions, self.at, self.blocks, self.stream_inputs, self.entering = _layout(self.module, traced)
 
     def rows(self, roles_at) -> tuple[int, int]:
         """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
@@ -2939,10 +2931,10 @@ class _ModuleRecorder(torch.fx.Interpreter):
         """The node of the stream value entering each block of stack ``prefix``, in execution order."""
         blocks = self.blocks[prefix]
         nodes = [self.stream_inputs.get((prefix, block)) for block in blocks]
-        if missing := [block for block, node in zip(blocks, nodes) if node is None or node.name not in self.values]:
+        if missing := [block for block, node in zip(blocks, nodes) if node is None or node not in self.values]:
             raise UnsupportedMeasurementError(f"stack {prefix!r}: no floating stream value is identified entering "
                                               f"blocks {missing}")
-        return [node.name for node in nodes]
+        return nodes
 
     def streams(self, prefix: str) -> list:
         """The stream value entering each block of stack ``prefix``, in execution order."""
@@ -2988,7 +2980,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
             run, call = partial(run, module), partial(module_call, module)
             buffers = dict(module.named_buffers(recurse=False))
             kwargs = {**kwargs, **module_parameters(module)}
-        self.check_reference(node, call, run, args, kwargs, buffers)
+        if self.checked:
+            self.check_reference(node, call, run, args, kwargs, buffers)
         value, internals = run(*args, **kwargs, **buffers)
         for role, x in internals.items():
             if x.requires_grad:
@@ -3034,7 +3027,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():
-            if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
+            if node.name in self.entering and not value.requires_grad and torch.is_grad_enabled():
                 value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             elif id(value) in self.recorded:
                 # a recorded tensor again (a pass-through's input: nn.Identity, eval dropout; a returned container's
@@ -3047,6 +3040,34 @@ class _ModuleRecorder(torch.fx.Interpreter):
         elif isinstance(value, torch.Tensor) and not value.is_complex():
             self.ids[node.name] = value
         return value
+
+
+_LAYOUTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # `_layout`'s, by graph module and Traced
+
+
+def _layout(gm, traced) -> tuple:
+    """A graph module's recorder layout under ``traced``'s stacks, made once per graph (every recorder of it reads the
+    same): its nodes' structural positions (`_node_positions`), the nodes at each position, each stack's blocks in
+    execution order, the stream input of each block (`stream_inputs`) and those nodes, by name."""
+    by_traced = _LAYOUTS.setdefault(gm, {})
+    if (held := by_traced.get(id(traced))) is not None and held[0] is traced:
+        return held[1]
+    stacks = traced.stack_outside
+    positions, at = _node_positions(gm, stacks), {}
+    for node, position in positions.items():
+        at.setdefault(position, []).append(node)
+    blocks = {prefix: [] for prefix in stacks}
+    for node in gm.graph.nodes:
+        if (found := node_block(node, stacks)) is not None and found[1] not in blocks[found[0]]:
+            blocks[found[0]].append(found[1])
+    try:
+        entering = stream_inputs(gm.graph.nodes, lambda n: node_block(n, stacks), traced.stream_carried)
+    except FrontendError as exc:
+        raise UnsupportedMeasurementError(str(exc)) from exc
+    # names: a node would hold ``gm`` alive (as would ``traced``, were ``gm`` one of its own: no recorder runs those)
+    entering = {key: node.name for key, node in entering.items()}
+    by_traced[id(traced)] = traced, (positions, at, blocks, entering, frozenset(entering.values()))
+    return by_traced[id(traced)][1]
 
 
 def _node_positions(gm, stacks) -> dict:
@@ -3130,7 +3151,7 @@ def _recorded_nodes(recorder, name, position) -> list[str]:
     each block."""
     if position[0] == "stream":
         return recorder.stream_nodes(position[1])
-    selected = [node for node, candidate in recorder.positions.items() if candidate == position]
+    selected = list(recorder.at.get(position, ()))
     if not selected:
         raise UnsupportedMeasurementError(f"{name}: traced tensor has no FX node at structural position {position}")
     return selected
@@ -3371,7 +3392,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                 held.rewind()
                                 traced.hold_modes(model.eval())
                                 with torch.no_grad():
-                                    found = _ModuleRecorder(graph, traced, reference_positions)
+                                    # the eval graph each build's first and after passes check (float64): it
+                                    # is rerun here at one class's first step, unchecked
+                                    found = _ModuleRecorder(graph, traced, reference_positions, checked=False)
                                     found.run(*inputs)
                                 traced.hold_modes(model.train())
                                 return ([found.values[node] for node in found.returned + found.objectives],

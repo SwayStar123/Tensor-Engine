@@ -692,7 +692,7 @@ SDPA_KEY = ("call_function", F.scaled_dot_product_attention)
 
 def _wrong_reference_on_check(monkeypatch, wrong, index):
     """Run ``wrong`` instead of the SDPA reference in its ``index``-th float64 equality check (every measured pass runs
-    one: probe, step, after-step); the list of checks run so far is returned."""
+    one: first, step, after-step); the list of checks run so far is returned."""
     checks = []
 
     def reference(query, *args, **kwargs):
@@ -716,7 +716,7 @@ def _sdpa_conformance(case, *, seeds):
     return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, *case, ADAM, seeds=seeds)
 
 
-@pytest.mark.parametrize("index", [0, 1, 2], ids=["probe", "step", "after-step"])
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["first", "step", "after-step"])
 def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pass(monkeypatch, sdpa_case, index):
     def perturbed(*args, **kwargs):
         out, internals = sdpa(*args, **kwargs)
@@ -728,6 +728,35 @@ def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pa
     assert len(checks) == index + 1                     # the earlier passes' checks ran and passed
 
 
+def test_each_build_checks_the_reference_on_its_measured_passes_not_on_its_class_probes(monkeypatch, sdpa_case):
+    """The float64 reference check runs on each build's first pass (the eval graph, with gradients), its step (the
+    training graph) and its after-step pass (the eval graph, no gradients); the class probes rerun the eval graph at one
+    class's first step each, unchecked. (SDPA is the module's one reference position; one step.)"""
+    from tensor_engine import validate
+    checked, builds, check, initialised = [], [], validate._ModuleRecorder.check_reference, validate._initialised
+    run, unchecked = validate._ModuleRecorder.run_reference, []
+
+    def recording(self, *args):
+        checked.append((self.module, torch.is_grad_enabled()))
+        return check(self, *args)
+
+    def running(self, node):
+        if not self.checked:
+            unchecked.append(node)
+        return run(self, node)
+    monkeypatch.setattr(validate._ModuleRecorder, "run_reference", running)
+
+    def counted(*args, **kwargs):
+        builds.append(None)
+        return initialised(*args, **kwargs)
+    monkeypatch.setattr(validate._ModuleRecorder, "check_reference", recording)
+    monkeypatch.setattr(validate, "_initialised", counted)
+    _sdpa_conformance(sdpa_case, seeds=1)
+    assert builds and len(checked) == 3 * len(builds) and len(unchecked) >= 2 * len(builds)     # each build's probes ran
+    for (first, graded), (step, stepped), (after, after_graded) in zip(*[iter(checked)] * 3):
+        assert (first is after is not step) and (graded, stepped, after_graded) == (True, True, False)
+
+
 def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(monkeypatch, sdpa_case):
     def key_without_gradient(query, key, *args, **kwargs):
         return sdpa(query, key.detach(), *args, **kwargs)
@@ -735,16 +764,6 @@ def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(mo
     _wrong_reference_on_check(monkeypatch, key_without_gradient, 0)
     with pytest.raises(AssertionError, match="vector-Jacobian product differs"):
         _sdpa_conformance(sdpa_case, seeds=1)
-
-
-def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch, sdpa_case):
-    """Per ratio and seed: probe, step and after, and the class probes on the same path (`_class_changes`: a baseline,
-    each stepped class's step and its decay)."""
-    checks = _wrong_reference_on_check(monkeypatch, sdpa, 0)
-    _sdpa_conformance(sdpa_case, seeds=2)
-    stepped = [rule for rule in sdpa_case[2].values() if rule.lr is not None]
-    probes = 1 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
-    assert len(checks) == 3 * 2 * (3 + probes)          # ratios x seeds x passes
 
 
 class WindowAttention(SharedHeadsAttention):

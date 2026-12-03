@@ -742,6 +742,8 @@ class Traced:
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
+    # (a target's `_forward_state`, the values written, in order) -> `numeric_writes`' writes
+    writes_at: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
     # growing as no dim) of each module buffer the graph loads from outside every stack
     buffers: dict[str, tuple[torch.Tensor, tuple[int | str | None, ...]]] = field(default_factory=dict)
@@ -1336,7 +1338,13 @@ class Traced:
         trace names a module shared by several paths by one).
         The attribute is the one float setting of the module executing the call that the call reads: confirmed by
         writing it on a copy and tracing again (an inlined literal has none, and is refused). With every write made the
-        whole forward must trace as before (`_trace_form`) but for those constants, each at its value."""
+        whole forward must trace as before (`_trace_form`) but for those constants, each at its value. Found once per
+        forward state (`_forward_state`: parameters' entries aside, as `check_forward`) and values."""
+        state = _forward_state(model)
+        memo = (state, repr(tuple(values.items())))        # a repr tells -0.0 from 0.0
+        if state is not None and memo in self.writes_at:
+            return self.writes_at[memo]
+
         def traced_at(target: nn.Module) -> tuple[fx.GraphModule, dict[tuple, list]]:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
                 gm = _symbolic_trace(target, self.forward.example(target), use_export=self.forward.use_export)
@@ -1388,6 +1396,8 @@ class Traced:
         if wrong := sorted({names[key] for key in intended for *_, found in written[key] if found != intended[key]}):
             raise FrontendError(f"the writes leave {wrong} off their values (one setting read by numeric constants the "
                                 "derivation moves apart): hold each in a setting of its own")
+        if state is not None:
+            self.writes_at[memo] = tuple(writes)
         return tuple(writes)
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,
