@@ -54,7 +54,7 @@ class Box:
         return Box.of(x) if Fraction(x) == q else Box(down(x), up(x))
 
     def __add__(self, other) -> Box:
-        other = _box(other)
+        other = _operand(self, other, "+")
         with np.errstate(invalid="ignore"):
             lo, hi = self.lo + other.lo, self.hi + other.hi
         return Box(down(np.where(np.isnan(lo), -np.inf, lo)), up(np.where(np.isnan(hi), np.inf, hi)))
@@ -71,7 +71,7 @@ class Box:
         return _box(other) - self
 
     def __mul__(self, other) -> Box:
-        other = _box(other)
+        other = _operand(self, other, "x")
         with np.errstate(over="ignore", invalid="ignore"):
             products = [np.nan_to_num(x * y, nan=0.0, posinf=np.inf, neginf=-np.inf)
                         for x in (self.lo, self.hi) for y in (other.lo, other.hi)]
@@ -80,7 +80,7 @@ class Box:
     __rmul__ = __mul__
 
     def __truediv__(self, other) -> Box:
-        other = _box(other)
+        other = _operand(self, other, "/")
         if not (np.all(other.lo > 0) or np.all(other.hi < 0)):
             raise ValueError("interval division by an interval that may hold 0")
         low, high = [], []
@@ -146,6 +146,14 @@ def _refuse_nan(x: Box, what: str) -> None:
         raise ValueError(f"{what} of a NaN end: no enclosure")
 
 
+def _operand(x: Box, other, what: str) -> Box:
+    """``other`` as a Box, both operands refused with a NaN end."""
+    other = _box(other)
+    _refuse_nan(x, what)
+    _refuse_nan(other, what)
+    return other
+
+
 def where(mask, a: Box, b: Box) -> Box:
     return Box(np.where(mask, a.lo, b.lo), np.where(mask, a.hi, b.hi))
 
@@ -159,8 +167,11 @@ def positive_sum(x: Box, axis: int = -1) -> Box:
         raise ValueError("positive_sum of an interval reaching below 0")
     n = x.lo.shape[axis]
     slack = n * np.finfo(float).eps / 2 * (1 + 1e-6)
-    lo, hi = x.lo.sum(axis=axis), x.hi.sum(axis=axis)
-    return Box(np.maximum(down(lo - up(lo * slack)), 0.0), up(hi + up(hi * slack)))
+    with np.errstate(over="ignore", invalid="ignore"):
+        lo, hi = x.lo.sum(axis=axis), x.hi.sum(axis=axis)
+        # a lower sum past the largest float: the largest term is still below the exact sum
+        low = np.where(np.isinf(lo), x.lo.max(axis=axis, initial=0.0), down(lo - up(lo * slack)))
+    return Box(np.maximum(low, 0.0), up(hi + up(hi * slack)))
 
 
 def positive_inner(a: Box, b: Box) -> Box:
@@ -169,19 +180,20 @@ def positive_inner(a: Box, b: Box) -> Box:
     halves of the least subnormal for underflowing products (a subnormal sum is exact). numpy's own loops, not BLAS."""
     k = a.lo.shape[-1]
     gamma = k * UNIT * (1 + 1e-6)
-    with np.errstate(over="ignore", under="ignore"):
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         lo = np.einsum("ik,jk->ij", np.maximum(a.lo, 0.0), np.maximum(b.lo, 0.0))
         hi = np.einsum("ik,jk->ij", a.hi, b.hi)
-    return Box(np.maximum(down(down(lo - up(lo * gamma)) - k * _TINY), 0.0), up(up(hi + up(hi * gamma)) + k * _TINY))
+        low = np.where(np.isinf(lo), 0.0, down(down(lo - up(lo * gamma)) - k * TINY))     # past the largest float: 0
+    return Box(np.maximum(low, 0.0), up(up(hi + up(hi * gamma)) + k * TINY))
 
 
 # ----- constants and elementary functions ----------------------------------------------------------------------------
 
 UNIT = np.finfo(float).eps / 2
-_TINY = np.finfo(float).smallest_subnormal
+TINY = np.finfo(float).smallest_subnormal
 LN2 = Box(down(0.6931471805599453), up(0.6931471805599453))     # the correctly rounded literal, one step either side
 PI = Box(down(3.141592653589793), up(3.141592653589793))
-# ln 2 = LN2_HIGH + [LN2_LOW]: LN2_HIGH has 11 trailing zero bits, so k LN2_HIGH is exact for |k| < 2^11
+# ln 2 = LN2_HIGH + [LN2_LOW]: LN2_HIGH has 21 trailing zero bits, so k LN2_HIGH is exact for |k| < 2^21
 LN2_HIGH = 0.693147180369123816490
 LN2_LOW = Box(down(1.90821492927058770002e-10), up(1.90821492927058770002e-10))
 
@@ -279,6 +291,9 @@ def _exp_minus_one(t: np.ndarray, lower: bool) -> np.ndarray:
 
 def one_minus_exp(y: Box) -> Box:
     """1 - e^-y for y >= 0 (increasing): e^-y (e^y - 1) by the positive series where y <= 0.35, else 1 - e^-y."""
+    _refuse_nan(y, "one_minus_exp")
+    if np.any(y.lo < 0):
+        raise ValueError("one_minus_exp of an interval reaching below 0")
     def point(v, lower):
         near = Box(_exp_minus_one(np.minimum(v, 0.35), True), _exp_minus_one(np.minimum(v, 0.35), False)) \
             * Box.of(-v).exp()

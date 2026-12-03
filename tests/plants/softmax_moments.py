@@ -88,12 +88,16 @@ PLANTS = {
             (sm.Row(2, 0, 1.0), (0,)): ValueError, (sm.Row(2, 0, -1.0), (1,)): ValueError,
             (sm.Row(0, 0, 1.0), (1,)): ValueError, (sm.Row(2, 0, 100.0), (1,)): QuadratureRefused}),
         Plant(_no_decay, _moment, raises=QuadratureRefused)),
+    "tensor_engine.softmax_moments:_finite": guards(
+        sm._finite, (fi.Box.of(1.0), sm.Row(0, 0, 1.0, -1.0), (), 1),
+        [(fi.Box(np.array(1.0), np.array(np.inf)), sm.Row(0, 0, 1.0, -800.0), (), 1)], raises=QuadratureRefused),
     "tensor_engine.softmax_moments:_expected": guards(
         sm._expected, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
     "tensor_engine.softmax_pairs:_cross": Plant(lambda: _cross(1.0), lambda: _cross(1e-20), raises=QuadratureRefused),
     "tensor_engine.softmax_pairs:pair_moment": (
         *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), {
-            (2, 1.0, 1.5, sp.OVERLAP): ValueError, (2, 2 * sm.MAX_RMS, 0.3, sp.OVERLAP): QuadratureRefused}),
+            (2, 1.0, 1.5, sp.OVERLAP): ValueError, (2, 2 * sm.MAX_RMS, 0.3, sp.OVERLAP): QuadratureRefused,
+            (2, 1.0, 0.3, ((1, 0),)): ValueError, (19, 1.0, 0.3, ((1, 1),) * 19): QuadratureRefused}),
         Plant(_pair_without_decay, _pair, raises=QuadratureRefused),
         Plant(_pair_patched(sp, "_relative_strip", lambda log_ratio, d, h: fi.Box.of(1.0)), _pair,
               raises=QuadratureRefused)),
@@ -107,8 +111,11 @@ PLANTS = {
         fi.positive_sum, (fi.Box.of(np.ones(3)),), [(fi.Box(-np.ones(3), np.ones(3)),)]),
     "tensor_engine.float_intervals:check_round_to_nearest": guards(
         fi.check_round_to_nearest, (), [(lambda x, y: np.nextafter(np.add(x, y), np.inf),)], raises=RoundingModeError),
-    "tensor_engine.float_intervals:_refuse_nan": guards(
-        fi._refuse_nan, (fi.Box.of(1.0), "exp"), [(fi.Box(np.array(0.0), np.array(np.nan)), "exp")]),
+    "tensor_engine.float_intervals:_refuse_nan": (
+        *guards(fi._refuse_nan, (fi.Box.of(1.0), "exp"), [(fi.Box(np.array(0.0), np.array(np.nan)), "exp")]),
+        Plant(lambda: fi.Box(np.array(np.nan), np.array(1.0)) * 2.0, lambda: fi.Box.of(1.0) * 2.0, raises=ValueError)),
+    "tensor_engine.float_intervals:one_minus_exp": guards(
+        fi.one_minus_exp, (fi.Box.of(0.1),), [(fi.Box.of(-0.1),)]),
     "tensor_engine.float_intervals:log_one_minus": guards(
         fi.log_one_minus, (fi.Box.of(0.01),), [(fi.Box.of(0.5),)]),
 }

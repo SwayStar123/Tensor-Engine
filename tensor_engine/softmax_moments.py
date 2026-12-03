@@ -26,7 +26,8 @@ from functools import lru_cache
 import numpy as np
 
 from .errors import QuadratureRefused
-from .float_intervals import PI, UNIT, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up, where
+from .float_intervals import (PI, TINY, UNIT, Box, down, log_one_minus, LOG1P_REACH, one_minus_exp, positive_sum, up,
+                              where)
 
 BUDGET = 1e-10                      # the relative half-width a reading guarantees; past it the reading refuses
 STEP = 1 / 8                        # the outer lattice's step in u = log t
@@ -74,10 +75,18 @@ class Row:
     score_rms: float
     sink: float | None = None
 
-    @property
-    def mass(self) -> float:
-        """K, the constant keys' and the sink's part of Z, to float precision (the enclosure reads `sink_weight`)."""
-        return self.constant + (0.0 if self.sink is None else math.exp(self.sink))
+    def log_mass(self, keys: int = 0) -> Box | None:
+        """log(``keys`` + K) enclosed, K = constant + e^sink the fixed part of Z (None for an empty sum): the larger
+        part's log plus log(1 + the other's ratio), finite for every finite sink."""
+        count = keys + self.constant
+        if self.sink is None:
+            return Box.of(float(count)).log() if count else None
+        sink = Box.of(self.sink)
+        if not count:
+            return sink
+        log_count = Box.of(float(count)).log()
+        top, low = (sink, log_count) if self.sink >= log_count.hi else (log_count, sink)
+        return top + (1.0 + (low - top).exp()).log()
 
     def sink_weight(self) -> Box:
         """e^sink enclosed (0 without a sink)."""
@@ -89,7 +98,7 @@ class Row:
 def _omega(log_x: np.ndarray) -> np.ndarray:
     """Lambert W(e^log_x) by Newton on w + log w = log_x; only a tilt or tangent point, so any positive value keeps the
     enclosures valid."""
-    w = np.where(log_x > 1, log_x - np.log(np.maximum(log_x, 1.0)), np.exp(np.minimum(log_x, 1.0)))
+    w = np.where(log_x > 1, log_x - np.log(np.maximum(log_x, 1.0)), np.maximum(np.exp(np.minimum(log_x, 1.0)), 1e-300))
     for _ in range(12):
         w = np.maximum(w * (1 + log_x - np.log(w)) / (1 + w), 1e-300)
     return w
@@ -297,11 +306,14 @@ def _upper_log_f(v: float, sigma: float) -> tuple[Box, float]:
 
 def _closed(row: Row, m: int) -> Certified:
     """(G + K)^-m: every weight fixed at 1 / (G + K)."""
-    weight = 1.0 / (Box.of(float(row.gaussian + row.constant)) + row.sink_weight())
-    value = Box.of(1.0)
-    for _ in range(m):
-        value = value * weight
-    return Certified(float(value.lo), float(value.hi))
+    return _finite((-(row.log_mass(row.gaussian) * float(m))).exp(), row, (), m)
+
+
+def _finite(found: Box, row: Row, powers: tuple, e: int) -> Certified:
+    """``found`` as a `Certified`, refused past the largest float (Z^-e of a row whose Z is below 1 / max float)."""
+    if not found.hi < math.inf:
+        raise QuadratureRefused(f"moment {powers, e} of {row}: beyond the largest float")
+    return Certified(float(found.lo), float(found.hi))
 
 
 def flat(point: Box, first: float, second: float, sigma: float) -> Certified | None:
@@ -329,14 +341,19 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
     m, r = sum(powers) + e, len(powers)
     if not 0 <= sigma < math.inf:
         raise ValueError(f"score RMS {sigma} must be finite and non-negative")
-    if g + row.mass == 0:
+    log_mass = row.log_mass()
+    if g == 0 and log_mass is None:
         raise ValueError("a row of no key and no sink has no weights")
     if r > g:
         return Certified(0.0, 0.0)
-    if m == 0 or g == 1 and row.mass == 0 and e == 0:      # the lone key's weight is 1
+    if m == 0 or g == 1 and log_mass is None and e == 0:      # the lone key's weight is 1
         return Certified(1.0, 1.0)
     if sigma == 0 or g == 0:
         return _closed(row, m)
+    if log_mass is not None:            # q_i <= x_i / K, 1 / Z <= 1 / K, E x^l = e^(l^2 sigma^2 / 2)
+        bound = (Box.of(float(sum(l * l for l in powers))) * Box.of(sigma).square() * 0.5 - log_mass * float(m)).exp()
+        if bound.hi <= TINY:            # below the least float: [0, the bound]
+            return Certified(0.0, float(bound.hi))
     # log of the weights' product moves by l_i - m q_i, at most m, per Gaussian score
     near = flat(_closed(row, m).box(), g * m, g * m * m / 2, sigma)
     if near is not None:
@@ -345,12 +362,15 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
         raise QuadratureRefused(f"softmax moments at score RMS {sigma:g}, degree {m}: beyond the quadrature's reach")
     n = g - r
     lattice = _lattice(sigma)
-    mass = Box.of(float(row.constant)) + row.sink_weight()
     constant = -Box.of(float(math.factorial(m - 1))).log()           # -log Gamma(m), (m - 1)! exact below 2^53
+
+    def fixed(u: Box) -> Box:
+        """K e^u, the fixed part's exponent."""
+        return Box.of(np.zeros(np.shape(u.lo))) if log_mass is None else (log_mass + u).exp()
 
     def logs(lo, hi) -> Box:
         u = Box.of(np.arange(lo, hi + 1) * STEP)
-        value = constant + u * float(m) - mass * u.exp()
+        value = constant + u * float(m) - fixed(u)
         for l in sorted(set(powers)):
             value = value + lattice.read(l, np.arange(lo, hi + 1)) * float(powers.count(l))
         return value + lattice.read(0, np.arange(lo, hi + 1)) * float(n) if n else value
@@ -358,7 +378,7 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
     def right_tail(hi) -> float:
         """Log of a bound on the outer nodes past index hi, under a majorant linear in u: a geometric sum."""
         u = hi * STEP
-        grow = mass * Box.of(u).exp()
+        grow = fixed(Box.of(u))
         level, slope = constant + Box.of(u) * float(m) - grow, (float(m) - grow).hi
         for l in powers:
             # the bound decreases in its point: read it at the enclosed point's lower end
@@ -366,7 +386,7 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
             level, slope = level + Box.of(float(l * l)) * Box.of(sigma).square() * 0.5 + bound, up(slope + rate)
         if n:
             bound, rate = _upper_log_f(u, sigma)
-            level, slope = level + bound * float(n), up(slope + n * rate)
+            level, slope = level + bound * float(n), (Box.of(slope) + Box.of(rate) * float(n)).hi
         return float(_tail(level, np.array(slope), STEP))
 
     def left_tail(lo) -> float:
@@ -375,7 +395,7 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
             + Box.of(lo * STEP * m)
         return float(_tail(level, np.array(-float(m)), STEP))
 
-    centre = round(-np.logaddexp(math.log(g) + sigma ** 2 / 2, math.log(row.mass) if row.mass else -np.inf) / STEP)
+    centre = round(-np.logaddexp(math.log(g) + sigma ** 2 / 2, -np.inf if log_mass is None else log_mass.hi) / STEP)
     lo, hi = centre - 160, centre + 96
     while True:
         value = logs(lo, hi)
@@ -395,8 +415,7 @@ def moment(row: Row, powers: tuple[int, ...], e: int = 0) -> Certified:
     for _ in range(m):
         rho = rho / (1.0 - Box.of(d).square() * 0.5)
     strip = _relative_strip(rho.log(), d, STEP)
-    found = _enclosed(value, STEP, outside, strip)[0].exp()
-    return Certified(float(found.lo), float(found.hi))
+    return _finite(_enclosed(value, STEP, outside, strip)[0].exp(), row, powers, e)
 
 
 # ----- polynomials in power sums --------------------------------------------------------------------------------------

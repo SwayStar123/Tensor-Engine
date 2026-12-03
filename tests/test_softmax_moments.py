@@ -3,6 +3,7 @@ interval by outward-rounded arithmetic. Exact identities inside the enclosures, 
 (direct integration over the scores, no Gamma identity) inside them, planted faults the reference check fires on, and
 high-draw Monte Carlo as a check only."""
 
+import dataclasses
 import operator
 from fractions import Fraction
 
@@ -148,6 +149,25 @@ def test_the_weights_sum_to_one_as_a_moment_identity(row):
     assert all(m.bound <= BUDGET * m.value for m in (moment(row, (1,)), moment(row, (), 1)))
 
 
+@pytest.mark.parametrize("sink", [-800.0, -746.0, -745.0, 700.0, 800.0])
+def test_a_sink_past_the_float_range_of_e_sink_is_enclosed(sink):
+    """One Gaussian key and a sink whose e^sink underflows or overflows: E[q^l Z^-e] in the enclosure, against mpmath
+    quadrature over the key's score (with its error estimate); E Z^-1 of a sink alone, e^-sink, past the largest float
+    is refused, typed."""
+    with mp.workdps(40):
+        for powers, e in (((1,), 0), ((2,), 0), ((1,), 1), ((), 1)):
+            def f(z):
+                x = mp.exp(z)
+                return mp.npdf(z) * (x / (x + mp.exp(sink))) ** sum(powers) * (x + mp.exp(sink)) ** -e
+            value, error = mp.quad(f, [-mp.inf, *range(-40, 41), mp.inf], error=True)
+            assert _inside(moment(Row(1, 0, 1.0, sink), powers, e), value, error)
+    if sink < 0:
+        with pytest.raises(QuadratureRefused):
+            moment(Row(0, 0, 1.0, sink), (), 1)
+    else:
+        assert _inside(moment(Row(0, 0, 1.0, sink), (), 1), mp.exp(-mp.mpf(sink)))
+
+
 @pytest.mark.parametrize("row", [Row(5, 0, 0.0), Row(3, 2, 0.0, 0.4), Row(0, 4, 1.0, -0.2)])
 def test_fixed_weights_are_the_closed_form(row):
     """Score RMS 0 (or no Gaussian key): every weight is 1 / (G + K), so the moments and power sums are closed forms."""
@@ -242,9 +262,10 @@ def _drawn(row: Row, functional, rows: int, seed: int, chunk: int = 200_000) -> 
     out = []
     for start in range(0, rows, chunk):
         s = rng.standard_normal((min(chunk, rows - start), row.gaussian)) * row.score_rms
-        top = np.maximum(s.max(axis=1, keepdims=True), 0.0 if row.mass else -np.inf)
+        mass = row.constant + (0.0 if row.sink is None else np.exp(row.sink))
+        top = np.maximum(s.max(axis=1, keepdims=True), 0.0 if mass else -np.inf)
         x = np.exp(s - top)
-        z = x.sum(axis=1) + row.mass * np.exp(-top[:, 0])
+        z = x.sum(axis=1) + mass * np.exp(-top[:, 0])
         weights = np.concatenate([x, np.repeat(np.exp(-top), row.constant, axis=1)], axis=1) / z[:, None]
         out.append(functional(weights, np.exp(-top[:, 0]) / z))
     return np.concatenate(out)
@@ -299,7 +320,8 @@ def test_the_reference_check_fires_on_a_dropped_sink_mass(fresh):
     """Planted fault: e^(-tK) without the sink's part of K. Clean, the check passes."""
     case = REFERENCES[2]
     assert _agrees(*case)
-    fresh.setattr(Row, "sink_weight", lambda self: Box.of(0.0))
+    kept = Row.log_mass
+    fresh.setattr(Row, "log_mass", lambda self, keys=0: kept(dataclasses.replace(self, sink=None), keys))
     assert not _agrees(*case)
 
 
@@ -313,7 +335,7 @@ def test_the_reference_check_fires_on_a_coarse_inner_step_with_no_strip_bound(fr
 
 
 def test_the_reference_check_fires_on_a_truncated_exponential_series(fresh):
-    """Planted fault: `float_intervals`' Taylor sum for e^t cut at t^3 / 3!, its remainder still claimed below 2^-86."""
+    """Planted fault: `float_intervals`' Taylor sum for e^t cut at t^3 / 3!, its remainder still claimed below 2^-84."""
     case = REFERENCES[0]
     assert _agrees(*case)
     fresh.setattr(float_intervals, "_EXP_TERMS", 3)
