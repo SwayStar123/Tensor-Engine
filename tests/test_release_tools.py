@@ -734,9 +734,8 @@ def test_gate_1a1_passes_on_the_premise_an_arm_states(tmp_path):
 
 
 @pytest.mark.parametrize("stated, reason", [
-    (None, "arms_stated is None, not a map from each arm to its list of names; "
-           + "; ".join(f"arms_stated has no list of names for gated arm {arm!r}" for arm in coord.ARMS)),
-    ({"sp": [], "engine": []}, "arms_stated has no list of names for gated arm 'mup'")],
+    (None, "arms_stated is None, not a map from each arm to its list of names"),
+    ({"sp": [], "engine": []}, "arms_stated has no list for arm 'mup'")],
     ids=["legacy", "an arm missing"])
 def test_gate_1a1_fails_a_result_not_stating_every_gated_arm(tmp_path, stated, reason):
     """A result without what its arms state (a legacy one) or missing a gated arm's list (`coord.result_invalid`) is a
@@ -757,9 +756,8 @@ GATED_INVALID = [
     (None, "gated is None, not a map from each arm to its list of names"),
     (3, "gated is 3, not a map from each arm to its list of names"),
     ({"sp": 3, "mup": ["out.weight"], "engine": ["out.weight"]}, "gated['sp'] is 3, not a list of names"),
-    ({"sp": ["t"], "mup": ["t"], "engine": [["out.weight"]]}, "gated['engine'] is [['out.weight']], not a list"),
-    ({"sp": ["t"], "mup": ["t"]}, "gated has no tensors for arm 'engine'"),
-    ({"sp": ["t"], "mup": ["t"], "engine": []}, "gated has no tensors for arm 'engine'")]
+    ({"sp": ["t"], "mup": ["t"], "engine": [["out.weight"]]}, "gated['engine'] is [['out.weight']], not a list of names"),
+    ({"sp": ["t"], "mup": ["t"]}, "gated has no list for arm 'engine'")]
 
 
 @pytest.mark.parametrize("gated, reason", GATED_INVALID)
@@ -770,23 +768,27 @@ def test_gate_1a1_fails_a_result_whose_gated_tensors_are_no_map(tmp_path, gated,
     invalid = {**_coord_result("deepseek"), "gated": gated}
     _write_coord(tmp_path, "deepseek", invalid)
     reasons = coord.result_invalid(invalid)
-    assert any(reason in found for found in reasons), reasons
+    assert reasons == [reason]
     assert f"; deepseek: its result is not complete ({'; '.join(reasons)})" in _gate_line(tmp_path)
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
-@pytest.mark.parametrize("changes, reason", [
-    ({"arms_stated": {"sp": [], "mup": [], "engine": [], "extra": 7}}, "arms_stated['extra'] is 7, not a list"),
-    ({"arms_stated": {"sp": [], "mup": [], "engine": [], "extra": []}}, "'extra', which is not a gated arm"),
-    ({"arms_stated": {"sp": [], "mup": [3], "engine": []}}, "arms_stated['mup'] is [3], not a list")])
-def test_gate_1a1_fails_a_result_with_an_arms_stated_entry_no_formatter_reads(tmp_path, changes, reason):
-    """Valid but for one `arms_stated` entry (the formatters read every one): a failed coordinate result naming it,
+STATED_INVALID = [
+    ({"sp": [], "mup": [], "engine": [], "extra": 7},
+     ["arms_stated states for 'extra', which is not a gated arm", "arms_stated['extra'] is 7, not a list of names"]),
+    ({"sp": [], "mup": [], "engine": [], "extra": []}, ["arms_stated states for 'extra', which is not a gated arm"]),
+    ({"sp": [], "mup": [3], "engine": []}, ["arms_stated['mup'] is [3], not a list of names"])]
+
+
+@pytest.mark.parametrize("stated, reasons", STATED_INVALID)
+def test_gate_1a1_fails_a_result_with_an_arms_stated_entry_no_formatter_reads(tmp_path, stated, reasons):
+    """Valid but for `arms_stated` entries (the formatters read every one): a failed coordinate result naming them,
     not a TypeError, and the replay refuses the same file."""
     _write_coord(tmp_path, "llama", _coord_result())
-    invalid = {**_coord_result("deepseek"), **changes}
+    invalid = {**_coord_result("deepseek"), "arms_stated": stated}
     _write_coord(tmp_path, "deepseek", invalid)
-    assert [found for found in coord.result_invalid(invalid) if reason in found]
-    assert reason in _gate_line(tmp_path)
+    assert coord.result_invalid(invalid) == reasons
+    assert f"; deepseek: its result is not complete ({'; '.join(reasons)})" in _gate_line(tmp_path)
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
     (tmp_path / "coord.json").write_text(json.dumps({**invalid, "skip_conformance": False}))
     with pytest.raises(SystemExit) as exit_info:
@@ -805,6 +807,19 @@ def test_coord_refuses_an_existing_output_not_stating_every_gated_arm(tmp_path):
     assert exit_info.value.code == 2
     (tmp_path / "coord.json").write_text(json.dumps({**result, "arms_stated": {arm: [] for arm in coord.ARMS}}))
     assert release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])[0] == 0
+
+
+def test_coord_replays_a_fail_with_an_empty_gated_arm_with_its_own_exit_code(tmp_path):
+    """`main` writes a FAIL whose ``gated`` arm is empty (`decide`): replay returns its exit code, and collection
+    reports FAIL for it."""
+    result = {**_coord_result(), "skip_conformance": False, "verdict": "FAIL", "passed": False,
+              "gated": {"sp": ["t"], "mup": ["t"], "engine": []}}
+    assert coord.result_invalid(result) == []
+    (tmp_path / "coord.json").write_text(json.dumps(result))
+    assert release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])[0] == 1
+    _write_coord(tmp_path, "llama", {**result, "verdict": "PASS", "passed": True})
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
 @pytest.mark.parametrize("gated, reason", GATED_INVALID)

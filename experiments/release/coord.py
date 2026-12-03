@@ -907,21 +907,21 @@ def arms_stated(stated: dict) -> str:
 
 
 def result_invalid(result: dict) -> list[str]:
-    """Why a published result's ``gated`` and ``arms_stated`` are not what `main` writes (empty when valid): ``gated``
-    maps every arm of `ARMS` to a non-empty list of tensor names, ``arms_stated`` every gated arm to a list of names
-    and states nothing for an arm not gated."""
-    gated, stated = result.get("gated"), result.get("arms_stated")
+    """Why a published result's ``gated`` and ``arms_stated`` are not what `main` writes (empty when valid): each maps
+    every arm of `ARMS` (``arms_stated``: and every gated arm) to a list of names, ``arms_stated`` none that is not
+    gated. One reason per defect: a field that is no map gives that reason alone."""
+    fields = {field: result.get(field) for field in ("gated", "arms_stated")}
+    maps = {field: value for field, value in fields.items() if isinstance(value, dict)}
     reasons = [f"{field} is {value!r}, not a map from each arm to its list of names"
-               for field, value in (("gated", gated), ("arms_stated", stated)) if not isinstance(value, dict)]
-    gated, stated = (value if isinstance(value, dict) else {} for value in (gated, stated))
-    reasons += [f"{field}[{arm!r}] is {names!r}, not a list of names"
-                for field, mapping in (("gated", gated), ("arms_stated", stated)) for arm, names in mapping.items()
-                if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
-    reasons += [f"gated has no tensors for arm {arm!r}" for arm in ARMS if not gated.get(arm)]
-    reasons += [f"arms_stated has no list of names for gated arm {arm!r}"
-                for arm in dict.fromkeys((*ARMS, *gated)) if arm not in stated]
-    return reasons + [f"arms_stated states for {arm!r}, which is not a gated arm" for arm in stated
-                      if arm not in ARMS and arm not in gated]
+               for field, value in fields.items() if field not in maps]
+    gated_arms = tuple(dict.fromkeys((*ARMS, *maps.get("gated", ()))))
+    reasons += [f"{field} has no list for arm {arm!r}" for field, arms in (("gated", ARMS), ("arms_stated", gated_arms))
+                if field in maps for arm in arms if arm not in maps[field]]
+    reasons += [f"arms_stated states for {arm!r}, which is not a gated arm"
+                for arm in maps.get("arms_stated", ()) if arm not in gated_arms]
+    return reasons + [f"{field}[{arm!r}] is {names!r}, not a list of names" for field, mapping in maps.items()
+                      for arm, names in mapping.items()
+                      if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
 
 
 def row_law(reached) -> tuple:
