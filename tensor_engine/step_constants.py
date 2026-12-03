@@ -235,9 +235,9 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
-    # its entries' law up to scale, which a norm reads (`norm_root`; None: moments only): GAUSSIAN by default, resting on
-    # assumption (1), while no rule derives other moments (kurt 3, abs_mean None) and the entries carry no atom, row atom
-    # or per-use factors (`gated`: a fixed-size sum's scale mixture); else as a rule declares it (`declared`), at the
+    # its entries' law up to scale, which a norm reads (`norm_root`; None: moments only): GAUSSIAN by default, resting
+    # on assumption (1), while no rule derives other moments (kurt 3, abs_mean None) and the entries carry no atom, row
+    # atom or per-use factors (`gated`: a fixed-size sum's scale mixture); else as a rule declares it (`declared`), at the
     # (kurt, abs_mean, rms) of ``law_at``. Any change of those drops it (`__post_init__`): a law is never carried
     # through a rule that changed the entries' moments
     law: GaussianImage | None = field(default=GAUSSIAN, compare=False, repr=False)
@@ -618,7 +618,7 @@ def chi2_mean(f: Callable, ms: float, dof: float, eps: float) -> float:
         raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
     with ctx.workprec(CHI2_PRECISION):
         kb, msb, epsb = arb(k), arb(ms), arb(eps)
-        scale = (kb * kb.log() - kb - kb.lgamma()).exp()     # k^k e^-k / Gamma(k): the integrand has e^(k (1 + w - e^w))
+        scale = (kb * kb.log() - kb - kb.lgamma()).exp()  # k^k e^-k / Gamma(k): the integrand has e^(k (1 + w - e^w))
         bound = abs(f(arb(0.5, 0.5)) + arb(0)).upper()
         width = 1 / kb.sqrt()
         spread = kb - 1 if eps == 0 else kb
