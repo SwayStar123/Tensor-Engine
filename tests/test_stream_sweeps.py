@@ -470,6 +470,43 @@ def test_a_divergence_at_copy_deviations_read_at_a_bound_is_refused_not_derived(
     assert ctx.settled and streams == {"s": {"c": ONE}}
 
 
+def test_rounds_leaving_the_states_above_the_iterate_are_refused_not_solved_on_them(monkeypatch):
+    """Rounds x -> min(x + 1, 10, 7 + 3y), y -> min(1, max(6 - x, x - 8, 0)) from (0, 1), in width exponents (x the
+    first deviation, y the others): (5, 1) when the solve is asked, then (6, 1), (7, 0), (7, 0). Read with y held at
+    or above its iterate 1 the map is x -> min(x + 1, 10), monotone, with (10, 1) a fixed point of the rounds too; but
+    y's round of a state between the iterate and (10, 1) falls below it, so the rounds leave those states: refused."""
+    w = n(width=1)
+
+    def step(deviations):
+        first = next(iter(deviations))
+        x = ONE if deviations[first] is None else deviations[first]
+        y = next((v for key, v in deviations.items() if key != first and v is not None), w)
+        after = {"x": mono_min([x + w, w * 10, w * 7 + y * 3]), "y": mono_min([w, mono_max([w * 6 - x, x - w * 8, ONE])])}
+        return {key: after["x" if key == first else "y"] for key in deviations}
+    plain = {"x": None, "y": None}
+    for _ in range(12):
+        plain = step(plain)
+    assert plain == {"x": w * 7, "y": ONE}      # the plain rounds' limit
+    ctx, _ = _swept_rounds(monkeypatch, step)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and solve.FALLS in why
+    assert w * 10 not in ctx.deviations.values()
+
+
+def test_a_bound_read_by_the_solve_of_the_round_is_refused(monkeypatch):
+    """Rounds x -> max(1, min(x + w - d, 10 w)) from exact copies: the limit is 10 w where w > d and 1 elsewhere, a
+    jump (derived). Inside `fixpoint.bounded` the solve reads the group at its threshold 10 w, above the limit where
+    w <= d: no bound of the rounds' limit is established, so it is refused, not returned settled."""
+    grow = _each(lambda v: mono_max([ONE, mono_min([v + n(width=1, depth=-1), n(width=10)])]))
+    ctx, _ = _swept_rounds(monkeypatch, grow)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.JUMPS
+    with fixpoint.bounded():
+        ctx, _ = _swept_rounds(monkeypatch, grow)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and "the rounds' solve read a bound" in why
+
+
 def test_rounds_settling_after_a_bound_read_are_refused_not_read_as_a_bound(monkeypatch):
     """Rounds by the table 0 -> 3 -> 3 and 4 -> 1 -> 1 (width exponents; not monotone) settle at n^3. Inside
     `fixpoint.bounded` the first round is read at a bound (planted: n^4 >= n^3), from which they settle at n, below

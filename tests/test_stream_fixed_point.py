@@ -101,13 +101,14 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
 
 def test_a_free_pass_outgrowing_the_size_bound_is_solved_exactly(monkeypatch):
     """Under a 12-monomial bound the route-flip stream's states fit (11) and its solver's free pass (16) outgrows it,
-    which a `free` block's scales are not held to: solved exactly at the plain sweeps' limit, not left approaching."""
+    which a `free` block's scales, and the map's own (formed uncapped), are not held to: solved exactly at the plain
+    sweeps' limit, not left approaching."""
     sizes = {True: 0, False: 0}
     normal = exponents.normal
 
     def spied(groups):
         out = normal(groups)
-        free = bool(exponents.freed())
+        free = bool(exponents.freed()) or exponents._UNCAPPED.get()
         sizes[free] = max(sizes[free], sum(map(len, exponents._groups(out))))
         return out
     monkeypatch.setattr(exponents, "normal", spied)

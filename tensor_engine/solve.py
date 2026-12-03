@@ -7032,16 +7032,13 @@ def _with_issues(derivation, issues: list[str]):
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
            weak: tuple | None = None, ceiling: dict | None = None, held: dict | None = None):
-    """Forward scales and changes of a parameterization, the residual streams' accumulated changes at their least fixed
-    point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
-    read where a fixed-sum mixing acts on them): the limit of the rounds from exact copies (a round: the streams
-    solved at the deviations, then the deviations they imply). The rounds reach it within their counted number
-    (`_Sweeps`), or `_solved` decides it with a whole round as its sweep: the round's map on the deviations above the
-    last iterate, extracted and checked monotone as a stream sweep's is, so the rounds rise from the iterate to its
-    least fixed point there and no premise is left. A round whose own loops need an exact solve that reads the
-    deviations is not extractable: refused. A round without a result has no next round. Inside `fixpoint.bounded`,
-    copy rounds one of which read a bound are refused, settled or not (`_bound_read`: their order is not established,
-    and a divergence there is the bound's).
+    """Forward scales and changes of a parameterization, the residual streams' accumulated changes at their sweeps'
+    limit (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`): the limit of the
+    rounds from exact copies (a round: the streams solved at the deviations, then the deviations they imply). Rounds
+    that do not settle within their counted number (`_Sweeps`) go to `_solved` with a whole round as the sweep, under
+    its checks (`_least_fixed_point`); a round that is not extractable is refused. A round without a result has no
+    next round. Inside `fixpoint.bounded`, rounds one of which, or whose solve, read a bound are refused
+    (`_bound_read`: nothing establishes that they keep the order).
     ``injected``: changes entering at given tensors besides the parameters' updates (`provenance.built_parts`).
     ``forward``: init scales to read instead of propagating them (`state`). ``like``: see `_EvalContext`.
     ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
@@ -7087,6 +7084,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         bound = _bound_read()
         solved = _solved(rounds, _by_name(deviations)) if bound is None else Unsolved(
             f"the rounds are not solved above a round read at a bound ({bound})")
+        if not isinstance(solved, Exception) and (bound := _bound_read()) is not None:
+            solved = Unsolved(f"the rounds' solve read a bound ({bound}): no bound of their limit is established")
         if isinstance(solved, Exception):
             with message():
                 why, kind = _outcome(solved)
@@ -7225,8 +7224,9 @@ def _outcome(error: Exception) -> Unreached:
 
 
 def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) -> dict:
-    """The streams' least fixed point above ``streams`` (an iterate: below it) in the changes at the paths ``solved``,
-    the others held, solved exactly (``solve`` False: ``streams``, once the map is checked). ``sweep(state, False)``:
+    """The limit of ``sweep``'s orbit from the iterate ``streams``, its least fixed point above it (nothing is claimed
+    of fixed points below the iterate), in the changes at the paths ``solved``, the others held, solved exactly
+    (``solve`` False: ``streams``, once the map is checked). ``sweep(state, False)``:
     a sweep's results, its certifying context first and the next state last (`_pass`; `_backward`'s gradients).
 
     Each solved change x_j becomes b_j + s_j, b_j a monomial below x_j (a floor keeps the state a monomial: x_j + s_j
@@ -7234,11 +7234,12 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
     off) computes the sweep's map on every state above b at once, as scales over the axes and the s_j: substituting a
     state for the s_j commutes with the pass's arithmetic while both take the same branches, and each read of a scale
     carrying an s_j answers alike on every state or raises `NotUniform` (`exponents.free`). Premises: the rules'
-    requirements, off here, only record issues, and no branch reads an `exponents.message`'s text. The map read off is
-    checked monotone (`fixpoint.check_monotone`, per solve: nothing is assumed of the graph). With the iterate
-    below its sweep (checked: then the sweeps rise from it, above b), the least fixed point above it is, in s = x - b,
-    that of s_j = max(x_j - b_j, sweep_j - b_j), solved by `fixpoint.least_fixed_point` or refused (`Unsolved`;
-    `NotUniform` from the pass)."""
+    requirements, off here, only record issues, and no branch reads an `exponents.message`'s text. Solved is the
+    system s_j -> max(x_j - b_j, sweep_j - b_j) in s = x - b, checked monotone (`fixpoint.check_monotone`), by
+    `fixpoint.least_fixed_point`: its orbit from the iterate rises to its least fixed point. That orbit is the
+    sweep's while the sweep of each of its states is above the iterate, checked on every state between the iterate
+    and the solution (on every state above the iterate, for a derived divergence or jump and for ``solve`` False);
+    else refused (`FALLS`; `Unsolved`; `NotUniform` from the pass). Per solve: nothing is assumed of the graph."""
     current = _leaves(streams)
     solved = sorted(solved, key=str)        # the elimination order: deterministic
     axes = {path: f":free {len(sweeping())}.{i}" for i, path in enumerate(solved)}
@@ -7256,6 +7257,13 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
             swept_ctx, *_, swept_state = sweep(state, False)
         mapped = _leaves(swept_state)
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
+
+        def stays(upto: dict | None) -> bool:
+            """Whether the sweep of every state from the iterate up (to ``upto``, if given) is above the iterate."""
+            reach = {axis: s + Mono.of(**{axis: 1}) for axis, s in at_iterate.items()}
+            if upto is not None:
+                reach = {axis: mono_min([s, upto[axis]]) for axis, s in reach.items()}
+            return all(current[p].le(substituted(mapped[p], reach)) for p in solved)
         with uncapped():        # the map's scales, as the pass's
             if not swept_ctx.certified_map:
                 refused = "the sweep is not the engine's propagation: its map is not certified"
@@ -7266,12 +7274,23 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
                 refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
             else:
                 system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
+                everywhere = stays(None)
                 if not solve:
                     fixpoint.check_monotone(system)
-                    return streams
-                bounds = fixpoint.bounds()
-                mark = None if bounds is None else len(bounds)
-                found = fixpoint._stream_solve(system, base)
+                    if everywhere:
+                        return streams
+                    refused = FALLS
+                else:
+                    bounds = fixpoint.bounds()
+                    mark = None if bounds is None else len(bounds)
+                    try:
+                        found = fixpoint._stream_solve(system, base)
+                    except (Diverges, Jumps) as error:      # the system's, the orbit's only while it stays
+                        if everywhere:
+                            raise
+                        raise Unsolved(f"{FALLS}; the system's outcome is not the orbit's: {error}") from None
+                    if not everywhere and not stays(found):
+                        refused = FALLS
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
@@ -7286,6 +7305,10 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
         with message():
             bounds[mark:] = [f"{named(why)} (s: a change over its floor {base})" for why in bounds[mark:]]
     return _with_leaves(streams, {p: base[p] + found[axes[p]] for p in solved})
+
+
+# why a solved system is not the sweep's map where its orbit goes (`_least_fixed_point`)
+FALLS = "the sweep of a state the orbit can reach from the iterate falls below the iterate"
 
 
 def _floor(x) -> Mono:
