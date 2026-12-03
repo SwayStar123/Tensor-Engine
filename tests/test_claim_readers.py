@@ -302,6 +302,31 @@ def reading(a): return {call}
     assert ("m.reading" in named.get("LINEAR_INIT_FORWARD", ())) is not computed
 
 
+@pytest.mark.parametrize("use,computed", [
+    ('[a * b for a, (b, c) in polys()]', True),        # an unpacked comprehension target binds in the comprehension
+    ('[a * c for a, (b, c) in polys()]', False),
+    ('[[x * 2 for x in pair] for a, pair in polys()]', True),     # iterating a bound container reads its elements
+    ('[[print(x) for x in pair] for a, pair in polys()]', False),
+    ('[[x * 2 for x in pair] for a, pair in polys() if mutate(pair)]', False),
+])
+def test_a_reading_iterated_or_unpacked_in_a_comprehension_reaches_its_result(use, computed):
+    tree = ast.parse(f"""
+def mutate(container): container[0] = 0
+def polys(): return ((1, (LINEAR_INIT_FORWARD.coef(0, "x"), 2)),)
+def reading(): return {use}
+""")
+    read, named = function_readings({"m": tree})
+    assert ("m.polys" in read.get("LINEAR_INIT_FORWARD", ())) is computed
+    assert ("m.polys" in named.get("LINEAR_INIT_FORWARD", ())) is not computed
+
+
+def test_the_pool_slot_polynomials_read_the_weighted_sum_claim():
+    """`pool.slot_polynomials` returns the claim's coefficients in nested tuples that `_slot_moments` iterates."""
+    name = claims.WEIGHTED_SUM_FOURTH_MOMENT.name
+    assert "primitives.pool.slot_polynomials" in readers()[name]
+    assert name not in mentions()
+
+
 @pytest.mark.parametrize("setup,mutation,result", [
     ('self.k = LINEAR_INIT_FORWARD.coef(0, "x")', 'self.k = 0', 'self.k'),
     ('self.k = LINEAR_INIT_FORWARD', 'self.k = other', 'self.k.coef(0, "x")'),

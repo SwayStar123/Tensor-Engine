@@ -458,6 +458,8 @@ class _Flow:
                 return False                    # an alias may subsequently mutate the original container
             elif isinstance(parent, ast.Return):
                 return False                    # returning the container itself exposes an alias
+            elif isinstance(parent, (ast.For, ast.comprehension)) and node is parent.iter and held.size is not None:
+                continue                        # iterating reads the elements; its target is checked as bound
             elif isinstance(parent, (ast.Call, ast.keyword)):
                 call = parent.parent if isinstance(parent, ast.keyword) else parent
                 if node is call.func:
@@ -475,7 +477,7 @@ class _Flow:
                     if param is None or not self._stable_container(param, held, seen):
                         return False
             else:
-                return False                    # repacking, iteration or another escape does not prove read-only use
+                return False                    # repacking or another escape does not prove read-only use
         return True
 
     def _reaches_any(self, following) -> bool:
@@ -692,12 +694,16 @@ def _reached(binding: ast.Name | ast.arg) -> list:
     its function), with no later binding of the name before the load on every path to it (one in a statement list
     holding the load)."""
     name = binding.id if isinstance(binding, ast.Name) else binding.arg
-    region = binding.parent.parent if isinstance(binding.parent, ast.comprehension) else (
+    target = binding
+    while isinstance(target.parent, (ast.Tuple, ast.List, ast.Starred)):
+        target = target.parent                  # an unpacking's leaf binds where the whole target does
+    comprehension = isinstance(target.parent, ast.comprehension) and target is target.parent.target
+    region = target.parent.parent if comprehension else (
         binding.scope if isinstance(binding, ast.Name) else binding.parent.parent)
     if region is None:
         return []
     stores = [n for n in ast.walk(region) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)]
-    inside = isinstance(binding, ast.arg) or isinstance(binding.parent, ast.comprehension)   # bound before its loads
+    inside = isinstance(binding, ast.arg) or comprehension      # bound before its loads
     origin = (0, 0) if inside else _bound_at(binding)
     out = []
     for load in ast.walk(region):
