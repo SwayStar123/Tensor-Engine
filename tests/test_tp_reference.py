@@ -568,10 +568,10 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     clean = orders(derive_for(mlp(), ADAM), ADAM)
     recurrence = onset_module._recurrence
 
-    def refusing(derivation, optimizer, damping, reading, peak, aligned):
+    def refusing(derivation, optimizer, damping, reading, peak, open_slices, aligned):
         if not aligned:
             raise refusal("refused")
-        return recurrence(derivation, optimizer, damping, reading, peak, aligned)
+        return recurrence(derivation, optimizer, damping, reading, peak, open_slices, aligned)
     monkeypatch.setattr(onset_module, "_recurrence", refusing)
     d = derive_for(mlp(), SGD)
     assert not d.settled and any("the onset recurrence the steps are sized by was refused" in u for u in d.unsettled)
@@ -676,10 +676,10 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
     d = derive_for(mlp(2), ADAM)
     real = onset._recurrence
 
-    def recurrence(derivation, optimizer, damping, reading, peak, aligned):
+    def recurrence(derivation, optimizer, damping, reading, peak, open_slices, aligned):
         if not aligned:
             raise refusal
-        return real(derivation, optimizer, damping, reading, peak, aligned)
+        return real(derivation, optimizer, damping, reading, peak, open_slices, aligned)
     monkeypatch.setattr(onset, "_recurrence", recurrence)
     out = onset._orders(d, ADAM, True, None, {}, {})
     assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
