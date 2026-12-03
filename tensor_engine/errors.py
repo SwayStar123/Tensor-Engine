@@ -19,15 +19,6 @@ class ScaleTooComplex(DerivationError):
     (until O14, also the only stop of a non-terminating built-share iteration)."""
 
 
-class BoundedCopySum(DerivationError):
-    """Assumptions reading as a CLT sum a sum over copies derived only as bounded coherent (`provenance.CopySum.bound`):
-    refused; ``params``: the parameters whose gradient reads it."""
-
-    def __init__(self, message: str, params: frozenset[str]):
-        super().__init__(message)
-        self.params = params
-
-
 class TermCount(ValueError):
     """A rule read a term count (one term, term i of n, a scale or argument of several) its inputs do not have."""
 

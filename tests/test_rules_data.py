@@ -19,15 +19,17 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import PART, SCHEMA_VERSION, _ablations, _load_stated, _stated
+from tensor_engine import rules_data
+from tensor_engine.rules_data import (PART, PROVENANCE_METHOD, SCHEMA_VERSION, _ablations, _diagnostics, _load_stated,
+                                      _stated)
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import Status
+from tensor_engine.parameterization import MultiplierFree, Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
-from tensor_engine.model_zoo.models import hdit_graph, mlp
+from tensor_engine.model_zoo.models import hdit_graph, mlp, two_stage_stack
 from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -713,7 +715,7 @@ def test_mlp_entry_provenance():
     loaded = load_rules(json.loads(json.dumps(mlp_data)))
     assert {name: {coefficient: set(dependencies) for coefficient, dependencies in entries.items()}
             for name, entries in loaded.provenance.items()} == mlp_dependencies
-    assert mlp_data["provenance"]["method"] == "single-toggle ablation"
+    assert mlp_data["provenance"]["method"] == PROVENANCE_METHOD
     assert mlp_data["provenance"]["stated_items"] == "global (not toggleable)"
     assert any(label.startswith("assumption:init_coherent:")
                for label in mlp_data["provenance"]["requires"])
@@ -911,6 +913,10 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     diagnostic = next(iter(data["provenance"]["requires"].values()))
     assert diagnostic == ["solver failure: impossible alternative"]
     assert all(messages == diagnostic for messages in data["provenance"]["requires"].values())
+    # every refused alternative's knob is charged to every coefficient with a value, none to one without
+    knobs = {":".join(label.split(":")[:2]) for label in data["provenance"]["requires"]}
+    entries = [entry for parameter in data["parameters"].values() for entry in parameter["entries"].values()]
+    assert knobs and all(set(entry["depends_on"]) == (knobs if "level" in entry else set()) for entry in entries)
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.provenance_computed is True
     assert loaded.provenance_requires == {label: tuple(messages)
@@ -947,6 +953,42 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
     with pytest.raises(type(error), match=str(error)):
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                      include_provenance=True)
+
+
+def _one_ablation(monkeypatch, d, label) -> list:
+    """`rules_data._ablations` restricted to ``label``, one of ``d``'s; returns what `_provenance` re-derives."""
+    every = rules_data._ablations
+    assert label in dict(every(d))
+    monkeypatch.setattr(rules_data, "_ablations", lambda x: [(k, a) for k, a in every(x) if k == label])
+    derived, rederive = [], rules_data._rederive
+    monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: derived.append(rederive(*args, **kwargs))
+                        or derived[-1])
+    return derived
+
+
+def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
+    """two_stage_stack's derivation holds merge's init (an issue every alternative inherits): a knob whose alternative
+    moves nothing and adds no diagnostic of its own is charged to no coefficient."""
+    label = "assumption:structures:b.up:0"
+    d = derive_for(two_stage_stack(), ADAM)
+    derived = _one_ablation(monkeypatch, d, label)
+    found, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    (ablated,) = derived
+    assert _diagnostics(ablated) and set(_diagnostics(ablated)) <= set(_diagnostics(d))     # inherited, and only that
+    assert label not in requires and not any(labels for entries in found.values() for labels in entries.values())
+
+
+def test_a_knob_changing_an_entry_s_status_is_charged_where_no_value_moves(monkeypatch):
+    """Deriving merge's built share (`propagation:merge:None`) frees its init from the per-axis product kept, which
+    qualified merge's coefficients (`Rule.qualified_by`): its lr, eps and decay keep their values but no longer their
+    premise, so they rest on the knob."""
+    d = derive_for(two_stage_stack(), ADAM)
+    rules = parameterize(d, ADAM)
+    derived = _one_ablation(monkeypatch, d, "assumption:propagation:merge:None")
+    found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived)
+    assert rules["merge"].qualified_by and not changed.qualified_by and changed.lr == rules["merge"].lr
+    assert all("assumption:propagation" in found["merge"][c] for c in ("multiplier", "lr", "eps", "weight_decay"))
 
 
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
