@@ -3148,7 +3148,7 @@ def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeyp
         on_base = validate.PREMISE_READINGS[check][1]
         assert (reading.held == {"s"}) == (not on_base or base == "held"), (check, reading)
         if on_base and base in ("none", "another site"):
-            assert "base build: not read there" in reading.unmeasured["s"]
+            assert "base build: not read at the base build" in reading.unmeasured["s"]
     on_base = validate.premise_readings(at_base)      # the base build is its own evidence
     assert all(r.held == {"t" if base == "another site" else "s"} - ({"s"} if base == "refuted" else set())
                for r in on_base.values()), on_base
