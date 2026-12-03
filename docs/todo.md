@@ -286,6 +286,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     re-based at the crossover, a single axis first);
     (b) where the condition binds (`readout_into_stack`: the trained moment is above eps past the crossover) the regime
     is mixed, init rows eps-dominated and trained rows eps-free: the branch read per row, not per op;
+    likewise a just-flipped divisor whose moment stays flat at its eps (a clamped l2) is on neither branch;
     (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`): their order is not
     derived, so nothing past them is; (d) a joint move across axes past a crossover (a far regime's crossover on
     another axis gates every field). Next: the eps-dominated Lean theorems for the norm's forward, change, backward
