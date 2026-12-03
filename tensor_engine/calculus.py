@@ -1735,6 +1735,15 @@ LAG_LIFT = Stated(
     "crossing R could move is unknown.",
     gradient_rank=True)
 
+LAG_LIFT_UNDAMPED = Stated(
+    "lag lift undamped",
+    "The lag lift reads its transform's normalisation undamped: the eps it adds (`Transform.damped_quantities`) is "
+    "negligible beside the normalised quantity at step one and over the history, so each lag's singular values are its "
+    "share of the history's. The rules size eps with that quantity, so their ratio is a base constant they leave open. "
+    "Where eps dominates, the step is linear in the history and L tends to the filter's power ratio "
+    "sum_k h_k^2 / h_0^2 instead (Nesterov momentum 0.999 at R = 16: 125.7, against 4176.1 undamped).",
+    gradient_rank=True)
+
 INPUT_SET_DRIFT = Stated(
     "input set drift",
     "Past step one a distinct-input cap V whose inputs depend on trained parameters is not a bound: their values drift "
@@ -2008,9 +2017,16 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
-    return RankReading(rank, size, min(count.base for count in terms), limits, crossings, (*premises, LAG_LIFT),
-                       lifted_by, tuple(terms), derived, geometry.input_set is not None and geometry.input_drifts)
+    return RankReading(rank, size, min(count.base for count in terms), limits, crossings,
+                       (*premises, *_lift_premises(lifted_by)), lifted_by, tuple(terms), derived,
+                       geometry.input_set is not None and geometry.input_drifts)
 
+
+def _lift_premises(lifted_by: Transform | None) -> tuple[Stated, ...]:
+    """`LAG_LIFT`, with `LAG_LIFT_UNDAMPED` where a derived lift that moves R reads a damped normalisation."""
+    lift = None if lifted_by is None else lifted_by.lag_lift
+    damped = lift is not None and not lift.constant and lifted_by.damped_quantities is not None
+    return (LAG_LIFT, LAG_LIFT_UNDAMPED) if damped else (LAG_LIFT,)
 
 
 def _limit(terms, axis: str | None) -> BaseCount:

@@ -17,8 +17,8 @@ from tensor_engine import Mono, derive_for, format_table, parameterize, primitiv
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
-from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
-                                    Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
+from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, LAG_LIFT_UNDAMPED, RANK_READING, Assignment, Chain,
+                                    Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
                                     _lifted_crossings, _outer_products, counted_rank, read_rank)
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
@@ -741,8 +741,8 @@ def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     assert share in (FEW, MANY) and geometry.uses + op.attrs["exposure_scale"] == geometry.uses
     rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()), _muon_ends)
     assert _read(geometry).rank == rank and _read(geometry).base == min(share, FAN)
-    assert _read(geometry).stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT)
-    assert _read(param_geometry(graph)["gate"]).stated == (RANK_READING, LAG_LIFT)
+    assert _read(geometry).stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT, LAG_LIFT_UNDAMPED)
+    assert _read(param_geometry(graph)["gate"]).stated == (RANK_READING, LAG_LIFT, LAG_LIFT_UNDAMPED)
     derivation = derive_for(graph, Chain(Orthogonal(rank="auto")))
     _matches(_rank_crossovers(derivation, "up"), crossings)
     found = [c for c in derivation.crossovers.get(("delta", "up"), ()) if c.claim == RANK_READING.name]
@@ -822,7 +822,7 @@ def test_a_routed_member_whose_share_shrinks_reads_it_until_one_term_per_step(ba
     share = _outer_products(geometry)[0]
     reading = _read(geometry)
     assert share.size.get("width") == -1 and any(_ONE_TERM in c.counts for c, _, _ in reading.bounds)
-    assert reading.stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT, ROUTED_SELECTION)
+    assert reading.stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT, LAG_LIFT_UNDAMPED, ROUTED_SELECTION)
     assert (reading.rank, reading.base) == (ExactRank(share.size), min(share.base, FAN))
     above = [("above", pytest.approx((share.base / FAN) ** 0.5))] if share.base > FAN else []
     assert [(c.holds, c.ratio) for c in reading.crossings if c.axis == "width"] == above + [("below", share.base)]

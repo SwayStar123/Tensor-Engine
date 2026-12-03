@@ -350,6 +350,22 @@ def test_a_certified_pair_names_its_crossings_counts_and_constant():
     assert Fraction(crossing.ratio) >= Fraction(10, 7)
 
 
+@pytest.mark.parametrize("transform,damped", [
+    (Orthogonal(), True), (Orthogonal(momentum=0.999), True), (Orthogonal(form="heavy_ball", momentum=0.9), True),
+    (Orthogonal(momentum=0), False), (Orthogonal(momentum=0, orthogonaliser="exact_polar"), False)])
+def test_a_lift_through_a_damped_normalisation_states_its_eps_negligible(transform, damped):
+    """R = 16 against fans 64 n: past step one R L meets them (the lift's constant reported). The lift reads Newton-
+    Schulz's ||M||_F + eps undamped, which the rules leave open (eps tracks ||M||_F): stated on the reading and on each
+    crossover past step one; not where L = 1 (one lag) or no eps sits in the normalisation."""
+    from tensor_engine.calculus import LAG_LIFT_UNDAMPED, read_rank
+    from tensor_engine.param_geometry import ParamGeometry
+    n = Mono.of(width=1)
+    reading = read_rank(ParamGeometry(n, n, uses=Mono.of(), base_fan_in=64, base_fan_out=64, base_uses=16), transform)
+    past = [c for c in reading.crossovers_at("W") if c.regime == "past step one"]
+    assert (LAG_LIFT_UNDAMPED in reading.stated) == damped and bool(past) == damped
+    assert all(LAG_LIFT_UNDAMPED in c.under for c in past)
+
+
 def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
     """No momentum: L = 1, so R = 2^20 n meets 2^12 n^(5/4) at exactly n = 2^32, past the old R = 2^40 cutoff. A
     regression check only (master also closed-formed a constant lift there, off by its float exp); the plant for the
