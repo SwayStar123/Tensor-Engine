@@ -1958,7 +1958,8 @@ FAR_SIDE_CONTINUATION = Stated(
     "the crossover, the transition's O(1) taken as 1; a later crossing in a chain is placed by continuity with it at "
     "1. Crossings are ordered only by locations that are the crossovers' own, or where one divisor alone crosses at "
     "a bound (every later location then a bound too); a divisor whose base reading places no location stays "
-    "unlocated in later regimes. A far side reading a selection the base does not is not derived. Nothing applies the far side's coefficients: "
+    "unlocated in later regimes. A far side reading a selection the base does not is not derived. Nothing applies "
+    "the far side's coefficients: "
     "`require_branch` refuses a field past the crossover where the far side changes it or leaves it undetermined, "
     "and admits one equal on both sides.")
 
