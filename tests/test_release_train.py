@@ -1349,8 +1349,9 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
-    exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients (a premise,
-    not a defect); nothing dead, lazy, vanishing or undetermined. A route selecting on a bias buffer adds what
+    exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients and
+    desiderata met only at their necessary condition (premises, not defects); nothing dead, lazy, vanishing, unresolved
+    or undetermined. A route selecting on a bias buffer adds what
     `test_lint_demo`'s biased routers find: its router's selection margin below its trained scale (a diagnostic, not a
     vanishing read) and liveness unchecked, the buffer being its stacked block's (todo: a buffer inside a repeated
     block), so that arm's dead parameters go unchecked."""
@@ -1358,8 +1359,12 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "unchecked",
-                                                      "vanishing"}, "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "conditional",
+                                                      "unchecked", "vanishing"}, "\n".join(map(str, findings))
+    opened = {item.why for opening in derivation.opened.values() for item in opening.items}
+    conditional = [finding.reason.partition(": met only where")[0] for finding in findings
+                   if finding.kind == "conditional"]
+    assert sorted(conditional) == sorted(opened)     # one finding per desideratum left open
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
     assert all(read.ratio and read.diagnostic and read.op in {op.output.name for op in routes} for read in reads)
