@@ -1947,13 +1947,16 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
 def pool_output_floored(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a softmax pool's lower base value rests on
     (`primitives.pool.Pool.base_value`): its executed output's RMS."""
+    from .primitives.pool import LOGIT_SHARE
     floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
     return Stated("pool output at its premised base value",
                   f"{name}: at the base build the executed pooled outputs {floors} have RMS at least the lower base "
-                  "value read (claims.POOLED_BASE_LOWER bounds its Gaussian population moment, which no sampled input "
-                  "RMS certifies for the executed weights). It places this crossover's location only, which reads the "
-                  "base build's base value: it is confirmed on the base build, whatever build the location is applied "
-                  "at.", check=POOL_OUTPUT_CHECK)
+                  f"value read, claims.POOLED_BASE_LOWER at values and logits keeping a declared share {LOGIT_SHARE:g} "
+                  "of their base RMS. That claim bounds a population moment over Gaussian logit-map entries (the "
+                  "logits given the input Gaussian; under another `init_law.InitLaw` only this check confirms it), "
+                  "which no sampled input RMS certifies for the executed weights. It places this crossover's location "
+                  "only, which reads the base build's base value: it is confirmed on the base build, whatever build "
+                  "the location is applied at.", check=POOL_OUTPUT_CHECK)
 
 
 def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:

@@ -2028,6 +2028,14 @@ def test_an_unbounded_branch_end_exports_as_strict_json():
     assert load_rules(data).rules["W_out"].past_crossover == rules["W_out"].past_crossover
 
 
+def test_a_base_value_whose_square_underflows_places_no_crossover():
+    """A norm's input at base value 1e-170, its square below the float range: eps over it is no finite ratio, so the
+    derivation leaves the crossover unlocated (None) instead of dividing by zero or building Fraction(inf)."""
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-170), ADAM)
+    found = d.crossovers["forward", "norm"]
+    assert found and all(c.crossover is None for c in found)
+
+
 def test_the_float64_executor_reads_the_premise_at_the_traced_default_eps():
     """Traced in float32 (default eps 2^-23, h's rows at 2^-30 below it), the float64 executor's own eps 2^-52 does
     not confirm the premise: it is read against the larger of the two."""

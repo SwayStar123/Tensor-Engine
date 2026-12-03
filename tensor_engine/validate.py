@@ -4627,7 +4627,7 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     executed RMS to that premised value, and of the RMS of the mean over the dims the reading keeps a mean over (its
     ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the tensor's first
     consumer; one with no consumer, or a mean over a dim its layout does not place, is unmeasured; an execution of
-    another rank than its layout refutes (NaN)."""
+    another rank than its layout, or with a non-finite entry, refutes (NaN)."""
     graph = model.derivation.graph
     sources = sorted({p for found in _premised(model.derivation).values() for p in found if p.check == check})
     reads: dict = {p.source: {} for p in sources}     # source -> consumer -> (input index, value, layout, mean axes)
@@ -4649,7 +4649,7 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
             ratios = []
             for i, value, rank, axes in found[op]:
                 x = xs[i].double()
-                if x.ndim != rank:
+                if x.ndim != rank or not x.isfinite().all():
                     return math.nan
                 ratios += [y.pow(2).mean().sqrt().item() / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
             return math.nan if any(map(math.isnan, ratios)) else min(ratios)    # a NaN refutes; min() would skip it
