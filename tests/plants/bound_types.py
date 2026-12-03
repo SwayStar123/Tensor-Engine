@@ -65,7 +65,7 @@ PLANTS = {
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),
     "tensor_engine.bound_types:Lowered.__post_init__": guards(
-        Lowered, ((ONE,), "x read", WITNESS.token), ((((ONE,), "x read", None),)), DerivationError),
+        Lowered, ((ONE,), "x read", (), WITNESS.token), ((((ONE,), "x read", (), None),)), DerivationError),
     "tensor_engine.bound_types:lower": guards(lower, ([ONE], "x read", True), (([UPPER_ONLY], "x read", True),),
                                               DerivationError),
     "tensor_engine.claims.attainment:Unattained.upper": guards(

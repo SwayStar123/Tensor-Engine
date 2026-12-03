@@ -837,6 +837,13 @@ def _starts_moving(real):
     return lambda graph, d: real(graph, d) if next(count) < 2 else (f"planted{next(count)}",)
 
 
+def _starts_dropping(real):
+    """`_grown_starts` naming a planted stream for the per-axis solves only (its first two calls): the coupled rules do
+    not grow the stream read at its start's change."""
+    count = itertools.count()
+    return lambda graph, d: ("planted",) if next(count) < 2 else real(graph, d)
+
+
 def _coupled(real):
     """`derive` whose every update and multiplier is a max over two axes (rules coupling them)."""
     coupled = Mono.of(width=1).max(Mono.of(depth=1))
@@ -869,6 +876,7 @@ DERIVE = {
         ("temperature", [("_pretraining", lambda *a: {"logit_scale": (Mono.of(width=1), None)})]),
         ("mlp", [("_known", lambda graph, d: {}), ("_trained_stream_reads", _changing())]),
         ("mlp", [("_grown_starts", _starts_moving(solve._grown_starts))]),
+        ("mlp", [("_grown_starts", _starts_dropping(solve._grown_starts))]),
         ("mlp", [("_known", _changing())])], DerivationError),
         *guards(_derive_with, (), [([_FAILED_CHECK],), ([_FAILED_CHECK], True)],
                 (solve.CertificateValidationError, solve._UnverifiedInits))),
