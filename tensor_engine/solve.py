@@ -749,8 +749,8 @@ def _delta_roles(unattained: Unattained, op: Op, xs, change, live, frozen, ctx, 
             continue
         values = {f"x{n}": x for n, x in zip(inputs, xs)}
         values.update({f"dx{n}": change[t][c] for n, t in zip(inputs, operands) if change[t][c] is not None})
-        values.update({f"dev{inputs[i]}": value for (i, axis), value in deviations.items()
-                       if axis == ctx.deviation_axis and value is not None})
+        # a rule reads a deviation along its copy axes whatever the call's deviation axis (`nondegeneracy._call`)
+        values.update({f"dev{inputs[i]}": value for (i, _), value in deviations.items() if value is not None})
         values.update(params)
         if any(SYM + "factor" in f.term.axes for f in found):
             values["factor"] = ctx.factor(op)
