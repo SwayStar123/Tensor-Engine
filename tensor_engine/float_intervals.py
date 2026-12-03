@@ -163,14 +163,6 @@ def positive_sum(x: Box, axis: int = -1) -> Box:
     return Box(np.maximum(down(lo - up(lo * slack)), 0.0), up(hi + up(hi * slack)))
 
 
-def signed_sum(x: Box, axis: int = -1) -> Box:
-    """Sum of terms of either sign along ``axis``: each end's float sum within (n - 1) u Sum |x| of its exact sum (Higham
-    2002, eq. 4.4)."""
-    slack = x.lo.shape[axis] * np.finfo(float).eps / 2 * (1 + 1e-6)
-    lo, hi = x.lo.sum(axis=axis), x.hi.sum(axis=axis)
-    return Box(down(lo - up(np.abs(x.lo).sum(axis=axis) * slack)), up(hi + up(np.abs(x.hi).sum(axis=axis) * slack)))
-
-
 def positive_inner(a: Box, b: Box) -> Box:
     """The matrix of inner products of a's rows with b's rows, boxes of non-negative values (a lower end below 0 read as
     0): each end's float sum of products within gamma_k of its exact one (Higham 2002, eq. 3.13; any order), plus k halves
