@@ -178,6 +178,14 @@ class Crossover:
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
+    def unit_located(self) -> bool:
+        """Whether an "above" identity's crossover is placed only by a unit reading (`UNIT_CROSSOVER_CONSTANT`): no
+        law's span, a constant not derived or a non-count argument read at 1, and no upper bound on its place. Its
+        dropped term may then lead at any size."""
+        return (self.kind == "identity" and self.holds == "above" and self.span is None and not self.conservative
+                and (self.constant is None or bool(self.unit)))
+
+    @property
     def premised(self) -> bool:
         """Whether its location rests on `assumptions.floor_rows_above_eps` (upstream floored rows above eps)."""
         return any(s.check == "upstream_floor_rows" for s in self.under)
