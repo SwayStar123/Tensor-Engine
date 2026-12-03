@@ -19,8 +19,9 @@ from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.param_geometry import sequence_uses
 from tensor_engine.solve import _grows_per_example, _use_counts
-from tensor_engine.validate import (ERROR_RATE, SIGN_BLOCKS, ShippedModel, UserModule, _sign_flip_bounds,
-                                    _unit_axes, _unit_cotangents, coherence_p_values, use_sum_noncancellation)
+from tensor_engine.validate import (ERROR_RATE, NO_LAW, SIGN_BLOCKS, PValue, ShippedModel, UserModule,
+                                    _sign_flip_bounds, _unit_axes, _unit_cotangents, coherence_p_values,
+                                    use_sum_noncancellation)
 from tests import bands
 
 TRIALS = 1000
@@ -113,7 +114,7 @@ def test_the_bounds_enclose_the_subgroup_tails_of_the_full_orbit(blocks, kind, b
 def test_the_shipped_p_values_have_exact_level_over_the_full_sign_orbit(vectors, blocks, budget, monkeypatch):
     """The data's every sign flip (the null's law: invariant under all of them): P(p <= a) <= a, exactly, at every
     attained a, for both tails, though the test reads only a subgroup when ``blocks`` is 2 and only Chernoff's bound
-    when ``budget`` is 0; halving p breaks it, and Chernoff's least p is within 1e-6 of the subgroup's least tail."""
+    when ``budget`` is 0; halving p breaks it, and Chernoff's least p lies below the subgroup's second-least tail."""
     monkeypatch.setattr(validate, "SIGN_BLOCKS", blocks)
     monkeypatch.setattr(validate, "SIGN_LAW_BITS", budget)
     grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
@@ -128,7 +129,8 @@ def test_the_shipped_p_values_have_exact_level_over_the_full_sign_orbit(vectors,
         if budget:
             assert Fraction(sum(p / 2 <= alpha for p in p_values), len(orbit)) > Fraction(alpha)
         else:
-            assert min(p_values) <= (1 + 1e-6) * min(_tails(_orbit(g, blocks))[tail] for g in orbit)
+            exact = sorted({_tails(_orbit(g, blocks))[tail] for g in orbit})
+            assert exact[0] <= min(p_values) < exact[1], "Chernoff's least p separates the least tail from the next"
 
 
 def test_the_sign_flip_null_fires_at_the_level_at_the_operating_point():
@@ -162,7 +164,7 @@ def test_aligned_units_have_the_exact_extreme_tail_over_their_group():
 @pytest.mark.parametrize("off_diagonal", [1.0, np.nextafter(0.0, 1.0), 2.0 ** -500])
 def test_dyadic_ties_survive_a_large_invariant_diagonal(off_diagonal):
     g = np.array([[2.0 ** 54, off_diagonal], [off_diagonal, 2.0 ** 54]])
-    (lo, hi, above), lower = _sign_flip_bounds([g], None)
+    (lo, hi, above), lower, _ = _sign_flip_bounds([g], None)
     assert lo == hi == Fraction(1, 2) <= above and lower == (1, 1, 1)
 
 
@@ -177,16 +179,18 @@ def test_past_the_law_budget_chernoff_s_bound_decides():
     """4000 examples of two aligned units: the pooled law's counts would take 4000 bits, so none is formed; Chernoff's
     bound holds the exact tails 2**-4000 and 1 (its own complement the other tail's lower end), and confirms 1000
     examples of 32 aligned units (16 blocks) at once."""
-    upper, lower = _sign_flip_bounds([np.ones((2, 2))] * 4000, ERROR_RATE)
+    upper, lower, formed = _sign_flip_bounds([np.ones((2, 2))] * 4000, ERROR_RATE)
+    assert not formed
     assert upper[0] == 0 and Fraction(1, 2 ** 4000) <= upper[2] < Fraction(1, 2 ** 3900) and upper[1] == lower[1] == 1
     assert lower[0] == 1 - upper[2] and lower[2] == 1
     p, low = coherence_p_values([np.ones((32, 32))] * 1000, ERROR_RATE)
-    assert p < ERROR_RATE and p.method == "Chernoff bound on the sign-flip tail over a block subgroup" and low == 1
+    assert p < ERROR_RATE and p.method == f"Chernoff bound on the sign-flip tail over a block subgroup, {NO_LAW}"
+    assert low == 1
 
 
 def test_a_weak_shared_part_past_the_law_budget_is_decided_or_unmeasured():
-    """300 examples of 32 units sharing a weak part (0.15 of each unit's spread): past the law budget for its bins,
-    Chernoff's bound confirms it; under its null (below its median here) the cancelling tail's Chernoff bound puts the
+    """300 examples of 32 units sharing a weak part (0.15 of each unit's spread): its binned law too coarse to
+    decide within the budget, Chernoff's bound confirms it; under its null (below its median here) the cancelling tail's Chernoff bound puts the
     aligned p above the level: not shown, decided. Above its median nothing bounds p from below: undecided."""
     rng = np.random.default_rng(0)
     shared, null = ([v @ v.T for v in (rng.standard_normal((32, 8)) + c for _ in range(300))] for c in (0.15, 0.0))
@@ -196,6 +200,19 @@ def test_a_weak_shared_part_past_the_law_budget_is_decided_or_unmeasured():
     assert ERROR_RATE < p.least and low.method == "Chernoff bound on the sign-flip tail over a block subgroup"
     p, low = coherence_p_values([-g for g in null], ERROR_RATE)
     assert p.least == 0 < ERROR_RATE < p and low.least > ERROR_RATE
+
+
+def test_a_shift_below_the_float_range_bounds_by_one():
+    """Two 18-unit examples spanning 2**600 to 2**-560, their floored remainders just short of the data: the shift
+    data - rest is a positive rational below the floats, so Chernoff's rate is none (its bound 1); the brackets still
+    hold the exact subgroup tails."""
+    g, h = np.zeros((18, 18)), np.zeros((18, 18))
+    g[0, 2], g[0, 4], g[1, 4], g[0, 6] = 2.0 ** 600, 2.0 ** 551, 2.0 ** -560, 2.0 ** 551
+    h[0, 2] = -(2.0 ** 600 - 2.0 ** 552)
+    upper, lower, formed = _sign_flip_bounds([g, h], ERROR_RATE)
+    assert formed and upper[2] == 1
+    for (lo, hi, chernoff), exact in zip((upper, lower), _tails(_orbit([g, h], SIGN_BLOCKS))):
+        assert lo <= exact <= min(hi, chernoff)
 
 
 @pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
@@ -324,6 +341,22 @@ def test_bounds_straddling_the_level_leave_the_parameter_unmeasured(monkeypatch)
     assert not undecided.margins and set(undecided.unmeasured) == PARAMS
     assert all(why.startswith("undecided on 3 examples of 3 seeds") and why.endswith("SIGN_LAW_BITS = 0 bits")
                for why in undecided.unmeasured.values())
+
+
+@pytest.mark.parametrize("formed", [True, False])
+@pytest.mark.parametrize("tail", ["aligned", "cancelling"])
+def test_the_undecided_reason_names_the_straddling_tail_and_its_cause(tail, formed, monkeypatch):
+    """The tail whose bounds straddle the level, and whether its binned law was not formed or at its finest bins."""
+    suffix = "" if formed else f", {NO_LAW}"
+    open_ = PValue(0.5, f"binned bound on the sign-flip tail over every unit sign{suffix}", 0.0)
+    shut = PValue(0.9, "exact sign-flip tail over every unit sign", 0.9)
+    pair = (open_, shut) if tail == "aligned" else (shut, open_)
+    monkeypatch.setattr(validate, "coherence_p_values", lambda grams, level: pair)
+    found = use_sum_noncancellation(_module("independent"))
+    cause = "its binned law at the finest bins" if formed else "no binned law formed"
+    assert dict(found.unmeasured) == {name: (
+        f"undecided on 3 examples of 3 seeds with distinct data: the {tail} p in [0, 0.5] ({open_.method}) about the "
+        f"level 0.025; {cause} within SIGN_LAW_BITS = {validate.SIGN_LAW_BITS} bits") for name in PARAMS}
 
 
 def test_seeds_repeating_the_examples_pool_them_once():

@@ -458,9 +458,10 @@ PLANTS = {
               lambda: use_sum_noncancellation(_module("repeated"))),
         Plant(*(lambda seeds=seeds: use_sum_noncancellation(_module("repeated"), seeds=seeds) for seeds in (0, 1)),
               raises=ValueError),
-        # with no exact law, a null's p above the level is undecided: unmeasured, not "not shown"
+        # with no binned law, a null's p above the level is undecided: unmeasured, not "not shown"; aligned
+        # positions are confirmed by Chernoff's bound alone
         Plant(lambda: _unlawed(use_sum_noncancellation, _module("independent"), "SIGN_LAW_BITS"),
-              lambda: use_sum_noncancellation(_module("independent")),
+              lambda: _unlawed(use_sum_noncancellation, _module("repeated"), "SIGN_LAW_BITS"),
               fired=lambda r: "undecided" in str(r.unmeasured), silent=lambda r: not r.unmeasured)),
     "tensor_engine.verification:verified": Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
                                                  fired=lambda v: v.level is not Level.PROVED),
