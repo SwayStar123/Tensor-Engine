@@ -2290,7 +2290,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **O30 a sharp softmax's own-step change factor (2026-12-01).** `feature_softmax.change_factor`: the change factor's
-  slope under the logits' own step, by quadrature with the transform executed on the drawn gradient, attached to no
-  gate; own-step audit with plants (`tests/softmax_change_audit.py`); `sharpness_bracket` / `sharpness_factors`
+- **O30 a sharp softmax's own-step change factor (2026-12-01).** An empirical comparison with a conditional model, test
+  code only (`tests/softmax_change_audit.py`, with plants); no gate reads it; `sharpness_bracket` / `sharpness_factors`
   deleted.

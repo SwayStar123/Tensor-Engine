@@ -311,15 +311,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
     (docs/research/feature_softmax_joint_growth.md).
-  - **O30 A sharp softmax's propagated change (2026-12-01).** The own-step change factor is derived
-    (`feature_softmax.OWN_CHANGE_LAW`) under a cotangent independent of p, which any readout's loss breaks, so it
-    reaches no gate; the propagated part (the logits' input changing through the fixed weight) has no derived share or
-    law against p, so `joint_router`'s whole-step rows keep their bound and Muon's ray miss. Next: the cotangent's
-    dependence on p through the readout, and the propagated part. Refused: logits whose use reads no token
-    lookup, logits, weights or a weight that another op, use or the loss reads, weights a route selects on (the MoE
-    case's `delta scores` rows, `WEIGHTS_CHANGE`, O1, stay listed). Muon's own step sits 1.6 SE above its law on
-    width and ray (24 seeds); `joint_router`'s width row (Adam -0.49) sits -0.16 below its own-step factor, not
-    explained.
+  - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width with a
+    conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
+    of p breaks that (a `value` objective on R p keeps it constant in p). Derive the cotangent's dependence on p and the
+    propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
+    miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

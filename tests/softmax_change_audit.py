@@ -1,16 +1,33 @@
-"""A feature softmax's change factor N rms(dp) / rms(ds) under its logits' own step, measured on the shipped path
-against its derived slope (`feature_softmax.change_factor`, `OWN_CHANGE_LAW`). Its planted faults: the law without the
-self term, a step not following its gradient (`tests/plants/softmax_change.py`)."""
+"""An empirical comparison, not a derivation: a feature softmax's change factor F = N rms(dp) / rms(ds) under one step
+of its logits' weight alone, measured on the shipped path (`measured`) against a conditional model (`change_factor`).
+
+The model: per distinct input N i.i.d. N(0, sigma^2) logits at their predicted RMS, the positions' ids uniform,
+positions sharing one input sharing logits; inputs Gaussian of RMS 1, independent across distinct positions; the
+weights' cotangent g i.i.d. Gaussian, independent of p and of the inputs; the logits' gradient J_p g; ds = U x with U
+the transform's executed first step at eps = 0. Its cotangent premise is assumed, not checked: a cross-entropy readout
+of p (as in `joint_router`) makes g depend on p, so the model is conditional there. The change through the logits'
+input (its own change) is outside it. Planted faults: `tests/plants/softmax_change.py`, `tests/plants/refusals_9.py`.
+"""
 from __future__ import annotations
 
-import torch
+import math
+from functools import lru_cache
 
-from tensor_engine import CROSS_ENTROPY, EngineOptimizer, Graph, derive_for, parameterize
+import numpy as np
+import torch
+from scipy.special import softmax as weights
+
+from tensor_engine import CROSS_ENTROPY, DerivationError, EngineOptimizer, Graph, derive_for, parameterize
 from tensor_engine.checks import Fired
-from tensor_engine.primitives.feature_softmax import CHANGE_DRAWS, change_factor, joint_ray
+from tensor_engine.effective_positions import read_scope
+from tensor_engine.primitives import of
+from tensor_engine.primitives.feature_softmax import joint_ray
+from tensor_engine.provenance import init_provenance
+from tensor_engine.step_constants import _executed_first
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss
+from tensor_engine.validate import (BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss,
+                                    param_uses)
 from tests.slope_null import Mean, log_slope
 
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
@@ -18,6 +35,8 @@ SETTINGS = {"base": JOINT_BASE, "batch": 2, "seq": 16}
 RATIOS = (1, 2, 4)
 SEEDS = 24
 BASE_LR = 1e-3          # `validate.measure`'s
+CHANGE_DRAWS = 400      # fixed-seed quadrature draws per size
+CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refused
 
 
 def joint_router() -> Graph:
@@ -91,8 +110,139 @@ def measured(optimizer, axis: str = "width") -> Mean:
 
 
 def own_change_misses(optimizer, axis: str = "width") -> Fired:
-    """Whether `measured` misses the derived slope (`change_factor`, on the same per-seed estimator) beyond their
+    """Whether `measured` misses the model's slope (`change_factor`, on the same per-seed estimator) beyond their
     difference's band (`Mean.within`: the seeds' spread and the quadrature's standard error)."""
     graph, along = swept(joint_router(), axis)
     slope, se = change_factor(graph, optimizer, "p", along, ratios=RATIOS, **SETTINGS)
     return not (measured(optimizer, axis) - Mean(slope, se, CHANGE_DRAWS - 1)).within(0.0)
+
+
+def _built(graph, optimizer, axis: str, *, base: dict, ratios, batch: int, seq: int) -> tuple:
+    """(the derivation, the model at each ratio) of a `validate.measure` run with these settings along ``axis``; refused
+    where a ratio rounds a count, whose rounding a slope over the sizes would read as sharpness."""
+    d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=seq), optimizer)
+    rules, models = _unrefused(parameterize(d, optimizer)), []
+    for r in ratios:
+        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), {}))
+        if rounded := [dim.name for dim in d.graph.dims.values()
+                       if model.ctx.size(dim) != base[dim.name] * dim.size.value(_ratios(axis, r))]:
+            raise DerivationError(f"change_factor: ratio {r} along {axis} rounds the counts of {rounded}")
+        models.append(model)
+    return d, models
+
+
+def _refusal(d, optimizer, op, models, axis: str) -> str | None:
+    """Why the model does not apply to feature softmax ``op``'s logits, None where it does."""
+    logits, over = op.inputs[0], op.attrs["over"]
+    producer = logits.producer
+    param, members = producer.param, [model.ctx.size(over) for model in models]
+    others = [o.kind + " " + o.output.name for o in d.graph.ops if logits in o.inputs and o is not op]
+    others += ["the loss"] * (logits in d.graph.loss_inputs)
+    routes = [o.kind + " " + o.output.name for o in d.graph.ops
+              if op.output in o.inputs and not (of(o).applies_matrix(o) and len(o.inputs) == 1)]
+    routes += ["the loss"] * (op.output in d.graph.loss_inputs)
+    uses = len(param_uses(d.graph, param.name)) if param is not None else 0
+    if min(members) == 1:
+        return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
+    if param is None or len(producer.inputs) != 1 or not of(producer).applies_matrix(producer):
+        return f"{producer.kind} {logits.name} is not one matrix use W x"
+    if others:
+        return (f"its logits {logits.name} are also read by {', '.join(others)}: their gradient is not the softmax's "
+                "backward alone")
+    if uses != 1:
+        return f"its weight {param.name} is read by {uses} uses, whose gradients add"
+    if routes:
+        return (f"its weights are read by {', '.join(routes)}: only a matrix use W p reads them in the model (whose "
+                "cotangent's independence of p is assumed)")
+    if param.group_dims or param.out_dims != (over,) or len(param.in_dims) != 1 or producer.attrs.get("transpose"):
+        return f"its weight {param.name} is not stored ({over.name}, one fan-in dim)"
+    if (why := read_scope(d.graph, producer, {})[1]) is not None:
+        return why
+    if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
+        return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
+    positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
+    group = _own_group(models[0], optimizer, param)
+    if positions.size.get(axis):
+        return f"its uses per step ({positions.size}) grow along {axis}"
+    if group["step"] != "raw" or group["sphere"]:
+        return f"its step is {group['step']}{', on a sphere' if group['sphere'] else ''}, not its transform's raw step"
+    return None
+
+
+def _own_group(model, optimizer, param) -> dict:
+    """The step group of ``param`` (a layered weight's copies share their step)."""
+    return next(g for g in _measuring_param_groups(model, 1.0, BASE_EPS, optimizer=optimizer, base_betas=DEFAULT_BETAS)
+                if g["name"].rsplit("__", 1)[0] == param.name)
+
+
+def change_factor(graph, optimizer, softmax: str, axis: str, **settings) -> tuple[float, float] | None:
+    """The model's least-squares slope along ``axis`` of feature softmax ``softmax``'s change factor under its logits'
+    weight's own first step, and its quadrature SE (`change_factor_slope`), for a `validate.measure` run with these
+    ``settings`` (base, ratios, batch, seq). None where nothing steps the logits; refused where `_refusal` finds the
+    model inapplicable or the SE exceeds `CHANGE_SE_BOUND`."""
+    d, models = _built(graph, optimizer, axis, **settings)
+    op = d.graph.tensors[softmax].producer
+    producer = op.inputs[0].producer
+    param = None if producer is None else producer.param
+    rule = None if param is None else models[0].rules.get(param.name)
+    if producer is None or param is not None and (rule is None or rule.lr is None or param.name in d.unstepped):
+        return None
+    why = _refusal(d, optimizer, op, models, axis)
+    if why is None:
+        members = tuple(model.ctx.size(op.attrs["over"]) for model in models)
+        rms = tuple(math.sqrt(np.mean(np.square(model.predicted_rms(settings["seq"], batch=settings["batch"])[
+            producer.output.name]))) for model in models)
+        fan_in = tuple(math.prod(model.ctx.size(dim) for dim in param.in_dims) for model in models)
+        group, scope = _own_group(models[0], optimizer, param), read_scope(d.graph, producer, {})[0]
+        found = change_factor_slope(members, rms, fan_in, scope.uses, scope.ids, group["transform"], group["betas"],
+                                    tuple(settings["ratios"]))
+        if found[1] > CHANGE_SE_BOUND:
+            why = f"its slope's quadrature SE {found[1]:.3f} exceeds {CHANGE_SE_BOUND}"
+    if why is not None:
+        raise DerivationError(f"change_factor: the change of {op.output.name} under its logits' own step is not "
+                              f"modelled: {why}")
+    return found
+
+
+def _jacobian(p: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """J_p v = p (v - <p, v>) per row: the weights' change from a logit change v."""
+    return p * (v - (p * v).sum(-1, keepdims=True))
+
+
+def _logit_gradient(rng, p: np.ndarray) -> np.ndarray:
+    """One draw of the logits' gradient at weights ``p``: J_p g (J_p symmetric) of g i.i.d. N(0, 1), so it carries p."""
+    return _jacobian(p, rng.standard_normal(p.shape))
+
+
+@lru_cache(maxsize=None)
+def change_draws(members: int, logit_rms: float, fan_in: int, positions: int, ids: int, transform, betas,
+                 draws: int) -> np.ndarray:
+    """(|dp|^2, |ds|^2) per draw under the model, summed over one step's ``positions`` (ids uniform over ``ids``) and the
+    ``members`` weights: ds = U x with U ``transform``'s executed first step on G = Sum_t a_t x_t^T, a the logits'
+    gradient (`_logit_gradient`). Draw k is seeded k at every size."""
+    out = np.empty((draws, 2))
+    for k in range(draws):
+        rng = np.random.default_rng(k)
+        _, at = np.unique(rng.integers(0, ids, positions), return_inverse=True)
+        distinct = at.max() + 1
+        p = weights(rng.standard_normal((distinct, members)) * logit_rms, axis=1)[at]
+        a = np.zeros((distinct, members))
+        np.add.at(a, at, _logit_gradient(rng, p))
+        x = rng.standard_normal((distinct, fan_in))
+        ds = (x @ _executed_first(transform, a.T @ x, betas).T)[at]
+        out[k] = (_jacobian(p, ds) ** 2).sum(), (ds ** 2).sum()
+    return out
+
+
+def change_factor_slope(members, logit_rms, fan_in, positions: int, ids: int, transform, betas,
+                        ratios) -> tuple[float, float]:
+    """The mean over `change_draws` of each draw's least-squares slope over ``ratios`` of log F, and its standard error:
+    the estimator `measured` reads (mean over seeds of per-seed slopes), one draw one seed's positions. The per-draw
+    slope carries any covariance across the sizes."""
+    x = np.log(ratios)
+    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    slopes = 0.0
+    for wi, n, rms, f in zip(w, members, logit_rms, fan_in):
+        draws = change_draws(n, rms, f, positions, ids, transform, betas, CHANGE_DRAWS)
+        slopes = slopes + wi * (math.log(n) + 0.5 * np.log(draws[:, 0] / draws[:, 1]))
+    return float(slopes.mean()), float(slopes.std(ddof=1) / math.sqrt(len(slopes)))

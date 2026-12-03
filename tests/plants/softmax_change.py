@@ -1,4 +1,4 @@
-"""Planted faults of the feature softmax's own change audit (`tests/softmax_change_audit.py`): the derived law with
+"""Planted faults of the feature softmax's own change audit (`tests/softmax_change_audit.py`): the model with
 the self term dropped, and a measured step not following its gradient."""
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from unittest import mock
 import torch
 
 from tensor_engine import ADAM
-from tensor_engine.primitives import feature_softmax
 from tests import softmax_change_audit as audit
 from tests.plants import Plant
 
@@ -21,13 +20,13 @@ def _independent_gradient(rng, p):
 
 
 def _without_self_term():
-    """`own_change_misses` under Adam, its derived law's logits' gradient independent of p (draws recomputed)."""
-    feature_softmax.change_draws.cache_clear()
+    """`own_change_misses` under Adam, its model's logits' gradient independent of p (draws recomputed)."""
+    audit.change_draws.cache_clear()
     try:
-        with mock.patch.object(feature_softmax, "_logit_gradient", _independent_gradient):
+        with mock.patch.object(audit, "_logit_gradient", _independent_gradient):
             return audit.own_change_misses(ADAM)
     finally:
-        feature_softmax.change_draws.cache_clear()
+        audit.change_draws.cache_clear()
 
 
 def _unfollowed_step(groups, name):
