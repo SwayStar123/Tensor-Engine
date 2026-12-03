@@ -1126,6 +1126,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         unsound_along_width, reach, past, below = {}, {}, {}, {}
     else:
         unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+        # the law reads the crossovers applying at ``steps``; a change's step-one ones gate the design
         reach = {key: applying for key, found in derivation.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
         past = derivation.crossed_along("width", ratios, step=steps)

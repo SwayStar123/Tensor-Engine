@@ -388,15 +388,14 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
                 continue
             counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
                       and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
-            shares = {1 if share is None else share.constant
-                      for share in d.params[op.param.name].geometry.routed} or {1}
+            shares = set(d.params[op.param.name].geometry.routed) or {None}
             if len(counts - {None}) > 1 or len(shares) > 1:
-                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
+                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at shares "
                                       f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
-            if len(counts) == 1 and None not in counts | shares:
-                (count,), (share,) = counts, shares
-                moving = any(s is not None and s.scale != ONE for s in d.params[op.param.name].geometry.routed)
-                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents, moving)
+            (share,) = shares
+            if len(counts) == 1 and None not in counts and (share is None or share.constant is not None):
+                (count,) = counts
+                out[op.output.name] = of_read(d.graph, op, init, count, share, data, cotangents)
     if data is not None and (uncounted := sorted(set(data.concentrated) - set(out))):
         raise DerivationError(f"DataLaw.concentrated names {uncounted}, reads left out (an unknown count or exposure)")
     return out

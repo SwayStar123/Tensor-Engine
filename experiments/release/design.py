@@ -40,15 +40,17 @@ def grid(uses, vocab):
 
 MAX_POSITIONS = 128
 START = Design(8, 128, 320)     # the search's first candidate: the grid's top
-DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}    # registered per model (`search`)
+# registered per model (`search` on the hard count's crossovers; with each sign read's step-one law, undetermined until
+# its P_eff is derived (#556) or declared, none certifies)
+DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}
 
 
 def trace_arms(args, arch, widths, layout=None):
     """{arm: (traced, held derivation, gated positions)} of ``arch``'s arms at ``layout`` (default: registered), as
     `coord.main` measures them (`coord.reading`), each sign read's crossover at step one by the P_eff its counts and
-    structure decide (`finite_width.counted`, nothing declared; damping 0, the sign limit), so an undeclared premise
-    leaves its upper end open; an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP, task 102) holds
-    the refusal in the derivation's place, which the certificate reports."""
+    structure decide (`finite_width.counted`, nothing declared; damping 0, the sign limit the design declares), so an
+    undeclared premise leaves its upper end open; an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP,
+    task 102) holds the refusal in the derivation's place, which the certificate reports."""
     derived = {}
     for arm in coord.ARMS:
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,

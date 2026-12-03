@@ -13,6 +13,7 @@ from tensor_engine import effective_positions as ep
 from tensor_engine import finite_width as fw
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, IdScope
 from tensor_engine.errors import DerivationError
+from tensor_engine.param_geometry import Share
 from tests.plants import Plant, guards
 from tests.test_finite_width import SIGN, head, scoped
 
@@ -85,16 +86,16 @@ def _along(axis: str):
 @cache
 def _dense(act: str | None, dropout: bool = False):
     """dense x (32) -> ``act`` (None: none; "gain": times a position embedding's row; "table": times a fixed
-    per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied
-    across x's coordinates; "heads": a dense per-position gain on a heads axis (base 1) copied across a width axis,
-    times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
-    weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each
-    ("split_heads": W read over width / heads, broadcast on heads); "shrink": a dense per-position gain over width /
-    heads copied across 4 heads, times dense features over both, regrouped to 32; "spread": a dense per-position gain
-    over width copied across 4 copies growing with width, times dense features over both, regrouped; "duplicated": x
-    copied into 2 fixed heads, W read over width at each; "rescaled": dense 2 fixed heads, the second doubled
-    (slice, scale, concat), W read over width at each) -> W (width) -> (``dropout``) -> head, 128 uses per step
-    (times W's broadcast heads), derived."""
+    per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied across
+    x's coordinates; "heads": a dense per-position gain on a heads axis (base 1) copied across a width axis, times dense
+    features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense weights (4);
+    "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each ("split_heads":
+    W read over width / heads, broadcast on heads); "shrink": a dense per-position gain over width / heads copied across
+    4 heads, times dense features over both, regrouped to 32; "spread": a dense per-position gain over width copied
+    across 4 copies growing with width, times dense features over both, regrouped; "duplicated": x copied into 2 fixed
+    heads, W read over width at each; "rescaled": dense 2 fixed heads, the second doubled (slice, scale, concat), W read
+    over width at each; "tabled_heads": the same by a fixed per-head table) -> W (width) -> (``dropout``) -> head, 128
+    uses per step (times W's broadcast heads), derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -129,6 +130,9 @@ def _dense(act: str | None, dropout: bool = False):
         gain = g.expand(g.input("s", w, encoding="dense"), (h, w), "copied", new=(0,))
         x = g.reshape(g.mul(gain, g.input("v", (h, w), encoding="dense"), "gained"),
                       (g.dim("hw", width=2, base_size=32),), "regrouped")
+    elif act == "tabled_heads":
+        x = g.scale(g.input("hx", (g.dim("h", base_size=2), d), encoding="dense"), ONE, "tabled")
+        x.producer.attrs.update(table_value=[[1.0], [2.0]], table_rows=1)     # per head, the same at every position
     elif act == "rescaled":
         hx = g.input("hx", (g.dim("h", base_size=2), d), encoding="dense")
         first = g.slice(hx, (g.dim("h0", base_size=1), d), "head0", select={0: (Fraction(0), Fraction(1, 2))})
@@ -141,7 +145,7 @@ def _dense(act: str | None, dropout: bool = False):
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:
         x = g.act(x, act, "act")
-    over = {"duplicated": (d,), "rescaled": (d,), "split_heads": x.dims[1:]}.get(act)
+    over = {"duplicated": (d,), "rescaled": (d,), "tabled_heads": (d,), "split_heads": x.dims[1:]}.get(act)
     h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128, over=over)
     h = g.dropout(h, name="drop") if dropout else h
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
@@ -157,14 +161,18 @@ def _refused(d):
     return ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
+HALF = Share(ONE, Fraction(1, 2))     # a member at half exposure, the same along the ray
+
+
 def _of_read(tokens: int, cotangents=None, skewed: bool = False, concentrated: bool = False,
-             exposure: float = 1.0):
-    """The norm case's read W at ``exposure`` under ``tokens`` uniform token probabilities (its lookup has 256 ids), a
-    ``skewed`` target law (else uniform), the declared ``cotangents`` and W's Gram declared ``concentrated``."""
+             share: Share | None = None):
+    """The norm case's read W at its member's ``share`` (None: dense) under ``tokens`` uniform token probabilities (its
+    lookup has 256 ids), a ``skewed`` target law (else uniform), the declared ``cotangents`` and W's Gram declared
+    ``concentrated``."""
     d = _scoped()
     targets = (0.7, 0.1, 0.1, 0.1) if skewed else None
     law = DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids", concentrated=("W",) * concentrated)
-    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, exposure, law, cotangents)
+    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, share, law, cotangents)
 
 
 PLANTS = {
@@ -179,13 +187,21 @@ PLANTS = {
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense
     # values by dense weights over 4, of tanh of a random linear map of it, of x copied into fixed heads W reads at
-    # each (duplicated uses), of fixed heads the graph scales unevenly (a join); clean: of dense data itself
+    # each (duplicated uses), of fixed heads the graph scales unevenly (a join, a table); clean: of dense data itself
     "tensor_engine.effective_positions:refused": tuple(
         Plant(lambda d=d: _refused(d()), lambda: _refused(_dense(None)))
         for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
                   lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("shrink"),
                   lambda: _dense("linear"), lambda: _dense("mix"), lambda: _dense("duplicated"),
-                  lambda: _dense("rescaled"))),
+                  lambda: _dense("rescaled"), lambda: _dense("tabled_heads"))),
+    # faults: a join of a doubled head beside another, a fixed per-head table, a parameter's read; clean: a split
+    # reshape (one input), a product whose axes all link
+    "tensor_engine.effective_positions:_rescales": tuple(
+        Plant(lambda f=f: ep._rescales(f()), lambda: ep._rescales(_op(_dense("split"), "split")))
+        for f in (lambda: _op(_dense("rescaled"), "joined"), lambda: _op(_dense("tabled_heads"), "tabled"),
+                  lambda: _op(_dense(None), "W"))) + (
+        Plant(lambda: ep._rescales(_op(_dense("rescaled"), "joined")),
+              lambda: ep._rescales(_op(_dense("heads"), "gained"))),),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,
@@ -193,7 +209,7 @@ PLANTS = {
     # routed member; clean: over 256, undeclared
     "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), {
         (128,): DerivationError, (256, SIGN_LAW): ValueError, (256, ep.ISOTROPIC_COTANGENTS, True): DerivationError,
-        (256, None, False, True): DerivationError, (256, None, False, True, 0.5): DerivationError}),
+        (256, None, False, True): DerivationError, (256, None, False, True, HALF): DerivationError}),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

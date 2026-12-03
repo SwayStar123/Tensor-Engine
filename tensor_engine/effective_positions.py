@@ -27,6 +27,8 @@ from .index_maps import position_map
 from .primitives import differs_at_init, of
 from . import lineage
 from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
+from .exponents import ONE
+from .param_geometry import Share
 from .primitives.base import PARAM
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
@@ -276,15 +278,20 @@ def refused(graph, op, init: dict) -> str | None:
 
 
 def _rescales(op) -> str | None:
-    """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter (its init entries), or it
-    assembles an output axis from several inputs side by side (no input linked to it, `Primitive.axis_links`), each
-    part through its own ops. Conservative: equal parameter entries or equally scaled parts also fire."""
+    """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter (its init entries), it is
+    entrywise but not one fixed scalar function at every place (a table, a buffer or randomness:
+    `Primitive.scalar_function`), or it assembles an output axis from several inputs side by side (no input linked to
+    it, `Primitive.axis_links`), each part through its own ops. Conservative: equal entries or parts also fire."""
+    rule = of(op)
     if op.param is not None:
         return f"{op.output.name} reads the parameter {op.param.name}"
-    links = of(op).axis_links(op)
-    if len(op.inputs) > 1 and (joined := next((dim for k, dim in enumerate(op.output.dims) if not any(
-            slot[0] == "in" for group in links if ("out", k) in group for slot in group)), None)):
-        return f"{op.output.name} assembles {joined.name} from {len(op.inputs)} inputs side by side"
+    if rule.elementwise and rule.scalar_function(op) is None:
+        return f"{op.output.name} is entrywise but no fixed scalar function (a table, buffer or randomness)"
+    if len(op.inputs) > 1:
+        links = rule.axis_links(op)
+        if joined := next((dim for k, dim in enumerate(op.output.dims) if not any(
+                slot[0] == "in" for group in links if ("out", k) in group for slot in group)), None):
+            return f"{op.output.name} assembles {joined.name} from {len(op.inputs)} inputs side by side"
     return None
 
 
@@ -347,13 +354,14 @@ def _noted(law: EffectivePositions, downstream: str | None) -> EffectivePosition
         "cotangent premise not established", f"the law's cotangent premise is stated, not established: {downstream}")))
 
 
-def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw | None,
-            cotangents: Stated | None = None, member: bool = False) -> EffectivePositions:
-    """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s) from structure and the
+def of_read(graph, op, init: dict, positions: int, share: Share | None, data: DataLaw | None,
+            cotangents: Stated | None = None) -> EffectivePositions:
+    """The read ``op``'s P_eff over ``positions`` uses per step at its member's ``share`` (None: dense; a share below
+    one at the base or moving along the ray: a routed member, read at the base's exposure) from structure and the
     user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
     covered lookup read's collision count (`collisions`) or bracket, a dense read's T where its Gram concentration is
     declared and not `refused`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
-    zero set; ``member``: a routed member whose share moves along the ray, whatever its base ``exposure``."""
+    zero set."""
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
     targets = None if data is None or data.targets_filled else data.targets
@@ -366,7 +374,8 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
         "declared cotangent law", f"declared by the user, not established by structure: {cotangents.name}")
     # white cotangents at a uniform target law are isotropic; the routed cap also needs the uses' mean energy
     # independent of their count M, which white cotangents leave open unless M is fixed (exposure 1 along the ray)
-    member = member or exposure < 1
+    exposure = 1.0 if share is None else float(share.constant)
+    member = share is not None and (share.constant < 1 or share.scale != ONE)
     white = cotangents is WHITE_COTANGENTS and targets is not None and not skewed
     isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or white and not member else None
     against = "; ".join(filter(None, (downstream, "no target law is declared" if targets is None else None,

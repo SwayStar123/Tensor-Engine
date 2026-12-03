@@ -70,7 +70,7 @@ def test_no_llama_design_certifies_while_its_sign_reads_step_one_law_is_undeterm
     records = design.certificate(design.trace_arms(ARGS, "llama", WIDTHS), WIDTHS, coord.STEPS)
     assert records and all(r["reasons"][0].startswith(undetermined) for r in records)
     found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
-    assert found is None and tried == [(design.START, tried[0][1]), (None, tried[1][1])]
+    assert found is None and [layout for layout, _ in tried] == [design.START, None]
     assert tried[0][1].startswith(undetermined) and tried[1][1].startswith("undetermined: crossovers without an upper")
 
 
@@ -345,9 +345,9 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
 
 def test_a_changes_row_is_refused_where_its_step_one_law_meets_past_the_smallest_width():
     """A change through ten steps includes step one: a read whose past-step-one (hard count) crossover sits at 1 / 4 of
-    the smallest width while its declared step-one law meets at 2.5 x it (P_eff below the routed count; Codex: fan
-    pi against 5 pi / 2 - 1) is reached by both (`design._reaches`) and refused on the later one, the law reading the
-    past-step-one one alone."""
+    the smallest width while its declared step-one law meets at 2.5 x it (P_eff above the routed count under
+    non-isotropic cotangents: two fixed heads, P_eff 5, fan 5 pi / 2 - 1 against pi) is reached by both
+    (`design._reaches`) and refused on the later one, the law reading the past-step-one one alone."""
     from types import SimpleNamespace
     from tensor_engine import Mono
     from tensor_engine.assumptions import Stated

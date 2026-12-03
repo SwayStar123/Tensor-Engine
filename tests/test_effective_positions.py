@@ -2,6 +2,7 @@
 over exhaustively enumerated id assignments, its own certified bracket and a seeded Gaussian draw."""
 import itertools
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -10,6 +11,8 @@ from scipy.integrate import quad
 from tensor_engine import effective_positions as ep
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import INDEPENDENT_TOKENS
+from tensor_engine.exponents import ONE
+from tensor_engine.param_geometry import Share
 from tests import bands
 
 
@@ -608,15 +611,15 @@ def test_a_gram_concentration_is_declared_only_as_a_tuple_on_a_dense_read():
     it does not decide, is refused rather than dropped."""
     from tensor_engine import provenance
     from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense, _op, _scoped
+    from tests.plants.refusals_13 import HALF, _dense, _op, _scoped
     with pytest.raises(ValueError, match="not a tuple of read names"):
         DataLaw(concentrated="W")
     d = _dense(None)
     with pytest.raises(DerivationError, match="declared on a routed member"):
-        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 0.5, DataLaw(concentrated=("W",)))
+        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, HALF, DataLaw(concentrated=("W",)))
     d = _scoped()
     with pytest.raises(DerivationError, match="declared on a lookup read"):
-        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0, DataLaw(concentrated=("W",)))
+        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, None, DataLaw(concentrated=("W",)))
 
 
 def test_refused_catches_a_declared_concentration_through_a_per_position_gain_or_mixed_weights():
@@ -652,11 +655,14 @@ def test_refused_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
 
 
 def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
-    """Two fixed heads, the second doubled by slice, scale and concat, one Linear over width at each: the Gram of a
-    position's two uses tends to diag(1, 4) (white cotangents: P_eff 5/3, not T = 2), a gain of the graph's own that
-    no data declaration covers: refused (`_rescales`), the read deciding P_eff >= 1 only."""
+    """Two fixed heads, the second doubled by slice, scale and concat or by a fixed per-head table (constant over the
+    positions, so `PositionMap.rows` 1), one Linear over width at each: the Gram of a position's two uses tends to
+    diag(1, 4) (white cotangents: P_eff 5/3, not T = 2), a gain of the graph's own that no data declaration covers:
+    refused (`_rescales`), the read deciding P_eff >= 1 only."""
     assert "joined assembles hh from 2 inputs side by side" in _refused("rescaled")
-    assert _read("rescaled").span == (0.0, 1.0)
+    assert "tabled is entrywise but no fixed scalar function" in _refused("tabled_heads")
+    for kind in ("rescaled", "tabled_heads"):
+        assert _read(kind).span == (0.0, 1.0)
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
 
 
@@ -681,7 +687,8 @@ def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():
     uniform = DataLaw(targets=(0.1,) * 10)
 
     def read(exposure, cotangents):
-        return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 2, exposure, uniform, cotangents)
+        share = None if exposure == 1 else Share(ONE, Fraction(exposure))
+        return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 2, share, uniform, cotangents)
     assert (0.5 * 1 / 1 + 0.5 * 4 / 2) / (0.5 * 1 + 0.5 * 4) == pytest.approx(3 / 5)
     assert 1 / (3 / 5) > 1 / ep.routed(2, 0.5).inverse     # P_eff 5/3 above the cap 4/3
     member = read(0.5, ep.WHITE_COTANGENTS)
