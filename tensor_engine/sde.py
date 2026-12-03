@@ -100,11 +100,10 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         try:
             scheduled = schedule(data, group, betas=betas, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
-            if betas is not None:
-                scheduled = replace(scheduled, decided=(*scheduled.decided, base_betas_record(betas)))
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
-        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
+        bound = () if betas is None else (base_betas_record(betas),)
+        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled, decided=scheduled.decided + bound)
     return result
 
 
@@ -364,8 +363,8 @@ SPECTRAL_MEAN_INSIDE_NOISE = Stated(
 )
 BASE_BETAS_READ = Stated(
     "base betas read",
-    "A schedule derived at given base betas reads its fixed clocks' filters at them (a fixed filter's sums and side, "
-    "its taps' signs): it holds at those betas.",
+    "A schedule derived with base betas is bound to them: its fixed clocks' filters may have been read there (a "
+    "fixed filter's sums and side, its taps' signs).",
 )
 FIXED_MEAN_DRIFT = Stated(
     "fixed-memory mean-dominated drift",
@@ -1021,16 +1020,16 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     if isinstance(sums, str):
         head = ("A fixed filter's first moment is mean-dominated above A/sigma = sqrt(S2) / S1, a threshold not "
                 f"evaluated ({sums})")
-        if scale.noise_asserted and _dc_gain_positive(data):
-            return False, Stated(FILTERED_DOMINANCE, f"{head}; {asserted}."), None, None
+        if scale.noise_asserted:
+            premise = Stated(FILTERED_DOMINANCE, f"{head}; {asserted}.")
+            if _dc_gain_positive(data):
+                return False, premise, None, None
+            return None, premise, None, (f"its fixed filter's DC gain is not certified positive ({sums}), so no "
+                                         "descent is derived on either side")
         if per_step_mean and _squared_weight_ratio(data, (Mono(), Mono()), betas)[1] is False:
             return True, Stated(FILTERED_DOMINANCE, f"{head}; its taps are nonnegative at every base beta, so S1 >= "
                                 "sqrt(S2) and its mean dominates wherever the per-step mean does (`two-moment "
                                 "dominance`)."), None, None
-        if scale.noise_asserted:
-            return None, Stated(FILTERED_DOMINANCE, f"{head}; {asserted}."), None, (
-                f"its fixed filter's DC gain is not certified positive ({sums}), so no descent is derived on either "
-                "side")
         return None, Stated(FILTERED_DOMINANCE, f"{head}: its side is not decided."), None, (
             f"its fixed filter's side is not decided ({sums}): it is read from its exact sums or the caller's "
             "assertion (`TrainingScale.noise_dominated`)" if reads_side else None)
@@ -1066,8 +1065,8 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
         side, error = scale._dominant("filtered first moment", step_noise, factors)
         mean = None if error else side == scale.mean_gradient
         decided = (f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at the corners of the stated "
-                   "ranges (an axis with a one-point range is held there: no transfer along it is checked); a build "
-                   "outside them is not checked, at derivation or at render")
+                   "ranges only (an axis with a one-point range is held there: no transfer along it is checked); "
+                   "a build outside them is not checked, here or at render")
         if not error and not any(low < high and moves.get(axis) for axis, low, high in scale.axis_ranges):
             mean, error = None, ("filtered first moment: its side is checked at one point only (every range its "
                                  "A/sigma moves along is one point); state the ranges the transfer covers "
