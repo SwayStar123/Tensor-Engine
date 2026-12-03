@@ -22,7 +22,7 @@ from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inheri
 from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.validate import (ShippedModel, UserModule, _checked_mode, _configuration, _Entries, _on_base_build,
-                                   _Same, divisor_rows, floor_branch, upstream_floor_rows)
+                                   _Same, divisor_rows, floor_branch, premise_readings, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
@@ -116,6 +116,13 @@ def _upstream(input_factor: float):
     d = derive_for(eps._premised(input_factor), ADAM)
     return upstream_floor_rows(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
                                seeds=eps.SEEDS)
+
+
+def _readings(input_factor: float):
+    """`premise_readings` of `_upstream`'s model: h's rows refute its premise at ``input_factor`` 1e-5."""
+    d = derive_for(eps._premised(input_factor), ADAM)
+    return premise_readings(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
+                            seeds=eps.SEEDS)
 
 
 def _logit_range(**options):
@@ -269,6 +276,10 @@ PLANTS = {
                                             Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),
                                                   raises=ValueError)),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:premise_readings": Plant(
+        lambda: _readings(1e-5), lambda: _readings(1.0),
+        fired=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].refuted == ("h",),
+        silent=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].confirmed),
     "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
                                                    raises=ValueError),
     "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),

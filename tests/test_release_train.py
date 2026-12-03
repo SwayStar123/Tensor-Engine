@@ -40,7 +40,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import PREMISE_CHECKS, NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
@@ -1639,9 +1639,9 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     """DeepSeek-V4.1 traced at 4 and 8 experts (base 4) with its reference at 8, as the release sweep's is: each routed
     eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
     target (256) both lie in over the reference run's steps, so it admits the expert-count transfer. At the width
-    target the routed rules are refused only by the mHC norms' unconfirmed premised ends (the refusal test below); at
-    the reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves
-    the region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
+    target the routed rules are refused only by the mHC norms' premised ends, given no evidence (the premise test
+    below); at the reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the
+    target leaves the region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
     (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
     8 ln(N T / eta)."""
     from tensor_engine.exponents import joint
@@ -1682,22 +1682,31 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
-def test_deepseek_refuses_its_width_targets_until_its_premised_norm_locations_are_confirmed(tmp_path):
-    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream (its encoder's and, from its output, its
-    decoder's) and the compressor pool: each eps-free end is located under its premises (the Sinkhorns' logit ranges,
-    the upstream floored rows above eps; `PastCrossover.premise`). The harness confirms none, so a width target past
-    the base build refuses; with every premise confirmed, no rule refuses there."""
-    from tensor_engine.parameterization import STEP_FIELDS, require_branch
-    cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
+@pytest.mark.parametrize("check", [None, *PREMISE_CHECKS])
+def test_deepseek_applies_its_width_target_once_the_harness_confirms_its_premises(tmp_path, monkeypatch, check):
+    """DeepSeek-V4.1's kv, c and global kv norms read the mHC streams and the compressor pool: each eps-free end is
+    located under its premises (`PastCrossover.premise`). The harness reads every premise check they name on its builds
+    (`arms.premises_confirmed`), so the width target applies; one check's reading refuted (``check``, planted on its
+    real reading) refuses the build, naming the sites it refutes."""
+    from tensor_engine import validate
+    from tensor_engine.validate import CheckReading
+    cfg, _ = _tiny_config(tmp_path, f"deepseek-premises-{check}", "deepseek", width=128)
     traced, _, rules = arms.engine(cfg)
     ends = [p for rule in rules.values() for p in rule.past_crossover if p.tail is None]
-    assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.tail is not None)
     assert {p.tensor for p in ends} == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight",
                                         "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
     assert all(p.at is not None and p.premise for p in ends)
-    with pytest.raises(DerivationError, match="located under the premises of"):
+    if check is None:
+        _, _, info = build(cfg)
+        assert {s for p in ends for s in p.premise} <= info["confirmed"]
+        return
+    real, refuted = validate.PREMISE_READINGS[check], []
+
+    def planted(model, **options):
+        reading = real[0](model, **options)
+        refuted.extend(reading.margins)
+        return CheckReading({site: (0.0,) for site in reading.margins}, reading.unmeasured, reading.partial)
+    monkeypatch.setitem(validate.PREMISE_READINGS, check, (planted, real[1]))
+    with pytest.raises(DerivationError, match="located under the premises of") as error:
         build(cfg)
-    tuned, at = (traced.ratios(scale, set()) for scale in (arms.tuned_scale(cfg), arms.target_scale(cfg)))
-    confirmed, steps = frozenset(s for p in ends for s in p.premise), arms.reference_run(cfg)
-    for rule in rules.values():
-        require_branch(rule, at, ("multiplier", "init_std", *STEP_FIELDS), confirmed, tuned, steps)
+    assert refuted and any(site in str(error.value) for site in refuted), (refuted, error.value)

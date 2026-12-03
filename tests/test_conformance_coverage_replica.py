@@ -252,31 +252,69 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
     assert named == failed, problems
 
 
-@pytest.mark.parametrize("model", MODELS)
-def test_width_targets_apply_on_their_builds_evidence(model):
-    """At 2x and 4x the base width (every other axis at its base) every rule applies every coefficient
-    (`require_branch`) with the evidence of the user's module built there (`UserModule` ``scale``): the premises its
-    locations rest on (`upstream_floor_rows`) and each divisor's own rows (`divisor_rows`); without it a rule
-    refuses."""
-    from tensor_engine.errors import DerivationError
-    from tensor_engine.parameterization import COEFFICIENTS, require_branch
-    from tensor_engine.validate import UserModule, divisor_rows, upstream_floor_rows
+WIDTH_TARGETS = (8, 16, 32)     # the release demo's width targets over the base
+
+
+@functools.cache
+def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict, frozenset]:
+    """``model``'s premise readings (`premise_readings`, base values' on the base build) and the evidence a target at
+    ``ratio`` x the base width may pass (`require_branch`): their held premises and each divisor's own rows
+    (`divisor_rows`). ``planted``: that check's reading refuting its first site (margins 0)."""
+    from tensor_engine.validate import CheckReading, UserModule, divisor_rows, premise_readings
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
-    for ratio in (2, 4):
-        scale = {"width": traced.bases["width"] * ratio}
-        target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
-                            inputs_are_data=True, scale=scale)
-        held = upstream_floor_rows(target).held | divisor_rows(target).held
-        ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
-        refused = 0
-        for rule in rules.values():
+    target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
+                        inputs_are_data=True, scale={"width": traced.bases["width"] * ratio})
+    readings = premise_readings(target, dataclasses.replace(target, scale=None))
+    if planted is not None:
+        reading = readings[planted]
+        site = min(reading.margins)
+        readings[planted] = CheckReading({**reading.margins, site: (0.0,)}, reading.unmeasured, reading.partial)
+        assert readings[planted].refuted == (site,)
+    held = frozenset().union(*(r.held for r in readings.values()), divisor_rows(target).held)
+    return readings, held
+
+
+def _refusals(model: str, ratio: int, held: frozenset) -> list[str]:
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import COEFFICIENTS, require_branch
+    traced, _, rules = derived(model)
+    ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
+    found = []
+    for rule in rules.values():
+        try:
             require_branch(rule, ratios, COEFFICIENTS, held)
-            try:
-                require_branch(rule, ratios, COEFFICIENTS)
-            except DerivationError:
-                refused += 1
-        assert refused, f"{model} at {ratio}x: no rule needs the build's evidence"
+        except DerivationError as error:
+            found.append(str(error))
+    return found
+
+
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("ratio", WIDTH_TARGETS)
+def test_width_targets_apply_once_their_premises_hold(model, ratio):
+    """At ``ratio`` x the base width (every other axis at its base) each premise check the derivation's located
+    crossovers name holds (`premise_readings`), and with that evidence and each divisor's own rows every rule applies
+    every coefficient (`require_branch`); without it the rules resting on it refuse."""
+    readings, held = _evidence(model, ratio)
+    assert all(r.confirmed for r in readings.values()), {check: (r.refuted, dict(r.unmeasured), dict(r.partial))
+                                                         for check, r in readings.items()}
+    assert _refusals(model, ratio, held) == []
+    assert _refusals(model, ratio, frozenset()), f"{model} at {ratio}x: no rule needs the build's evidence"
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_a_refuted_premise_refuses_the_locations_resting_on_it(model):
+    """Per premise check the derivation names, its first site refuted (planted on the real reading) leaves it
+    unconfirmed: the rules whose locations rest on it refuse at the widest target, naming it."""
+    readings, _ = _evidence(model, WIDTH_TARGETS[-1])
+    if not readings:
+        pytest.skip(f"{model}: no location rests on a premise")
+    for check in readings:
+        planted, held = _evidence(model, WIDTH_TARGETS[-1], check)
+        (site,) = planted[check].refuted
+        refusals = _refusals(model, WIDTH_TARGETS[-1], held)
+        assert refusals and all("located under the premises of" in r for r in refusals), refusals
+        assert any(site in r for r in refusals), (check, site, refusals)
 
 
 @pytest.mark.parametrize("model", MODELS)

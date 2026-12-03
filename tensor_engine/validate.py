@@ -4927,6 +4927,21 @@ def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first
 
 pool_output_floor.checks = CHECKS[pool_output_floor.__name__]
 
+# each premise check (`assumptions.PREMISE_CHECKS`) and whether it reads the base build (its premise is about the base
+# value a location is placed from) rather than the build a target applies at (`parameterization.require_branch`)
+PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RANGE_CHECK: (sinkhorn_logit_range, True),
+                    POOL_OUTPUT_CHECK: (pool_output_floor, True)}
+
+
+def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
+                     seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
+    """Per check a premised location of ``model``'s derivation names (`_premised`), its reading on the build its
+    premise is about: ``model``'s, or ``base`` (the base build; None: ``model``'s) for a base value's. Their held
+    sites are what ``model``'s build may pass as ``confirmed`` (`parameterization.require_branch`)."""
+    checks = sorted({p.check for found in _premised(model.derivation).values() for p in found})
+    return {check: PREMISE_READINGS[check][0](base or model if PREMISE_READINGS[check][1] else model, seeds=seeds,
+                                              first_seed=first_seed) for check in checks}
+
 
 def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckReading:
     """Per source of a ``check`` premise a location rests on, each seed's smallest ratio, over every tensor introducing

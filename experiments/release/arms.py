@@ -38,7 +38,7 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
 from tensor_engine.torch_optim import ENGINE_OBJECT_KEYS
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import UserModule, module_conformance, premise_readings
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
@@ -81,20 +81,35 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
+    confirmed = premises_confirmed(cfg, scale)
     with reference_executors(model):
-        traced.init_(model, rules, scale)
+        traced.init_(model, rules, scale, confirmed=confirmed)
     info = {
         "traced": traced,
         "derivation": derivation,
         "rules": rules,
         "stated": [str(item) for item in derivation.stated],
+        "confirmed": confirmed,
+        "reference_confirmed": premises_confirmed(cfg, tuned_scale(cfg)),
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
     with reference_executors(model):
         traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
-                                 seq_len=cfg.seq)
+                                 seq_len=cfg.seq, confirmed=confirmed)
     return info
+
+
+def premises_confirmed(cfg, scale) -> frozenset[str]:
+    """The premises the engine's located crossovers rest on that hold at ``scale``'s build (`validate.premise_readings`
+    on the traced builder; its example ids read as the data's: at init a lookup's rows are draws whatever the ids). One
+    refuted or unread is not confirmed, so the rules resting on it refuse there, naming its location's premises."""
+    traced, derivation, rules = engine(cfg)
+    builder, example = _builders(_engine_key(cfg))
+    at = {axis: size for axis, size in scale.items() if axis in traced.build_axes}
+    module = UserModule(builder, example, traced, derivation, rules, inputs_are_data=True, scale=at)
+    readings = premise_readings(module, replace(module, scale=None))
+    return frozenset().union(*(reading.held for reading in readings.values()))
 
 
 @contextlib.contextmanager
@@ -123,7 +138,8 @@ def make_groups(cfg, model, info):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
                                      reference=tuned_scale(cfg), stock=True, optimizer=ADAM,
-                                     base_steps=reference_run(cfg))
+                                     base_steps=reference_run(cfg), confirmed=info["confirmed"],
+                                     reference_confirmed=info["reference_confirmed"])
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)
