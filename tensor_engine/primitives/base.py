@@ -1826,6 +1826,19 @@ def lower_premises(op: Op, graph) -> frozenset:
     return frozenset().union(*(b.premises for x in op.inputs if (b := premised_base(x, graph)) is not None))
 
 
+def introduced_premises(t: Tensor, graph) -> frozenset:
+    """The premises ``t``'s `premised_base` rests on through its producer's own rule: those the rule gives on its
+    inputs' premised readings stripped of theirs (not one an input's value carries forward)."""
+    from . import of
+    base, op = premised_base(t, graph), t.producer
+    rule = None if op is None else of(op)
+    if base is None or not isinstance(rule, BaseValue):
+        return frozenset()
+    read = [premised_base(x, graph) for x in op.inputs]
+    own = rule.base_value(op, [None if b is None else b._replace(premises=frozenset()) for b in read], graph)
+    return frozenset() if own is None else base.premises & own.premises
+
+
 def _input_base(t: Tensor) -> Base | None:
     """A graph input's RMS: a lookup encoding holds one entry 1 among its size (None: a size not declared); dense
     data's scale is the open base constant 1."""

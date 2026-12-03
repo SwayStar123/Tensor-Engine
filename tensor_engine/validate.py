@@ -71,8 +71,8 @@ from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, me
 from .parameterization import Gauge, MultiplierFree, Rule, factor_branches, parameterize
 from .index_maps import position_map
 from .primitives import of
-from .primitives.base import (Premise, branch_stated, floor_bound, lower_premises, other_eps, premised_base,
-                              weights_logits)
+from .primitives.base import (Premise, branch_stated, floor_bound, introduced_premises, lower_premises, other_eps,
+                              premised_base, weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import eps_selections, selects_every_member
 from .rules import reselects, update_gains
@@ -4623,7 +4623,7 @@ pool_output_floor.checks = CHECKS[pool_output_floor.__name__]
 
 def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckReading:
     """Per source of a ``check`` premise a location rests on, each seed's smallest ratio, over every tensor introducing
-    it (its `premised_base` rests on it, no input of its producer's does) at each execution on the base build, of the
+    it (`introduced_premises`: each premised value its own obligation) at each execution on the base build, of the
     executed RMS to that premised value, and of the RMS of the mean over the dims the reading keeps a mean over (its
     ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the tensor's first
     consumer; one with no consumer, or a mean over a dim its layout does not place, is unmeasured; an execution of
@@ -4634,9 +4634,7 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     unmeasured: dict[str, str] = {}
     for t in graph.tensors.values():
         base = premised_base(t, graph)
-        upstream = set() if t.producer is None else {
-            p for x in t.producer.inputs if (b := premised_base(x, graph)) is not None for p in b.premises}
-        for p in set(sources) & (set() if base is None else base.premises) - upstream:
+        for p in set(sources) & introduced_premises(t, graph):
             consumer = next((op for op in graph.ops if t in op.inputs), None)
             layout = layout_of(t) or ("batch", "positions", *t.dims)
             if consumer is None or (missing := [d.name for d in base.mean_over if d not in layout]):
