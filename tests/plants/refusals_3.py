@@ -483,10 +483,10 @@ def _peak(fault: str | None):
         grown = {} if fault == "no gradient" else {p: onset.Estimate(g + Mono.of(width=1)) for p, g in peak.items()}
         raise onset.Overstep(grown, "planted over-step")
 
-    def refusing(derivation, optimizer, damping, start, peak, aligned):
+    def refusing(derivation, optimizer, damping, start, peak, open_slices, aligned):
         if not aligned:
             raise onset.InvalidState("planted refusal")
-        return recurrence(derivation, optimizer, damping, start, peak, aligned)
+        return recurrence(derivation, optimizer, damping, start, peak, open_slices, aligned)
     patched = {None: (), "no gradient": ("orders", over_stepping), "every round": ("orders", over_stepping),
                "refused": ("_recurrence", refusing)}[fault]
     with mock.patch.object(onset, *patched) if patched else contextlib.nullcontext():
