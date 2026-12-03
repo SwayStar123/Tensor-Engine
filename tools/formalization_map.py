@@ -1020,9 +1020,9 @@ ASSUMPTION_DISPOSITIONS = {
                                           "use vectors'; ungated while its definition is open (todo O33)"),
     "rank-one norm at a side's kurtosis": ("approximation, enclosed — one use's squared norms have their mean "
                                            "and variance from each side's kurtosis (coordinates' squares "
-                                           "uncorrelated); the Gamma read at them and every law's moment lie "
-                                           "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
-                                           "in Lean"),
+                                           "uncorrelated; a declared tie refuses); the Gamma read at them and "
+                                           "every law's moment lie inside `spectral_law.moment_bounds`' two-moment "
+                                           "enclosure (Lyapunov), not in Lean"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction (Gaussian forms on "
                                             "any sides), to leading order "

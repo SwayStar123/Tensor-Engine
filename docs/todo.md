@@ -263,7 +263,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       apart for every optimizer, Adam included: resolve that scale, then add the fixture).
     - A rank-one gradient's norm off the Gaussian law: on one use a side is read at its kurtosis, a Gamma inside its
       two-moment enclosure (`KURTOSIS_NORM`; the ends are (kurt - 1) / 2n apart at the gain, 12% a side for Laplace
-      at 16), tighter only with more of the side's law; over several uses or under a probe spectrum it refuses. A
+      at 16), tighter only with more of the side's law; over several uses, under a probe spectrum or where the
+      law ties the side's coordinates (`step_constants.tied`: their squares correlated) it refuses. A
       value above a bulk still reads Gaussian forms on any sides (`ISOLATED_VALUE`): refusing it too refuses Muon,
       Shampoo and SOAP on every nonlinear fixture at batch 8 (14 tests of `tests/test_step_constants_*`). Decide.
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E

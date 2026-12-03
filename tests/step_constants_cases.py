@@ -2377,6 +2377,46 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
                 gaussian_sides(lookup, "a reading")
 
 
+def _tied_squares() -> tuple[dict, ...]:
+    """What a law declares of a side's coordinates that `step_constants.tied` reads as a tie between their squares."""
+    from tensor_engine.along import Along
+    from tensor_engine.step_constants import SCALED_ROWS, PointMass
+    return ({"row_atom": PointMass(0.5, zero=True)}, {"row": SCALED_ROWS}, {"row": frozenset({"d"})}, {"gated": True},
+            {"value": np.ones(16)}, {"along": None}, {"along": Along(cov=np.ones((16, 16)))})
+
+
+TIED_SQUARES = _tied_squares()
+
+
+def test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties():
+    """`KURTOSIS_NORM` reads a side's squares as uncorrelated. 16 signs times one shared scale, 0 or sqrt 2 (a rows'
+    atom, kurtosis 2), have mean norm sqrt(1/2) of the RMS one, under the lower end the kurtosis gives for
+    independent coordinates ((1 + 1/16)^(-1/2)): every declared tie (`TIED_SQUARES`) is refused, on either side and
+    on a lookup's one live column; the same statistics without one are enclosed."""
+    from tensor_engine.spectral_law import moment_bounds
+    from tensor_engine.step_constants import (GradientLaw, Stat, StepContext, dense_columns, gain_bounds,
+                                              gradient_spectrum, lookup_columns)
+    scaled = {"kurt": 2.0, "abs_mean": math.sqrt(0.5)}
+    fixed = Stat(1.0, kurt=1.0)
+
+    def law(signals, inputs):
+        return GradientLaw(16, dense_columns(16, 1, inputs), 1.0, signals, 1.0, True, inputs,
+                           context=StepContext(None, 1, 1, tracked=frozenset()))
+    rng = np.random.default_rng(0)
+    draws = 4 * math.sqrt(2) * (rng.random(200_000) < 0.5)          # ||x|| of the shared scale's draws
+    lower, upper = (end / 16 for end in gain_bounds(law(fixed, Stat(1.0, **scaled)), 0.5))
+    assert (lower, upper) == pytest.approx((moment_bounds(16.0, 0.5)[0], 1.0))
+    assert draws.mean() / 4 + bands.z() * draws.std(ddof=1) / (4 * math.sqrt(draws.size)) < lower
+    for mark in TIED_SQUARES:
+        tie = Stat(1.0, **scaled, **mark)
+        for read in (law(fixed, tie), law(tie, fixed),
+                     GradientLaw(16, lookup_columns([1] + [0] * 15, tie), 1.0, tie, 1.0, True)):
+            with pytest.raises(FirstStepRefused, match="ties their coordinates.*Gaussian premise contradicted"):
+                gradient_spectrum(read)
+        with pytest.raises(FirstStepRefused, match="ties their coordinates"):
+            gain_bounds(law(fixed, tie), 0.5)
+
+
 def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     """One use: ||G||_F = |k| ||delta|| ||x||, each norm its own side's. Gaussian sides read chi means
     (`GAUSSIAN_USES`), one magnitude a fixed norm, any other side a Gamma at its squared norm's mean and variance,
