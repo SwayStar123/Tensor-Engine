@@ -82,7 +82,7 @@ structure OpInfo where
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
   selectsAll : Bool := false         -- route: k = N at every size (`route._exposure`)
   wholePairs : Bool := false         -- the pair counts are the unrestricted scores' own (no mask or read narrowed them)
-  axesMatch : Bool := false          -- attrs.get("axes_match"): no operand broadcast over a contracted axis
+  axesMatch : Bool := false          -- attrs.get("axes_match"): no positions summed beyond a contracted axis
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false

@@ -226,8 +226,8 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
   A sum read aligned reads `attend_backward_{values,probs}_aligned`: the same whole-tensor bounds (ms(dp) ≤ S D²
-  ms(g) ms(v)) under the same slice and `whole_pairs` guards (the weights' gradient: no operand broadcast over the
-  other's keys, `axes_match`)
+  ms(g) ms(v)) under the same slice and `whole_pairs` guards (the weights' gradient: no positions summed beyond
+  the derived key axis, `axes_match`)
 - [x] mul / gain / residual / expand backward
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)

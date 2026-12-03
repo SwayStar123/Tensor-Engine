@@ -32,10 +32,11 @@ from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
-from tensor_engine.primitives.base import per_entry_support
+from tensor_engine.primitives.base import own_counts, per_entry_support
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
+from tensor_engine.primitives.softmax import causal_narrows
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
@@ -46,7 +47,7 @@ from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, Secon
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
-from tests.test_claims_attention import _one_key_attention, _sequence_attention
+from tests.test_claims_attention import _one_key_attention, _op, _rectangular, _sequence_attention
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -587,11 +588,24 @@ def _stacked_support():
     return per_entry_support(y.producer, frozenset(y.producer.attrs))
 
 
+def _causal_narrows(graph: Graph):
+    """`causal_narrows` of ``graph``'s softmax over its contraction."""
+    return causal_narrows(_op(graph, "softmax"), own_counts(_op(graph, "contract")))
+
+
 PRIMITIVE_CHECKS = {
-    # an attend broadcasting its values over the weights' keys, or its weights over the values'
+    # a causal mask over growing keys (square), and over keys outgrowing its two queries
+    "tensor_engine.primitives.softmax:causal_narrows": (
+        Plant(lambda: _causal_narrows(_sequence_attention(mask="causal")),
+              lambda: _causal_narrows(_sequence_attention(mask="causal", seq=ONE))),
+        Plant(lambda: _causal_narrows(_rectangular()), lambda: _causal_narrows(_rectangular("none")))),
+    # an attend broadcasting its values over the weights' keys, or its weights over the values'; values with
+    # positions beyond their key axis
     "tensor_engine.primitives.base:contracted_axes": (
-        Plant(lambda: _sequence_attention(one_value="split"), _sequence_attention, raises=DerivationError),
-        Plant(_one_key_attention, _sequence_attention, raises=DerivationError)),
+        Plant(lambda: _sequence_attention(values="split"), _sequence_attention, raises=DerivationError),
+        Plant(_one_key_attention, _sequence_attention, raises=DerivationError),
+        Plant(lambda: _sequence_attention(values="grid"), lambda: _sequence_attention(values="fixed"),
+              raises=DerivationError)),
     "tensor_engine.primitives.base:per_entry_support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),

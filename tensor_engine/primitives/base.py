@@ -71,7 +71,7 @@ from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADE
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
                            beside, floor_attained, floor_branch)
 from ..capture import Law
-from ..counts import axis_scale, position_scale
+from ..counts import axis_scale, exact_scale, position_scale
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
@@ -113,6 +113,13 @@ class Tail(NamedTuple):
     law: str
     along: frozenset = frozenset()
     over: frozenset = frozenset()
+
+
+class Lies(Enum):
+    """How an input lies on an axis its op contracts (`Primitive.positioned`)."""
+    PAIRS = "pairs"         # pairwise: its key or query axis (`pair_scale`)
+    FREE = "free"           # positioned: its first position axis (`counts.axis_scale`), its other axes free slices
+    SUMMED = "summed"       # positioned likewise, the kernel summing its other axes with that one
 
 
 class PairCounts(NamedTuple):
@@ -1059,9 +1066,9 @@ class Primitive:
         Top: narrowed, `whole_pairs` then holds for no reader."""
         return True
 
-    # (input, own count, pairwise): the inputs whose contracted axis's exact derived extent the op declares that
-    # count for (`executed`): a positioned tensor's first position axis, a pairwise one's key or query axis
-    positioned: tuple[tuple[int, str, bool], ...] = ()      # Top: none, the op records no match: never whole
+    # (input, own count, how it lies on the axis): the inputs whose contracted axis's exact derived extent the op
+    # declares that count for (`executed`)
+    positioned: tuple[tuple[int, str, "Lies"], ...] = ()    # Top: none, the op records no match: never whole
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -2650,43 +2657,53 @@ def pair_scale(graph: Graph, t, count: str, building: bool = False) -> Mono | No
 
 
 def contracted_axes(positioned, graph: Graph, inputs, building: bool = False) -> dict:
-    """Per count, the scale of the exact derived extent of the axes an op contracts for it (`Primitive.positioned`: a
-    positioned input's first position axis, `axis_scale`; a pairwise input's key or query axis, `pair_scale`); None
-    where one is not derived. Refuses axes derived at two scales: the kernel broadcasts one over the other, and no
-    rule reads the sum that adds."""
+    """Per count, the scale of the exact derived extent of the axes an op contracts for it (`Primitive.positioned`);
+    None where one is not derived. Refuses what no rule counts: axes derived at two scales (the kernel broadcasts one
+    over the other, a sum over it), and a `Lies.SUMMED` input whose derived positions outgrow its axis (the kernel
+    sums the rest with it)."""
     axes: dict = {}
-    for i, field, pairwise in positioned:
-        scale = pair_scale(graph, inputs[i], field, building) if pairwise else axis_scale(graph, inputs[i], building)
-        axes.setdefault(field, {})[inputs[i].name] = scale
+    for i, field, lies in positioned:
+        axes.setdefault(field, {})[inputs[i].name] = pair_scale(
+            graph, inputs[i], field, building) if lies is Lies.PAIRS else axis_scale(graph, inputs[i], building)
     for field, found in axes.items():
         if len({scale for scale in found.values() if scale is not None}) > 1:
             raise DerivationError(f"the {field} axes {found} have different extents: one is broadcast over the "
                                   "other, and no rule reads the sum over it")
+    for i, field, lies in positioned:
+        scale = axes[field][inputs[i].name]
+        count = exact_scale(graph, inputs[i], building) if lies is Lies.SUMMED else None
+        if None not in (scale, count) and count != scale:
+            raise DerivationError(f"{inputs[i].name} has {count} positions, {scale} of them along its {field} axis: "
+                                  "the kernel sums the others with it, and no rule counts that sum")
     return {field: None if None in found.values() else next(iter(found.values())) for field, found in axes.items()}
 
 
 def executed(positioned, graph: Graph, inputs, counts: PairCounts, building: bool = False) -> dict:
     """The records of what an op's kernel sums: ``axes_match``, every axis it contracts is derived, those of one
-    count at one scale (`contracted_axes`: no operand broadcast over another's); ``positions_match``, those scales
-    are ``counts`` and each positioned input has its whole position count on that axis (`counts.position_scale`)."""
+    count at one scale (`contracted_axes`: no operand broadcast over another's), each positioned input's whole
+    position count on its own (`counts.position_scale`: no positions beyond it); ``positions_match``, those scales
+    are also ``counts``."""
     axes = contracted_axes(positioned, graph, inputs, building)
-    whole = all(position_scale(graph, inputs[i], building) == getattr(counts, field)
-                for i, field, pairwise in positioned if not pairwise)
-    return {"axes_match": None not in axes.values(),
-            "positions_match": whole and all(scale == getattr(counts, field) for field, scale in axes.items())}
+    match = None not in axes.values() and all(position_scale(graph, inputs[i], building) == axes[field]
+                                              for i, field, lies in positioned if lies is not Lies.PAIRS)
+    return {"axes_match": match,
+            "positions_match": match and all(scale == getattr(counts, field) for field, scale in axes.items())}
 
 
 def retake(graph: Graph) -> None:
     """The records `whole_pairs` reads, taken again on the finished ``graph``'s own scales: every op's `executed`
     and every consumer's ``narrowed`` mark, as a graph built at those scales has them. A builder's record can differ
-    either way: an extent recorded after the op, or (after `Graph.along`) a count comparison."""
+    either way: an extent recorded after the op, or (after `Graph.along`) a count comparison. A refusal
+    (`contracted_axes`) leaves the graph's records as they were."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     from . import of
     with rule_memo.scope():
-        for op in graph.ops:
-            op.attrs.pop("narrowed", None)
-            if of(op).positioned:
-                op.attrs.update(executed(of(op).positioned, graph, op.inputs, own_counts(op)))
+        records = [(op, executed(of(op).positioned, graph, op.inputs, own_counts(op)))
+                   for op in graph.ops if of(op).positioned]
+    for op in graph.ops:
+        op.attrs.pop("narrowed", None)
+    for op, record in records:
+        op.attrs.update(record)
     for op in graph.ops:
         for i, x in enumerate(op.inputs):
             consume(x, op, i)

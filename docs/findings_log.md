@@ -44,6 +44,9 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   weights gradient T, reading 1. The engine compares the derived extents of the two key axes (the values' first
   position axis; the weights' through the contraction's key operand) and refuses the attend where they differ; where
   one is not derived no aligned claim is read (the two-term reading is then low for any tensors if it broadcasts).
+- Value positions beyond the key axis. Uniform weights (1, T, T), unit values (1, T, T, D), unit gradients: the
+  weights' gradient is T D, reading D (the kernel sums the second position axis with the D features). Refused where
+  the values' derived positions outgrow their key axis; no aligned claim where that count is not derived.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
   on the graph's own scales (`base.retake`), lost or gained, as a graph built there has them.

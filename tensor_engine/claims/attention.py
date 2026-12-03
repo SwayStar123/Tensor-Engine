@@ -682,10 +682,11 @@ ATTEND_BACKWARD_PROBS_ALIGNED = Claim(
                "tensor: sum_sqk dp^2 <= (sum_sqc g^2)(sum_skc v^2), i.e. ms(dp) <= S D^2 ms(g) ms(v): exponent grad + "
                "count + values, D = N^count, the tracked scales read as whole-tensor RMS (g is the attend output's "
                "gradient and v the values: scales other rules track), where the weights' and the values' key axes "
-               "have one derived extent (an operand broadcast over the other's keys adds a sum over them: refused) "
+               "have one derived extent holding every value position (an operand broadcast over the other's keys, "
+               "or value positions beyond that axis, add a sum no count names: refused) "
                "and the slices do not grow: the rule reads this claim only there; elsewhere it reads the two-term "
                "claim's exponent, resting on `no local concentration` where K_eff is one or the engine has no extent "
-               "for one of those axes. Over growing slices the bound needs the values' (or the gradient's) energy spread over them: with E "
+               "for one of those axes or for the values' positions. Over growing slices the bound needs the values' (or the gradient's) energy spread over them: with E "
                "bounding every slice's values, sum dp^2 <= (sum g^2) E; it fails by S^1/2 for a tensor concentrated "
                "in one head. An upper bound, attained per slice by rank-one alignment."),
     terms=((("grad", F(1)), ("count", F(1)), ("values", F(1))),),

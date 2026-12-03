@@ -23,7 +23,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, Flag, If, In
                         Scale, aligned_reading, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
+from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Lies, Primitive, RegimeRead,
+                   Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
                    executed, forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
 from .base import ForwardSum
@@ -51,7 +52,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    positioned = ((1, "keys", False), (0, "keys", True))
+    positioned = ((1, "keys", Lies.SUMMED), (0, "keys", Lies.PAIRS))    # d(probs) sums every value axis
     sums_operands = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
@@ -177,8 +178,8 @@ class Attend(Primitive):
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): read aligned (K_eff one at
             # gradient_coherence, aligned in training; count shrinking along no axis, probability slices not
-            # growing, no operand broadcast over the keys) it takes the whole-tensor `_ALIGNED` claim, else
-            # independent terms (`aligned_reading`)
+            # growing, the kernel summing no positions beyond the keys') it takes the whole-tensor `_ALIGNED` claim,
+            # else independent terms (`aligned_reading`)
             Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
                   aligned_reading(
                       claim("ATTEND_BACKWARD_PROBS_ALIGNED", grad=G, count=SUMMED, values=Input(1)),

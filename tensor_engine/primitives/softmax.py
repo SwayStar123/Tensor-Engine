@@ -12,6 +12,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
+from ..checks import Fired
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
@@ -338,7 +339,7 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
     return None
 
 
-def causal_narrows(op, own: PairCounts) -> bool:
+def causal_narrows(op, own: PairCounts) -> Fired:
     """Whether a causal mask leaves rows of a contraction of ``own`` counts fewer keys than ``own.keys``
     (`Primitive.narrows`). Query q sees the keys k <= q: a typical query min(queries, keys) of them, fewer than its
     keys where they outgrow the queries; and over growing keys its first rows are short: row q's weights are 1/q, not

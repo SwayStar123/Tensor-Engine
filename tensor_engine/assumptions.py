@@ -973,8 +973,9 @@ NO_LOCAL_CONCENTRATION = Stated(
     "at init as in training (executed: tests/test_claims_attention.py). Not covered: a count declared below the "
     "positions its operand executes, a reader declaring counts other than the contraction's own, a causal mask over "
     "more keys than queries (the softmax rule's weight scale is low there by at least (keys / queries)^1/2, "
-    "docs/todo.md), or an operand an attend broadcasts over the other's keys where their axes are not derived "
-    "(derived, the attend is refused): those readings are low for any tensors",
+    "docs/todo.md), or a sum an attend's kernel adds that no count names (an operand broadcast over the other's "
+    "keys, values' positions beyond their key axis) where those extents are not derived (derived, the attend is "
+    "refused): those readings are low for any tensors",
     consequence=("contract_backward_keys", "contract_backward_queries", "attend_backward_values",
                  "attend_backward_probs"))
 

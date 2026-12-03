@@ -680,7 +680,7 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
     softmax ``mask`` (its counts declared as the contraction's unless ``counts`` is False, which leaves them at the
     graph's sequence);
     ``extra_reader``: a second, unmasked softmax and attend of the same scores; ``between``: an op the softmax reads
-    the scores through ("stop_gradient", or "norm" over the heads)."""
+    the scores through ("stop_gradient", "norm" over the heads, or a per-head "bias")."""
     g = Graph(seq=Mono.of(seq=1))
     width, heads, head, classes = g.dim("width"), g.dim("heads", base_size=4), g.dim("head"), g.dim("classes")
     x, memory = g.input("query", width, encoding="dense"), g.input("keys", width, encoding="dense")
@@ -691,7 +691,8 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
                         name="scores", **given)
     values = g.linear(memory, (heads, head), "W_v")
     logits = {None: lambda: scores, "stop_gradient": lambda: g.stop_gradient(scores),
-              "norm": lambda: g.norm(scores, "normed", gain=False)}[between]()
+              "norm": lambda: g.norm(scores, "normed", gain=False),
+              "bias": lambda: g.bias(scores, "shift", dims=(heads,))}[between]()
     out = g.attend(g.softmax(logits, "probs", mask=mask, **(given if counts else {})), values, "attended", **given)
     if extra_reader:
         out = g.add(out, g.attend(g.softmax(scores, "all_probs", mask="none", **given), values, "all_attended",
@@ -701,23 +702,24 @@ def _rectangular(mask: str = "causal", counts: bool = True, extra_reader: bool =
 
 
 def _sequence_attention(softmax_keys: Mono | None = None, mask: str = "none", sink: bool = False,
-                        seq: Mono = Mono.of(seq=1), one_value: str | None = None) -> Graph:
+                        seq: Mono = Mono.of(seq=1), values: str | None = None) -> Graph:
     """Self-attention over ``seq`` positions whose softmax (``sink``: sink softmax) under ``mask`` declares
-    ``softmax_keys`` keys per query (default: the sequence's); ``one_value``: the values' first position axis has one
-    position, which the attend broadcasts over the keys: of a separate "input" recording it, of one laid out "split"
-    (one position, then the sequence's), or the sequence's first as a "slice" or a "pick"."""
+    ``softmax_keys`` keys per query (default: the sequence's). ``values``: the attend's are not the tokens' but a
+    separate input's, its own position axis's extent "unrecorded" or recorded as "one" position, or laid out "split"
+    (one position, then the sequence's), as a "grid" (the sequence's positions twice), "open" (the sequence's, then
+    an axis of no recorded extent) or "fixed" (then 4); or the sequence's first position as a "slice" or a "pick"."""
     g = Graph(seq=seq)
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = source = g.input("tokens", width, encoding="dense")
-    if one_value == "input":
+    if values in ("slice", "pick"):
+        source = g.slice(x, x.dims, "first", position_index=(1, {"slice": slice(0, 1), "pick": 0}[values]))
+    elif values is not None:
         source = g.input("value", width, encoding="dense")
-        g.position_extents[("value", 1)] = (1, Mono())
-        source.layout = ("batch", ("input", "value", 1), *source.dims)
-    elif one_value == "split":
-        source = g.input("value", width, encoding="dense")
-        source.layout = ("batch", 1, seq, *source.dims)
-    elif one_value is not None:
-        source = g.slice(x, x.dims, "first", position_index=(1, {"slice": slice(0, 1), "pick": 0}[one_value]))
+        own = ("input", "value", 1)
+        source.layout = ("batch", *{"unrecorded": (own,), "one": (own,), "split": (1, seq), "grid": (seq, seq),
+                                    "open": (seq, ("input", "value", 2)), "fixed": (seq, 4)}[values], *source.dims)
+        if values == "one":
+            g.position_extents[("value", 1)] = (1, Mono())
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
     probs = (g.sink_softmax if sink else g.softmax)(scores, "probs", mask=mask, **(
         {} if softmax_keys is None else {"keys": softmax_keys}))
@@ -990,15 +992,11 @@ def _pooled_attention() -> Graph:
 
 
 def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
-    """Negative controls of the attend's backward readings where the shipped kernel broadcasts one operand over the
-    other's keys, executed under autograd with unit gradients. Values whose first position axis has one position
-    (uniform weights (1, T, T), values (1, 1, T, 3) laid out one position then the sequence's): the values' gradient
-    is T per coordinate against the reading count (T) * 1/T * 1 = 1. Weights of one key (a one-key sink softmax's
-    1/2, (1, T, 1)) over T unit values: the weights' gradient is T against the reading count (1) * 1 * 1 = 1. The
-    engine compares the scales of the exact derived extents of the two key axes (`base.contracted_axes`) and refuses
-    either broadcast, whichever claim would be read; behind a pick, which leaves the values no derived axis, no
-    aligned claim is read and `no local concentration` is stated. Only the key axes count: under one picked query
-    (no derived query axis) the weights' gradient, which sums no positions, keeps its aligned claim."""
+    """Negative controls where the shipped attend broadcasts one operand over the other's keys, unit gradients: one
+    value position under uniform weights (1, T, T) gives a values' gradient T against the reading 1; weights of one
+    key (1/2) over T unit values, a weights' gradient T against 1. The engine refuses either where the two key axes'
+    extents are derived (`base.contracted_axes`); behind a pick (no derived axis) it reads no aligned claim and
+    states `no local concentration`. One picked query leaves the weights' gradient its aligned claim."""
     import torch
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -1014,12 +1012,12 @@ def test_an_operand_broadcast_over_the_other_operands_keys_is_refused():
         out = attend(one_key, torch.ones(1, T, 1, dtype=torch.float64))
         (dp,) = torch.autograd.grad(out, one_key, torch.ones_like(out))
         assert torch.equal(one_key, torch.full_like(one_key, 0.5)) and torch.equal(dp, torch.full_like(dp, T))
-    for one_value in ("input", "split", "slice"):
+    for values in ("one", "split", "slice"):
         with pytest.raises(DerivationError, match="keys axes .* have different extents"):
-            _sequence_attention(one_value=one_value)
+            _sequence_attention(values=values)
     with pytest.raises(DerivationError, match="keys axes .* have different extents"):
         _one_key_attention()
-    picked = _op(_sequence_attention(one_value="pick"), "attend")
+    picked = _op(_sequence_attention(values="pick"), "attend")
     assert not picked.attrs["axes_match"] and not picked.attrs["positions_match"]
     for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init", value_independence="1")):
         assert not _reads(picked, a, [X_A, X_B])[1] & ALIGNED_CLAIMS
@@ -1067,14 +1065,11 @@ def _records(graph: Graph) -> dict:
 
 
 def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
-    """`Graph.along` and the start of a derivation (`solve.unstepped_graph`) take the records `whole_pairs` reads again
-    (`base.retake`), so a mapped graph has those of the same graph built on its ray, lost or gained. Lost: a tokens
-    joined with a / b prefix positions have the declared a positions until the ray a = t, b = 1 / t, where they have
-    t + t^2 (executed through the shipped contract, n + n^2 positions, unit queries and score gradients: the keys'
-    gradient is n + n^2 per entry against the reading count (n) * 1 * 1, short by n + 1). Gained, on a ray fixing b
-    or a: a prefix of a * b positions no longer outgrows the tokens, a softmax's declared a * b keys become the
-    contraction's a, a causal mask's keys stop growing. An extent recorded after the ops is read where a derivation
-    starts, whether it breaks a match (the tokens' as seq^2) or makes one (a memory input's, not derived before)."""
+    """`Graph.along` and the start of a derivation (`solve.unstepped_graph`) retake the records `whole_pairs` reads
+    (`base.retake`): a mapped graph has those of the same graph built on its ray. Lost: tokens joined with a / b
+    prefix positions have t + t^2 on the ray a = t, b = 1 / t (executed: the keys' gradient is n + n^2 against the
+    reading count n). Gained: on a ray fixing b or a, a prefix, a softmax's declared keys or a causal mask's keys no
+    longer outgrow the contraction's. An extent recorded after the ops is read where a derivation starts."""
     import torch
     from tensor_engine import torch_ops
     for n in (4, 16, 64):
@@ -1107,6 +1102,58 @@ def test_the_records_whole_pairs_reads_are_those_of_a_graph_built_on_the_ray():
     _assert_credit_withheld(late)
     late.position_extents[("memory", 1)] = (4, Mono.of(m=1))
     _assert_credit_given(unstepped_graph(late, None)[0])
+
+
+def test_a_refused_refresh_leaves_the_graphs_records():
+    """A derivation's refresh that refuses (the values' extent, recorded after the ops as one position, makes the
+    attend a broadcast) changes no record of the caller's graph: its causal contraction stays narrowed."""
+    from tensor_engine.errors import DerivationError
+    graph = _sequence_attention(mask="causal", values="unrecorded")
+    before = _records(graph)
+    graph.position_extents[("value", 1)] = (1, Mono())
+    with pytest.raises(DerivationError, match="keys axes .* have different extents"):
+        unstepped_graph(graph, None)
+    assert _records(graph) == before and _op(graph, "contract").attrs["narrowed"]
+    _assert_credit_withheld(graph)
+
+
+def test_a_bypassed_zero_bias_leaves_the_softmax_reading_the_scores_directly():
+    """A per-head bias between the scores and an unmasked softmax consumes the scores (narrowed). Frozen at zero it
+    is dropped where a derivation starts (`solve.unstepped_graph`), whose graph then has the records of the one built
+    without it; the caller's keeps its own."""
+    graph = _rectangular("none", between="bias")
+    _assert_credit_withheld(graph)
+    stepped = unstepped_graph(graph, {"shift": "zero"})[0]
+    assert "bias" not in {op.kind for op in stepped.ops} and _records(stepped) == _records(_rectangular("none"))
+    _assert_credit_given(stepped)
+    _assert_credit_withheld(graph)
+
+
+def test_values_with_positions_beyond_the_key_axis_do_not_read_the_weights_gradient_at_the_feature_count():
+    """Negative control of the weights' gradient where the values have positions the weights' key axis does not hold:
+    uniform weights (1, T, T), unit values (1, T, T, D), unit gradients, through the shipped attend. The kernel sums
+    the values' second position axis with their D features: T * D per entry against the reading count (D) * 1 * 1.
+    The engine refuses values whose derived positions outgrow their key axis (`base.contracted_axes`); where that
+    count is not derived (a second axis of no recorded extent) it reads no aligned claim and states `no local
+    concentration`. A fixed second axis is a constant factor: read as the sequence's own values."""
+    import torch
+    from tensor_engine.errors import DerivationError
+    D = 3
+    for T in (4, 16, 64):
+        probs = torch.full((1, T, T), 1 / T, dtype=torch.float64, requires_grad=True)
+        out = attend(probs, torch.ones(1, T, T, D, dtype=torch.float64))
+        (dp,) = torch.autograd.grad(out, probs, torch.ones_like(out))
+        assert out.shape == (1, T, T, D) and torch.equal(dp, torch.full_like(dp, T * D))
+    with pytest.raises(DerivationError, match="seq\\^2 positions, seq of them along its keys axis"):
+        _sequence_attention(values="grid")
+    unknown = _op(_sequence_attention(values="open"), "attend")
+    assert not unknown.attrs["axes_match"]
+    for a in (rules.Assumptions(), rules.Assumptions(gradient_scale="init")):
+        assert not _reads(unknown, a, [X_A, X_B])[1] & ALIGNED_CLAIMS
+        assert {(0, NO_LOCAL_CONCENTRATION), (1, NO_LOCAL_CONCENTRATION)} <= _stated(unknown, a)
+    fixed = _sequence_attention(values="fixed")
+    _assert_credit_given(fixed)
+    assert ATTEND_BACKWARD_PROBS_ALIGNED.name in _reads(_op(fixed, "attend"), rules.Assumptions(), [X_A, X_B])[1]
 
 
 def test_a_head_dim_shrinking_along_heads_breaks_the_one_term_reading_of_the_weights_gradient():
