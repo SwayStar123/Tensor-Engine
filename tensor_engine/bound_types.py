@@ -79,19 +79,36 @@ class Typed(NamedTuple):
     uncertain: frozenset
 
 
-def tagging(unattained: Unattained, op: Op, direction: str, power: int, issued: list, unlisted: dict) -> Callable:
+def _fresh(issued: list) -> str:
+    """A new tag axis, appended to ``issued``; no tag's name is a prefix of another's (`without_axes` drops one)."""
+    issued.append(f"{UPPER_MARK}{len(issued)}#")
+    return issued[-1]
+
+
+def _dropped(term, axes):
+    """``term`` with the tag ``axes`` dropped."""
+    for axis in axes:
+        term = (Affine(without_axes(term.const, axis), term.coeffs) if isinstance(term, Affine)
+                else without_axes(term, axis))
+    return term
+
+
+def tagging(unattained: Unattained, op: Op, direction: str, power: int, issued: list, unlisted: dict,
+            scopes: dict) -> Callable:
     """The `shifted` hook tagging each upper-only claim term read at op (`Unattained.terms`) by a fresh axis to the
     ``power``, its name appended to ``issued``; every term of a reading with no ATTAINS entry, its axis -> the error in
-    ``unlisted`` (a reading whose terms reach no result, e.g. a sum's with an absent part, needs none)."""
+    ``unlisted`` (a reading whose terms reach no result, e.g. a sum's with an absent part, needs none); a tag that cuts
+    only some keys, its axis -> those in ``scopes`` (`Unattained.scope`)."""
     def tag(claim, inputs, out):
-        cut = unattained.terms(claim, op, direction)
+        cut, scope = unattained.terms(claim, op, direction), unattained.scope(claim, op, direction)
         marked_out = []
         for index, t in zip(claim.term_indices or range(len(out)), out):
             if cut is None or index in cut:            # one fresh axis per term
-                issued.append(f"{UPPER_MARK}{len(issued)}")
-                t = t + Mono.of(**{issued[-1]: power})
+                t = t + Mono.of(**{_fresh(issued): power})
                 if cut is None:
                     unlisted[issued[-1]] = unattained.unlisted(claim, op, direction)
+                if scope is not None:
+                    scopes[issued[-1]] = scope
             marked_out.append(t)
         return marked_out
     return tag
@@ -106,21 +123,21 @@ def typed_run(unattained: Unattained, op: Op, direction: str, run: Callable[...,
     plain = run() if operands is None else run([None if r is None else r.value for r in operands])
 
     def tagged(power: int) -> tuple[dict, list, set, set] | None:
-        issued, unknown, unlisted = [], set(), {}
+        issued, unknown, unlisted, scopes = [], set(), {}, {}
         try:
             values = []
             for r in operands or ():
                 value = None if r is None else r.value
                 if r is not None and r.status != "exact":
-                    issued.append(f"{UPPER_MARK}{len(issued)}")
+                    value = value + Mono.of(**{_fresh(issued): power})
                     if not r.has_upper:
                         unknown.add(issued[-1])
-                    value = value + Mono.of(**{issued[-1]: power})
                 values.append(value)
-            with shifted(tagging(unattained, op, direction, power, issued, unlisted)):
+            with shifted(tagging(unattained, op, direction, power, issued, unlisted, scopes)):
                 out = run() if operands is None else run(values)
         except (TermCount, ScaleTooComplex):      # the tags split terms or moved a branch
             return None
+        out = {k: [_dropped(t, [a for a, keys in scopes.items() if k not in keys]) for t in v] for k, v in out.items()}
         if {k: [unmarked(t) for t in v] for k, v in out.items()} != plain:
             return None
         reached = {axis for v in out.values() for t in v for axis in _tags(t)}

@@ -243,6 +243,13 @@ class Unattained:
                     found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
         return frozenset(found)
 
+    def scope(self, claim, op: Op, direction: str) -> frozenset[int] | None:
+        """The backward results a `Claim.unattained` reading at op cuts (`Primitive.unattained_inputs`): its terms read
+        for another input are attained there, as `inputs` reads them. None: every result."""
+        if claim.unattained and direction == "backward":
+            return primitives.of(op).unattained_inputs(op, claim, self.graph)
+        return None
+
     def terms(self, claim, op: Op, direction: str) -> frozenset[int] | None:
         """The unattained term indices of a reading of ``claim`` at op; None for an unlisted reading (`listed_upper`),
         an error only where its terms reach a result (`bound_types.typed_run`)."""

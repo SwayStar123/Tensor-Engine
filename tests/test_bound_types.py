@@ -52,7 +52,7 @@ def _upper_terms(op, graph, a, table):
             noisy = channel in rules.NOISE_CHANNELS
             call_a = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
             unlisted = {}
-            with shifted(tagging(unattained, op, direction, 1, [], unlisted)):
+            with shifted(tagging(unattained, op, direction, 1, [], unlisted, {})):
                 terms = Symbolic().run(op, direction, channel, call_a, p, present, sign) or []
             assert not [f.role for f in terms if _tags(f.term) & unlisted.keys()], sorted(unlisted.values())
             for f in terms:
