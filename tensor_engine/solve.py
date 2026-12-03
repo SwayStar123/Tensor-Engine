@@ -8676,7 +8676,7 @@ def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> _Hops | Non
     streams, deviations, ctx, base = start
     base = _slopes(base)
     rows, states = [], []
-    token = _PROBE.set((*probe, along.limit_axes))
+    token = _PROBE.set((*probe, frozenset()))      # `_probed_reach` never hops in a zero-init limit
     try:
         with rule_memo.scope(fresh=True):
             for _ in range(PROBE_HOPS):
