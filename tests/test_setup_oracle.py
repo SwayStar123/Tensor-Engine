@@ -26,9 +26,9 @@ from tests.setup_cases import CASES, MHC, SEQ, HeldBlock, derived_case, traced_c
 
 BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
-# (case, gauge) every setup consumer refuses alike: unit scaling's op constants have no rule for the mHC streams'
-# correlated mix operands (`unit_factors` reads the derivation's init moments)
-REFUSED = {(name, "unit"): (DerivationError, "its init moment has no rule for correlated operands")
+# (case, gauge) every setup consumer refuses alike: unit scaling's constant on the mHC read does not move exactly
+# through the floored norm that reads it (`rescaling.absorbed`)
+REFUSED = {(name, "unit"): (DerivationError, "moving mix's constant through it rests on norm eps negligible")
            for name in ("numeric", "held", "computed")}
 
 

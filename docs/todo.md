@@ -273,6 +273,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (d) An activation reads its input Gaussian. Straight after a read of copies (a scale mixture: one weight sum per
     position) or a LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts
     0.635 against 0.459 executed, after a LayerNorm over 4 entries 0.394 against 0.457 (break-it, review; as on master).
+    (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
+    (`rescaling.absorbed`, `norm eps negligible`): traced mHC modules (the read's constant) and Kimi K3 (silu's) refuse
+    there under the unit gauge, as on master; `GraphModel(unit=True)` executes them.
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
