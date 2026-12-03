@@ -14,7 +14,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from functools import partialmethod
 
 from . import certified, far_side, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
@@ -26,6 +25,7 @@ from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
+from .evidence import Build, Evidence
 from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
@@ -89,65 +89,6 @@ def _schedule_factor(base, factor):
 STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 
-_READ = object()        # `_read`'s alone
-
-
-class Confirmed(frozenset):
-    """The floored divisors whose own rows `validate.own_floor_rows` held at the build ``at`` (each axis's ratio to the
-    base build), or `validate.upstream_floor_rows`: they confirm premises and admit past their branch's end at that
-    build alone (`crossings`). It has no public constructor: only the executed check gives one
-    (`CheckReading.held_at`), and names alone confirm nothing."""
-
-    def __new__(cls, names, at: Mapping[str, float], read=None):
-        if read is not _READ:
-            raise ValueError("a Confirmed is an executed check's reading (`validate.own_floor_rows(model).held_at` at "
-                             "the build), not built from names")
-        found = super().__new__(cls, names)
-        found.at = _moved(at)
-        return found
-
-    def __eq__(self, other) -> bool:
-        return isinstance(other, Confirmed) and frozenset(self) == frozenset(other) and self.at == other.at
-
-    def __ne__(self, other) -> bool:
-        return not self == other
-
-    def __hash__(self) -> int:
-        return hash((frozenset(self), tuple(sorted(self.at.items()))))
-
-    def __reduce__(self):
-        return _read, (frozenset(self), self.at)
-
-    def _joined(self, op: str, reflected: bool, *others) -> "Confirmed":
-        """frozenset's ``op`` (``reflected``: with ``self`` last), bound to the same build: only readings of one
-        build combine."""
-        if not all(isinstance(other, Confirmed) and other.at == self.at for other in others):
-            raise TypeError(f"Confirmed at {self.at} joined with {others!r}: only readings of one build combine")
-        sets = [frozenset(other) for other in others]
-        operands = (*sets, frozenset(self)) if reflected else (frozenset(self), *sets)
-        return _read(getattr(frozenset, op)(*operands), self.at)
-
-    def confirms(self, ratios: Mapping[str, float]) -> bool:
-        """Whether it was read at the build ``ratios`` (each axis's ratio to the base build)."""
-        return self.at == _moved(ratios)
-
-
-_JOINS = {**{name: (name, False) for name in ("__or__", "__and__", "__sub__", "__xor__", "union", "intersection",
-                                             "difference", "symmetric_difference", "copy")},
-         **{f"__r{name}__": (f"__{name}__", True) for name in ("or", "and", "sub", "xor")}}
-for _name, (_op, _reflected) in _JOINS.items():      # every frozenset result of a Confirmed keeps its build
-    setattr(Confirmed, _name, partialmethod(Confirmed._joined, _op, _reflected))
-
-
-def _moved(ratios: Mapping[str, float]) -> dict[str, float]:
-    return {axis: float(ratio) for axis, ratio in ratios.items() if ratio != 1}
-
-
-def _read(names, at: Mapping[str, float]) -> Confirmed:
-    """The `Confirmed` of a check that executed ``names``' rows at the build ``at``: `validate._row_margins`'s."""
-    return Confirmed(names, at, _READ)
-
-
 @dataclass(frozen=True)
 class PastCrossover:
     """A floored divisor's crossover (`far_side.Chain`) or a selection's region (`route.eps_selections`): ``side`` it
@@ -174,11 +115,10 @@ class PastCrossover:
             raise ValueError(f"{self.tensor}: its crossover's axis {self.axis!r} is no axis its moment moves on "
                              f"({dict(self.orders)})")
 
-    def _own(self, ratios: Mapping[str, float], confirmed: frozenset[str]) -> bool:
-        return (self.tail is None and self.side == "past" and self.branch == "eps-dominated"
-                and isinstance(confirmed, Confirmed) and self.tensor in confirmed and confirmed.confirms(ratios))
+    def _own(self, held: frozenset[str]) -> bool:
+        return self.tail is None and self.side == "past" and self.branch == "eps-dominated" and self.tensor in held
 
-    def _off(self, ratios, confirmed, reference, steps) -> bool:
+    def _off(self, ratios, held, reference, steps) -> bool:
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
@@ -190,8 +130,7 @@ class PastCrossover:
         moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
-        read_here = isinstance(confirmed, Confirmed) and confirmed.confirms(ratios)
-        at = self.at if not self.premise or (read_here and set(self.premise) <= confirmed) else None
+        at = self.at if set(self.premise) <= held else None
         if at is None:
             return self.side != "past" or certified.sign_of_log(moved) > 0
         if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
@@ -417,29 +356,27 @@ def _changed(regime: far_side.Regime, axis: str, side: str, before: Mapping | No
 
 
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
-                          confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
+                          confirmed: Evidence | None = None, *, build: Build | None = None) -> tuple[Stated, ...]:
     """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
-    divisor on a forward row they feed (``branches``: their derivation's `factor_branches`; ``confirmed``: as
-    `require_branch`); else what the admitted ones rest on (`crossings`)."""
+    divisor on a forward row they feed (``branches``: their derivation's `factor_branches`); else what the admitted
+    ones rest on. ``confirmed``, ``build``: as `crossings` reads them."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    split = {name: crossings([p for p in branches[name] if p.gated], ratios, confirmed) for name in names}
+    split = {name: crossings([p for p in branches[name] if p.gated], ratios, confirmed, build=build) for name in names}
     if off := [f"{name}: {p}" for name, (crossed, _) in split.items() for p in crossed]:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
     return tuple(dict.fromkeys(s for _, told in split.values() for s in told))
 
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
-                   confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
-                   steps: Steps = None) -> tuple[Stated, ...]:
+                   confirmed: Evidence | None = None, reference: Mapping[str, float] | None = None,
+                   steps: Steps = None, *, build: Build | None = None) -> tuple[Stated, ...]:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on (past
-    a crossover where they are undetermined or take the far side's coefficients, `PastCrossover.gated`); else what the builds admitted past a branch's end rest on (`crossings`), to be carried with the coefficients
-    applied there. ``confirmed``: the floored divisors whose rows a build at ``ratios`` was shown above eps
-    (`CheckReading.held_at` of `validate.upstream_floor_rows` or `validate.own_floor_rows` there, either: the same
-    statistic), checked against that build; names alone are refused (`crossings`). ``reference``: the build the base
-    values hold at, ``steps``: the run's steps there."""
+    a crossover where they are undetermined or take the far side's coefficients, `PastCrossover.gated`); else what the
+    builds admitted past a branch's end rest on, to be carried with the coefficients applied there. ``confirmed``,
+    ``build``, ``reference``, ``steps``: as `crossings` reads them."""
     crossed, told = crossings([p for p in rule.past_crossover if p.gated & set(fields)], ratios, confirmed,
-                              reference, steps)
+                              reference, steps, build=build)
     if crossed:
         off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}" for p in crossed]
         hint = "".join(f"; {p.tensor} is admitted where `validate.own_floor_rows` executed at this build (the "
@@ -450,22 +387,42 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     return told
 
 
-def crossings(crossovers, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
-              reference: Mapping[str, float] | None = None,
-              steps: Steps = None) -> tuple[list[PastCrossover], tuple[Stated, ...]]:
+def crossings(crossovers, ratios: Mapping[str, float], confirmed: Evidence | None = None,
+              reference: Mapping[str, float] | None = None, steps: Steps = None, *,
+              build: Build | None = None) -> tuple[list[PastCrossover], tuple[Stated, ...]]:
     """The ``crossovers`` a build at ``ratios`` (to the base build, where the branch is selected; every axis the
     moment moves on named, else refused) may lie off the branch of, and what it rests on past those its own rows admit
-    it past (`assumptions.own_floor_rows`: ``confirmed`` a `Confirmed` naming the divisor at that build). Off: the
-    ratio along ``axis`` moving the moment as far as ``ratios`` do lies beyond the crossover, decided exactly on the
-    floats (`certified`), or any axis below 1 where `larger_only`; a premised location only where ``confirmed`` holds
-    its premise at that build. A selection's: a transfer to it from ``reference``, the build the base values hold at
-    (None: the base build), of a run ``steps`` long there, that its tail refuses (`SelectionTail.refusal`).
-    ``confirmed`` is an executed check's reading or empty: anything else is refused, no check having run."""
-    if not isinstance(confirmed, Confirmed) and confirmed != frozenset():
-        raise ValueError(f"confirmed {confirmed!r}: not an executed check's reading at the build "
-                         "(`CheckReading.held_at` of `validate.own_floor_rows` or `validate.upstream_floor_rows`)")
-    off = [(p, p._own(ratios, confirmed)) for p in crossovers if p._off(ratios, confirmed, reference, steps)]
+    it past (`assumptions.own_floor_rows`). Off: the ratio along ``axis`` moving the moment as far as ``ratios`` do
+    lies beyond the crossover, decided exactly on the floats (`certified`), or any axis below 1 where `larger_only`; a
+    premised location only where its premise is held. A selection's: a transfer to it from ``reference``, the build
+    the base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
+    (`SelectionTail.refusal`).
+    Every admitting path reads evidence here: ``confirmed``, the `CheckReading.held_at` of `validate.own_floor_rows` or
+    `validate.upstream_floor_rows` (the same statistic), holds its divisors only at ``build``, the effective build at
+    ``ratios`` the coefficients are applied to (`evidence.Build`, keyed by `evidence.build_key`), computed by the
+    caller from what it builds; names alone, or evidence without the build, are refused."""
+    held = _held(confirmed, ratios, build)
+    off = [(p, p._own(held)) for p in crossovers if p._off(ratios, held, reference, steps)]
     return [p for p, own in off if not own], tuple(dict.fromkeys(own_floor_rows(p.tensor) for p, own in off if own))
+
+
+def _held(confirmed: Evidence | None, ratios: Mapping[str, float], build: Build | None) -> frozenset[str]:
+    """The divisors ``confirmed`` holds at ``build``, the build at ``ratios`` (`evidence.Evidence.at`)."""
+    if confirmed is None:
+        return frozenset()
+    if not isinstance(confirmed, Evidence):
+        raise ValueError(f"confirmed {confirmed!r}: not an executed check's reading (`CheckReading.held_at` of "
+                         "`validate.own_floor_rows` or `validate.upstream_floor_rows`)")
+    if build is None:
+        raise ValueError("an executed check's reading admits only at the build it executed: pass the build the "
+                         "coefficients are applied to")
+    if _moved(build.shape.ratios) != _moved(ratios):
+        raise ValueError(f"the build at ratios {dict(build.shape.ratios)} is not the one at ratios {dict(ratios)}")
+    return confirmed.at(build)
+
+
+def _moved(ratios: Mapping[str, float]) -> dict[str, float]:
+    return {axis: float(ratio) for axis, ratio in ratios.items() if ratio != 1}
 
 
 class Status(Enum):

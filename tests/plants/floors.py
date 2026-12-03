@@ -14,8 +14,9 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import (STEP_FIELDS, Confirmed, _read, crossings, factor_branches,
-                                           require_branch, require_factor_branch)
+from tensor_engine.evidence import _MINT, Build, Evidence, build_key
+from tensor_engine.parameterization import (STEP_FIELDS, _held, factor_branches, require_branch,
+                                           require_factor_branch)
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE, floor_bound, floor_certificate, other_eps
 from tensor_engine.primitives.route import SelectionTail
@@ -127,6 +128,23 @@ def _varied(**fields):
     return replace(rule, past_crossover=(replace(end, **fields),)) if fields else rule
 
 
+def _build(width: float | None) -> Build | None:
+    """The synthetic build at ``width`` (`eps._evidence`'s; None: none)."""
+    return None if width is None else eps._evidence((), {"width": width})["build"]
+
+
+def _read_at(held, at: float, width: float) -> dict:
+    """Evidence of ``held`` read at the synthetic build at ``at``, applied at the one at ``width``."""
+    return {"confirmed": eps._evidence(held, {"width": at})["confirmed"], "build": _build(width)}
+
+
+def _default_eps() -> Graph:
+    """`eps._scaled_mlp` with its norm's epsilon its dtype's default."""
+    g = eps._scaled_mlp(Mono.of(width=-1), 1e-1)
+    next(op for op in g.ops if op.kind == "norm").attrs["default_eps"] = True
+    return g
+
+
 def _declared_op(epsilon: float):
     """A norm declaring its eps-dominated branch, with epsilon ``epsilon`` (0: no floored divisor)."""
     g = Graph()
@@ -210,7 +228,7 @@ PLANTS = {
         *guards(lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)],
                 raises=DerivationError),
         *guards(lambda fields, width, held, at: require_branch(_varied(**fields), {"width": width}, STEP_FIELDS,
-                                                               _read(held, {"width": at})),
+                                                               **_read_at(held, at, width)),
                 ({}, 128, {"norm"}, 128),     # admitted on its own rows read at this build; without each condition,
                 [({}, 128, {"another"}, 128), ({}, 128, {"norm"}, 64),      # refused
                  ({"branch": "eps-free"}, 128, {"norm"}, 128), ({"side": "below"}, 64, {"norm"}, 64),
@@ -222,16 +240,20 @@ PLANTS = {
         *guards(lambda depth: require_branch(_varied(larger_only=True), {"width": 2, "depth": depth}, STEP_FIELDS),
                 (1,), [(0.5,)], raises=DerivationError),     # sources {0, +1} along depth: unrecorded, still smaller
         *guards(lambda at: require_branch(_varied(premise=("up",)), {"width": 2}, STEP_FIELDS,
-                                          _read({"up"}, {"width": at})),
+                                          **_read_at({"up"}, at, 2)),
                 (2,), [(4,)], raises=DerivationError)),     # a premise confirmed at another build confirms none
-    "tensor_engine.parameterization:Confirmed.__new__": guards(       # a confirmation built from names, not read
-        lambda build: build({"norm"}, {"width": 2}), (_read,), [(Confirmed,)]),
-    "tensor_engine.parameterization:crossings": guards(      # names no check read: not a confirmation
-        lambda confirmed: crossings(_ended().past_crossover, {"width": 128}, confirmed),
-        (_read({"norm"}, {"width": 128}),), [(frozenset({"norm"}),), (None,)]),
+    "tensor_engine.evidence:Evidence.__post_init__": guards(       # evidence built from names, not minted by a check
+        lambda mint: Evidence(frozenset({"norm"}), "a key", mint), (_MINT,), [(None,)]),
+    "tensor_engine.evidence:build_key": guards(      # a default epsilon read with no dtype
+        lambda dtype: build_key(Build.of(_default_eps(), {"width": 2}, dtype)), (torch.float32,), [(None,)]),
+    "tensor_engine.parameterization:_held": guards(      # names no check read; evidence without its build, or at others
+        lambda confirmed, width: _held(confirmed, {"width": 128}, _build(width)),
+        (_read_at({"norm"}, 128, 128)["confirmed"], 128),
+        [(frozenset({"norm"}), 128), (_read_at({"norm"}, 128, 128)["confirmed"], None),
+         (_read_at({"norm"}, 128, 128)["confirmed"], 64)]),
     "tensor_engine.validate:CheckReading.__post_init__": guards(      # a held_at that is not the reading's own
-        lambda names, at: CheckReading({"norm": (2.0,)}, {}, at={"width": 128}, held_at=_read(names, {"width": at})),
-        ({"norm"}, 128), [({"norm"}, 64), ({"another"}, 128)]),
+        lambda names: CheckReading({"norm": (2.0,)}, {}, at={"width": 128}, held_at=_read_at(names, 128, 128)[
+            "confirmed"]), ({"norm"},), [({"another"},)]),
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),

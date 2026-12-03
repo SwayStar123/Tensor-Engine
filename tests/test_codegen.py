@@ -906,12 +906,14 @@ def test_a_build_admitted_past_a_branchs_end_carries_its_statement_on_every_path
     from fractions import Fraction
     from tensor_engine.assumptions import own_floor_rows
     from tensor_engine.errors import DerivationError
-    from tensor_engine.parameterization import STEP_FIELDS, PastCrossover, _read
+    from tensor_engine.evidence import _read
+    from tensor_engine.parameterization import STEP_FIELDS, PastCrossover
     traced, d, rules = _mlp_setup()
     end = PastCrossover(("multiplier", "init_std", *STEP_FIELDS), "a norm", "width", "past", 1.5, "eps-dominated",
                         (("width", Fraction(-2)),))
     rules = {**rules, "fc2.weight": replace(rules["fc2.weight"], past_crossover=(end,))}
-    held, stated = _read({"a norm"}, {"width": 4}), own_floor_rows("a norm")      # read at 4x, the target's
+    stated = own_floor_rows("a norm")
+    held = _read({"a norm"}, traced._build(MLP(128), traced.ratios({"width": 128})))      # read at 4x, the target's
     line = f"{stated.name}: {stated.statement}"
     common = {"premises": coefficient_premises(d), "base_betas": (0.9, 0.99)}
     with pytest.raises(DerivationError, match="a norm is admitted where `validate.own_floor_rows`"):

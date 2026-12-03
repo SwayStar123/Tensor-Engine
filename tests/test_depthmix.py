@@ -1160,13 +1160,16 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
     centred writes); its keys' are not (the blocks' sums have no base value), so a deeper build is refused, naming the
     keys alone and the check that admits them. `validate.own_floor_rows` executed at depth 3 (the shipped model of the
     traced graph there, its derived coefficients scaled to 3) holds every key: passed as confirmed at that build
-    (`CheckReading.held_at`), the crossovers admit it alone (depth 4 stays refused), its groups and init carry the
-    Stated each admitted key rests on (the base build's none), and its depth-moving inits, lrs and eps are the base
-    values times 3 to the rule's exponents. Every parameter's group but q_out's: its eps envelope's branches move apart
-    along depth and width alike (open constants, refused at every build off the base, independent of the crossovers).
+    (`CheckReading.held_at`), the crossovers admit it alone (depth 4 stays refused). The full frontend call
+    (`Traced.param_groups` on the whole model) still raises there, on q_out's eps (`OpenBranchConstants`: its envelope's
+    branches move apart along depth and width alike, open constants refused at every build off the base, independent
+    of the crossovers); the groups at depth 3 come from the low-level bridge (`torch_bridge.param_groups`) with q_out
+    dropped. They and the init carry the Stated each admitted key rests on (the base build's none), and their
+    depth-moving inits, lrs and eps are the base values times 3 to the rule's exponents.
     A trainable zero query's keys set no read's output at init (its weights are 1/n), so the norms after the reads are
     placed though the keys are not; in training they do.
-    Negative control: a key epsilon above the keys' executed rows holds none, and the build stays refused."""
+    Negative controls: with the key epsilon raised above the keys' executed rows, the earlier reading (whose build
+    executed the old epsilon) admits nothing, and a reading taken now holds none; the build stays refused."""
     from tensor_engine.assumptions import own_floor_rows as own_floor_rows_stated
     from tensor_engine.errors import OpenBranchConstants
     from tensor_engine.parameterization import crossings
@@ -1218,7 +1221,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
             assert not crossings([p], {"width": 1, "depth": 3})[0], p
             assert crossings([p], {"width": 1, "depth": 2 * p.at})[0], p
 
-    def refused(width, confirmed=frozenset(), depth=3):
+    def refused(width, confirmed=None, depth=3):
         with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio") as found:
             t.param_groups(AttnResGPT(width, depth), rules, {"width": width, "depth": depth}, 1e-3, 1e-8,
                            base_betas=(0.9, 0.99), reference=t.bases, stock=True, confirmed=confirmed)
@@ -1235,10 +1238,16 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
                        reference=t.bases, stock=True, confirmed=held)
     model = AttnResGPT(32, 3)
     _, at = t._check_built_at(model, {"width": 32, "depth": 3}, frozenset())
-    params = {name: p for name, p in model.named_parameters() if name != "q_out"}
-    groups = {g["name"]: g for g in param_groups(
-        params, rules, at, 1e-3, 1e-8, base_betas=(0.9, 0.99), graph=t.graph, engine_name=t.engine_name,
-        transposed=t.transposed, confirmed=held, branch_ratios=at, stock=True)}
+    every = dict(model.named_parameters())
+    params = {name: p for name, p in every.items() if name != "q_out"}
+
+    def bridged(params):
+        return {g["name"]: g for g in param_groups(
+            params, rules, at, 1e-3, 1e-8, base_betas=(0.9, 0.99), graph=t.graph, engine_name=t.engine_name,
+            transposed=t.transposed, confirmed=held, build=t._build(model, at), branch_ratios=at, stock=True)}
+    with pytest.raises(OpenBranchConstants, match="q_out.eps"):      # with q_out the bridge refuses as the frontend
+        bridged(every)
+    groups = bridged(params)
     assert groups.keys() == params.keys()
     admitted = {own_floor_rows_stated(name) for name in keys}
     assert all(set(g["stated"]) == {f"{s.name}: {s.statement}" for s in admitted} for g in groups.values())
@@ -1258,6 +1267,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth(monkeypatch):
             assert groups[key]["eps"] == pytest.approx(1e-8 * 3 ** rule.eps.get("depth"))
             assert deep[key] == pytest.approx(base[name] * 3 ** rule.init_std.get("depth"), rel=1e-6)
     monkeypatch.setattr(depth_read_module, "KEY_EPS", 10.0)
+    refused(32, held)       # the reading's build executed another key epsilon: it admits none now
     dominated = own_floor_rows(shipped)
     assert not keys & dominated.held and all(min(dominated.margins[name]) < 1 for name in keys)
     refused(32, dominated.held_at)

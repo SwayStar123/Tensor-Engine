@@ -16,14 +16,15 @@ from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued, _continues,
-                                            _read, factor_branches, format_table, require_branch)
+                                            factor_branches, format_table, require_branch)
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.primitives.route import SelectionTail
 from tensor_engine.solve import floor_reading
 from tensor_engine.validate import SMALL_SIZES, engine_slope, off
 from tests.derivation_grid import GRAPHS
-from tests.test_norm_eps_dominance import P402_EPS, SEEDS, _conformance, _gelu_feed, _scaled_mlp, far_values
+from tests.test_norm_eps_dominance import (P402_EPS, SEEDS, _conformance, _evidence, _gelu_feed, _scaled_mlp,
+                                          far_values)
 
 B = Mono.of(width=-1)       # control B's multiplier: moment order -2 along width
 
@@ -299,11 +300,12 @@ def test_past_a_crossover_on_one_axis_the_other_axis_is_not_derived():
             assert gates[axis].at == pytest.approx(10) and set(gates[axis].fields) == set(COMPARED)
             assert gates[axis].why == ("past the flip of n1, the far side crosses where the base records no "
                                        f"crossover: n2 along {other} (past)")
-        require_branch(rule, {"width": 8, "heads": 1}, COMPARED, _read({"n1"}, {"width": 8}))   # n2's rest on n1's rows
+        # n2's rest on n1's rows
+        require_branch(rule, {"width": 8, "heads": 1}, COMPARED, **_evidence({"n1"}, {"width": 8}))
         with pytest.raises(DerivationError, match="n2 along heads"):
             require_branch(rule, {"width": 16, "heads": 1}, COMPARED)
         # n1's rows read above eps there: it has not flipped, so its base branch's coefficients hold
-        assert require_branch(rule, {"width": 16, "heads": 1}, COMPARED, _read({"n1"}, {"width": 16})) == (
+        assert require_branch(rule, {"width": 16, "heads": 1}, COMPARED, **_evidence({"n1"}, {"width": 16})) == (
             own_floor_rows("n1"),)
 
 
@@ -366,9 +368,9 @@ def test_a_stop_at_a_premised_location_gates_under_its_premise(monkeypatch):
     with pytest.raises(DerivationError, match="planted"):
         require_branch(parameterize(d, ADAM)["W_out"], {"width": 2}, COMPARED)
     rule = parameterize(d, ADAM)["W_out"]
-    require_branch(rule, {"width": 2}, COMPARED, _read({"n1"}, {"width": 2}))
+    require_branch(rule, {"width": 2}, COMPARED, **_evidence({"n1"}, {"width": 2}))
     with pytest.raises(DerivationError, match="planted"):
-        require_branch(rule, {"width": 2 * chain.at}, COMPARED, _read({"n1"}, {"width": 2 * chain.at}))
+        require_branch(rule, {"width": 2 * chain.at}, COMPARED, **_evidence({"n1"}, {"width": 2 * chain.at}))
 
 
 def test_every_stop_gates_every_finite_divisor_of_the_last_regime(monkeypatch):

@@ -29,6 +29,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
+from .evidence import Build, Evidence, run_dtype
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -612,17 +613,19 @@ class GraphModel(torch.nn.Module):
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                 base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
+                 base_steps: float | Run | None = None, confirmed: Evidence | None = None,
                  stock: bool = False) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``), for
     `torch_optim.EngineOptimizer` with an engine ``optimizer`` descriptor or a torch.optim class (``stock``). Every
     coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
-    sizes past a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
+    sizes past a crossover (`Rule.past_crossover`; ``confirmed`` read at the model's own build,
+    `parameterization.crossings`)."""
+    build = Build(model.graph, model.shape, run_dtype(model.params.values()))
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock)
+                               moving=lambda value, ratios, what: value, confirmed=confirmed, build=build, stock=stock)
 
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,

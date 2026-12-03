@@ -30,6 +30,7 @@ from typing import Mapping
 import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
+from .evidence import Evidence
 from .exponents import Envelope, Mono
 from .init_law import InitLaw
 from .parameterization import Rule
@@ -148,14 +149,14 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              *, reference: Mapping[str, float], base_betas: tuple[float, float], base_steps: float | Run | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
-             seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
-             reference_confirmed: frozenset[str] = frozenset(), optimizer=None) -> Generated:
+             seq_len: int | None = None, confirmed: Evidence | None = None,
+             reference_confirmed: Evidence | None = None, optimizer=None) -> Generated:
     """Render a traced model's `setup_plan.SetupPlan` at one shape. ``reference``, ``base_betas``: as
     `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
     rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``.
     ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are computed from
-    (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: as `Traced.param_groups` reads them.
+    (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: the target's and the reference's evidence (`parameterization.crossings`).
     ``optimizer``: the rules' engine descriptor, whose torch.optim class each rule's must be (`calculus.stock_class`);
     without it, the rules' own (`Rule.stock`, validated where they are loaded).
     The numeric op constants the forward holds at their traced values are written by the generated

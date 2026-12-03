@@ -12,6 +12,7 @@ from functools import partial
 
 import pytest
 
+from tensor_engine.graph_text import graph_lines
 from tests.derivation_grid import GRAPHS
 from tests.prebuild import default_derivation_case
 from tools import behaviour_dump
@@ -125,14 +126,14 @@ def test_table_dump_distinguishes_executed_contents():
     x = graph.input("x", graph.dim("features"), encoding="dense")
     y = graph.offset(x, "shift", table="fixed")
     y.producer.attrs.update(table_value=[[1.0, 2.0]], table_dtype="float32")
-    first = behaviour_dump.graph_lines(graph)
-    assert first == behaviour_dump.graph_lines(graph)
+    first = graph_lines(graph)
+    assert first == graph_lines(graph)
     assert "(1, 2):torch.float32:" in "\n".join(first)
     y.producer.attrs["table_value"] = [[1.0, 3.0]]
-    assert first != behaviour_dump.graph_lines(graph)
+    assert first != graph_lines(graph)
 
 
 def test_graph_dump_uses_only_live_axis_attributes():
     from tensor_engine import Graph
 
-    assert behaviour_dump.graph_lines(Graph())[0] == "  axes seq=1 positions=1"
+    assert graph_lines(Graph())[0] == "  axes seq=1 positions=1"

@@ -13,6 +13,7 @@ from . import certified
 from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import FrontendError
+from .evidence import Evidence
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_stated,
@@ -44,7 +45,7 @@ class Groups:
     optimizer: Optimizer | None = None
     base_weight_decay: float | None = None
     base_steps: float | Run | tuple[float, float] | None = None
-    reference_confirmed: frozenset[str] = frozenset()
+    reference_confirmed: Evidence | None = None
     stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
     moving: Callable = joint    # how each coefficient is rendered at the ratios (`torch_bridge.param_groups`)
 
@@ -74,13 +75,13 @@ class SetupPlan:
 
 
 def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], *,
-               init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
+               init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: Evidence | None = None, init: bool = False,
                multipliers: Multipliers | None = None, groups: Groups | None = None,
                premises: Mapping[str, tuple[Stated, ...]] | None = None) -> SetupPlan:
     """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
     (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
-    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
+    ``qualified_by``. ``init_law``: as `Traced.init_` takes it; ``confirmed``: `parameterization.crossings`."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
     constants, written = {}, {}
@@ -143,7 +144,8 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
     if factors:     # a constant factor too: the row it feeds may cross a floor (`require_factor_branch`)
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
-        factored = require_factor_branch(spec.branches, list(factors), ratios, confirmed)
+        factored = require_factor_branch(spec.branches, list(factors), ratios, confirmed,
+                                         build=traced._build(model, ratios))
     used, admitted = traced._parameter_multipliers(model, rules, ratios, spec.derivation, spec.seq_len, init_law,
                                                    confirmed)
     return {"parameter_multipliers": MappingProxyType(used),

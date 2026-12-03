@@ -16,9 +16,11 @@ The five reads' key divisors normalise attention and norm outputs, for which no 
 locations stay unknown, and every field that moves along depth is undetermined past them. The engine then admits a
 depth-3 build only where an executed check at that build confirms each such divisor's rows above eps at init
 (`validate.own_floor_rows`): the check selects no coefficient, it confirms the branch the derived ones rest on, and
-the admission is stated on every group it lets through. With it a traced AttnRes at depth 3 gets groups for 51 of 52
-parameters; `q_out`'s eps envelope max(L^-1/2 n^-1/2, n^-1) has an open branch constant off the base build and is
-refused, whatever the crossovers. Open (todo O25 (e)-(g)).
+the admission is stated on every group it lets through. The evidence is bound to the build the check executed (graph,
+sizes, epsilons, `evidence.build_key`): it admits no other build. For a traced AttnRes at depth 3 the full frontend call
+(`Traced.param_groups` on the whole model) still raises: `q_out`'s eps envelope max(L^-1/2 n^-1/2, n^-1) has an open
+branch constant off the base build (`OpenBranchConstants`), whatever the crossovers. Only the low-level bridge
+(`torch_bridge.param_groups`) with `q_out` dropped gives groups, for the other 51 parameters. Open (todo O25 (e)-(g)).
 ## 2026-12-02 — Past a floored divisor's crossover: the other branch's own solve where its condition is slack; a binding condition is a mixed regime
 
 O25. The branch a floored divisor's rules read is now graph data, so the far side of its crossover is the same

@@ -1927,12 +1927,12 @@ def own_floor_rows(name: str) -> Stated:
     """What applying coefficients at a build past ``name``'s eps-free base branch's end rests on
     (`parameterization.crossings`)."""
     return Stated("own floored rows above eps",
-                  f"{name}: at the build its coefficients are applied or tuned at, at init, every row of its "
-                  "normalising moment is above its epsilon, so that build is on the eps-free branch they rest on; set "
-                  "by none. Read at init, as the base branch is (`floored divisor base branch`: training keeps the "
-                  "branch init selects). Read on the engine's model of the traced graph at that build "
-                  "(`validate.ShippedModel` with ratios), which is the user's module only where the graph equals it "
-                  "at that size.",
+                  f"{name}: at the build its coefficients are applied or tuned at, every row of its normalising "
+                  "moment is above its epsilon at init, so that build is on the eps-free branch they rest on (training "
+                  "keeps the branch init selects, `floored divisor base branch`); set by none. Checked on the engine's "
+                  "sampled model of the graph at that build (`validate.ShippedModel` with ratios), at init, over the "
+                  "check's seeds and drawn inputs: a sample, not a proof, and the user's module only where the graph "
+                  "equals it at that size.",
                   check="own_floor_rows")
 
 
