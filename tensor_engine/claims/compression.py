@@ -261,7 +261,8 @@ POOLED_BASE_LOWER = Claim(
     bounds=Bounds.LOWER,
     conditional_on=("the steps around the proved inequality, none formalised: for values v_j = <a, u_j> and logits "
                     "z_j = <g, u_j> of one input's rows u_j (a, g, u independent; a's entries zero-mean, uncorrelated, "
-                    "of variance s_v), E[out^2 | u] = s_v ||m||^2, m = sum_j w_j u_j; Cauchy-Schwarz S = <m, P g> (P onto the block's span, E ||P g||^2 <= s_z n); the "
+                    "of variance s_v), E[out^2 | u] = s_v ||m||^2, m = sum_j w_j u_j; Cauchy-Schwarz S = <m, P g> "
+                    "(P onto the block's span, E ||P g||^2 <= s_z n); the "
                     "Gaussian tail mean E (rho N - c)_+ (`primitives.pool.tail_mean`, g's entries i.i.d. N(0, s_z): "
                     "another `init_law` is not covered); Jensen over slots and blocks through the convexity of f(t) "
                     "= (E (t^1/2 N - log n)_+)^2, giving E out^2 >= V f(Z_0) / (Z_0 n) at the logits' mean square Z "
