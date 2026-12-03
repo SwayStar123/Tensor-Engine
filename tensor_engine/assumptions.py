@@ -1763,31 +1763,30 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
-# the block softmaxes' spread premises (the pool and feature_softmax primitives), on which their derivative's
-# conditional reading rests (`positivity.READINGS`)
+# the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
+# rests on (`Primitive.row_stated`), and the derivative's, its conditional reading's (`positivity.READINGS`)
 SPREAD_POOLING = Stated(
     "spread pooling",
-    "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed (the logits' range over "
-    "them O(1), as at init: sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' "
-    "independent part (an output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then "
-    "under-estimate. Only a growing block size makes this an exponent; at a fixed r it is a constant. The derivative's "
-    "lower bound |J v| >= (a/n) |v - mean v| also takes each signal it maps (the values, the logits' change, the "
-    "positional bias's update) not concentrated on its mean over the live slots (|v - mean v| >= eps |v|, eps fixed; "
-    "not derived from the graph): one constant there, however it varies over padded slots, has J v = 0",
-    consequence=("convex_mean_plus_noise", "block_softmax_weights", "block_softmax_derivative"))
+    "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed. An exponent only along "
+    "a growing block size",
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
+SPREAD_POOLING_DERIVATIVE = Stated(
+    "spread pooling derivative",
+    "under spread pooling's weight bounds, each signal the pooling weights' derivative maps (the values, the logits' "
+    "change, the positional bias's update) is not concentrated on its mean over the live slots (|v - mean v| >= "
+    "eps |v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|",
+    consequence=("block_softmax_derivative",))
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
-    "each of the N weights is in [a/N, b/N], a, b > 0 fixed (the logits' range over the N entries O(1)): the "
-    "weights' exponent -N, the derivative's v - N (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). "
-    "Gaussian logits of scale O(1 / sqrt(log N)) meet it with high probability; a logit RMS rate alone does not "
-    "(logits (2 ln N, 0, ..., 0): RMS -> 0, one weight -> 1, the rest Theta(N^-2)). At O(1) logits of RMS sigma the "
-    "rules omit e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, "
-    "0.3 at N = 256 for sigma = 1), so a sharp softmax is under-estimated; along an axis that moves sigma or N the "
-    "forward's factor moves by `sharpness_deviation`, the change's is not derived (todo O30). The derivative's lower "
-    "bound |J v| >= (a/N) |v - mean v| also takes each signal it maps not concentrated on its mean over the N entries "
-    "(|v - mean v| >= eps |v|, eps fixed; not derived from the graph): the change row's logits' change and the "
-    "backward row's weights' cotangent, each in its own direction (a constant one has J v = 0 at any weights)",
-    consequence=("block_softmax_weights", "block_softmax_derivative"))
+    "each of the N weights is in [a/N, b/N], a, b > 0 fixed",
+    consequence=("block_softmax_weights",))
+SPREAD_MEMBERS_DERIVATIVE = Stated(
+    "spread feature softmax derivative",
+    "under spread feature softmax's weight bounds, each signal the weights' derivative maps is not concentrated on its "
+    "mean over the N entries (|v - mean v| >= eps |v|, eps fixed; not derived from the graph): the change row's "
+    "logits' change and the backward row's weights' cotangent, each in its own direction; then |J v| >= (a/N) "
+    "|v - mean v|",
+    consequence=("block_softmax_derivative",))
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "

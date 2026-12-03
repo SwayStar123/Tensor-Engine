@@ -243,7 +243,7 @@ MISSES: tuple[Miss, ...] = (
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
     # test_feature_softmax `joint_router`'s weights' change `delta p`, allowance 0.25
     Miss("feature softmax joint ray", ("muon", "ray"),
-         "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds)",
+         "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds; the test's 24: -0.57 ± 0.033)",
          "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
          "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
     # test_feature_softmax `joint_router`'s weights' change `delta p` along the width over (1, 2, 4), allowance 0.25

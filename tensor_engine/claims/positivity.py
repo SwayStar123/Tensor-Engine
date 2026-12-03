@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS,
-                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -681,8 +681,8 @@ _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
 # two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention);
 # over one member J = 0
-SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role): SPREAD_MEMBERS
-                           for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
+SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role):
+                           SPREAD_MEMBERS_DERIVATIVE for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -1440,7 +1440,7 @@ READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
-# flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
+# flip (`attainment.InitStructure.charged`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
 _GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
                                                                 ACT_GELU_BACKWARD_LOWER))

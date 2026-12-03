@@ -12,7 +12,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import compression as C
 from tensor_engine.claims import routing
@@ -184,27 +184,88 @@ def test_the_pools_spread_derivative_centres_on_its_live_slots():
     assert torch.allclose(_pool_logit_gradient(live), (live - live.mean()) / 4)
 
 
-@pytest.mark.parametrize("block, overlap, several", [({"base_size": 4}, False, True), ({"base_size": 1}, True, True),
-                                                     ({"base_size": 1}, False, False), ({}, False, False)])
-def test_a_pools_derivative_is_conditional_only_over_several_slots(block, overlap, several):
-    """The pool's derivative rows rest on `SPREAD_POOLING` where a block has several slots (overlap adds the previous
-    block's) and read upper only, charging nothing, over one slot (weight 1, J = 0) or an untraced fixed count."""
-    from tensor_engine.assumptions import SPREAD_POOLING
-    from tensor_engine.claims import attainment
-    from tensor_engine.onset import zero_at_init
-    g = Graph()
+def _pool_graph(block: dict, overlap: bool, seq=Mono(), compressed: bool = False, read=None):
+    """h -> W_v (values), W_z (logits) pooled over ``block`` (``overlap``: the output halves its channels), read out by
+    W_out, over a sequence growing as ``seq``; ``compressed``: h first pooled over blocks growing with the sequence;
+    ``read``: the one output position the loss reads (None: every one)."""
+    g = Graph(seq=seq)
     d = g.dim("d", width=1)
-    h = g.input("h", g.dim("vocab"))
+    h = g.linear(g.input("h", g.dim("vocab")), d, "W_h")
+    if compressed:
+        h = g.pool(h, h, g.dim("first", seq=1), "first", bias=False)
     values, logits = (g.linear(h, d, f"W_{m}") for m in "vz")
     out = g.pool(values, logits, g.dim("block", **block), "pooled", overlap=overlap,
                  out=g.dim("half", width=1) if overlap else None)
-    g.loss(g.linear(out, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    read_out = out if read is None else g.slice(out, out.dims, "read", position_index=(1, read))
+    g.loss(g.linear(read_out, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    return g, out
+
+
+SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
+              "overlap, growing sequence": ({"base_size": 1}, True, Mono.of(seq=1), False, None, True),
+              "overlap, last output read": ({"base_size": 1}, True, Mono.of(seq=1), False, -1, True),
+              "overlap, first output read": ({"base_size": 1}, True, Mono.of(seq=1), False, 0, False),
+              "overlap, fixed sequence": ({"base_size": 1}, True, Mono(), False, None, False),
+              "overlap, fixed output count": ({"base_size": 1}, True, Mono.of(seq=1), True, None, False),
+              "one slot": ({"base_size": 1}, False, Mono(), False, None, False),
+              "untraced": ({}, False, Mono(), False, None, False)}
+
+
+@pytest.mark.parametrize("case", SLOT_CASES)
+def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
+    """Conditional on `SPREAD_POOLING_DERIVATIVE` where an output the loss reads has several live slots: a block of
+    several, or overlap over growing output positions, one past the first read (the first's previous half is
+    padding)."""
+    from tensor_engine.assumptions import SPREAD_POOLING_DERIVATIVE
+    from tensor_engine.claims import attainment
+    from tensor_engine.onset import zero_at_init
+    *built, several = SLOT_CASES[case]
+    g, out = _pool_graph(*built)
     init = attainment.InitStructure(g, *zero_at_init(g))
     for key in C.READINGS:
         how, detail = C.ATTAINS_ENTRIES[key].split(": ", 1)
         assert attainment.gated(key, (how, detail), lambda: init.met(out.producer))[0] == (
             "conditional" if several else "upper_only"), key
-    assert (SPREAD_POOLING in init.readings()) is several
+    assert (out.producer in {op for _, op in init.charged().get(SPREAD_POOLING_DERIVATIVE, ())}) is several
+
+
+@pytest.mark.parametrize("positions", [1, 4, 16])
+def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
+    """The control for the withheld overlap cases: r = 1 with overlap, the shipped pool's first output pools one live
+    slot (its previous half is padding), so a loss reading it alone gives the logits no gradient (J = 0)."""
+    from tensor_engine.primitives.pool import pool
+    values = torch.randn(1, positions, 2, dtype=DT, generator=torch.Generator().manual_seed(0))
+    logits = torch.zeros(1, positions, 2, dtype=DT, requires_grad=True)
+    pool(values, logits, 1, overlap=True)[:, 0].sum().backward()
+    assert torch.equal(logits.grad, torch.zeros_like(logits))
+
+
+@pytest.mark.parametrize("case", SLOT_CASES)
+def test_the_pools_spread_premises_are_exported_on_the_rules_reading_its_rows(case):
+    """The weight bound (`SPREAD_POOLING`) is in `Rule.assumes` of every stepped rule reading the pool's rows, W_out's
+    included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
+    each, W_out's through its training-scale gradient reading the pooled change."""
+    from tensor_engine.assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
+    block, overlap, seq, compressed, read, several = SLOT_CASES[case]
+    found = parameterize(derive_for(_pool_graph(block, overlap, seq, compressed, read)[0], ADAM), ADAM)
+    for name in ("W_h", "W_v", "W_out"):
+        assert SPREAD_POOLING in found[name].assumes, name
+    for name in ("W_h", "W_v", "W_z", "W_out"):
+        assert (SPREAD_POOLING_DERIVATIVE in found[name].assumes) is (several or compressed), name
+
+
+def test_values_pooled_by_fixed_logits_rest_on_the_weight_bound_alone():
+    """Fixed logits and no bias: no derivative row of the pool is live (no logits' change, no bias), so W_v's rule
+    carries the weight bound (`SPREAD_POOLING`) and not the derivative premise."""
+    from tensor_engine.assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
+    g = Graph()
+    d = g.dim("d", width=1)
+    values = g.linear(g.linear(g.input("h", g.dim("vocab")), d, "W_h"), d, "W_v")
+    pooled = g.pool(values, g.input("z", d, encoding="dense"), g.dim("block", base_size=4), "pooled", bias=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("W_h", "W_v", "W_out"):
+        assert SPREAD_POOLING in found[name].assumes and SPREAD_POOLING_DERIVATIVE not in found[name].assumes, name
 
 
 def test_convex_mean_plus_noise_exactly_on_a_finite_space():

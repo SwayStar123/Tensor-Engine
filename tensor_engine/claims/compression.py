@@ -24,7 +24,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`
 mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
-from ..assumptions import SPREAD_POOLING
+from ..assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 
@@ -266,15 +266,24 @@ _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs)
 _SPREAD = ("read with spread weights (each ~ 1/size), attained under SPREAD_ATTENTION_BEYOND_SAMPLE, but trained "
            "attention need not stay spread (findings 2026-11-10, P49: it concentrates after three updates)")
 # the pooling weights' derivative (logits' and bias gradients, weights' change): two-sided under its stated spread
-READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING
+READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING_DERIVATIVE
             for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(
                 ('delta', role) for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')))}
 
 
 def _several_slots(op, init) -> bool:
-    """More than one slot per block (`positivity.several`; overlap adds the previous block's, but the first output's,
-    padded): one slot's J is 0."""
-    return op.attrs["overlap"] or several(op.attrs["block"])
+    """More than one live slot at an output the loss reads (one slot's J is 0): several per block
+    (`positivity.several`), or overlap (every output but the first adds the previous block's slots) over output
+    positions growing on their axes, the loss certainly reading one past the first (`index_maps.reads`)."""
+    from ..counts import absolute, position_counts     # counts -> lipschitz -> claims
+    from ..index_maps import reads
+    if several(op.attrs["block"]):
+        return True
+    count = absolute(position_counts(init.graph)[op.output.name]) if op.attrs["overlap"] else None
+    powers = () if count is None or count.source is not None else count.scale.powers
+    read = reads(init.graph)[0][op.output] if powers else None
+    return (bool(powers) and all(power > 0 for _, power in powers)
+            and (read.must is None or any(p != 0 for p in read.must)))
 
 
 STRUCTURAL = {key: {"several slots": _several_slots} for key in READINGS}

@@ -50,7 +50,7 @@ from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
-from tensor_engine.assumptions import SPREAD_MEMBERS, attained_change_uncancelled, partly_witnessed_open
+from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled, partly_witnessed_open
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -1729,8 +1729,8 @@ def _exempt(monkeypatch, *keys):
 def _routers_attained(d) -> None:
     """The routers' gradients pass the feature softmax's derivative, attained under its stated spread (conditional)."""
     assert attainment.attains_table()[ROUTER_GRADIENT] == (
-        "conditional", f"block_softmax_derivative given {SPREAD_MEMBERS.name}")
-    assert SPREAD_MEMBERS in d.stated and not {"router0", "router1"} & d.unattained_grads[0]
+        "conditional", f"block_softmax_derivative given {SPREAD_MEMBERS_DERIVATIVE.name}")
+    assert SPREAD_MEMBERS_DERIVATIVE in d.stated and not {"router0", "router1"} & d.unattained_grads[0]
 
 
 def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):

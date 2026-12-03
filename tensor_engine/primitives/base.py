@@ -446,6 +446,7 @@ class Primitive:
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
     claims: tuple[str, ...] = ()    # Top: a kind naming none is credited with none (`verification`: never proved)
     assumes: tuple[Stated, ...]             # what its rules assume that is not a modelling choice
+    row_assumes: tuple[Stated, ...] = ()    # those of ``assumes`` each row rests on (`row_stated`)
     builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
     rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
     # output has exactly the physical axes shared by every activation input
@@ -529,6 +530,11 @@ class Primitive:
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
+
+    def row_stated(self, op: Op) -> tuple[Stated, ...]:
+        """The premises of `own_stated` among ``row_assumes``: each row of the op (forward, change, backward) rests on
+        them, carried by the rules reading those rows (`solve.rests_on`, `Rule.assumes`)."""
+        return tuple(s for s in self.own_stated(op) if s in self.row_assumes)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its

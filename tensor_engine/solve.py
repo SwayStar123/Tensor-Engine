@@ -61,6 +61,7 @@ from typing import NamedTuple
 import copy
 import itertools
 import math
+import re
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -81,7 +82,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          attained as _attained, enforce as _enforce, met as _met, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
-                                operand_names, sym)
+                                operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           DESIDERATA_UNRESOLVED, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION,
@@ -2676,6 +2677,72 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
     return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
 
 
+def downstream(graph: Graph, starts) -> set[Tensor]:
+    """``starts`` and the tensors computed from them."""
+    found = set(starts)
+    for op in graph.ops:
+        if found.intersection(op.inputs):
+            found.add(op.output)
+    return found
+
+
+def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
+    """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys, its role read as `attainment.symbols`
+    names operands: its forward row; its change row where each change it reads (``dx<name>``, ``mu``) is live; the
+    gradient of the input its backward role names (``in<name>:``; every input's without one); its parameter's row."""
+    direction, out, names = key[1], op.output.name, operand_names(op)
+    role = key[4].removeprefix(role_prefix(op))
+    if direction == "forward":
+        return [("forward", out)]
+    if direction == "param_activation":
+        return [] if op.param is None else [("param", op.param.name)]
+    if direction == "backward":
+        head, named, _ = role.partition(": ")
+        found = [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
+        if not found:
+            raise ValueError(f"{op.output.name}: backward role {key[4]!r} names no input of {names}")
+        return found
+    assert direction == "delta", key
+    return [("delta", out)] if all(_change_live(d, op, names, token.rpartition("*")[2])
+                                   for token in re.split("[+-]", role)) else []
+
+
+def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> bool:
+    """Whether a change role's ``token`` is live: ``mu`` a trainable parameter's, ``dx<name>`` an operand's that
+    changes; any other token reads no change."""
+    if token == "mu":
+        return op.param is not None and op.param.trainable
+    if not token.startswith("dx"):
+        return True
+    if token[2:] not in names:
+        raise ValueError(f"{op.output.name}: change token {token!r} names no operand of {names}")
+    return d.delta.get(rules.operands(op)[names.index(token[2:])].name) is not None
+
+
+def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
+    """Per trainable parameter, the premises under the rows its rule reads, the forward and change rows its uses feed
+    and its gradient row (`rests_on` at the training gradient scale, a superset of the init one's reads): the charged
+    entries' readings (`InitStructure.charged`) and each op's `Primitive.row_stated`. Over-inclusive: a row read need
+    not move an exponent (exact: per-row premise provenance, todo O32)."""
+    own: dict[tuple[str, str], tuple] = {}
+    for reading, charging in structure.charged().items():
+        for key, op in charging:
+            for row in _entry_rows(d, key, op):
+                own[row] = _union(own.get(row, ()), (reading,))
+    for op in d.graph.ops:
+        if stated := primitives.of(op).row_stated(op):
+            for row in [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]:
+                own[row] = _union(own.get(row, ()), stated)
+    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), d.gradient_sized)
+    found = {}
+    for name, p in d.graph.params.items():
+        fed = downstream(d.graph, [op.output for op in d.graph.ops if op.param is p])
+        rows = [(quantity, t.name) for t in fed for quantity in ("forward", "delta")] + [("param", name)]
+        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows))):
+            found[name] = premises
+    return found
+
+
 class RowSource(NamedTuple):
     """What an LP row bounds, recorded where `build` emits it: ``kind`` "term" (a term of the upper-bound variable
     ``var``), "stream" (a term of the residual stream change ``var``) or "bound" (``var`` <= 1)."""
@@ -3967,6 +4034,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for name, stated in readings.items():
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
+    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None})
+    for name, stated in _premises_by_rule(d, structure).items():     # the premises its rule's rows rest on
         by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     facts = measurable.analyse(graph)
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
@@ -5969,7 +6039,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
+    derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -8838,9 +8908,11 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             for t in op.inputs:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
             if op.param is not None:
-                param[op.param.name] = param.get(op.param.name, 0) | grad.get(out, 0) | acts
+                param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
+                                        | grad.get(out, 0) | acts)
             for t in op.inputs:
-                grad[t.name] = grad.get(t.name, 0) | grad.get(out, 0) | fwd.get(out, 0) | acts
+                grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
+                                | fwd.get(out, 0) | acts)
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:

@@ -2300,3 +2300,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   asked at its necessary condition at once (`solve._necessary_retry`); rows met only there (checked at their unpruned
   identities, and on the order's point, kept or not), and rays kept at the order's point, qualify the coefficients they
   moved and lint as `conditional` / `unresolved`; joint records hold only where the returned rules take their point.
+  the derivative's noncancellation a separate premise, withheld over one member or live slot. Premises go to the
+  rules reading their rows (`rests_on`, over-inclusive: O32); `test_damped`'s W_z check passes. Now two-sided, the
+  joint router's sharp-base change along the width is a listed miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).

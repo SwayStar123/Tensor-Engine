@@ -28,14 +28,14 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
-                           torch_ops)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
+                           roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LOSS_INVARIANT_PARAMETER
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -1057,9 +1057,10 @@ def test_normalized_residual_lower_matches_the_rule():
 
 @pytest.mark.parametrize("case", ["members", "fixed members", "grouped", "one member", "untraced"])
 def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_its_spread(case):
-    """The block softmax's derivative rows rest on `SPREAD_MEMBERS` where the op states it over members known to be
-    several (growing, or a fixed count above one) and read upper only, charging nothing, where it does not state it (a
-    grouped softmax over a position axis) or has one member (weight 1, J = 0) or an untraced fixed count."""
+    """The block softmax's derivative rows rest on `SPREAD_MEMBERS_DERIVATIVE` where the op states its spread over
+    members known to be several (growing, or a fixed count above one) and read upper only, charging nothing, where it
+    does not state it (a grouped softmax over a position axis) or has one member (weight 1, J = 0) or an untraced
+    fixed count."""
     g = Graph()
     if case == "grouped":
         x = g.input("x", g.dim("feature"), encoding="dense")
@@ -1075,7 +1076,52 @@ def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_it
         how, detail = positivity.ATTAINS[key].split(": ", 1)
         read = attainment.gated(key, (how, detail), lambda: init.met(p.producer))[0]
         assert read == ("conditional" if spread else "upper_only"), (key, read)
-    assert (positivity.SPREAD_MEMBERS in init.readings()) is spread
+    assert (positivity.SPREAD_MEMBERS_DERIVATIVE in init.charged()) is spread
+
+
+@pytest.mark.parametrize("members, spread", [({"experts": 1}, True), ({"base_size": 1}, False)])
+def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(members, spread):
+    """The weight bound (`SPREAD_MEMBERS`, on every row of the softmax) is in `Rule.assumes` of every rule reading
+    them, the router readout W_out's included (its gradient reads the weights' forward); the derivative premise, charged
+    over several members, in those reading its change or backward rows: W_logits's, the embedding's, and W_out's (its
+    training-scale gradient reads the weights' change). Over one member the weights are 1: what is upstream is
+    loss-invariant, its rule unstepped, and W_out reads the weight bound alone."""
+    g = Graph()
+    n = g.dim("members", **members)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, n, "W_logits"), n, "p"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("W_logits", "embed"):
+        assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
+        assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found[name].assumes) is spread, name
+        assert (LOSS_INVARIANT_PARAMETER in found[name].assumes) is not spread, name
+    assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
+    assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
+
+
+def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation():
+    """Two zero-init branches summed: the sum's change charges `NONCANCELLING_CHANGE_TERMS`, and the readout W_out's
+    gradient (its eps sized from it) reads that change, so its rule carries the premise as the branches' do."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    g.loss(g.linear(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), g.dim("classes"), "W_out"),
+           CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM, init={"W_a": "zero", "W_b": "zero"}), ADAM)
+    for name in ("W_a", "W_b", "W_out"):
+        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
+
+
+def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():
+    """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
+    premise its change charges."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    g.loss(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM, init={"W_a": "zero", "W_b": "zero"}), ADAM)
+    for name in ("W_a", "W_b"):
+        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
 
 
 @pytest.mark.parametrize("bounded", [True, False])
