@@ -17,7 +17,7 @@ from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from tensor_engine.checks import Passed, Record
 from . import sweep
 from .coord import (ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, arms_stated, look_schedule, on_gpu,
-                    unstated_arms)
+                    result_invalid)
 from .data import Order
 from .train import NO_EDITS, digest, next_logged
 
@@ -287,16 +287,14 @@ STAGE_VARIANTS = {stage.collect: variant for variant, stage in gates.STAGES.item
 def coord_passed(result) -> Passed:
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
     and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
-    one."""
+    one. A result that claims a pass is `_coord_result`'s, so its ``gated`` is valid (`coord.result_invalid`)."""
+    if result.get("passed") is not True:
+        return False
     rows = result.get("criteria", [])
-    gated = result.get("gated")
-    gated = {arm: tensors for arm, tensors in (gated.items() if isinstance(gated, dict) else ())
-             if isinstance(tensors, list) and all(isinstance(tensor, str) for tensor in tensors)}
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
-    required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
-    return (result.get("passed") is True and result.get("conformance_failures") == []
-            and result.get("conformance_underpowered") == []
-            and all(gated.get(arm) for arm in ARMS) and covered >= required
+    required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in result["gated"][arm]}
+    return (result.get("conformance_failures") == [] and result.get("conformance_underpowered") == []
+            and all(result["gated"][arm] for arm in ARMS) and covered >= required
             and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
                     for row in rows))
 
@@ -305,7 +303,7 @@ def _coord_result(directory, arch) -> Record:
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
     run from a committed checkout without uncommitted edits (`train.git_edits` of an empty diff), at ``arch``'s
     registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), not the registered gate on a GPU (PROTOCOL 1a.1
-    never uses a CPU number), or stating nothing for some gated arm (`coord.unstated_arms`)."""
+    never uses a CPU number), or with ``gated`` or ``arms_stated`` invalid (`coord.result_invalid`)."""
     path = directory / f"{arch}.json"
     if not path.exists():
         return None
@@ -324,9 +322,8 @@ def _coord_result(directory, arch) -> Record:
     if result.get("kind") != "gate" or device is None or not on_gpu(device):
         return {"passed": False, "reason": f"{arch}: not the gate on a GPU (kind {result.get('kind')}, device "
                                            f"{device})"}
-    if unstated := unstated_arms(result):
-        return {"passed": False, "reason": f"{arch}: its result states nothing for its gated arms {unstated} "
-                                           "(`coord.arm_stated`), so what their pass rests on is unknown"}
+    if invalid := result_invalid(result):
+        return {"passed": False, "reason": f"{arch}: its result is not complete ({'; '.join(invalid)})"}
     return result
 
 

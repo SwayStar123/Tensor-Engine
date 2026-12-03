@@ -616,7 +616,11 @@ def _refused(found) -> bool:
 COORD_FAULTS = {"uncommitted": {"commit": None}, "edited": {"edits": "a diff"}, "another schedule": {"schedule": [8]},
                 "other widths": {"widths": [128, 256]}, "a check": {"kind": "check"}, "no device": {"device": None},
                 "a CPU": {"device": "cpu"}, "no statements": {"arms_stated": None},
-                "an arm unstated": {"arms_stated": {"sp": [], "mup": []}}}
+                "an arm unstated": {"arms_stated": {"sp": [], "mup": []}},
+                "no gated map": {"gated": None}, "a gated arm missing": {"gated": {"sp": ["t"], "mup": ["t"]}},
+                "gated names no strings": {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": [["t"]]}},
+                "an extra statement": {"arms_stated": {**{arm: [] for arm in coord.ARMS}, "extra": 7}},
+                "a statement of no gated arm": {"arms_stated": {**{arm: [] for arm in coord.ARMS}, "extra": []}}}
 
 
 def _tiny(drop: bool = False, duplicate: bool = False) -> tuple[list[dict], list[dict]]:
