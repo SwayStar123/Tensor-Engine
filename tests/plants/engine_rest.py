@@ -2,6 +2,7 @@
 guards, the parametric certificates' structure checks and lint's guard."""
 from __future__ import annotations
 
+import copy
 import functools
 from dataclasses import replace
 from fractions import Fraction
@@ -17,7 +18,7 @@ from tensor_engine.claims.solver_certificates import NEGATIVE_DELTA, Gauge, enve
 from tensor_engine.compounding import entry_root_law
 from tensor_engine.cross_arch import _Unit, _unlike
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.exponents import Affine, Envelope, Mono, Var
+from tensor_engine.exponents import ONE, Affine, Envelope, Mono, Var
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.lp import SearchNode
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack, readout_into_stack, two_heads
@@ -44,6 +45,7 @@ from tests.primcheck_audit import replay_test
 from tests.test_lint import _limit_run, _mlp_trace, _readout, top1_graph
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
+from tests.test_tied_head_gauge import shared_free
 from tests.test_tp_primitives import _buffer_limit_model
 from tests.tp_models import tied_depth_writes
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify as coefficient_certify
@@ -271,6 +273,24 @@ def _linted(check: str, run: str):
     return getattr(linting, check)(*args, **kwargs)
 
 
+@functools.cache
+def _clean_mlp():
+    return derive_for(mlp(), ADAM)
+
+
+@functools.cache
+def _tied_head():
+    """The fixed tied head: its scores' read and the matrices' non-laziness met only at their necessary condition."""
+    return derive_for(shared_free(ONE), ADAM, init={"W_s": ONE})
+
+
+def _kept_at_order():
+    """`_clean_mlp` with a ray kept at the order's point (`Derivation.coupled_unmet`), a planted fallback."""
+    d = copy.copy(_clean_mlp())
+    d.coupled_unmet = {"width=1": solve.Unresolved("order solution kept: planted", None)}
+    return d
+
+
 def _lints(check: str, fault: str, clean: str, kind: str) -> Plant:
     return Plant(lambda: _linted(check, fault), lambda: _linted(check, clean),
                  fired=lambda found: any(f.kind == kind for f in found), silent=lambda found: found == [])
@@ -357,6 +377,12 @@ PLANTS = {
     "tensor_engine.linting:_unstepped": _lints("_unstepped", "top-1 router", "readout", "dead"),
     "tensor_engine.linting:_rank_saturated": _lints("_rank_saturated", "saturated", "cleared", "rank_saturation"),
     "tensor_engine.linting:_finite_width": _lints("_finite_width", "batch 256", "batch 4", "finite_width"),
+    "tensor_engine.linting:_conditional": Plant(
+        fault=lambda: linting._conditional(_tied_head()), clean=lambda: linting._conditional(_clean_mlp()),
+        fired=lambda found: any(f.kind == "conditional" for f in found), silent=lambda found: found == []),
+    "tensor_engine.linting:_unresolved": Plant(
+        fault=lambda: linting._unresolved(_kept_at_order()), clean=lambda: linting._unresolved(_clean_mlp()),
+        fired=lambda found: any(f.kind == "unresolved" for f in found), silent=lambda found: found == []),
 }
 
 

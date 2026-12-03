@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import ADAM, derive_for, lint, parameterize, solve
 from tensor_engine.bound_types import lower, upper_only
 from tensor_engine.desiderata import Below, Desideratum
-from tensor_engine.exponents import ONE, Affine, Mono, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tests.test_tied_head_gauge import shared_free
 
 
