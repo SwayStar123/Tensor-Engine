@@ -268,16 +268,6 @@ MISSES: tuple[Miss, ...] = (
            "Sinkhorn eps reads at depth scale'")
       for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"))),
     # ----- test-side deviations ---------------------------------------------------------------------------------------
-    Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),
-         "-0.26 per doubling of heads at 4-16 heads (Muon -0.15, inside the tolerance), flat past 16; cap 0.4, "
-         "master's band",
-         "a crossover of the case's sizes entering through the embedding's unit-RMS-column step (Muon with only that "
-         "step swapped: -0.23); its cause is open",
-         "findings 2026-10-23 'Steepest descent in the derived norm leaves no width or depth in the lr'", 0.4),
-    Miss("piecewise crossover caps", ("W_up0", "act0", "W_down0"),
-         "slopes -0.4 to -0.55 at widths 32-256; cap 0.6, master's band",
-         "crossed fans along width: the crossed projections' changes fall below the engine's (an open crossover, as "
-         "HDiT's merge)", "todo 'Open questions (not tasks yet)' (HDiT merge / split)", 0.6),
     Miss("piecewise crossover caps", ("b.norm", "b.up", "gelu(b.up)", "b.final", "head"),
          "slopes ~ +0.4 along outer; cap 0.55, master's band", "the start's init still weighs at these widths",
          "none (no todo item or findings entry names it)", 0.55),

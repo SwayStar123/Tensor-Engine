@@ -2292,5 +2292,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **Derived dropped-term floor (2026-12-03).** A change row led by its input's change is floored at its dropped term
   (`validate.dropped_term_led`, from draft #573, own step required at the row's exponent); the `HEAD_CHANGE` listings it
-  derives removed (grouped, the transformer's width head; depth_read's kept under Muon only, `Deviation.optimizer`)
-  (findings 2026-12-03).
+  derives removed (grouped, the transformer's width head; depth_read's kept under Muon only, `Deviation.optimizer`),
+  with the DUAL grouped `W_o` and ffn-axis crossed-projection caps (findings 2026-12-03).
