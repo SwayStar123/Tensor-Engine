@@ -43,6 +43,12 @@ def _fresh():
         cached.cache_clear()
 
 
+def _correlation(rho):
+    """`gaussian_forms.correlation` uncached, so that each case runs its check."""
+    _fresh()
+    return gaussian_forms.correlation(*TANH, 1.0, rho)
+
+
 def _absolute_slope(honest: bool):
     """E |silu'(Z)| with |.| honouring acb.integral's analytic flag, or (the fault) ignoring it."""
     _fresh()
@@ -91,8 +97,7 @@ PLANTS = {
     "tensor_engine.gaussian_forms:Analytic.derivative": guards(lambda slopes: Analytic((), (TANH[0].functions[0],),
                                                                                       slopes).derivative(),
                                                                (TANH[0].slopes,), [(None,)]),
-    "tensor_engine.gaussian_forms:correlation": guards(lambda rho: gaussian_forms.correlation(*TANH, 1.0, rho), (0.0,),
-                                                       [(1.0,)]),
+    "tensor_engine.gaussian_forms:correlation": guards(_correlation, (0.0,), [(1.0,)]),
     "tests.constant_references:enclosure_misses": (
         Plant(lambda: _absolute_slope(False), lambda: _absolute_slope(True)),
         Plant(lambda: _square_cut_at_one(False), lambda: _square_cut_at_one(True)),

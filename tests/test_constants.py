@@ -183,7 +183,6 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
     second = quad(lambda z: math.tanh(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-13, epsrel=2e-13, limit=300)[0]
     assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=2e-13)
-    assert constants.act_corr("tanh", r, rho) != pytest.approx(cross / second + 1e-6, rel=2e-13)
 
 
 @pytest.mark.parametrize("derivative", [False, True])
