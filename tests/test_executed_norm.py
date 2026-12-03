@@ -6,8 +6,8 @@ cap's count at each delta) the worst upper confidence limit |gap| + z errors ove
 `BUDGETS` / `COUNT_BUDGETS` (seeded draws: `reproduced` to rounding). A held-out shape, on its own seed, has to
 establish it: its own upper confidence limit fits the budget (`inside`); a fault is refuted by a lower limit above it
 (`outside`). The calibration maximum has no coverage over shapes (an exchangeable one exceeds it w.p. 1 / (n + 1)),
-and the count at the claim's delta on (12, 12, 12) refutes its budget (`EXCEEDED`, a strict xfail; findings
-2026-12-02). A rank-one gradient of flat parts is exact: its gap within its sampling error."""
+and the count at the claim's delta on (12, 12, 12) refutes its budget: a listed miss (`REFUTED`,
+`tests/known_misses.py`; todo O34). A rank-one gradient of flat parts is exact: its gap within its sampling error."""
 from __future__ import annotations
 
 import functools
@@ -25,6 +25,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.step_constants import ISOLATED_VALUE, GradientLaw, Stat, StepContext, dense_columns
 from tests import bands
+from tests.known_misses import listed
 from tests.patching import patch_claim, with_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -43,7 +44,7 @@ CAP_DELTAS = [None, 0.15]       # the claim's (1/500: nearly every direction cou
 # when the law, the seeds, the quantile or torch's generator changes
 BUDGETS = {"gain": 0.0192843, "size": 0.0205641}
 COUNT_BUDGETS = {None: 0.0157329, 0.15: 0.0391404}
-EXCEEDED = ((12, 12, 12), None)     # the held-out count whose lower confidence limit is above its budget
+REFUTED = listed("muon count budgets")      # held-out (case, delta) whose lower confidence limit is above its budget
 FAULT = 1.05                    # planted: a law 5% high on every shape
 PROFILES = {"moderate": [0.5] * 6 + [2.0] * 2, "strong": [0.2] * 3 + [3.4]}      # rows' relative variances
 
@@ -243,24 +244,24 @@ def test_the_frozen_count_budgets_are_the_rules_output(delta, monkeypatch):
     assert reproduced([count_comparison(case, patched) for case in CAP_GRID], COUNT_BUDGETS[delta])
 
 
-@pytest.mark.parametrize("case, delta", [
-    pytest.param(case, delta, marks=[pytest.mark.xfail(strict=True, raises=AssertionError,
-                                                       reason="its lower confidence limit is above the budget")]
-                 if (case, delta) == EXCEEDED else []) for delta in CAP_DELTAS for case in CAP_HELD_OUT])
+@pytest.mark.parametrize("case, delta", [(case, delta) for delta in CAP_DELTAS for case in CAP_HELD_OUT
+                                         if (case, delta) not in REFUTED])
 def test_the_rank_caps_count_is_established_on_held_out_shapes(case, delta, monkeypatch):
     """The law's count against the executed one on a held-out shape: its upper confidence limit fits the frozen
-    budget. `EXCEEDED` refutes it (`test_the_count_budget_is_refuted_on_one_held_out_shape`)."""
+    budget (every held-out comparison but the listed misses, `REFUTED`)."""
     comparison = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
     assert inside(case, comparison, COUNT_BUDGETS[delta], tests=1), comparison
 
 
-def test_the_count_budget_is_refuted_on_one_held_out_shape(monkeypatch):
-    """The count at the claim's delta on 12 uses of 12 x 12 is 1.72 +- 0.04% off, its lower confidence limit (1.59%)
-    above the budget frozen from the calibration shapes (1.57%, set on 16 x 16 x 16): the calibrated budget does not
-    hold there."""
-    case, delta = EXCEEDED
-    comparison = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
-    assert outside(case, comparison, COUNT_BUDGETS[delta], tests=1), comparison
+@pytest.mark.parametrize("case, delta", REFUTED)
+def test_the_count_budget_is_refuted_on_a_listed_held_out_shape(case, delta, monkeypatch):
+    """A listed miss: a held-out count whose lower confidence limit is above the budget frozen from the calibration
+    shapes, its gap the pinned one to the pin's standard error. It fails once the gap closes or moves."""
+    assert case in CAP_HELD_OUT and delta in CAP_DELTAS
+    gap, error = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
+    assert outside(case, (gap, error), COUNT_BUDGETS[delta], tests=1), "closed: remove it from tests/known_misses.py"
+    pinned = REFUTED[case, delta]
+    assert abs(gap - pinned.value) <= bands.z() * pinned.se, (gap, error)
 
 
 @pytest.mark.parametrize("delta", CAP_DELTAS)

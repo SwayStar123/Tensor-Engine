@@ -349,6 +349,14 @@ MISSES: tuple[Miss, ...] = (
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),
+    # tests/test_executed_norm.py: (held-out (uses, rows, cols), the rank cap's delta; None: the claim's 1/500) -> the
+    # relative gap of the equivalent's count to the executed one, beyond the budget frozen from the calibration shapes
+    Miss("muon count budgets", ((12, 12, 12), None),
+         "1.72 ± 0.04% above the executed count (10,000 draws): lower confidence limit 1.59% against the budget 1.57%",
+         "the equivalent's mass below the cut at a square factor's hard edge is off at finite size, more on 12 x 12 x "
+         "12 than on any calibration shape (16 x 16 x 16 sets the budget); no finite-size hard-edge density of a real "
+         "product is derived",
+         "todo O34 'Muon at finite sizes'", Mean(0.017205, 0.000446, 9999)),
     # tests/step_constants_cases.py `OPEN_RMS`: (case, name) -> the engine-over-executed per-entry mean square, pinned
     # within its sampling margin both ways (`_check_rms`; 1,800 hashed seeds)
     Miss("square signal rms pins", ("two_layer", "W_q"),

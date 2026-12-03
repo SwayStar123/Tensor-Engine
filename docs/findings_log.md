@@ -27,9 +27,9 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   budget (1.9%, 2.1%; the rank cap's count 1.6% at the claim's cut, 3.9% at a cut through the bulk), and a held-out
   shape, on its own seed, has to establish it with its own upper limit. 25 of 26 do (the gain on 24 uses of 12 x 16 by
   0.006%, which any re-freeze can flip; three counts trivially, every draw counting every direction); the count at the
-  claim's cut on 12 uses of 12 x 12 refutes it (1.72 +- 0.04%, its lower limit 1.59% above 1.57%; a strict xfail):
-  among exchangeable shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1), so the budget has no
-  coverage over shapes: calibrated, no bound. Where the equivalent holds singular values above ||G||_F (layers of a
+  claim's cut on 12 uses of 12 x 12 refutes it (1.72 +- 0.04%, its lower limit 1.59% above 1.57%; a listed miss, todo
+  O34): among exchangeable shapes a held-out one exceeds the calibration maximum w.p. 1 / (n + 1), so the budget has
+  no coverage over shapes: calibrated, no bound. Where the equivalent holds singular values above ||G||_F (layers of a
   few rows or uses: 2 uses on 2 x 2 overflowed the quintic) Muon and its rank cap refuse. Just above the Baik-Ben
   Arous-Peche transition the equivalent has no separate value: its merged component's top is 12%, 7.5% and 4.9% above
   the top value's mean at 32, 64 and 128 columns (rows twice that); well above it the single value agrees with the

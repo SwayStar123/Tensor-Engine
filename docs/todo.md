@@ -263,12 +263,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       optimizer, Adam included: resolve that scale, then add the fixture).
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E
       ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
-      calibrated budget only, which one held-out count refutes (strict xfail, `tests/test_executed_norm.py`); a
-      derivation stops at the real two-matrix HCIZ integral for rank >= 3 and at a square factor's hard edge (findings
-      2026-12-02). Derived and not yet in the engine: the count's bound delta^2 r c_a c_b where both other sizes are
-      at least r + 2, rank 2 by quadrature, the gain's exact factorisation over the factors' traces. Pass-through
-      rules (bias, dropout, expand, concat, products) still declare a Gaussian E|x| for a stat that declared none, as
-      `scaled` did (latent: none emits kurtosis 1 undeclared).
+      calibrated budget only, which one held-out count refutes (a listed miss, `tests/known_misses.py`): O34.
+      Pass-through rules (bias, dropout, expand, concat, products) still declare a Gaussian E|x| for a stat that
+      declared none, as `scaled` did (latent: none emits kurtosis 1 undeclared).
     - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
       rms, curvature and the greedy lr; an isolated singular value moves at leading order (`ISOLATED_VALUE`).
     - Not enclosed: the Gaussian forms' quadrature (`quadratic_forms`: its bound excludes rounding) and an isolated
@@ -357,6 +354,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     25-37% on its own definition, and `mixed_uses` is read as 1). At M = I the two agree (8.24 against the engine's
     9.82). Decide the definition, then whether `function_space`'s own term counts tr(M S Gamma S) twice with
     `shared_factor`.
+  - **O34 Muon at finite sizes (owner, 2026-12-03).** The equivalent's error at the shape for Muon's gain, size and
+    rank-cap count has a calibrated budget, no bound, and the count at the claim's cut on 12 uses of 12 x 12 refutes
+    it (1.72 +- 0.04%, lower limit 1.59% against 1.57%; listed, `tests/known_misses.py`). A derivation (flat rows and
+    columns; findings 2026-12-02) reduces the nonzero s_j^2 to the eigenvalues of W_a W_b, real Wisharts of dimension
+    r = min(uses, rows, cols) whose traces are independent of their directions. Derived, not in the engine: rank 2 as
+    a three-dimensional integral (no certified quadrature yet); the count's bound r - E count <= delta^2 r c_a c_b, c
+    = (r d - 2) / (d - r - 1), where both other sizes are at least r + 2; the gain's factorisation over the traces. It
+    stops (a) for rank >= 3 at the integral over the factors' relative rotation, the real two-matrix
+    Harish-Chandra-Itzykson-Zuber integral, with no known closed form (the determinantal kernels are for complex
+    factors; moment enclosures are 76% wide at 20 moments); (b) for a square factor's count (the listed miss's class)
+    at the finite-size hard-edge density of a real product.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
