@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, LION, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
@@ -81,6 +81,16 @@ def _clocked(rule_change: dict | None = None, **change):
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
+
+
+def _sided(base_betas: tuple[float, float]):
+    """Groups of W_h1 under Lion, its fixed filter's side read at betas (0.9, 0.99), rendered at ``base_betas``."""
+    graph = mlp(biases=False)
+    training = replace(ranged(Mono.of(tokens="-1/2")), mean_noise_ratio=0.5)
+    rule = parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]
+    return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                        {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=LION, graph=graph,
+                        base_betas=base_betas)
 
 
 def _coupled(base_weight_decay: float):
@@ -242,6 +252,7 @@ def _verification(level: str, undetermined: bool = False, **found):
 PLANTS = {
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
+        Plant(fault=lambda: _sided((0.9, 0.95)), clean=lambda: _sided((0.9, 0.99)), raises=ValueError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)

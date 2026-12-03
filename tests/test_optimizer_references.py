@@ -43,8 +43,8 @@ def _one(values):
     return values.pop()
 
 
-def _schedule(optimizer):
-    result = ref.at_matched_horizon(optimizer.transform, SCALE)
+def _schedule(optimizer, **kwargs):
+    result = ref.at_matched_horizon(optimizer.transform, SCALE, **kwargs)
     return {quantity: getattr(result, quantity) for quantity in QUANTITIES}
 
 
@@ -134,8 +134,9 @@ def test_normuon_lr_given_depth_mup_branches():
 
 
 def test_lamb_and_lars_batch_rules():
-    """Fixed epochs: their betas are fixed (fixed memory); LAMB's square-root lr is undetermined in the engine."""
-    lamb, lars = _schedule(LAMB), _schedule(LARS)
+    """Fixed epochs: their betas are fixed (fixed memory); LAMB's square-root lr is undetermined in the engine, at
+    base betas that decide its filter's side."""
+    lamb, lars = (_schedule(optimizer, betas=(0.9, 0.999)) for optimizer in (LAMB, LARS))
     assert isinstance(lamb["lr"], Undetermined) and "underived" in lamb["lr"].reason
     _compare("LAMB_BATCH", {quantity: _batch(lamb[quantity], "tokens") for quantity in ref.LAMB_BATCH})
     _compare("LARS_BATCH", {"one_minus_beta1": _batch(lars["one_minus_beta1"], "tokens")})
@@ -194,8 +195,10 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     _compare("READER_SCG_BATCH_FAMILY", {"lr": (slow.one_minus_beta1, slow.lr), "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
 
-    lion, muon = (_scg_engine(ref.at_matched_horizon(transform, SCALE))
-                  for transform in (LION.transform, MUON.transform))
+    assert "base betas not given" in ref.at_matched_horizon(LION.transform, SCALE).lr.reason   # no side unread
+    noise = replace(SCALE, mean_noise_ratio=None, noise_asserted=True)    # the paper's side, asserted for Lion's filter
+    lion, muon = (_scg_engine(ref.at_matched_horizon(transform, scale))
+                  for transform, scale in ((LION.transform, noise), (MUON.transform, SCALE)))
     _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
     assert muon == lion     # the quintic, not monotone, derives by its invariant descent: A10 closed
     _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")

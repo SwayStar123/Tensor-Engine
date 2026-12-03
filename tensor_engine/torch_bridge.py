@@ -19,7 +19,8 @@ from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
+from .sde import (FILTERED_DOMINANCE, H, Undetermined, clock_bound_record, filtered_side_record,
+                  horizon_bound_record)
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -121,6 +122,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
+        side = [o for o in rule.decided if o.name == FILTERED_DOMINANCE]
+        if side and side != [filtered_side_record(tuple(base_betas))]:
+            raise ValueError(f"{name}: its fixed filter's side was decided at other betas ({side[0].reason}) than the "
+                             f"groups' base_betas {base_betas}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")

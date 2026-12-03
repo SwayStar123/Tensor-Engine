@@ -72,10 +72,11 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
 
 
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
-                        parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
+                        parameter_scales: Mapping[str, Mono] | None = None,
+                        betas: tuple[float, float] | None = None) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
-    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
-    `BATCH_COUPLED_STATISTICS` where the derivation states it."""
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); ``betas``:
+    the groups' base betas (`schedule`'s); each carries `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
@@ -97,7 +98,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=betas, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
@@ -351,6 +352,14 @@ ISOTROPIC_INNOVATIONS = Stated(
     "runs. Derived here, unreviewed. Isotropy is what it reads: under a non-Kronecker covariance the Newton-Schulz "
     "quintic aligns negatively (docs/research/muon_susceptibility.md).",
 )
+SPECTRAL_MEAN_INSIDE_NOISE = Stated(
+    "mean inside the filtered noise spectrum",
+    "A spectral step's response to a mean is linear only while the mean's singular values stay inside the filtered "
+    "noise's spectrum: per entry, A_f / sigma_f below sqrt(r) (m n)^-1/4 for a mean of rank r << min(m, n) (a "
+    "Gaussian matrix's spike threshold), which reaches the entrywise threshold's order (`filtered first-moment "
+    "dominance`) only for a mean of full rank with comparable singular values; above it those directions step at "
+    "their mean. Assumed below it: the mean's rank and the shape are not read.",
+)
 FIXED_MEAN_DRIFT = Stated(
     "fixed-memory mean-dominated drift",
     "The filtered first moment is mean-dominated along the run (`filtered first-moment dominance`; the step's other "
@@ -435,11 +444,9 @@ class TrainingScale:
         """The user's assertion that the base and transferred runs are noise-dominated (B < B_simple) at both ends,
         read on the iso-horizon family: sigma fixed, A ~ sigma D^-1/2 (at each parameter's own tokens), Delta =
         Theta(1), at the base point of batch, tokens and ``axes`` (the axes a parameter's exposure moves its effective
-        batch along, `parameter_exposures`). ``mean_noise_ratio`` None: the assertion covers what each readout reads,
-        a fixed filter's at its own threshold A/sigma < sqrt(S2) / S1, which its rule states (`_filtered_side`).
-        Given (below 1), it is A/sigma at the base point: a fixed filter's side is decided exactly there and the
-        transferred end's is asserted. ``duration_exponent``: gamma_D, or None to leave the duration factors
-        undetermined."""
+        batch along, `parameter_exposures`). ``mean_noise_ratio`` None: the assertion covers what each readout reads
+        (a fixed filter's first moment, `_filtered_side`). Given (below 1), it is A/sigma at the base point, compared
+        and not asserted. ``duration_exponent``: gamma_D, or None to leave the duration factors undetermined."""
         if mean_noise_ratio is not None and mean_noise_ratio >= 1:
             raise ValueError("noise_dominated: mean_noise_ratio must be below 1")
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
@@ -614,6 +621,15 @@ def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
     return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
 
 
+def _filter_betas(moving, betas: tuple[float, float] | None) -> tuple[Gaps, ...]:
+    """The betas a filter is read at: symbolic, except a fixed clock's given base value (exact), where the filter's
+    own form at that value is the one executed (Lion's two taps at beta2 = 0)."""
+    symbolic = Gaps.betas()
+    if betas is None:
+        return symbolic
+    return tuple(gap if moves else as_gaps(beta) for moves, beta, gap in zip(moving, betas, symbolic))
+
+
 def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[float, float] | None) -> str | None:
     """Why the executed first moment's memory does not move with the declared clocks: every geometric tail r of its
     filters at symbolic betas moves iff its exact gap 1 - r vanishes on the clocks (`_tail_moves`), and the
@@ -629,7 +645,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
         return error
     for filter_of in (data.momentum_filter, data.step_scale_filter):
         try:
-            filt = filter_of(Gaps.betas())
+            filt = filter_of(_filter_betas(moving, betas))
         except UnsupportedMeasurementError:
             return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
         except NotEvaluated as reason:
@@ -791,7 +807,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     if error:
         return None, error
     try:
-        filt = data.step_scale_filter(Gaps.betas())
+        filt = data.step_scale_filter(_filter_betas(powers, betas))
     except UnsupportedMeasurementError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
     except NotEvaluated as reason:
@@ -892,7 +908,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     if error:
         return None, None, error
     try:
-        filt = data.momentum_filter(Gaps.betas())
+        filt = data.momentum_filter(_filter_betas(powers, betas))
     except UnsupportedMeasurementError:
         return None, None, f"transform {name} declares no executed momentum filter"
     except NotEvaluated as reason:
@@ -947,7 +963,8 @@ def _run_clock_carrier(data: TransformRuleData, clocks: tuple[Mono, Mono], betas
     coloured (P47 4); elsewhere (p2 > 1, other filters) a parameter-only limit is unproved, not refuted. Called where
     `_squared_weight_ratio` read the same filter, so its parts are read."""
     powers, _ = _clock_powers(clocks)
-    _, head_sum, tails = _filter_parts(data.momentum_filter(Gaps.betas()), powers, _base_gaps(betas)[0])
+    _, head_sum, tails = _filter_parts(data.momentum_filter(_filter_betas(powers, betas)), powers,
+                                       _base_gaps(betas)[0])
     total = _filter_sum(head_sum, tails)
     if any(decay >= 1 and _run_sum(coefficient, decay).order == total.order for coefficient, decay in tails):
         return (f"transform {data.transform.name}: a tail as slow as the run carries its filter's DC gain while its "
@@ -971,28 +988,31 @@ def _filter_sums(data: TransformRuleData, betas) -> tuple[Fraction, Fraction] | 
         taps = tuple(map(float, filt.taps))        # boundary: float — its stored float coefficients
         tails = tuple((float(c), float(r)) for c, r in filt.tails)     # boundary: float — its stored float coefficients
         filt = Filter(taps, tails)
-    s2 = filt.exact_power_sum(2)
-    return "its squared weights have no closed form" if s2 is None else (filt.exact_dc_gain, s2)
+    return filt.exact_dc_gain, filt.exact_power_sum(2)
 
 
-def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono, step_noise: Mono,
+def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono | None, step_noise: Mono,
                    reads_side: bool) -> tuple[bool | None, Stated, float | None, str | None]:
-    """Whether a fixed filter's readout sees a mean-dominated first moment (None: undecided), its mean S1 A against
-    its noise sqrt(S2) sigma B^-1/2 at the corners of the stated ranges with S1, S2 exact (`_filter_sums`; where they
-    are not available, b's per-step side, stated), or the noise side where the caller asserts it; the premise saying
-    which; the lift S1 / sqrt(S2) (None: not available); and why the rule is refused (None: it is not): a DC gain
-    that is not positive (no descent on either side), or, for a readout that reads its side (``reads_side``), sides
-    that meet or cross in the stated ranges."""
+    """(mean-dominated, premise, lift S1 / sqrt(S2), refusal) of a fixed filter's first moment, its mean S1 A against
+    its noise sqrt(S2) sigma B^-1/2. The side is the noise's where the caller asserts it; the per-step side ``b``
+    where the lift cannot move it (a dominant mean and S1 >= sqrt(S2), or the noise and S1 <= sqrt(S2)); else decided
+    exactly (`_filter_sums`) at the corners of stated ranges sweeping an axis the ratio moves on; else None, which
+    refuses a readout that reads it (``reads_side``). A DC gain that is not positive refuses every readout."""
+    asserted = "the caller asserts A/sigma below it on the base and transferred runs (`TrainingScale.noise_dominated`)"
+    per_step_mean = b is not None and b != step_noise
     sums = _filter_sums(data, betas)
     if isinstance(sums, str):
+        head = ("A fixed filter's first moment is mean-dominated above A/sigma = sqrt(S2) / S1, a threshold not "
+                f"evaluated ({sums})")
         if scale.noise_asserted:
-            return False, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is noise-dominated by the caller's "
-                                 "assertion (`TrainingScale.noise_dominated`): A/sigma below sqrt(S2) / S1 on the "
-                                 f"base and transferred runs, a threshold not evaluated ({sums})."), None, None
-        return b != step_noise, Stated(FILTERED_DOMINANCE, "A fixed filter's first moment is read on the per-step "
-                                       "side (A against sigma B^-1/2), its filtered side only where A/sigma times "
-                                       "S1 / sqrt(S2) is on the same side of 1: a constant not evaluated "
-                                       f"({sums})."), None, None
+            return False, Stated(FILTERED_DOMINANCE, f"{head}; {asserted}."), None, None
+        if per_step_mean and _squared_weight_ratio(data, (Mono(), Mono()), betas)[1] is False:
+            return True, Stated(FILTERED_DOMINANCE, f"{head}; its taps are nonnegative at every base beta, so S1 >= "
+                                "sqrt(S2) and its mean dominates wherever the per-step mean does (`two-moment "
+                                "dominance`)."), None, None
+        return None, Stated(FILTERED_DOMINANCE, f"{head}: its side is not decided."), None, (
+            f"its fixed filter's side is not decided ({sums}): it is read from its exact sums or the caller's "
+            "assertion (`TrainingScale.noise_dominated`)" if reads_side else None)
     s1, s2 = sums
     at = f"the executed base betas {betas}" if betas is not None else "every base beta (its filter reads none)"
     printed = f"S1 = {float(s1):.6g} (its DC gain) and S2 = {float(s2):.6g}"      # boundary: float — printed sums only
@@ -1010,24 +1030,27 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     threshold = (f"{head}: averaging S1^2 / S2 = {count:.4g} steps lifts the per-step A/sigma by S1 / sqrt(S2) "
                  f"= {lift:.4g}, so it is mean-dominated above A/sigma = {1 / lift:.4g}")
     if scale.noise_asserted:
-        return False, Stated(FILTERED_DOMINANCE, f"{threshold}; the caller asserts A/sigma below it on the base and "
-                             "transferred runs (`TrainingScale.noise_dominated`), not checked."), lift, None
-    if scale.mean_gradient != step_noise:
-        side, error = scale._dominant("filtered first moment", step_noise, factors)
-        mean = None if error else side == scale.mean_gradient
-    elif ratio is None:     # one exponent, no ratio: the noise side, as `TrainingScale._dominant` reads it
-        mean, error = False, None
-    else:       # one exponent: the ratio alone decides, at every point
+        return False, Stated(FILTERED_DOMINANCE, f"{threshold}; {asserted}, not checked."), lift, None
+    moves = scale.mean_gradient - step_noise
+    error = None
+    if moves != Mono() and b is not None and (s1 * s1 >= s2 if per_step_mean else s1 * s1 <= s2):
+        mean, decided = per_step_mean, "the lift cannot move the per-step side (`two-moment dominance`), which it keeps"
+    elif ratio is None:
+        mean, error, decided = None, "filtered first moment: A/sigma is not stated", "A/sigma is not stated"
+    elif moves == Mono():       # one exponent: the ratio alone decides, at every point
         sign = certified.sign_of_log([(Fraction(ratio), Fraction(1)), *factors])
         mean, error = (sign > 0, None) if sign else (None, "filtered first moment: A and noise meet")
-    base = (" (A/sigma unstated: read below it)" if ratio is None else
-            f" (A/sigma = {ratio:g} at the base: {ratio * lift:.4g} filtered)")
-    points = all(low == high for _, low, high in scale.axis_ranges)
-    compared = ("at the base point only (the ranges are one point: the transferred run's filtered side is not "
-                "stated)" if points else "exactly at the corners of the stated ranges (a one-point range states no "
-                                         "transfer along its axis)")
-    return mean, Stated(FILTERED_DOMINANCE, f"{threshold}{base}, compared {compared}."), lift, \
-        error if reads_side else None
+        decided = f"A/sigma = {ratio:g}, {ratio * lift:.4g} filtered, at every point (A and the noise share an exponent)"
+    else:
+        side, error = scale._dominant("filtered first moment", step_noise, factors)
+        mean = None if error else side == scale.mean_gradient
+        decided = (f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at the corners of the stated "
+                   "ranges (an axis with a one-point range is held there: no transfer along it is checked)")
+        if not error and not any(low < high and moves.get(axis) for axis, low, high in scale.axis_ranges):
+            mean, error = None, ("filtered first moment: its side is checked at one point only (every range its "
+                                 "A/sigma moves along is one point); state the ranges the transfer covers "
+                                 "(`axis_ranges`) or assert the noise side (`TrainingScale.noise_dominated`)")
+    return mean, Stated(FILTERED_DOMINANCE, f"{threshold}; {decided}."), lift, error if reads_side else None
 
 
 def _filtered_state(b: Mono, gain: Mono, v: Mono) -> Mono:
@@ -1060,9 +1083,11 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
         return (), f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, and {law}"
     if grade.first or grade.second:
         return (), f"transform {name}: its readout of grade {grade} is not bounded (degree 0)"
-    if data.transform.spectral and data.transform.cap is not None:
-        return (), (f"transform {name}: its spectral step caps its counted gradient rank, and its readout's "
-                    "susceptibility certificate reads Gaussian innovations nondegenerate over the entries")
+    if data.transform.spectral and data.rank_capped:
+        return (), (f"transform {name}: its spectral step's cap binds its counted gradient rank (any cap where no "
+                    "geometry is read), and its readout's susceptibility certificate reads Gaussian innovations "
+                    "nondegenerate over the entries")
+    spectral = (SPECTRAL_MEAN_INSIDE_NOISE,) if data.transform.spectral else ()
     monotonicity = data.monotonicity
     ball = None
     if monotonicity is not None and monotonicity.monotone:
@@ -1072,9 +1097,9 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
             pass
     if ball is not None:
         susceptibility = SIGN_SUSCEPTIBILITY if ball.blocks == "entries" else NORM_GRADIENT_SUSCEPTIBILITY
-        certificate = (monotonicity.why, susceptibility, NONDEGENERATE_INNOVATIONS)
+        certificate = (monotonicity.why, susceptibility, NONDEGENERATE_INNOVATIONS, *spectral)
     elif data.invariant_descent is not None:
-        certificate = (*data.invariant_descent.premises, ISOTROPIC_INNOVATIONS)
+        certificate = (*data.invariant_descent.premises, ISOTROPIC_INNOVATIONS, *spectral)
     else:
         return (monotonicity.why,), (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "
                                      "mean susceptibility is only positive semidefinite")
@@ -1147,6 +1172,13 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
+def filtered_side_record(betas: tuple[float, float]) -> Decided:
+    """`schedule`'s decision of a fixed filter's side from sums read at base ``betas``, which
+    `torch_bridge.param_groups` requires its base betas to match."""
+    return Decided(FILTERED_DOMINANCE, Decision.DERIVED,
+                   f"its fixed filter's sums S1, S2 read at base betas {betas[0]}, {betas[1]}")
+
+
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
     `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
@@ -1170,12 +1202,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
     (pro answer p15 (4.7)), and so does fixed memory wherever its filtered first moment is mean-dominated
     (`_filtered_side`, `FIXED_MEAN_DRIFT`; at the weak force too, for a readout nonlinear in it). The displacement
-    Delta scales every lr by Delta (drift and
-    diffusion both matched in units of Delta, claim sde_horizon_response). A joint drift-diffusion match keeps its
-    batch power and takes its tokens power from ``scale.duration_exponent`` (`asserted_duration_exponent`); unasserted,
-    its lr, decay, step RMS and step diffusion are undetermined. Off the family (a fixed force; A below
-    sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
-    (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
+    Delta scales every lr by Delta (drift and diffusion both matched in units of Delta, claim sde_horizon_response).
+    A joint drift-diffusion match keeps its batch power and takes its tokens power from ``scale.duration_exponent``
+    (`asserted_duration_exponent`); unasserted, its lr, decay, step RMS and step diffusion are undetermined. Off the
+    family (a fixed force; A below sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint
+    limit, p16 (A)) every class is refused (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
     ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
@@ -1320,9 +1351,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                  "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
     grade = output.grade
-    # fixed memory reads its filtered first moment's side (`_filtered_side`): mean-dominated, a deterministic step
-    # (`FIXED_MEAN_DRIFT`) unless a linear readout at a noise-dominated per-step side keeps the joint law (its m and
-    # Gamma read the same expressions); noise-dominated under a dominant per-step mean (cancelling taps), no limit
+    # fixed memory reads its filtered first moment's side; a linear readout at a noise-dominated per-step side keeps
+    # the joint law on either (its m and Gamma read the same expressions)
     first_mean = None
     reads_side = b != step_noise or grade.first != 1
     fixed_side = memory is MemoryClass.FIXED and not declared_response
@@ -1330,6 +1360,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         first_mean, filtered_dominance, lift, side_error = _filtered_side(scale, data, betas, b, step_noise,
                                                                           reads_side)
         assumptions.append(filtered_dominance)
+        if (first_mean is not None and lift is not None and betas is not None and not scale.noise_asserted
+                and isinstance(_filter_sums(data, None), str)):
+            decided.append(filtered_side_record(betas))     # its sums read these betas
         if side_error:
             moment_error = moment_error or f"transform {name}: {side_error}"
         elif b != step_noise and first_mean is False:
@@ -1338,22 +1371,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                 "taps cancel the mean): no limit is derived there")
     deterministic = bool(first_mean) and reads_side
     weak = weak and not deterministic
-    # mean-dominated only through its filter: a finite-range reading, not stated along a one-point range it moves on
-    one_point = (bool(first_mean) and b == step_noise and
-                 any(low == high and (scale.mean_gradient - step_noise).get(axis)
-                     for axis, low, high in scale.axis_ranges))
     lifted = (f": the per-step noise dominates, but its fixed filter multiplies A/sigma by {lift:.4g}, so its filtered "
               f"mean dominates (`{FILTERED_DOMINANCE}`)" if deterministic and b == step_noise else "")
-    if deterministic and not off_family:
-        if scale.stationary_response in (StationaryResponse.CENTRED, StationaryResponse.SKEWED):
-            moment_error = moment_error or (
-                f"transform {name}: the stated {scale.stationary_response.value} stationary response is a "
-                f"noise-dominated filtered state's linear response, and its filtered first moment is mean-dominated"
-                f"{lifted}")
-        elif one_point:
-            moment_error = moment_error or (
-                f"transform {name}: its mean-dominated step is a finite-range reading, and an axis its A/sigma moves "
-                f"along has a one-point range (state `axis_ranges`){lifted}")
+    if deterministic and not off_family and scale.stationary_response in (StationaryResponse.CENTRED,
+                                                                          StationaryResponse.SKEWED):
+        moment_error = moment_error or (
+            f"transform {name}: the stated {scale.stationary_response.value} stationary response is a "
+            f"noise-dominated filtered state's linear response, and its filtered first moment is mean-dominated{lifted}")
     # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
     damped = frozenset(grade for quantity in damping or () for grade in quantity.grades)
     first_damped = any(grade.first for grade in damped)
@@ -1542,9 +1566,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         elif not fixed_side:
             first, error = _filter_rms(scale, beta1, step_noise, gain)
         elif first_mean is None:    # a linear readout's lr keeps the joint law there; its step RMS has no one side
-            first, error = None, "its fixed filter's mean and noise meet or cross in the stated ranges"
-        elif one_point:
-            first, error = None, "its mean dominates only through its fixed filter, at a one-point range"
+            first, error = None, f"its fixed filter's side is not decided (`{FILTERED_DOMINANCE}`)"
         else:       # the side its fixed filter decided (`_filtered_side`)
             first, error = (scale.mean_gradient if first_mean else step_noise) + gain, None
         if error:

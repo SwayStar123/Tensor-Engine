@@ -417,21 +417,24 @@ ASSUMPTION_DISPOSITIONS = {
                                     "executed betas (MARS-Lion's), or taps unchecked for want of them, loses Mehler's "
                                     "lower bound, so its long-run covariance is stated nonzero"),
     "filtered first-moment dominance": ("conditional transfer regime — a fixed filter's mean against its noise, "
-                                        "decided exactly at the stated corners where its sums S1, S2 are available; "
-                                        "elsewhere the caller's assertion or the per-step side, stated"),
+                                        "decided exactly at the stated corners of a swept range from its sums S1, "
+                                        "S2, by the per-step side where the lift cannot move it, or by the caller's "
+                                        "assertion; else undecided (refused)"),
     "isotropic Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with covariance "
                                        "s^2 I over the entries; J = chi I (Gaussian integration by parts, Schur) is "
                                        "derived on paper, unreviewed, not formalised"),
     "fixed-memory mean-dominated drift": ("conditional transfer regime — the step's map at its mean (drift-only lr), "
                                           "a finite-range reading; derived on paper, unreviewed, not formalised"),
+    "mean inside the filtered noise spectrum": ("conditional transfer regime — a spectral step's mean below the "
+                                                "filtered noise's spike threshold; assumed (the mean's rank and the "
+                                                "shape are not read)"),
     "sign descends along its state": ("proved on paper (<Sign(R), R> = |R|_1, signed-permutation equivariance), not "
-                                      "formalised; read as data by the fixed-memory certificate"),
+                                      "formalised"),
     "newton-schulz quintic descends along its state": (
         "proved on paper (O(m) x O(n) equivariance; positivity decided exactly on the stored coefficients), not "
-        "formalised; its linear range for a low-rank mean is stated, not decided"),
+        "formalised"),
     "exact polar factor descends along its state": (
-        "proved on paper (O(m) x O(n) equivariance; p = 1 above its rank cut), not formalised; its linear range for a "
-        "low-rank mean is stated, not decided"),
+        "proved on paper (O(m) x O(n) equivariance; p = 1 above its rank cut), not formalised"),
     "invariant descent through its own norm": ("proved on paper (a positive invariant scalar keeps equivariance and "
                                                "descent), not formalised"),
     "invariant descent through its rows' norms": ("proved on paper (row by row, under the signed row permutations "

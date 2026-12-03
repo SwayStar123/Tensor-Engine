@@ -221,6 +221,7 @@ class Optimizer:
             damping=damping,
             second_moment_sized=self.second_moment_sized(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
+            geometry=geometry,
         )
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
@@ -484,6 +485,7 @@ class TransformRuleData:
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
     invariant_descent: InvariantDescent | None = None    # its step's map's (`Transform.invariant_descent`)
+    rank_capped: bool = False    # its cap binds its counted gradient rank (any cap where no geometry was read)
 
     def __post_init__(self):
         if self.damping is not None:
@@ -514,8 +516,9 @@ class TransformRuleData:
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output=None, damping=...,
                         second_moment_sized=None, keeps_second_moment=None,
-                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
-    """Resolve the duration-rule declaration for an executed transform."""
+                        memory_clocks: MemoryClocks | None = None, geometry=None) -> TransformRuleData:
+    """Resolve the duration-rule declaration for an executed transform; ``geometry``: its parameter's, whose fans say
+    whether the transform's rank cap binds (`cap_binds`)."""
     return TransformRuleData(
         transform=transform,
         memory_class=MemoryClass(memory_class or transform.memory_class),
@@ -533,6 +536,7 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         response_scope=transform.response_scope,
         monotonicity=transform.monotonicity,
         invariant_descent=transform.invariant_descent,
+        rank_capped=cap_binds(transform, geometry),
     )
 
 
@@ -1651,6 +1655,8 @@ class Elementwise(Transform):
     def momentum_filter(self, betas):
         if self.damped:
             return Filter.ema(betas[0])
+        if betas[1] == 0:       # Lion's m is the previous gradient: its argument's two taps
+            return Filter((1 - betas[0], betas[0]))
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
     def correlation_map(self, rows, cols):  # boundary: float — executed direction's map
@@ -2066,6 +2072,14 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
     if not {FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT} & set(assumes) or not counts_declared(geometry):
         return False
     return transform.cap is None or read_rank(geometry, transform).size.le(_cap_size(transform.cap))
+
+
+def cap_binds(transform: Transform, geometry: ParamGeometry | None) -> bool:
+    """Whether ``transform``'s cap holds its counted rank below its read fans on some ray: any cap where ``geometry``
+    is not given."""
+    if transform.cap is None:
+        return False
+    return geometry is None or not geometry.read_fan_in.min(geometry.fan_out).le(_cap_size(transform.cap))
 
 
 def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bool = False) -> None:

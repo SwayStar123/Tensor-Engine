@@ -17,7 +17,15 @@ def threshold(transform, betas=None) -> float | None:
     return None if isinstance(sums, str) else float(sums[1]) ** 0.5 / float(sums[0])
 
 
+def swept(scale: TrainingScale, axis: str = "tokens") -> TrainingScale:
+    """``scale`` with ``axis``'s range doubled upward, a checked sweep: on the weak force A/sigma falls along tokens
+    and rises along batch."""
+    return replace(scale, axis_ranges=tuple((name, low, 2 * high if name == axis else high)
+                                            for name, low, high in scale.axis_ranges))
+
+
 def filtered_noise(transform, betas=None, scale=WEAK) -> TrainingScale:
-    """``scale`` at half ``transform``'s threshold: its fixed filter's first moment noise-dominated as well."""
+    """``scale`` at half ``transform``'s threshold over a tokens sweep: its fixed filter's first moment
+    noise-dominated as well, checked."""
     below = threshold(transform, betas)
-    return scale if below is None else replace(scale, mean_noise_ratio=below / 2, noise_asserted=False)
+    return scale if below is None else swept(replace(scale, mean_noise_ratio=below / 2, noise_asserted=False))

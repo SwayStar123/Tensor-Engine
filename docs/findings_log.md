@@ -5,10 +5,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-01 — Fixed memory reads its filtered first moment: Muon derives on both sides of sqrt(S2) / S1; the mean side is a finite-range reading
 
-A fixed filter's readout sees R = sum_k h_k g_(t-k): mean S1 A, noise sqrt(S2) sigma_B. `sde._filtered_side` decides
-its side exactly at the stated corners (Muon's Nesterov filter at 0.95: S1 = 20, S2 = 12.16, lift 5.74, so
-mean-dominated above A/sigma = 0.174); `noise_dominated()` without a ratio asserts the noise side at that threshold.
-Master compared per step and refused both sides for Muon.
+A fixed filter's readout sees R = sum_k h_k g_(t-k): mean S1 A, noise sqrt(S2) sigma_B (Muon's Nesterov filter at
+0.95: S1 = 20, S2 = 12.16, lift 5.74, so mean-dominated above A/sigma = 0.174). Master compared per step and refused
+both sides for Muon. A side is emitted only where proved (`sde._filtered_side`): exactly at the corners of stated
+ranges sweeping an axis the ratio moves on; the per-step side where the lift cannot move it (nonnegative taps give S1
+>= sqrt(S2)); or the caller's assertion (`noise_dominated()`). Else it is refused: a side checked at one point, and a
+filter reading betas (Lion) without them (`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`).
 - **Noise side.** A step that is a function of R alone, equivariant under an absolutely irreducible orthogonal group
   and positive along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian
   innovations (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided
@@ -17,15 +19,15 @@ Master compared per step and refused both sides for Muon.
 - **A spectral readout's side is not the entrywise one.** Its response is linear only while the mean's singular values
   stay inside the noise spectrum: per entry A_f / sigma_f < sqrt(r) (m n)^-1/4 for a mean of rank r << min(m, n),
   the entrywise threshold's order only at full rank with comparable singular values. Above it the spike saturates
-  (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated in
-  the descent, not decided: the mean's rank is not read.
-- **Rank-deficient noise is refused.** A transform counting a gradient rank below the fans has no Gaussian law
-  nondegenerate over the entries: under rank-8 noise at 128x128 a sub-threshold spike responds at 21x / 23x chi
-  through the shipped quintic / polar (it meets no noise outside the noise's span). Both certificates refuse it
-  (`sde._readout_certificate`); the mean side reads no noise law and stays.
+  (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated on
+  both spectral certificates, not decided: the mean's rank is not read.
+- **Rank-deficient noise is refused.** A transform whose cap binds its read fans (any cap without a geometry) has no
+  Gaussian law nondegenerate over the entries: under rank-8 noise at 128x128 a sub-threshold spike responds at 21x /
+  23x chi through the shipped quintic / polar (it meets no noise outside the noise's span). Both certificates refuse
+  it (`sde._readout_certificate`); the mean side reads no noise law and stays.
 - **Mean side.** The step is its map at the mean: lr ∝ Delta B/D, the drift-only rule of slow and hybrid memory. On
-  the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading: a filter-lifted mean at one
-  point, a filter whose DC gain is not positive and a stated centred response it contradicts are refused.
+  the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading; a filter whose DC gain is
+  not positive and a stated centred response it contradicts are refused.
 - **Executed** (`tests/test_fixed_memory_optimum.py`; shipped optimizer, momentum 0.5, three seed sets). Noise side:
   the optimal-lr slope follows the rule, planted exponents flagged. Mean side at A/sigma = 300: the outcome converges
   along doubling step counts (differences 0.020, 0.009, 0.003), planted exponents do not; at A/sigma = 30 the

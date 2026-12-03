@@ -97,10 +97,9 @@ the fixed-memory batch rules derive (Lion, sign, `Dual`, exact-polar Muon under 
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 A fixed-memory step reads its momentum-filtered state, whose mean-to-noise ratio is the per-step one times
-S1 / sqrt(S2) (5.7 for Muon's momentum 0.95). Below 1 it follows lr ∝ B^1/2 D^γ_D, the quintic by invariant descent
-under stated isotropic innovations; above 1 the drift-only lr ∝ B/D, a finite-range reading (on the iso-horizon
-family the ratio falls like K^-1/2). Near 1 neither holds, a spectral readout of a rank-r mean changes side earlier
-(sqrt(r) (m n)^-1/4, stated), and the mean side's loss optimum is a cusp the slope estimator does not confirm
+S1 / sqrt(S2) (5.7 for Muon's momentum 0.95): below 1, lr ∝ B^1/2 D^γ_D; above 1, the drift-only lr ∝ B/D. The side
+is emitted only where proved (swept ranges, the filter's betas where it reads them, or an assertion). Open: the
+crossover, a spectral readout's earlier side change for a rank-r mean (stated), the mean side's optimum (a cusp)
 ([log](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with

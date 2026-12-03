@@ -98,10 +98,10 @@ def _calculus_dump() -> str:
                                    mean_noise_ratio=1, duration_exponent=Fraction(-1, 2))
     for label, transform in transforms.items():
         buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
-    for gamma in (None, Fraction(-1, 4)):       # unasserted, and off the matched horizon
+    for gamma in (None, Fraction(-1, 4)):       # unasserted, and off the matched horizon; Lion's side read at betas
         for label in ("id", "adam", "lion"):
             scale = replace(schedule_scale, duration_exponent=gamma)
-            buf.append(f"sde gamma_D={gamma} {label}: {sde.schedule(transforms[label], scale)}")
+            buf.append(f"sde gamma_D={gamma} {label}: {sde.schedule(transforms[label], scale, betas=(0.9, 0.9))}")
     fixed_force = TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), mean_noise_ratio=4)  # no family
     for label in ("id", "adam", "lion"):
         buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
@@ -120,8 +120,10 @@ def _calculus_dump() -> str:
     weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     for label, transform in weak_transforms.items():
         buf.append(f"sde weak {label}: {sde.schedule(transform, weak)}")
-    for ratio in (1 / 2, 1 / 16):   # a stated A/sigma, above and below their fixed filters' thresholds (`_filtered_side`)
-        stated = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2), mean_noise_ratio=ratio)
+    # a stated A/sigma above (drift-only: gamma_D unasserted) and below their fixed filters' thresholds (`_filtered_side`)
+    for ratio, gamma in ((1 / 2, None), (1 / 16, Fraction(-1, 2))):
+        stated = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 2)),
+                               mean_noise_ratio=ratio, duration_exponent=gamma)
         for label in ("muon_polar", "muon", "dual_rows"):
             buf.append(f"sde weak {ratio:g} {label}: {sde.schedule(weak_transforms[label], stated)}")
     displaced = replace(weak, displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's

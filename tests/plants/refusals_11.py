@@ -465,8 +465,9 @@ REST = {
         Plant(lambda: _held_buffer(True), lambda: _held_buffer(False), raises=liveness.Unexecuted),),
     "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
     "tensor_engine.parameterization:_rendered": guards(
-        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(
-            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run), (ADAM,), [
+        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None, base_betas=None: _rendered(
+            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run, base_betas), (ADAM,), [
+            (ADAM, DecayRadius.UPDATE, None, None, (0.9, 0.99)),
             (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
             (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
             (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2")))]),

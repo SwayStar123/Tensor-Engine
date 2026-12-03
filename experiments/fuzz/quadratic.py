@@ -177,19 +177,19 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
            base_eps: float = BASE_EPS) -> Rendered:
     """The engine's group for the quadratic's parameter at ``condition``, at its family's matched-horizon gamma_D
     (`sde.matched_horizon`: the quadratic is built on the family); ``mutant``: a planted extra exponent per rendered
-    quantity ("lr", "eps" or one of `BETAS`)."""
+    quantity ("lr", "eps" or one of `BETAS`). The rules read the groups' base betas (a fixed filter's side)."""
     d = derive_for(GRAPH, chain)
-    rules = parameterize(d, chain, training=training)
+    betas = base_betas or class_betas(chain, quad, base.steps)
+    rules = parameterize(d, chain, training=training, base_betas=betas)
     name = "b_out" if quad.vector else "W_out"
     if (gamma := matched_horizon(rules[name].lr)) is not None:    # the quadratic is on its family: matched by build
-        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma))
+        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma), base_betas=betas)
     reason = next((v.reason for v in (rules[name].lr, rules[name].eps) if isinstance(v, Undetermined)), None)
     if reason is not None:
         rules = parameterize(d, chain)
     model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
                                               ratios(condition, base), {}))
-    groups = param_groups(model, 1.0, base_eps, optimizer=chain,
-                          base_betas=base_betas or class_betas(chain, quad, base.steps))
+    groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=betas)
     group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
     for quantity, extra in (mutant or {}).items():
         group = _scaled(group, quantity, extra.value(ratios(condition, base)))
@@ -229,9 +229,10 @@ def exponent_along(rendered: Rendered, quantity: str, kind: str,
 
 
 def engine_exponent(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr",
-                    factors=(1, 2, 4), base_relative: bool = False) -> tuple[Fraction | None, str | None]:
+                    factors=(1, 2, 4), base_relative: bool = False,
+                    base_betas: tuple[float, float] | None = None) -> tuple[Fraction | None, str | None]:
     training = quad.training(path(kind, base, factors), base, base_relative)
-    return exponent_along(render(chain, quad, base, base, training), quantity, kind, None)
+    return exponent_along(render(chain, quad, base, base, training, base_betas=base_betas), quantity, kind, None)
 
 
 def stream_seed(*parts) -> int:

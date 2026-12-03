@@ -35,7 +35,8 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                FORGETTING_CONDITION, ISOTROPIC_INNOVATIONS,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
-                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
+                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, SPECTRAL_MEAN_INSIDE_NOISE, Innovations,
+                               Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
                                eps_premise, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
@@ -43,7 +44,7 @@ from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests import references as ref
-from tests.fixed_filter import filtered_noise, threshold
+from tests.fixed_filter import filtered_noise, swept, threshold
 
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
@@ -429,6 +430,35 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
     for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 1e-6)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps)
+
+
+def test_a_fixed_filter_s_side_binds_the_groups_to_the_betas_it_was_read_at():
+    """The library path reads a fixed filter's side at `parameterize`'s ``base_betas``. Lion at per-step A/sigma in
+    [1/8, 1/2], gamma_D unasserted: refused without betas, the mean side's drift-only lr at (0.9, 0.99) (lift 8.43),
+    the noise side (which needs gamma_D) at (0.5, 0.5) (lift 1.73); `param_groups` renders only the betas read."""
+    from tensor_engine.sde import filtered_side_record
+    graph = mlp(biases=False)
+    d = derive_for(graph, LION)
+    training = replace(ranged(Mono.of(tokens="-1/2"), duration_exponent=None), mean_noise_ratio=4)
+
+    def rule(base_betas=None):
+        return parameterize(d, LION, training=training, base_betas=base_betas)["W_h1"]
+    assert "base betas not given" in rule().lr.reason
+    mean = rule((0.9, 0.99))
+    assert Mono.of(batch=mean.lr.get("batch"), tokens=mean.lr.get("tokens")) == schedule(
+        LION.transform, SIGNAL, betas=(0.9, 0.99)).lr       # the per-step mean side's
+    assert "duration exponent not asserted" in rule((0.5, 0.5)).lr.reason
+    assert mean.decided == (filtered_side_record((0.9, 0.99)),)
+
+    def groups(betas):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mean},
+                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=LION, graph=graph,
+                            base_betas=betas)
+    assert groups((0.9, 0.99))[0]["betas"] == (0.9, 0.99)
+    with pytest.raises(ValueError, match="its fixed filter's side was decided at other betas"):
+        groups((0.9, 0.95))
+    with pytest.raises(ValueError, match="base_betas are read by the batch/duration factors only"):
+        parameterize(d, LION, base_betas=(0.9, 0.99))
 
 
 def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
@@ -990,9 +1020,12 @@ def test_damping_grade_uses_declared_filter_moment_scales(damping):
     damped = State("d", damping)
     records = dict(output=MOMENTUM / damped, damping=(damped,))     # m over the damped quantity
     slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, **records), scale)
-    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, **records), scale)
+    fixed = transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, **records)
     assert slow.eps == (a if damping.first else b)
-    assert fixed.eps == b
+    assert schedule(fixed, scale, betas=(0.9, 0.99)).eps == b       # its filtered first moment noise-dominated too
+    unread = schedule(fixed, scale).eps        # a first-grade damped quantity reads the filter's side: betas needed
+    assert (unread == b) == (not damping.first)
+    assert damping.first == (isinstance(unread, Undetermined) and "base betas not given" in unread.reason)
 
 
 def test_forgetting_condition_all_memory_classes():
@@ -1057,13 +1090,19 @@ def test_a_sphere_normalised_muon_keeps_its_invariant_descent(per):
 @pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
 def test_a_spectral_step_with_a_capped_rank_is_refused_at_the_weak_force_only(rank, orthogonaliser):
     """Both susceptibility certificates read Gaussian innovations nondegenerate over the entries, which a per-step
-    gradient of counted rank below the fans is not (executed: tests/test_orthogonaliser.py); a cap is refused
-    without its geometry (also one that reaches a fan). The deterministic step at a dominant mean reads no noise law
-    and keeps the full-rank rule."""
+    gradient of counted rank below the fans is not (executed: tests/test_orthogonaliser.py): a cap is refused where
+    it binds below the parameter's fans, and without a geometry to read them. The deterministic step at a dominant
+    mean reads no noise law and keeps the full-rank rule."""
     capped, full = (Orthogonal(rank=r, orthogonaliser=orthogonaliser) for r in (rank, "full"))
     assert capped.cap is not None and full.cap is None
     weak = schedule(capped, filtered_noise(capped))
-    assert isinstance(weak.lr, Undetermined) and "caps its counted gradient rank" in weak.lr.reason
+    assert isinstance(weak.lr, Undetermined) and "cap binds its counted gradient rank" in weak.lr.reason
+    for cap, binds in ((rank, True), (Mono.of(width=1), False)):       # W_h1's fans are the width
+        optimizer = Chain(Orthogonal(rank=cap, orthogonaliser=orthogonaliser))
+        r = derive_for(mlp(biases=False), optimizer).params["W_h1"]
+        data = optimizer.rule_data_for(r.param, r.geometry)
+        assert data.rank_capped == binds and transform_rule_data(data.transform).rank_capped
+        assert isinstance(schedule(data, filtered_noise(data)).lr, Undetermined) == binds
     rows = Dual(kind="rows")       # a vector block's one direction is its full rank
     assert rows.cap is not None and not rows.spectral and is_mono(schedule(rows, filtered_noise(rows)).lr)
     assert is_mono(schedule(full, filtered_noise(full)).lr)
@@ -1131,10 +1170,7 @@ DRIFT = Mono.of(batch=1, tokens=-1)
     (Elementwise(memory_class="hybrid"), SIGNAL, DRIFT, DRIFT),
     (Elementwise(), SIGNAL, DRIFT, DRIFT),
     # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
-    (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
-                                                      mean_noise_ratio=0.5, stationary_response="centred",
-                                                      duration_exponent=MATCHED),
-     HALF, HALF),
+    (Elementwise(memory_class="fixed"), replace(WEAK, stationary_response="centred"), HALF, HALF),
 ])
 def test_step_rms_hand_derived(transform, scale, lr, update):
     exps = schedule(transform, scale)
@@ -1263,7 +1299,7 @@ DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
 
 
 @pytest.mark.parametrize("data, extra, power, mean", [
-    (Elementwise(memory_class="fixed"), FIXED_CENTRED, 0, 0.01),
+    (Elementwise(memory_class="fixed"), FIXED_CENTRED | {"betas": (0.9, 1 - 1e-6)}, 0, 0.01),
     (Elementwise(memory_class="hybrid"), {}, 0, 100.0),       # the mean branch (fixed first clock): output 0
     (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01),
     (Elementwise(), ASSERTED, 1, 0.01),
@@ -1279,8 +1315,12 @@ def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
     # RMS over N coordinates (a Gaussian second moment's, halved, at most: each RMS is read to sqrt(2/N)/2 relative).
     # Adam's beta2 is 1 - 1e-6, not the declared clock: any beta2 with k (1 - beta2) <= 1 keeps v at the mean of g^2,
     # the scale b
-    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=mean,
-                                        **extra))
+    extra = dict(extra)
+    betas = extra.pop("betas", None)       # a fixed filter's side is read at its executed betas over the run points
+    ranges = tuple((axis, min(point[i] for point in POINTS), max(point[i] for point in POINTS))
+                   for i, axis in enumerate(("batch", "tokens")))
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=mean, **extra),
+                    betas=betas)
     output = exps.update - exps.lr
     gen = torch.Generator().manual_seed(7)
     coordinates, rms = 40_000, []
@@ -1899,9 +1939,10 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
 UNASSERTED = TrainingScale.noise_dominated(duration_exponent=None)
 
 
-def at_ratio(x, duration_exponent=None):
-    """`noise_dominated` at a stated base A/sigma: the ratio is compared, not asserted."""
-    return TrainingScale.noise_dominated(duration_exponent=duration_exponent, mean_noise_ratio=x)
+def at_ratio(x, duration_exponent=None, axis="tokens"):
+    """`noise_dominated` at a stated base A/sigma, compared (not asserted) over a sweep of ``axis`` (`swept`): tokens
+    for a ratio below the filter's threshold, batch for one above it."""
+    return swept(TrainingScale.noise_dominated(duration_exponent=duration_exponent, mean_noise_ratio=x), axis)
 
 
 REGIME_CASES = [(Orthogonal(), None), (Orthogonal(orthogonaliser="exact_polar"), None),
@@ -1912,22 +1953,27 @@ REGIME_CASES = [(Orthogonal(), None), (Orthogonal(orthogonaliser="exact_polar"),
 def test_a_fixed_filter_reads_its_first_moment_s_side_at_its_exact_constants(transform, betas):
     """Below the filter's threshold sqrt(S2) / |S1| the joint weak-force law; between it and 1 at every corner (per-step
     noise, the filtered mean dominant) and at a dominant mean the deterministic step, the slow-memory drift-only rule
-    of its grade; lifted at one point only, refused (a finite-range reading with no range)."""
+    of its grade. Either side checked at one point only is refused; an axis held at a point beside a swept one is a
+    checked sweep."""
     below = threshold(transform, betas)
     assert below < 1 / 4      # the corners' (B/D)^1/2 span 1/32 .. 1/8: a ratio in (32 below, 8) is lifted at each
-    noise, point = (schedule(transform, at_ratio(x), betas=betas) for x in (below / 2, below ** 0.5))
+    noise = schedule(transform, at_ratio(below / 2), betas=betas)
     asserted = schedule(transform, UNASSERTED, betas=betas)      # the assertion covers the filtered read, unchecked
     assert asserted.lr == noise.lr and FIXED_MEAN_DRIFT not in asserted.assumes
     (stated,) = assumption(asserted, "filtered first-moment dominance")
     assert f"mean-dominated above A/sigma = {below:.4g}; the caller asserts A/sigma below it" in stated.statement
     assert "not checked" in stated.statement
-    assert "an axis its A/sigma moves along has a one-point range" in point.lr.reason
-    for axis in (0, 1):     # one axis stated, the other a point: still no range for the filtered side
-        ranges = tuple((name, low, high if i == axis else low) for i, (name, low, high) in enumerate(SIGNAL.axis_ranges))
-        partial = replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5, axis_ranges=ranges)
-        assert "has a one-point range" in schedule(transform, partial, betas=betas).lr.reason
     lifted = schedule(transform, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5), betas=betas)
     assert lifted.one_minus_beta1 == Mono() and FIXED_MEAN_DRIFT in lifted.assumes
+    for x in (below / 2, below ** 0.5):
+        point = schedule(transform, TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=x),
+                         betas=betas)
+        assert isinstance(point.lr, Undetermined) and "its side is checked at one point only" in point.lr.reason
+    for axis in (0, 1):
+        ranges = tuple((name, low, high if i == axis else low) for i, (name, low, high) in enumerate(SIGNAL.axis_ranges))
+        partial = schedule(transform, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5, axis_ranges=ranges),
+                           betas=betas)
+        assert partial.lr == lifted.lr and FIXED_MEAN_DRIFT in partial.assumes
     mean = schedule(transform, SIGNAL, betas=betas)
     drift = schedule(replace(transform, memory_class="slow"), SIGNAL, betas=betas)
     assert noise.response_source == "transform_declared" and sde.matched_horizon(noise.lr) == MATCHED
@@ -1938,36 +1984,88 @@ def test_a_fixed_filter_reads_its_first_moment_s_side_at_its_exact_constants(tra
     assert mean.weight_decay == drift.weight_decay      # eps differs where the slow filter's gain moves it
 
 
-def test_unread_filter_sums_keep_the_per_step_side():
-    """Lion's filter reads its betas: without them its constant is not checked, and the per-step side is read."""
-    lion = LION.transform
+def test_unread_filter_sums_decide_no_side():
+    """Lion's filter reads its betas. Without them a stated ratio decides no side: refused, where the same ratio at
+    betas (0.9, 0.99) is the mean's; the assertion derives, naming the threshold as not evaluated; a dominant per-step
+    mean keeps its side, the filter's taps nonnegative at every beta."""
+    lion, betas = LION.transform, (0.9, 0.99)
     unread = "(base betas not given, and its filter reads them)"
-    scale = at_ratio(threshold(lion, (0.9, 0.99)) ** 0.5)
+    scale = at_ratio(threshold(lion, betas) ** 0.5, axis="batch")      # between Lion's threshold and 1 at each corner
     rule = schedule(lion, scale)
-    assert FIXED_MEAN_DRIFT not in rule.assumes and rule.response_source == "transform_declared"
+    assert rule.lr == Undetermined(f"transform lion: its fixed filter's side is not decided {unread}: it is read from "
+                                   "its exact sums or the caller's assertion (`TrainingScale.noise_dominated`)")
     (dominance,) = assumption(rule, "filtered first-moment dominance")
-    assert f"read on the per-step side (A against sigma B^-1/2), its filtered side only where A/sigma times S1 / " \
-           f"sqrt(S2) is on the same side of 1: a constant not evaluated {unread}" in dominance.statement
-    assert FIXED_MEAN_DRIFT in schedule(lion, scale, betas=(0.9, 0.99)).assumes
-    asserted = schedule(lion, UNASSERTED)       # asserted: the same rule, and the threshold named as not evaluated
+    assert f"a threshold not evaluated {unread}: its side is not decided" in dominance.statement
+    assert FIXED_MEAN_DRIFT not in rule.assumes
+    read = schedule(lion, scale, betas=betas)
+    assert FIXED_MEAN_DRIFT in read.assumes and is_mono(read.lr)
+    asserted = schedule(lion, UNASSERTED)
     (dominance,) = assumption(asserted, "filtered first-moment dominance")
-    assert f"a threshold not evaluated {unread}" in dominance.statement and "caller's assertion" in dominance.statement
-    assert asserted.lr == rule.lr and FIXED_MEAN_DRIFT not in asserted.assumes
+    assert f"a threshold not evaluated {unread}; the caller asserts" in dominance.statement
+    assert asserted.lr == schedule(lion, UNASSERTED, betas=betas).lr and FIXED_MEAN_DRIFT not in asserted.assumes
+    mean = schedule(lion, SIGNAL)
+    (dominance,) = assumption(mean, "filtered first-moment dominance")
+    assert "its taps are nonnegative at every base beta" in dominance.statement
+    assert mean.lr == schedule(lion, SIGNAL, betas=betas).lr and FIXED_MEAN_DRIFT in mean.assumes
+
+
+def test_a_side_checked_at_one_point_states_no_transfer():
+    """Muon's lift is 5.74: A/sigma = 1/8 at the base is 0.72 filtered, and 1.43 at four times the batch. The base
+    point alone decides no transfer; a range that crosses is refused, one that stays below derives, and a batch held
+    at a point beside a swept duration is a checked sweep (A/sigma = 1/2, filtered mean throughout)."""
+    muon, weak = Orthogonal(), Mono.of(tokens="-1/2")
+    point = schedule(muon, TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=0.125))
+    assert point.lr == point.update == Undetermined(
+        "transform muon: filtered first moment: its side is checked at one point only (every range its A/sigma moves "
+        "along is one point); state the ranges the transfer covers (`axis_ranges`) or assert the noise side "
+        "(`TrainingScale.noise_dominated`)")
+
+    def ranged_to(batch, tokens, ratio, gamma=MATCHED):
+        return schedule(muon, TrainingScale(weak, axis_ranges=(("batch", 1, batch), ("tokens", 1, tokens)),
+                                            mean_noise_ratio=ratio, duration_exponent=gamma))
+    assert "A and noise cross inside the stated axis ranges" in ranged_to(4, 1, 0.125).lr.reason
+    assert ranged_to(1.5, 1, 0.125).lr == schedule(muon, WEAK).lr
+    held = ranged_to(1, 2, 0.5, None)
+    assert held.lr == DRIFT and FIXED_MEAN_DRIFT in held.assumes
+    (dominance,) = assumption(held, "filtered first-moment dominance")
+    assert "an axis with a one-point range is held there: no transfer along it is checked" in dominance.statement
+
+
+def test_four_equal_taps_meet_the_noise_exactly_at_half():
+    """S1 = 1, S2 = 1/4: the lift is exactly 2, so A/sigma = 1/2 at the unit point meets the filtered noise there. A
+    batch range starting at it is refused for the sign readout; the linear one keeps its joint law's lr and has no
+    step RMS. Ranges wholly below or above the meeting decide the side."""
+    sign, linear = _fixed_filtered((0.25,) * 4)
+    assert threshold(sign) == 0.5
+
+    def over(low, high, gamma=MATCHED):
+        return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", low, high), ("tokens", 1, 1)),
+                             mean_noise_ratio=0.5, duration_exponent=gamma)
+    below = [schedule(t, over(0.25, 0.5)) for t in (sign, linear)]
+    assert all(is_mono(rule.lr) and is_mono(rule.update) and FIXED_MEAN_DRIFT not in rule.assumes for rule in below)
+    assert FIXED_MEAN_DRIFT in schedule(sign, over(2, 3, None)).assumes
+    above = schedule(linear, over(2, 3))        # the joint law's lr, its step RMS at the mean's scale
+    assert above.lr == below[1].lr and is_mono(above.update) and above.update != below[1].update
+    meets = "filtered first moment: A and noise meet at a boundary of the stated axis ranges"
+    assert schedule(sign, over(1, 2)).lr == Undetermined(f"transform lion: {meets}")
+    met = schedule(linear, over(1, 2))
+    assert met.lr == below[1].lr and FILTERED_RMS not in met.assumes
+    assert met.update == Undetermined("step RMS: its fixed filter's side is not decided "
+                                      "(`filtered first-moment dominance`)")
 
 
 def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its_filter():
-    """`TrainingScale.noise_dominated` at A/sigma = 1/2 with Muon's momentum 0.95: the per-step noise dominates, the
-    filtered mean above sqrt(S2) / S1; the refusal says so. The unstated-ratio assertion covers the filtered read."""
+    """A/sigma = 1/2 over a checked sweep with Muon's momentum 0.95: the per-step noise dominates, the filtered mean
+    above sqrt(S2) / S1; the refusal says so. The unstated-ratio assertion covers the filtered read."""
     assert threshold(Orthogonal()) < 1 / 2
     assert is_mono(schedule(Orthogonal(), WEAK).lr)
     rule = schedule(Orthogonal(), at_ratio(0.5, MATCHED))
     (dominance,) = assumption(rule, "filtered first-moment dominance")
     lifted = (f": the per-step noise dominates, but its fixed filter multiplies A/sigma by "
               f"{1 / threshold(Orthogonal()):.4g}, so its filtered mean dominates (`{dominance.name}`)")
-    assert rule.lr == Undetermined("transform muon: its mean-dominated step is a finite-range reading, and an axis its "
-                                   f"A/sigma moves along has a one-point range (state `axis_ranges`){lifted}")
+    assert rule.lr == Undetermined(sde.UNREAD_DURATION_EXPONENT + lifted)
     assert f"mean-dominated above A/sigma = {threshold(Orthogonal()):.4g}" in dominance.statement
-    assert "at the base point only" in dominance.statement
+    assert "compared exactly at the corners of the stated ranges" in dominance.statement
     ranges = replace(SIGNAL, mean_noise_ratio=16 * threshold(Orthogonal()) ** 0.5, duration_exponent=MATCHED)
     assert schedule(Orthogonal(), ranges).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT + lifted)
     asserted = replace(SIGNAL, duration_exponent=MATCHED)    # mean-dominated per step too: nothing to add
@@ -1979,7 +2077,7 @@ def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its
 def test_an_asserted_noise_side_derives_each_fixed_readout_and_names_its_unchecked_threshold(transform):
     """With A/sigma unstated the assertion covers what the readout reads, its filtered first moment at its own
     threshold: the weak-force rule, with the threshold stated as the caller's, not checked; the same rule as a ratio
-    stated below the threshold, where a stated ratio above it (0.5 here) is refused."""
+    checked below the threshold over a sweep, where a ratio above it (0.5 here) is the mean's."""
     below = threshold(transform)
     assert below < 1 / 2
     asserted = schedule(transform, WEAK)
@@ -1988,7 +2086,26 @@ def test_an_asserted_noise_side_derives_each_fixed_readout_and_names_its_uncheck
     (dominance,) = assumption(asserted, "filtered first-moment dominance")
     assert f"mean-dominated above A/sigma = {below:.4g}; the caller asserts A/sigma below it" in dominance.statement
     assert "not checked" in dominance.statement
-    assert "one-point range" in schedule(transform, at_ratio(0.5, MATCHED)).lr.reason
+    assert "its filtered mean dominates" in schedule(transform, at_ratio(0.5, MATCHED)).lr.reason
+    # a spectral step's certificate, the polar factor's monotone one too, states the mean inside the noise spectrum
+    assert (SPECTRAL_MEAN_INSIDE_NOISE in asserted.assumes) == transform.spectral
+    assert SPECTRAL_MEAN_INSIDE_NOISE not in schedule(transform, SIGNAL).assumes
+
+
+def test_lion_at_beta2_zero_reads_its_two_taps():
+    """Lion's m at beta2 = 0 is the previous gradient: its argument's filter is the two taps (1 - beta1, beta1), as
+    executed, and its schedule is the one of any other beta2."""
+    lion, betas = LION.transform, (0.9, 0.0)
+    assert lion.momentum_filter(betas) == Filter((1 - betas[0], betas[0]))
+    state, steps = {}, []
+    for t, g in enumerate((1.0, -0.05, 0.01), 1):      # 0.9 g_1 + 0.1 g_2 > 0 > 0.9 g_2 + 0.1 g_3: g_1 has left
+        steps.append(lion.execute(torch.tensor([g], dtype=torch.float64), state, t, betas, 0.0).item())
+    assert steps == [1.0, 1.0, -1.0]
+    assert threshold(lion, betas) == pytest.approx((0.1 ** 2 + 0.9 ** 2) ** 0.5)
+    for scale in (UNASSERTED, WEAK, at_ratio(threshold(lion, betas) / 2, MATCHED), SIGNAL):
+        rule = schedule(lion, scale, betas=betas)
+        assert exponents(rule) == exponents(schedule(lion, scale, betas=(0.9, 0.5)))
+    assert is_mono(schedule(lion, WEAK, betas=betas).lr)
 
 
 def test_a_stated_ratio_below_one_is_compared_and_an_asserted_one_cannot_be_stated():
@@ -2042,26 +2159,29 @@ def test_a_linear_readout_keeps_the_joint_law_when_its_filter_lifts_the_mean():
 def test_a_step_rms_read_through_a_lifted_mean_needs_a_range_it_moves_on():
     """A linear readout's lr keeps the joint law, but its step RMS reads the side its fixed filter decided: the noise
     below the filter's threshold (also asserted), the mean's where the filter lifts it over a stated range, and
-    undetermined where that holds at a one-point range along an axis the ratio moves on, or where the filtered sides
-    cross between the stated corners."""
+    undetermined wherever no side is decided: at one point only, where the filtered sides cross between the stated
+    corners, or without the betas its filter reads."""
     betas = (0.9, 0.99)
     below = threshold(FIXED_ADAM, betas)
-    quiet, point = (schedule(FIXED_ADAM, at_ratio(x, MATCHED), betas=betas) for x in (below / 2, below ** 0.5))
+    undecided = Undetermined("step RMS: its fixed filter's side is not decided (`filtered first-moment dominance`)")
+    quiet = schedule(FIXED_ADAM, at_ratio(below / 2, MATCHED), betas=betas)
+    point = schedule(FIXED_ADAM, TrainingScale.noise_dominated(duration_exponent=MATCHED,
+                                                               mean_noise_ratio=below ** 0.5), betas=betas)
+    unread = schedule(FIXED_ADAM, at_ratio(below / 2, MATCHED))
+    assert (unread.lr, unread.update) == (quiet.lr, undecided)
     ranged = schedule(FIXED_ADAM, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5, duration_exponent=MATCHED),
                       betas=betas)
     mean = schedule(FIXED_ADAM, SIGNAL, betas=betas)
     assert quiet.update == schedule(FIXED_ADAM, WEAK, betas=betas).update == quiet.lr
     assert quiet.update != mean.update and ranged.lr == quiet.lr
     assert ranged.update == mean.update and FILTERED_RMS in ranged.assumes
-    assert point.update == Undetermined("step RMS: its mean dominates only through its fixed filter, "
-                                        "at a one-point range")
+    assert (point.lr, point.update) == (quiet.lr, undecided)
     assert FILTERED_RMS not in point.assumes
     # filtered A/sigma runs over [1/2, 2] at the corners, the per-step one stays below 1
     crossing = schedule(FIXED_ADAM, replace(SIGNAL, mean_noise_ratio=16 * below, duration_exponent=MATCHED),
                         betas=betas)
     assert crossing.lr == quiet.lr
-    assert crossing.update == Undetermined("step RMS: its fixed filter's mean and noise meet or cross in the stated "
-                                           "ranges")
+    assert crossing.update == undecided
     assert FILTERED_RMS not in crossing.assumes
 
 

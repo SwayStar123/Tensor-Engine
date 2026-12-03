@@ -214,8 +214,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - a spectral readout's side: a mean of rank r << min(m, n) leaves the noise spectrum at A_f / sigma_f =
       sqrt(r) (m n)^-1/4, below the entrywise threshold the engine compares (stated; executed control). Derive it
       from the counted gradient rank and the shape;
-    - a spectral step's capped rank: refused on the noise side (rank-deficient noise, findings 2026-12-01), also where
-      the cap reaches a fan (`schedule` reads no geometry). Derive that regime's rule;
+    - a spectral step's capped rank: refused on the noise side where the cap binds the read fans (rank-deficient
+      noise, findings 2026-12-01; any cap where `schedule` gets no geometry). Derive that regime's rule;
     - the crossover (no single power between the sides) and a margin on the side (drift efficiency moves 1.35x over
       filtered ratios 1 .. 8);
     - the mean side's optimum is a cusp: its slope is a listed miss (`tests/known_misses.py`; at fixed tokens 0.08 /
@@ -224,8 +224,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - a general (Kronecker) covariance for the quintic: isotropy is stated, O17(b)'s law (#540) has not landed;
     - a second moment of its own inside a sphere (HyperP's AdamH, 66 golden rows), NorMuon / AdaMuon hybrids, tangent
       steps, fixed-scale wrappers of Muon (`Wrapper` forwards no declaration);
-    - `schedule` gets no base betas on the library path, so a beta-reading fixed filter's side (Lion) is stated, not
-      decided; `Orthogonal` accepts a momentum outside [0, 1).
+    - the stated ranges decide the side but are not enforced at render (`axis_ranges` are absolute sizes,
+      `param_groups` ratios relative to the base build): bind them; `Orthogonal` accepts a momentum outside [0, 1).
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
     ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during

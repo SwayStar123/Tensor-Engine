@@ -172,12 +172,8 @@ def _spectral_descent(positive: str) -> str:
         "The step U p(t) V^T, t = S / (||R||_F + eps) (R = U S V^T), is a function of its filtered state R alone, "
         "equivariant under O(m) x O(n) (R -> P R Q^T), which acts absolutely irreducibly on m x n matrices; "
         f"{positive}, so <T(R), R> = sum_i p(t_i) s_i > 0 for R != 0, and every row has <T(R)_i, R_i> = "
-        "sum_k U_ik^2 p(t_k) s_k >= 0 (T(R) R^T = U p(t) S U^T), positive for almost every R. Its response to a "
-        "mean is linear only while the mean's singular values stay inside the filtered noise's spectrum: per entry, "
-        "A_f / sigma_f below sqrt(r) (m n)^-1/4 for a mean of rank r << min(m, n) (a Gaussian matrix's spike "
-        "threshold), which reaches the entrywise threshold's order (`filtered first-moment dominance`) only for a "
-        "mean of full rank with comparable singular values; above it those directions step at their mean (assumed "
-        "below it: the mean's rank and the shape are not read). The executed float rounding is not covered.")
+        "sum_k U_ik^2 p(t_k) s_k >= 0 (T(R) R^T = U p(t) S U^T), positive for almost every R. The executed float "
+        "rounding is not covered.")
 
 
 QUINTIC_DESCENT = InvariantDescent(Stated("newton-schulz quintic descends along its state", _spectral_descent(

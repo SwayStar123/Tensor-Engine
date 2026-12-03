@@ -15,6 +15,7 @@ from tensor_engine.calculus import (Chain, ATTAINED_STEP_MAGNITUDE, MUON, ORTHOG
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
                                          QUINTIC_WITNESS, Orthogonaliser, correlation_map, newton_schulz_polynomial,
                                          _spectral_moments, odd_step_positive, orthogonal_map, polar)
+from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tests import bands
 from tests.fixed_filter import filtered_noise
@@ -350,7 +351,7 @@ def test_the_mean_response_is_linear_for_a_flat_mean_and_a_sub_threshold_spike_b
     """Clean cases (q = 1 within its band) and negative control (q below it: a rank-one mean above the statement's
     sqrt(r) (m n)^-1/4 under-responds) through the shipped maps; the flat and the spike means share one per-entry
     RMS. One square shape at rank one: the threshold's place, its sqrt(r) and its shape dependence are not probed.
-    `test_batch_duration` ties the statement to the derived rule."""
+    Each orthogonaliser's derived rule states the threshold as its premise."""
     shape = (128, 128)
     threshold = (shape[0] * shape[1]) ** -0.25
     rho = 1.7 * threshold      # the spike above the threshold; the flat mean's own nonlinearity O(rho^2) below the band
@@ -360,7 +361,10 @@ def test_the_mean_response_is_linear_for_a_flat_mean_and_a_sub_threshold_spike_b
     for mean, linear in cases:
         departure, band = _linear_response(orthogonaliser, mean, len(cases))
         assert abs(departure) <= band if linear else departure < -band
-    assert "inside the filtered noise's spectrum" in orthogonaliser.rules.invariant_descent.why.statement
+    rule = schedule(Orthogonal(orthogonaliser=orthogonaliser),
+                    TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
+    premise = [s.statement for s in rule.assumes if "inside the filtered noise's spectrum" in s.statement]
+    assert len(premise) == 1 and "sqrt(r) (m n)^-1/4" in premise[0]     # each certificate rests on the threshold
 
 
 @pytest.mark.torch_threads(1)
