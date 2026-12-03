@@ -5,7 +5,8 @@ A shadow build reads every forward and change reading of a tagged quantity (`pre
 its own, under `solve.formal` (a branch, prune or proof not alike at every shift refuses). Stripped of those axes, its
 rows and requests must be the solve's; each row's shift is its tag's coefficient (``expr <= 0`` is
 ``form . x <= -const``: the constant's ``c θ`` is ``-c`` on the bound), on a tag of the row's own (one reading reaches
-several terms, which fail apart), with the reading's contract, if its use states the contract's prerequisites. A
+several terms, which fail apart). Only a term acting on its use's tested input (`premise_tags.TESTED`) gets the
+reading's contract, and only where the op it is read at states the contract's prerequisites. A
 release frees what every reading's failure names. Rows and pins read off another solve (`Frozen`
 rows, an attained stream pin, a pretrained multiplier) carry `TRANSITIVE`, which has no contract; every premise but the
 tagged group is kept (it holds in every world). The rows must not read a built share (`Assumptions.propagation`,
@@ -16,7 +17,7 @@ parameters, a rejected desiderata solve, rules sampled on rays or moved off the 
 without the desiderata (`solve._solve_rows`' modes), so both LPs are certified and must render the value alike (no
 derivation reaching an enforced solve passes the refusals yet: that path is exercised on a synthetic pair only).
 Before test B's LPs, a world at one contract end moving the value or a stage before the shortest prefix refuses (test B
-keeps that tag); every result is cached on `solve.Traced` by form.
+keeps that tag); every result is cached on `solve.Traced` by form and the derivation's statements.
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from .errors import DerivationError
 from .exponents import ONE, Affine, Mono, NotUniform, Var, is_mono, keyed, without_axes
 from .narrowing import (Interval, TaggedLP, TaggedRow, component, end_stages, nominal, nominal_start, refuting,
                         release)
-from .premise_tags import axis_pair, tagging
+from .premise_tags import TESTED, axis_pair, tagging
 from .rules import SIGN_PREMISES
 from .rulelang.semantics import unrecorded
 
@@ -65,16 +66,25 @@ def released(d, renderer: tuple[tuple[Var, Fraction], ...]) -> tuple[frozenset[s
     found = tagged_lps(d)
     if isinstance(found, str):
         return frozenset(), f"whole solve: {found}"
-    cache = d.traced.released
-    if renderer not in cache:
-        cache[renderer] = _released(d, found, renderer)
-    return cache[renderer]
+    # by form and the statements the release is checked against: copies of ``d`` (`solve.eps_sized_for`) share the
+    # traced solve but may state otherwise
+    key = renderer, _statements(d)
+    if key not in d.traced.released:
+        d.traced.released[key] = _released(d, found, renderer)
+    return d.traced.released[key]
+
+
+def _statements(d) -> frozenset[str]:
+    return frozenset(s.name for s in d.stated) | {s.name for found in d.param_stated.values() for s in found}
 
 
 def _released(d, found: list[AxisLPs], renderer) -> tuple[frozenset[str], str]:
     kept = set()
     for axis in found:
         name = axis.traced.axis
+        # test B keeps a tag without a contract, in the component or out of it (`narrowing.release`): every value
+        if free := sorted({t for lp in axis.lps for t in lp.tags if t.startswith(FORMAL) and t not in lp.contracts}):
+            return frozenset(), f"whole solve: {name}: test B keeps {', '.join(free[:3])}, which has no contract"
         if missing := sorted(str(v) for v, _ in renderer if v not in axis.index):
             return frozenset(), f"whole solve: {name}'s LP has no variable {', '.join(missing)}"
         form = ({axis.index[v]: c for v, c in renderer}, Fraction(0))
@@ -116,8 +126,7 @@ def _released(d, found: list[AxisLPs], renderer) -> tuple[frozenset[str], str]:
     if tags := sorted(tag for tag in kept if tag.startswith(FORMAL)):
         return frozenset(), f"whole solve: test B keeps {', '.join(tags[:3])}{' ...' * (len(tags) > 3)}"
     # what is kept now is the released tags' contracts' given premises (`narrowing._release`): each must be stated
-    stated = {s.name for s in d.stated} | {s.name for found in d.param_stated.values() for s in found}
-    if unstated := sorted(kept - stated):
+    if unstated := sorted(kept - _statements(d)):
         return frozenset(), f"whole solve: the release rests on {', '.join(unstated)}, which the derivation does not state"
     if not (named := [axis.premises for axis in found if axis.premises is not None]):
         return frozenset(), "whole solve: no tagged reading reaches the LP's rows"
@@ -148,23 +157,23 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
     if a.propagation is None:
         return "the solve's assumptions hold no built shares (`Assumptions.propagation` is None)"
     solved = _signature(traced.rows, traced.stability, traced.imposed, traced.enforced)
+    keys = _shadow(traced, a, None)     # the nominal key pass: the readings, and the solve's own rows and requests
+    if isinstance(keys, str):
+        return keys
+    if _signature(*keys[1:]) != solved:
+        return "the shadow build's rows or requests are not the solve's"
     # a derived share lies between nothing built and the whole change built (the default): the rows must read neither
-    ends = (None,) if all(share == ONE for _, share in a.propagation.shares) and a.propagation.default == ONE else (
-        None, ONE)
-    for share in ends:
-        keys = _shadow(traced, replace(a, propagation=Propagation(
+    default = all(share == ONE for _, share in a.propagation.shares) and a.propagation.default == ONE
+    for share in (None,) if default else (None, ONE):
+        moved = _shadow(traced, replace(a, propagation=Propagation(
             tuple((op.output.name, share) for op in graph.ops), share)), None)
-        if isinstance(keys, str):
-            return keys
-        if _signature(*keys[1:]) != solved:
-            nominal_build = _shadow(traced, a, None)       # told apart only on refusal
-            if isinstance(nominal_build, str):
-                return nominal_build
-            if _signature(*nominal_build[1:]) != solved:
-                return "the shadow build's rows or requests are not the solve's"
+        if isinstance(moved, str):
+            return moved
+        if _signature(*moved[1:]) != solved:
             return ("the rows with " + ("nothing" if share is None else "the whole change") + " built through a "
                     "weight's transpose are not the solve's: they read a built share (`Assumptions.propagation`), which "
                     "another solve derived")
+    stated = {op.output.name: frozenset(s.name for s in primitives.of(op).stated(op, a)) for op in graph.ops}
     tags = {key: f"{FORMAL}sign gain {i}" for i, key in enumerate(keys[0].keys)}
     if not tags:
         return "no tagged reading reaches the LP"
@@ -178,13 +187,10 @@ def _tagged(d, traced: solve.Traced) -> list[AxisLPs] | str:
     out = []
     for axis in traced.axes:
         mandatory = tuple(item for axes, item in imposed if axis.axis in axes)
-        lps = _axis_lps(traced, rows, (stability + mandatory, enforced), axis, found.readings)
+        lps = _axis_lps(traced, rows, (stability + mandatory, enforced), axis, found.readings, stated)
         if isinstance(lps, str):
             return f"{axis.axis}: {lps}"
-        read = {name: name.partition(SPLIT)[0] for lp in lps for name in lp.tags if SPLIT in name}
-        # test B keeps a tag without a contract, in the component or out of it (`narrowing.release`): every value
-        if free := sorted({tag for lp in lps for tag in lp.tags if tag.startswith(FORMAL) and tag not in lp.contracts}):
-            return f"{axis.axis}: test B keeps {', '.join(free[:3])}, which has no contract"
+        read = {name: name.partition(SPLIT)[0].removesuffix(TESTED) for lp in lps for name in lp.tags if SPLIT in name}
         keys = {tag: key for key, tag in tags.items()}
         named = [frozenset(found.readings[tag].failure.premises) for tag in read.values()]
         out.append(AxisLPs(axis, lps, index, {name: keys[tag] for name, tag in read.items()},
@@ -232,7 +238,8 @@ def _shadow(traced: solve.Traced, a, tags):
     """The shadow builds at ``tags`` (None: the key pass, untagged): their `premise_tags.Tagging`, rows, case splits and
     imposed scales (the rows' build's) and desiderata requests (the desiderata build's), else why not."""
     graph, _, known, zero, grown, structure = traced.inputs
-    axes = frozenset() if tags is None else frozenset(x for tag in tags.values() for x in axis_pair(tag))
+    axes = frozenset() if tags is None else frozenset(
+        x for tag in tags.values() for variant in (tag, tag + TESTED) for x in axis_pair(variant))
     with ExitStack() as stack:
         for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded(), rule_memo.suspended(),
                         tagging(CLAIMS, tags)):
@@ -268,18 +275,20 @@ def _stripped(row) -> tuple:
     return _bare(expr), isinstance(why, solve.Frozen)
 
 
-def _axis_lps(traced: solve.Traced, built_rows: list, requests: tuple, axis,
-              readings: dict) -> tuple[TaggedLP, ...] | str:
+def _axis_lps(traced: solve.Traced, built_rows: list, requests: tuple, axis, readings: dict,
+              stated: dict[str, frozenset[str]]) -> tuple[TaggedLP, ...] | str:
     """The axis's order LP (its case splits and imposed scales, ``requests[0]``) and, where there are desiderata
-    (``requests[1]``), the desiderata's LP."""
+    (``requests[1]``), the desiderata's LP. A reading's contract covers its copies on its tested input only, and only
+    where its op states the contract's ``given`` premises (``stated``: by op, its own statements' names)."""
     index = {v: i for i, v in enumerate(traced.variables)}
     weights = {axis.axis: Fraction(1)}
     interval = {}
     for tag, reading in readings.items():
         failure = reading.failure
-        if failure.low is not None:
+        if failure.low is not None and set(failure.given) <= stated[reading.op]:
             at = max(term.at(weights) for term in reading.terms)
-            interval[tag] = Interval(failure.low.at(weights) - at, failure.high.at(weights) - at, failure.given)
+            interval[tag + TESTED] = Interval(failure.low.at(weights) - at, failure.high.at(weights) - at,
+                                              failure.given)
     contracts = {}
 
     def tagged(expr: Affine, place: str, transitive: bool = False) -> TaggedRow | str:
@@ -292,7 +301,7 @@ def _axis_lps(traced: solve.Traced, built_rows: list, requests: tuple, axis,
             return TaggedRow({index[v]: c for v, c in expr.coeffs}, -const.at(weights), _transitive(transitive))
         powers = dict(const.powers)
         shifts = {}
-        for tag in readings:
+        for tag in (variant for tag in readings for variant in (tag, tag + TESTED)):
             up, down = axis_pair(tag)
             if powers.get(up, 0) != -powers.get(down, 0):
                 return f"{tag}'s axes move apart in {const}"

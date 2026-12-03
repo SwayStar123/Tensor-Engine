@@ -6,10 +6,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-02 — Tagged LP rows release the sign-gain premises on small graphs only
 
 With each whole sign gain carried into the rows on formal axes (`tagged_solve`, contract [½n, n] per axis), test B
-releases coherence and declared P_eff only on width-input, width-output MLPs without desiderata: W0's init_std of one
-hidden layer (two with W0 on SGD); each term a reading reaches fails on its own tag, a use whose fan-in is fixed states
-no tested-use noncancellation so its reading has no contract (the fixed-input MLPs release nothing), and a form counts
-only if moving each scale along each axis confirms it. Re-derived at every vertex of the released tags' box (backward
+releases coherence and declared P_eff only on width-input, width-output MLPs without desiderata whose sign uses act on
+unchanging inputs: W0's init_std with W_out on SGD, both init_stds with W0 frozen. A contract covers a gain acting on its
+use's tested input only, where that op states the tested-use noncancellation it rests on: nothing bounds the grown part's
+action on dx from below (so a changing input keeps the solve), and a fixed fan-in states none. Each term a reading
+reaches fails on its own tag, and a form counts only if moving each scale along each axis confirms it. Re-derived at every vertex of the released tags' box (backward
 readings nominal, the shadow's model, or at the same ends), none renders differently, while the kept lr moves by the
 gain's fall (an executed planted law, mu ~ n^-1/2, shows that fall: gain exponent 1 to 1/2). An SGD lr is mu minus its
 gradient's peak, which the backward pass reads off the gains: every non-LP field is probed, so it keeps the solve.

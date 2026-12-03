@@ -670,6 +670,17 @@ def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
+def renamed(x: Scale, names: Mapping[str, str]) -> Scale:
+    """``x`` with each axis of ``names`` renamed to its value (powers of axes renamed alike added): one swept axis to
+    another is alike on every slice."""
+    def moved(m: Mono) -> Mono:
+        powers: dict[str, Fraction] = {}
+        for a, p in m._powers:
+            powers[names.get(a, a)] = powers.get(names.get(a, a), ZERO) + p
+        return Mono.from_dict(powers)
+    return normal(tuple(tuple(map(moved, g)) for g in _groups(x)))
+
+
 def without_axes(x: Scale, prefix: str) -> Scale:
     """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
     swept axes not so named."""

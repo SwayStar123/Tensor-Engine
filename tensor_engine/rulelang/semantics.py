@@ -9,14 +9,14 @@ from fractions import Fraction
 from typing import Any, Callable
 
 from .. import claims as claims_package
-from .. import rules
+from .. import premise_tags, rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
+               StrIn, Sub, Sum, SumGains, Term, Times, UPDATE, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
@@ -234,7 +234,12 @@ def _eval_Sum(node, env) -> list:
             parts = evaluate(part, env)
             out = [t + u for t in out for u in parts]
         return out
-    return _used(terms)
+    out = _used(terms)
+    # the parameter's update times a gain times the use's input: the gain acts on its tested input
+    if premise_tags.active() and any(isinstance(part, Input) for part in node.parts) and any(
+            part is UPDATE or isinstance(part, Var) and part.name == "mu" for part in node.parts):
+        return premise_tags.on_tested_input(out)
+    return out
 
 
 def _eval_Sub(node, env) -> list:

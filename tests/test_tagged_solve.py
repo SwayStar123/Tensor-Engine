@@ -9,17 +9,18 @@ from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
+import pytest
 import torch
 
 from tensor_engine import (ADAM, SGD, Assignment, Graph, MultiplierFree, derive_for, parameterize, premise_tags,
-                           rule_memo, solve, tagged_solve, torch_ops)
-from tensor_engine.assumptions import Assumptions
-from tensor_engine.claims.core import shifted
+                           primitives, rule_memo, solve, tagged_solve, torch_ops)
+from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, Assumptions
+from tensor_engine.claims.core import growing, shifted
 from tensor_engine.exponents import ONE, Mono, Var, mono_max, without_axes
 from tensor_engine.model_zoo import models as M
 from tensor_engine.narrowing import Interval, TaggedLP, TaggedRow, release
 from tensor_engine.objectives import MSE
-from tensor_engine.premise_tags import axis_pair
+from tensor_engine.premise_tags import TESTED, axis_pair
 from tensor_engine.primitives import linear
 from tensor_engine.rulelang import Expr, Ref, semantics
 from tensor_engine.rules import SIGN_PREMISES
@@ -42,6 +43,13 @@ def wide(depth: int, act: str = "relu", zero_first: bool = False, fixed_input: b
     return g
 
 
+def frozen_first(act: str = "relu") -> Graph:
+    """`wide` (1) with W0 frozen: W_out's input does not change, so its update gain acts on its tested input alone."""
+    g = wide(1, act)
+    g.freeze("W0")
+    return g
+
+
 def form(kind: str, name: str) -> tuple:
     return ((Var(kind, name), Fraction(1)),)
 
@@ -53,14 +61,15 @@ def test_the_shadow_build_stripped_is_the_solve_and_carries_each_gain_on_its_own
     assert len(lp.rows) == len(d.traced.rows) and axis.traced.mode == "order"
     shifted_vars = {lp.names[i] for row in lp.rows if row.shifts for i in row.form}
     assert {"mu[W1]", "mu[W_out]"} <= shifted_vars
-    readings = {tag.partition(tagged_solve.SPLIT)[0] for row in lp.rows for tag in row.shifts}
+    readings = {tag.partition(tagged_solve.SPLIT)[0].removesuffix(TESTED) for row in lp.rows for tag in row.shifts}
     assert readings == {f"{tagged_solve.FORMAL}sign gain {i}" for i in range(3)}
 
 
 def test_a_reading_reaching_two_terms_shifts_each_on_a_tag_of_its_own():
-    """Regression (MUST 1): W_out's one update gain reaches its action on x and its grown part's on dx, which fail
-    independently (x aligned with the sign rows, dx not); a shared tag would exclude that world. Each row (each term
-    the reading reaches) gets its own tag, every one with the reading's contract."""
+    """W_out's one update gain reaches its action on x and its grown part's on dx, which fail independently (x aligned
+    with the sign rows, dx not): each row (each term the reading reaches) gets a tag of its own. Regression: only the
+    action on the tested input x has the contract, which the tested use's noncancellation bounds from below; nothing
+    bounds the grown part's action on dx, so its copy has none, and W0's init_std, released before, keeps the solve."""
     d = derive_for(wide(1), ADAM, NO_DESIDERATA)
     (axis,) = tagged_solve.tagged_lps(d)
     (lp,) = axis.lps
@@ -71,7 +80,10 @@ def test_a_reading_reaching_two_terms_shifts_each_on_a_tag_of_its_own():
     (quantity,) = {axis.quantities[tag] for tag in (*on_x.shifts, *on_dx.shifts)}       # one reading, two tags
     assert quantity[:2] == ("W_out", "sign gain")
     assert all(lp.contracts[tag] == Interval(Fraction(-1, 2), Fraction(0), ("tested-use noncancellation",))
-               for tag in (*on_x.shifts, *on_dx.shifts))
+               and tag.partition(tagged_solve.SPLIT)[0].endswith(TESTED) for tag in on_x.shifts)
+    assert not on_dx.shifts.keys() & lp.contracts.keys()
+    (note,) = rendered(d, ADAM)["W0"].verification["init_std"].value.narrowed
+    assert note.startswith("whole solve: width: test B keeps") and note.endswith("which has no contract")
 
 
 def test_a_shared_shift_certifies_what_independent_shifts_refuse():
@@ -94,7 +106,7 @@ def test_a_row_reading_a_gain_positively_shifts_its_bound_down_and_the_rederivat
     (lp,) = axis.lps
     mu = lp.names.index("mu[W_out]")
     shifts = {shift for row in lp.rows if row.form.get(mu, 0) > 0 for shift in row.shifts.values()}
-    tags = {tag for row in lp.rows if row.form.get(mu, 0) > 0 for tag in row.shifts}
+    tags = {tag for row in lp.rows if row.form.get(mu, 0) > 0 for tag in row.shifts if tag in lp.contracts}
     assert shifts == {-1} and {(lp.contracts[tag].lo, lp.contracts[tag].hi) for tag in tags} == {(Fraction(-1, 2), 0)}
     tag = min(tags)
     with shifted(vertex("lo")):
@@ -225,29 +237,29 @@ def split_world(ends: dict[tuple[str, str], str]):
 def test_a_released_coefficient_renders_alike_at_every_box_vertex():
     """Each coefficient test B releases, rendered, is the same at every vertex of the readings' box, with the backward
     readings nominal (the shadow's model) and at the same ends (the physical failure), and wherever one gain fails
-    apart at its two terms, on Adam and on mixed SGD / Adam assignments; W_out's lr, kept, moves at one."""
-    for depth, optimizer in ((1, ADAM), (1, mixed("W0")), (1, mixed("W_out")), (2, mixed("W0"))):
-        d = derive_for(wide(depth), optimizer, NO_DESIDERATA)
+    apart at its two terms, on Adam and on a mixed SGD / Adam assignment; a kept coefficient moves at one."""
+    for graph, optimizer in ((frozen_first, ADAM), (lambda: wide(1), mixed("W_out"))):
+        d = derive_for(graph(), optimizer, NO_DESIDERATA)
         rules = rendered(d, optimizer)
         released = [(name, c) for name, rule in rules.items() for c, v in rule.verification.items()
                     if v.value.narrowed[:1] == ("released by test B on width",)]
-        assert released, (depth, optimizer)
+        assert released, (graph, optimizer)
         moved = set()
 
         def check(at, where):
             found = rendered(at, optimizer)
-            assert all(getattr(found[name], c) == getattr(rules[name], c) for name, c in released), (depth, where)
+            assert all(getattr(found[name], c) == getattr(rules[name], c) for name, c in released), (graph, where)
             moved.update((name, c) for name in rules for c in ("init_std", "lr")
                          if getattr(found[name], c) != getattr(rules[name], c))
         for theta, ends in vertices(d):
             for backward in (None, ends):
                 with world(theta, backward):
-                    check(derive_for(wide(depth), optimizer, NO_DESIDERATA), (theta, backward))
+                    check(derive_for(graph(), optimizer, NO_DESIDERATA), (theta, backward))
         for op in (op for op in d.params if op.startswith("W")):
             for ends in itertools.product(("lo", "hi"), repeat=2):
                 with split_world({(op, "x"): ends[0], (op, "dx"): ends[1]}):
-                    check(derive_for(wide(depth), optimizer, NO_DESIDERATA), (op, ends))
-        assert ("W_out", "lr") in moved and not moved & set(released), (depth, moved)
+                    check(derive_for(graph(), optimizer, NO_DESIDERATA), (op, ends))
+        assert moved and not moved & set(released), (graph, moved)
 
 
 def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
@@ -264,7 +276,7 @@ def test_an_sgd_lr_sized_by_its_gradient_keeps_the_solve():
 
 
 def test_the_value_part_drops_only_released_premises_and_says_why():
-    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     rules = parameterize(d, ADAM, MultiplierFree())
     w0, out = rules["W0"].verification, rules["W_out"].verification
     assert COHERENCE not in w0["init_std"].value.stated and w0["init_std"].value.narrowed == (
@@ -323,11 +335,11 @@ def test_negative_control_a_failing_coherence_moves_the_gain_and_the_lr_stays_ch
         found = slopes(planted)
         assert abs(statistics.fmean(found) - expected(planted)) <= bands.mean(found, tests=2), (planted, found)
     assert round(expected(False) - expected(True), 2) == 0.5      # the contract's low end: half the fan-in
-    d = derive_for(wide(1), ADAM, NO_DESIDERATA)
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     kept, why = tagged_solve.released(d, form("mu", "W_out"))
     assert kept == frozenset() and why.startswith("whole solve: test B keeps")
     with shifted(vertex("lo")):
-        low = derive_for(wide(1), ADAM, NO_DESIDERATA)
+        low = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     assert low.params["W_out"].mu.get("width") - d.params["W_out"].mu.get("width") == Fraction(1, 2)
 
 
@@ -375,10 +387,23 @@ def test_a_release_resting_on_an_unstated_given_premise_refuses():
         frozenset(SIGN_PREMISES), "released by test B on width")
 
 
+def test_a_copy_stating_less_is_not_served_its_original_s_release():
+    """Regression: copies of a derivation share its traced solve (`solve.eps_sized_for`), whose release cache is keyed
+    by form and the statements the release is checked against: one no longer stating the given premise refuses."""
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    assert tagged_solve.released(d, form("sigma", "W0")) == (frozenset(SIGN_PREMISES), "released by test B on width")
+
+    def kept(items):
+        return tuple(s for s in items if s.name != TESTED_USE_NONCANCELLATION.name)
+    bare = replace(d, stated=kept(d.stated), param_stated={name: kept(s) for name, s in d.param_stated.items()})
+    assert bare.traced is d.traced and tagged_solve.released(bare, form("sigma", "W0")) == (
+        frozenset(), "whole solve: the release rests on tested-use noncancellation, which the derivation does not state")
+
+
 def test_the_falsifiers_refuse_only_what_test_b_keeps():
     """`tagged_solve`'s refusal before test B (a contract end's world moving the value or a prefix stage) names a tag
     `narrowing.release` keeps."""
-    d = derive_for(wide(2), ADAM, NO_DESIDERATA)
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
     (axis,) = tagged_solve.tagged_lps(d)
     (lp,) = axis.lps
     fast = 0
@@ -421,6 +446,48 @@ def test_a_fixed_fan_in_sign_use_bounds_nothing_it_does_not_state():
     with world({"W0": Fraction(-1, 2)}):
         low = derive_for(wide(1, fixed_input=True), ADAM, NO_DESIDERATA)
     assert rendered(low, ADAM)["W0"].lr != rules["W0"].lr
+
+
+def test_a_contract_rests_on_the_noncancellation_its_own_use_states(monkeypatch):
+    """Regression: W_out's gain contract rests on the tested-use noncancellation stated at W_out; with it stated at W0
+    alone (planted), the derivation states it but W_out's reading has no contract, and the releases go."""
+    released = {name for name, rule in rendered(derive_for(frozen_first(), ADAM, NO_DESIDERATA), ADAM).items()
+                if rule.verification["init_std"].value.narrowed == ("released by test B on width",)}
+    assert released == {"W0", "W_out"}
+    own = linear.Linear.own_stated
+
+    def planted(self, op, assumptions=None):
+        found = own(self, op, assumptions)
+        return tuple(s for s in found if op.output.name != "W_out" or s.name != TESTED_USE_NONCANCELLATION.name)
+    monkeypatch.setattr(linear.Linear, "own_stated", planted)
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    assert TESTED_USE_NONCANCELLATION in d.stated
+    for name in released:
+        (note,) = rendered(d, ADAM)[name].verification["init_std"].value.narrowed
+        assert note.startswith("whole solve: width: test B keeps §sign gain") and note.endswith("no contract"), note
+
+
+def test_each_gain_reading_s_prerequisite_is_what_its_own_use_states():
+    """Wherever a rule reads an update gain (`rulelang` `UpdateGains`: linear, depth_read), the op it is read at states
+    the contract's given premises exactly where the reading's fan-in grows: a fixed one (an `in` input, an embedding)
+    states none, so its contract is never in force."""
+    from tests.test_attnres_residual_reading import _derived
+    read = premise_tags.read
+    for d in (derive_for(wide(2), ADAM, NO_DESIDERATA), derive_for(frozen_first(), ADAM), _derived(True),
+              derive_for(wide(1, fixed_input=True), ADAM)):
+        found = []
+
+        def recorded(key, terms, failure):
+            if failure.given and (use := premise_tags._USE.get())[1] != premise_tags.STRUCTURAL:     # tagged ones
+                found.append((use[0], key[1], failure.given))
+            return read(key, terms, failure)
+        graph, a = d.traced.inputs[:2]
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(premise_tags, "read", recorded)
+            tagged_solve._shadow(d.traced, a, None)       # the key pass, whatever `tagged_lps` refuses before it
+        stated = {op.output.name: {s.name for s in primitives.of(op).stated(op, a)} for op in graph.ops}
+        assert found and all((set(given) <= stated[op]) == growing(fan_in) for op, fan_in, given in found), found
+    assert {op for op, fan_in, _ in found if not growing(fan_in)} == {"W0"}
 
 
 class WidthPart(MultiplierFree):

@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import wraps
 
-from .exponents import Mono, Scale
+from .exponents import Affine, Mono, Scale, renamed
 
 # a phase whose readings stay untagged: in a build they feed only zero patterns and claim typing
 # (`solve.unattained_paths`), elsewhere the gradients, which no released form reads (`parameterization._solve_form`
@@ -20,8 +20,8 @@ STRUCTURAL = "backward"
 
 @dataclass(frozen=True)
 class Failure:
-    """What a reading's quantity does where one of ``premises`` fails while ``given`` holds: it stays within
-    [``low``, ``high``] (None: unbounded, so the tag has no contract)."""
+    """What a reading's quantity does where one of ``premises`` fails while ``given`` holds, acting on its use's tested
+    input (`on_tested_input`): it stays within [``low``, ``high``] (None: unbounded, so the tag has no contract)."""
     premises: tuple[str, ...]
     low: Scale | None = None
     high: Scale | None = None
@@ -30,9 +30,10 @@ class Failure:
 
 @dataclass(frozen=True)
 class Reading:
-    """A tagged quantity: its failure and its nominal terms (their max is the quantity)."""
+    """A tagged quantity: its failure, its nominal terms (their max is the quantity) and the op it is read at."""
     failure: Failure
     terms: tuple[Scale, ...]
+    op: str
 
 
 @dataclass
@@ -94,6 +95,26 @@ def axis_pair(tag: str) -> tuple[str, str]:
     return f"{tag}+", f"{tag}-"
 
 
+TESTED = " on its tested input"     # a tag's variant where its quantity acts on the use's tested input (`on_tested_input`)
+
+
+def on_tested_input(terms: list) -> list:
+    """``terms`` of a parameter's update acting on its use's tested input (`rulelang.semantics._eval_Sum`): each tag
+    they carry moved to its `TESTED` variant, the only use a reading's contract covers (the tested use's
+    noncancellation bounds it; nothing bounds the same gain acting on a change, or anything else, from below)."""
+    found = _TAGGING.get()
+    if found is None or found.axes is None:
+        return terms
+    names = {axis: variant for tag in found.axes.values()
+             for axis, variant in zip(axis_pair(tag), axis_pair(tag + TESTED))}
+
+    def moved(term):
+        if isinstance(term, Affine):
+            return Affine(renamed(term.const, names), term.coeffs)
+        return renamed(term, names)
+    return list(map(moved, terms))
+
+
 def read(key: tuple, terms: list, failure: Failure) -> list:
     """``terms`` (a reading of the quantity ``key`` names at the running op) shifted by its tag's formal axes."""
     found = _TAGGING.get()
@@ -106,7 +127,7 @@ def read(key: tuple, terms: list, failure: Failure) -> list:
         return terms
     if use[1] == STRUCTURAL:
         return terms
-    full = (use[0], *key)
+    full = (use[0], *key, use[1])
     if found.axes is None:
         if full not in found.keys:
             found.keys.append(full)
@@ -115,7 +136,7 @@ def read(key: tuple, terms: list, failure: Failure) -> list:
     if tag is None:
         found.stray.append(f"{key[0]} at {use[0]}: a reading the key pass did not make")
         return terms
-    found.readings[tag] = Reading(failure, tuple(terms))
+    found.readings[tag] = Reading(failure, tuple(terms), use[0])
     up, down = axis_pair(tag)
     shift = Mono.of(**{up: 1, down: -1})
     return [term + shift for term in terms]
