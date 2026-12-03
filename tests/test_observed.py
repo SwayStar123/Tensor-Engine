@@ -147,8 +147,14 @@ def _data_set(x):
 
 def _address_reused(x):
     copy = x.clone()
+    address = copy.data_ptr()
     del copy
-    return x * 2
+    held = []
+    while len(held) < 64:    # each kept, so the next lands elsewhere
+        held.append(x * 2)
+        if held[-1].data_ptr() == address:
+            return held[-1]
+    raise AssertionError("no new tensor took the freed copy's address")
 
 
 _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.flip(0),
@@ -156,7 +162,8 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
               "copied_transposed": lambda x: torch.empty_like(x).copy_(x.transpose(1, 2)),
               "written": lambda x: x.mul_(2), "written_copy": lambda x: x.mul_(2).clone(),
               "copy_written": lambda x: x.clone().mul_(2), "data_set": _data_set,
-              "negated_view": torch._neg_view, "address_reused": _address_reused,
+              "negated_view": torch._neg_view,
+              "reinterpreted": lambda x: x.view(torch.int32).to(x.dtype),
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -167,7 +174,7 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
     other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
     view of it alike in shape and strides, or a copy of it written before or after; and a tensor given other storage
-    in place (``.data``), a negated view, a new tensor at a freed copy's address. The tensor passed, a view of it alike in
+    in place (``.data``), a negated view, a cast of its bits reinterpreted. The tensor passed, a view of it alike in
     layout (an autograd function's, as FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
@@ -256,16 +263,52 @@ class _Cast(nn.Module):
 @pytest.mark.parametrize(("source", "dtypes", "read"), [
     (torch.float32, (torch.int32,), None), (torch.float32, (torch.bool,), None),
     (torch.float32, (torch.float16, torch.bfloat16), None), (torch.bfloat16, (torch.float16,), torch.float16),
-    (torch.float32, (torch.bfloat16,), torch.bfloat16)])
+    (torch.int64, (torch.int8,), None), (torch.int64, (torch.bool,), None), (torch.int64, (torch.float32,), None),
+    (torch.complex64, (torch.float32,), None),
+    (torch.int8, (torch.int16, torch.float32), torch.int8), (torch.float32, (torch.bfloat16,), torch.bfloat16)])
 def test_a_cast_reads_its_operand_at_the_one_dtype_rounding_it(source, dtypes, read):
-    """Reviewer's cases: a cast to an integer or bool read its operand as passed, as did a cast to a dtype of finer
-    steps but a smaller range (BF16 to FP16 overflows past 65504), and two roundings read as the coarser one. A cast
-    rounding it to one floating dtype reads it there; any other, unread."""
-    forward = _read(_Cast(dtypes), torch.randn(1, 4).to(source), {"keep"})
+    """Reviewers' cases: a cast to an integer or bool read its operand as passed, as did an integer narrowed, an
+    integer past a float's exact range, a complex value cast real, a cast to a dtype of finer steps but a smaller range
+    (BF16 to FP16 overflows past 65504), and two roundings read as the coarser one. An exact cast keeps its operand; a
+    cast rounding it to one floating dtype reads it there; any other change leaves it unread."""
+    x = (torch.randn(1, 4) * 300).to(source) if source.is_floating_point or source.is_complex else \
+        torch.tensor([[300, -7, 2 ** 24 + 1, 5]]).clamp(torch.iinfo(source).min, torch.iinfo(source).max).to(source)
+    forward = _read(_Cast(dtypes), x, {"keep"})
     if read is None:
         assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
     else:
         assert forward.values["keep"].dtype == read, forward.unread
+
+
+def test_a_new_tensor_at_a_freed_copys_address_is_no_copy():
+    """Reviewer's case: a forward hook copied the output, freed the copy and gave the caller a new tensor the allocator
+    put at the copy's address, so it matched the copy's record. A copy's storage allocated again since is no copy."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"norm"})
+    model.norm.register_forward_hook(lambda module, args, output: _address_reused(output))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "hooks delivered other operands" in forward.unread["norm"], forward.unread
+
+
+class _Inferred(nn.Module):
+    """A buffer made under inference mode (no version counter), passed to a leaf call."""
+
+    def __init__(self):
+        super().__init__()
+        with torch.inference_mode():
+            self.register_buffer("shift", torch.ones(4))
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(x) + self.keep(self.shift)
+
+
+def test_an_inference_tensor_passed_to_a_call_is_read():
+    """Reviewer's case: the hooks read each passed tensor's version counter, which an inference tensor lacks, so the
+    observer raised on it."""
+    forward = _read(_Inferred(), torch.randn(1, 4), {"lin"})
+    assert set(forward.values) == {"lin"}, forward.unread
 
 
 class _Ordered(nn.Module):

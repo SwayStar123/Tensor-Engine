@@ -3,7 +3,8 @@ node (a leaf module's, by hooks; an engine function's, patched where autowrap pa
 first consumer. A difference from the trace leaves a node unread: a call's key, order or site, the torch calls at a call
 site its value passes through (in order, with their arguments, layouts and lineage), or an operand a hook delivers in
 place of its caller's. Every op on a value's storage tells how the forward uses it, through its views and its copies and
-casts (`COPIES`, `VIEWS`): read narrowed where a cast narrows it; written, or used both ways, unread. Rounding inside a
+casts (`COPIES`, `VIEWS`): read narrowed where a cast rounds it; written, used both ways, or changed otherwise (a cast to
+an integer, two roundings), unread. Rounding inside a
 kernel (TF32) or on a tensor without its own storage (a wrapper subclass) refuses all."""
 from __future__ import annotations
 
@@ -235,7 +236,28 @@ def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
 
 
 WRITTEN = "written in place"
-LOSSY = "rounded past one floating dtype"    # cast to an integer, or rounded twice
+LOSSY = "changed past one floating rounding"    # a cast losing values otherwise (to an integer, say), or two
+
+
+def _rounding(source: torch.dtype, target: torch.dtype):
+    """How a cast from ``source`` to ``target`` changes values: None, exactly kept; ``target``, a floating rounding
+    (`_narrower`); `LOSSY`, any other change."""
+    if source == target or source == torch.bool:
+        return None
+    if target.is_complex:
+        found = _rounding(source.to_real(), target.to_real())
+        return None if found is None else LOSSY
+    if source.is_complex or target == torch.bool:
+        return LOSSY
+    if source.is_floating_point:
+        return (target if _narrower(source, target) else None) if target.is_floating_point else LOSSY
+    span = torch.iinfo(source)
+    if target.is_floating_point:
+        steps = torch.finfo(target)
+        fits = max(-span.min, span.max) <= min(2 / steps.eps, steps.max)    # integers exact up to 2^precision
+    else:
+        fits = torch.iinfo(target).min <= span.min and span.max <= torch.iinfo(target).max
+    return None if fits else LOSSY
 
 
 def _view(x: torch.Tensor) -> tuple:
@@ -258,11 +280,12 @@ VIEWS = {_aten._unsafe_view.default, _aten.unsafe_split.Tensor,
 
 def _through(source: torch.dtype, cast: torch.dtype, use):
     """A use of a copy of a ``source`` tensor cast to ``cast`` (``use``: as `_Uses` logs it for the copy) as a use of
-    the source: written, or read at the cast or the use where one narrows it (None: as passed; both: `LOSSY`)."""
+    the source: written, or read at the cast or the use where one rounds it (`_rounding`; None: as passed; two
+    roundings, or another change: `LOSSY`)."""
     if use in (WRITTEN, LOSSY):
         return use
-    narrowed = {dtype for dtype in (cast, use) if dtype is not None and _narrower(source, dtype)}
-    return LOSSY if len(narrowed) > 1 else next(iter(narrowed), None)
+    changes = {_rounding(source, dtype) for dtype in (cast, use) if dtype is not None} - {None}
+    return LOSSY if len(changes) > 1 or LOSSY in changes else next(iter(changes), None)
 
 
 def _tf32(device: str) -> bool:
@@ -273,8 +296,8 @@ def _tf32(device: str) -> bool:
 class _Uses(TorchDispatchMode):
     """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
     storage (`WRITTEN`; a view (its schema's alias, `VIEWS`) or a copy (`COPIES`): none, a copy's uses being the
-    operand's at its cast, `_through`; any other: read as passed, None, and at each narrower result's dtype too: an
-    op of no known semantics may round it so). While ``paused`` (the observer's own copies) only allocations count."""
+    operand's at its cast, `_through`, a copy losing values past a rounding `LOSSY`; any other: read as passed, None,
+    and at each narrower result's dtype too: an op of no known semantics may round it so). While ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -314,7 +337,7 @@ class _Uses(TorchDispatchMode):
                 self.used.setdefault(_storage(x), []).append((self.position, WRITTEN))
             elif COPIES.get(func) == spec.name and outputs:
                 (r,) = outputs
-                if x.is_floating_point() and not r.is_floating_point():
+                if _rounding(x.dtype, r.dtype) == LOSSY:
                     self.used.setdefault(_storage(x), []).append((self.position, LOSSY))
                 else:
                     self.carried.setdefault(_storage(x), []).append(
@@ -346,10 +369,10 @@ class _Uses(TorchDispatchMode):
 
 
 def _identity(x) -> tuple | None:
-    """What a passed tensor is: its storage's elements (`_view`), dtype and version; None: no tensor, or no storage."""
+    """What a passed tensor is: its storage's elements (`_view`) and dtype; None: no tensor, or no storage."""
     if not isinstance(x, torch.Tensor) or _storage(x) is None:
         return None
-    return _storage(x), _view(x), x.dtype, x._version
+    return _storage(x), _view(x), x.dtype
 
 
 def _passed(given, since: int) -> tuple:
@@ -365,7 +388,7 @@ def _written(uses: _Uses, storage: tuple, since: int) -> bool:
 
 def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (`_passed`) element for element: alike in structure, each tensor the
-    passed one as it was (`_identity`), or a whole copy of it made since (`COPIES`; floating if it is) whose storage
+    passed one as it was (`_identity`), or a whole copy of it made since (`COPIES`; no `LOSSY` cast) whose storage
     no op wrote or allocated again since its making; the passed storage written since by no op (a write no op makes,
     through a NumPy view, is not seen)."""
     leaves, delivered = pytree.tree_flatten(given)
@@ -378,15 +401,15 @@ def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
             if isinstance(a, torch.Tensor) or (a is not b and a != b):
                 return False
             continue
-        storage, view, dtype, _ = known
+        storage, view, dtype = known
         if _storage(b) is None or _written(uses, storage, since):
             return False
         if _identity(b) == known:
             continue
-        if dtype.is_floating_point != b.is_floating_point() or view[1:3] != _view(b)[1:3] or not any(
-                p > since and (copy, source, made) == (_storage(b), view, _view(b)) and not _written(uses, copy, p)
-                and all(q <= p for q in uses.allocated.get(copy, []))
-                for p, copy, _, _, source, made in uses.carried.get(storage, [])):
+        if _rounding(dtype, b.dtype) == LOSSY or view[1:3] != _view(b)[1:3] or not any(
+                p > since and (copy, was, source, made) == (_storage(b), dtype, view, _view(b))
+                and not _written(uses, copy, p) and all(q <= p for q in uses.allocated.get(copy, []))
+                for p, copy, was, _, source, made in uses.carried.get(storage, [])):
             return False
     return True
 
