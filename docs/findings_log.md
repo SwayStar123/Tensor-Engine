@@ -29,8 +29,13 @@ Todo O14, review of #538.
   max. Rounds x -> min(x + 1, 10, 7 + 3y), y -> min(1, max(6 - x, x - 8, 0)) go (5, 1), (6, 1), (7, 0) and stay; the
   system solved (10, 1), a fixed point of the rounds too (Codex, #538). Now checked on the raw map: the sweep of
   every state between the iterate and the solution is above the iterate (of every state above it, before a
-  divergence or jump is called derived); else refused. The value is the orbit's limit; nothing is claimed of fixed
-  points below the iterate.
+  divergence or jump is called derived: a fall anywhere above refuses those, reachable or not, so some derived
+  jumps are now refusals); else refused. The same hole derived a false divergence (x -> x y, y -> min(n, max(n^8 /
+  x, 1)) settles at (n^9, 1)). The value is the orbit's limit; nothing is claimed of fixed points below the iterate.
+- **A sampled hop reading qualifies every row.** Where a probe's hops are read sampled (`CYCLE_PERSISTS`), which rows
+  the crossover reaches, and how, rests on the sample: every reach read with it is marked, every row of that
+  derivation states it (coord rows, design records), and the fuzz gate leaves its rows unresolved. A settled row
+  whose slope differs between a period's hops has no reading.
 - **A round without a result has no next round.** `_sweep` went on to read copy deviations off streams derived to
   diverge and added their refusals; that round's divergence ends the rounds (their limit is defined through it).
 - **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised

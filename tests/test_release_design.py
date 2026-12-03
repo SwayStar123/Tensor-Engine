@@ -226,12 +226,13 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
 
 @pytest.mark.parametrize("sampled", [False, True])
 def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
-    """A design record states its reaches' premises (`coord.reach_stated`): one read off sampled hops carries
-    `crossover.CYCLE_PERSISTS`, as the gate's row does."""
+    """A design record states its reaches' premises (`coord.reach_stated`): in a derivation that read hops sampled
+    every row carries `crossover.CYCLE_PERSISTS`, its own reach sampled or not, as the gate's rows do."""
     found = crossover.Crossover("hc.fn", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5,
                                 2, None, (), True)
-    reached = (crossover.Reach(found, crossover.LOWERS, Fraction(1), sampled=sampled),)
-    derivation = argparse.Namespace(delta={"dec.stream": Mono.of(width=Fraction(-1))})
+    reached = (crossover.Reach(found, crossover.LOWERS, Fraction(1)),)
+    derivation = argparse.Namespace(delta={"dec.stream": Mono.of(width=Fraction(-1))},
+                                    stated=(crossover.CYCLE_PERSISTS,) * sampled)
     record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})
     assert crossover.CROSSOVER_PROBE.name in record["stated"]
     assert (crossover.CYCLE_PERSISTS.name in record["stated"]) == sampled

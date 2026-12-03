@@ -73,7 +73,7 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
+        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, False)
         assert (s.engine, s.side, s.shift, s.floor) == (c.engine, c.side, shift, c.floor), (s, c)
         assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
@@ -89,7 +89,7 @@ def test_a_trained_crossover_absent_at_step_one_does_not_hide_a_step_one_miss():
     x = tuple(np.log(np.array(RATIOS, dtype=float)))
     rng = np.random.default_rng(4)
     stat = dataclasses.replace(synthetic(rng, slope(-0.5), 0.02), quantity="delta", name="merge")
-    at = {step: dataclasses.replace(stat, shift=gate._shift(reach, RATIOS, x))
+    at = {step: dataclasses.replace(stat, shift=gate._shift(reach, RATIOS, x, False))
           for step, reach in ((1, first), (2, trained))}
     assert at[1].shift[0] == 0 and at[2].shift[0] < 0
     assert CALIBRATED.judge([at[1]])[0].verdict == "mismatch"
@@ -98,16 +98,17 @@ def test_a_trained_crossover_absent_at_step_one_does_not_hide_a_step_one_miss():
 
 @pytest.mark.parametrize("cycle", [False, True])
 def test_a_reach_read_off_sampled_hops_leaves_the_shift_unresolved(cycle):
-    """A lowering identity reach (a cycle's or not), marked read off sampled hops (`crossover.CYCLE_PERSISTS`, which
-    no verdict states): no range, so a slope its derived range fires on is unresolved."""
+    """A lowering identity reach (a cycle's or not) of a derivation that read hops sampled
+    (`crossover.CYCLE_PERSISTS`, which no verdict states): no range, so a slope its derived range fires on is
+    unresolved; so is a row no crossover reaches (that none does rests on the sample too)."""
     found = crossover.Crossover("t", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5, 2,
                                 None, (), True)
     reach = (crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=cycle),)
     x = tuple(np.log(np.array(RATIOS, dtype=float)))
-    derived = gate._shift(reach, RATIOS, x)
-    assert all(map(math.isfinite, derived))
-    sampled = gate._shift(tuple(dataclasses.replace(r, sampled=True) for r in reach), RATIOS, x)
-    assert sampled == (-math.inf, math.inf)
+    derived = gate._shift(reach, RATIOS, x, False)
+    assert all(map(math.isfinite, derived)) and gate._shift((), RATIOS, x, False) == (0.0, 0.0)
+    sampled = gate._shift(tuple(dataclasses.replace(r, sampled=True) for r in reach), RATIOS, x, True)
+    assert sampled == gate._shift((), RATIOS, x, True) == (-math.inf, math.inf)
     stat = synthetic(np.random.default_rng(4), slope(-5.0), 0.02)
     verdicts = [CALIBRATED.judge([dataclasses.replace(stat, shift=shift)])[0].verdict for shift in (derived, sampled)]
     assert verdicts == ["mismatch", "unresolved"]

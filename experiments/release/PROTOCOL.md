@@ -1141,8 +1141,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   assumed); its coefficient on the claim is the moving side's. A raised sweep derived to diverge (a fixed point of
   gain 1 lifted: `fixpoint.Diverges`) is hopped; the growth the hops show is certified for every later hop (one
   period run on a free count of periods) or not, and read sampled only where the hop's map is not extractable: then
-  every reach read off the hops, growing row or settled, rests on `crossover.CYCLE_PERSISTS` (the row's `stated`, the
-  design record's; the fuzz gate leaves such a row unresolved). One the exact solve refuses or derives to jump, or
+  every reach read off the hops, growing row or settled, rests on `crossover.CYCLE_PERSISTS`, and so does every
+  row of that derivation (which rows a crossover reaches is read off the sample: each row's `stated`, each design
+  record's; the fuzz gate leaves its rows unresolved). One the exact solve refuses or derives to jump, or
   whose hops are not certified, grow no row periodically, or leave a settled row's slope differing between the
   period's hops, gives no reading: the crossover's rows are mixed, naming the reason. A row
   lowered by all its crossovers is one-sided above, raised by all one-sided below with the mirrored law (negative

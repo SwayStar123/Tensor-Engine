@@ -494,6 +494,44 @@ def test_rounds_leaving_the_states_above_the_iterate_are_refused_not_solved_on_t
     assert w * 10 not in ctx.deviations.values()
 
 
+def _two(step_x, step_y, y0):
+    """`_swept_rounds`' step for two deviations in width exponents: x (the first, from 1) by ``step_x(x, y)`` and y
+    (the others, from ``y0``) by ``step_y(x, y)``."""
+    def step(deviations):
+        first = next(iter(deviations))
+        x = ONE if deviations[first] is None else deviations[first]
+        y = next((v for key, v in deviations.items() if key != first and v is not None), y0)
+        return {key: step_x(x, y) if key == first else step_y(x, y) for key in deviations}
+    return step
+
+
+def test_a_divergence_of_the_solved_system_is_not_derived_where_the_rounds_fall(monkeypatch):
+    """Rounds x -> x y, y -> min(n, max(n^8 / x, 1)) from (1, n): asked at (n^5, n), they go on to (n^8, n), (n^9, 1)
+    and stay. With y held at or above its iterate the system x -> x n diverges, but y's round falls below the iterate
+    above it, so that is not the rounds' outcome: refused, no divergence derived."""
+    w = n(width=1)
+    step = _two(lambda x, y: x + y, lambda x, y: mono_min([w, mono_max([w * 8 - x, ONE])]), w)
+    plain = {"x": None, "y": None}
+    for _ in range(12):
+        plain = step(plain)
+    assert plain == {"x": w * 9, "y": ONE}
+    ctx, _ = _swept_rounds(monkeypatch, step)
+    (why,) = ctx.unsettled
+    assert ctx.unreached[why] == solve.REFUSED and f"{solve.FALLS}; the system's outcome is not the orbit's" in why
+
+
+def test_rounds_falling_only_past_their_solution_are_solved(monkeypatch):
+    """Rounds x -> min(x n, n^10), y -> min(n, max(n^12 / x, 1)) from (1, n): y falls only where x passes n^11, past
+    the solution (n^10, n), so the rounds stay above the iterate up to it: solved there, the plain rounds' limit."""
+    w = n(width=1)
+    step = _two(lambda x, y: mono_min([x + w, w * 10]), lambda x, y: mono_min([w, mono_max([w * 12 - x, ONE])]), w)
+    plain = {"x": None, "y": None}
+    for _ in range(12):
+        plain = step(plain)
+    ctx, _ = _swept_rounds(monkeypatch, step)
+    assert ctx.settled and set(ctx.deviations.values()) == set(plain.values()) == {w * 10, w}
+
+
 def test_a_bound_read_by_the_solve_of_the_round_is_refused(monkeypatch):
     """Rounds x -> max(1, min(x + w - d, 10 w)) from exact copies: the limit is 10 w where w > d and 1 elsewhere, a
     jump (derived). Inside `fixpoint.bounded` the solve reads the group at its threshold 10 w, above the limit where
@@ -505,7 +543,8 @@ def test_a_bound_read_by_the_solve_of_the_round_is_refused(monkeypatch):
     with fixpoint.bounded():
         ctx, _ = _swept_rounds(monkeypatch, grow)
     (why,) = ctx.unsettled
-    assert ctx.unreached[why] == solve.REFUSED and "the rounds' solve read a bound" in why
+    assert ctx.unreached[why] == solve.REFUSED and "a round or their solve read a bound" in why
+    assert fixpoint.bounds() is None
 
 
 def test_rounds_settling_after_a_bound_read_are_refused_not_read_as_a_bound(monkeypatch):

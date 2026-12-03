@@ -23,7 +23,7 @@ from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, ScaleTooComplex,
                                   UnsupportedMeasurementError)
-from tensor_engine.exponents import Affine, Mono, NotUniform, Var
+from tensor_engine.exponents import ONE, Affine, Mono, NotUniform, Var, mono_max, mono_min
 from tensor_engine.fixpoint import Unsolved
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -1033,12 +1033,29 @@ def _sweep_to(mapped=None, certified: bool = True, error=None):
     def sweep(state, checking):
         if error is not None:
             raise error
-        return types.SimpleNamespace(certified_map=certified), state if mapped is None else mapped
+        return types.SimpleNamespace(certified_map=certified), (state if mapped is None else
+                                                                mapped(state) if callable(mapped) else mapped)
     return sweep
+
+
+def _dipping(state):
+    """min(n, max(n^3 / c, 1)): n at the iterate n, below it past n^2 (its max with the iterate is constant)."""
+    return {"s": {"c": mono_min([Mono.of(width=1), mono_max([Mono.of(width=3) - state["s"]["c"], ONE])])}}
 
 
 def _least(**sweep):
     return solve._least_fixed_point(_sweep_to(**sweep), _STREAMS, {("s", "c")}, solve=False)
+
+
+def _least_solved(falling: bool):
+    """`_least_fixed_point` solving c -> c y, a divergence at y held at n: y stays n, or (``falling``) is
+    min(n, max(n^8 / c, 1)), below its iterate where c passes n^7."""
+    def mapped(state):
+        c, y = state["s"]["c"], state["s"]["y"]
+        fallen = mono_min([Mono.of(width=1), mono_max([Mono.of(width=8) - c, ONE])])
+        return {"s": {"c": c + y, "y": fallen if falling else y}}
+    streams = {"s": {"c": Mono.of(width=1), "y": Mono.of(width=1)}}
+    return solve._least_fixed_point(_sweep_to(mapped), streams, {("s", "c"), ("s", "y")})
 
 
 def _solve_rows(graph="mlp", patches=(), options=None):
@@ -1086,8 +1103,10 @@ FIXED_POINTS = {
         Plant(_oscillating, lambda: _share_steps(False), raises=solve._UnverifiedInits)),
     "tensor_engine.solve:_least_fixed_point": guards(lambda fields: _least(**fields), ({},), [
         ({"certified": False},), ({"error": solve.CertificateValidationError("planted")},),
-        ({"error": NotUniform("planted")},), ({"error": DerivationError("planted")},)],
-        (Unsolved, solve.CertificateValidationError, NotUniform, Unsolved)),
+        ({"error": NotUniform("planted")},), ({"error": DerivationError("planted")},), ({"mapped": _dipping},)],
+        (Unsolved, solve.CertificateValidationError, NotUniform, Unsolved, Unsolved)) + (
+        Plant(lambda: _least_solved(False), lambda: _least(), raises=solve.Diverges),
+        Plant(lambda: _least_solved(True), lambda: _least(), raises=Unsolved)),
     "tensor_engine.solve:_solve_rows.<locals>.attempt": guards(_solve_rows, ("mlp",), [
         ("mlp", [("_solve_axis", raiser(solve.CertificateValidationError("planted")))]),
         ("imposed", (), {"init": {"A": Mono.of(depth=1)}}),

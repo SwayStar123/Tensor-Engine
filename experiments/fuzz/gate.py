@@ -182,11 +182,12 @@ class _Block:
     varying: frozenset
 
 
-def _shift(reached, ratios, x) -> tuple[float, float]:
+def _shift(reached, ratios, x, sampled: bool) -> tuple[float, float]:
     """The range the row's crossovers add to its slope over the gate's grid (`crossover.slope_shift`); where none is
-    derived, infinite on each side they move it to: there the row is unresolved. A reach read off sampled hops
-    (`crossover.CYCLE_PERSISTS`, which no verdict states) leaves both sides unresolved."""
-    if any(r.sampled for r in reached):
+    derived, infinite on each side they move it to: there the row is unresolved. ``sampled``: the derivation read some
+    hops sampled (`crossover.CYCLE_PERSISTS`, which no verdict states): which rows its crossovers reach, and how,
+    rests on the sample, so both sides are unresolved."""
+    if sampled:
         return -math.inf, math.inf
     found = crossover.slope_shift(reached, ratios, x)
     if found is not None:
@@ -211,8 +212,10 @@ def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, st
         values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
         skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
                    for key in data[ratios[0]] if key not in compared}
-        judged = {key: (checks[key].engine, checks[key].side, _shift(reached[step].get(key, ()), ratios, executed.x),
-                        checks[key].floor) for key in compared}
+        sampled = crossover.CYCLE_PERSISTS in d.stated
+        judged = {key: (checks[key].engine, checks[key].side,
+                        _shift(reached[step].get(key, ()), ratios, executed.x, sampled), checks[key].floor)
+                  for key in compared}
         out[step] = _Block(len(seeds), values, judged, executed.x, rejected, skipped, executed.nulls,
                            executed.varying)
     return out
