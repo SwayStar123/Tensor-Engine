@@ -1835,7 +1835,7 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
                if not {o.output.name for o in sources} <= executed.above_eps}
     crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
                   for key, cs in d.crossovers.items()}
-    return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
+    return _held_over(replace(d, crossovers=crossovers, reach={}), executed.on_branch)
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
@@ -1990,8 +1990,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
     propagation and grown starts), as a first step's are (`first_step_reading`). It carries the scales and assumptions
-    its change rows were evaluated at, and its reach (`Derivation.crossover_reach`) is probed on that evaluation's
-    sweep (`Derivation.reach_on`): a forward row of ``d``'s that the evaluation does not give is left mixed there."""
+    its change rows were evaluated at; its reach (`Derivation.crossover_reach`) probes its forward rows on the sweep of
+    the derivation they come from and its change rows on that evaluation's (`Derivation.reach_on`)."""
     # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
@@ -2017,7 +2017,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated), reach={}, scales=held.scales,
-                   reach_on=held)
+                   reach_on=((d.reach_on or (d,))[0], held))
 
 
 def first_updates(d: Derivation, optimizer) -> dict:

@@ -489,9 +489,9 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
-    # the evaluation its change rows come from where its other rows are another's (`validate.held_reading`): its reach
-    # is probed on that evaluation's sweep (`_reach`)
-    reach_on: "Derivation | None" = field(default=None, repr=False, compare=False)
+    # (the derivation its forward rows come from, the evaluation its change rows come from) where they are not its own
+    # (`validate.held_reading`): each row's reach is probed on its own one's sweep (`_reach`)
+    reach_on: "tuple[Derivation, Derivation] | None" = field(default=None, repr=False, compare=False)
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
@@ -7231,20 +7231,16 @@ def _outcome(error: Exception) -> Unreached:
 
 
 def _least_fixed_point(sweep, streams: dict, solved: set, ceiling: dict | None = None) -> dict:
-    """The limit of ``sweep``'s orbit from the iterate ``streams`` (its least fixed point above it: nothing is claimed
-    of fixed points below), in the changes at the paths ``solved``, the others held; given a ``ceiling`` (a pre-fixed
-    point above the iterate), ``streams`` once the orbit is shown to stay below it. ``sweep(state, False)``: its
-    certifying context, its readings, the next state.
-    Run: one sweep of b + s (b a monomial floor of each solved change, s its `exponents.free` axis; requirements
-    off, which only record issues): the map and the readings on every state above b, each read alike on all of them
-    or `NotUniform`.
-    Must hold: the map certified, its live leaves unchanged; the iterate below its sweep; the system
-    s -> max(iterate, sweep) monotone (`fixpoint.check_monotone`); the sweep of every state between the iterate and
-    the solution (the ceiling) above the iterate (`FALLS`; of every state above the iterate, for a derived divergence
-    or jump); and, where the state is read at a bound (the ceiling, a threshold inside `fixpoint.bounded`), every
-    reading there at least its reading on each state between the iterate and it (`READS_FALL`).
-    Then the system's orbit from the iterate is the sweep's and rises to the solution; a bound of the state bounds
-    each reading at the limit. Else `Unsolved`."""
+    """The limit of ``sweep``'s orbit from the iterate ``streams`` (its least fixed point above it) in the changes at
+    ``solved``, the others held; with a ``ceiling`` (a pre-fixed point above the iterate), ``streams`` once the orbit
+    stays below it. ``sweep(state, False)``: (certifying context, readings, next state), requirements off.
+    Run: one sweep of b + s (b a monomial floor of each solved change, s its `exponents.free` axis): the map and the
+    readings on every state above b, or `NotUniform`.
+    Must hold: the map certified, its live leaves unchanged; the iterate below its sweep; s -> max(iterate, sweep)
+    monotone (`fixpoint.check_monotone`); the sweep of every state from the iterate to the ceiling (any, for a derived
+    divergence or jump) above the iterate (`FALLS`); a reading at a bound (the ceiling, a `fixpoint.bounded`
+    threshold) at least its reading on every state between the iterate and it (`READS_FALL`).
+    Then the orbit rises to the solution and a bound of the state bounds each reading at the limit. Else `Unsolved`."""
     current = _leaves(streams)
     solved = sorted(solved, key=str)        # the elimination order: deterministic
     axes = {path: f":free {len(sweeping())}.{i}" for i, path in enumerate(solved)}
@@ -8519,19 +8515,27 @@ def _reach(d: Derivation, axis: str) -> dict:
     per hop (`crossover.CYCLE_RATE`); hops read off the trail (sampled) mark every reach read with them, growing row or
     settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
     not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
-    `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose change rows another evaluation gives
-    (`Derivation.reach_on`) is probed on that evaluation's sweep; its forward rows, its parent's, are left mixed."""
+    `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose forward and change rows two derivations give
+    (`Derivation.reach_on`) has each row probed on its own one's sweep, every premise stated on the reading."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
                                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
+    if d.reach_on is None:
+        return _probed_reach(d, d, axis, found, lambda key: True)
+    forward, changes = d.reach_on
+    return {**_probed_reach(d, forward, axis, found, lambda key: key[0] == "forward"),
+            **_probed_reach(d, changes, axis, found, lambda key: key[0] != "forward")}
 
+
+def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, part: Callable) -> dict:
+    """`_reach` of ``d``'s rows ``part`` selects under its ``found`` crossovers, probed on ``source``'s sweep (``d``,
+    or the derivation those rows come from: `Derivation.reach_on`); the premises read are stated on ``d``."""
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
-                for key, cs in d.crossovers.items() if any(c in found for c in cs)}
+                for key, cs in d.crossovers.items() if part(key) and any(c in found for c in cs)}
 
-    source = d.reach_on or d        # the evaluation whose sweep gives its change rows
     if not source.settled:  # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
     ray = {axis: Fraction(1)}
@@ -8544,8 +8548,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                for q, by in (("forward", source.forward), ("delta", source.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
-    # a reading's forward rows are its parent's, another sweep's: no probe of its evaluation reads them
-    foreign = set() if d.reach_on is None else {key for key in base if key[0] == "forward"}
+    base = {key: slope for key, slope in base.items() if part(key)}
     out, start = {}, None
     for c in found:
         grown, sampled = set(), False
@@ -8580,11 +8583,7 @@ def _reach(d: Derivation, axis: str) -> dict:
         if sampled:     # every row's raised reading, growing or settled, is the trail's
             d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_PERSISTS,)))
         for key, slope in base.items():
-            if key in foreign:
-                reached = (crossover.Reach(c, crossover.MIXED, None, "the row is not of the evaluation probed (its "
-                                           "change rows'): no probe of that sweep reads it")
-                           if c in d.crossovers.get(key, ()) else None)
-            elif failed:
+            if failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
                            if c in d.crossovers.get(key, ()) else None)
             else:

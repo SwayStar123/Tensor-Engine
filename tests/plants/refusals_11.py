@@ -263,7 +263,8 @@ def _crossovers(given: bool):
 
 
 def _reach(misread: bool):
-    """`_reach` of the head along width, the unprobed re-run's rows given one the derivation lacks if ``misread``."""
+    """`_reach` (`_probed_reach`) of the head along width, the unprobed re-run's rows given one the derivation lacks if
+    ``misread``."""
     real = solve._probed_rows
 
     def probed(along, probe, *args):
@@ -375,7 +376,7 @@ SOLVER = {
     "tensor_engine.solve:_solve_axis_unlogged": guards(_memo_axis, (BOX, False), [(EMPTY, False), (EMPTY, True)],
                                                        solve.Infeasible),
     "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
-    "tensor_engine.solve:_reach": guards(_reach, (False,), [(True,)], RuntimeError),
+    "tensor_engine.solve:_probed_reach": guards(_reach, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_fixed_point": guards(
         _fixed_point, (), [(lambda along, start, ctx: ({"s": {"c": None}}, {}, ctx, {}),)], RuntimeError),
     "tensor_engine.solve:_solved": (

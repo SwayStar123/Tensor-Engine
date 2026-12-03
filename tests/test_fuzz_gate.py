@@ -16,11 +16,13 @@ from scipy.stats import binom, binomtest
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
-from tensor_engine import crossover, derive_for, solve, validate
+from experiments.release import coord
+from tensor_engine import Graph, crossover, derive_for, solve, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
+from tensor_engine.objectives import CROSS_ENTROPY
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -183,6 +185,76 @@ def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes
             assert all(s.shift == gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, False)
                        for s in compared)
             assert any(all(map(math.isfinite, s.shift)) for s in compared)
+
+
+def _routed_write() -> Graph:
+    """A growing top-1 MoE, whose route re-selects (its held reading is not its derivation), then a zero-init dense
+    write, whose forward rows read its update's sign coherence (an identity crossover lowering them)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, ff, topk = g.dim("experts", base_size=1, width=1), g.dim("ff", width=1), g.dim("topk", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "expert_hidden")
+    h = g.add(h, g.route(scores, g.grouped(hidden, experts, d, "expert_down"), experts, topk, "routed"), "res")
+    up = g.act(g.linear(g.norm(h, "ln2"), ff, "up"), "relu")
+    h = g.add(h, g.linear(up, d, "down", zero_init=True), "write")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+ROUTED_BASE = {"vocab": 16, "d_model": 16, "experts": 4, "ff": 16, "topk": 1}
+WRITE = ("forward", "write")
+
+
+@pytest.mark.parametrize("step", [1, 3])
+def test_a_readings_forward_rows_take_the_reach_of_the_derivation_they_come_from(step):
+    """The step's reading (`step_reach`: step 1's, a later step's held one) keeps the derivation's forward rows: their
+    reach is the derivation's own probe's (the write lowered by its sweep's sign-coherence crossover, below the grid),
+    its change rows' that of the evaluation they come from, its premises stated on the reading. The gate's range and
+    the coordinate check's law for the write are derived (1e2cd51: mixed, unbounded)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.first_step_reading(d, ADAM)[1] if step == 1 else validate.held_reading(d)
+    parent, evaluation = reading.reach_on
+    assert reading is not d and parent is d
+    reached, sampled = reading.crossover_reach("width"), crossover.CYCLE_PERSISTS in reading.stated
+    assert crossover.CROSSOVER_PROBE in reading.stated and crossover.CROSSOVER_PROBE not in d.stated
+    assert gate.step_reach(d, ADAM, "width", step) == (reached, sampled)
+    own, theirs = d.crossover_reach("width"), evaluation.crossover_reach("width")
+    assert {key: found for key, found in reached.items() if key[0] == "forward"} == {
+        key: found for key, found in own.items() if key[0] == "forward"}
+    assert {key: found for key, found in reached.items() if key[0] == "delta"} == {
+        key: found for key, found in theirs.items() if key[0] == "delta"}
+    assert [(r.direction, r.crossover.crossover < RATIOS[0]) for r in reached[WRITE]] == [(LOWERS, True)]
+    x = tuple(np.log(np.array(RATIOS, dtype=float)))
+    low, high = gate._shift(reached[WRITE], RATIOS, x, sampled)
+    assert math.isfinite(low) and low < 0 and high == 0
+    assert coord.row_law(reached[WRITE])[0] == LOWERS and coord.row_law(reached[WRITE])[3] is None
+
+
+def test_a_readings_forward_probe_states_its_premises_on_the_reading(monkeypatch):
+    """The derivation's raised probes derived to diverge and hopped, their hops reading the probe's rows sampled
+    (planted; the held evaluation's probes are the shipped ones): the held reading's forward rows' reach is marked
+    sampled and the reading states `crossover.CYCLE_PERSISTS` and `crossover.CYCLE_RATE`, read off the derivation's
+    sweep, not its own."""
+    probed = solve._probed_rows
+
+    def diverging(along, probe):
+        if along.assumptions.held_selection or probe is None or probe[1] > 0:
+            return probed(along, probe)
+        return None, {"planted": solve.DIVERGES}
+    monkeypatch.setattr(solve, "_probed_rows", diverging)
+    monkeypatch.setattr(solve, "_fixed_point", lambda along: ("planted",))
+    monkeypatch.setattr(solve, "_hop_rates", lambda along, start, probe: solve._Hops(
+        probed(along, probe)[0], {WRITE}, "planted: a sample"))
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.held_reading(d)
+    reached = reading.crossover_reach("width")
+    assert reached[WRITE] and all(r.sampled and r.cycle for r in reached[WRITE])
+    assert not any(r.sampled for key, found in reached.items() if key[0] == "delta" for r in found)
+    premises = {crossover.CYCLE_PERSISTS, crossover.CYCLE_RATE}
+    assert premises <= set(reading.stated) and premises.isdisjoint(d.stated)
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():

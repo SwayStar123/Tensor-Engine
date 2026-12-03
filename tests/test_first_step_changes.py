@@ -124,7 +124,7 @@ def _zero_up(width):
 def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_probes_its_change_rows_on_it():
     """A zero-init up is read at its grown size: the derivation's (n^-1/2) in the reading's forward rows, its step-1
     update (n^-1) in the evaluation its change rows come from. The change rows' reach is the evaluation's own (probed
-    on its sweep, `Derivation.reach_on`); a forward row, the derivation's, is left mixed."""
+    on its sweep, `Derivation.reach_on`); a forward row, the derivation's, is probed on the derivation's sweep."""
     derivation = derive_for(trace(_zero_up, EXAMPLE, (16, 32), {"x": "BF"}).graph, SGD)
     scales, first = first_step_reading(derivation, SGD)
     evaluated = reading(derivation, scales)
@@ -134,9 +134,10 @@ def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_probes_it
     changes = {k: v for k, v in reached.items() if k[0] == "delta"}
     assert changes and changes == {k: v for k, v in expected.items() if k[0] == "delta"}
     assert any(r.direction != crossover.MIXED for found in changes.values() for r in found), changes
-    # a forward row is the derivation's, not that sweep's: left mixed (planted: head's forward row given a crossover)
+    # a forward row is the derivation's, probed on its sweep (planted: head's forward row given head's change crossover,
+    # which moves no forward row there, so it reaches none; not mixed); test_routing's routed write reaches one
     claim = changes["delta", "head.weight"][0].crossover
-    other = replace(first, crossovers={**first.crossovers, ("forward", "head.weight"): (claim,)}, reach={})
-    planted = other.crossover_reach("width")["forward", "head.weight"]
-    assert planted and all(r.direction == crossover.MIXED and "not of the evaluation probed" in r.why
-                           for r in planted), planted
+    key = ("forward", "head.weight")
+    other = replace(first, crossovers={**first.crossovers, key: (claim,)}, reach={})
+    parent = replace(derivation, crossovers={**derivation.crossovers, key: (claim,)}, reach={})
+    assert key not in other.crossover_reach("width") and key not in parent.crossover_reach("width")
