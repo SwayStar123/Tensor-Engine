@@ -706,11 +706,12 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
 
 
 def test_counted_derives_each_reads_p_eff_from_its_structure():
-    """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step). Undeclared cotangents: the
-    router, whose input is the embedding's row, gets `ceiling`'s cotangent-free bracket, the exact collision count
-    `conditional`; the experts (2 of 4) and the head, whose inputs read the ids through a route, only P_eff >= 1, the
-    interval up to `routed`'s count conditional. Declared white cotangents decide both; declared isotropic ones only the
-    upper ends (the collision count reads the white closure)."""
+    """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step). The router, whose input is the
+    embedding's row, gets the exact collision count only under declared white cotangents and a declared data law,
+    else `ceiling`'s bracket at a declared token law ([1/T, 1] without one), the count `conditional`. The experts (2
+    of 4) and the head, whose inputs read the ids through a route, get P_eff >= 1 only, the interval up to `routed`'s
+    count deciding where isotropy is declared: isotropic cotangents, or white ones at a declared uniform target law."""
+    from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling, routed
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
@@ -718,44 +719,51 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
     exact = collisions(1, tokens, vocab=32).inverse
     upper = {"up": routed(tokens, 2 / 4).inverse, "down": routed(tokens, 2 / 4).inverse,
              "head.weight": 1 / tokens}
-    for cotangents in (None, ISOTROPIC_COTANGENTS, WHITE_COTANGENTS):
-        found = fw.counted(d, cotangents=cotangents)
-        assert set(found) == {"router.weight", *upper}
-        router = found.pop("router.weight")
-        if cotangents is WHITE_COTANGENTS:
-            assert router.certified and router.inverse == exact < 1 - 1e-9 and router.conditional is None
-        else:
-            assert router.span == ceiling(1, tokens, vocab=32).span and router.span[0] < exact < router.span[1]
-            assert router.conditional.certified and router.conditional.inverse == exact
-        for name, law in found.items():
-            assert not law.certified and law.stated[0].name == "correlated uses", name
-            if cotangents is None:
-                assert law.span == (0.0, 1.0) and not law.bounded and law.conditional.span == (upper[name], 1.0)
+    for data in (None, DataLaw()):
+        for cotangents in (None, ISOTROPIC_COTANGENTS, WHITE_COTANGENTS):
+            found = fw.counted(d, data, cotangents)
+            assert set(found) == {"router.weight", *upper}
+            router = found.pop("router.weight")
+            if data is not None and cotangents is WHITE_COTANGENTS:
+                assert router.certified and router.inverse == exact < 1 - 1e-9 and router.conditional is None
             else:
-                assert law.span == (upper[name], 1.0) and law.bounded and law.conditional is None
-                assert ISOTROPIC_COTANGENTS in law.stated
+                bracket = (1 / tokens, 1.0) if data is None else ceiling(1, tokens, vocab=32).span
+                assert router.span == bracket and router.span[0] < exact < router.span[1]
+                assert router.conditional.certified and router.conditional.inverse == exact
+            isotropic = cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and data is not None
+            for name, law in found.items():
+                assert not law.certified and law.stated[0].name == "correlated uses", name
+                if isotropic:
+                    assert law.span == (upper[name], 1.0) and law.bounded and law.conditional is None
+                    assert ISOTROPIC_COTANGENTS in law.stated
+                else:
+                    assert law.span == (0.0, 1.0) and not law.bounded and law.conditional.span == (upper[name], 1.0)
 
 
 def test_counted_reads_the_declared_token_law():
     """The router's collision count at a declared Zipf token law is `collisions`' at that law (below the uniform's); a
-    token law of the wrong size is refused, and so is one law for lookups of two token inputs (two tables of one input
-    share it)."""
+    token law of the wrong size is refused, and so is one naming no input (`DataLaw.tokens_of`); a lookup of another
+    input gets no token law ([1/T, 1]), two tables of the named input share it; isotropy declared against a declared
+    skewed target law is refused."""
     from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     tokens = math.prod(TOKENS(None)[0].shape)
     zipf = 1 / np.arange(1, 33)
-    data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()))
+    data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()), tokens_of="embed_ids")
     router = fw.counted(d, data, WHITE_COTANGENTS)["router.weight"]
     assert router.inverse == collisions(1, tokens, list(data.tokens)).inverse > collisions(1, tokens, vocab=32).inverse
     with pytest.raises(DerivationError, match="DataLaw.tokens has 31 entries for the 32 ids"):
-        fw.counted(d, DataLaw(tokens=(1 / 31,) * 31))
-    uniform = DataLaw(tokens=(1 / 256,) * 256)
-    with pytest.raises(DerivationError, match=r"token inputs \['ids_a', 'ids_b'\]: whose law it is is ambiguous"):
-        fw.counted(derive_for(two_lookups(shared=False), ADAM), uniform)
-    shared = fw.counted(derive_for(two_lookups(shared=True), ADAM), uniform)
-    assert all(shared[name].conditional.certified for name in ("W_a", "W_b"))
+        fw.counted(d, DataLaw(tokens=(1 / 31,) * 31, tokens_of="embed_ids"))
+    with pytest.raises(DerivationError, match="names no input"):
+        fw.counted(d, DataLaw(tokens=data.tokens))
+    with pytest.raises(DerivationError, match="isotropic cotangents declared against the declared skewed target law"):
+        fw.counted(d, DataLaw.zipf(32), ISOTROPIC_COTANGENTS)
+    uniform = DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids_a")
+    one, two = (fw.counted(derive_for(two_lookups(shared), ADAM), uniform) for shared in (True, False))
+    assert one["W_a"].span == one["W_b"].span == two["W_a"].span == ceiling(1, 128, uniform.tokens).span
+    assert two["W_b"].span == (1 / 128, 1.0)
 
 
 def two_lookups(shared: bool) -> Graph:
@@ -773,18 +781,21 @@ def two_lookups(shared: bool) -> Graph:
 
 
 def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_establish():
-    """The CPU dense Llama: block 0's Q / K / V get the cotangent-free bracket, the collision count conditional with
-    its cotangent premise recorded as contradicted (attention reads other positions downstream); the head, with
-    nothing downstream, records none."""
+    """The CPU dense Llama, nothing declared: block 0's Q / K / V get [1/T, 1], the collision count conditional, both
+    with their cotangent premise recorded as not established (attention reads other positions downstream); the head,
+    with nothing downstream, records none."""
     r = dense()
     found = fw.counted(r.derivation)
     params = {op.output.name: op.param.name for op in r.traced.graph.ops if op.param is not None}
-    noted = {params[name] for name, law in found.items() if law.conditional is not None
-             and any(s.name == "cotangent premise not established" for s in law.conditional.stated)}
+
+    def noted(law):
+        return any(s.name == "cotangent premise not established" for s in law.stated)
     lookups = {params[name] for name, law in found.items()
                if law.conditional is not None and law.conditional.certified}
-    assert len(lookups) == 3 and lookups <= noted
-    assert all(found[n].span == ceiling(1, 128, vocab=256).span for n, p in params.items() if p in lookups)
+    assert len(lookups) == 3
+    for name, law in found.items():
+        if params[name] in lookups:
+            assert law.span == (1 / 128, 1.0) and noted(law) and noted(law.conditional)
     (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
     statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
-    assert head not in noted and "structure contradicts" not in statement
+    assert "isotropy not established: the target law is undeclared" in statement and "downstream" not in statement

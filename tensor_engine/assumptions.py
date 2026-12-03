@@ -2217,10 +2217,12 @@ class DataLaw:
     shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
     law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
-    targets' law is the tokens' (`from_counts` without target counts), not declared."""
+    targets' law is the tokens' (`from_counts` without target counts), not declared. ``tokens_of``: the one-hot input
+    ``tokens`` is the law of (`finite_width.counted` needs it; lookups of other inputs get no token law there)."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
+    tokens_of: str | None = None
     gaussian_target_rms: float | None = None    # a squared error's real targets: Gaussian (`mse_targets`)
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 

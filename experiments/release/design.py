@@ -158,7 +158,7 @@ def _row(arm, derivation, key, reached, widths, cache):
         record["reasons"].append(
             f"{len(unit)} of {len(reached)} crossovers at or above the smallest width {widths[0]}, largest "
             f"{worst.crossover.claim} at {worst.crossover.tensor} ({at})")
-    if any(_ratio(r) == math.inf for r in reached):
+    if any(c.span[1] == math.inf for c in spanned):
         record["reasons"].append("law undetermined: a step-one crossover's interval has no upper end (a premise "
                                  f"undeclared; it rests on {', '.join(record['premises'])})")
         return record

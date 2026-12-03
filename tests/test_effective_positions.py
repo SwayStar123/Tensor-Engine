@@ -522,7 +522,7 @@ def test_correlated_certifies_the_routed_upper_end_only_under_declared_isotropic
     from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, correlated, routed
     low = routed(positions, exposure).inverse
     declaration = Stated("declared cotangent law", "a test's")
-    found = correlated(positions, exposure, "a test's reason", isotropic=declaration)
+    found = correlated(positions, exposure, "a test's reason", declaration=declaration)
     free = correlated(positions, exposure, "a test's reason", "a test's contradiction")
     assert found.span == (low, 1.0) and not found.certified and found.bounded and found.conditional is None
     assert found.inverse == pytest.approx((low + 1) / 2, rel=1e-15) and found.error == pytest.approx((1 - low) / 2)
@@ -546,10 +546,10 @@ def test_isotropic_cotangents_put_the_kernel_p_eff_in_the_correlated_interval_an
     for t in (2, 5, 16):
         a = rng.normal(size=(t, t + 3))
         gram = a @ a.T / (t + 3) + np.ones((t, t))
-        low, high = correlated(t, 1.0, "a test's reason", isotropic=isotropic).span
+        low, high = correlated(t, 1.0, "a test's reason", declaration=isotropic).span
         assert low <= from_kernels(gram, rng.normal(size=(t, 4000))).inverse <= high
     opposite = from_kernels([[1.0, 0.9], [0.9, 1.0]], [1.0, -1.0])
-    declared, free = correlated(2, 1.0, "", isotropic=isotropic), correlated(2, 1.0, "")
+    declared, free = correlated(2, 1.0, "", declaration=isotropic), correlated(2, 1.0, "")
     assert opposite.value == pytest.approx(20.0) and opposite.inverse < declared.span[0]
     assert SignAction(opposite).meeting == pytest.approx(10 * math.pi - 1)
     assert SignAction(declared).ends[1].meeting < 4 < SignAction(opposite).meeting
@@ -568,33 +568,22 @@ def test_a_shared_readout_coefficient_moves_p_eff_off_the_white_closure_inside_t
     assert all(1 / 3 <= x <= 2 / 3 for x in (shared, white))
 
 
-def _gained(gain: bool):
-    """dense x (32) -> (times a position embedding's row if ``gain``) -> W (width) -> head, 128 uses per step."""
-    from tensor_engine import ADAM, Graph, derive_for
-    g = Graph()
-    d = g.dim("d", width=1, base_size=32)
-    x = g.input("x", d, encoding="dense")
-    if gain:
-        position = g.input("pos", g.dim("seq", base_size=16), encoding="position_index")
-        x = g.mul(x, g.linear(position, d, "pos_embed", base_uses=128), "gained")
-    h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128)
-    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
-    return derive_for(g, ADAM)
-
-
 def test_uncorrelated_needs_a_common_diagonal_beside_orthogonal_uses():
     """A per-position gain (dense data times a position embedding's row) keeps distinct uses orthogonal
     (`provenance.position_mean` ZERO) but not their variances equal (S = diag(g^2), P_eff < T even at white
-    cotangents): `uncorrelated` refuses it, naming the position input, and accepts the dense data alone."""
+    cotangents): `uncorrelated` refuses it, naming the position input, and a fixed per-position table (a scale's), and
+    accepts the dense data alone."""
     from tensor_engine import provenance
     from tensor_engine.provenance import ZERO, init_provenance, position_mean
+    from tests.plants.refusals_13 import _dense
 
     def read(d):
         op = next(o for o in d.graph.ops if o.output.name == "W")
         init = provenance.zero_set(d)
         return op, init, ep.uncorrelated(d.graph, op, init)
-    op, init, why = read(_gained(True))
-    assert position_mean((op.inputs[0],), init_provenance(_gained(True).graph, init))[0] == ZERO
+    op, init, why = read(_dense("gain"))
+    assert position_mean((op.inputs[0],), init_provenance(_dense("gain").graph, init))[0] == ZERO
     assert "read pos, not sign-symmetric data" in why
-    assert read(_gained(False))[2] is None
+    assert "tabled reads another position, a table or fresh randomness" in read(_dense("table"))[2]
+    assert read(_dense(None))[2] is None
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)    # the gain (1, 2)'s P_eff

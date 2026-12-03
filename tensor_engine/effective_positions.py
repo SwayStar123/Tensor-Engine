@@ -235,15 +235,20 @@ WHITE_COTANGENTS = Stated(
 def uncorrelated(graph, op, init: dict) -> str | None:
     """Why structure does not establish `UNCORRELATED_INPUTS` for the read ``op`` at init ``init`` (`derive`'s zero
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
-    distinct uses are orthogonal, and reads no other input (ids, position indices, fixed tables: a per-position gain),
-    so every use's input is the same map of i.i.d. data and S has a common diagonal."""
+    distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
+    fresh randomness) of that data alone (no ids or position indices), so S's diagonal is common where the data's
+    positions are identically distributed, which `UNCORRELATED_INPUTS` states."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
     if found != ZERO:
         what = "share a mean" if found == SHARED else "are not shown orthogonal (ids, positions or fixed tables)"
         return f"its uses' inputs ({', '.join(inputs) or 'no data input'}) {what} (`provenance.position_mean` {found})"
-    sources = {t.name for o in Graph.upstream_ops((x,)) for t in o.inputs if t.producer is None} | (
+    upstream = list(Graph.upstream_ops((x,)))
+    if tabled := [o.output.name for o in upstream if position_map(o).rows != 1]:
+        return (f"{tabled[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): the uses' "
+                "variances are not shown equal (a per-position gain keeps them orthogonal)")
+    sources = {t.name for o in upstream for t in o.inputs if t.producer is None} | (
         {x.name} if x.producer is None else set())
     if other := sorted(k for k in sources if not out.data_parity.get(k)):
         return (f"its uses' inputs read {', '.join(other)}, not sign-symmetric data: their variances are not shown "
@@ -252,27 +257,27 @@ def uncorrelated(graph, op, init: dict) -> str | None:
 
 
 def correlated(positions: int, exposure: float, why: str, against: str | None = None,
-               isotropic: Stated | None = None) -> EffectivePositions:
+               declaration: Stated | None = None) -> EffectivePositions:
     """P_eff of a read over ``positions`` uses per step at ``exposure`` (`routed`'s) whose uses structure does not
     establish uncorrelated (``why``, `uncorrelated`): 1/P_eff <= 1 always (P_eff >= 1); >= E[1/M] (P_eff <= the
-    routed count) under `ISOTROPIC_COTANGENTS`, which ``against`` names structure contradicting. Certified: [1, the
-    routed count] where ``isotropic`` (the user's declaration) declares that premise, else only [1, inf], the routed
+    routed count) under `ISOTROPIC_COTANGENTS`, which ``against`` says structure does not establish. Certified:
+    [1, the routed count] where ``declaration`` (the user's) declares that premise, else only [1, inf], the routed
     count's interval `conditional`; no value inside derived."""
     count = routed(positions, exposure)
     found = f"uncorrelated uses not established by structure ({why})"
-    contradicted = "" if against is None else f"; structure contradicts it: {against}"
+    unestablished = "" if against is None else f"; isotropy not established: {against}"
     selection = (BALANCED_EXPOSURE,) if exposure < 1 else ()
     upper = EffectivePositions(
         (count.inverse + 1) / 2, (Stated("correlated uses", f"{found}: P_eff in [1, {count.value:.6g}], the routed "
-                                         f"count its upper end, no value inside derived{contradicted}"),
-                                  *selection, ISOTROPIC_COTANGENTS, SIGN_LAW, *filter(None, (isotropic,))),
+                                         f"count its upper end, no value inside derived{unestablished}"),
+                                  *selection, ISOTROPIC_COTANGENTS, SIGN_LAW, *filter(None, (declaration,))),
         (1 - count.inverse) / 2, (count.inverse, 1.0), certified=False, bounded=True)
-    if isotropic is not None:
+    if declaration is not None:
         return upper
     return EffectivePositions(0.5, (Stated("correlated uses", f"{found}: P_eff >= 1 only (d'S^2d <= tr S d'Sd); its "
                                            f"upper end, the routed count {count.value:.6g}, rests on isotropic "
-                                           f"cotangents, neither established{contradicted} nor declared "
-                                           "(`finite_width.counted`'s cotangents): conditional"),
+                                           f"cotangents, undeclared{unestablished} (`finite_width.counted`'s "
+                                           "cotangents): conditional"),
                                   *selection, SIGN_LAW), 0.5, (0.0, 1.0), certified=False, conditional=upper)
 
 
@@ -296,53 +301,74 @@ def token_input(graph, op, init: dict) -> str | None:
     return None if lookup is None else lookup.inputs[0].name
 
 
-def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw,
-            cotangents: Stated | None = None) -> EffectivePositions:
+def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw | None,
+            cotangents: Stated | None = None, tokens: bool = True) -> EffectivePositions:
     """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s), derived from structure,
-    the stated ``data`` law and the cotangent law the user declares (``cotangents``: `WHITE_COTANGENTS`,
-    `ISOTROPIC_COTANGENTS` or None, undeclared; structure establishes neither): where `collisions` covers the read
-    (`EffectivePositions.misses`, a dense read: exposure 1) at ``data``'s token law (None: uniform over the lookup's
-    ids) and target law, its value under white cotangents, else `ceiling`'s cotangent-free bracket, the value
-    `conditional`; `routed` where a dense read's uses are orthogonal with a common diagonal by structure
-    (`uncorrelated`: S = cI, so P_eff = T for every cotangent); else `correlated`'s interval. A cotangent premise
-    structure downstream contradicts is recorded (`_noted`). ``init``: `derive`'s zero set."""
+    the ``data`` law the user declares (None: undeclared; ``tokens``: its token law, None uniform over the lookup's
+    ids, applies to this read) and the cotangent law the user declares (``cotangents``: `WHITE_COTANGENTS`,
+    `ISOTROPIC_COTANGENTS` or None; structure establishes neither). Where `collisions` covers the read
+    (`EffectivePositions.misses`, a dense read: exposure 1): its value where white cotangents and both laws are
+    declared, else `ceiling`'s cotangent-free bracket at a declared token law ([1/T, 1] without one), the value
+    `conditional`. `routed` where a dense read's uses are orthogonal with a common diagonal (`uncorrelated`: S = cI,
+    so P_eff = T for every cotangent); else `correlated`'s interval, its upper end decided where isotropy is declared
+    (white cotangents at a declared uniform target law). Refused: isotropy declared against a declared skewed target
+    law. ``init``: `derive`'s zero set."""
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
     downstream = _downstream(graph, op)
-    skewed = data.targets is not None and max(data.targets) > min(data.targets)
-    against = "; ".join(filter(None, (downstream, "the declared target law is skewed (a shared cotangent mean)"
-                                      if skewed else None))) or None
+    skewed = data is not None and data.targets is not None and max(data.targets) > min(data.targets)
+    if skewed and cotangents is ISOTROPIC_COTANGENTS:
+        raise DerivationError(f"{op.output.name}: isotropic cotangents declared against the declared skewed target "
+                              "law, whose shared cotangent mean contradicts them")
     declaration = None if cotangents is None else Stated(
         "declared cotangent law", f"declared by the user, not established by structure: {cotangents.name}")
-    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and not skewed \
+    uniform = data is not None and not skewed
+    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and uniform \
         else None
+    against = "; ".join(filter(None, (downstream, "the target law is undeclared" if data is None else None,
+                                      "the declared target law is skewed (a shared cotangent mean)" if skewed
+                                      else None))) or None
     if exposure < 1:
         return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}): its selection follows "
                           "its router's read of the input", against, isotropic)
     lookup, rejected = _lookup(op, zero_params(graph, init))
     if lookup is None:
         found = uncorrelated(graph, op, init)
-        return (_noted(routed(positions, 1.0), against) if found is None
+        return (routed(positions, 1.0) if found is None
                 else correlated(positions, 1.0, f"{found}; no collision law: {rejected}", against, isotropic))
     dims = lookup.inputs[0].dims
     if any(d.base_size is None for d in dims):
         return correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown", against,
                           isotropic)
     ids = math.prod(d.base_size for d in dims)
-    if data.tokens is not None and len(data.tokens) != ids:
-        raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(data.tokens)} entries for the {ids} ids of "
+    law_of = data.tokens if data is not None and tokens else None
+    if law_of is not None and len(law_of) != ids:
+        raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(law_of)} entries for the {ids} ids of "
                               f"{lookup.output.name}")
-    law = _collision_law(positions, ids, data.tokens, data.targets)
+    declared_tokens = data is not None and tokens
+    law = _collision_law(positions, ids, law_of, None if data is None else data.targets)
     if (why := law.misses(graph, op, init)) is not None:
         return correlated(positions, 1.0, why, against, isotropic)
     law = _noted(law, downstream)
-    if cotangents is WHITE_COTANGENTS:
+    if cotangents is WHITE_COTANGENTS and declared_tokens:
         return dataclasses.replace(law, stated=(*law.stated, declaration))
-    holds = _ceiling(positions, ids, data.tokens)
+    holds = _noted(_ceiling(positions, ids, law_of) if declared_tokens else _law_free(positions, ids), downstream)
+    missing = ", ".join(filter(None, ("`WHITE_COTANGENTS`" if cotangents is not WHITE_COTANGENTS else None,
+                                      "a token law" if not declared_tokens else None,
+                                      "a target law" if data is None else None)))
     return dataclasses.replace(holds, stated=(*holds.stated, Stated(
-        "undeclared cotangent law", f"the collision count {law.value:.6g} rests on `WHITE_COTANGENTS`, which "
-        "structure does not establish and the user did not declare (`finite_width.counted`'s cotangents): "
-        "conditional, reported only; the cotangent-free bracket decides")), conditional=law)
+        "undeclared premises", f"the collision count {law.value:.6g} rests on {missing}, neither established by "
+        "structure nor declared (`finite_width.counted`): conditional, reported only; the bracket decides")),
+        conditional=law)
+
+
+def _law_free(positions: int, ids: int) -> EffectivePositions:
+    """A lookup read's 1/P_eff bracket without a token or cotangent law: [1/T, 1] (`ceiling`'s, c_max <= T)."""
+    return EffectivePositions((1 / positions + 1) / 2, (Stated(
+        "token-collision read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
+        "`IdScope`); no token law declared: 1/P_eff in [1/T, 1] (the ratio sum c a^2 / sum a^2 lies in [1, T] per "
+        "draw for every cotangent independent of the inputs)"), SIGN_LAW), (1 - 1 / positions) / 2,
+        (1 / positions, 1.0), certified=False, scope=IdScope(ids, positions), bounded=True)
 
 
 @functools.cache
@@ -561,7 +587,8 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
             ) -> EffectivePositions:
     """The cotangent-free bracket of a lookup read's 1/P_eff at init (same scope as `collisions`): with S the ids'
     indicator Gram, 1/P_eff = E[sum_u c_u a_u^2 / (T sum_u a_u^2)], a_u id u's summed cotangent, and the ratio lies in
-    [1, c_max] for every cotangent, so 1/P_eff lies in [1/T, E c_max / T] whatever their law. E c_max is bounded
+    [1, c_max] per draw, so 1/P_eff lies in [1/T, E c_max / T] for every cotangent law independent of the inputs
+    (`SIGN_LAW`). E c_max is bounded
     above by sum_k min(1, sum_v P(c_v >= k)) over the multinomial counts (a union bound, exact binomial tails); the
     value is the bracket, deciding no side inside it."""
     total, p, probs, counts, law = _ids(batch, seq_len, tokens, vocab)
@@ -584,7 +611,8 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
             break
     read = Stated("token-collision read",
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  "Gaussian input by `Primitive.law`), at init; any cotangent law (the ratio is bounded per draw)")
+                  "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the inputs (the ratio "
+                  "is bounded per draw)")
     method = Stated("collision P_eff ceiling",
                     "certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = "
                     f"[{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "

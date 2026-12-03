@@ -365,14 +365,15 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
 
 
 def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) -> dict[str, EffectivePositions]:
-    """Every sign read's P_eff for `declare` (`effective_positions.of_read`, at ``data``'s laws, default uniform, and
-    the cotangent law the user declares, ``cotangents``; None: undeclared) over the uses per step its hard crossovers
-    count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1). Left out (undeclared): an unknown count
-    or exposure. Refused: crossovers counting differently, several exposures, one token law for lookups of several
-    token inputs (ambiguous: whose law it is)."""
-    data = data or DataLaw()
+    """Every sign read's P_eff for `declare` (`effective_positions.of_read`) over the uses per step its hard crossovers
+    count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1), under the data law the user declares
+    (None: undeclared; its token law applies to lookups of ``DataLaw.tokens_of``) and the cotangent law the user
+    declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count or exposure. Refused:
+    crossovers counting differently, several exposures, a token law naming no input."""
+    if data is not None and data.tokens is not None and data.tokens_of is None:
+        raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
     init = provenance.zero_set(d)
-    out, inputs = {}, set()
+    out = {}
     with provenance.memoized(init):
         for op in d.graph.ops:
             if op.param is None or op.param.name not in d.params:
@@ -386,11 +387,8 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
                                       f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
             if len(counts) == 1 and None not in counts | shares:
                 (count,), (share,) = counts, shares
-                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents)
-                inputs |= {token_input(d.graph, op, init)} - {None}
-    if data.tokens is not None and len(inputs) > 1:
-        raise DerivationError(f"DataLaw.tokens is one token law, but the reads' lookups read the token inputs "
-                              f"{sorted(inputs)}: whose law it is is ambiguous")
+                tokens = data is not None and (data.tokens is None or token_input(d.graph, op, init) == data.tokens_of)
+                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents, tokens)
     return out
 
 

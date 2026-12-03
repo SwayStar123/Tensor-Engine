@@ -988,7 +988,7 @@ ASSUMPTION_DISPOSITIONS = {
     "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
                              "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
                              "`Primitive.law`); the cotangents' law (white, a shared target mean, a successor "
-                             "closure, or any law independent of the table for the ceiling) is stated; other reads "
+                             "closure, or any law independent of the inputs for the ceiling) is stated; other reads "
                              "undetermined"),
     "declared damping": ("user declaration — the first-step damping u = eps / sqrt(Var G) a sign read's law is read "
                          "at"),

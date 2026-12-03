@@ -26,6 +26,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.effective_positions import WHITE_COTANGENTS, collisions, declared
 from tensor_engine.finite_width import AFTER, SignAction, counted, report
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -188,12 +189,12 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 
 def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
-    """Under declared white cotangents `finite_width.counted` derives the collision P_eff (certified) for exactly the
-    lookup reads; there `finite_width.report` determines them and the executed slope follows both its law
-    (lr(n) A(n)) and its delivered steps across the widths."""
+    """Under declared white cotangents and data law (uniform tokens and targets) `finite_width.counted` derives the
+    collision P_eff (certified) for exactly the lookup reads; there `finite_width.report` determines them and the
+    executed slope follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
     model, _, steps = crossing
     r = _release(model)
-    derived = counted(r.derivation, cotangents=WHITE_COTANGENTS)
+    derived = counted(r.derivation, DataLaw(), WHITE_COTANGENTS)
     reads = {x.param: x for x in report(r.derivation, ADAM, derived, "width", CROSSING, damping=0.0)
              if x.law is not None and x.law.positions.certified}
     assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
