@@ -1,11 +1,11 @@
 """A routed router's gradient along the experts at fixed k (`experiments/route_selection_gradient.py`): the support
 factor the rules read times the selection's order-statistic factor, by quadrature on the shipped route, against the
 gradients measured on `route.moe_block` (128 seeds)."""
-import math
-
 import pytest
 
-from experiments.route_selection_gradient import LAW_SE, MEMBERS, RATIOS, ROUTER, _built, law, law_misses, measured
+from experiments.route_selection_gradient import (LAW_SE, MEMBERS, RATIOS, ROUTER, _built, law, law_groups, law_misses,
+                                                  measured)
+from tests.slope_null import Mean
 from tensor_engine.validate import engine_slope
 
 NORMALISED = ("sqrt_softplus", "exp", "sigmoid")
@@ -32,11 +32,14 @@ def test_the_law_is_the_rules_exponent_at_vanishing_logits(router):
 def test_the_order_statistic_moves_the_router_by_its_score_maps_slope_at_the_selected_logits():
     """At the predicted logit RMS the router's law leaves the derivation's exponent by more than three quadrature
     errors, by the score map: below it where phi' / phi falls up the logits' tail (sqrt-softplus, sigmoid further),
-    above it where it is constant and only the selected weights' spread moves (exp: a softmax over the selected)."""
+    above it where it is constant and only the selected weights' spread moves (exp: a softmax over the selected). The
+    maps' contrast is read on their paired groups (the same draws), whose errors are correlated."""
     offsets = {router: law(router)[ROUTER].value - _exponent(router, ROUTER) for router in NORMALISED}
     errors = {router: 3 * law(router)[ROUTER].se for router in NORMALISED}
     assert offsets["sqrt_softplus"] < -errors["sqrt_softplus"] and offsets["exp"] > errors["exp"], offsets
-    assert offsets["sigmoid"] < offsets["sqrt_softplus"] - math.hypot(errors["sigmoid"], errors["sqrt_softplus"])
+    paired = law_groups("sigmoid")[ROUTER] - law_groups("sqrt_softplus")[ROUTER]
+    contrast = Mean.of(paired - _exponent("sigmoid", ROUTER) + _exponent("sqrt_softplus", ROUTER))
+    assert contrast.value < -3 * contrast.se, contrast
 
 
 @pytest.mark.slow
@@ -44,7 +47,8 @@ def test_the_order_statistic_moves_the_router_by_its_score_maps_slope_at_the_sel
                                           ("sigmoid", 1.0)])
 def test_the_measured_gradients_follow_the_law(router, init):
     """The router's and the members' measured gradient slopes along the experts meet the law (on the measurement's
-    own estimator) within the band of their difference, at the rule's logits and at a tenth of them."""
+    own estimator) within the band of their difference: three score maps, sqrt-softplus also at a tenth of its
+    logits."""
     for row in (ROUTER, "W_gate", "W_up", "W_down"):
         assert not law_misses(router, True, "experts", init, row), (
             row, measured(router, True, "experts", init)[row], law(router, True, "experts", init))

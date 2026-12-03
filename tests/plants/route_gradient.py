@@ -13,13 +13,13 @@ _ENERGIES, _MEASURED = audit._energies, audit.measured
 def _without_order_statistic():
     """`law_misses` with the law's logits vanishing (the selected members any k of N: the support factor alone), the
     law recomputed."""
-    audit.law.cache_clear()
+    audit.law_groups.cache_clear()
     try:
         with mock.patch.object(audit, "_energies", lambda scores, k, normalize, eps, sigma, members: _ENERGIES(
                 scores, k, normalize, eps, 1e-3 * sigma, members)):
             return audit.law_misses("sqrt_softplus")
     finally:
-        audit.law.cache_clear()
+        audit.law_groups.cache_clear()
 
 
 def _mis_scaled_logits():

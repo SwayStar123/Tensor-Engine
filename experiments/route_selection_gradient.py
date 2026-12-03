@@ -48,11 +48,10 @@ def _energies(scores, k: int, normalize: bool, eps: float, sigma: float, members
 
 
 @cache
-def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, Mean]:
-    """The law's slopes along ``axis`` for `route.moe_block`'s router (`ROUTER`) and members' weights (`MEMBERS`), on
-    `measured`'s estimator: the mean over groups of `TOKENS` quadrature rows of the slope of 1/2 log of the group's
-    `_energies` mean over the ratios, at the predicted logit RMS times ``init``; the standard error is the groups'
-    spread."""
+def law_groups(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, np.ndarray]:
+    """Per group of `TOKENS` quadrature rows, the slope along ``axis`` of 1/2 log of the group's `_energies` mean over
+    the ratios, for `route.moe_block`'s router (`ROUTER`) and members' weights (`MEMBERS`) at the predicted logit RMS
+    times ``init``. Group j holds the same draws (seed 0) for every score map: contrasts between maps are paired."""
     d, rules, shapes = _built(router, normalize, axis)
     route, logits = d.graph.tensors[ROUTED].producer, d.graph.tensors[ROUTER]
     score = route.inputs[0].producer
@@ -68,7 +67,12 @@ def law(router: str, normalize: bool = True, axis: str = "experts", init: float 
         energy = _energies(scores, model.ctx.size(route.attrs["top_dim"]), route.attrs["normalize"],
                            route.attrs["eps"], sigma, model.ctx.size(logits.dims[-1]))
         slopes = slopes + w * 0.5 * np.log(energy.reshape(2, -1, TOKENS).mean(-1))
-    return {name: Mean.of(per_group) for name, per_group in zip((ROUTER, MEMBERS), slopes)}
+    return dict(zip((ROUTER, MEMBERS), slopes))
+
+
+def law(router: str, normalize: bool = True, axis: str = "experts", init: float = 1.0) -> dict[str, Mean]:
+    """The law's slopes on `measured`'s estimator: the mean over `law_groups`, its standard error their spread."""
+    return {name: Mean.of(groups) for name, groups in law_groups(router, normalize, axis, init).items()}
 
 
 @cache

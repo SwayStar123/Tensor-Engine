@@ -8,14 +8,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 PR #519's DeepSeek-V4.1 experts rerun reads the routers' eps rows at -0.589 / -0.607 (se 0.010) against -1/2, the
 experts' at -0.50. A candidate cause: for a top-k route over scores phi(s) with normalised weights the logits' gradient
 is a_i = 1[i selected] phi'(s_i) (u_i - <w, u>) / Sum_sel phi. The rules read its support (exposure k / N: -1/2). The
-selected logits are the top k of N and climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 also
-moves through phi' / phi there, the normaliser and the selected weights' spread: a factor below any power of N,
-vanishing with sigma. By quadrature over i.i.d. Gaussian logits at their predicted RMS (tokens independent) and an
-i.i.d. members' cotangent, on the shipped score map and route with autograd
-(`experiments/route_selection_gradient.py`; `route.moe_block`, N = 4 .. 16 at k = 2, 128 seeds;
-`tests/test_route_selection_gradient.py`, plants). The law is the measurement's estimator: the mean over groups of one
-seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs from the slope of log E by at most
-0.0015 per row (0.011 on the router along granularity):
+selected logits are the top k of N and climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 also moves
+through phi' / phi there, the normaliser and the selected weights' spread: a factor below any power of N (Gaussian
+logits, fixed k, the score maps below) whose slope correction vanishes with sigma (the factor need not). By quadrature
+over i.i.d. Gaussian logits at their predicted RMS (tokens independent) and an i.i.d. members' cotangent, on the shipped
+score map and route with autograd (`experiments/route_selection_gradient.py`; `route.moe_block`, N = 4 .. 16 at k = 2,
+128 seeds; `tests/test_route_selection_gradient.py`, plants). The law is the measurement's estimator: the mean over
+groups of one seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs from the slope of log E by
+at most 0.0015 per row (0.011 on the router along granularity):
 
 | scores | router: law | measured | members: law | measured W_gate / W_up / W_down |
 | --- | --- | --- | --- | --- |
@@ -25,7 +25,9 @@ seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs 
 | sigmoid | -0.938 | -0.935 ± 0.021 | -0.508 | -0.510 / -0.505 / -0.506 (± 0.006-0.008) |
 | softmax, unnormalised | -0.814 | -0.785 ± 0.018 | -0.989 | -0.963 / -0.963 / -0.962 (± 0.008-0.010) |
 
-The law's quadrature se is 0.001 per router row. The measured rows are the rerun of this script (seeds fixed).
+The law's quadrature se is 0.001 per router row; the maps share their draws, so a contrast between maps is read on
+paired groups (sigmoid less sqrt-softplus -0.269, se 0.0005; the groups correlate 0.94). The measured rows are the rerun
+of this script (seeds fixed).
 
 - The replica's rows (sqrt-softplus, N = 4 .. 16 at k = 2) are reproduced only at a measured logit RMS: the law gives
   -0.601 / -0.590 at logit RMS 0.62 / 0.56 (`--router sqrt_softplus --init 0.62` / `0.56`: the `moe_block`'s predicted
