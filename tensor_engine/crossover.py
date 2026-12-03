@@ -236,8 +236,9 @@ CYCLE_RATE = Stated(
     "passes through the cycle (`PATH_MIX`), whose law reads the gaps, not mu.")
 CYCLE_PERSISTS = Stated(
     "crossover cycle persists",
-    "A cycle's growth per hop (`CYCLE_RATE`) read over the last hops of a finite trail persists for every later hop: "
-    "not certified, because the hop's map is not extractable on a free count of periods (`solve._certified_rates`).")
+    "A raised probe's reading off the last hops of a finite trail (a growing row's growth per hop, `CYCLE_RATE`; a "
+    "settled row's slope) persists for every later hop, and every reach read with it rests on that: not certified, "
+    "because the hop's map is not extractable on a free count of periods (`solve._certified_rates`).")
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
@@ -263,8 +264,8 @@ class Reach:
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
     ``tied``: only one small probe moves it, so a part not reading the claim ties with one reading it. ``cycle``: the
-    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass; ``sampled``: that
-    growth is read off the hops, not certified (`CYCLE_PERSISTS`)."""
+    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass; ``sampled``: its
+    raised probe's reading is read off the hops, not certified (`CYCLE_PERSISTS`)."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
@@ -278,8 +279,6 @@ class Reach:
             raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
         if self.cycle and self.coefficient is None:
             raise ValueError(f"a cycle's reach has its growth per hop: {self}")
-        if self.sampled and not self.cycle:
-            raise ValueError(f"only a cycle's growth is sampled: {self}")
         if self.tied and self.coefficient is None:
             raise ValueError(f"a tie's reach has the coefficient of the side that moves: {self}")
 

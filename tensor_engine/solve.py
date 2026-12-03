@@ -8491,7 +8491,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     The derivation's sweep, re-run on the ray (`provenance.along_ray`) and checked to give its rows, is probed
     (`crossover.probe`, `crossover.CROSSOVER_PROBE`): a row is reached where a probe moves its slope. A raised sweep
     derived to diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth
-    per hop (`crossover.CYCLE_RATE`; sampled, also `crossover.CYCLE_PERSISTS`). Any other probe that fails or does
+    per hop (`crossover.CYCLE_RATE`); hops read off the trail (sampled) mark every reach read with them, growing row or
+    settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
     not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
     `rests_on` rows mixed, `Reach.why` naming the cause."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
@@ -8540,23 +8541,25 @@ def _reach(d: Derivation, axis: str) -> dict:
                 hopped = None
                 failed.append(f"its raised probe's hops fail ({error})")
             if hopped is not None and hopped.rates is None:
-                failed.append(f"its raised probe's sweep diverges (derived) and its hops' growth is not certified to "
-                              f"persist: {hopped.why}")
+                failed.append(f"its raised probe's sweep diverges (derived) and its hops give no reading: {hopped.why}")
             elif hopped is not None and hopped.grown:
                 raised, grown, sampled = hopped.rates, hopped.grown, bool(hopped.why)
             elif not failed:    # a divergence without a growing row is no reading either
                 failed.append("its raised probe's sweep diverges (derived) and its hops grow no row periodically "
                               f"(periods up to {MAX_PERIOD}): no reading")
+        if sampled:     # every row's raised reading, growing or settled, is the trail's
+            d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_PERSISTS,)))
         for key, slope in base.items():
             if failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
                            if c in d.crossovers.get(key, ()) else None)
             else:
                 reached = crossover.reach(c, slope, lowered[key], raised[key], far[key])
+                if reached is not None and sampled:
+                    reached = replace(reached, sampled=True)
                 if reached is not None and reached.coefficient is not None and key in grown:
-                    reached = replace(reached, cycle=True, sampled=sampled)
-                    premises = (crossover.CYCLE_RATE,) + ((crossover.CYCLE_PERSISTS,) if sampled else ())
-                    d.stated = tuple(dict.fromkeys(d.stated + premises))
+                    reached = replace(reached, cycle=True)
+                    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
             if reached is not None:
                 out.setdefault(key, []).append(reached)
     return {key: tuple(found) for key, found in out.items()}
@@ -8600,9 +8603,9 @@ def _hop_state(streams: dict, deviations: dict, parts: dict, leaves: dict) -> tu
 
 
 class _Hops(NamedTuple):
-    """A hopped probe's reading (`_hop_rates`): {row: slope} (None: the extracted period is not the growth on every
-    slice, so it is not certified to persist) and the rows growing. ``why``: that failure, or why the growth is
-    sampled (`crossover.CYCLE_PERSISTS`); "" where certified."""
+    """A hopped probe's reading (`_hop_rates`): {row: slope} (None: no reading, its growth not certified to persist or
+    a settled row's slope differing between the period's hops) and the rows growing. ``why``: that failure, or why
+    the reading is sampled (`crossover.CYCLE_PERSISTS`); "" where certified."""
     rates: dict | None
     grown: set
     why: str = ""
@@ -8631,7 +8634,7 @@ def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> _Hops | Non
     if not isinstance(found, str):
         return found
     sampled = _periodic_rates(rows, base)
-    return None if sampled is None else _Hops(*sampled, found)
+    return sampled if sampled is None or sampled.rates is None else sampled._replace(why=found)
 
 
 def _hop_candidate(states: list[dict]) -> tuple[int, dict] | None:
@@ -8651,14 +8654,16 @@ def _hop_candidate(states: list[dict]) -> tuple[int, dict] | None:
     return None
 
 
+_NOT_PERSISTING = "the growth is not certified to persist: "
+
+
 def _certified_rates(along, state: tuple, period: int, growth: dict, base: dict) -> _Hops | str:
-    """The rates of every hop from the trail's last ``state`` (streams, deviations, context) on, where its candidate
-    (``period``, ``growth`` per leaf) is certified: ``period`` hops run once from every state "last + k periods of
-    growth" (k an `exponents.free` axis, as `_least_fixed_point` sweeps) give exactly that state at k + 1, leaf by
-    leaf, and each row one monomial in t and k at every hop. The orbit is then affine in the hops for good, a row
-    rising by its power of k per period. Not certified (rates None) otherwise (every slice k >= 0 is required, the
-    orbit visits whole ones); why, where the map is not extractable.
-    ``base``: the fixed point's row slopes."""
+    """Run: ``period`` hops from the trail's last ``state`` (streams, deviations, context) with each leaf raised by k
+    periods of its ``growth`` (k an `exponents.free` axis: every whole k >= 0 the orbit visits at once). Must hold: the
+    map is extractable and certified (else why, a str); the hops end at the start plus one ``growth``, leaf by leaf;
+    each row is one monomial in t and k at every hop, with one power of k; a row not rising has one slope at every
+    hop. Then: the orbit is affine in the periods for good, a rising row reading ``base`` (the fixed point's slopes)
+    plus its rise per hop, a flat one its slope. Otherwise no reading (rates None), with why."""
     streams, deviations, ctx = state
     axis = f":free {len(sweeping())}.periods"
     last = _hop_leaves(streams, deviations, ctx.deviation_parts)
@@ -8680,19 +8685,31 @@ def _certified_rates(along, state: tuple, period: int, growth: dict, base: dict)
         moved = [path for path, v in start.items()
                  if path not in after or not _same(after[path], v + growth[path] if path in growth else v)]
     if moved or after.keys() != start.keys():
-        return _Hops(None, set(), f"a period of hops does not advance the state by its growth at {moved[:1]}")
+        return _Hops(None, set(), f"{_NOT_PERSISTING}a period of hops does not advance the state by its growth at "
+                                  f"{moved[:1]}")
     rates, grown = {}, set()
     for key, value in phases[-1].items():
         column = [row[key] for row in phases]
         if any(v is not None and not (is_mono(v) and v.axes <= {"t", axis}) for v in column) or len(
                 {None if v is None else v.get(axis) for v in column}) != 1:
-            return _Hops(None, set(), f"row {key} is not one monomial in t and the periods at every hop: {column}")
+            return _Hops(None, set(), f"{_NOT_PERSISTING}row {key} is not one monomial in t and the periods at every "
+                                      f"hop: {column}")
         rise = 0 if value is None else value.get(axis)
-        if rise:
+        if rise:    # a phase's offset in t is O(1) hops: the rise per hop is the same from every phase
             grown.add(key)
+        elif why := _phased(key, [None if v is None else v.get("t") for v in column]):
+            return _Hops(None, set(), why)
         rates[key] = (base[key] + rise / period if rise and base[key] is not None
                       else None if value is None else value.get("t"))
     return _Hops(rates, grown)
+
+
+def _phased(key, slopes: list) -> str | None:
+    """Why a row not rising over a period, of ``slopes`` at the period's hops, has no one raised reading (None: one)."""
+    if len(set(slopes)) > 1:
+        return (f"row {key} does not rise over a period but its slope differs between the period's hops: "
+                f"{', '.join(map(str, slopes))}")
+    return None
 
 
 def _same(a, b) -> bool:
@@ -8700,11 +8717,12 @@ def _same(a, b) -> bool:
     return (a is None) == (b is None) and (a is None or a.le(b) and b.le(a))
 
 
-def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
-    """({row: slope}, the rows growing) of rows hopped ``trail`` from ``base``, where for one period up to
+def _periodic_rates(trail: list[dict], base: dict) -> _Hops | None:
+    """The reading (`_Hops`, no ``why``) of rows hopped ``trail`` from ``base``, where for one period up to
     `MAX_PERIOD` every hop of the last three periods is the hop a period before plus one same growth: a settled row its
-    last slope, a growing one its base slope plus its growth per hop (its last slope where its base has no change, which
-    `crossover.reach` reads mixed); None where no period fits. Sampled: the trail cannot show the growth persists."""
+    slope, one at every hop of the last period (else no reading, `_phased`), a growing one its base slope plus its
+    growth per hop (its last slope where its base has no change, which `crossover.reach` reads mixed); None where no
+    period fits. Sampled: the trail cannot show the reading persists."""
     last = trail[-1]
     for period in range(1, MAX_PERIOD + 1):
         window = trail[-4 * period:]
@@ -8713,9 +8731,12 @@ def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
         growth = [{key: None if value is None else value - before[key] for key, value in hop.items()}
                   for before, hop in zip(window, window[period:])]
         if all(g == growth[0] for g in growth):
+            for key, rise in growth[0].items():
+                if not rise and (why := _phased(key, [hop[key] for hop in trail[-period:]])):
+                    return _Hops(None, set(), why)
             rates = {key: base[key] + rise / period if rise and base[key] is not None else last[key]
                      for key, rise in growth[0].items()}
-            return rates, {key for key, rise in growth[0].items() if rise}
+            return _Hops(rates, {key for key, rise in growth[0].items() if rise})
     return None
 
 

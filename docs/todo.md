@@ -233,7 +233,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     in the suite settles within 3): the rule language should emit the cross terms; a crossover probe whose sweep is so
     refused reads mixed (only a derived divergence is hopped), which leaves the mHC conformance graph's W_res
     deviation reach undetermined. The same read leaves DeepSeek's hc hops uncertified (hyper_residual's change rule
-    is not extractable on a free period count): their cycle rates rest on `CYCLE_PERSISTS`. A mutual wait is solved by
+    is not extractable on a free period count): every reach read off them (cycle rates and settled rows) rests on
+    `CYCLE_PERSISTS`. A mutual wait is solved by
     enforcement (`fixpoint._enforced`), refused where an enforced reading has no scale on every ray (it diverges or
     jumps off its cell, or its own solve is refused); its rule is not in Lean. A free pass has no size bound (a pathological map can be slow, not wrong). Copy rounds that
     do not settle are solved with the whole round as the sweep (no premise); a round whose own loops need an exact

@@ -141,14 +141,16 @@ def _bounded(direction, power, e, reached, mix, ratios, side):
 
 
 def _row(arm, derivation, key, reached, widths, cache):
-    """The certificate record of one gated row ``key`` that ``reached`` crossovers reach."""
+    """The certificate record of one gated row ``key`` that ``reached`` crossovers reach; ``stated``: what its law
+    rests on (`coord.reach_stated`)."""
     direction, _, gaps, _, mixed = coord.row_law(reached)
     ratios = tuple(width / widths[0] for width in widths)
     unit = [r for r in reached if _ratio(r) is None or _ratio(r) >= 1]
     record = {"arm": arm, "quantity": key[0], "tensor": key[1], "derived": True, "reaches": len(reached),
               "gaps": len(gaps),
               "largest": max((_ratio(r) for r in reached if _ratio(r) is not None), default=None),
-              "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": []}
+              "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": [],
+              "stated": coord.reach_stated(reached, mixed)}
     if unit:
         worst = max(unit, key=lambda r: math.inf if _ratio(r) is None else _ratio(r))
         at = "unknown ratio" if _ratio(worst) is None else f"x{_ratio(worst):.4g} = width {_ratio(worst) * widths[0]:.0f}"
@@ -178,9 +180,9 @@ def _row(arm, derivation, key, reached, widths, cache):
 
 def certificate(derived, widths, steps):
     """One record per low-side row (a gated row an applying crossover reaches) of every arm of ``derived``
-    (`trace_arms`): its crossovers, law and sections, with ``reasons`` why it does not certify (empty: it does). A row
-    the derivation leaves undetermined (no Mono exponent, or resting on violated requirements) is the gate's, not the
-    design's."""
+    (`trace_arms`): its crossovers, law, sections and statements, with ``reasons`` why it does not certify (empty: it
+    does, on its statements). A row the derivation leaves undetermined (no Mono exponent, or resting on violated
+    requirements) is the gate's, not the design's."""
     records = [{"arm": arm, "quantity": "-", "tensor": "-", "derived": False,
                 "reasons": ["not derived: " + "; ".join(coord.refusal_reasons(found[1]))]}
                for arm, found in derived.items() if isinstance(found[1], coord.REFUSALS)]
@@ -263,7 +265,8 @@ def search(args, arch, widths, steps, start, report=print):
 
 
 def table(records):
-    """The records as aligned lines: arm, row, law, reaches (gaps, largest ratio), sections, polar bounds, verdict."""
+    """The records as aligned lines: arm, row, law, reaches (gaps, largest ratio), sections, polar bounds, verdict,
+    statements."""
     def section(s):
         return "-" if s is None else f"[{s[0]:.4g}, {s[1]:.4g}]"
 
@@ -276,7 +279,8 @@ def table(records):
         largest = "?" if r["largest"] is None else f"{r['largest']:.4g}"
         lines.append(f"{r['arm']:6s} {r['quantity']:7s} {r['tensor']:24s} {r['law']:6s} {r['reaches']:3d} reaches "
                      f"{r['gaps']} gap, max ratio {largest:>7s}  K {section(r['k'])}  dK {section(r['decayed'])}  "
-                     f"polar {bounds}  " + ("CERTIFIED" if not r["reasons"] else "FAIL: " + "; ".join(r["reasons"])))
+                     f"polar {bounds}  " + ("CERTIFIED" if not r["reasons"] else "FAIL: " + "; ".join(r["reasons"]))
+                     + f"  stated: {', '.join(r['stated'])}")
     return lines
 
 

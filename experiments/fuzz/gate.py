@@ -9,7 +9,8 @@ seed's slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'
 minus the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged
 with a Student-t interval (`validate.seed_df`). Finite-size bias: the ratios cover at least `SPAN` (`extended`), where a
 bias decaying with size weighs little in the slope; where crossovers reach a row, X is measured from the range their
-dropped terms can move its slope by on the gate's grid (`_shift`; none derived: unresolved on that side); the band
+dropped terms can move its slope by on the gate's grid (`_shift`; none derived: unresolved on that side, a reach read
+off sampled hops: on both); the band
 absorbs the rest. Verdicts (h the half-width; |X| is X's size beyond that range on the side a derived bound closes,
 `SlopeStat.closed`): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS;
 a fire like mismatch), agree (|X| + h <= tolerance), unresolved (straddles the band's edge, or beyond an underived
@@ -183,7 +184,10 @@ class _Block:
 
 def _shift(reached, ratios, x) -> tuple[float, float]:
     """The range the row's crossovers add to its slope over the gate's grid (`crossover.slope_shift`); where none is
-    derived, infinite on each side they move it to: there the row is unresolved."""
+    derived, infinite on each side they move it to: there the row is unresolved. A reach read off sampled hops
+    (`crossover.CYCLE_PERSISTS`, which no verdict states) leaves both sides unresolved."""
+    if any(r.sampled for r in reached):
+        return -math.inf, math.inf
     found = crossover.slope_shift(reached, ratios, x)
     if found is not None:
         return found

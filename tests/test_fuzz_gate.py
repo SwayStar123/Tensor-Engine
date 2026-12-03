@@ -16,7 +16,7 @@ from scipy.stats import binom, binomtest
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
-from tensor_engine import derive_for, validate
+from tensor_engine import crossover, derive_for, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
@@ -94,6 +94,23 @@ def test_a_trained_crossover_absent_at_step_one_does_not_hide_a_step_one_miss():
     assert at[1].shift[0] == 0 and at[2].shift[0] < 0
     assert CALIBRATED.judge([at[1]])[0].verdict == "mismatch"
     assert CALIBRATED.judge([at[2]])[0].verdict != "mismatch"
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_a_reach_read_off_sampled_hops_leaves_the_shift_unresolved(cycle):
+    """A lowering identity reach (a cycle's or not), marked read off sampled hops (`crossover.CYCLE_PERSISTS`, which
+    no verdict states): no range, so a slope its derived range fires on is unresolved."""
+    found = crossover.Crossover("t", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5, 2,
+                                None, (), True)
+    reach = (crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=cycle),)
+    x = tuple(np.log(np.array(RATIOS, dtype=float)))
+    derived = gate._shift(reach, RATIOS, x)
+    assert all(map(math.isfinite, derived))
+    sampled = gate._shift(tuple(dataclasses.replace(r, sampled=True) for r in reach), RATIOS, x)
+    assert sampled == (-math.inf, math.inf)
+    stat = synthetic(np.random.default_rng(4), slope(-5.0), 0.02)
+    verdicts = [CALIBRATED.judge([dataclasses.replace(stat, shift=shift)])[0].verdict for shift in (derived, sampled)]
+    assert verdicts == ["mismatch", "unresolved"]
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():

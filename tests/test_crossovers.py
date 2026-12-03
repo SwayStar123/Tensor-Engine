@@ -551,22 +551,42 @@ def test_hops_growing_only_until_a_cap_beyond_the_trail_are_not_certified(monkey
     growth alone does not make the state's orbit affine)."""
     hopped = _stub_hops(monkeypatch, _divergent_and_capped)
     assert ("delta", "y") not in hopped[1] and not hopped[1]
-    assert hopped.rates is None and hopped.why.startswith("a period of hops does not advance the state by its growth")
+    assert hopped.rates is None and hopped.why.startswith(
+        "the growth is not certified to persist: a period of hops does not advance the state by its growth")
 
 
 def test_hops_of_an_affine_map_are_certified_with_their_rate_per_hop(monkeypatch):
-    """x grows by t a hop for good: certified (no `CYCLE_PERSISTS`), x read at its base slope plus 1, y settled. A
-    period-2 orbit (z alternating t^0, t) rising x by z each hop reads 1/2 a hop."""
+    """x grows by t a hop for good: certified (no `CYCLE_PERSISTS`), x read at its base slope plus 1, y settled."""
     assert _stub_hops(monkeypatch, _affine) == solve._Hops({("delta", "x"): 1, ("delta", "y"): 0}, {("delta", "x")})
 
+
+def test_a_period_two_orbit_reads_a_settled_row_only_where_its_phases_agree(monkeypatch):
+    """Period 2. z alternating t^0, t (rising x by z each hop): z does not rise over the period but its slope is 0 at
+    one hop and 1 at the other, so the probe has no one raised reading. x, y swapped and x raised by t each hop: both
+    rise by t a period from different phases' offsets, each read at 1/2 a hop, and a settled row w at t every hop is
+    read at 1."""
     def alternating(x, z):
         return x + z, T - z
-    assert _stub_hops(monkeypatch, alternating) == solve._Hops({("delta", "x"): HALF, ("delta", "y"): 0},
-                                                               {("delta", "x")})
+    hopped = _stub_hops(monkeypatch, alternating)
+    assert hopped.rates is None and not hopped.grown
+    assert hopped.why == ("row ('delta', 'y') does not rise over a period but its slope differs between the period's "
+                          "hops: 1, 0")
+
+    real = _stub_hop(lambda x, y: (y + T, x))
+
+    def with_settled(*args, **kwargs):
+        streams, deviations, ctx, rows = real(*args, **kwargs)
+        return streams, deviations, ctx, {**rows, ("delta", "w"): T}
+    monkeypatch.setattr(solve, "_hop", with_settled)
+    start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): ONE,
+                                                                                   ("delta", "y"): ONE})
+    assert solve._hop_rates(None, start, ({}, -PROBE)) == solve._Hops(
+        {("delta", "x"): HALF, ("delta", "y"): HALF, ("delta", "w"): 1}, {("delta", "x"), ("delta", "y")})
 
 
 def test_a_row_not_one_monomial_in_the_periods_refutes_the_hops(monkeypatch):
-    """The state grows affinely but a row reads max(x, t^100): it stops rising once past the cap's crossing."""
+    """The state grows affinely but a row reads max(x, t^100): flat at t^100 until x crosses it, rising after, so not
+    one monomial in the periods."""
     real = _stub_hop(_affine)
 
     def capped_row(*args, **kwargs):
@@ -576,7 +596,8 @@ def test_a_row_not_one_monomial_in_the_periods_refutes_the_hops(monkeypatch):
     start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): T * 100,
                                                                                    ("delta", "y"): ONE})
     hopped = solve._hop_rates(None, start, ({}, -PROBE))
-    assert hopped.rates is None and hopped.why.startswith("row ('delta', 'x') is not one monomial")
+    assert hopped.rates is None and hopped.why.startswith(
+        "the growth is not certified to persist: row ('delta', 'x') is not one monomial")
 
 
 @pytest.mark.parametrize("step, certified, cause", [
@@ -617,30 +638,50 @@ def _hopped_head(monkeypatch, step):
 @pytest.mark.parametrize("step", [_divergent_and_capped, _affine, _type_tested])
 def test_the_reach_reads_hops_certified_sampled_or_not_at_all(monkeypatch, step):
     """Refuted hops give no reading, naming why; certified ones mark the growing rows' reach a cycle's on
-    `CYCLE_RATE`; ones whose map is not extractable do too, sampled, on `CYCLE_PERSISTS` as well."""
+    `CYCLE_RATE`; ones whose map is not extractable do too, and mark every reach read with them sampled, on
+    `CYCLE_PERSISTS` as well."""
     d, reached = _hopped_head(monkeypatch, step)
     reaches = [r for rs in reached.values() for r in rs]
     if step is _divergent_and_capped:
-        cause = "its hops' growth is not certified to persist: a period of hops does not advance the state"
+        cause = ("its hops give no reading: the growth is not certified to persist: a period of hops does not advance "
+                 "the state")
         assert reaches and all(r.direction == MIXED and cause in r.why for r in reaches)
         assert CYCLE_RATE not in d.stated and not any(r.cycle for r in reaches)
         return
     sampled = step is _type_tested
     assert {key for key, rs in reached.items() if any(r.cycle for r in rs)} == (
         {("delta", "head"), ("delta", "W1")} if sampled else {("delta", "head")})
-    assert all(r.sampled == sampled for r in reaches if r.cycle)
+    assert all(r.sampled == sampled for r in reaches)
     assert CYCLE_RATE in d.stated and (CYCLE_PERSISTS in d.stated) == sampled
+
+
+def _grown_and_raised_flat(x, y):
+    """The review's trail: x grows by t a hop (through a type test: not extractable), y jumps to t and stays."""
+    return x + T if is_mono(x) else x, T
+
+
+def test_a_sampled_reading_marks_a_settled_row_s_reach_sampled_too(monkeypatch):
+    """Sampled hops (`_grown_and_raised_flat`) grow the head's change, a cycle's reach; W1's change settles one slope
+    above its base: not a cycle, but read off the same trail, so its reach is sampled too, on `CYCLE_PERSISTS`."""
+    d, reached = _hopped_head(monkeypatch, _grown_and_raised_flat)
+    assert any(r.cycle and r.sampled for r in reached["delta", "head"])
+    assert reached["delta", "W1"] and all(r.sampled and not r.cycle for r in reached["delta", "W1"])
+    assert CYCLE_PERSISTS in d.stated
 
 
 def test_periodic_rates_read_growth_per_period():
     """`solve._periodic_rates`: a growing row reads its base slope plus its growth per hop (over its period) and is
-    returned in the growing set, a settled row its last slope."""
+    returned in the growing set, a settled row its slope where it is one at every hop of the period (else no
+    reading)."""
     base = {"a": 5, "b": 7}
     rising = [{"a": n, "b": 3} for n in range(14)]
-    assert solve._periodic_rates(rising, base) == ({"a": 6, "b": 3}, {"a"})
+    assert solve._periodic_rates(rising, base) == solve._Hops({"a": 6, "b": 3}, {"a"})
     stepped = [{"a": 2 * (n // 2), "b": 3} for n in range(14)]
-    assert solve._periodic_rates(stepped, base) == ({"a": 6, "b": 3}, {"a"})
-    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == ({"a": 4, "b": 3}, set())
+    assert solve._periodic_rates(stepped, base) == solve._Hops({"a": 6, "b": 3}, {"a"})
+    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == solve._Hops({"a": 4, "b": 3}, set())
+    alternating = [{"a": 2 * (n // 2), "b": n % 2} for n in range(14)]
+    assert solve._periodic_rates(alternating, base) == solve._Hops(None, set(), (
+        "row b does not rise over a period but its slope differs between the period's hops: 0, 1"))
 
 
 def test_periodic_rates_find_no_period_for_irregular_rows():
@@ -654,9 +695,9 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     flipping[-2] = {"a": None}
     assert solve._periodic_rates(flipping, {"a": 0}) is None
     no_base = solve._periodic_rates([{"a": n} for n in range(14)], {"a": None})
-    assert no_base == ({"a": 13}, {"a"})
+    assert no_base == solve._Hops({"a": 13}, {"a"})
     target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
-    reached = reach(target, None, None, no_base[0]["a"], None)
+    reached = reach(target, None, None, no_base.rates["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
 
 

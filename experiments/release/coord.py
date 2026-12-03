@@ -880,6 +880,16 @@ def lack_of_fit(fit, level) -> Record:
             "D2_rejects": True, "D2_undetermined": False}
 
 
+def reach_stated(reached, mixed: bool, below=()) -> list[str]:
+    """The names of the statements a row read through its ``reached`` crossovers (``mixed``: as a path mix,
+    `row_law`) and its ``below`` ones rests on."""
+    return ([s.name for s in crossover.stated([r.crossover for r in reached] + list(below))]
+            + ([crossover.CROSSOVER_PROBE.name] if reached else [])
+            + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
+            + ([crossover.CYCLE_PERSISTS.name] if any(r.sampled for r in reached) else [])
+            + ([crossover.PATH_MIX.name] if mixed else []))
+
+
 def row_law(reached) -> tuple:
     """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
     or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
@@ -1199,11 +1209,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
-            "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
-                      + ([crossover.CROSSOVER_PROBE.name] if reached else [])
-                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
-                      + ([crossover.CYCLE_PERSISTS.name] if any(r.sampled for r in reached) else [])
-                      + ([crossover.PATH_MIX.name] if mixed else []),
+            "stated": reach_stated(reached, mixed, below.get(key, ())),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from experiments.release import arms, coord, design
-from tensor_engine import crossover, solve
+from tensor_engine import Mono, crossover, solve
 
 WIDTHS = list(coord.WIDTHS["llama"])
 ARGS = argparse.Namespace(steps=coord.STEPS)
@@ -222,6 +222,19 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
     assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
     assert "its path mix reads 28 crossovers" in record["reasons"][0]     # `coord.mix_atoms`' own limit, MAX_FACTORS
+
+
+@pytest.mark.parametrize("sampled", [False, True])
+def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
+    """A design record states its reaches' premises (`coord.reach_stated`): one read off sampled hops carries
+    `crossover.CYCLE_PERSISTS`, as the gate's row does."""
+    found = crossover.Crossover("hc.fn", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5,
+                                2, None, (), True)
+    reached = (crossover.Reach(found, crossover.LOWERS, Fraction(1), sampled=sampled),)
+    derivation = argparse.Namespace(delta={"dec.stream": Mono.of(width=Fraction(-1))})
+    record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})
+    assert crossover.CROSSOVER_PROBE.name in record["stated"]
+    assert (crossover.CYCLE_PERSISTS.name in record["stated"]) == sampled
 
 
 def test_the_search_grid_rounds_down_strictly():
