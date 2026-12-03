@@ -65,7 +65,7 @@ def test_sample_correlations_draw_one_batch_at_a_time(monkeypatch):
         drawn.append(math.prod(shape))
         return randn(*shape, **kwargs)
 
-    monkeypatch.setattr(step_correlation, "BATCH", 12, raising=False)
+    monkeypatch.setattr(step_correlation, "BATCH", 12)
     monkeypatch.setattr(torch, "randn", recorded)
     values = sample_correlations(lambda value: value, 2, 3, np.array([0.5]), 1)
     assert values.shape == (CHUNK, 1)
