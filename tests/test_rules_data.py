@@ -1,8 +1,7 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
-import copy
 import json
 import math
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import replace
 
 import pytest
@@ -1001,8 +1000,7 @@ def test_a_knob_changing_only_what_coefficients_rest_on_is_charged(monkeypatch):
     (changed,) = (parameterize(ablated, ADAM) for ablated in derived[1:])
     assert not requires and all(getattr(changed[n], c) == getattr(rule, c) for n, rule in rules.items()
                                 for c in COEFFICIENTS)
-    assert all("assumption:copy_common" in found[n][c] for n, rule in rules.items() for c in COEFFICIENTS
-               if getattr(rule, c) is not None)
+    assert all("assumption:copy_common" in found[n][c] for n in rules for c in COEFFICIENTS)
 
 
 def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkeypatch):
@@ -1021,7 +1019,7 @@ def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkey
         return rendered
     monkeypatch.setattr(rules_data, "parameterize", refusing)
     found, _, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
-    assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS if getattr(rules["out"], c) is not None)
+    assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS)
     assert not any(found["in"].values())
 
 
@@ -1050,8 +1048,8 @@ def test_a_baseline_exporting_otherwise_leaves_the_coefficients_it_differs_on_no
     found, _, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     (why,) = found["out"]["lr"]
     assert why.startswith("not computed") and requires["baseline"] == [why]
-    assert all(found[n][c] == ("assumption:copy_common",) for n, rule in rules.items() for c in COEFFICIENTS
-               if getattr(rule, c) is not None and (n, c) != ("out", "lr"))
+    assert all(found[n][c] == ("assumption:copy_common",) for n in rules for c in COEFFICIENTS
+               if (n, c) != ("out", "lr"))
 
 
 def test_what_each_change_of_the_exported_document_charges():
@@ -1063,7 +1061,7 @@ def test_what_each_change_of_the_exported_document_charges():
     original = rules_data._document(d, rules, ADAM, {}, {name: rule.contract for name, rule in rules.items()})
 
     def moved(change):
-        changed = copy.deepcopy(original)
+        changed = deepcopy(original)
         change(changed)
         return rules_data._moved(original, changed)
     assert moved(lambda doc: None) == (set(), set())
@@ -1074,8 +1072,10 @@ def test_what_each_change_of_the_exported_document_charges():
     assert moved(lambda doc: doc["parameters"]["W_q"].update(refused=["planted"])) == (
         {("W_q", c) for c in COEFFICIENTS}, set())
     assert moved(lambda doc: doc["factors"]["scores"].update(expression="planted")) == (set(), {"scores"})
-    assert moved(lambda doc: doc["exists"].update(stated=[])) == (
-        {(name, c) for name in rules for c in COEFFICIENTS}, {"scores"})
+    everything = ({(name, c) for name in rules for c in COEFFICIENTS}, {"scores"})
+    assert moved(lambda doc: doc["exists"].update(stated=[])) == everything
+    assert moved(lambda doc: doc["parameters"].pop("W_q")) == everything
+    assert moved(lambda doc: doc["factors"].update(planted=doc["factors"]["scores"])) == everything
 
 
 def test_a_factor_s_provenance_is_exported(monkeypatch):
@@ -1086,6 +1086,43 @@ def test_a_factor_s_provenance_is_exported(monkeypatch):
                         include_provenance=True)
     assert data["factors"]["scores"]["depends_on"] == ["assumption:copy_common"]
     assert load_rules(json.loads(json.dumps(data))).factor_provenance == {"scores": ("assumption:copy_common",)}
+
+
+def test_a_failed_alternative_charges_every_factor(monkeypatch):
+    """attention_block's one alternative refused (planted): its knob is charged to every entry and to the factor."""
+    d = derive_for(attention_block(), ADAM)
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:copy_common:scores")
+    rederive, calls = rules_data._rederive, []
+
+    def impossible(*args, **kwargs):
+        calls.append(None)
+        if len(calls) == 1:         # the baseline's own re-derivation
+            return rederive(*args, **kwargs)
+        raise DerivationError("planted")
+    monkeypatch.setattr(rules_data, "_rederive", impossible)
+    found, factors, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert requires == {"assumption:copy_common:scores": ["solver failure: planted"]}
+    assert factors == {"scores": ("assumption:copy_common",)}
+    assert all(found[n][c] == ("assumption:copy_common",) for n in rules for c in COEFFICIENTS)
+
+
+@cache
+def _attention_export():
+    d = derive_for(attention_block(), ADAM)
+    return json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM,
+                                              base_sizes={"width": 32, "seq": 8, "heads": 2})))
+
+
+@pytest.mark.parametrize("where", ["parameter", "factor"])
+@pytest.mark.parametrize("depends_on", ["assumption:copy_common", [1], [""]])
+def test_load_rules_refuses_a_depends_on_not_a_list_of_strings(where, depends_on):
+    data = deepcopy(_attention_export())
+    load_rules(deepcopy(data))      # the clean case
+    owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
+    owner["depends_on"] = depends_on
+    with pytest.raises(ValueError, match="depends_on: expected a list of nonempty strings"):
+        load_rules(data)
 
 
 def test_an_entry_without_a_value_is_charged(monkeypatch):
@@ -1102,7 +1139,7 @@ def test_provenance_re_derives_under_the_derivation_s_recorded_optimizer(monkeyp
     """Exported under an equivalent optimizer object, the alternatives are still derived under the one the derivation
     recorded (`Derivation.pretrain`)."""
     d = derive_for(_hand_graph(), ADAM)
-    equivalent = copy.copy(ADAM)
+    equivalent = copy(ADAM)
     assert equivalent is not ADAM and d.pretrain.optimizer is ADAM
     seen, rederive = [], rules_data._rederive
     monkeypatch.setattr(rules_data, "_rederive", lambda derivation, assumptions, optimizer, **kwargs: seen.append(

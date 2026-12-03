@@ -414,10 +414,10 @@ def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(mo
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found, _, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    found, factors, requires = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     assert any(why.startswith("unmet") for why in requires[INIT_COHERENT_K_REP])
-    assert all("assumption:init_coherent" in found[name][c]
-               for name, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) is not None)
+    assert all("assumption:init_coherent" in found[name][c] for name in rules for c in COEFFICIENTS)
+    assert all("assumption:init_coherent" in labels for labels in factors.values())
 
 
 def test_the_depth_law_re_derivation_states_what_a_derivation_under_the_choice_does():

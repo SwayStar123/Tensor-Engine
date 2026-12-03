@@ -16,7 +16,7 @@ from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeas
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused
+from tensor_engine.rules_data import _load_claims, _load_contract, _load_depends_on, _load_refused
 from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
@@ -218,6 +218,8 @@ PLANTS = {
     "tensor_engine.rules_data:_load_contract": guards(_load_contract, ({"optimizer": "adam", "update": ["u"]}, "W"), [
         ({"optimizer": "adam"}, "W"), ({"optimizer": "adam", "update": "u"}, "W"),
         ({"optimizer": "adam", "update": []}, "W"), ({"optimizer": "adam", "update": [""]}, "W"), ({"optimizer": "", "update": ["u"]}, "W"), ("adam", "W")]),
+    "tensor_engine.rules_data:_load_depends_on": guards(_load_depends_on, (["assumption:copy_common"], "W.lr"), [
+        ("assumption:copy_common", "W.lr"), ([""], "W.lr"), ([1], "W.lr")]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),

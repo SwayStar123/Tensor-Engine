@@ -53,7 +53,7 @@ class LoadedRules:
     factors: dict[str, Mono | Envelope]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
-    factor_provenance: dict[str, tuple[str, ...]]   # each factor's ``depends_on``, as `provenance` a coefficient's
+    factor_provenance: dict[str, tuple[str, ...]]   # by factor, its ``depends_on`` (`provenance` is by coefficient)
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
 
 
@@ -775,6 +775,13 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _load_depends_on(value, where: str) -> tuple[str, ...]:
+    """An entry's or a factor's provenance: a list of nonempty strings."""
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise ValueError(f"{where}.depends_on: expected a list of nonempty strings, got {value!r}")
+    return tuple(value)
+
+
 def _update(contract: Contract | None) -> tuple[str, ...] | None:
     """What a contract compares by (`contract.mismatch`): its update items; its optimizer name is a label."""
     return None if contract is None else contract.update
@@ -961,7 +968,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                     entry["level"], parameter.get("verification"), entry.get("value"), solve, f"{name}.{coefficient}",
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
-            provenance[name][coefficient] = tuple(entry["depends_on"])
+            provenance[name][coefficient] = _load_depends_on(entry["depends_on"], f"{name}.{coefficient}")
         _require_charged(name, {s.name for s in assumes}, solve, verification.values())
         exposure_data = parameter["exposure"]
         constant = _load_rational_data(exposure_data["constant"], f"{name}.exposure.constant")
@@ -1083,7 +1090,8 @@ def load_rules(data: Mapping) -> LoadedRules:
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises, factor_verification,
-                       {name: tuple(entry["depends_on"]) for name, entry in data["factors"].items()}, dict(gains))
+                       {name: _load_depends_on(entry["depends_on"], f"factors.{name}")
+                        for name, entry in data["factors"].items()}, dict(gains))
 
 
 def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:
