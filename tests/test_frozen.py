@@ -16,7 +16,7 @@ from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
-from tensor_engine.model_zoo.models import mlp, multi_stream, parallel_block, readout_into_stack
+from tensor_engine.model_zoo.models import mlp, multi_stream, parallel_block, readout_into_stack, tied_roundtrip
 from tests.models_pretrained import pretrained_deep
 
 n = Mono.of
@@ -358,14 +358,61 @@ def test_a_pretraining_run_override_reaches_its_solve():
     assert {f: getattr(kept.assumptions, f) for f in fields} == {f: getattr(given, f) for f in fields}
 
 
+def _statements(d) -> dict[str, str]:
+    return {s.name: s.statement for s in d.stated}
+
+
 def test_a_run_override_keeps_the_shares_the_run_derived_stated_as_derived():
-    """An override of a run's own resolved assumptions (`_run_override`) leaves the shares it derived to derive again:
-    the run reproduces with its premises as stated, not the shares restated as given."""
-    d = derive_for(pretrained_deep(), ADAM)
+    """tied_roundtrip's pretraining run derives a built share below 1 (R's, n^-1/2): an override of its own resolved
+    assumptions (`_shares_rederived`) derives it again, so the run reproduces with the share stated derived; pinned,
+    the same shares would be restated as given."""
+    d = derive_for(_pretrained_but(tied_roundtrip, "V0"), ADAM)
     ((key, run),) = solve._pretraining_runs(d)
-    (again,) = solve._rederive(d, d.assumptions, ADAM, runs={key: solve._run_override(run, run.assumptions)}).upstream
-    assert _scales(again) == _scales(run)
-    assert {s.name: s.statement for s in again.stated} == {s.name: s.statement for s in run.stated}
+    assert dict(run.assumptions.propagation.shares)["R"] == Mono.of(width="-1/2")
+    override = solve._shares_rederived(run, run.assumptions)
+    (again,) = solve._rederive(d, d.assumptions, ADAM, runs={key: override}).upstream
+    assert _scales(again) == _scales(run) and _statements(again) == _statements(run)
+    assert "fixed points, or bounds, of the shares they imply" in _statements(run)[solve.NESTED_BUILT_SHARE]
+    (pinned,) = solve._rederive(d, d.assumptions, ADAM, runs={key: run.assumptions}).upstream
+    assert "given (`Assumptions.propagation`" in _statements(pinned)[solve.NESTED_BUILT_SHARE]
+
+
+def test_a_re_derivation_states_what_the_derivation_did():
+    """Re-derived from its resolved assumptions with its derived shares derived again (`_shares_rederived`), the
+    derivation reproduces its scales and statements. Pinned, the shares are given, so the held inits' float is no
+    longer unprovable for derived shares and certifies `embed`'s: the pinned re-derivation states less than the
+    derivation did ('embed' leaves the inits held on joint rays), a claim the derivation itself does not make."""
+    d = derive_for(pretrained_deep(), ADAM)
+    again = solve._rederive(d, solve._shares_rederived(d, d.assumptions), ADAM, for_optimizer=True)
+    assert _scales(again) == _scales(d) and _statements(again) == _statements(d)
+    def held(found):
+        return _statements(found)[solve.HELD_INITS].split(":")[0].split(", ")
+    assert "embed" in held(d)
+    assert "embed" not in held(solve._rederive(d, d.assumptions, ADAM, for_optimizer=True))
+
+
+def test_provenance_holds_the_shares_and_the_depth_law_derives_them_again(monkeypatch):
+    """The derivation and its pretraining runs are treated alike: an ablation holds every other resolved member, the
+    derived shares included, in both (`propagation` is a knob of its own); a depth-coherence choice derives both's
+    shares again (`_shares_rederived`)."""
+    from tensor_engine import rules_data
+    from tensor_engine.assumptions import Coherence
+    from tensor_engine.depth_law import _solution
+    from tensor_engine.parameterization import MultiplierFree
+    d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
+    assert d.pretrain.assumptions.propagation is None and d.assumptions.propagation is not None
+    ((key, run),) = solve._pretraining_runs(d)
+    seen, rederive = [], solve._rederive
+
+    def recording(derivation, assumptions, *args, **kwargs):
+        seen.append((assumptions.propagation, kwargs["runs"][key].propagation))
+        return rederive(derivation, assumptions, *args, **kwargs)
+    monkeypatch.setattr(solve, "_rederive", recording)
+    monkeypatch.setattr(rules_data, "_rederive", recording)
+    _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
+    rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    _solution(d, ADAM, MultiplierFree(), Coherence.INDEPENDENT)
+    assert seen == [(d.assumptions.propagation, run.assumptions.propagation), (None, None)]
 
 
 def test_re_deriving_a_re_derivation_keeps_its_runs():
