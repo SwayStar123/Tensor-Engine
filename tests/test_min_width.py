@@ -821,12 +821,15 @@ def test_widths_beyond_float_range_are_exact_integers():
     assert min_width._least(lambda n: n >= 3 ** 700) is None
     assert min_width._least(lambda n: True) == 1
 
-    huge = min_width.min_widths(model_of(mlp(depth=3, act="tanh"), base_std={"W_h1": 1e12, "W_h2": 1e12}), 2.0, 0.25)
-    assert "cannot be evaluated at this scale" in huge["W_h1"]["init"].reason
+    def saturated(std):
+        return min_width.min_widths(model_of(mlp(depth=3, act="tanh"), base_std={"W_h1": std, "W_h2": std}), 2.0, 0.25)
+    # tanh(sqrt(Q) Z) is sign(Z) to float precision at both scales, so the width no longer moves with the scale
+    assert saturated(1e12)["W_h1"]["init"].width == saturated(1e100)["W_h1"]["init"].width
+    assert "not a representable positive float" in saturated(1e200)["W_h1"]["init"].reason       # q = rms^2 overflows
     dense = model_of(dense_mlp(2, "tanh"))
     for stated in (1e-300, 1e300):
         reason = min_width.min_widths(dense, 2.0, 0.25, {"x": [stated]})["W1"]["init"].reason
-        assert "not a representable" in reason or "cannot be evaluated" in reason, stated
+        assert any(typed in reason for typed in ("not a representable", "cannot be evaluated", "reaches 0")), stated
 
 
 def test_module_constant_init_is_outside():
@@ -860,7 +863,7 @@ def test_approximations_name_the_numerical_steps():
     assert len(relu.approximations) == 2 and "widened by the relative margin 1e-09" in relu.approximations[1]
     assert "E phi(Z)^4 of relu" in relu.approximations[0]         # relu's second moment is the claim's, not its fourth
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
-    assert any("declared form" in a and "tanh" in a for a in tanh.approximations)
+    assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)
 
 
