@@ -427,20 +427,25 @@ def test_met_reads_a_read_as_the_exact_check_does_on_the_orders_point(upper, att
                          Below(), read)
     d, weights = SimpleNamespace(graph=Graph()), {"width": Fraction(1)}
     failing = violates(d, (read,), (), SimpleNamespace(desiderata=("nondegenerate",)), weights)
-    assert met(row, d, weights) is not bool(failing) and met(row, d, weights) is ((attained or upper) == ONE)
+    assert met(row, d, weights) is not bool(failing)
+    assert met(row, d, weights) is ((upper if attained is None else attained) == ONE)
 
 
-@pytest.mark.parametrize("change", [ONE, Mono.of(width=-1)])
-def test_met_reads_a_tensor_at_its_change_bounds_as_the_exact_check_does(change):
-    """`desiderata.met` agrees with `violates` on a non-lazy row: the tensor's change bound against its natural
-    scale."""
+@pytest.mark.parametrize("exempt", [False, True])
+@pytest.mark.parametrize("change, own", [(ONE, None), (Mono.of(width=-1), None), (ONE, Mono.of(width=-1)), (ONE, ONE)])
+def test_met_reads_a_tensor_at_its_change_bounds_as_the_exact_check_does(change, own, exempt):
+    """`desiderata.met` agrees with `violates` on a non-lazy row: the tensor's change bound, and its own channels' with
+    its budget, against its natural scale; an `exempt` tensor's row read so where opened."""
     graph = mlp()
     name = next(t.name for t in graph.tensors.values() if t.producer is not None and not _in_stream(t.producer))
     names = [t.name for t in graph.tensors.values()]
-    d = SimpleNamespace(graph=graph, forward={name: Mono()}, own=dict.fromkeys(names),
-                        delta={t: change if t == name else None for t in names}, _own_budget=lambda t: ONE)
+    d = SimpleNamespace(graph=graph, forward={name: Mono()}, own={t: own if t == name else None for t in names},
+                        delta={t: change if t == name else None for t in names},
+                        _own_budget=lambda t: solve._own_budget(graph.tensors[t].producer, {}))
     row = Desideratum.of("non_lazy", f"{name}'s own change is not below its init scale",
                          lower([upper_only(Affine.var(Var("mu", "w")))], name, unwitnessed=True), Below(), name)
     weights = {"width": Fraction(1)}
-    failing = violates(d, (), (name,), SimpleNamespace(desiderata=("non_lazy",)), weights, (row,))
-    assert met(row, d, weights) is not bool(failing) and met(row, d, weights) is (change == ONE)
+    failing = violates(d, (), (name,) if exempt else (), SimpleNamespace(desiderata=("non_lazy",)), weights,
+                       (row,) if exempt else ())
+    assert met(row, d, weights) is not bool(failing)
+    assert met(row, d, weights) is (change == ONE and own in (None, ONE))

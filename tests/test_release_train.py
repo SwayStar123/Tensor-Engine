@@ -1356,8 +1356,9 @@ def _rays(d) -> dict[str, dict[str, Fraction]]:
 def _met_at_bound_only(d) -> dict[str, set[str]]:
     """By ray, the desiderata met only at their bound, read off the graph's desiderata build and the evaluated
     exponents (not the solve's records, though through the engine's own build and reads): the non-lazy rows with no
-    witnessed term, each tensor's change reading only a one-sided gradient's update or inputs with no attained change;
-    and the enforced reads whose attained scale vanishes along the ray while their upper bound holds."""
+    witnessed term, each tensor's change reading only a one-sided gradient's update or inputs with no attained change
+    (met by the order's point at their bound); and the enforced reads whose attained scale vanishes along the ray while
+    their upper bound holds (failed by the order's point, met by the necessary system's only at their bound)."""
     zero = {name for name, p in d.graph.params.items() if p.zero_init}
     built = solve.build(d.graph, solve.resolve_assumptions(d.graph, d.assumptions), {}, zero, {}, True)
     weak, open_members = set(d.unattained_grads[0]), set(d.unattained_non_lazy())
