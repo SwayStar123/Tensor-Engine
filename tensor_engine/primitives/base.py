@@ -931,7 +931,8 @@ class Primitive:
 
     def reads_visible_entries(self, op: Op) -> bool:
         """Whether its RMS rules read masked logits over their visible entries (-inf entries left out, as `validate`
-        measures them), so a NaN-free masked input has a finite reading."""
+        measures them), so a NaN-free masked input has a finite reading.
+        Top: the whole-tensor reading refuses every masked input."""
         return False
 
     def keeps_entries(self, op: Op) -> bool | None:
@@ -1102,7 +1103,7 @@ class Primitive:
         return None
 
     nan_on_empty_rows = False
-    finite_output = False                 # the executor writes finite values independently of its inputs
+    finite_output = False                 # Top: no finiteness claimed (True: written finite whatever the inputs)
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
