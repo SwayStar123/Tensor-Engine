@@ -86,7 +86,7 @@ MODEL_ZOO = {
 def _outcome(derivation) -> dict:
     return {
         "enforced": dict(derivation.enforced),
-        "coupled_unmet": dict(derivation.coupled_unmet),
+        "coupled_unmet": {ray: unresolved.why for ray, unresolved in derivation.coupled_unmet.items()},
         "conflicts": {ray: str(conflict) for ray, conflict in derivation.desiderata_conflicts.items()},
     }
 

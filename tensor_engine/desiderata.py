@@ -118,14 +118,22 @@ class Desideratum:
     @property
     def partial(self) -> bool:
         """Whether its witness dropped upper-only terms (`Lowered.rest`): its alternatives suffice for it, but it can
-        hold with none of them, so their infeasibility does not refute it (`solve._opened`)."""
+        hold with none of them, so their infeasibility does not refute it (`solve._necessary_retry`)."""
         return self.family in WITNESSED and not self.upper and bool(self.witness.rest)
 
     @property
     def at_bound(self) -> Desideratum:
         """A partial row's necessary condition: its form over every term, the upper-only ones too."""
         alternatives = tuple(a for term in self.witness.terms + self.witness.rest for a in self.form(term))
-        return replace(self, alternatives=alternatives, why=f"{self.why} (at its upper bound)", upper=True)
+        return replace(self, alternatives=alternatives, upper=True)
+
+    @staticmethod
+    def of(family: str, why: str, witness: Lowered, form: Callable, subject) -> Desideratum:
+        """The row of a requirement read through ``witness`` (`bound_types.lower`): its witnessed form, or with no
+        witnessed term its necessary condition, so a requirement is asked at its bound whether or not a witness
+        exists (`solve._necessary_retry`)."""
+        return Desideratum(family, tuple(a for term in witness.terms or witness.rest for a in form(term)), why,
+                           witness=witness, form=form, subject=subject, upper=not witness.terms)
 
     @property
     def origin(self):
@@ -238,11 +246,24 @@ class DesiderataReport:
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
-            result["coupled"] = dict(self.coupled_unmet)
+            result["coupled"] = {ray: unresolved.why for ray, unresolved in self.coupled_unmet.items()}
         if self.desiderata_conflicts:
             result["conflict"] = {ray: str(conflict) for ray, conflict in self.desiderata_conflicts.items()}
         return result
 
+
+
+def attained(item: Desideratum, d, weights: dict[str, Fraction]) -> bool:
+    """Whether the evaluated ``d`` meets ``item`` along ``weights`` (axis -> rate) through attained terms, not only at
+    an upper bound: a read's attained scale (`Read.attained_scale`), a tensor's attained change and own part."""
+    if item.family == "nondegenerate":
+        scale = item.subject.attained_scale(d)
+        return scale is not None and scale.at(weights) >= 0
+    name = item.subject
+    natural = min(d.forward[name].at(weights), Fraction(0))
+    change, own = d.attained_delta.get(name), d.attained_own.get(name)
+    return (change is not None and change.at(weights) >= natural
+            and (d.own[name] is None or own is not None and (own + d._own_budget(name)).at(weights) >= natural))
 
 
 MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
@@ -429,7 +450,8 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
              opened: tuple[Desideratum, ...] = ()) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
     (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents, a read ``opened``
-    (`solve._opened`) at its upper bound (`Read.scale`), its necessary condition; `lazy` reads upper bounds already."""
+    (`solve._necessary_retry`) at its upper bound (`Read.scale`), its necessary condition; `lazy` reads upper bounds
+    already."""
     from . import roles
     from .solve import _in_stream, _own_budget
     maps = roles.stream_maps(d.graph)

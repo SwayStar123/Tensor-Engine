@@ -378,7 +378,8 @@ def _regime(derivation) -> dict[str, set]:
             "own-row notes": set(derivation.assumed),
             "lazy tensors": set(derivation.lazy()),
             "desiderata conflicts": set(derivation.desiderata_conflicts),
-            "desiderata left open": {(ray, item.why) for ray, items in derivation.opened.items() for item in items}}
+            "desiderata left open": {(ray, item.why) for ray, opening in derivation.opened.items()
+                                     for item in opening.items}}
 
 
 FACTOR = "factor"       # a multiplier's coordinate: (FACTOR, its op's output)

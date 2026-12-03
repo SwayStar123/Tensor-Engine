@@ -766,7 +766,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
     (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read's
-    witness is its vanishing init alone: left open at its upper bound and stated (`solve._opened`), no conflict with
+    witness is its vanishing init alone: left open at its upper bound and stated (`solve._necessary_retry`), no conflict with
     stability; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
@@ -783,7 +783,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     assert set(unmet) == {"nondegenerate"}
     assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
-    assert {item.subject for items in d.opened.values() for item in items} == set(unmet["nondegenerate"])
+    assert {item.subject for opening in d.opened.values() for item in opening.items} == set(unmet["nondegenerate"])
     assert "partly witnessed desiderata open" in {s.name for s in d.stated}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 

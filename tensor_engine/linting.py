@@ -2,13 +2,15 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss, get no gradient from it, or whose changes it cancels (`liveness`; a traced module's parameters its forward never
-reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), a trace's forward numbers
+reads), desiderata that stability makes infeasible (`Derivation.desiderata_conflicts`), rays where enforcing them kept
+the order's point (`unresolved`: `Derivation.coupled_unmet`), a trace's forward numbers
 the graph holds at their base value (`Traced.unscaled`), reads that vanish along a ray
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients read from a gradient that
-is only an upper bound (`one_sided`: `Derivation.unattained_grads`), the saturated Gaussian bases of a given limit run
+is only an upper bound (`one_sided`: `Derivation.unattained_grads`), desiderata met only through upper-only terms
+(`conditional`: `Derivation.opened`), the saturated Gaussian bases of a given limit run
 (`rank_saturation`), coefficients held below their maximum
 (`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
 fan's held init, a concat part's over-read gradient), rescalings of parameters the loss is invariant to, which nothing
@@ -76,9 +78,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
-    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
-              *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
-              *_one_sided(derivation, optimizer),
+    found += [*_conflicts(derivation), *_unresolved(derivation), *_vanishing(graph, derivation),
+              *_fading(graph, derivation), *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules),
+              *_starved(graph, rules, training), *_one_sided(derivation, optimizer), *_conditional(derivation),
               *_rank_saturated(limit),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
@@ -235,6 +237,36 @@ def _conflicts(derivation) -> list[Finding]:
                     "change the structure (a multiplier, a norm or the depth scaling) so that stability and the stated "
                     "desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
             for reason, found in rays.items()]
+
+
+def _unresolved(derivation) -> list[Finding]:
+    """Rays whose coefficients keep the order's point, which fails a desideratum enforcement could not settle; on the
+    coefficients the enforced point moved (with none: every one, named by none)."""
+    return [Finding("unresolved", _owners(derivation, unresolved.moved), unresolved.why,
+                    f"the order's point kept on the ray {ray}",
+                    "change the structure so the enforced point settles, or drop a desideratum "
+                    "(`Assumptions.desiderata`)")
+            for ray, unresolved in derivation.coupled_unmet.items()]
+
+
+def _conditional(derivation) -> list[Finding]:
+    """Desiderata met only at their necessary form (`Derivation.opened`), on the coefficients moved for them."""
+    rays: dict[str, list[str]] = {}
+    moved: dict[str, frozenset] = {}
+    for ray, opening in derivation.opened.items():
+        for item in opening.items:
+            rays.setdefault(item.why, []).append(ray)
+            moved[item.why] = moved.get(item.why, frozenset()) | opening.moved
+    return [Finding("conditional", _owners(derivation, moved[why]),
+                    f"{why}: met only where its upper-only terms' net contribution reaches its bound",
+                    f"on the rays {'; '.join(found)}",
+                    "give the requirement an attained term (a norm, a derived multiplier), or accept the premise")
+            for why, found in rays.items()]
+
+
+def _owners(derivation, moved) -> tuple[str, ...]:
+    """The coefficient owners of the rule variables ``moved`` (None: none named)."""
+    return () if moved is None else tuple(sorted({o for v in moved for o in solve._rule_owners(derivation.graph, v)}))
 
 
 def _vanishing(graph, derivation) -> list[Finding]:

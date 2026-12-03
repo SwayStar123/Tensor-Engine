@@ -180,12 +180,13 @@ class Divisors(MutableMapping):
         return len(self._held)
 
 
-def lower(terms: Iterable, use: str, required: bool = False) -> Lowered | None:
+def lower(terms: Iterable, use: str, required: bool = False, unwitnessed: bool = False) -> Lowered | None:
     """The witnessed terms among ``terms`` (an upper-only tag, `typed_run`, marks the others) as one consumer's lower
-    bound; None where none is, or a `DerivationError` where the consumer ``required`` one."""
+    bound; None where none is (with ``unwitnessed``, one with no terms where only upper-only ones are: a desideratum's
+    necessary condition, `Desideratum.of`), or a `DerivationError` where the consumer ``required`` one."""
     terms = tuple(terms)
     kept = tuple(t for t in terms if not marked(t))
-    if not kept:
+    if not kept and not (unwitnessed and terms):
         if required:
             raise DerivationError(f"{use}: no witnessed lower bound")
         return None

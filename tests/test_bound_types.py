@@ -157,9 +157,16 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     partial = lower([upper + wide, Affine(ONE)], "x read")
     row = Desideratum("nondegenerate", (-Affine(ONE),), "x read", witness=partial, form=lambda term: (-term,))
     assert row.partial and row.at_bound.alternatives == (-Affine(ONE), -wide)
-    assert row.at_bound.upper and not row.at_bound.partial and row.at_bound.origin != row.origin
+    assert row.at_bound.upper and not row.at_bound.partial and row.at_bound.origin == row.origin
     with pytest.raises(DerivationError, match="not built from its witnessed terms"):
         dataclasses.replace(row, alternatives=(-wide,))
+    # a requirement with no witnessed term keeps its necessary condition (`Desideratum.of`), as a partial one asks it
+    unwitnessed = lower([upper + wide], "x read", unwitnessed=True)
+    assert unwitnessed.terms == () and unwitnessed.rest == (wide,) and lower([upper + wide], "x read") is None
+    row = Desideratum.of("nondegenerate", "x read", unwitnessed, lambda term: (-term,), None)
+    assert row.upper and not row.partial and row.alternatives == (-wide,)
+    assert Desideratum.of("nondegenerate", "x read", partial, lambda term: (-term,), None).alternatives == (
+        -Affine(ONE),)
 
 
 def test_a_divisor_is_one_witnessed_term():

@@ -408,15 +408,27 @@ def attained_change_uncancelled(uses) -> Stated:
                   "assuming that part does not cancel it; where it does, the change can fall below its attained part.")
 
 
+PARTLY_WITNESSED_OPEN = "partly witnessed desiderata open"
+DESIDERATA_UNRESOLVED = "desiderata unresolved"
+
+
 def partly_witnessed_open(opened) -> Stated:
-    """Desiderata on a partial witness that stability makes infeasible (`solve._opened`); ``opened``: each one's reason
-    and rays."""
-    return Stated("partly witnessed desiderata open",
-                  f"{'; '.join(sorted(opened))}: with stability and the other requirements a conflict names, these "
-                  "are infeasible through their witnessed terms there, while their other terms (an upper-only claim "
-                  "term, an update whose gradient is only an upper bound, or a change's unattained part) are not: each "
-                  "is met at their upper bound, its necessary condition, assuming they attain it; where they do not, "
-                  "it fails there.")
+    """Desiderata on a partial witness met only at their necessary form (`solve._necessary_retry`); ``opened``: each
+    one's reason and rays."""
+    return Stated(PARTLY_WITNESSED_OPEN,
+                  f"{'; '.join(sorted(opened))}: stability and the desiderata are infeasible through the witnessed "
+                  "terms, so every partly witnessed one was asked at its necessary form (all its terms at their bound), "
+                  "and these hold only through their other terms (an upper-only claim term, an update whose gradient "
+                  "is only an upper bound, or a change's unattained part): each is met where those terms' net "
+                  "contribution reaches its bound, and fails where it does not; the coefficients moved for them rest "
+                  "on it.")
+
+
+def desiderata_unresolved(unmet) -> Stated:
+    """Rays where enforcing the desiderata kept the order's point (`solve.Unresolved`); ``unmet``: each ray and why."""
+    return Stated(DESIDERATA_UNRESOLVED,
+                  f"{'; '.join(unmet)}: the desiderata are not met there and not shown unattainable; the coefficients "
+                  "the enforced point moved (with none, every coefficient) keep the order's values, which fail them.")
 
 
 ONE_SIDED = "one-sided gradient coefficients"

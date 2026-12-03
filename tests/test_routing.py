@@ -51,7 +51,6 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS, attained_change_uncancelled, partly_witnessed_open
-from tensor_engine.findings import nearest_params
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -1787,16 +1786,19 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
 def test_a_partly_witnessed_read_is_no_stability_conflict(monkeypatch):
     """The squashed blocks are stable: a read whose change is only partly witnessed (its rest the experts' silu change,
     a Lipschitz bound) is open, not a proof that no stable parameterization exists. Each tanh's read is left open on
-    the ray, stated on the derivation and its routes' nearest parameters; with the silu change attained none is (a
-    fully witnessed conflict stays one: `test_normalized_half_depth_attention_reports_the_forced_tradeoff`)."""
+    the ray, stated on the derivation and on the coefficients moved for it (`Opening.moved`); with the silu change
+    attained none is (a fully witnessed conflict stays one:
+    `test_normalized_half_depth_attention_reports_the_forced_tradeoff`)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     assert not d.desiderata_conflicts, d.desiderata_conflicts
-    opened = [(ray, item) for ray, items in d.opened.items() for item in items]
+    opened = [(ray, item) for ray, opening in d.opened.items() for item in opening.items]
     reads = {f"routed{i} is Theta(1) in training (read by squash{i})" for i in range(2)}
     assert {item.why for _, item in opened} == reads and all(item.partial for _, item in opened)
     (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
-    assert stated == partly_witnessed_open([f"{item.why} on {ray}" for ray, item in opened])
-    assert all(stated in d.param_stated[name] for name in nearest_params(d.graph, "routed0", "routed1"))
+    rays = {why: [ray for ray, item in opened if item.why == why] for why in reads}
+    assert stated == partly_witnessed_open([f"{why} on {', '.join(found)}" for why, found in rays.items()])
+    moved = {o for opening in d.opened.values() for v in opening.moved for o in solve._rule_owners(d.graph, v)}
+    assert {name for name, premises in d.param_stated.items() if stated in premises} == moved
     _exempt(monkeypatch, SILU_CHANGE)
     attained = derive_for(_stacked_moe(squashed=True), ADAM)
     assert not attained.desiderata_conflicts and not attained.opened
