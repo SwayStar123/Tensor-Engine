@@ -1580,8 +1580,8 @@ def test_a_zero_init_reader_under_reads_the_joined_cotangent():
     graph = _row_weighted_reader()
     d = derive_for(graph, SGD, init_independent_of=("depth",), init={"W": "zero"})
     assert (d.grad["W_c"] - d.grad["y"]).get("width") == Fraction(1, 2)
-    grown = _gradient_slopes(_gradient_slices(graph, SGD, d))[1, 0]
-    assert grown > float(d.grad["y"].get("width")) + 0.3, grown
+    grown = _gradient_slopes(_gradient_slices(graph, SGD, d))[1, 0]     # measured about -0.5: the 1/2 gap, less 0.2
+    assert grown > float(d.grad["y"].get("width")) + 0.3, grown         # fails once O6's under-read is fixed
     slopes = _step_change_slope_draws(graph, SGD, d, "W_c")
     assert np.mean(slopes) - bands.mean(slopes) > float(d.delta["W_c"].get("width")), slopes
     assert INPUT_PROPORTIONAL_UPDATE in d.stated

@@ -1517,7 +1517,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
 
 def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     """The flip term rests on route_flip, unattained (`Claim.unattained`): the routed change's attained part is the held
-    reading's, the flip's terms left out (`solve._attained_terms`), at any margin exponent; at beta = 2, whose flip
+    reading's, the flip's terms left out (`solve._attained_run`), at any margin exponent; at beta = 2, whose flip
     roles are not beta = 1's, its rows read upper_only (`attainment.Table`), where a table without that default
     leaves them uncited."""
     held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]

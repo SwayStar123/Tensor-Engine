@@ -1577,7 +1577,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     each input whose change is not wholly attained at its attained part (``partial``: tensor -> per channel its
     attained-change variable, `build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
     attained its parameter frozen, and where it reads an unattained claim (not ``claims_ok``) without that claim's
-    terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
+    terms (`_attained_run`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
     the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
     reads a change's value. The exact minimums its first (untagged, `bound_types.typed_run`) run adds join the LP with their
