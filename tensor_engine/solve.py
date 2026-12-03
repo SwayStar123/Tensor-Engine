@@ -7159,9 +7159,10 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
 
     def above(why):
         """The sweep's results at ``ceiling`` inside `fixpoint.bounded`, or None. Sound where the last iterate is below
-        it, its sweep is below it and the sweep's map above the iterate's floor is certified monotone
-        (`_least_fixed_point` without the solve, in the iterate's changes): the sweeps from the iterate then stay below
-        it. A channel without change at the iterate but one in the ceiling is outside that check: refused."""
+        it, its sweep is below it and `_least_fixed_point`'s checks below a ceiling hold in the iterate's changes (the
+        system monotone, no sweep between the iterate and the ceiling below the iterate, each reading at most its
+        reading at the ceiling): the sweeps from the iterate then stay below it, and it bounds their readings. A
+        channel without change at the iterate but one in the ceiling is outside that check: refused."""
         if ceiling is None or fixpoint.bounds() is None or not streams or not _below(streams, ceiling):
             return None
         top = _leaves(ceiling)
