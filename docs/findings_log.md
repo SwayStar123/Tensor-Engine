@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-03 — readout_stack's mid.down: the init bound and the maximal update meet at min(1, √(L/outer))
+
+Under SGD, `readout_stack`'s zero-init `mid.down` writes into a depth stack read through an outer readout. Its update
+scale w is capped twice: O(1) per step (maximal update) and, summed over the L blocks, within the stream's init
+scale (RESIDUAL_DEPTH_BOUND, CLT: L^-1 · L^½ · w ≤ outer^-½). Hence w = min(1, √(L/outer)) times the branch's own
+factors, a sampled coupled rule. Master's `outer^-½` is the cone's single monomial: maximal only at L = 1. Probed on
+both: the branch's rule violates neither bound; at L > outer master's breaks "mid.down is O(1) at init". Intended.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

@@ -177,6 +177,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Activation upper claims: credit once every reader consumes typed readings; open readers:
       - MF2 `forward_read` can omit the divisor premise for a ReLU6 zero row that normalizes to NaN.
       - MF3 `path_change` reads an order-zero update bound as exact for an SGD step of size 1/N.
+      - One-sided slice gradients: mHC's coefficient projections and qkv under Muon refuse their coupled row
+        blocks (Sinkhorn's upper-only backward); q_norm / k_norm's and hdit's mid blocks' eps stay unsized.
 
       Fixed-scale replay optimization is deferred.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is

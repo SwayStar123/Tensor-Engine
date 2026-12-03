@@ -2290,3 +2290,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Activation lower readings conditional on stated premises (#575, 2026-12-03).** Every activation forward, change
+  and VJP lower row is attained given its energy-share premise (`attained activation forward / change / VJP`), stated
+  on each coefficient that consumes it and executed by `validate`'s `activation_energy_share` (planted). A forward
+  witness accepts a conditional row and records its premise on the divisor's coefficients; ReLU's forward is
+  conditional, not upper-only. A divisor read with a stated floor (its own or `attained divisors`) is two-sided
+  (`solve._floored`). An eps no reading bounds below stays unsized under `eps-damped onset`, including an Adam row
+  block with a one-sided slice gradient; Muon's coupled row blocks there are refused. An unattained claim's tag cuts
+  only the backward results its primitive declares (`Unattained.scope`). Dense Llama: 273 stated, 0 undetermined
+  (unchanged).
