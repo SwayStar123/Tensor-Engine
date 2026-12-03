@@ -7315,12 +7315,13 @@ READS_FALL = "a reading of the sweep falls as the state rises, so the state's bo
 
 
 def _rising(readings, axes) -> bool:
-    """Whether no scale among ``readings`` (nested dicts and sequences) has a monomial falling in one of ``axes``."""
-    if isinstance(readings, dict):
-        readings = readings.values()
+    """Whether no scale among ``readings`` (nested dicts, lists and tuples; None: no reading) has a monomial falling
+    in one of ``axes``. A reading of any other type is not known to rise: False."""
     if isinstance(readings, (Mono, Envelope)):
         return not any(m.get(axis) < 0 for m in fixpoint._monomials(readings) for axis in axes)
-    return isinstance(readings, str) or not isinstance(readings, Iterable) or all(_rising(r, axes) for r in readings)
+    if isinstance(readings, dict):
+        readings = tuple(readings.values())
+    return readings is None or isinstance(readings, (list, tuple)) and all(_rising(r, axes) for r in readings)
 
 
 def _floor(x) -> Mono:

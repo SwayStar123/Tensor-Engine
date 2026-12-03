@@ -261,7 +261,8 @@ def search(args, arch, widths, steps, start, report=print):
         records = certificate(derived, widths, steps)
         failing = [r for r in records if r["reasons"]]     # an arm not derived refuses, as in `refusal`
         tried.append((layout, failing[0]["reasons"][0] if failing else None))
-        report(f"candidate {layout}: " + (f"{len(failing)} of {len(records)} rows fail" if failing else "certified"))
+        report(f"candidate {layout}: " + (f"{len(failing)} of {len(records)} rows fail" if failing
+                                          else "certified" + _arms_stated(records)))
         if not failing:
             return layout, records, tried
         layout, stop = proposal(layout, derived, widths, steps,
@@ -292,6 +293,12 @@ def table(records):
     return lines
 
 
+def _arms_stated(records) -> str:
+    """What the arms' records state (`certificate`), to follow a verdict: "" where none does."""
+    return "".join(f"; {r['arm']} stated: {', '.join(r['stated'])}" for r in records
+                   if r["derived"] and r["tensor"] == "-")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=coord.ARCHS, required=True)
@@ -306,7 +313,7 @@ def main():
     if args.search:
         layout, records, tried = search(args, args.arch, widths, args.steps, layout)
         for tried_layout, reason in tried:
-            print(f"tried {tried_layout}: {reason or 'certified'}")
+            print(f"tried {tried_layout}: {reason or 'certified' + _arms_stated(records)}")
     else:
         records = certificate(trace_arms(args, args.arch, widths, layout), widths, args.steps)
     print(f"{args.arch} design {layout}" + (f" (uses {layout.uses})" if layout else "")
@@ -315,10 +322,9 @@ def main():
     rows = [r for r in records if r["derived"] and r["tensor"] != "-"]
     failing = [r for r in rows if r["reasons"]]
     skipped = [r["arm"] for r in records if not r["derived"]]
-    stated = [f"{r['arm']} stated: {', '.join(r['stated'])}" for r in records if r["derived"] and r["tensor"] == "-"]
     print(f"{'CERTIFIED' if not (failing or skipped) else 'REFUSED'}: {len(rows) - len(failing)} of {len(rows)} rows "
           "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else "")
-          + "".join(f"; {line}" for line in stated))
+          + _arms_stated(records))
     return int(bool(failing or skipped))
 
 

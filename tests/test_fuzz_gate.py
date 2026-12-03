@@ -114,6 +114,25 @@ def test_a_reach_read_off_sampled_hops_leaves_the_shift_unresolved(cycle):
     assert verdicts == ["mismatch", "unresolved"]
 
 
+def test_a_refused_step_one_reading_takes_the_held_readings_reach_and_premise(monkeypatch):
+    """Where step 1's own reading refuses, `validate._checks` compares the held reading's other rows: `step_reach`
+    gives that reading's reach and whether it read hops sampled (planted on `solve._reach`), not an empty reach
+    without a premise."""
+    reach = solve._reach
+
+    def sampled_reach(d, axis):
+        d.stated = (*d.stated, crossover.CYCLE_PERSISTS)
+        return reach(d, axis)
+
+    def refused(*args):
+        raise validate.UNSOLVED[0]("planted: the step-one reading refuses")
+    monkeypatch.setattr(solve, "_reach", sampled_reach)
+    monkeypatch.setattr(validate, "first_step_reading", refused)
+    _, d = gate.judged(mlp(), ADAM, {"in": 16, "hidden": 32, "out": 16}, {}, batch=2, seq=2)
+    reached, sampled = gate.step_reach(d, ADAM, "width", 1)
+    assert reached and reached == validate.held_reading(d).crossover_reach("width") and sampled
+
+
 @pytest.mark.parametrize("sampling", ["step one", "derivation"])
 def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes_from(monkeypatch, sampling):
     """`gate.slopes` on mlp, whose step-3 reading is its derivation and whose step-1 reading is its own

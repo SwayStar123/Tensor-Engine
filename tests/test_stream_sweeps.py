@@ -570,6 +570,28 @@ def test_a_reading_falling_in_the_state_is_not_read_at_the_states_bound(monkeypa
         assert ctx.settled and fwd == {"z": n(width=10)} and len(raised) == 1
 
 
+@pytest.mark.parametrize("falling", [False, True])
+def test_a_reading_falling_in_the_state_is_not_read_at_a_ceiling(monkeypatch, falling):
+    """The stream sweep x -> max(x, w + x/2) (limit 2w), its exact solve refused (planted), inside `fixpoint.bounded`
+    with the ceiling 3w, a pre-fixed point: a reading rising with x (z = x) is read there as a bound; one falling with
+    x (z = w^3 / x, w at the limit and 1 at the ceiling) is not: unsettled, no bound recorded."""
+    w = n(width=1)
+
+    def stream_pass(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, *rest):
+        x = streams["s"]["c"] if streams else ONE
+        ctx = SweepContext(issues=[], regimes=(), deviations=deviations, certified_map=True)
+        return ctx, {"z": w * 3 - x if falling else x}, {}, {"s": {"c": mono_max([x, w + x / 2])}}
+    monkeypatch.setattr(solve, "_pass", stream_pass)
+    monkeypatch.setattr(solve, "_solved", lambda *args: fixpoint.Unsolved("planted"))
+    with fixpoint.bounded() as raised:
+        ctx, fwd, _, _ = solve._sweep_changes(conformance_graph(), {}, Assumptions(), {}, None, {},
+                                              weak=(set(), set()), ceiling={"s": {"c": w * 3}})
+    if falling:
+        assert not ctx.settled and raised == []
+    else:
+        assert ctx.settled and fwd == {"z": w * 3} and len(raised) == 1
+
+
 def test_a_bound_read_by_the_solve_of_the_round_is_refused(monkeypatch):
     """Rounds x -> max(1, min(x + w - d, 10 w)) from exact copies: the limit is 10 w where w > d and 1 elsewhere, a
     jump (derived). Inside `fixpoint.bounded` the solve reads the group at its threshold 10 w, above the limit where
