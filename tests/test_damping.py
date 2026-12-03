@@ -27,6 +27,7 @@ from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RAT
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import _built_deficit, _deficit, _gradient, _peak, damping
+from tensor_engine.torch_ops import act
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .tp_models import attention_graph, mlp_zero_readout
@@ -455,7 +456,7 @@ def test_built_term_status_follows_its_inputs():
 def test_damping_change_deficit_has_no_direction_from_two_upper_bounds():
     def change(x, dx):
         value = torch.tensor([x], dtype=torch.float64)
-        return (tensor_engine.torch_ops.act(value + dx, "relu") - tensor_engine.torch_ops.act(value, "relu")).item()
+        return (act(value + dx, "relu") - act(value, "relu")).item()
 
     for n in (16, 256):
         small = 1 / n ** 2
