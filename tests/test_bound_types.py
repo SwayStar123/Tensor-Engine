@@ -157,7 +157,8 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     partial = lower([upper + wide, Affine(ONE)], "x read")
     row = Desideratum("nondegenerate", (-Affine(ONE),), "x read", witness=partial, form=lambda term: (-term,))
     assert row.partial and row.at_bound.alternatives == (-Affine(ONE), -wide)
-    assert row.at_bound.upper and not row.at_bound.partial and row.at_bound.origin == row.origin
+    assert row.at_bound.upper and not row.at_bound.partial
+    assert set(row.alternatives) <= set(row.at_bound.alternatives)    # the witnessed form implies the necessary one
     with pytest.raises(DerivationError, match="not built from its witnessed terms"):
         dataclasses.replace(row, alternatives=(-wide,))
     # a requirement with no witnessed term keeps its necessary condition (`Desideratum.of`), as a partial one asks it
@@ -227,9 +228,9 @@ def test_a_grown_size_is_witnessed_only_where_its_gradient_is(cut, monkeypatch):
     from tensor_engine.bound_types import lower
     built = {}
 
-    def recorded(terms, use, required=False):
-        out = lower(terms, use, required)
-        built.setdefault(use, out is not None)
+    def recorded(terms, use, required=False, unwitnessed=False):
+        out = lower(terms, use, required, unwitnessed)
+        built.setdefault(use, out is not None and bool(out.terms))    # a witnessed term
         return out
     monkeypatch.setattr(solve, "lower", recorded)
     d = derive_for(_zero_init_logits(cut), ADAM)

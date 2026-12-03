@@ -2296,9 +2296,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   each mapped signal not concentrated on its mean (over a pool's live slots), and withheld over one member or slot;
   `test_damped`'s W_z check passes. Now two-sided, the joint router's sharp-base change along the width is a listed
   miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).
-- **Desiderata on a partial witness (2026-12-03).** Desiderata are asked at their witnessed forms; where those are
-  infeasible, every one at its necessary condition at once (`solve._necessary_retry`; a requirement with no witnessed
-  term keeps that row, `Desideratum.of`), and a conflict is only where that fails. Rows met only there, and rays kept
-  at the order's point, qualify the coefficients moved for them and lint as `conditional` / `unresolved`
-  (`tests/test_partial_witness.py`, `test_tied_head_gauge`). Streams the coupled rules grow are re-solved, read at
-  their start's change.
+- **Desiderata on a partial witness (2026-12-03).** Where the witnessed forms are infeasible, every desideratum is
+  asked at its necessary condition at once (`solve._necessary_retry`); rows met only there, and rays kept at the
+  order's point, qualify the coefficients they moved and lint as `conditional` / `unresolved`.

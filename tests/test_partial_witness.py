@@ -20,36 +20,27 @@ def _row(name: str) -> Desideratum:
     return Desideratum.of("nondegenerate", f"{name} read", witness, Below(), None)
 
 
-def test_every_partly_witnessed_row_is_asked_at_its_necessary_form_at_once():
-    """Whichever conflict an infeasible witnessed system would name first, the retry asks every row at its necessary
-    condition (the order-independent policy), so the point cannot hang on the conflict's order."""
-    rows = (_row("x"), _row("y"), _row("z"))
-    asked_with = []
+def test_the_point_does_not_hang_on_the_order_the_desiderata_are_asked_in(monkeypatch):
+    """The fixed tied head's witnessed forms are infeasible, so every partly witnessed row is asked at its necessary
+    condition at once: asked in reverse order, the same rules, openings and stated premises."""
+    def derived():
+        d = derive_for(shared_free(ONE), ADAM, init={"W_s": ONE})
+        return ({name: (r.sigma, r.mu) for name, r in d.params.items()}, dict(d.factors),
+                {ray: set(opening.items) for ray, opening in d.opened.items()}, set(d.stated))
 
-    def asked(necessary):
-        return tuple(row.at_bound for row in rows) if necessary else rows
-
-    def solve_with(system):
-        asked_with.append(system)
-        if not all(item.upper for item in system):
-            raise solve.Infeasible("witnessed forms infeasible")
-        return {Var("sigma", "x"): Fraction(0)}
-
-    point, opening = solve._necessary_retry(solve_with, lambda system: {}, asked)
-    assert asked_with == [rows, tuple(row.at_bound for row in rows)]
-    assert opening.items == tuple(row.at_bound for row in rows) and opening.moved == frozenset({Var("sigma", "x")})
+    forward = derived()
+    asked = solve.Build.asked
+    monkeypatch.setattr(solve.Build, "asked", lambda self, necessary=False: asked(self, necessary)[::-1])
+    assert forward[2] and derived() == forward
 
 
-def test_the_necessary_conditions_are_checked_where_the_witnessed_forms_are_feasible():
-    """The necessary conditions are the one feasibility check, whatever the witnesses: a requirement with no witnessed
-    term is absent from the witnessed system, so a feasible witnessed system does not stop its necessary condition from
-    refuting the desiderata (else adding a witness would create the only check)."""
+def test_the_necessary_conditions_are_the_feasibility_check_whatever_the_witnesses():
+    """A requirement with no witnessed term is asked at its necessary condition in both systems: infeasible there, the
+    desiderata are refuted (a conflict) though the other rows' witnessed forms are feasible, so adding a witness
+    cannot create the only check; with no row asked only at its bound, nothing is opened."""
     unwitnessed = Desideratum.of("nondegenerate", "w read", lower([upper_only(Affine.var(Var("mu", "w")))], "w read",
                                                                   unwitnessed=True), Below(), None)
-    rows = (_row("x"),)
-
-    def asked(necessary):
-        return (rows[0].at_bound, unwitnessed) if necessary else rows
+    rows = (_row("x"), unwitnessed)
 
     def solve_with(system):
         if unwitnessed in system:
@@ -57,9 +48,36 @@ def test_the_necessary_conditions_are_checked_where_the_witnessed_forms_are_feas
         return {}
 
     with pytest.raises(solve.Infeasible):
-        solve._necessary_retry(solve_with, lambda system: None if unwitnessed in system else {}, asked)
-    point, opening = solve._necessary_retry(lambda system: {}, lambda system: {}, lambda necessary: rows)
-    assert opening is None
+        solve._necessary_retry(solve_with, lambda system: {},
+                               lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows)
+    point, at_bound, opening = solve._necessary_retry(lambda system: {}, lambda system: {}, lambda necessary: rows[:1])
+    assert not at_bound and opening is None
+
+
+def test_a_requirement_no_witnessed_term_reaches_is_asked_and_conditional_on_the_witnessed_system():
+    """A requirement with no witnessed term is asked at its necessary condition beside the witnessed forms (so a point
+    the witnessed forms admit cannot fail it, unchecked) and is conditional there too: the `Opening` names it and the
+    rules it moved."""
+    unwitnessed = Desideratum.of("nondegenerate", "w read", lower([upper_only(Affine.var(Var("mu", "w")))], "w read",
+                                                                  unwitnessed=True), Below(), None)
+    rows = (_row("x"), unwitnessed)
+    moved = {Var("mu", "w"): Fraction(1)}
+    point, at_bound, opening = solve._necessary_retry(
+        lambda system: moved if unwitnessed in system else {}, lambda system: moved if unwitnessed in system else {},
+        lambda necessary: (rows[0].at_bound, unwitnessed) if necessary else rows)
+    assert (point, at_bound, opening) == (moved, False, solve.Opening((unwitnessed,), frozenset(moved)))
+
+
+def test_the_witnessed_system_carries_the_requirements_no_witnessed_term_reaches(monkeypatch):
+    """On a real build (the fixed tied head: W_q / W_k / W_v's own changes have no witnessed term), the witnessed
+    system holds those requirements' necessary conditions."""
+    calls = []
+    asked = solve.Build.asked
+    monkeypatch.setattr(solve.Build, "asked", lambda self, necessary=False: calls.append(
+        (self.unwitnessed, necessary, rows := asked(self, necessary))) or rows)
+    derive_for(shared_free(ONE), ADAM, init={"W_s": ONE})
+    witnessed = [(unwitnessed, rows) for unwitnessed, necessary, rows in calls if not necessary and unwitnessed]
+    assert witnessed and all(set(unwitnessed) <= set(rows) for unwitnessed, rows in witnessed)
 
 
 def test_an_unnamed_conflict_still_tries_the_necessary_system(monkeypatch):
@@ -78,7 +96,10 @@ def test_an_opening_qualifies_the_coefficients_moved_for_it_and_lint_reports_it(
     graph = shared_free(ONE)
     d = derive_for(graph, ADAM, init={"W_s": ONE})
     (opening,) = d.opened.values()
-    moved = frozenset({Var("mu", "W_v"), Var("alpha", "scores")})
+    (own,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]     # the engine's own record
+    assert {name for name, premises in d.param_stated.items() if own in premises} == solve._moved_owners(
+        d, opening.moved)
+    moved = frozenset({Var("mu", "W_v"), Var("alpha", "scores")})     # one with a multiplier, to pin where it lands
     d.opened = {"width=1": opening._replace(moved=moved)}
     d.stated = tuple(s for s in d.stated if s.name != "partly witnessed desiderata open")
     d.param_stated = {name: tuple(s for s in premises if s.name != "partly witnessed desiderata open")
@@ -94,20 +115,24 @@ def test_an_opening_qualifies_the_coefficients_moved_for_it_and_lint_reports_it(
     assert all(set(f.params) == owners for f in found)
 
 
-def test_lint_reports_a_ray_kept_at_the_orders_point():
+@pytest.mark.parametrize("moved", [frozenset({Var("mu", "W_q"), Var("alpha", "scores")}), None])
+def test_lint_reports_a_ray_kept_at_the_orders_point(moved):
     """A ray whose enforced point fails the exact check keeps the order's point (`Derivation.coupled_unmet`): its
-    coefficients fail a desideratum, so lint reports it on the coefficients the dropped point moved, and the premise
-    qualifies them."""
-    graph = shared_free(None)
-    free = derive_for(graph, ADAM, init={"W_s": ONE})
-    (unresolved,) = free.coupled_unmet.values()
-    owners = {o for v in unresolved.moved for o in solve._rule_owners(free.graph, v)}
-    assert owners >= {"W_q", "W_k", "scores"}
-    (found,) = [f for f in lint(graph, ADAM, derivation=free) if f.kind == "unresolved"]
+    coefficients fail a desideratum, so lint reports it on the coefficients the dropped point moved (with no enforced
+    point, or one moving none, every coefficient), and the premise qualifies the same ones."""
+    graph = shared_free(ONE)
+    d = derive_for(graph, ADAM, init={"W_s": ONE})
+    assert not d.coupled_unmet
+    unresolved = solve.Unresolved("order solution kept: its maximum still violates a desideratum", moved)
+    d.coupled_unmet = {"width=1": unresolved}
+    solve._state_left(d)
+    owners = solve._moved_owners(d, moved)
+    assert owners == ({"W_q", "scores"} if moved else {*d.graph.params, *d.factors})
+    (found,) = [f for f in lint(graph, ADAM, derivation=d) if f.kind == "unresolved"]
     assert (found.reason, found.scaling) == (unresolved.why, "the order's point kept on the ray width=1")
     assert set(found.params) == owners
-    (stated,) = [s for s in free.stated if s.name == "desiderata unresolved"]
-    assert {name for name, premises in free.param_stated.items() if stated in premises} == owners
+    (stated,) = [s for s in d.stated if s.name == "desiderata unresolved"]
+    assert {name for name, premises in d.param_stated.items() if stated in premises} == owners
 
 
 def test_a_joint_opening_is_kept_only_where_the_returned_rules_take_its_point():
@@ -121,9 +146,11 @@ def test_a_joint_opening_is_kept_only_where_the_returned_rules_take_its_point():
     off = {Var("sigma", name): d.params[name].sigma.at(rates) + 1}
     d.ray_binding = [solve.RayBinding("taken", rates, kept, {}, opening),
                      solve.RayBinding("not taken", rates, off, {}, opening)]
-    d.coupled = {}
+    d.coupled, d.opened = {}, {}
+    d.stated = tuple(s for s in d.stated if s.name != "partly witnessed desiderata open")
     solve._at_returned_rules(d.graph, d)
-    assert "taken" in d.opened and "not taken" not in d.opened
+    assert set(d.opened) == {"taken"}
+    assert len([s for s in d.stated if s.name == "partly witnessed desiderata open"]) == 1
 
 
 def test_one_diverging_round_does_not_end_the_copy_deviation_rounds(monkeypatch):

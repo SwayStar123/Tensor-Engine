@@ -78,25 +78,24 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
-                         enforce as _enforce, violates as _violates, attained)
+                         attained as _attained, enforce as _enforce, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
-                          EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
-                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
-                          RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
-                          Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
-                          Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
-                          beside, consumer_sum_noncancellation, entry_name, floor_rows_above_eps, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, partly_witnessed_open, previous_solve_fixed_point,
-                          PARTLY_WITNESSED_OPEN, DESIDERATA_UNRESOLVED, desiderata_unresolved,
-                          readout_coherence, with_held)
+                          DESIDERATA_UNRESOLVED, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION,
+                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR,
+                          INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE,
+                          PARTLY_WITNESSED_OPEN, PEAK_STEP_ONSET, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT,
+                          RETRACTED_UPDATE_OPERATOR, SGD_PEAK, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM,
+                          UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS,
+                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
+                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
+                          attained_change_uncancelled, attained_divisors, beside, consumer_sum_noncancellation,
+                          entry_name, floor_rows_above_eps, held, joint_rule, name_fields, nested_share,
+                          non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients, partly_witnessed_open,
+                          previous_solve_fixed_point, desiderata_unresolved, readout_coherence, with_held)
 from .checks import Passed
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
@@ -296,10 +295,12 @@ class Build:
 
     def asked(self, necessary: bool = False) -> tuple[Desideratum, ...]:
         """What a desiderata solve asks, with the case splits making it exact: the desiderata at their witnessed forms,
-        which suffice; or, ``necessary``, every one at its necessary condition (`Desideratum.at_bound`, those with no
-        witnessed term too: `unwitnessed`), which a stable point meeting them must meet whatever the witnesses."""
+        which suffice, or, ``necessary``, every one at its necessary condition (`Desideratum.at_bound`), which a stable
+        point meeting them must meet whatever the witnesses; both with those no witnessed term reaches (`unwitnessed`)
+        at their necessary condition, the most any point can be asked of them."""
         if not necessary:
-            return self.desiderata + self.splits
+            rows = self.desiderata + self.unwitnessed
+            return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
         # pruned again from the built rows: a necessary condition no longer implies what its witnessed form pruned
         rows = _pruned([item.at_bound if item.partial else item for item in self.pruning.before]
                        + list(self.unwitnessed)).after
@@ -366,7 +367,7 @@ class Opening(NamedTuple):
 
 class Unresolved(NamedTuple):
     """Why enforcement on a ray kept the order's point, and the rule variables the enforced point it dropped moved off
-    it (None: it has none, so any may)."""
+    it (None: it has none, or moved none, so the failure rests on every one)."""
     why: str
     moved: frozenset[Var] | None
 
@@ -5743,24 +5744,25 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     abandoned: dict[str, Unresolved] = {}
     conflicts: dict[str, DesiderataConflict] = {}
     opened: dict[str, Opening | None] = {}     # axis -> what its solve left open (`_necessary_retry`)
+    necessary: dict[str, bool] = {}            # axis -> whether its solve asked the necessary system
     # axis -> (its pins, its order, its rules) when the order violated one; `solved` can drop streams from the order
     order_points: dict[str, tuple[dict, tuple, dict]] = {}
     # axis -> by desideratum, the rule variables an order-choice probe on it moved by meeting it (`probe`)
     probe_bound: dict[str, dict[str, set[Var]]] = {}
 
     def offered(axis) -> tuple[Desideratum, ...]:
-        return enforced(opened.get(axis) is not None)
+        return enforced(necessary.get(axis, False))
 
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (offered(axis) if mode[axis] == "enforced" else ())
 
     def attempt(axis) -> dict[Var, Fraction]:
-        opened[axis] = None
+        opened[axis], necessary[axis] = None, False
         base = stability + mandatory(axis)
         try:
             if mode[axis] != "enforced":
                 return _solve_axis(rows, variables, order, axis, pins(axis), base)
-            point, opened[axis] = _necessary_retry(
+            point, necessary[axis], opened[axis] = _necessary_retry(
                 lambda asked: _solve_axis(rows, variables, order, axis, pins(axis), base + asked),
                 lambda asked: _probe(rows, variables, order, axis, pins(axis), base + asked), enforced)
             return point
@@ -5793,6 +5795,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             for v, x in attempt(axis).items():
                 values[v][axis] = x
         derivation = evaluate_at(values, unsettled=True)
+
         def dropped(axis) -> frozenset[Var]:
             return _moved_rules({v: values[v][axis] for v in order if v.kind in RULE_KINDS}, order_points[axis][2])
 
@@ -5801,7 +5804,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             # the evaluation is joint: every enforced axis keeps the order's point, as an unsettled joint ray does
             for axis in enforcing:
                 abandoned[axis] = Unresolved(f"order solution kept: the enforced solution's evaluation does not settle "
-                                             f"({'; '.join(derivation.unsettled)}){NOT_SHOWN}", dropped(axis))
+                                             f"({'; '.join(derivation.unsettled)}){NOT_SHOWN}", dropped(axis) or None)
                 mode[axis] = "rejected"
             return None if enforcing else derivation
         lowered = False
@@ -5812,7 +5815,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             failing = violated(derivation, {axis: Fraction(1)}, left) if mode[axis] != "rejected" else ()
             if failing:
                 if mode[axis] == "enforced":
-                    abandoned[axis] = Unresolved(_still_violates(failing), dropped(axis))
+                    abandoned[axis] = Unresolved(_still_violates(failing), dropped(axis) or None)
                 else:           # the order's point, which the desiderata's bind is read against (`bound_on`)
                     order_points[axis] = (pins(axis), tuple(order),
                                           {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
@@ -6137,30 +6140,33 @@ def _still_violates(failing: tuple[str, ...]) -> str:
     return f"order solution kept: the enforced solution still violates {', '.join(failing)}{NOT_SHOWN}"
 
 
-def _necessary_retry(solve, probe, asked) -> tuple[dict[Var, Fraction], Opening | None]:
+def _necessary_retry(solve, probe, asked) -> tuple[dict[Var, Fraction], bool, Opening | None]:
     """``solve`` (the requested desiderata -> its point) with the desiderata ``asked`` (`Build.asked`) at their
-    witnessed forms, which suffice; where they are infeasible, with every one at its necessary condition at once (all,
-    so the point does not hang on which conflict is named first), with the `Opening` of those rows; ``probe``: an
-    uncertified ``solve``, None where it has no point. The necessary conditions are the one feasibility check, whatever
-    the witnesses: where they are infeasible, raised (a conflict) even if the witnessed forms are feasible."""
+    witnessed forms, which suffice and imply their necessary conditions; where they are infeasible, with every one at
+    its necessary condition at once (all, so the point does not hang on which conflict is named first), infeasible
+    there a conflict. Returns the point, whether the necessary system was asked, and the `Opening` of the rows asked
+    only at their necessary condition (those no witnessed term reaches, on either system), the rules it moved read
+    against ``probe`` (an uncertified ``solve``, None where it has no point) without them."""
     sufficient, necessary = asked(False), asked(True)
+
+    def opened(system, at_bound):
+        rows = tuple(item for item in system if item.upper)
+        point = solve(system)
+        return point, at_bound, Opening(rows, _moved_rules(
+            point, probe(tuple(item for item in system if not item.upper)))) if rows else None
+
     try:
-        point = solve(sufficient)
+        return opened(sufficient, False)
     except Infeasible:
         if necessary == sufficient:
             raise
-    else:
-        if necessary == sufficient or probe(necessary) is not None:
-            return point, None
-    point = solve(necessary)
-    rows = tuple(item for item in necessary if item.upper)
-    return point, Opening(rows, _moved_rules(point, probe(tuple(item for item in necessary if not item.upper))))
+    return opened(necessary, True)
 
 
 def _left_open(opening: Opening, d: Derivation, rates: dict[str, Fraction]) -> Opening:
     """``opening`` without the desiderata its point's evaluation ``d`` meets through attained terms along ``rates``
     (`desiderata.attained`)."""
-    return opening._replace(items=tuple(item for item in opening.items if not attained(item, d, rates)))
+    return opening._replace(items=tuple(item for item in opening.items if not _attained(item, d, rates)))
 
 
 def _state_left(d: Derivation) -> Derivation:
@@ -6184,9 +6190,13 @@ def _state_left(d: Derivation) -> Derivation:
 def _state_on(d: Derivation, statement: Stated, moved: frozenset[Var] | None) -> None:
     """``statement`` on ``d`` and on the owners of the rules ``moved`` (None: every parameter and factor)."""
     d.stated += (statement,)
-    owners = (*d.graph.params, *d.factors) if moved is None else {o for v in moved for o in _rule_owners(d.graph, v)}
-    for name in sorted(set(owners)):
+    for name in sorted(_moved_owners(d, moved)):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
+
+
+def _moved_owners(d: Derivation, moved: frozenset[Var] | None) -> set[str]:
+    """The coefficients owning the rules ``moved`` (`_rule_owners`; None: every parameter and factor)."""
+    return {*d.graph.params, *d.factors} if moved is None else {o for v in moved for o in _rule_owners(d.graph, v)}
 
 
 def _bound_by(solution: dict[Var, Fraction], requested: tuple[Desideratum, ...], without) -> dict[str, frozenset[Var]]:
@@ -6284,9 +6294,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     sampling boundary that was checked before they are returned. ``bound`` receives the joint rays' binding records
     (`Derivation.ray_binding`, with their openings) of the solves the returned rules come from: a component kept at the
     per-axis product, or re-solved with its inits held, drops those its solves made, a variable kept at its product its
-    own."""
+    own; ``unmet`` the rays among those solves kept at the order's point."""
     envelopes, sampled, unchecked = {}, {}, []
     records = []        # (the ray's axes, its inits held, its binding record) of each enforced ray solve
+    left = []           # (axes, inits held, label, `Unresolved`) of each ray kept at the order's point
     discarded: list[tuple[frozenset, bool]] = []      # the components (axes, inits held) whose solves are not returned
     rejected: set[Var] = set()       # the variables kept at their products after their components were fitted
     candidates = [v for v in order if v.kind in RULE_KINDS]
@@ -6310,10 +6321,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             base = stability + mandatory(w)
             try:
-                enforced, opening = _necessary_retry(
+                enforced, at_bound, opening = _necessary_retry(
                     lambda asked: _solve_axis(rows, variables, order, w, pins(w, hold), base + asked),
                     lambda asked: _probe(rows, variables, order, w, pins(w, hold), base + asked), desiderata)
-                offered = desiderata(opening is not None)
+                offered = desiderata(at_bound)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 opening = None if opening is None else _left_open(opening, e, {"t": Fraction(1)})
                 failing = violated(e, {"t": Fraction(1)}, () if opening is None else opening.items)
@@ -6325,15 +6336,15 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                             ray, w, enforced, found, opening if opening is not None and opening.items else None)))
                     solution, d = enforced, e
                 else:
-                    fallback = Unresolved(_still_violates(failing), _moved_rules(enforced, solution))
+                    fallback = Unresolved(_still_violates(failing), _moved_rules(enforced, solution) or None)
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if conflicts is not None:
                         conflicts[ray] = describe(error, w, desiderata(True))
                 else:
                     fallback = Unresolved(f"order solution kept: {_reason(error)}{NOT_SHOWN}", None)
-            if fallback is not None and unmet is not None:
-                unmet[ray] = fallback
+            if fallback is not None:
+                left.append((frozenset(a for a, x in w.items() if x), hold, ray, fallback))
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
         def returned(point: dict) -> bool:      # on the rule variables only
             return all(point[v] == solution[v] for v in variables if v.kind in RULE_KINDS and v in point)
@@ -6506,11 +6517,17 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             sampled[str(v)] = Verdict(Checked.SAMPLED, _rule_owners(graph, v),
                                       f"{v}: composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                       f"{envelope}; {provenance}", v)
+    def returned_from(along, hold) -> bool:      # the returned rules come from this ray's solve
+        return not any(along <= comp and hold == h for comp, h in discarded)
+
     for along, hold, record in records:
-        if bound is not None and not any(along <= comp and hold == h for comp, h in discarded):
+        if bound is not None and returned_from(along, hold):
             kept = {family: moved - rejected for family, moved in record.moved.items() if moved - rejected}
-            if kept or record.opening is not None:
-                bound.append(record._replace(moved=kept))
+            opening = record.opening and record.opening._replace(moved=record.opening.moved - rejected)
+            if kept or opening is not None:
+                bound.append(record._replace(moved=kept, opening=opening))
+    if unmet is not None:
+        unmet.update({ray: unresolved for along, hold, ray, unresolved in left if returned_from(along, hold)})
     return envelopes, sampled, unchecked, floated_inits
 
 

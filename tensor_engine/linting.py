@@ -241,7 +241,7 @@ def _conflicts(derivation) -> list[Finding]:
 
 def _unresolved(derivation) -> list[Finding]:
     """Rays whose coefficients keep the order's point, which fails a desideratum enforcement could not settle; on the
-    coefficients the enforced point moved (with none: every one, named by none)."""
+    coefficients the enforced point moved (with no enforced point: every one)."""
     return [Finding("unresolved", _owners(derivation, unresolved.moved), unresolved.why,
                     f"the order's point kept on the ray {ray}",
                     "change the structure so the enforced point settles, or drop a desideratum "
@@ -265,8 +265,8 @@ def _conditional(derivation) -> list[Finding]:
 
 
 def _owners(derivation, moved) -> tuple[str, ...]:
-    """The coefficient owners of the rule variables ``moved`` (None: none named)."""
-    return () if moved is None else tuple(sorted({o for v in moved for o in solve._rule_owners(derivation.graph, v)}))
+    """The coefficient owners of the rule variables ``moved`` (None: every one, `solve._moved_owners`)."""
+    return tuple(sorted(solve._moved_owners(derivation, moved)))
 
 
 def _vanishing(graph, derivation) -> list[Finding]:

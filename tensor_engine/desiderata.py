@@ -135,11 +135,6 @@ class Desideratum:
         return Desideratum(family, tuple(a for term in witness.terms or witness.rest for a in form(term)), why,
                            witness=witness, form=form, subject=subject, upper=not witness.terms)
 
-    @property
-    def origin(self):
-        """What identifies it across pruning's rewrites of its alternatives (`solve.Build.asked`)."""
-        return self.family, self.why, self.witness, self.form
-
     def __post_init__(self):
         if self.family not in WITNESSED:
             return
