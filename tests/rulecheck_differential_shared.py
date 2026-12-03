@@ -984,7 +984,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
         # a symbolic re-run (`attainment.Symbolic`, e.g. solve's role typing) reads no concrete scales: no query
-        if only is not None and only != (fn, op.kind) or attribution() is not None:
+        if (only is not None and only != (fn, op.kind)) or attribution() is not None:
             return
 
         def compute():

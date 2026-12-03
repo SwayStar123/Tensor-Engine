@@ -713,10 +713,9 @@ def _delta_roles(unattained: Unattained, op: Op, xs, change, live, frozen, ctx, 
     operands = rules.operands(op)
     inputs = operand_names(op)
     same = rule_memo.token(ctx.assumptions)
-    # Project onto the same minimum variables without changing the LP being classified.
+    # Project onto the same minimum variables without changing the LP being classified; its previous-solve reads are
+    # recorded (`_Recorded`): they decide the typing
     projection = _scratch(ctx, ctx.exact) if isinstance(ctx, _LPContext) else ctx
-    if isinstance(projection, _LPContext):
-        projection.known = dict(dict.items(ctx.known))
 
     def project(t, values):
         value = concrete(t, values)
@@ -734,6 +733,13 @@ def _delta_roles(unattained: Unattained, op: Op, xs, change, live, frozen, ctx, 
     deviations = {(i, axis): value for (t, axis), value in ctx.deviations.items()
                   for i, operand in enumerate(operands) if t is operand}
     deviating = {key: value is None for key, value in deviations.items()}
+    # the symbol dev<input> names no axis: valued only where the input deviates along one axis (else it stays unvalued
+    # and `concrete` refuses the term)
+    along = {}
+    for (i, _), value in deviations.items():
+        if value is not None:
+            along.setdefault(f"dev{inputs[i]}", []).append(value)
+    read_deviations = {name: values[0] for name, values in along.items() if len(values) == 1}
     calls = []
     for c in CHANNELS:
         p = live if c == Channel.SHARED else frozen
@@ -749,8 +755,7 @@ def _delta_roles(unattained: Unattained, op: Op, xs, change, live, frozen, ctx, 
             continue
         values = {f"x{n}": x for n, x in zip(inputs, xs)}
         values.update({f"dx{n}": change[t][c] for n, t in zip(inputs, operands) if change[t][c] is not None})
-        # a rule reads a deviation along its copy axes whatever the call's deviation axis (`nondegeneracy._call`)
-        values.update({f"dev{inputs[i]}": value for (i, _), value in deviations.items() if value is not None})
+        values.update(read_deviations)
         values.update(params)
         if any(SYM + "factor" in f.term.axes for f in found):
             values["factor"] = ctx.factor(op)
