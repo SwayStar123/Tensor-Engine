@@ -2300,6 +2300,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
 - **A rank-one norm at a kurtosis refuses tied coordinates (2026-12-03, O17 b).** `KURTOSIS_NORM` read a side's
-  squares as uncorrelated whatever its law declared; a rows' atom, a row law, a gate, a latent's value or a
-  covariance along fixed axes (`step_constants._tied`) now refuses that side. `spectral_law.moment_bounds` is the
-  second moment itself at p = 2.
+  squares as uncorrelated whatever its law declared; a scale its coordinates share (a rows' atom, rows of a shared
+  scale, a gate) or a covariance along fixed axes (`step_constants._tied`) now refuses that side, and a signal
+  times a gated tensor carries the gate (`product_stat`). A fixed norm or a latent's value only lowers the
+  variance: read. `spectral_law.moment_bounds` is the second moment itself at p = 2.
