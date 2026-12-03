@@ -327,15 +327,20 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
     """A trace at a fixed length of 16 tokens with a runtime-only sequence axis (`Graph.blind_axes`): its extents' law
     was established along the traced widths only (`Graph.extent_axes`), so a derivation along width reads it, and a ray
     along that axis, alone (where no recorded exponent moves) or with width, or along an axis the trace never named,
-    refuses rather than read the fixed length where the square causal backward reads T^-1."""
+    refuses rather than read the fixed length where the square causal backward reads T^-1. The run's axes (batch,
+    tokens) move no position count and a zero rate moves nothing: those rays read it. A builder's graph declares its
+    own extents (`Graph.extent_axes` None): a ray along its sequence reads them."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     graph = _traced_gpt(lambda w: 16, scale_bases={"seq": 16}).graph
     along_width = derive(graph.along({"width": Fraction(1)}))
     assert {op.attrs["keys"] for op in along_width.graph.ops if op.kind == "softmax"} == {ONE}
+    for rates in ({"batch": 1}, {"tokens": 1}, {"width": 1, "seq": 0}):
+        graph.along({axis: Fraction(rate) for axis, rate in rates.items()})
     for rates in ({"seq": 1}, {"width": 1, "seq": 1}, {"heads": 1}):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             graph.along({axis: Fraction(rate) for axis, rate in rates.items()})
+    assert _shaped(Mono.of(seq=1)).along({"seq": Fraction(1)}).extent_axes is None
 
 
 @pytest.mark.parametrize("tokens, stacks, established", [(lambda d: 16, None, True), (lambda d: 16 * d, None, False),
@@ -344,9 +349,10 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
 def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, established):
     """A GPT traced along width and depth: a found stack is built at a second depth, and its extents' law holds along
     depth only where that build executed every shape of the base's (16 tokens at any depth); 16 tokens per block, or a
-    declared stack (never built deeper), leave it unestablished and a depth ray refuses, where a fixed count would read
-    the square causal backward's T^-1 as constant."""
+    declared stack (never built deeper), leave it unestablished and a depth ray refuses, as does a derivation over the
+    graph's own axes, where a fixed count would read the square causal backward's T^-1 as constant."""
     from tensor_engine.errors import DerivationError
+    from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
     from tensor_engine.model_zoo.torch_models import GPT
     if stacks is None:
@@ -364,6 +370,8 @@ def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, s
     else:
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({"depth": Fraction(1)})
+        with pytest.raises(DerivationError, match="along which no trace established them"):
+            derive(traced.graph)        # the graph's own axes: depth among them
     assert ("depth" in traced.graph.extent_axes) == established
 
 

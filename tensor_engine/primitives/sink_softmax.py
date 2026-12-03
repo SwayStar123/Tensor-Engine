@@ -58,7 +58,8 @@ SINK_RANGE = Stated(
     "a sink logit within a bound independent of the scaling axes of every visible score of its rows (|b - s_k| <= 2M): "
     "every p_sink and p_k is then within e^{+-2M} of 1/(K + 1), as every sink reading needs, at any count "
     "(claims.SOFTMAX_ROW_COUNT `causal_sink_rows`, `causal_sink_noise`, `causal_sink_mean`). A bounded score spread "
-    "does not give it: K visible scores log T below the sink give p_k = 1/(K + T), T^-1 at fixed K (at K = T, p_sink = 1/2)",
+    "does not give it: K visible scores log T below the sink give p_k = 1/(K + T), T^-1 at fixed K (p_sink = 1/2 at "
+    "K = T)",
     consequence=("softmax_row_count", "sink_softmax_normalisation"))
 
 

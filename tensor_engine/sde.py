@@ -18,7 +18,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import Mono, is_mono
+from .exponents import RUN_AXES, Mono, is_mono
 from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
@@ -544,7 +544,7 @@ class ScheduleExponents:
     @property
     def axes(self) -> frozenset[str]:
         """The axes its exponents move along: batch, tokens and the exposure's."""
-        return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
+        return RUN_AXES | self.exposure.scale.axes
 
 
 def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple[Fraction, Fraction] | None:
@@ -1072,7 +1072,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None
     for moment, declared, default in (("first", clocks.first, default_clocks.first),
                                       ("second", clocks.second, default_clocks.second)):
-        if declared.axes - {"batch", "tokens"}:
+        if declared.axes - RUN_AXES:
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} may scale only with batch and tokens")
         if (declared == Mono()) != (default == Mono()):
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
@@ -1080,7 +1080,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     orders = clocks.orders
     if memory is MemoryClass.HYBRID and not data.keeps_second_moment:
         raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
-    if scale.displacement.axes - {"batch", "tokens"}:
+    if scale.displacement.axes - RUN_AXES:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
     tokens = D + exposure.scale

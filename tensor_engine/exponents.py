@@ -22,6 +22,8 @@ Number = Union[int, Fraction, str]
 
 # Short names used when printing exponents.
 AXIS_SYMBOLS = {"width": "n", "depth": "L", "batch": "B", "tokens": "D"}
+# the training run's axes: the step's batch and the run's tokens (`sde`), neither a model size nor a position count
+RUN_AXES = frozenset({"batch", "tokens"})
 
 
 ZERO = Fraction(0)

@@ -670,8 +670,9 @@ ASSUMPTION_DISPOSITIONS = {
                                        "unverified and its error bound eps_K is not derived"),
     "declared causal extents": ("conditional modelling assumption — the power law a trace fitted to the extents it "
                                 "executed (`frontend`) where the graph's index maps do not carry them through its "
-                                "layout reshapes; a ray along an axis the trace did not build along (`Graph.extent_axes`), "
-                                "or an extent left stale on the finished graph, refuses (`softmax.check_rows`)"),
+                                "layout reshapes; a ray along an axis the trace did not build along "
+                                "(`Graph.extent_axes`), or an extent left stale on the finished graph, refuses "
+                                "(`softmax.check_rows`)"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "sink logit range": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (viii), (ix), (xi) bound a "
                          "causal sink row's change and its sink gradient's parts at their aggregates; rows "

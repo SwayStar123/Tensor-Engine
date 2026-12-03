@@ -90,7 +90,7 @@ from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, joint, moved
+from .exponents import ONE, RUN_AXES, Envelope, Mono, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, call_key, identity_root, node_argument, op_key, overwritten, returns_input, size_read,
@@ -1642,8 +1642,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             raise ValueError("an effective batch needs one traced batch extent, the inputs have "
                              f"{sorted(builder.batch_extents)}")
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
-    builder.g.blind_axes = frozenset(extra_bases) - {"batch", "tokens"}     # tokens: the run's, not a step's
-    builder.g.extent_axes = frozenset(base) - set(stacks.values()) | (set(deeper) - reshaped) | {"batch", "tokens"}
+    builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
+    builder.g.extent_axes = frozenset(base) - set(stacks.values()) | (set(deeper) - reshaped) | RUN_AXES
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -1802,8 +1802,8 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
 
 
 def _shapes_changed(base: Mapping[str, Any], deeper: Mapping[str, Any]) -> bool:
-    """Whether a deeper build's record (`_canonical`) holds a value of the base build's at another shape: the extents'
-    laws are then not constant along its depth."""
+    """Whether a value both builds' records (`_canonical`) name has another shape in the deeper one: the extents' laws
+    are then not constant along its depth."""
     return any(isinstance(value, torch.Tensor) and isinstance(deeper.get(name), torch.Tensor)
                and deeper[name].shape != value.shape for name, value in base.items())
 

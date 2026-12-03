@@ -90,9 +90,9 @@ def causal_rows(attrs) -> bool:
 DECLARED_EXTENTS = Stated(
     "declared causal extents",
     "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
-    "a trace's power law, over its swept axes, of the sizes its scores executed at (`frontend`), constant along a "
-    "stack whose deeper build executed every shape unchanged; along any other axis it refuses (`check_rows`). A graph "
-    "builder's declaration is its own law, unchecked",
+    "a trace's power law of the sizes its scores executed at (`frontend`), fitted along its swept axes and constant "
+    "along a stack whose deeper build executed every shape unchanged; a ray along any other axis refuses "
+    "(`check_rows`). A graph builder's declaration is its own law, unchecked",
     consequence=("softmax_row_count",))
 
 

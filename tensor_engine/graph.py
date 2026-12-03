@@ -750,7 +750,8 @@ class Graph:
             g.blind_axes - set(rates))
         if g.extent_axes is not None:
             moved = {a for a, rate in rates.items() if rate}
-            g.extent_axes = (frozenset({axis}) if moved <= g.extent_axes else frozenset()) | (g.extent_axes - set(rates))
+            kept = g.extent_axes - set(rates)
+            g.extent_axes = kept | {axis} if moved <= g.extent_axes else kept
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
