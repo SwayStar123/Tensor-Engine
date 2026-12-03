@@ -37,11 +37,11 @@ weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 se
 - Interventions: logit init x 0.1 removes the factor's slope, seq 64 and base width 512 move it as predicted, ratios
   (16, 32, 64) near 0.
 - Refused, each with a test: logits another op reads (their gradient is no longer the softmax's backward), weights p
-  the loss reads directly or anything but a matrix use W p reads (their cotangent then depends on p), a weight another use
-  reads (tied logits measure -0.15 / -0.17 for the untied law's -0.34 / -0.47), a weight not stored as members x one
-  fan-in dim, an input not Gaussian at init, uses per step growing with the axis, a step not the transform's raw one,
-  a slope above the SE bound. The cotangent's Gaussian law, independent of p, is stated, not checked: a matrix
-  readout is not refused, though its cotangent depends on p through its logits.
+  the loss reads directly or anything but a matrix use W p reads (their cotangent then depends on p), a weight
+  another use reads (tied logits measure -0.15 / -0.17 for the untied law's -0.34 / -0.47), a weight not stored as
+  members x one fan-in dim, an input not Gaussian at init, uses per step growing with the axis, a step not the
+  transform's raw one, a slope above the SE bound. The cotangent's Gaussian law, independent of p, is stated, not
+  checked: a matrix readout is not refused, though its cotangent depends on p through its logits.
 
 Scope: the feature softmax's own-step change factor only. The DeepSeek-V4.1 replica's router width slope does not share
 this cause: its router scores are sqrt(softplus) with a top-k, no softmax on its change row (separate PR).

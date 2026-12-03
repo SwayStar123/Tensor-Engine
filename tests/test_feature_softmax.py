@@ -810,7 +810,8 @@ def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeyp
 def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_step():
     """`frozen_input_router`'s own step is its whole step, but its readout's cross-entropy makes the weights' cotangent
     depend on p, against `OWN_CHANGE_LAW`: `sharpness_deviation` attaches no change offset there (its forward is fixed,
-    so nothing), nor on `joint_router` (the forward's alone); `change_factor` still evaluates the own-step law."""
+    so nothing), nor on `joint_router` (the forward's alone), and nothing else reads `change_factor`, which still
+    evaluates the own-step law."""
     kwargs = {"ratios": (1, 2, 4), **SETTINGS}
     assert sharpness_deviation(frozen_input_router(), ADAM, "p", "width", **kwargs) == ()
     assert [d.quantity for d in sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)] == ["forward"]
@@ -837,7 +838,7 @@ def test_a_sweep_that_moves_no_size_of_the_change_factor_derives_no_offset():
                 "seq": 16}
     assert change_factor(_fixed_sizes_router(), ADAM, "p", "width", **settings) is None
     assert sharpness_deviation(_fixed_sizes_router(), ADAM, "p", "width", **settings) == ()
-    with pytest.raises(DerivationError, match="own step is not derived"):
+    with pytest.raises(DerivationError, match="its input is not Gaussian at init"):
         change_factor(_fixed_sizes_router(Mono.of(width=1)), ADAM, "p", "width", **settings)
 
 
