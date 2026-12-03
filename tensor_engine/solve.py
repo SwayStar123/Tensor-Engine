@@ -5149,7 +5149,7 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.coupled = {}
         # the joint solutions are discarded, and what they moved with them; what they record of a point stays, where the
         # product takes it (`_at_returned_rules`)
-        d.ray_binding = [record._replace(moved={}, opening=record.opening and record.opening._replace(
+        d.ray_binding = [record._replace(moved={}, opening=None if record.opening is None else record.opening._replace(
             moved=frozenset())) for record in d.ray_binding]
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",

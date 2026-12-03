@@ -6,10 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import ADAM, derive_for, lint, parameterize, solve
+from tensor_engine import ADAM, Graph, Mono, derive_for, lint, parameterize, solve
 from tensor_engine.bound_types import lower, upper_only
-from tensor_engine.desiderata import Below, Desideratum
+from tensor_engine.desiderata import Below, Desideratum, violates
+from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import ONE, Affine, Var
+from tensor_engine.graph import Param
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.solve import _in_stream
 from tests.test_tied_head_gauge import shared_free
 
 
@@ -186,8 +190,6 @@ def test_rows_pruned_from_the_necessary_system_are_still_checked_at_it(monkeypat
     upper-only term at 0. The witnessed forms are infeasible; the necessary forms are tautological, so pruned from
     the LP, whose point is (0, -a, -a): y and z are met only at their bound. The exact check reads them there (their
     unpruned identities), so the retry's point is returned, with y and z conditional."""
-    from tensor_engine import Graph, Mono
-    from tensor_engine.graph import Param
     graph = Graph()
     mu = {name: Var("mu", name) for name in "xyz"}
     rows = [(Affine(Mono(), ((v, Fraction(1)),)), f"{v} <= 0") for v in mu.values()]
@@ -234,8 +236,6 @@ def test_rows_pruned_from_the_necessary_system_are_still_checked_at_it(monkeypat
 def test_a_read_with_no_attained_scale_is_checked_at_its_upper_bound():
     """An enforced read no attained alternative reaches still has a necessary condition: its upper bound falling below
     the threshold violates it, so the order's point cannot pass on it."""
-    from tensor_engine import Graph, Mono
-    from tensor_engine.desiderata import violates
 
     class Unattained:
         enforced = True
@@ -256,8 +256,6 @@ def test_the_orders_point_meeting_a_row_only_at_its_bound_opens_it(monkeypatch, 
     """A non-lazy row no witnessed term reaches (w's own change, an upper bound at its threshold) is met by the
     order's point only where that bound is reached: checked there on every ray, the point is kept and the row opened
     (moving no rule), so the premise and lint report it."""
-    from tensor_engine import Graph, Mono
-    from tensor_engine.graph import Param
     graph = Graph()
     graph.params["w"] = Param("w", ())
     mu, sigma = Var("mu", "w"), Var("sigma", "w")
@@ -303,7 +301,6 @@ def test_a_joint_rays_failure_describes_the_returned_rules_only_where_they_take_
     """A joint ray kept at the order's point (`RayBinding.unresolved`) describes the returned rules only where they
     take that point: the coupled rules failing their evaluation, the per-axis product is returned, the joint solves'
     bindings are dropped, and their failure records kept only where the product takes their point."""
-    from tensor_engine.errors import ScaleTooComplex
     d = derive_for(shared_free(ONE), ADAM, init={"W_s": ONE})
     assert not d.coupled_unmet
     rates = {axis: Fraction(1) for axis in d.graph.scaling_axes}
@@ -311,8 +308,9 @@ def test_a_joint_rays_failure_describes_the_returned_rules_only_where_they_take_
     v = Var("mu", name)
     kept, off = {v: d.params[name].mu.at(rates)}, {v: d.params[name].mu.at(rates) + 1}
     unresolved = solve.Unresolved("order solution kept: the enforced solution still violates nondegenerate", None)
-    d.ray_binding = [solve.RayBinding("taken", rates, kept, {"non_lazy": frozenset({v})}, None, unresolved),
-                     solve.RayBinding("not taken", rates, off, {}, None, unresolved)]
+    opening = solve.Opening((_row("x").at_bound,), frozenset({v}))
+    d.ray_binding = [solve.RayBinding("taken", rates, kept, {"non_lazy": frozenset({v})}, opening, unresolved),
+                     solve.RayBinding("not taken", rates, off, {}, opening, unresolved)]
     d.coupled = {str(v): SimpleNamespace(owners=(name,))}     # fitted rules, which fail their evaluation
 
     def fails(*args, **kwargs):
@@ -321,16 +319,13 @@ def test_a_joint_rays_failure_describes_the_returned_rules_only_where_they_take_
     monkeypatch.setattr(solve, "_evaluated", fails)
     solve._at_returned_rules(d.graph, d)
     assert not d.coupled and d.coupled_unmet == {"taken": unresolved}
-    assert "non_lazy" not in d.bound     # the discarded joint solve bound nothing the product returns
+    assert d.opened["taken"] == opening._replace(moved=frozenset()) and "not taken" not in d.opened
+    assert "non_lazy" not in d.bound     # the discarded joint solve moved nothing the product returns
 
 
 def test_an_exempt_tensors_opened_row_is_checked_at_its_change_bounds():
     """An `exempt` tensor (no witnessed term reaches its change) is read by no desideratum, unless its non-lazy row is
     opened: then at its change bounds, as every other tensor's, so a bound below its natural scale violates it."""
-    from tensor_engine import Mono
-    from tensor_engine.desiderata import violates
-    from tensor_engine.model_zoo.models import mlp
-    from tensor_engine.solve import _in_stream
     graph = mlp()
     name = next(t.name for t in graph.tensors.values() if t.producer is not None and not _in_stream(t.producer))
     names = [t.name for t in graph.tensors.values()]
