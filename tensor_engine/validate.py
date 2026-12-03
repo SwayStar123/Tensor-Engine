@@ -4569,10 +4569,10 @@ class UserModule:
 
     def _recorded(self, seed: int, backward: bool, dtype: torch.dtype | None = None) -> tuple | str:
         """(a fresh instance at ``seed`` (or the ``instance``) run on its example, cast to ``dtype`` (None: as built),
-        its recorder, the marker multipliers it ran with); with ``backward`` the mean loss's backward has run (`_ModuleRecorder.loss`;
-        why not, where its loss is not located) and every node keeps its value (`_ModuleRecorder.rerun`). Why not,
-        where the frontend refuses the instance (`Traced.init_`) or eval mode changes what it checked
-        (`_checked_mode`)."""
+        its recorder, the marker multipliers it ran with); with ``backward`` the mean loss's backward has run
+        (`_ModuleRecorder.loss`; why not, where its loss is not located) and every node keeps its value
+        (`_ModuleRecorder.rerun`). Why not, where the frontend refuses the instance (`Traced.init_`) or eval mode
+        changes what it checked (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
         if self.instance is not None and (seed or dtype is not None):
@@ -4907,8 +4907,9 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked at the build ``model`` executes (`premise_readings` reads it at the
     base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of
-    its derived bound H* to the largest executed |logit| (inf for zero logits), then the stream values its premise places (`_premised_values`):
-    held where every one is at least 1; ``failures`` names the side that fails. A non-finite logit raises."""
+    its derived bound H* to the largest executed |logit| (inf for zero logits), then the stream values its premise
+    places (`_premised_values`): held where every one is at least 1; ``failures`` names the side that fails. A
+    non-finite logit raises."""
     graph = model.derivation.graph
     bounds: dict = {}       # a Sinkhorn under several premises (streams of other depths) is held to the tightest
     for p in (p for found in _premised(model.derivation).values() for p in found if p.check == SINKHORN_RANGE_CHECK):

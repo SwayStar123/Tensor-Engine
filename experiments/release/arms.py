@@ -177,7 +177,8 @@ def premises_confirmed(cfg, model, data=None, device="cpu", param_dtype=None
     windows = ("the traced example (no data law: law-free ops only)" if data is None else
                f"the run's first {len(data)} training windows in its order")
     path = ", ".join([f"on {device}", *(["under BF16 autocast"] if torch.device(device).type == "cuda" else []),
-                      *([f"parameters in {param_dtype}"] if param_dtype is not None else []),
+                      *([f"parameters in {param_dtype} (not FSDP's cast of each block's inputs: the traced graph "
+                         "keeps no block hooks)"] if param_dtype is not None else []),
                       "through the traced reference executors"])
     evidence = (f"at init, on {windows}, {path}: this run's draw (seed {cfg.seed}"
                 f"{', nested' if cfg.nested_init else ''}) at {target_scale(cfg)}, base values also on the base build "

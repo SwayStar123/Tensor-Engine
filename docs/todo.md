@@ -315,15 +315,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (claims.POOLED_BASE_LOWER); every DeepSeek-V4.1 norm is located given its premises (findings 2026-12-02). The release
     harness confirms them at init on the run's own draw and first windows, base values at the base build and the
     target (`validate.premise_readings`, `arms.premises_confirmed`): no premise is shown past those windows or init.
-    Open: (b) a norm's
-    lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 /
-    (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which retires `upstream floored
-    rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at execution without
-    `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on #548: base 1.0
-    EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base values read init
-    constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its own and a unit
-    gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before placing
-    locations from them (findings 2026-12-01).
+    Open: (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E
+    m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
+    retires `upstream floored rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at
+    execution without `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on
+    #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
+    values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
+    own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
+    placing locations from them (findings 2026-12-01).
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
     constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
