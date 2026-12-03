@@ -906,13 +906,22 @@ def arms_stated(stated: dict) -> str:
     return "".join(f"; {arm} stated: {', '.join(names)}" for arm, names in stated.items() if names)
 
 
-def unstated_arms(result: dict) -> list[str]:
-    """The gated arms (`ARMS` and ``result``'s ``gated``) a published result's ``arms_stated`` gives no list of names:
-    what a pass of theirs rests on is unknown."""
-    stated, gated = (value if isinstance(value, dict) else {}
-                     for value in (result.get("arms_stated"), result.get("gated")))
-    return [arm for arm in dict.fromkeys((*ARMS, *gated))
-            if not (isinstance(stated.get(arm), list) and all(isinstance(name, str) for name in stated[arm]))]
+def result_invalid(result: dict) -> list[str]:
+    """Why a published result's ``gated`` and ``arms_stated`` are not what `main` writes (empty when valid): ``gated``
+    maps every arm of `ARMS` to a non-empty list of tensor names, ``arms_stated`` every gated arm to a list of names
+    and states nothing for an arm not gated."""
+    gated, stated = result.get("gated"), result.get("arms_stated")
+    reasons = [f"{field} is {value!r}, not a map from each arm to its list of names"
+               for field, value in (("gated", gated), ("arms_stated", stated)) if not isinstance(value, dict)]
+    gated, stated = (value if isinstance(value, dict) else {} for value in (gated, stated))
+    reasons += [f"{field}[{arm!r}] is {names!r}, not a list of names"
+                for field, mapping in (("gated", gated), ("arms_stated", stated)) for arm, names in mapping.items()
+                if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
+    reasons += [f"gated has no tensors for arm {arm!r}" for arm in ARMS if not gated.get(arm)]
+    reasons += [f"arms_stated has no list of names for gated arm {arm!r}"
+                for arm in dict.fromkeys((*ARMS, *gated)) if arm not in stated]
+    return reasons + [f"arms_stated states for {arm!r}, which is not a gated arm" for arm in stated
+                      if arm not in ARMS and arm not in gated]
 
 
 def row_law(reached) -> tuple:
@@ -1509,9 +1518,8 @@ def main() -> int:
     output = Path(args.out)
     if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
         published = json.loads(output.read_text())
-        if unstated := unstated_arms(published):
-            parser.error(f"{output} states nothing for its arms {unstated} (`arm_stated`): it is not a complete "
-                         "result; remove it to rerun")
+        if invalid := result_invalid(published):
+            parser.error(f"{output} is not a complete result ({'; '.join(invalid)}); remove it to rerun")
         return _exit_code(published["verdict"], published["skip_conformance"])
     widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
     if args.gate and args.arch in LOOKS_PENDING:
