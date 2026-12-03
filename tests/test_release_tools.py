@@ -756,7 +756,8 @@ GATED_INVALID = [
     (None, "gated is None, not a map from each arm to its list of names"),
     (3, "gated is 3, not a map from each arm to its list of names"),
     ({"sp": 3, "mup": ["out.weight"], "engine": ["out.weight"]}, "gated['sp'] is 3, not a list of names"),
-    ({"sp": ["t"], "mup": ["t"], "engine": [["out.weight"]]}, "gated['engine'] is [['out.weight']], not a list of names"),
+    ({"sp": ["t"], "mup": ["t"], "engine": [["out.weight"]]},
+     "gated['engine'] is [['out.weight']], not a list of names"),
     ({"sp": ["t"], "mup": ["t"]}, "gated has no list for arm 'engine'")]
 
 
