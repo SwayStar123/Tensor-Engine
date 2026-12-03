@@ -613,7 +613,8 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, rat
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
     offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
-    includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side."""
+    includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side (the
+    bound's: 1/2 below its measured slope)."""
     rows = _joint_router_rows(optimizer, "width", ratios)
     checks = [rows["forward", "p"], rows["delta", "p"]]
     if ratios == (1, 2, 4):
@@ -621,19 +622,20 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, rat
     assert checks[0].expected.derived and checks[0].side is None, checks
     assert checks[1].expected is None and checks[1].side == UPPER, checks
     assert gate(checks, SMALL_SIZES) == ([], []), checks
-    for c in checks:
-        for shift in (0.5, -0.5) if c.side is None else (-0.5,):
+    for c in checks:     # the upper bound's exponent 1/2 below its measured slope
+        for shift in (0.5, -0.5) if c.side is None else (c.error - 0.5,):
             assert fired([replace(c, engine=c.engine + shift)], SMALL_SIZES), (c, shift)
 
 
-@pytest.mark.parametrize("axis", ["width", "ray"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_change_factor_under_the_logits_own_step_matches_its_law_on_the_shipped_ops(optimizer, axis):
+def test_the_change_factor_under_the_logits_own_step_matches_its_law_on_the_shipped_ops(optimizer):
     """`OWN_CHANGE_LAW` on the shipped path: one step of the logits' weight alone moves `joint_router`'s change factor
-    along the width and the mixed ray by the derived slope, within the band of the seeds' spread and the quadrature's
-    SE, no finite-size allowance (`softmax_change_audit`; its plants: the self term dropped, a step not following its
-    gradient)."""
-    assert not audit.own_change_misses(optimizer, axis), audit.measured(optimizer, axis)
+    along the width by the derived slope, within the band of the seeds' spread and the quadrature's SE, no finite-size
+    allowance (`softmax_change_audit`; its plants: the self term dropped, a step not following its gradient). On the
+    mixed ray the input's init law is not classified (`provenance.grows` reads the width), so the law is refused."""
+    assert not audit.own_change_misses(optimizer), audit.measured(optimizer)
+    with pytest.raises(DerivationError, match="its input is not Gaussian at init"):
+        audit.own_change_misses(optimizer, "ray")
 
 
 def fed_router(logits_input: bool, members) -> Graph:

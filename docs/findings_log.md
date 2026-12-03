@@ -23,6 +23,8 @@ weight stepped alone on the shipped path (`tests/softmax_change_audit.py`, 24 se
 | Muon, ray | +0.432 (0.006) | +0.482 ± 0.030 | 1.6 SE |
 
 - Muon sits 1.6 SE above the law on both axes: not a miss at 24 seeds, not excluded either.
+- The ray rows are an executed check, not a test: the law now refuses an input whose init law the engine does not
+  classify as Gaussian, and `provenance` classifies laws along the width only, so it refuses the ray's graph.
 - The whole step's `delta p` also carries the propagated part (the logits' input changing through the fixed weight),
   whose share and law are not derived. So the change row carries the own-step factor only where nothing upstream of
   the logits' input steps (`sharpness_deviation`); `joint_router`'s embedding steps, so its rows stay as before: the
