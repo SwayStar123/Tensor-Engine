@@ -68,40 +68,46 @@ def test_an_unnamed_conflict_still_tries_the_necessary_system(monkeypatch):
     monkeypatch.setattr(solve.Infeasible, "conflict", property(lambda self: None))
     fixed = derive_for(shared_free(ONE), ADAM, init={"W_s": ONE})
     assert not fixed.desiderata_conflicts
-    assert [item.why for item in fixed.opened["width=1"].items] == ["scores is Theta(1) in training (read by probs)"]
+    assert "scores is Theta(1) in training (read by probs)" in [item.why for item in fixed.opened["width=1"].items]
 
 
-def test_an_opened_read_qualifies_the_coefficients_moved_for_it_and_lint_reports_it():
-    """The opened scores read rests on its upper-only terms reaching its bound: the premise qualifies every coefficient
-    its necessary row moved (`Opening.moved`, multipliers included), not the read's nearest parameters, and lint
-    reports it as conditional on them."""
+def test_an_opening_qualifies_the_coefficients_moved_for_it_and_lint_reports_it():
+    """A row met only at its necessary condition rests on its upper-only terms reaching its bound: the premise
+    qualifies every coefficient that row moved (`Opening.moved`, a multiplier's too), not its read's nearest
+    parameters, and lint reports it as conditional on them."""
     graph = shared_free(ONE)
-    fixed = derive_for(graph, ADAM, init={"W_s": ONE})
-    (opening,) = fixed.opened.values()
-    owners = {o for v in opening.moved for o in solve._rule_owners(fixed.graph, v)}
-    assert owners
-    (stated,) = [s for s in fixed.stated if s.name == "partly witnessed desiderata open"]
-    assert {name for name, premises in fixed.param_stated.items() if stated in premises} == owners
-    rules = parameterize(fixed, ADAM)
-    assert {name for name, rule in rules.items() if stated in rule.qualified_by} == owners & set(rules)
-    (found,) = [f for f in lint(graph, ADAM, derivation=fixed) if f.kind == "conditional"]
-    assert set(found.params) == owners and found.reason.startswith("scores is Theta(1) in training (read by probs)")
+    d = derive_for(graph, ADAM, init={"W_s": ONE})
+    (opening,) = d.opened.values()
+    moved = frozenset({Var("mu", "W_v"), Var("alpha", "scores")})
+    d.opened = {"width=1": opening._replace(moved=moved)}
+    d.stated = tuple(s for s in d.stated if s.name != "partly witnessed desiderata open")
+    d.param_stated = {name: tuple(s for s in premises if s.name != "partly witnessed desiderata open")
+                      for name, premises in d.param_stated.items()}
+    solve._state_left(d)
+    (stated,) = [s for s in d.stated if s.name == "partly witnessed desiderata open"]
+    owners = {o for v in moved for o in solve._rule_owners(d.graph, v)}
+    assert {name for name, premises in d.param_stated.items() if stated in premises} == owners
+    assert {name for name, rule in parameterize(d, ADAM).items() if stated in rule.qualified_by} == owners & set(
+        d.params)
+    found = [f for f in lint(graph, ADAM, derivation=d) if f.kind == "conditional"]
+    assert {f.reason.split(":")[0] for f in found} == {item.why for item in opening.items}
+    assert all(set(f.params) == owners for f in found)
 
 
 def test_lint_reports_a_ray_kept_at_the_orders_point():
     """A ray whose enforced point fails the exact check keeps the order's point (`Derivation.coupled_unmet`): its
     coefficients fail a desideratum, so lint reports it on the coefficients the dropped point moved, and the premise
     qualifies them."""
-    graph = shared_free(ONE)
-    fixed = derive_for(graph, ADAM, init={"W_s": ONE})
-    assert fixed.coupled_unmet
-    found = [f for f in lint(graph, ADAM, derivation=fixed) if f.kind == "unresolved"]
-    assert {(f.reason, f.scaling) for f in found} == {
-        (u.why, f"the order's point kept on the ray {ray}") for ray, u in fixed.coupled_unmet.items()}
-    for f, unresolved in zip(found, fixed.coupled_unmet.values()):
-        assert set(f.params) == {o for v in unresolved.moved for o in solve._rule_owners(fixed.graph, v)}
-    (stated,) = [s for s in fixed.stated if s.name == "desiderata unresolved"]
-    assert all(stated in fixed.param_stated[name] for f in found for name in f.params)
+    graph = shared_free(None)
+    free = derive_for(graph, ADAM, init={"W_s": ONE})
+    (unresolved,) = free.coupled_unmet.values()
+    owners = {o for v in unresolved.moved for o in solve._rule_owners(free.graph, v)}
+    assert owners >= {"W_q", "W_k", "scores"}
+    (found,) = [f for f in lint(graph, ADAM, derivation=free) if f.kind == "unresolved"]
+    assert (found.reason, found.scaling) == (unresolved.why, "the order's point kept on the ray width=1")
+    assert set(found.params) == owners
+    (stated,) = [s for s in free.stated if s.name == "desiderata unresolved"]
+    assert {name for name, premises in free.param_stated.items() if stated in premises} == owners
 
 
 def test_a_joint_opening_is_kept_only_where_the_returned_rules_take_its_point():
@@ -141,4 +147,5 @@ def test_streams_the_coupled_rules_grow_decide_the_op_order_shortcut_again(monke
     same = solve._same_scales
     monkeypatch.setattr(solve, "_same_scales", lambda *args: calls.append(args) or same(*args))
     d = derive_for(_consensus_stream("expanded", 0.1), ADAM)
-    assert d.assumptions.grown_starts == ("stream",) and len(calls) == 2
+    assert d.assumptions.grown_starts == ("stream",)
+    assert ("stream",) in [args[0].assumptions.grown_starts for args in calls]

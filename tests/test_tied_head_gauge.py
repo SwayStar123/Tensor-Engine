@@ -281,20 +281,23 @@ def shared_free(scale):
     return g
 
 
+UNWITNESSED = tuple(f"{name}'s own change is not below its init scale" for name in ("W_q", "W_k", "W_v"))
+
+
 def test_a_tied_parameter_with_only_free_uses_trades_nothing():
     """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded; but the
     fixed scores' multiplier is no rescaling (derived with the weight's given init, as the derivation was): every
     gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so the scores' read
     is witnessed by its init alone. The free multiplier meets it there; the fixed one cannot, so its read is left open
     at its upper bound, W_q / W_k's updates (`solve._necessary_retry`: a partial witness's infeasibility is no
-    conflict)."""
+    conflict), with the necessary conditions of the matrices' non-laziness, which no witnessed term reaches."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
     fixed = derive_for(shared_free(ONE), ADAM, init=init)
     assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] != ONE
     assert not free.desiderata_conflicts and not fixed.desiderata_conflicts and not free.opened
     assert {ray: [item.why for item in opening.items] for ray, opening in fixed.opened.items()} == {
-        "width=1": ["scores is Theta(1) in training (read by probs)"]}
+        "width=1": ["scores is Theta(1) in training (read by probs)", *UNWITNESSED]}
     assert placements(fixed, ADAM) == NoPlacement("the desiderata left open differ", True)
 
 
@@ -305,7 +308,8 @@ def test_a_partly_witnessed_read_conflicts_only_where_its_upper_bound_cannot_rea
     init = {"W_s": ONE}
     read = "scores is Theta(1) in training (read by probs)"
     reachable = derive_for(shared_free(Mono.of(width=-1)), ADAM, init=init)
-    assert not reachable.desiderata_conflicts and [i.why for i in reachable.opened["width=1"].items] == [read]
+    assert not reachable.desiderata_conflicts
+    assert [i.why for i in reachable.opened["width=1"].items] == [read, *UNWITNESSED]
     unreachable = derive_for(shared_free(Mono.of(width=-2)), ADAM, init=init)
     assert not unreachable.opened and set(unreachable.desiderata_conflicts) == {"width=1"}
     (item,) = unreachable.desiderata_conflicts["width=1"].conflict.desiderata
