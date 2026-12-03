@@ -213,7 +213,8 @@ class Stat:
     oblique: bool = False
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
-    # normalisation reads it conditioned on the factors' latent (`latent`)
+    # normalisation reads it conditioned on the factors' latent (`latent`). A gradient's: it was multiplied by such a
+    # factor (`shared_scale`), which its coordinates share
     gated: bool = False
     # forward tensors only: its inner products across positions are a function of a fixed-size random draw (a random
     # fixed-size tensor varying per use, or one read through it), so they keep a Theta(1) spread over inits at any width
@@ -308,6 +309,12 @@ def summand_gradient(g: Stat, cosine: tuple[float | None, bool]) -> Stat:
     if g.radial is None or value is None or g.oblique:
         return replace(g, radial=None)
     return replace(g, radial=1.0 - (1.0 - g.radial) * value, oblique=oblique)
+
+
+def shared_scale(x: Stat) -> bool:
+    """Whether ``x``'s coordinates share a per-use random scale whose relative variance is not small at the shape: a
+    gate (`Stat.gated`) or a rows' atom. A gradient multiplied by ``x`` shares it too (`product_stat`)."""
+    return x.gated or x.row_atom is not None
 
 
 def gaussian(ms: float) -> Stat:
@@ -426,7 +433,8 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     the other factor of a product), summed over ``count`` entries: the correlation of the uses is the Hadamard product
     of g's and x's, a shared gradient stays shared in proportion to x's pair correlation, E|g x| = E|g| E|x|, the
     kurtosis the product of the kurtoses; a sum of several such terms is read Gaussian (`gaussian_read`, a random
-    Jacobian). The loss kernel takes the same Hadamard factor."""
+    Jacobian). The loss kernel takes the same Hadamard factor, and the gradient's coordinates a per-use scale x's
+    share (`shared_scale`)."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
 
     def times_x(u: Uses | None) -> Uses | None:
@@ -434,7 +442,8 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=product_abs(g, x), kurt=g.kurt * x.kurt,
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
-                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
+                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None,
+                  gated=g.gated or shared_scale(x))
     return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
 
 
@@ -1109,13 +1118,17 @@ ISOLATED_VALUE = Stated(
 KURTOSIS_NORM = Stated(
     "rank-one norm at a side's kurtosis",
     "on one use ||G||_F is |k| ||delta|| ||x||, the sides independent (a lookup's one live column: the signals the "
-    "only side); a side whose statistics are not a Gaussian's has its squared norm's mean and variance exactly from "
-    "its kurtosis, its own coordinates' squares uncorrelated (refused where the law declares a tie between them: a "
-    "rows' atom, a row law, a gate, a latent's value, a covariance along fixed axes; a direction removed from a "
-    "signal moves that variance by O(1 / n) of itself, not enclosed), and is read Gamma at them, an "
-    "approximation but for one magnitude (exact): for any other law the moment of order p in [0, 2] the step reads "
-    "lies, with the reading, between the mean's power and (1 + (kurt - 1) / n)^(p - 1) times it "
-    "(`spectral_law.moment_bounds`), n the side's effective size")
+    "only side); a side whose statistics are not a Gaussian's has its squared norm's mean from its RMS and its "
+    "variance from its kurtosis, its own coordinates' squares uncorrelated, and is read Gamma at them, an "
+    "approximation but for one magnitude (exact): for any law of at most that variance the moment of order p in [0, "
+    "2] the step reads lies, with the reading, between the mean's power and (1 + (kurt - 1) / n)^(p - 1) times it "
+    "(`spectral_law.moment_bounds`), n the side's effective size. A fixed norm or a latent's value only lowers the "
+    "variance. Refused where the law declares what raises it: a scale the coordinates share (a rows' atom, rows of "
+    "a shared scale, a gate; on a signal, a product with a tensor with a gate or a rows' atom) or a covariance "
+    "along fixed axes. Not carried, so outside the enclosure: what a signal's other rules multiply it by without "
+    "declaring it (a normalisation's 1 / ||x|| over n' entries and the direction it removes, a factor with rows of "
+    "a shared scale: O(1 / n') of the squared norm's mean square against the kurtosis's (kurt - 1) / n; a "
+    "position-wise map's derivative at a gated input)")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
 
@@ -1241,8 +1254,8 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
     uses they mix a side's coordinates, so every side is judged (`gaussian_sides`). On one use each squared norm is
     a sum over its side's own coordinates: a side not taken Gaussian is read at its kurtosis, the shape times
     2 / (kurt - 1) (one magnitude: fixed), `KURTOSIS_NORM` stated; under a probe spectrum, whose eigenbasis mixes
-    them, or a law that ties them (`_tied`: their squares correlated), it is refused. ``matched`` is left to a
-    Gaussian side's non-flat form."""
+    them, or a law that ties them (`_tied`: their squares positively correlated), it is refused. ``matched`` is
+    left to a Gaussian side's non-flat form."""
     from .use_limit import GAUSSIAN, SIDES
     if spectrum.rank != 1:
         return spectrum
@@ -1259,8 +1272,8 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
         if side is None and _tied(stat):
             raise FirstStepRefused(
                 f"a rank-one gradient's norm over {name} of kurtosis {stat.kurt:.3g} whose law ties their coordinates "
-                "(a rows' atom, a row law, a gate, a latent's value or a covariance along fixed axes): their squares "
-                "are correlated, so the squared norm's variance is not its kurtosis's (Gaussian premise contradicted)")
+                "(a scale they share or a covariance along fixed axes, `_tied`): the squared norm's variance exceeds "
+                "its kurtosis's (`KURTOSIS_NORM` contradicted)")
     if law.context is not None:
         for side, statement in ((GAUSSIAN, GAUSSIAN_USES), (None, KURTOSIS_NORM)):
             if side in taken:
@@ -1479,11 +1492,11 @@ def _mean_abs(stat: Stat, ratio: float) -> bool:
 
 
 def _tied(stat: Stat) -> bool:
-    """Whether the law ties ``stat``'s coordinates on one use, so that their squares are not read as uncorrelated:
-    a rows' atom, a row law other than i.i.d. Gaussian entries (a shared scale, a fixed norm), a gate, a latent's
-    value, a covariance along fixed axes or none derived (`Stat.along` None)."""
-    return (stat.row_atom is not None or stat.row not in (None, GAUSSIAN_ROWS) or stat.value is not None
-            or stat.gated or structured(stat.along))
+    """Whether the law ties ``stat``'s coordinates on one use so that their squares are positively correlated and the
+    squared norm's variance exceeds its kurtosis's: a per-use scale they share (`shared_scale`; rows of a shared
+    scale, `SCALED_ROWS`), a covariance along fixed axes or none derived (`Stat.along` None). A fixed norm or a
+    latent's value only lowers that variance."""
+    return shared_scale(stat) or stat.row == SCALED_ROWS or structured(stat.along)
 
 
 def _uncontradicted(stat: Stat) -> str | None:

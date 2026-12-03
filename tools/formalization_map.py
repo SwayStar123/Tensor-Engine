@@ -1018,11 +1018,11 @@ ASSUMPTION_DISPOSITIONS = {
     "isotropic action ratio": ("approximation, no error bound — a transform without an action-ratio rule reads its "
                                "step as independent of a use's input (ratio 1), which enters rms, curvature and "
                                "the greedy lr"),
-    "rank-one norm at a side's kurtosis": ("approximation, enclosed — one use's squared norms have their mean "
-                                           "and variance from each side's kurtosis (coordinates' squares "
-                                           "uncorrelated; a declared tie refuses, a direction removed from a "
-                                           "signal is O(1 / n) of the variance off); the Gamma read at them and "
-                                           "every law's moment lie inside `spectral_law.moment_bounds`' two-moment "
+    "rank-one norm at a side's kurtosis": ("approximation, enclosed under its premise — a side's squared norm has "
+                                           "at most its kurtosis's variance (coordinates' squares uncorrelated, "
+                                           "assumed; a declared shared scale or covariance refuses; a signal's "
+                                           "undeclared O(1 / n) scales are outside it); then the Gamma read and "
+                                           "the law's moment lie inside `spectral_law.moment_bounds`' two-moment "
                                            "enclosure (Lyapunov), not in Lean"),
     "uses' inputs white at the read": ("approximation, no error bound — a parameter's rms, curvature and greedy lr "
                                        "read its inputs' coordinates as i.i.d. at the uses' correlations; behind a "

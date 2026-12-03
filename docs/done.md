@@ -2323,3 +2323,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   mixture or a dropout of a law whose E|x| is not known declares none (`Stat.known_abs`); a dropout, a stream or a
   zero bias that executes as its input passes every law of it (`identity_rule`); a law pooled over a latent's draws
   computes no action ratio.
+  squares as uncorrelated whatever its law declared; a scale its coordinates share (a rows' atom, rows of a shared
+  scale, a gate) or a covariance along fixed axes (`step_constants._tied`) now refuses that side, and a signal
+  times a gated tensor carries the gate (`product_stat`). A fixed norm or a latent's value only lowers the
+  variance: read. `spectral_law.moment_bounds` is the second moment itself at p = 2.

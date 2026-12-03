@@ -62,6 +62,8 @@ from tests.step_constants_cases import (
     test_a_transposed_post_moment_step_reads_the_block_it_executes,
     test_the_inverse_steps_size_is_gated_on_both_sides_laws,
     test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties,
+    test_a_signal_times_a_gate_carries_the_gates_shared_scale,
+    test_inputs_of_a_fixed_norm_are_read_at_one_use,
     test_a_rank_one_spectral_step_reads_each_sides_own_norm,
     test_a_scaled_constant_magnitude_signal_stays_one,
     test_constant_magnitude_signals_read_their_fixed_form_through_the_transforms,

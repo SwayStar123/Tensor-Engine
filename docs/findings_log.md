@@ -52,7 +52,10 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   magnitude: 15.53 for the exact 16): it now holds the sides' own. Over several uses the forms mix a side's
   coordinates: refused for a side not Gaussian. The kurtosis fixes the variance for uncorrelated squares only:
   16 signs times one shared scale (0 or sqrt 2: a rows' atom, kurtosis 2) have mean norm 0.707 of the RMS one,
-  under the enclosure's 0.970, so a side whose coordinates the law ties is refused.
+  under the enclosure's 0.970, so a side whose coordinates share a scale is refused. A signal carries the scale
+  of a gate it was multiplied by: in z = a y (a one scalar per use, 16 outputs, a squared error) y's gradient has
+  kurtosis 9 and mean norm 0.784 of the RMS one, under the 0.816 its kurtosis alone gives (400,000 draws). A
+  fixed norm only lowers the variance and is read (a weight behind a LayerNorm).
 - **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
   moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
   bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's
