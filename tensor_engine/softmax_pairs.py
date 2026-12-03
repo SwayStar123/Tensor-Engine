@@ -70,7 +70,11 @@ def _gaussian_tail(h: Box, first: Box, t: Box) -> Box:
 def _c_rule(sigma: float, rho: float) -> _CRule:
     if rho == 0:                        # independent rows: X_ij = Psi_i(u) Psi_j(u') exactly
         return _CRule(1, 1, 0, Box.of(np.ones(1)), 0.0, 0.0, (Box.of(0.0),) * 3)
-    a = (Box.of(sigma).square() * abs(rho)).sqrt()
+    shared = Box.of(sigma).square() * abs(rho)
+    if not shared.lo > 0:
+        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}, correlation {rho:g}: the shared variance "
+                                "sigma^2 |rho| underflows, so the c-integral's lattice has no step")
+    a = shared.sqrt()
     # eta with cos(a eta) >= 1 - (a eta)^2 / 2 >= e^-D; the step for a strip factor near INNER (a choice)
     eta = min(ETA, 0.999 * math.sqrt(2 * (1 - math.exp(-DROP * STEP))) / float(a.hi))
     while not (1.0 - (a * eta).square() * 0.5).lo >= Box.of(-DROP * STEP).exp().hi:
@@ -118,6 +122,9 @@ def _cross(sigma: float, rho: float, lo: int, hi: int) -> dict:
     """log X_ij on the outer grid lo..hi (rows u, columns u') for (i, j) in {0, 1}^2, enclosed (module docstring)."""
     rule = _c_rule(sigma, rho)
     table, outer = _inner_table(sigma, rho, rule.unit), _outer_table(sigma)
+    if max(-lo, hi) * rule.divide + rule.count * rule.multiple >= 2 ** 53:
+        raise QuadratureRefused(f"pair moments at logit RMS {sigma:g}, correlation {rho:g}: the c-lattice's indices "
+                                "pass 2^53, where they are no longer exact")
     j = np.arange(lo, hi + 1)
     k = np.arange(-rule.count, rule.count + 1)
     own = j[:, None] * rule.divide + k[None, :] * rule.multiple

@@ -93,7 +93,12 @@ PLANTS = {
         [(fi.Box(np.array(1.0), np.array(np.inf)), sm.Row(0, 0, 1.0, -800.0), (), 1)], raises=QuadratureRefused),
     "tensor_engine.softmax_moments:_expected": guards(
         sm._expected, (sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0, 2.0))), [(sm.Row(2, 0, 1.0), sm.power_sum(2, (1.0,)))]),
-    "tensor_engine.softmax_pairs:_cross": Plant(lambda: _cross(1.0), lambda: _cross(1e-20), raises=QuadratureRefused),
+    "tensor_engine.softmax_pairs:_c_rule": guards(sp._c_rule.__wrapped__, (0.5, 0.3), [(0.5, fi.TINY)],
+                                                  raises=QuadratureRefused),
+    "tensor_engine.softmax_pairs:_cross": (
+        Plant(lambda: _cross(1.0), lambda: _cross(1e-20), raises=QuadratureRefused),
+        Plant(lambda: sp._cross.__wrapped__(0.5, 1e-300, -24, -20), lambda: sp._cross.__wrapped__(0.5, 0.3, -24, -20),
+              raises=QuadratureRefused)),
     "tensor_engine.softmax_pairs:pair_moment": (
         *guards(sp.pair_moment.__wrapped__, (2, 1.0, 0.3, sp.OVERLAP), {
             (2, 1.0, 1.5, sp.OVERLAP): ValueError, (2, 2 * sm.MAX_RMS, 0.3, sp.OVERLAP): QuadratureRefused,

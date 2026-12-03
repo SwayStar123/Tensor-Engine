@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import softmax_moments, softmax_pairs
 from tensor_engine.errors import QuadratureRefused
 from tensor_engine.primitives import feature_softmax
-from tensor_engine.float_intervals import Box
+from tensor_engine.float_intervals import TINY, Box
 from tensor_engine.softmax_moments import BUDGET, MAX_RMS, Certified, Row, moment
 from tensor_engine.softmax_pairs import OVERLAP, SAME, SPREAD, pair_moment, pair_moments
 from tests import bands
@@ -105,6 +105,21 @@ def test_a_weight_correlation_divides_the_moments_enclosures(monkeypatch, half, 
             feature_softmax.correlation_map(4, 1.0)(0.5)
     else:
         assert abs(feature_softmax.correlation_map(4, 1.0)(0.5) - 0.5) <= BUDGET
+
+
+@pytest.mark.parametrize("n, sigma, rho", [
+    (2, 0.5, TINY), (2, 0.5, -TINY), (1, 0.5, TINY), (2, 0.5, 2.0 ** -1022), (2, 0.5, 1e-300),
+    (2, 0.5, np.nextafter(1.0, 0.0)), (2, 0.5, np.nextafter(-1.0, 0.0)), (2, TINY, 0.5), (2, 1e300, 0.5),
+    (1, 0.5, 0.5)])
+def test_extreme_arguments_are_enclosed_or_refused_by_name(n, sigma, rho):
+    """Subnormal, tiny and near +-1 correlations, subnormal and huge logit RMS, one entry: each moment an enclosure (lo
+    <= hi, finite) or a `QuadratureRefused` naming it, never an untyped error."""
+    try:
+        found = pair_moments(n, sigma, rho)
+    except QuadratureRefused as refused:
+        assert "pair moment" in str(refused)
+    else:
+        assert all(np.isfinite(f.lo) and f.lo <= f.hi for f in found)
 
 
 @pytest.mark.parametrize("sigma", [1e-300, 1e-30])
