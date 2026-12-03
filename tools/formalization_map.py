@@ -1127,6 +1127,9 @@ ASSUMPTION_DISPOSITIONS = {
     "exchangeable normalised group": ("conditional modelling assumption — a LayerNorm over a fixed group reads its "
         "independent entries exchangeable; centred, they sum to 0, which gives their covariance exactly for identically "
         "distributed entries"),
+    "fixed normalised group independent": ("approximation, not proved — the first step reads an RMSNorm over a "
+        "fixed group of independent zero-mean entries as independent outputs; uncorrelated for sign-symmetric entries, "
+        "their squares tied at O(1/n) through the shared statistic"),
     "stream kept through its mixing": ("approximation, not proved — a hyper-residual with an operand whose moments "
         "along the streams are not derived keeps the entering stream's mean square through the mixing (exact for "
         "unit column sums over copies, an overestimate for streams that differ)"),

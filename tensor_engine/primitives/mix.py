@@ -103,11 +103,18 @@ def correlation(parts, a, b):
     return mixed / sum(parts) if sum(parts) else 0.0 * mixed        # a moment that cancels: nothing to correlate
 
 
+def scaled_stream(ms: float, along: Along, rw: float, rx: float, scale: float) -> tuple[float, Along]:
+    """(RMS, `Along`) of y = scale sum_o w[o, t] x[o] from `stream_moments`' ``ms`` and ``along`` and the operands'
+    RMS ``rw``, ``rx``: a negative scale flips the signed mean."""
+    return abs(scale) * rw * rx * math.sqrt(ms), flipped(along, scale)
+
+
 def streamed_moments(w: Moments, x: Moments, over: int, targets: int, scale: float) -> Moments:
     """The `Moments` of y[t] = scale sum_o w[o, t] x[o] from the operands', of derived means (`stream_moments`)."""
     ms, along, parts = stream_moments(w.along, x.along, over, targets)
     rho = correlation(parts, fluctuation(w[1], w.along.mean), fluctuation(x[1], x.along.mean))
-    return Moments(abs(scale) * w[0] * x[0] * math.sqrt(ms), float(np.clip(rho, -1.0, 1.0)), flipped(along, scale))
+    rms, along = scaled_stream(ms, along, w[0], x[0], scale)
+    return Moments(rms, float(np.clip(rho, -1.0, 1.0)), along)
 
 
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
@@ -123,11 +130,11 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
     vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
     ms, along, parts = stream_moments(w.along, x.along, over, targets)
+    rms, along = scaled_stream(ms, along, w.rms, x.rms, scale)
     single = over == 1 and targets == 1
-    out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
-               abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+    out = Stat(rms, abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(*(_correlation(correlation(parts, a, b), len(parts)) for a, b in zip(vw, vx))),
-               along=replace(along, mean=math.copysign(along.mean, scale)),
+               along=along,
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 

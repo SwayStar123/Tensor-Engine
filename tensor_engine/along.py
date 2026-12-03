@@ -61,11 +61,9 @@ def structured(along: Along | None) -> bool:
     return along is None or along.cov is not None
 
 
-def or_inputs(along: Along | None, alongs) -> Along | None:
-    """The first step's reading of a rule's ``along``: where none is derived, independent entries (their mean not
-    derived) where every input's ``alongs`` are independent, else not derived (todo O20 c)."""
-    if along is not None:
-        return along
+def of_inputs(alongs) -> Along | None:
+    """The along of a tensor computed by a rule that derives none from its inputs' ``alongs``: independent entries
+    (their mean not derived) where every input has independent entries, else not derived."""
     return None if any(structured(a) for a in alongs) else Along()
 
 
