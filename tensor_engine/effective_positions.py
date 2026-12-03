@@ -228,8 +228,10 @@ WHITE_COTANGENTS = Stated(
     "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
 GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
-    "its uses' normalized input Gram concentrates on the identity along the ray (equal energy at every use, vanishing "
-    "cross terms, no duplicated uses), so P_eff is the routed count T; structure can only refuse it (`refused`)")
+    "the Gram G of its M uses' inputs per step, normalized by their mean energy (S = M G / tr G), tends to the "
+    "identity in probability along the ray (every entry of S - I to 0 as the scaled axes grow: equal energy at every "
+    "use, vanishing cross terms, no duplicated uses), so P_eff, continuous in S, tends to the routed count T; "
+    "structure can only refuse it (`refused`)")
 
 
 def refused(graph, op, init: dict) -> str | None:
@@ -238,8 +240,8 @@ def refused(graph, op, init: dict) -> str | None:
     Conservative (a failure may still concentrate): that mean decided zero, a position-wise map (`PositionMap.rows` 1:
     no table, attention or fresh randomness) of sign-symmetric data alone (no position index) through ops carrying
     every input's coordinates (`Primitive.carried`), no source entry read at several uses along an axis the parameter
-    is broadcast on (`lineage.repeated_along`), no entry copied across coordinates (`_copies`). Passing certifies
-    nothing: the premise is the user's."""
+    is broadcast on (`lineage.repeated_along`), no gain the graph introduces (`_rescales`), no entry copied across
+    coordinates (`_copies`). Passing certifies nothing: the premise is the user's."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
@@ -264,9 +266,25 @@ def refused(graph, op, init: dict) -> str | None:
                    if any(not any(t is c for c in of(o).carried(o)) for t in o.inputs)]:
         return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
                 "space or a per-position weight shares across coordinates, not S = cI")
+    if rescaled := next(filter(None, map(_rescales, upstream)), None):
+        return (f"{rescaled}: a gain the graph introduces need not be uniform across the read's coordinates, "
+                "S = diag(g^2) given the data, not cI")
     if copied := [o.output.name for o in upstream if _copies(o)]:
         return (f"{copied[0]} spreads an input not growing along an axis across coordinates growing along it "
                 "(`Primitive.axis_links`): a per-position gain they share, S = diag(g^2) given the data, not cI")
+    return None
+
+
+def _rescales(op) -> str | None:
+    """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter (its init entries), or it
+    assembles an output axis from several inputs side by side (no input linked to it, `Primitive.axis_links`), each
+    part through its own ops. Conservative: equal parameter entries or equally scaled parts also fire."""
+    if op.param is not None:
+        return f"{op.output.name} reads the parameter {op.param.name}"
+    links = of(op).axis_links(op)
+    if len(op.inputs) > 1 and (joined := next((dim for k, dim in enumerate(op.output.dims) if not any(
+            slot[0] == "in" for group in links if ("out", k) in group for slot in group)), None)):
+        return f"{op.output.name} assembles {joined.name} from {len(op.inputs)} inputs side by side"
     return None
 
 
@@ -330,12 +348,12 @@ def _noted(law: EffectivePositions, downstream: str | None) -> EffectivePosition
 
 
 def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLaw | None,
-            cotangents: Stated | None = None) -> EffectivePositions:
+            cotangents: Stated | None = None, member: bool = False) -> EffectivePositions:
     """The read ``op``'s P_eff over ``positions`` uses per step at ``exposure`` (`routed`'s) from structure and the
     user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
     covered lookup read's collision count (`collisions`) or bracket, a dense read's T where its Gram concentration is
     declared and not `refused`, else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
-    zero set."""
+    zero set; ``member``: a routed member whose share moves along the ray, whatever its base ``exposure``."""
     if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
         raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
     targets = None if data is None or data.targets_filled else data.targets
@@ -347,20 +365,21 @@ def of_read(graph, op, init: dict, positions: int, exposure: float, data: DataLa
     declaration = None if cotangents is None else Stated(
         "declared cotangent law", f"declared by the user, not established by structure: {cotangents.name}")
     # white cotangents at a uniform target law are isotropic; the routed cap also needs the uses' mean energy
-    # independent of their count M, which white cotangents leave open unless M is fixed (exposure 1)
+    # independent of their count M, which white cotangents leave open unless M is fixed (exposure 1 along the ray)
+    member = member or exposure < 1
     white = cotangents is WHITE_COTANGENTS and targets is not None and not skewed
-    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or white and exposure == 1 else None
+    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or white and not member else None
     against = "; ".join(filter(None, (downstream, "no target law is declared" if targets is None else None,
                                       "the declared target law is skewed (a shared cotangent mean)" if skewed
                                       else None, "white cotangents leave the uses' mean energy across their count "
-                                      "open" if white and exposure < 1 else None))) or None
+                                      "open" if white and member else None))) or None
     declared = data is not None and op.output.name in data.concentrated
-    if exposure < 1 and declared:
+    if member and declared:
         raise DerivationError(f"{op.output.name}: a Gram concentration declared on a routed member, whose P_eff it "
                               "does not decide (`DataLaw.concentrated` is for dense reads)")
-    if exposure < 1:
-        return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g}): its selection follows "
-                          "its router's read of the input", against, isotropic)
+    if member:
+        return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g} at the base): its "
+                          "selection follows its router's read of the input", against, isotropic)
     lookup, rejected = _lookup(op, zero_params(graph, init))
     if lookup is None:
         found = refused(graph, op, init)

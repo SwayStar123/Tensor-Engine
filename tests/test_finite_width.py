@@ -812,3 +812,24 @@ def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_
     (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
     statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
     assert "isotropy not established: no target law is declared" in statement and "downstream" not in statement
+
+
+def test_a_member_whose_share_moves_along_the_ray_is_routed_at_a_full_base_exposure():
+    """Top-2 of 2 experts at the base, the expert count growing: the share is 1 at the base but k / N along the ray,
+    so the read is a routed member, its P_eff not the dense T: a declared Gram concentration is refused, and white
+    cotangents at uniform targets leave it at P_eff >= 1 (its count of uses moves)."""
+    from fractions import Fraction
+    from tensor_engine.assumptions import DataLaw
+    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    from tensor_engine.param_geometry import Share
+    from tests.plants.refusals_13 import _dense
+    d = _dense(None)
+    result = d.params["W"]
+    share = Share(Mono.of(experts=-1), Fraction(1))
+    d = replace(d, params={**d.params, "W": replace(result, geometry=replace(result.geometry, routed=(share,)))})
+    with pytest.raises(DerivationError, match="declared on a routed member"):
+        fw.counted(d, DataLaw(concentrated=("W",)))
+    uniform = DataLaw(targets=(0.1,) * 10)
+    read = fw.counted(d, uniform, cotangents=WHITE_COTANGENTS)["W"]
+    assert read.span == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in read.stated[0].statement
+    assert fw.counted(_dense(None), uniform, cotangents=WHITE_COTANGENTS)["W"].span == (1 / 128, 1.0)

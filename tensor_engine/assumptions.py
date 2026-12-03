@@ -2226,8 +2226,8 @@ class DataLaw:
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
     tokens_of: str | None = None
-    concentrated: tuple[str, ...] = ()
     gaussian_target_rms: float | None = None    # a squared error's real targets: Gaussian (`mse_targets`)
+    concentrated: tuple[str, ...] = ()
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):

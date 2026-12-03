@@ -15,15 +15,23 @@ WIDTHS = list(coord.WIDTHS["llama"])
 ARGS = argparse.Namespace(steps=coord.STEPS)
 
 
+def _hard(layout=None):
+    """`design.trace_arms` without the step-one law (`finite_width.declare`): the hard count's crossovers alone, on
+    which the certificate's law machinery is tested apart from that law's gate."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(design.finite_width, "declare", lambda d, *args, **kwargs: d)
+        return design.trace_arms(ARGS, "llama", WIDTHS, layout)
+
+
 @pytest.fixture(scope="module")
 def registered():
-    return design.trace_arms(ARGS, "llama", WIDTHS)
+    return _hard()
 
 
 @pytest.fixture(scope="module")
 def pilot():
     """The search's first candidate: 8 x 128 positions, vocabulary 320."""
-    return design.trace_arms(ARGS, "llama", WIDTHS, design.START)
+    return _hard(design.START)
 
 
 @pytest.fixture(scope="module")
@@ -40,15 +48,30 @@ def _failures(records):
     return [r for r in records if r["reasons"]]
 
 
-def test_the_registered_llama_design_certifies_and_is_what_the_search_returns(registered, registered_certificate):
-    """The search steps from START past its window crossovers to 1 x 64, whose stream row's open decay bound has no
-    power on K (`design._bounded`), then halves that row's crossovers' count to the registered 1 x 32."""
+def test_the_registered_llama_designs_law_certifies_and_is_what_its_search_returns(registered, registered_certificate,
+                                                                                   monkeypatch):
+    """On the hard count's crossovers the search steps from START past its window crossovers to 1 x 64, whose stream
+    row's open decay bound has no power on K (`design._bounded`), then halves that row's crossovers' count to the
+    registered 1 x 32."""
     records = registered_certificate
     assert records and not _failures(records) and design.refusal(registered, WIDTHS, coord.STEPS) is None
+    monkeypatch.setattr(design.finite_width, "declare", lambda d, *args, **kwargs: d)
     found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
     assert found == design.DESIGN["llama"] and tried[-1] == (found, None)
     assert [layout for layout, _ in tried] == [design.START, design.Design(1, 64, 64), found]
     assert "the open decay bound has no power on K" in tried[1][1]
+
+
+def test_no_llama_design_certifies_while_its_sign_reads_step_one_law_is_undetermined():
+    """A change through the registered steps includes step one, whose sign reads' P_eff nothing declares (`trace_arms`:
+    `finite_width.counted`, then `declare`): each gated row is refused, its law undetermined, before any crossover's
+    value, and the search proposes no count from START."""
+    undetermined = "law undetermined: a step-one crossover's interval has no upper end"
+    records = design.certificate(design.trace_arms(ARGS, "llama", WIDTHS), WIDTHS, coord.STEPS)
+    assert records and all(r["reasons"][0].startswith(undetermined) for r in records)
+    found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
+    assert found is None and tried == [(design.START, tried[0][1]), (None, tried[1][1])]
+    assert tried[0][1].startswith(undetermined) and tried[1][1].startswith("undetermined: crossovers without an upper")
 
 
 def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window(pilot, pilot_certificate):
@@ -219,7 +242,7 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
         return crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=True)
 
     reached = tuple(reach(0.5) for _ in range(28))
-    record = design._row("engine", None, ("delta", "dec.stream"), reached, WIDTHS, {})    # a hang or a crash fails
+    record = design._row("engine", None, ("delta", "dec.stream"), reached, WIDTHS, {}, 1)  # a hang or a crash fails
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
     assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
     assert "its path mix reads 28 crossovers" in record["reasons"][0]     # `coord.mix_atoms`' own limit, MAX_FACTORS
@@ -242,7 +265,7 @@ def test_a_cpu_run_at_a_failing_design_refuses_before_measuring(monkeypatch, cap
         coord.main()
     assert exit_info.value.code == 2
     err = capsys.readouterr().err
-    assert "the measurement design is refused" in err and "crossovers at or above the smallest width" in err
+    assert "the measurement design is refused" in err and "a step-one crossover's interval has no upper end" in err
 
 
 def test_the_runs_config_reads_the_design(monkeypatch):
@@ -271,7 +294,7 @@ def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
 
     for span in ((0.25, 0.5), (0.25, math.inf)):
         derivation = SimpleNamespace(delta={"dec.stream": Mono.of()})
-        record = design._row("engine", derivation, ("delta", "dec.stream"), (reach(span),), WIDTHS, {})
+        record = design._row("engine", derivation, ("delta", "dec.stream"), (reach(span),), WIDTHS, {}, 1)
         assert record["span"] == span and record["premises"] == [premise.name] and record["largest"] == (
             None if span[1] == math.inf else span[1])
         unbounded = span[1] == math.inf
@@ -301,7 +324,7 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
 
     def row(*reached):
         return design._row("engine", SimpleNamespace(delta={"dec.stream": Mono.of()}), ("delta", "dec.stream"),
-                           reached, WIDTHS, {})["reasons"]
+                           reached, WIDTHS, {}, 1)["reasons"]
 
     def proposed(r):
         derived = {"engine": (None, SimpleNamespace(crossover_reach=lambda axis: {("delta", "dec.stream"): (r,)}),
@@ -311,10 +334,34 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
     for holds in ("above", "below"):
         assert row(reach(holds)) == ["1 of 1 crossovers saturated (past the float range, no ratio), first claim at w"]
         record = design._row("engine", SimpleNamespace(delta={"dec.stream": Mono.of()}), ("delta", "dec.stream"),
-                             (reach(holds),), WIDTHS, {})
+                             (reach(holds),), WIDTHS, {}, 1)
         assert record["largest"] is None and "max ratio       ?" in design.table([record])[0]
         found, why = proposed(reach(holds))
         assert found is None and why.startswith("saturated crossovers (past the float range")
     unbounded = reach("above", None, (0.0, math.inf), (Stated("declared cotangent law", "a test's"),))
     assert row(reach("above"), unbounded) == ["law undetermined: a step-one crossover's interval has no upper end (a "
                                               "premise undeclared; it rests on declared cotangent law)"]
+
+
+def test_a_changes_row_is_refused_where_its_step_one_law_meets_past_the_smallest_width():
+    """A change through ten steps includes step one: a read whose past-step-one (hard count) crossover sits at 1 / 4 of
+    the smallest width while its declared step-one law meets at 2.5 x it (P_eff below the routed count; Codex: fan
+    pi against 5 pi / 2 - 1) is reached by both (`design._reaches`) and refused on the later one, the law reading the
+    past-step-one one alone."""
+    from types import SimpleNamespace
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import Stated
+
+    def found(regime, value, span=None, under=()):
+        return crossover.Crossover("w", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), value,
+                                   2, Fraction(1), (), True, under, regime=regime, span=span)
+
+    first = found("step one", 2.5, (0.5, 2.5), (Stated("declared cotangent law", "a test's"),))
+    reached = tuple(crossover.Reach(c, crossover.LOWERS, Fraction(1)) for c in (found("past step one", 0.25), first))
+    derivation = SimpleNamespace(delta={"dec.stream": Mono.of()},
+                                 crossover_reach=lambda axis: {("delta", "dec.stream"): reached})
+    assert design._reaches(derivation, ("delta", "dec.stream"), coord.STEPS) == reached
+    record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {}, coord.STEPS)
+    assert record["reaches"] == 2 and record["largest"] == 2.5 and record["span"] == (0.5, 2.5)
+    assert record["reasons"][0] == ("1 of 2 crossovers at or above the smallest width 128, largest claim at w (x2.5 = "
+                                    "width 320)")

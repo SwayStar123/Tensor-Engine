@@ -18,13 +18,14 @@ Now `effective_positions.of_read` returns per read what holds without undeclared
 unfilled targets, reads whose Gram concentration is declared) or a cotangent law. Lookup reads: [1/T, 1], `ceiling`'s
 [1/T, E c_max / T] at a declared token law, the collision count with white cotangents and both laws. Dense reads: T only
 where the user declares the read's normalized input Gram concentrates along the ray (`DataLaw.concentrated`,
-`GRAM_CONCENTRATION`); four rounds of structural sufficiency rules each had a counterexample (a heads gain copied across
+`GRAM_CONCENTRATION`); five rounds of structural sufficiency rules each had a counterexample (a heads gain copied across
 width; x copied into fixed heads read by one Linear, Gram blocks of ones, P_eff 2 not 4; i.i.d. positions with
-per-position energy a_p z_p, P_eff 20/11 not 2), so structure only refuses (`effective_positions.refused`: a shared
-mean, duplicated uses, a per-position gain the graph introduces, plus conservative checks). Other reads, routed members
-included: P_eff >= 1, the interval up to the routed count deciding under declared isotropy (correlated cotangents give
-P_eff 20 > T = 2); white cotangents give a routed member no cap, its energy across the use count open (energies 1, 4 at
-M = 1, 2: P_eff 5/3 > cap 4/3).
+per-position energy a_p z_p, P_eff 20/11 not 2; fixed heads the graph doubles by slice, scale and concat, P_eff 5/3 not
+2), so structure only refuses (`effective_positions.refused`: a shared mean, duplicated uses, a gain the graph
+introduces, plus conservative checks); a member whose share moves along the ray is routed whatever its base value. Other
+reads, routed members included: P_eff >= 1, the interval up to the routed count deciding under declared isotropy
+(correlated cotangents give P_eff 20 > T = 2); white cotangents give a routed member no cap, its energy across the use
+count open (energies 1, 4 at M = 1, 2: P_eff 5/3 > cap 4/3).
 Meetings (base fan multiples): dense Llama block 0 [0.018, 6.25]x undeclared, 4.19x fully declared; other reads
 [0.018, inf), [0.018, 6.25]x under declared isotropy. Replica: every read correlated, [~0, inf), its gate's verdicts
 on them undetermined; their isotropic scenario reaches the old meetings (3.13x for the 64-fan dense reads), reported
@@ -35,6 +36,11 @@ Replica routers (`experiments/router_change_terms.py`, committed after the runs;
 file before them, not to git: unverified): predicted P 85.97 (seeds 100-107) and 26.0 for 32 of 256 ids (seeds
 200-207); measured own slopes -0.245 to -0.277, inverted P_eff 82-96 and 27-32: near the collision count, unlike the
 dense Llama's deep reads; why is not derived. Open: the input Gram past token mixing and a structural cotangent law.
+Gate 1a.1's design (`experiments/release/design.py`) now reads each sign read's step-one law (`trace_arms`:
+`finite_width.counted`, `declare`): a change through ten steps includes step one, whose meeting can lie past the hard
+count's (two fixed heads, cotangents on the low-energy one: P_eff 5, meeting at fan 5 pi / 2 - 1, not pi). Nothing is
+declared, so every Llama row's law is undetermined and no design certifies; `coord.main` refuses the gate and checks
+until the sign reads' P_eff is derived (#556) or declared.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

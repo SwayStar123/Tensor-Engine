@@ -587,7 +587,7 @@ def _read(kind, concentrated=True):
 def test_a_dense_reads_routed_count_decides_only_at_its_declared_gram_concentration():
     """Structure does not establish a dense read's T: i.i.d. positions leave each position's energy free (x_pj =
     a_p z_pj, a_p uniform on {1, 2}: S = diag(a_p^2), 1/P_eff = E[1 / P_eff | a] = 11/20 at white cotangents over two
-    positions, not 1/2), so undeclared, or at a data law declaring positions alone, the read decides P_eff >= 1 and T
+    positions, not 1/2), so undeclared, or with an empty `DataLaw()`, the read decides P_eff >= 1 and T
     is conditional; its declared Gram concentration (`DataLaw.concentrated`) gives T, stated."""
     from tensor_engine import finite_width
     from tests.plants.refusals_13 import _dense
@@ -619,7 +619,7 @@ def test_a_gram_concentration_is_declared_only_as_a_tuple_on_a_dense_read():
         ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0, DataLaw(concentrated=("W",)))
 
 
-def test_refuted_refuses_a_declared_concentration_through_a_per_position_gain_or_mixed_weights():
+def test_refused_catches_a_declared_concentration_through_a_per_position_gain_or_mixed_weights():
     """A per-position gain the graph introduces keeps distinct uses orthogonal (`provenance.position_mean` ZERO) but
     not their energies equal (S = diag(g^2): gains (1, 2) give P_eff 5/3, not 2): a position embedding's row, a fixed
     per-position table, a dense scalar copied across x's coordinates; so does a position-wise mix by dense weights
@@ -639,7 +639,7 @@ def test_refuted_refuses_a_declared_concentration_through_a_per_position_gain_or
             s for s in read.stated if s.name == "correlated uses").statement, kind
 
 
-def test_refuted_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
+def test_refused_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
     """A gain on a heads axis (base 1) copied across width scales every feature along width (heads held), and a gain
     over width / heads copied across heads shrinks to one entry along heads: both refused. A merge of heads, a split
     of width into heads (bijective; read whole or per head, broadcast on heads) and a gain over width copied across
@@ -651,7 +651,16 @@ def test_refuted_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
     assert _refused("split_heads") is None and _read("split_heads").span == (1 / 512, 1 / 512)
 
 
-def test_refuted_refuses_duplicated_uses_across_a_fixed_axis():
+def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
+    """Two fixed heads, the second doubled by slice, scale and concat, one Linear over width at each: the Gram of a
+    position's two uses tends to diag(1, 4) (white cotangents: P_eff 5/3, not T = 2), a gain of the graph's own that
+    no data declaration covers: refused (`_rescales`), the read deciding P_eff >= 1 only."""
+    assert "joined assembles hh from 2 inputs side by side" in _refused("rescaled")
+    assert _read("rescaled").span == (0.0, 1.0)
+    assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
+
+
+def test_refused_catches_duplicated_uses_across_a_fixed_axis():
     """x copied into two fixed heads, one Linear over width at each: W's uses (positions x heads) read each entry of
     x twice, so the Gram has all-ones 2 x 2 blocks (two positions: P_eff 2, not T = 4) whatever is declared: refused
     (`lineage.repeated_along`), the read deciding P_eff >= 1 only."""

@@ -372,11 +372,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
-    decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
-    Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`): the open side holds every law moved
-    past its derived end ratio by n^∓δ, δ ≥ 0.3, in or out of K's box; the closed side every law of K moved past K's
-    extreme end ratio (`coord.family_end_ratio`); the planner sizes on both (change log 2026-11-13). Open, in order:
+  - Blocked (findings 2026-12-03): the design reads its sign reads' step-one law, undetermined while their P_eff
+    rests on an undeclared premise, so no design certifies and `coord.main` refuses the gate; unblocks with O21 / #556.
+  - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any
+    seed; a row passes only with its decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks.
+    → PROTOCOL change log 2026-11-11 (design). Two decay bounds per row (`coord.decay_contrast`, Lean
+    `decay_contrast_null`): the open side holds every law moved past its derived end ratio by n^∓δ, δ ≥ 0.3, in or out
+    of K's box; the closed side every law of K moved past K's extreme end ratio (`coord.family_end_ratio`); the planner
+    sizes on both (change log 2026-11-13). Open, in order:
     (1) Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's measured per-seed
     distribution (`assumptions.GAUSSIAN_GATE_SEEDS`: few uses inflate them). (2) The selector pilot, then
     `coord.LOOKS` (pending: `--gate` refuses the model). (3) The decay exclusion is implied in coverage by the bound for a lowering

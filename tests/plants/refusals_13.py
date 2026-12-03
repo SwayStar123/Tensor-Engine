@@ -1,6 +1,7 @@
 """Planted faults of the effective position count's (P_eff) laws and the finite-width sign action's reads."""
 from __future__ import annotations
 
+from fractions import Fraction
 from functools import cache
 
 import numpy as np
@@ -91,7 +92,8 @@ def _dense(act: str | None, dropout: bool = False):
     ("split_heads": W read over width / heads, broadcast on heads); "shrink": a dense per-position gain over width /
     heads copied across 4 heads, times dense features over both, regrouped to 32; "spread": a dense per-position gain
     over width copied across 4 copies growing with width, times dense features over both, regrouped; "duplicated": x
-    copied into 2 fixed heads, W read over width at each) -> W (width) -> (``dropout``) -> head, 128 uses per step
+    copied into 2 fixed heads, W read over width at each; "rescaled": dense 2 fixed heads, the second doubled
+    (slice, scale, concat), W read over width at each) -> W (width) -> (``dropout``) -> head, 128 uses per step
     (times W's broadcast heads), derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
@@ -127,13 +129,19 @@ def _dense(act: str | None, dropout: bool = False):
         gain = g.expand(g.input("s", w, encoding="dense"), (h, w), "copied", new=(0,))
         x = g.reshape(g.mul(gain, g.input("v", (h, w), encoding="dense"), "gained"),
                       (g.dim("hw", width=2, base_size=32),), "regrouped")
+    elif act == "rescaled":
+        hx = g.input("hx", (g.dim("h", base_size=2), d), encoding="dense")
+        first = g.slice(hx, (g.dim("h0", base_size=1), d), "head0", select={0: (Fraction(0), Fraction(1, 2))})
+        second = g.slice(hx, (g.dim("h1", base_size=1), d), "head1", select={0: (Fraction(1, 2), Fraction(1))})
+        x = g.concat([first, g.scale(second, None, "doubled", base_factor=2.0)], (g.dim("hh", base_size=2), d),
+                     "joined")
     elif act == "duplicated":
         x = g.expand(x, (g.dim("h", base_size=2), d), "copied", new=(0,))
     elif act == "linear":
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:
         x = g.act(x, act, "act")
-    over = {"duplicated": (d,), "split_heads": x.dims[1:]}.get(act)
+    over = {"duplicated": (d,), "rescaled": (d,), "split_heads": x.dims[1:]}.get(act)
     h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128, over=over)
     h = g.dropout(h, name="drop") if dropout else h
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
@@ -171,12 +179,13 @@ PLANTS = {
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense
     # values by dense weights over 4, of tanh of a random linear map of it, of x copied into fixed heads W reads at
-    # each (duplicated uses); clean: of dense data itself
+    # each (duplicated uses), of fixed heads the graph scales unevenly (a join); clean: of dense data itself
     "tensor_engine.effective_positions:refused": tuple(
         Plant(lambda d=d: _refused(d()), lambda: _refused(_dense(None)))
         for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
                   lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("shrink"),
-                  lambda: _dense("linear"), lambda: _dense("mix"), lambda: _dense("duplicated"))),
+                  lambda: _dense("linear"), lambda: _dense("mix"), lambda: _dense("duplicated"),
+                  lambda: _dense("rescaled"))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,

@@ -382,7 +382,7 @@ before they are relied on.
   they are declared, else only P_eff >= 1 (findings 2026-12-03). Balanced exposure stays a stated premise of every
   routed rule, not a per-read declaration.
 - A dense read's exact T needs its normalized input Gram to concentrate along the ray; graph structure cannot
-  establish it (four rule rounds, each with a counterexample), so it is a per-read user declaration that structure
+  establish it (five rule rounds, each with a counterexample), so it is a per-read user declaration that structure
   can only refuse (findings 2026-12-03).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change

@@ -367,11 +367,11 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
 
 def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) -> dict[str, EffectivePositions]:
     """Every sign read's P_eff for `declare` (`effective_positions.of_read`) over the uses per step its hard crossovers
-    count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1), under the data law the user declares
-    (None: undeclared; `of_read` reads what it declares) and the cotangent law the user declares (``cotangents``;
-    None: undeclared). Left out (undeclared): an unknown count or exposure. Refused:
-    crossovers counting differently, several exposures, a token law naming no input or no one-hot input, a declared
-    Gram concentration naming no counted dense read."""
+    count, at its member's exposure k / N (`ParamGeometry.routed`; dense: 1; a share moving along the ray makes a member
+    whatever its base value), under the data law the user declares (None: undeclared; `of_read` reads what it declares)
+    and the cotangent law the user declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count
+    or exposure. Refused: crossovers counting differently, several exposures, a token law naming no input or no one-hot
+    input, a declared Gram concentration naming no counted dense read."""
     if data is not None and data.tokens is not None and data.tokens_of is None:
         raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
     named = None if data is None or data.tokens_of is None else d.graph.tensors.get(data.tokens_of)
@@ -395,7 +395,8 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
                                       f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
             if len(counts) == 1 and None not in counts | shares:
                 (count,), (share,) = counts, shares
-                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents)
+                moving = any(s is not None and s.scale != ONE for s in d.params[op.param.name].geometry.routed)
+                out[op.output.name] = of_read(d.graph, op, init, count, float(share), data, cotangents, moving)
     if data is not None and (uncounted := sorted(set(data.concentrated) - set(out))):
         raise DerivationError(f"DataLaw.concentrated names {uncounted}, reads left out (an unknown count or exposure)")
     return out

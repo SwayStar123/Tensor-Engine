@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono
+from tensor_engine import ADAM, Mono, finite_width
 
 from . import coord
 
@@ -45,13 +45,17 @@ DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}    # regist
 
 def trace_arms(args, arch, widths, layout=None):
     """{arm: (traced, held derivation, gated positions)} of ``arch``'s arms at ``layout`` (default: registered), as
-    `coord.main` measures them (`coord.reading`); an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP,
-    task 102) holds the refusal in the derivation's place, which the certificate reports."""
+    `coord.main` measures them (`coord.reading`), each sign read's crossover at step one by the P_eff its counts and
+    structure decide (`finite_width.counted`, nothing declared; damping 0, the sign limit), so an undeclared premise
+    leaves its upper end open; an arm whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP, task 102) holds
+    the refusal in the derivation's place, which the certificate reports."""
     derived = {}
     for arm in coord.ARMS:
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,
                             widths[0], 1, widths, layout)
         traced, derivation = coord.reading(cfg)
+        if not isinstance(derivation, coord.REFUSALS):
+            derivation = finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
         derived[arm] = (traced, derivation, coord.gated_positions(cfg, traced))
     return derived
 
@@ -62,7 +66,11 @@ def _derivations(derived):
 
 
 def _reaches(derivation, key, steps):
-    return tuple(r for r in derivation.crossover_reach("width").get(key, ()) if r.crossover.applies(steps))
+    """The crossovers reaching row ``key`` measured through ``steps``: a change's past-step-one ones and, as the change
+    includes step one, its step-one ones (a declared law's, its upper end open where a premise is undeclared)."""
+    change = key[0] == "delta"
+    return tuple(r for r in derivation.crossover_reach("width").get(key, ())
+                 if r.crossover.applies(steps) or change and r.crossover.applies(1))
 
 
 def _ratio(reach):
@@ -151,9 +159,11 @@ def _bounded(direction, power, e, reached, mix, ratios, side):
     return f"some law of the family has its end ratio {float(worst):.4g} within the bound {c:.4g}"
 
 
-def _row(arm, derivation, key, reached, widths, cache):
-    """The certificate record of one gated row ``key`` that ``reached`` crossovers reach."""
-    direction, _, gaps, _, mixed = coord.row_law(reached)
+def _row(arm, derivation, key, reached, widths, cache, steps):
+    """The certificate record of one gated row ``key`` measured through ``steps`` that ``reached`` crossovers reach
+    (`_reaches`): each must be met below the smallest width, while the law reads those applying at ``steps``."""
+    law = tuple(r for r in reached if r.crossover.applies(steps))
+    direction, _, gaps, _, mixed = coord.row_law(law)
     ratios = tuple(width / widths[0] for width in widths)
     unit = [r for r in reached if _ratio(r) is None or _ratio(r) >= 1]
     spanned = [r.crossover for r in reached if r.crossover.span is not None]     # a declared law's step-one interval
@@ -177,7 +187,7 @@ def _row(arm, derivation, key, reached, widths, cache):
         record["reasons"].append(
             f"{len(unit)} of {len(reached)} crossovers at or above the smallest width {widths[0]}, largest "
             f"{worst.crossover.claim} at {worst.crossover.tensor} ({at})")
-    why, power, drops, _, mix = coord.law_terms(reached, len(widths))
+    why, power, drops, _, mix = coord.law_terms(law, len(widths))
     if why:
         record["reasons"].append(f"law undetermined: {why}")
         return record
@@ -193,7 +203,7 @@ def _row(arm, derivation, key, reached, widths, cache):
     if failed:
         record["reasons"].append(f"d ⊙ K meets K: {failed}")
     for side in coord.SIDES:
-        if unpowered := _bounded(direction, power, exponent, reached, mix, ratios, side):
+        if unpowered := _bounded(direction, power, exponent, law, mix, ratios, side):
             record["reasons"].append(f"the {side} decay bound has no power on K: {unpowered}")
     return record
 
@@ -215,7 +225,7 @@ def certificate(derived, widths, steps):
                 exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
                 reached = _reaches(derivation, key, steps)
                 if reached and isinstance(exponent, Mono) and key not in unsound:
-                    records.append(_row(arm, derivation, key, reached, widths, cache))
+                    records.append(_row(arm, derivation, key, reached, widths, cache, steps))
     return records
 
 
