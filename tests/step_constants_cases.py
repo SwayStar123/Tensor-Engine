@@ -2338,12 +2338,13 @@ def test_the_sign_steps_action_is_gated_on_its_inputs_law():
 
 def test_the_sign_steps_action_on_one_use_reads_the_inputs_declared_magnitude():
     """One use: the sign step is sign(delta) sign(x)^T, each output's action Sum_j |x_j|, so the ratio is
-    1 + (n - 1) (E|x|)^2 / E x^2 for inputs of independent magnitudes (`INDEPENDENT_INPUTS`), no law read: a
+    1 + (n - 1) (E|x|)^2 / E x^2 for inputs of independent magnitudes (`INDEPENDENT_COORDINATES`), no law read: a
     ReLU's outputs (kurtosis 6, an atom at 0) at their declared E|x|, equal to the executed sign step's on draws,
-    and one magnitude at n. An E|x| only a law would give, a probe spectrum or several uses stay refused."""
+    and one magnitude at n. An E|x| only a law would give, several uses, and whatever the law declares that ties
+    the coordinates (a probe spectrum, a profile, a gate, a rows' atom, a derived row law) stay refused."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import (GAUSSIAN_USES, INDEPENDENT_INPUTS, GradientLaw, PointMass, Stat,
-                                              StepContext, dense_columns, sign_mean)
+    from tensor_engine.step_constants import (GAUSSIAN_USES, INDEPENDENT_COORDINATES, SCALED_ROWS, GradientLaw,
+                                              PointMass, Stat, StepContext, dense_columns, sign_mean)
     sign = Elementwise()
 
     def ratio(x, uses=1):
@@ -2353,15 +2354,17 @@ def test_the_sign_steps_action_on_one_use_reads_the_inputs_declared_magnitude():
     relu = {"abs_mean": sign_mean() / 2, "kurt": 6.0, "atom": PointMass(0.5, zero=True)}
     for x, expected in ((Stat(math.sqrt(0.5), **relu), 1 + 15 / math.pi), (Stat(1.0, kurt=1.0), 16.0)):
         found, said = ratio(x)
-        assert found == pytest.approx(expected) and said & {GAUSSIAN_USES, INDEPENDENT_INPUTS} == {
-            INDEPENDENT_INPUTS}
+        assert found == pytest.approx(expected)
+        assert INDEPENDENT_COORDINATES in said and GAUSSIAN_USES not in said
     rng = np.random.default_rng(0)
     signals, inputs = rng.normal(size=(20_000, 16)), np.maximum(rng.normal(size=(20_000, 16)), 0.0)
     acted = np.einsum("dij,dj->di", np.sign(signals[:, :, None] * inputs[:, None, :]), inputs)
     energy = (acted ** 2).sum(axis=1) / (16 * 16 * 0.5)         # over the isotropic value: every entry, E x^2 = 1/2
     assert abs(energy.mean() - (1 + 15 / math.pi)) < bands.z() * energy.std(ddof=1) / math.sqrt(energy.size)
+    tied = ({"spectrum": np.linspace(0.5, 1.5, 16)}, {"profile": np.linspace(0.5, 1.5, 16)}, {"gated": True},
+            {"row_atom": PointMass(0.5, zero=True)}, {"row": SCALED_ROWS}, {"row": frozenset({"d"})})
     for x, uses in ((Stat(1.0, kurt=6.0), 1), (Stat(math.sqrt(0.5), **relu), 8),
-                    (Stat(math.sqrt(0.5), **relu, spectrum=np.linspace(0.5, 1.5, 16)), 1)):
+                    *((Stat(math.sqrt(0.5), **relu, **mark), 1) for mark in tied)):
         with pytest.raises(FirstStepRefused, match=PREMISE):
             ratio(x, uses)
 
@@ -2369,24 +2372,26 @@ def test_the_sign_steps_action_on_one_use_reads_the_inputs_declared_magnitude():
 def test_sgds_action_ratio_reads_the_inputs_fourth_moment():
     """dW = -G on one use is -k delta x^T, its action ||x||^2 delta: the ratio is E ||x||^4 / (n (E x^2)^2), n + 2
     for Gaussian inputs (`GAUSSIAN_USES`) and n - 1 + kurt for any other independent coordinates
-    (`INDEPENDENT_INPUTS`), equal to Laplace draws'. Over K white uses the closed form is the coherence's,
+    (`INDEPENDENT_COORDINATES`), equal to Laplace draws'. Over K white uses the closed form is the coherence's,
     1 + (n + 1) / K; off the Gaussian law several uses or a probe spectrum are refused."""
     from tensor_engine.calculus import Identity
-    from tensor_engine.step_constants import GAUSSIAN_USES, INDEPENDENT_INPUTS, GradientLaw, Stat, StepContext, dense_columns
+    from tensor_engine.step_constants import (GAUSSIAN_USES, INDEPENDENT_COORDINATES, GradientLaw, PointMass, Stat,
+                                              StepContext, dense_columns)
     from tensor_engine.use_kernels import Uses, coherence
 
     def ratio(x, uses=1, **law):
         sc = StepContext(None, 1, 1, tracked=frozenset())
         read = GradientLaw(16, dense_columns(16, uses, x), 1.0, Stat(0.1), float(uses), True, x, context=sc, **law)
-        return Identity().action_ratio(read, DEFAULT_BETAS), set(sc.stated) & {GAUSSIAN_USES, INDEPENDENT_INPUTS}
+        return Identity().action_ratio(read, DEFAULT_BETAS), set(sc.stated) & {GAUSSIAN_USES, INDEPENDENT_COORDINATES}
     assert ratio(Stat(1.0)) == (pytest.approx(18.0), {GAUSSIAN_USES})
-    assert ratio(Stat(1.0, kurt=6.0)) == (21.0, {INDEPENDENT_INPUTS}) and ratio(Stat(1.0, kurt=1.0))[0] == 16.0
+    assert ratio(Stat(1.0, kurt=6.0)) == (21.0, {INDEPENDENT_COORDINATES}) and ratio(Stat(1.0, kurt=1.0))[0] == 16.0
     fourth = np.sum(np.random.default_rng(0).laplace(scale=math.sqrt(0.5), size=(200_000, 16)) ** 2, axis=1) ** 2 / 16
     assert abs(fourth.mean() - 21.0) < bands.z() * fourth.std(ddof=1) / math.sqrt(fourth.size)
     white = Uses(np.eye(1), 0.0)
     for law in ({}, {"coherence": coherence(white, white, 8, inputs=16)}):
         assert ratio(Stat(1.0), 8, **law) == (pytest.approx(1 + 17 / 8), {GAUSSIAN_USES})
-    for x, uses in ((Stat(1.0, kurt=6.0), 8), (Stat(1.0, kurt=6.0, spectrum=np.linspace(0.5, 1.5, 16)), 1)):
+    for x, uses in ((Stat(1.0, kurt=6.0), 8), (Stat(1.0, kurt=6.0, spectrum=np.linspace(0.5, 1.5, 16)), 1),
+                    (Stat(1.0, kurt=6.0, row_atom=PointMass(0.5, zero=True)), 1)):   # rows zero together: 2 (n + 2)
         with pytest.raises(FirstStepRefused, match=PREMISE):
             ratio(x, uses)
 

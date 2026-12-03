@@ -2304,6 +2304,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   greedy lr (`step_constants.Readings`), and the gain and the aligned step stand. A transform without a ratio rule
   states its isotropic reading (`ISOTROPIC_ACTION`); a balance of one iteration has the row normalisation's ratio.
   On one use the sign step's ratio is 1 + (n - 1) (E|x|)^2 / E x^2 at a declared E|x| and SGD's n - 1 + kurt
-  (`INDEPENDENT_INPUTS`; SGD read 1 there); SGD's closed form over K uses is 1 + (n + 1) (rho^2 + (1 - rho^2) / K).
+  (`INDEPENDENT_COORDINATES`; SGD read 1 there); SGD's closed form over K uses is 1 + (n + 1) (rho^2 + (1 - rho^2) / K).
   Pass-throughs (bias, an eval or rate-0 dropout, expand, stream, stop-gradient, reshape, scale; a product or
   concatenation that is one factor's law) keep an undeclared E|x| undeclared, and `Stat.abs` is the RMS at kurtosis 1.

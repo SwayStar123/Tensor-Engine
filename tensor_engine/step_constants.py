@@ -1044,12 +1044,14 @@ ISOTROPIC_ACTION = Stated(
     "independent of that input, ratio 1: not derived for it, and low wherever the step keeps the gradient's row "
     "space (a row-normalised step on K flat independent uses of n inputs has 1 + (n - 1) / K)")
 
-INDEPENDENT_INPUTS = Stated(
+INDEPENDENT_COORDINATES = Stated(
     "independent input coordinates",
-    "an action ratio on one dense use of inputs not taken Gaussian reads their n coordinates as independent and of "
-    "one law, and nothing else of it: the sign step's, E (Sum_j |x_j|)^2 / (n E x^2), is 1 + (n - 1) (E|x|)^2 / "
-    "E x^2 at their declared E|x| (one magnitude: the RMS); SGD's, E ||x||^4 / (n (E x^2)^2), is n - 1 + kurt at "
-    "their kurtosis (a normalised vector's coordinates are not independent, at O(1 / n))")
+    "an action ratio on one dense use of inputs not taken Gaussian reads their n coordinates as of one law, their "
+    "magnitudes (the sign step) or squares (SGD) pairwise uncorrelated, and nothing else of it: the sign step's (eps "
+    "-> 0), E (Sum_j |x_j|)^2 / (n E x^2), is 1 + (n - 1) (E|x|)^2 / E x^2 at their declared E|x| (one magnitude: "
+    "the RMS); SGD's, E ||x||^4 / (n (E x^2)^2), is n - 1 + kurt at the law's kurtosis (3 where none was "
+    "declared). Not read where the law declares otherwise: a rows' atom, a derived row law (a shared scale, a "
+    "fixed norm), a gate, a profile or a probe spectrum")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1449,17 +1451,18 @@ def gaussian_sides(law: GradientLaw, reading: str, sides: tuple[int, ...] | None
 
 
 def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
-    """One dense use's inputs where an action ratio reads their declared statistics alone (`INDEPENDENT_INPUTS`,
-    stated): not taken Gaussian (`gaussian_sides` reads those), their coordinates their own (no probe spectrum, no
-    profile) and, for a reading of their ``magnitude``, an E|x| that is declared or one magnitude's. None otherwise."""
+    """One dense use's inputs where an action ratio reads their declared statistics alone
+    (`INDEPENDENT_COORDINATES`, stated): not taken Gaussian (`gaussian_sides` reads those), nothing declared that
+    ties their coordinates and, for a reading of their ``magnitude``, an E|x| that is declared or one magnitude's.
+    None otherwise."""
     from .use_limit import GAUSSIAN
     x = law.x
     known = not magnitude or x.abs_mean is not None or math.isclose(x.kurt, 1.0)
-    mixed = x.spectrum is not None or x.profile is not None
-    if law.uses > 1 or not x.rms or not known or mixed or _uncontradicted(x) == GAUSSIAN:
+    tied = any(mark is not None for mark in (x.spectrum, x.profile, x.row_atom, x.row)) or x.gated
+    if law.uses > 1 or not x.rms or not known or tied or _uncontradicted(x) == GAUSSIAN:
         return None
     if law.context is not None:
-        law.context.state(INDEPENDENT_INPUTS)
+        law.context.state(INDEPENDENT_COORDINATES)
     return x
 
 

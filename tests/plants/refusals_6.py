@@ -558,9 +558,9 @@ DROP_LIBRARIES = {"timm": ("timm.layers.drop", timm_drop_path, "drop_path"),
 
 
 @cache
-def _dropout_op(per="coordinate"):
+def _dropout_op(per="coordinate", p=0.1):
     g = Graph()
-    return g.dropout(g.input("x", g.dim("d"), encoding="dense"), 0.1, "dropped", per=per).producer
+    return g.dropout(g.input("x", g.dim("d"), encoding="dense"), p, "dropped", per=per).producer
 
 
 def _dropout_first_step(per="coordinate", noted=False):
@@ -569,8 +569,8 @@ def _dropout_first_step(per="coordinate", noted=False):
     return PRIMITIVES["dropout"].first_step(op, [Stat(1.0)], None, sc)
 
 
-def _dropout_predict(noted):
-    op = _dropout_op()
+def _dropout_predict(noted, p=0.1):
+    op = _dropout_op(p=p)
     return PRIMITIVES["dropout"].predict(op, [(1.0, 0.0)], context(notes={op.inputs[0]: None} if noted else {}))
 
 
@@ -592,8 +592,9 @@ DROPOUT = {
     "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
-                                                               FirstStepRefused),
+    "tensor_engine.primitives.dropout:Dropout.predict": (       # noted: attention probabilities; rate 0: passed
+        *guards(_dropout_predict, (False,), [(True,)], FirstStepRefused),
+        *guards(_dropout_predict, (True, 0.0), [(True, 0.1)], FirstStepRefused)),
     "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (

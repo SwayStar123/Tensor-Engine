@@ -1625,11 +1625,11 @@ class Elementwise(Transform):
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it), gated on its inputs' law as the readers of `use_limit`
         (`step_constants.gaussian_sides`). One use is rank one, Sum_j x_j sign G_ij = +-Sum_j |x_j|: 1 + (n - 1)
-        (E|x|)^2 / S at a declared E|x|, no law read (`step_constants.own_inputs`; an input's zeros leave the
-        sum, the isotropic value counting every entry as the step's size does). The factored step is the sign step
-        on one use; a vector in one block is a scalar rescaling of g, SGD's ratio; the other factored and block
-        steps are read on the law's ensemble (`use_limit.normalised_action`, `use_limit.factored_action`, under
-        `step_constants.GAUSSIAN_USES` where they read a side's law)."""
+        (E|x|)^2 / S at a declared E|x|, no law read (`step_constants.own_inputs`; the sign limit's; an input's
+        zeros leave the sum, the isotropic value counting every entry as the step's size does). The factored step
+        is the sign step on one use; a vector in one block is a scalar rescaling of g, SGD's ratio; the other
+        factored and block steps are read on the law's ensemble (`use_limit.normalised_action`,
+        `use_limit.factored_action`, under `step_constants.GAUSSIAN_USES` where they read a side's law)."""
         if law.x is None:
             return 1.0
         if self.moment.whole_vector(law):
