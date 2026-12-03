@@ -2,7 +2,6 @@
 rank, its record published whole; the sweep's premise runs, the engine key's traced expert axis; old checkpoints."""
 import json
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 import torch

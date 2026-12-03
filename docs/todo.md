@@ -313,13 +313,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     stochastic mixing or a checked logit bound for the executed Sinkhorn, started from copies or another premised
     stream's output (`stream.spread_bounded`), and the compressor pool under a checked logit scale
     (claims.POOLED_BASE_LOWER); every DeepSeek-V4.1 norm is located given its premises (findings 2026-12-02). A release run
-    reads them on its own first forwards at init, each value as its consuming call uses it (step 0's windows,
-    wrapper, autocast, executors), and refuses its first step without them; a base value's premise also needs the
-    base build's run and the reference build's (same source; `experiments/release/premises.py`), registered as the
-    sweep's `premises` phase (`sweep.premise_runs`), launched before the runs needing them: no premise is shown past
-    those windows or init. Open: DeepSeek's Sinkhorn premise stays unread in a release run (its stream values reach
-    the check through reshapes, which no observer sees), so its width targets off the base build refuse at the gate;
-    reading a value at its producer, its uses tracked to the forward's end (`observed._Uses`), would read those an observed call makes.
+    reads them on its own first forwards at init, each value as the forward uses it (every op reading its storage or
+    a copy of it; step 0's windows, wrapper, autocast, executors), and refuses its first step without them; a base
+    value's premise also needs the base build's run and the reference build's (same source;
+    `experiments/release/premises.py`), registered as the sweep's `premises` phase (`sweep.premise_runs`), launched
+    before the runs needing them: no premise is shown past those windows or init.
     Open: (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E
     m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
     retires `upstream floored rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at

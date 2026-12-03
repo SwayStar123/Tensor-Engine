@@ -166,9 +166,10 @@ def test_the_check_fires_on_a_fixed_epsilon_the_model_executes(graph, base, dept
 
 @dataclass(frozen=True)
 class Replayed:
-    """A model whose executions ``executions_of`` gives."""
+    """A model at its base build whose executions ``executions_of`` gives."""
     derivation: object
     executions_of: object
+    ratios = ShippedModel.ratios
 
     def executions(self, ops, seed):
         return self.executions_of(ops, seed)

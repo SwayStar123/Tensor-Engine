@@ -217,6 +217,14 @@ def _scaled_at(scale: dict) -> dict:
     return UserModule(build, example, traced, d, rules, scale=scale)._at
 
 
+def _read_against(width: int):
+    """`premise_readings` of `_LatentModule` at its base build, its base readings read at ``width`` (off it: refused)."""
+    build, example, traced, d, rules = eps._latent_traced(None)
+    scale = None if width == traced.bases["width"] else {"width": width}
+    return premise_readings(UserModule(build, example, traced, d, rules, inputs_are_data=True),
+                            UserModule(build, example, traced, d, rules, inputs_are_data=True, scale=scale), seeds=1)
+
+
 def _scaled_branch(width: int):
     build, example, traced, d, rules = eps._latent_traced(None)
     scale = None if width == traced.bases["width"] else {"width": width}
@@ -293,10 +301,11 @@ PLANTS = {
                                             Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),
                                                   raises=ValueError)),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
-    "tensor_engine.validate:premise_readings": Plant(
-        lambda: _readings(1e-5), lambda: _readings(1.0),
-        fired=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].refuted == ("h",),
-        silent=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].confirmed),
+    "tensor_engine.validate:premise_readings": (
+        Plant(lambda: _readings(1e-5), lambda: _readings(1.0),
+              fired=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].refuted == ("h",),
+              silent=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].confirmed),
+        Plant(lambda: _read_against(64), lambda: _read_against(32), raises=ValueError)),
     # a premise holds only where it holds at both builds: a refusal or a gap at either one stands
     "tensor_engine.validate:merged": (
         Plant(lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (0.5,)}, {})),

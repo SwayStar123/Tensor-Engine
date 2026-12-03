@@ -4735,14 +4735,12 @@ class RunGraph:
     blocks: Mapping[str, list]
     stream_inputs: Mapping[tuple, str]
     signatures: Mapping[tuple, tuple]
-    inputs: Mapping[str, tuple[str, ...]]       # each node's operand nodes
 
 
 def run_graph(gm, traced) -> RunGraph:
     """The `RunGraph` of ``gm``, a run's model's canonical graph (`frontend.canonical_graph`) on ``traced``'s trace."""
     positions, signatures = _node_layout(gm, traced.stack_outside)
-    return RunGraph(positions, *_stacks_of(gm, traced), signatures,
-                    {node.name: tuple(n.name for n in node.all_input_nodes) for node in gm.graph.nodes})
+    return RunGraph(positions, *_stacks_of(gm, traced), signatures)
 
 
 class _RunRecorder:
@@ -4800,15 +4798,9 @@ class RunModule(UserModule):
                 nodes.update(n for n, p in self.graph.positions.items() if p == at)
         return nodes - {""}
 
-    def needed(self, ops) -> dict[str, set[str]]:
-        """Per node holding an input of ``ops``, the nodes of those ops taking it as an operand: where its value is
-        consumed (none: no node of the op takes it, so it is unread)."""
-        found = {}
-        for op in ops:
-            readers = self._holding([op.output])
-            for node in self._holding(op.inputs):
-                found.setdefault(node, set()).update(r for r in readers if node in self.graph.inputs.get(r, ()))
-        return found
+    def needed(self, ops) -> set[str]:
+        """The nodes holding an input of ``ops``."""
+        return set().union(*(self._holding(op.inputs) for op in ops))
 
 
 class _Planned:
@@ -4825,8 +4817,8 @@ class _Planned:
         return {op: "planned" for op in ops}
 
 
-def premise_nodes(run: RunModule) -> dict[str, set[str]]:
-    """The nodes of ``run``'s graph whose values `build_readings` reads, each with the nodes consuming it there."""
+def premise_nodes(run: RunModule) -> set[str]:
+    """The nodes of ``run``'s graph whose values `build_readings` reads."""
     planned = _Planned(run)
     build_readings(planned, seeds=1, first_seed=0)
     return run.needed(planned.asked)
@@ -5108,7 +5100,8 @@ def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, Che
             continue
         base = (at_base or {}).get(check) or CheckReading({}, {})
         unread = (set(found.margins) | set(found.unmeasured)) - set(base.margins) - set(base.unmeasured)
-        base = merged([("base build", base), ("base build", CheckReading({}, dict.fromkeys(unread, "not read there")))])
+        base = CheckReading(base.margins, {**base.unmeasured, **dict.fromkeys(unread, "not read at the base build")},
+                            base.partial, base.failures)
         out[check] = merged([("base build", base), ("target build", found)])
     return out
 

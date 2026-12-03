@@ -1,4 +1,4 @@
-"""`tensor_engine.observed`: what an eager forward gives the nodes of its module's trace, as their consumers use them."""
+"""`tensor_engine.observed`: what an eager forward gives the nodes of its module's trace, as the forward uses them."""
 import pytest
 import torch
 from torch import nn
@@ -32,29 +32,30 @@ class _Mixed(nn.Module):
         return torch.tanh(mixed.flatten(-2) + 1)
 
 
-def _found(model, x, consumers):
-    raw = _symbolic_trace(model, (x,), stack_traces=True)
-    return observation(model, raw, consumers)
+def _found(model, x, nodes, leaves=()):
+    raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=leaves)
+    return observation(model, raw, nodes)
 
 
-def _read(model, x, consumers, autocast=False):
-    found = _found(model, x, consumers)
+def _read(model, x, nodes, autocast=False, leaves=()):
+    found = _found(model, x, nodes, leaves)
     with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16, enabled=autocast), observed(found) as forward:
         model(x)
     return forward
 
 
-def test_an_observed_forward_gives_each_node_its_traced_value_as_its_consumer_receives_it():
-    """Each node read at a leaf call consuming it gets the value the trace's own execution gives it; one whose
-    consumer is a plain torch call (the add read by tanh) is unread, saying so."""
+def test_an_observed_forward_gives_each_node_its_traced_value():
+    """Each node taken at a leaf call making it (the linear's output) or consuming it (sinkhorn's operand) gets the
+    value the trace's own execution gives it; one only plain torch calls make and consume (the add read by tanh) is
+    unread, saying so."""
     torch.manual_seed(0)
     model, x = _Mixed(), torch.randn(3, 4)
     values = canonical_graph(model, (x,))[1]
-    forward = _read(model, x, {"lin": {"norm"}, "unflatten": {"sinkhorn"}, "add_1": {"tanh"}})
+    forward = _read(model, x, {"lin", "unflatten", "add_1"})
     assert set(forward.values) == {"lin", "unflatten"}, forward.unread
     for name, value in forward.values.items():
         assert torch.equal(value, values[name]), name
-    assert "is no call the trace keeps as a node" in forward.unread["add_1"]
+    assert "no call the trace keeps as a node" in forward.unread["add_1"]
 
 
 def test_a_forward_making_other_calls_than_the_trace_leaves_their_nodes_unread():
@@ -62,7 +63,7 @@ def test_a_forward_making_other_calls_than_the_trace_leaves_their_nodes_unread()
     call is the traced one is unknown), the rest still read."""
     torch.manual_seed(0)
     model, x = _Mixed(), torch.randn(3, 4)
-    found = _found(model, x, {"x": {"lin"}, "unflatten": {"sinkhorn"}})
+    found = _found(model, x, {"x", "unflatten"})
     model.twice = True
     with torch.no_grad(), observed(found) as forward:
         model(x)
@@ -70,16 +71,16 @@ def test_a_forward_making_other_calls_than_the_trace_leaves_their_nodes_unread()
     assert "unflatten" in forward.values
 
 
-def test_calls_of_one_key_in_another_order_leave_their_operands_unread():
-    """Codex's case: the norm consumes the healthy and the other tensor in the opposite order at run time, the count
-    still matching: the call sites differ from the trace's, so neither operand is read."""
+def test_calls_of_one_key_in_another_order_leave_their_nodes_unread():
+    """Codex's case: the norm normalises the healthy and the other tensor in the opposite order at run time, the count
+    still matching: the call sites differ from the trace's, so neither output is read."""
     torch.manual_seed(0)
     model, x = _Mixed(), torch.randn(3, 4)
-    found = _found(model, x, {"lin": {"norm"}, "x": {"norm_1"}})
+    found = _found(model, x, {"norm", "norm_1"})
     model.swapped = True
     with torch.no_grad(), observed(found) as forward:
         model(x)
-    assert not forward.values and all("is made at" in forward.unread[name] for name in ("lin", "x")), forward.unread
+    assert not forward.values and all("is made at" in forward.unread[n] for n in ("norm", "norm_1")), forward.unread
 
 
 class _Narrowed(nn.Module):
@@ -99,7 +100,7 @@ def test_an_operand_a_call_narrows_is_read_narrowed(autocast):
     """Codex's case: copies [1.001, -1, 1, -1] have a nonzero mean in FP32 but none once rounded to BF16, which the
     linear uses under autocast: the operand read is what it uses."""
     model, x = _Narrowed(), torch.tensor([[1.001, -1.0, 1.0, -1.0]])
-    forward = _read(model, x, {"x": {"lin"}}, autocast)
+    forward = _read(model, x, {"x"}, autocast)
     assert forward.values["x"].sum().item() == (0.0 if autocast else pytest.approx(0.001, rel=1e-3))
     assert forward.values["x"].dtype == (torch.bfloat16 if autocast else torch.float32)
 
@@ -125,11 +126,7 @@ class _Outer(nn.Module):
 
 
 def test_an_operand_used_both_as_passed_and_narrowed_is_unread():
-    model, x = _Outer(), torch.randn(2, 4)
-    raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=("both",))
-    found = observation(model, raw, {"x": {"both"}})
-    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16), observed(found) as forward:
-        model(x)
+    forward = _read(_Outer(), torch.randn(2, 4), {"x"}, autocast=True, leaves=("both",))
     assert not forward.values and "used it as" in forward.unread["x"], forward.unread
 
 
@@ -152,8 +149,31 @@ class _CopiedOuter(nn.Module):
 def test_an_operand_copied_into_a_narrower_tensor_is_read_narrowed():
     """Reviewer's case: only a cast counted as narrowing, so an operand copied into a BF16 tensor read as passed. Any
     op giving a floating result of lower precision from it narrows it."""
-    model, x = _CopiedOuter(), torch.tensor([[1.001, -1.0, 1.0, -1.0]])
-    raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=("copied",))
-    with torch.no_grad(), observed(observation(model, raw, {"x": {"copied"}})) as forward:
-        model(x)
+    forward = _read(_CopiedOuter(), torch.tensor([[1.001, -1.0, 1.0, -1.0]]), {"x"}, leaves=("copied",))
     assert forward.values["x"].dtype == torch.bfloat16 and forward.values["x"].sum().item() == 0.0, forward.unread
+
+
+class _Streamed(nn.Module):
+    """An FP32 stream expanded from the input, taken by a leaf call (``keep``) and read by a linear through a reshape
+    that copies it (the expanded stream is not contiguous); ``also``: an FP32 sum reads it too."""
+
+    def __init__(self, also=False):
+        super().__init__()
+        self.keep, self.out, self.also = nn.Identity(), nn.Linear(8, 4), also
+
+    def forward(self, x):
+        stream = self.keep(x.unsqueeze(-2).expand(-1, 2, -1))
+        return self.out(stream.flatten(-2)) + (stream.sum() if self.also else 0)
+
+
+@pytest.mark.parametrize("autocast, also", [(False, False), (True, False), (True, True)])
+def test_a_node_read_through_a_copying_reshape_is_read_as_that_reader_uses_it(autocast, also):
+    """The release case: DeepSeek's stream reaches the linear computing its mixing logits through a flatten, which no
+    observer sees and which copies it. The value is taken once and every use of it, through views and copies, counts:
+    narrowed by the linear under autocast it is read narrowed; read in FP32 too, unread."""
+    model, x = _Streamed(also), torch.tensor([[1.001, -1.0, 1.0, -1.0]])
+    forward = _read(model, x, {"expand"}, autocast)
+    if also:
+        assert not forward.values and "used it as" in forward.unread["expand"], forward.unread
+    else:
+        assert forward.values["expand"].dtype == (torch.bfloat16 if autocast else torch.float32), forward.unread

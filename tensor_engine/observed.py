@@ -1,13 +1,15 @@
-"""The values a module's own eager forward gives nodes of its FX trace, each read as the call consuming it receives and
-uses it: an operand of a call the trace keeps as a node, a leaf module's (forward hooks) or an engine function's
-(patched where the trace's autowrap patches it, in the globals of each module's forward). A call is told by its key
-(the module's path, or the function and the path of the module calling it), its order among that key's calls and its
-call site (the source line making it); a forward whose calls of a key differ from the trace's in count or sites, or
-whose key repeats one site, leaves the nodes read there unread. Inside the call, an operand narrowed to a lower
-precision (autocast, a mixed-precision wrapper) is read as narrowed; one used both as passed and narrowed is unread."""
+"""The values a module's own eager forward gives nodes of its FX trace, each taken once at a call the trace keeps as a
+node (a leaf module's, by forward hooks, or an engine function's, patched where the trace's autowrap patches it, in the
+globals of each module's forward): the call making it (its output) or else one consuming it (its operand). A call is
+told by its key (the module's path, or the function and the path of the module calling it), its order among that key's
+calls and its call site (the source line making it); a forward whose calls of a key differ from the trace's in count or
+sites, or whose key repeats one site, leaves the nodes taken there unread. Every op the forward runs while the value's
+storage holds it (views included) tells how it is used: narrowed to a lower precision (autocast, a mixed-precision
+wrapper) it is read narrowed; written in place, or used both as passed and narrowed, it is unread."""
 from __future__ import annotations
 
 import functools
+import math
 import os
 import re
 import sys
@@ -72,8 +74,8 @@ def _bound(module: torch.nn.Module) -> list[tuple[dict, str, types.FunctionType]
 @dataclass(frozen=True)
 class Observation:
     """Where an eager forward of ``module`` gives each node read its value: ``points`` maps (key, order) to the nodes
-    read there and their argument slots, ``sites`` each point's call site, ``counts`` each key's calls in the trace,
-    ``unread`` why a node read has no point."""
+    taken there and their slots (an argument's index; None: the output), ``sites`` each point's call site, ``counts``
+    each key's calls in the trace, ``unread`` why a node read has no point."""
     module: torch.nn.Module
     points: Mapping[tuple, list]
     sites: Mapping[tuple, tuple]
@@ -81,10 +83,10 @@ class Observation:
     unread: Mapping[str, str]
 
 
-def observation(module: torch.nn.Module, raw: fx.GraphModule, consumers: Mapping[str, Collection[str]]) -> Observation:
-    """The `Observation` of each node of ``consumers`` on ``module``'s eager forward, read as an operand of each of
-    its consumers there, by ``raw`` (``module``'s trace before the canonical rewrites, whose calls the forward makes,
-    with stack traces; a node they keep keeps its value, `frontend.canonical_graph`)."""
+def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[str]) -> Observation:
+    """The `Observation` of ``nodes`` on ``module``'s eager forward by ``raw`` (``module``'s trace before the
+    canonical rewrites, whose calls the forward makes, with stack traces; a node they keep keeps its value,
+    `frontend.canonical_graph`): each taken at the call making it, else at its first consumer taking it positionally."""
     functions = {fn for _, _, fn in _bound(module)}
     order, counts, sites = {}, Counter(), {}
     for node in raw.graph.nodes:
@@ -98,23 +100,21 @@ def observation(module: torch.nn.Module, raw: fx.GraphModule, consumers: Mapping
 
     def refuse(name: str, why: str) -> None:
         unread[name] = f"{name}: {why}"
-    for name, readers in sorted(consumers.items()):
+    for name in sorted(nodes):
         node = found.get(name)
         if node is None:
             refuse(name, "the trace's rewrites made it, so no call of the forward gives it")
             continue
-        at = [(order.get(reader), found[reader]) for reader in sorted(readers) if reader in found]
-        if not readers or len(at) < len(readers) or any(point is None for point, _ in at):
-            refuse(name, "a call consuming it is no call the trace keeps as a node (a leaf module's or an engine "
-                         "function's), so the operand it uses is shown to no observer")
-        elif missing := [point[0] for point, _ in at if point[0] in repeated or sites[point] is None]:
-            refuse(name, f"the trace's calls of {_named(missing[0])} share a call site or record none, so which "
-                         "eager call is the traced one is not told")
-        elif not all(node in reader.args for _, reader in at):
-            refuse(name, "a call consuming it takes it as no positional argument")
+        taken = [(order[node.name], None)] if node.name in order else [
+            (order[user.name], user.args.index(node)) for user in node.users if user.name in order and node in user.args]
+        if not taken:
+            refuse(name, "no call the trace keeps as a node (a leaf module's or an engine function's) makes it or takes "
+                         "it as a positional argument, so no observer sees its value")
+        elif (point := taken[0][0])[0] in repeated or sites[point] is None:
+            refuse(name, f"the trace's calls of {_named(point[0])} share a call site or record none, so which eager "
+                         "call is the traced one is not told")
         else:
-            for point, reader in at:
-                points.setdefault(point, []).append((name, reader.args.index(node)))
+            points.setdefault(point, []).append((name, taken[0][1]))
     return Observation(module, points, sites, dict(counts), unread)
 
 
@@ -131,125 +131,151 @@ def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
 WRITTEN = "written in place"
 
 
+def _storage(x: torch.Tensor) -> tuple:
+    return x.device, x.untyped_storage().data_ptr()
+
+
+def _carries(result: torch.Tensor, x: torch.Tensor) -> bool:
+    """Whether ``result``, in another storage, holds ``x``'s values unchanged element for element (no narrower)."""
+    return (result.is_floating_point() and x.is_floating_point() and result.numel() == x.numel()
+            and not _narrower(x.dtype, result.dtype) and _storage(result) != _storage(x)
+            and torch.equal(result.reshape(-1), x.reshape(-1).to(result.dtype)))
+
+
 class _Uses(TorchDispatchMode):
-    """Within it, how each operand of an open call (``open``: per call, {name: operand}) is used by the ops run while
-    it is open: written in place (`WRITTEN`), narrowed (into a floating result of lower precision: its dtype) or read
-    as passed (None); none while ``paused`` (the observer's own copies)."""
+    """Within it, a log of the ops run, each a position: the storages each allocates; how each uses a tensor operand's
+    storage: written in place (`WRITTEN`), narrowed (into a floating result of lower precision: its dtype) or read as
+    passed (None), a view (a result in its storage, unwritten) using none; and where a result carries an operand's values unchanged (`_carries`: a copy, a
+    reshape copying, a widening cast), whose uses are then the operand's. While ``paused`` (the observer's own copies)
+    only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.open: list[dict] = []
-        self.uses: list[dict] = []      # per open call, {name: its uses}
+        self.position = 0
+        self.allocated: dict[tuple, list[int]] = {}
+        self.used: dict[tuple, list[tuple[int, object]]] = {}
+        self.carried: dict[tuple, list[tuple[int, tuple]]] = {}
         self.paused = False
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
         out = func(*args, **kwargs)
-        if self.open and not self.paused and not func.is_view:
-            results = [r.dtype for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor) and r.is_floating_point()]
-            named = {spec.name: spec for spec in func._schema.arguments}
-            for spec, given in [*zip(func._schema.arguments, args), *((named[k], x) for k, x in kwargs.items())]:
-                for x in given if isinstance(given, (list, tuple)) else (given,):
-                    if type(x) is not torch.Tensor or x.numel() == 0:
-                        continue
-                    narrowed = [dtype for dtype in results if _narrower(x.dtype, dtype)]
-                    use = (WRITTEN if spec.alias_info is not None and spec.alias_info.is_write
-                           else max(narrowed, key=lambda dtype: torch.finfo(dtype).eps) if narrowed else None)
-                    storage = x.untyped_storage().data_ptr()
-                    for operands, uses in zip(self.open, self.uses):
-                        for name, operand in operands.items():
-                            if operand.untyped_storage().data_ptr() == storage:
-                                uses.setdefault(name, set()).add(use)
+        self.position += 1
+        named = {spec.name: spec for spec in func._schema.arguments}
+        operands = [(spec, x) for spec, given in [*zip(func._schema.arguments, args),
+                                                  *((named[k], x) for k, x in kwargs.items())]
+                    for x in (given if isinstance(given, (list, tuple)) else (given,))
+                    if type(x) is torch.Tensor and x.numel()]
+        storages = {_storage(x) for _, x in operands}
+        outputs = [r for r in pytree.tree_leaves(out) if type(r) is torch.Tensor and r.numel()]
+        for r in outputs:
+            if (storage := _storage(r)) not in storages:
+                self.allocated.setdefault(storage, []).append(self.position)
+        if self.paused:
+            return out
+        results, aliased = [r.dtype for r in outputs if r.is_floating_point()], {_storage(r) for r in outputs}
+        for spec, x in operands:
+            written = spec.alias_info is not None and spec.alias_info.is_write
+            if _storage(x) in aliased and not written:      # a view (`_unsafe_view` included: no schema mark)
+                continue
+            carriers = [] if written else [r for r in outputs if _carries(r, x)]
+            for r in carriers:
+                self.carried.setdefault(_storage(x), []).append((self.position, _storage(r)))
+            if not carriers:
+                narrowed = [dtype for dtype in results if _narrower(x.dtype, dtype)]
+                use = WRITTEN if written else max(narrowed, key=lambda d: torch.finfo(d).eps) if narrowed else None
+                self.used.setdefault(_storage(x), []).append((self.position, use))
         return out
+
+    def of(self, storage: tuple, at: int, since: int | None = None) -> set:
+        """How the ops run while ``storage`` held what it held at position ``at`` (from ``since``: None, its
+        allocation) used it, directly or through a result carrying it."""
+        allocated = self.allocated.get(storage, [])
+        start = max((p for p in allocated if p <= at), default=0) if since is None else since
+        end = min((p for p in allocated if p > at), default=math.inf)
+        found = {use for p, use in self.used.get(storage, []) if start <= p < end}
+        for p, other in self.carried.get(storage, []):
+            if start <= p < end:
+                found |= self.of(other, p, p + 1)
+        return found
 
 
 @dataclass
 class Forward:
-    """One observed forward: each node's value as its consumers use it (detached), and why another node read has
-    none."""
+    """One observed forward: each node's value as its uses read it (detached), and why another node read has none."""
     values: dict[str, torch.Tensor] = field(default_factory=dict)
     unread: dict[str, str] = field(default_factory=dict)
 
-    def refuse(self, name: str, why: str) -> None:
-        self.values.pop(name, None)
-        self.unread.setdefault(name, f"{name}: {why}")
-
-    def keep(self, name: str, value, used: set | None) -> None:
-        """Operand ``name`` as its call received it (``value``), as that call used it (``used``, `_Uses`)."""
+    def keep(self, name: str, value, used: set) -> None:
+        """Node ``name`` as taken (``value``), as the forward used it (``used``, `_Uses.of`)."""
         if name in self.unread:
             return
         used = used or {None}
         if not isinstance(value, torch.Tensor):
-            self.refuse(name, "the call observed there gave no tensor")
+            self.unread[name] = f"{name}: the call observed there gave no tensor"
         elif WRITTEN in used or len(used) > 1:
-            self.refuse(name, f"the call consuming it used it as {sorted(map(str, used))} (None: as passed), so the "
-                              "value its op reads is not told")
+            self.unread[name] = (f"{name}: the forward used it as {sorted(map(str, used))} (None: as passed), so the "
+                                 "value its ops read is not told")
         else:
-            value = value if (dtype := next(iter(used))) is None else value.to(dtype)
-            known = self.values.get(name)
-            if known is not None and (known.dtype != value.dtype or known.shape != value.shape
-                                      or not torch.equal(known, value)):
-                self.refuse(name, "its consumers used different values")
-            else:
-                self.values[name] = value
+            self.values[name] = value if (dtype := next(iter(used))) is None else value.to(dtype)
 
 
 @contextmanager
 def observed(found: Observation) -> Iterator[Forward]:
     """Within it, one eager forward of ``found.module`` is observed into the yielded `Forward` (filled on leaving)."""
     forward = Forward(unread=dict(found.unread))
-    calls, scopes, uses = Counter(), [], _Uses()
+    calls, scopes, uses, taken = Counter(), [], _Uses(), {}
+
+    def take(point, given, output: bool) -> None:
+        """The nodes ``found`` takes at ``point`` from its operands or ``output`` (``given``: slot -> what the call
+        passed or gave)."""
+        for name, slot in found.points.get(point, ()):
+            if (slot is None) != output:
+                continue
+            if slot not in given:
+                forward.unread.setdefault(name, f"{name}: the forward's call {point[1]} of {_named(point[0])} passes "
+                                                "it by keyword, the trace's positionally")
+            elif isinstance(x := given[slot], torch.Tensor):
+                uses.paused = True
+                try:
+                    taken[name] = (x.detach().clone(), _storage(x), uses.position)
+                finally:
+                    uses.paused = False
+            else:
+                taken[name] = (x, None, uses.position)
 
     def enter(key, args) -> tuple:
-        order, site = calls[key], _calling_site()
+        point, site = (key, calls[key]), _calling_site()
         calls[key] += 1
-        if (expected := found.sites.get((key, order))) is not None and site != expected:
-            for name, _ in found.points.get((key, order), ()):
-                forward.refuse(name, f"the forward's call {order} of {_named(key)} is made at {site}, the trace's "
-                                     f"at {expected}")
-        at = {}
-        for name, slot in found.points.get((key, order), ()):
-            if slot < len(args):
-                at[name] = args[slot]
-            else:
-                forward.refuse(name, f"the forward's call {order} of {_named(key)} passes it by keyword, the "
-                                     "trace's positionally")
-        uses.paused = True
-        try:
-            kept = {name: x.detach().clone() if isinstance(x, torch.Tensor) else x for name, x in at.items()}
-        finally:
-            uses.paused = False
-        uses.open.append({name: x for name, x in at.items() if isinstance(x, torch.Tensor)})
-        uses.uses.append({})
-        return kept
+        if (expected := found.sites.get(point)) is not None and site != expected:
+            for name, _ in found.points.get(point, ()):
+                forward.unread.setdefault(name, f"{name}: the forward's call {point[1]} of {_named(key)} is made at "
+                                                f"{site}, the trace's at {expected}")
+        take(point, dict(enumerate(args)), False)
+        return point
 
-    def leave(at) -> None:
-        uses.open.pop()
-        used = uses.uses.pop()
-        for name, value in at.items():
-            forward.keep(name, value, used.get(name))
+    def leave(point, output) -> None:
+        take(point, {None: output}, True)
 
     def before(path, module, args, kwargs) -> None:
         scopes.append((path, enter(("module", path), args)))
 
     def after(path, module, args, kwargs, output) -> None:
-        leave(scopes.pop()[1])
+        leave(scopes.pop()[1], output)
 
     def wrapped(fn):
         @functools.wraps(fn)
         def call(*args, **kwargs):
-            at = enter(("function", scopes[-1][0] if scopes else "", fn), args)
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                leave(at)
+            point = enter(("function", scopes[-1][0] if scopes else "", fn), args)
+            out = fn(*args, **kwargs)
+            leave(point, out)
+            return out
         return call
 
     handles = []
     for path, module in found.module.named_modules():
         handles.append(module.register_forward_pre_hook(functools.partial(before, path), with_kwargs=True))
-        handles.append(module.register_forward_hook(functools.partial(after, path), with_kwargs=True,
-                                                    always_call=True))
+        handles.append(module.register_forward_hook(functools.partial(after, path), with_kwargs=True))
     patched = _bound(found.module)
     wrappers = {fn: wrapped(fn) for _, _, fn in patched}
     try:
@@ -265,6 +291,7 @@ def observed(found: Observation) -> Iterator[Forward]:
     for (key, _), at in found.points.items():
         if calls[key] != found.counts[key]:
             for name, _ in at:
-                forward.values.pop(name, None)
-                forward.unread[name] = (f"{name}: the forward made {calls[key]} calls of {_named(key)}, the trace "
-                                        f"{found.counts[key]}")
+                forward.unread.setdefault(name, f"{name}: the forward made {calls[key]} calls of {_named(key)}, the "
+                                                f"trace {found.counts[key]}")
+    for name, (value, storage, at) in taken.items():
+        forward.keep(name, value, set() if storage is None else uses.of(storage, at))

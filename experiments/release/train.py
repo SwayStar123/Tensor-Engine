@@ -638,8 +638,8 @@ def main(path):
             if read:    # the gate, before the first optimizer step
                 windows = (f"step 0's {accumulation} micro-batches of {cfg.micro_seqs} windows on each of {world} "
                            f"ranks, {device.type}{' under BF16 autocast' if device.type == 'cuda' else ''}, "
-                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as the premise's "
-                           "consuming call uses it, narrowing casts included)")
+                           f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as the forward uses "
+                           "it, narrowing casts included)")
                 evidence = premises.gate(cfg, root, run, source, drawn, reader, windows, rank, world)
                 if rank == 0:
                     _log(log_path, {"kind": "premises", **evidence, "windows": windows})
