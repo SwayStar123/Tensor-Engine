@@ -2378,7 +2378,7 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
 
 
 def _tied_squares() -> tuple[dict, ...]:
-    """What a law declares of a side's coordinates that `step_constants.tied` reads as a tie between their squares."""
+    """What a law declares of a side's coordinates that `step_constants._tied` reads as a tie between their squares."""
     from tensor_engine.along import Along
     from tensor_engine.step_constants import SCALED_ROWS, PointMass
     return ({"row_atom": PointMass(0.5, zero=True)}, {"row": SCALED_ROWS}, {"row": frozenset({"d"})}, {"gated": True},
@@ -2407,6 +2407,8 @@ def test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties():
     lower, upper = (end / 16 for end in gain_bounds(law(fixed, Stat(1.0, **scaled)), 0.5))
     assert (lower, upper) == pytest.approx((moment_bounds(16.0, 0.5)[0], 1.0))
     assert draws.mean() / 4 + bands.z() * draws.std(ddof=1) / (4 * math.sqrt(draws.size)) < lower
+    untied = law(fixed, Stat(1.0, **scaled, row=GAUSSIAN_ROWS))                # i.i.d. entries: no tie
+    assert tuple(end / 16 for end in gain_bounds(untied, 0.5)) == (lower, upper)
     for mark in TIED_SQUARES:
         tie = Stat(1.0, **scaled, **mark)
         for read in (law(fixed, tie), law(tie, fixed),
