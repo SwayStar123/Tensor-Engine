@@ -535,7 +535,7 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
            CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert backward_regimes(g, d.assumptions, d.scales) == {
-        "V": (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
+        "V": (TESTED_USE_NONCANCELLATION, declared_positions(Mono()), BACKWARD_ALIGNMENT)}
     assert _carriers(g) == set()
 
 
@@ -686,8 +686,8 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
     """Each window reading alone, at its rule: a coherent reading of taps built by updates (zero-init grown taps in the
     forward, the update under aligned activations) states its tested-use premise at the parameter's structure (an
     aligned update's alignment; a sign update's noncancellation and declared P_eff); a CLT one (random taps) none; a
-    reading at activation_alignment (the update, the grown taps on the window's change) `ACTIVATION_ALIGNMENT`. Over a
-    fixed kernel none."""
+    reading at activation_alignment (the update, the grown taps on the window's change) `ACTIVATION_ALIGNMENT`, after
+    the readings under it. Over a fixed kernel none."""
     from tensor_engine import Graph, rules
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, Structure
     from tensor_engine.claims.core import regimes_read
@@ -706,7 +706,7 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
     tested = [UPDATE_INPUT_ALIGNMENT] if structure == "aligned" else [TESTED_USE_NONCANCELLATION,
                                                                       declared_positions(ONE)]
     expected = {"forward_grown": tested, "forward_random": [], "init_on_change": [],
-                "update": [ACTIVATION_ALIGNMENT, *(tested if alignment == "aligned" else [])],
+                "update": [*(tested if alignment == "aligned" else []), ACTIVATION_ALIGNMENT],
                 "grown_on_change": [ACTIVATION_ALIGNMENT]}[reading]
     assert [r for _, r in log] == (expected if taps else [])
 
