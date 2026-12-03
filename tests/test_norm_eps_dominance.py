@@ -3146,7 +3146,7 @@ def test_premise_readings_need_both_builds_for_a_base_value_off_the_base(monkeyp
     assert set(found) == set(PREMISE_CHECKS)
     for check, reading in found.items():
         on_base = validate.PREMISE_READINGS[check][1]
-        assert (reading.held == {"s"}) == (not on_base or base == "held"), (check, reading)
+        assert reading.held == ({"s"} if not on_base or base == "held" else set()), (check, reading)
         if on_base and base in ("none", "another site"):
             assert "base build: not read at the base build" in reading.unmeasured["s"]
     on_base = validate.premise_readings(at_base)      # the base build is its own evidence
@@ -3160,8 +3160,19 @@ def test_a_target_build_cannot_stand_in_for_the_base_builds_reading():
 
     from tensor_engine import validate
     target = SimpleNamespace(derivation=None, ratios={"width": 2}, scale={"width": 128})
-    with pytest.raises(ValueError, match="not at the base build"):
+    with pytest.raises(ValueError, match="off the base build"):
         validate.premise_readings(target, target)
+
+
+def test_another_derivations_base_build_cannot_stand_in_for_the_base_builds_reading():
+    """Codex's case: an unrelated model at its own base build (no ratios) with matching site names vouched for the
+    target's base build."""
+    from types import SimpleNamespace
+
+    from tensor_engine import validate
+    target = SimpleNamespace(derivation=object(), ratios={"width": 2})
+    with pytest.raises(ValueError, match="another derivation"):
+        validate.premise_readings(target, SimpleNamespace(derivation=object(), ratios={}))
 
 
 def test_a_refuted_inherited_floor_premise_is_not_held_over():

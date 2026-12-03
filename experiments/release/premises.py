@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -138,55 +139,64 @@ def _record_at(root, of: dict, sizes: dict) -> dict | None:
 
 
 def builds(cfg) -> dict:
-    """The builds a run's evidence is read for: its own (the target), the base and the tuned reference."""
-    return {"target": built(cfg, arms.target_scale(cfg)), "base": base_build(cfg),
-            "reference": built(cfg, arms.tuned_scale(cfg))}
+    """The builds a run's evidence is read for, each with the batch read (its step 0's windows): its own (the target)
+    and the base on its batch, the tuned reference on the reference's."""
+    return {"target": {**built(cfg, arms.target_scale(cfg)), "batch": cfg.batch_seqs},
+            "base": {**base_build(cfg), "batch": cfg.batch_seqs},
+            "reference": {**built(cfg, arms.tuned_scale(cfg)), "batch": cfg.reference["batch_seqs"]}}
 
 
 def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> tuple:
     """(confirmed, reference_confirmed, the run's `RECORD`: its readings ``at_build`` with their provenance): what the
-    target and the reference build may pass (`validate.transferable`), each from its own run's readings (same
-    source; none recorded: none confirmed)."""
+    target and the reference build may pass (`validate.transferable`, off the base build against the base's reading
+    on the same batch), each from its own run's readings (same source; none recorded: none confirmed)."""
     found = builds(cfg)
-    target, base, tuned = found["target"], found["base"], found["reference"]
+    target, base = found["target"], found["base"]
     record = {"source": of, "built": target, "init_digest": digest, "windows": windows,
               "readings": _encoded(at_build)}
-    at_base = at_build if target == base else _record_at(root, of, base)
-    at_tuned = at_build if target == tuned else _record_at(root, of, tuned)
 
-    def held(found, sizes) -> frozenset[str]:
-        if found is None:
+    def read(build: dict) -> dict | None:
+        return at_build if build == target else _record_at(root, of, build)
+
+    def held(build: dict) -> frozenset[str]:
+        if (found := read(build)) is None:
             return frozenset()
-        readings = transferable(found, at_base, sizes != base)
+        on_base = {**base, "batch": build["batch"]}
+        readings = transferable(found, read(on_base), build != on_base)
         return frozenset().union(*(reading.held for reading in readings.values()))
-    return held(at_build, target), held(at_tuned, tuned), record
+    return held(target), held(found["reference"]), record
 
 
 def _published(path, record: dict) -> None:
-    """Write ``record`` to ``path`` whole or not at all (a reader scanning the records never sees part of one)."""
-    text, staged = json.dumps(record, indent=1), path.with_name(f".{path.name}.tmp")
+    """Write ``record`` to ``path`` whole or not at all (a reader scanning the records never sees part of one), staged
+    in a file of its own (two writers of one path never share one)."""
+    text = json.dumps(record, indent=1)
+    descriptor, staged = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
-        with staged.open("w") as stream:
+        with os.fdopen(descriptor, "w") as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(staged, path)
     finally:
-        staged.unlink(missing_ok=True)
+        Path(staged).unlink(missing_ok=True)
 
 
-def gate(cfg, root, run, of: dict, digest: str, reader: Reader, windows: str, rank: int, world: int) -> dict:
+def gate(cfg, root, run, of: dict, digest: str, reader: Reader, windows: str, rank: int, world: int,
+         log) -> dict:
     """The run's premise evidence, decided once for every rank: its readings gathered (`gathered`), then rank 0 reads
-    the records and publishes the run's (`evidence`, `_published`) and every rank takes its decision; a failure there,
-    I/O included, raises on every rank (`DerivationError`)."""
+    the records, publishes the run's (`evidence`, `_published`) and logs the decision (``log``), and every rank takes
+    it; a failure there, I/O included, raises on every rank (`DerivationError`)."""
     readings = gathered(reader, world)
     decided = [None]
     if rank == 0:
         try:
             confirmed, reference_confirmed, record = evidence(cfg, root, of, digest, readings, windows)
             _published(run / RECORD, record)
-            decided[0] = {"source": of, "init_digest": digest, "builds": builds(cfg), "confirmed": sorted(confirmed),
-                          "reference_confirmed": sorted(reference_confirmed)}
+            found = {"source": of, "init_digest": digest, "builds": builds(cfg), "confirmed": sorted(confirmed),
+                     "reference_confirmed": sorted(reference_confirmed)}
+            log({"kind": "premises", **found, "windows": windows})
+            decided[0] = found
         except Exception as error:     # re-raised on every rank below: one rank's raise would hang the rest
             decided[0] = f"{error!r}"
     if world > 1:

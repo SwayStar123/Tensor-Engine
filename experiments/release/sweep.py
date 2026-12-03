@@ -468,23 +468,32 @@ def trace_base(config):
 
 
 PREMISE = "premise"     # a run read for its step-0 premise evidence at a build another engine run needs
+UNREAD_CONTROLS = {"log2_lr": 0.0, "role_lr": {}, "group_lr": {}, "scan_role": None, "transfer_source": None,
+                   "duration_factor": 1.0, "stop_at_step": None, "bench": False, "planned_stage": None}
+"""Training controls step 0's forward does not read (the optimizer's): a premise run holds them fixed, so the runs of
+a grid or a scan share one."""
 
 
 def premise_runs(config):
-    """The runs whose step-0 premise readings ``config``'s engine run needs besides its own (`premises.evidence`): one
-    at the trace's base build and one at the tuned reference's, where either is not its own build. Each is ``config``
-    at that build with the same source (engine, seed, data, the parameters' dtype in the forward), one step long, on
-    one node (step 0's windows are the global batch's, however many ranks share them); an SP or μP run reads none."""
+    """The runs whose step-0 premise readings ``config``'s engine run needs besides its own (`premises.evidence`): at
+    the trace's base build on ``config``'s batch, at the tuned reference's on the reference's batch (the windows each
+    build's coefficients were set on) and at the base build on that batch too (off the base build a base value's
+    premise needs it), where one is not its own. Each is ``config`` at that build with the same source (engine, seed,
+    data, the parameters' dtype in the forward, executors), `UNREAD_CONTROLS` fixed, one step long, on one node of as
+    many ranks as ``config`` has up to a node's (FSDP's forward where it has more than one), its micro-batch the
+    largest dividing both ``config``'s and its batch's share of a rank; an SP or μP run reads none."""
     if config["arm"] in ("sp", "mup"):
         return []
     axes = list(config["trace_axes"])
-    own = {axis: config[axis] for axis in axes}
-    world = config["nodes"] * config["ranks_per_node"]
+    ranks = min(config["nodes"] * config["ranks_per_node"], GPUS_PER_NODE)
+    base, tuned = trace_base(config), {axis: config["reference"][axis] for axis in axes}
+    own, tuned_batch = ({axis: config[axis] for axis in axes}, config["batch_seqs"]), config["reference"]["batch_seqs"]
     runs = []
-    for build in (trace_base(config), {axis: config["reference"][axis] for axis in axes}):
-        run = {**config, **build, "stage": PREMISE, "tokens": config["batch_seqs"] * config["seq"], "eval_every": 0,
-               "nodes": 1, "ranks_per_node": min(world, GPUS_PER_NODE)}    # more than one rank: FSDP's
-        if build != own and run not in runs:
+    for build, batch in ((base, config["batch_seqs"]), (tuned, tuned_batch), (base, tuned_batch)):
+        run = {**config, **UNREAD_CONTROLS, **build, "stage": PREMISE, "batch_seqs": batch,
+               "tokens": batch * config["seq"], "micro_seqs": math.gcd(config["micro_seqs"], batch // ranks),
+               "eval_every": 0, "nodes": 1, "ranks_per_node": ranks}
+        if (build, batch) != own and run not in runs:
             runs.append(run)
     return runs
 

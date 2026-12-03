@@ -5099,9 +5099,13 @@ def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, Che
             out[check] = found
             continue
         base = (at_base or {}).get(check) or CheckReading({}, {})
-        unread = (set(found.margins) | set(found.unmeasured)) - set(base.margins) - set(base.unmeasured)
-        base = CheckReading(base.margins, {**base.unmeasured, **dict.fromkeys(unread, "not read at the base build")},
-                            base.partial, base.failures)
+        sites = set(found.margins) | set(found.unmeasured)      # a site the base build alone reads vouches for none
+
+        def kept(part: Mapping) -> dict:
+            return {site: value for site, value in part.items() if site in sites}
+        unread = dict.fromkeys(sites - set(base.margins) - set(base.unmeasured), "not read at the base build")
+        base = CheckReading(kept(base.margins), {**kept(base.unmeasured), **unread}, kept(base.partial),
+                            kept(base.failures))
         out[check] = merged([("base build", base), ("target build", found)])
     return out
 
@@ -5111,8 +5115,8 @@ def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | User
     """`transferable` of ``model``'s `build_readings`, a base value's premise also read at ``base`` (the base build;
     None: not read, so off the base build it holds nowhere): their held sites are what ``model``'s build may pass as
     ``confirmed``."""
-    if base is not None and base.ratios:
-        raise ValueError(f"the base readings are read at {base.scale}, not at the base build")
+    if base is not None and (base.ratios or base.derivation is not model.derivation):
+        raise ValueError("the base readings are read off the base build or of another derivation than the model's")
     at_base = None if base is None else build_readings(base, seeds=seeds, first_seed=first_seed)
     return transferable(build_readings(model, seeds=seeds, first_seed=first_seed), at_base, bool(model.ratios))
 

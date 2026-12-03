@@ -378,6 +378,18 @@ def test_run_sbatch_fails_on_an_unreadable_final_json(cluster, tmp_path):
     assert (run / "ckpt").exists() and _calls(cluster) == []
 
 
+@pytest.mark.parametrize("ranks", [1, 4])
+def test_run_sbatch_starts_the_ranks_its_config_names(cluster, tmp_path, ranks):
+    """Codex's case: torchrun started every GPU of the node whatever the config named, so a one-rank premise run met
+    four ranks and its trainer refused the topology before publishing its evidence."""
+    task_list, run = _run_list(tmp_path, ranks_per_node=ranks)
+    _script(Path(cluster["env"]["PATH"].split(os.pathsep)[0]) / "srun", '#!/bin/bash\necho "srun $*" >>"$STUB_LOG"\n')
+    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], RUN=run.as_posix())
+    assert result.returncode == 0, result.stderr
+    [call] = [c for c in _calls(cluster) if c.startswith("srun")]
+    assert f" --nproc_per_node={ranks} " in call, call
+
+
 @pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
 def test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes(cluster, tmp_path):
     """The real trainer behind the stub srun, through torchrun on CPU (one process, as on a one-GPU node)."""

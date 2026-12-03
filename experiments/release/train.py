@@ -7,6 +7,7 @@ import importlib
 from dataclasses import asdict
 from fractions import Fraction
 from datetime import timedelta
+import functools
 import hashlib
 import json
 import math
@@ -643,9 +644,8 @@ def main(path):
                            f"ranks, {device.type}{' under BF16 autocast' if device.type == 'cuda' else ''}, "
                            f"{cfg.parallel if world > 1 else 'unwrapped'}, as trained (each value as the forward uses "
                            "it, narrowing casts included)")
-                evidence = premises.gate(cfg, root, run, source, drawn, reader, windows, rank, world)
-                if rank == 0:
-                    _log(log_path, {"kind": "premises", **evidence, "windows": windows})
+                evidence = premises.gate(cfg, root, run, source, drawn, reader, windows, rank, world,
+                                         functools.partial(_log, log_path))
                 if cfg.stage == sweep.PREMISE:
                     return _read_only(run, cfg, rank, commit, edits)
                 _require(cfg, info, evidence)

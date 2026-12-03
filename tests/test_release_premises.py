@@ -1,6 +1,7 @@
 """`experiments.release.premises`: a run's premise evidence bound to its builds, its gate decided once for every
 rank, its record published whole; the sweep's premise runs, the engine key's traced expert axis; old checkpoints."""
 import json
+from pathlib import Path
 from dataclasses import replace
 
 import pytest
@@ -34,6 +35,26 @@ def _reader():
     return premises.Reader(None, None, [{"c": CheckReading({"s": (2.0,)}, {})}])
 
 
+@pytest.mark.parametrize("batch, held", [(128, ["s"]), (512, [])])
+def test_the_reference_builds_evidence_is_read_on_the_references_batch(monkeypatch, tmp_path, batch, held):
+    """Codex's case: T's reference premise run read its target's 512-window batch though the tuned reference trained
+    on 128; a record of the reference build on another batch than the reference's is no evidence for it."""
+    from types import SimpleNamespace
+
+    from tensor_engine.assumptions import FLOOR_ROWS_CHECK
+    cfg = SimpleNamespace(batch_seqs=512, reference={"batch_seqs": 128})
+    monkeypatch.setattr(premises.arms, "target_scale", lambda cfg: {"width": 512})
+    monkeypatch.setattr(premises.arms, "tuned_scale", lambda cfg: {"width": 256})
+    monkeypatch.setattr(premises, "built", lambda cfg, scale: dict(scale))
+    monkeypatch.setattr(premises, "base_build", lambda cfg: {"width": 256})
+    record = tmp_path / "runs" / "reference" / premises.RECORD
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"source": SOURCE, "built": {"width": 256, "batch": batch}, "readings": {
+        FLOOR_ROWS_CHECK: {"margins": {"s": [2.0]}, "unmeasured": {}, "partial": {}, "failures": {}}}}))
+    _, reference_confirmed, _ = premises.evidence(cfg, tmp_path, SOURCE, "x", {}, "w")
+    assert sorted(reference_confirmed) == held
+
+
 def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
     """Codex's case: each rank scanned the records itself, so one could refuse while another trained on. Rank 0
     decides and every rank takes its decision, a failure (I/O included) raising on all of them. The collectives are
@@ -49,13 +70,23 @@ def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
     monkeypatch.setattr(premises.dist, "broadcast_object_list", broadcast)
     monkeypatch.setattr(premises, "evidence", lambda *args: (_ for _ in ()).throw(OSError("records unreadable")))
     monkeypatch.setattr(premises, "builds", lambda cfg: BUILDS)
+    logged = []
     for rank in (0, 1):
         with pytest.raises(DerivationError, match="the premise gate failed on rank 0.*records unreadable"):
-            premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2)
-    sent.clear()
+            premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2, logged.append)
     monkeypatch.setattr(premises, "evidence", lambda *args: ({"s"}, set(), {"readings": {}}))
-    decided = [premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2) for rank in (0, 1)]
+
+    def unwritable(record):
+        raise OSError("log unwritable")
+    sent.clear()
+    for rank in (0, 1):    # Codex's case: rank 0's log write failing after the decision went out
+        with pytest.raises(DerivationError, match="the premise gate failed on rank 0.*log unwritable"):
+            premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2, unwritable)
+    sent.clear()
+    decided = [premises.gate(None, tmp_path, tmp_path, SOURCE, "x", _reader(), "w", rank, 2, logged.append)
+               for rank in (0, 1)]
     assert decided[0] == decided[1] and decided[0]["confirmed"] == ["s"] and decided[0]["builds"] == BUILDS
+    assert logged == [{"kind": "premises", **decided[0], "windows": "w"}]       # rank 0 alone logs
 
 
 def test_a_record_is_published_whole_or_not_at_all(tmp_path, monkeypatch):
@@ -65,12 +96,21 @@ def test_a_record_is_published_whole_or_not_at_all(tmp_path, monkeypatch):
     premises._published(path, {"readings": 1})
 
     def interrupted(staged, target):
-        assert json.loads(staged.read_text()) == {"readings": 2}
+        assert json.loads(Path(staged).read_text()) == {"readings": 2}
         raise OSError("interrupted")
     monkeypatch.setattr(premises.os, "replace", interrupted)
     with pytest.raises(OSError, match="interrupted"):
         premises._published(path, {"readings": 2})
     assert json.loads(path.read_text()) == {"readings": 1} and [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+def test_two_writers_of_one_record_never_share_a_staging_file(tmp_path):
+    """Codex's case: a fixed staging path let a duplicate submission write into the other's staged record. A second
+    writer's staging file, mid-write, is left as it is."""
+    path, other = tmp_path / premises.RECORD, tmp_path / f".{premises.RECORD}.tmp"
+    other.write_text("the other writer's")
+    premises._published(path, {"readings": 1})
+    assert other.read_text() == "the other writer's" and json.loads(path.read_text()) == {"readings": 1}
 
 
 def test_a_checkpoint_without_premise_evidence_loads_as_none(tmp_path):
@@ -125,6 +165,49 @@ def test_an_engine_run_off_its_base_build_registers_its_premise_runs():
     assert all((run["nodes"], run["ranks_per_node"]) == (1, 2) for run in one_per_node)    # within the target's world
     assert sweep.premise_runs({**config, "arm": "sp"}) == []
     assert sweep.premise_runs(runs[0]) == [{**runs[1], "tokens": runs[0]["tokens"]}]
+
+
+def _registered(variant):
+    """Every engine run ``variant`` registers before any result (`sweep.stage_configs`), and its T, X and XT runs (their
+    phases need P's rows: one per target shape)."""
+    for stage in ("smoke", "bench", "requeue", "W", "L", "D", "P"):
+        yield from (c for c in sweep.stage_configs(variant, stage, []) if c["arm"] == "engine")
+    for stage in ("T", "X", "XT"):
+        for arch in ("llama", "deepseek"):
+            yield from (sweep.base_config(variant, stage, arch, "engine", *shape, -8.0, 1)
+                        for shape in sweep._shape(stage, arch, variant))
+
+
+@pytest.mark.parametrize("variant", ["small", "medium"])
+def test_every_prerequisite_run_is_a_runnable_config(variant, tmp_path):
+    """Codex's cases, as a dry run of the launch: every premise run of every registered engine run is a valid
+    `RunConfig` (a bench run's controls were refused at stage premise), its batch splits into whole micro-batches on
+    its ranks (one step: as many as its target has up to a node's), and its reference build's is on the reference's
+    batch (T and XT's targets trained on another)."""
+    checked = 0
+    for config in _registered(variant):
+        world = config["nodes"] * config["ranks_per_node"]
+        tuned = {axis: config["reference"][axis] for axis in config["trace_axes"]}
+        for run in sweep.premise_runs(config):
+            (path := tmp_path / "p.json").write_text(json.dumps({**run, "name": "p"}))
+            cfg = RunConfig.load(path)      # as the trainer reads it
+            assert (cfg.nodes, cfg.ranks_per_node) == (1, min(world, sweep.GPUS_PER_NODE))
+            assert cfg.batch_seqs % (cfg.ranks_per_node * cfg.micro_seqs) == 0 and cfg.tokens == cfg.batch_seqs * cfg.seq
+            assert cfg.batch_seqs in (config["batch_seqs"], config["reference"]["batch_seqs"])
+            if {axis: run[axis] for axis in tuned} == tuned:
+                assert cfg.batch_seqs == config["reference"]["batch_seqs"], (config["stage"], run)
+            checked += 1
+    assert checked
+
+
+def test_a_grids_runs_share_their_premise_runs():
+    """Codex's case: a premise run kept its target's lr and other training controls, so a seven-point grid launched
+    seven equivalent reads per seed; step 0's forward reads none of them."""
+    config = _deepseek()
+    scanned = [{**config, "log2_lr": lr, "role_lr": {"embed": 1.0} if lr > -9 else {}} for lr in (-10.0, -9.0, -8.0)]
+    assert all(sweep.premise_runs(c) == sweep.premise_runs(config) for c in scanned)
+    bench = {**config, "stage": "bench", "bench": True, "planned_stage": "W", "dense_moe_benchmark": True}
+    assert all(RunConfig(**{**run, "name": "p"}).dense_moe_benchmark for run in sweep.premise_runs(bench))
 
 
 def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered_runs_premise_runs(tmp_path):
