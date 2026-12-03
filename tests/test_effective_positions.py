@@ -621,15 +621,19 @@ def test_uncorrelated_needs_every_upstream_op_to_carry_every_input():
 def test_uncorrelated_needs_no_entry_copied_across_coordinates():
     """A dense per-position scalar g copied across x's coordinates (`expand`) times dense x: position-wise, carrying
     every input, odd in the data, yet given g its Gram is S = diag(g^2) (gains (1, 2): P_eff 5/3 at white cotangents,
-    not T = 2). `uncorrelated` refuses the copy (`Primitive.axis_links`); a declared data law gives no T."""
+    not T = 2). `uncorrelated` refuses the copy (`Primitive.axis_links`); a declared data law gives no T. A regroup of
+    dense heads, which copies nothing, keeps T."""
     from tensor_engine import finite_width, provenance
     from tensor_engine.assumptions import DataLaw
     from tests.plants.refusals_13 import _dense, _op
     d = _dense("expand")
-    assert "copied copies an input's entry across its coordinates" in ep.uncorrelated(d.graph, _op(d, "W"),
-                                                                                         provenance.zero_set(d))
+    assert "copied spreads an input with no growing axis" in ep.uncorrelated(d.graph, _op(d, "W"),
+                                                                              provenance.zero_set(d))
     assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
+    d = _dense("regroup")     # every entry its own coordinate: each position's energy still averages
+    assert ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d)) is None
+    assert finite_width.counted(d, DataLaw())["W"].span == (1 / 128, 1 / 128)
 
 
 def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():

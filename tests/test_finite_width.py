@@ -713,8 +713,9 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
     embedding's row, gets the exact collision count only under declared white cotangents and declared token and target
     laws, else `ceiling`'s bracket at a declared token law ([1/T, 1] without one: `DataLaw()` declares none), the count
     `conditional`. The experts (2 of 4) and the head, whose inputs read the ids through a route, get P_eff >= 1 only,
-    the interval up to `routed`'s count deciding under declared isotropy: isotropic cotangents, or white ones at a
-    declared uniform target law."""
+    the interval up to `routed`'s count deciding under declared isotropy: isotropic cotangents, or, for the head (every
+    use: a fixed count), white ones at a declared uniform target law; the routed experts' cap also needs their energy
+    independent of their count, which white cotangents leave open."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling, routed
     from tests.test_frontend_moe import TOKENS, _trace
@@ -735,10 +736,10 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
                 bracket = ceiling(1, tokens, vocab=32).span if data is full else (1 / tokens, 1.0)
                 assert router.span == bracket and router.span[0] < exact < router.span[1]
                 assert router.conditional.certified and router.conditional.inverse == exact
-            isotropic = cotangents is ISOTROPIC_COTANGENTS or cotangents is WHITE_COTANGENTS and data is full
             for name, law in found.items():
                 assert not law.certified and law.stated[0].name == "correlated uses", name
-                if isotropic:
+                white = cotangents is WHITE_COTANGENTS and data is full and name == "head.weight"
+                if cotangents is ISOTROPIC_COTANGENTS or white:
                     assert law.span == (upper[name], 1.0) and law.bounded and law.conditional is None
                     assert ISOTROPIC_COTANGENTS in law.stated
                 else:

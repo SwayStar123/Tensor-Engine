@@ -69,6 +69,11 @@ def _ratio(reach):
     return reach.crossover.crossover
 
 
+def _unbounded(found):
+    """Whether a crossover's declared step-one interval has no upper end (a premise undeclared)."""
+    return found.span is not None and found.span[1] == math.inf
+
+
 def _separation(fit, decayed, mapping):
     """(K's section, d ⊙ K's section, the two polar bounds, why not certified or None) of a mixed row in the
     coordinates Z = ``mapping``ᵀ y: both cones' numerical cross-sections must be disjoint; a slope s between them gives
@@ -152,7 +157,7 @@ def _row(arm, derivation, key, reached, widths, cache):
               "span": (min(c.span[0] for c in spanned), max(c.span[1] for c in spanned)) if spanned else None,
               "premises": list(dict.fromkeys(s.name for c in spanned for s in c.under)),
               "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": []}
-    if any(c.span[1] == math.inf for c in spanned):     # undetermined before any reading of the crossover's value
+    if any(map(_unbounded, spanned)):     # undetermined before any reading of the crossover's value
         record["reasons"].append("law undetermined: a step-one crossover's interval has no upper end (a premise "
                                  f"undeclared; it rests on {', '.join(record['premises'])})")
         return record
@@ -231,10 +236,10 @@ def proposal(layout, derived, widths, steps, failing):
         for name in positions:
             for quantity in coord.QUANTITIES:
                 for r in _reaches(derivation, (quantity, name), steps):
-                    if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
-                        continue
-                    if _ratio(r) == math.inf:
+                    if _unbounded(r.crossover):
                         unbounded.append(str(r.crossover))
+                        continue
+                    if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue
                     scale = max(_ratio(r), 1)
                     counts = {c.input: c.base for c in r.crossover.base}

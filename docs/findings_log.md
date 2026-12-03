@@ -17,14 +17,17 @@ Now `effective_positions.of_read` returns per read what holds without undeclared
 `conditional` (reported only); `counted` declares nothing unless given a `DataLaw` (its positions i.i.d., a token law
 bound to `tokens_of`, unfilled targets) or a cotangent law. Lookup reads: [1/T, 1], `ceiling`'s [1/T, E c_max / T] at a
 declared token law, the collision count with white cotangents and both laws. Dense reads of data alone through
-coordinate-carrying position-wise ops: T at a declared data law (S = cI; a per-position gain gives diag(g^2), P_eff 5/3
-at (1, 2); a random linear map gives the data's sample Gram). Other reads, routed members included: P_eff >= 1, the
-interval up to the routed count deciding under declared isotropy (correlated cotangents give P_eff 20 > T = 2).
+coordinate-carrying position-wise ops spreading no fixed-size input across coordinates: T at a declared data law
+(S = cI; a per-position gain, e.g. a dense scalar copied across them, gives diag(g^2), P_eff 5/3 at (1, 2); a random
+linear map gives the data's sample Gram). Other reads, routed members included: P_eff >= 1, the interval up to the
+routed count deciding under declared isotropy (correlated cotangents give P_eff 20 > T = 2); white cotangents give a
+routed member no cap, its energy across the use count open (energies 1, 4 at M = 1, 2: P_eff 5/3 > cap 4/3).
 Meetings (base fan multiples): dense Llama block 0 [0.018, 6.25]x undeclared, 4.19x fully declared; other reads
 [0.018, inf), [0.018, 6.25]x under declared isotropy. Replica: every read correlated, [~0, inf), its gate's verdicts
 on them undetermined; their isotropic scenario reaches the old meetings (3.13x for the 64-fan dense reads), reported
-only (a measured isotropy decides no release verdict): "3.13x -> 2.1x" is not derivable. Executed: fully declared, the collision count follows the lookup reads; past attention 64 held-out seeds
-reject T everywhere and the collision count at some reads.
+only (a measured isotropy decides no release verdict): "3.13x -> 2.1x" is not derivable. Executed: fully declared,
+the collision count follows the lookup reads; past attention 64 held-out seeds reject T everywhere and the collision
+count at some reads.
 Replica routers (`experiments/router_change_terms.py`, committed after the runs; predictions written to a scratch
 file before them, not to git: unverified): predicted P 85.97 (seeds 100-107) and 26.0 for 32 of 256 ids (seeds
 200-207); measured own slopes -0.245 to -0.277, inverted P_eff 82-96 and 27-32: near the collision count, unlike the

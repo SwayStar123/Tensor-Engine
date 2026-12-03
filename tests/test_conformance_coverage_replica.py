@@ -52,9 +52,10 @@ def _past_every_meeting(result) -> str:
     measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
     if at is None:
         if_at, if_needed, if_premises = _meetings(scenario=True)
+        scenario = "has no upper end either" if if_at is None else (
+            f"places every meeting by width ratio {if_at:.3g}, past it {if_needed}")
         return (f"the run measures width ratios {measured}; a read's meeting has no upper end (undecided: "
-                f"{premises}); under its conditional scenario ({if_premises}; reported, deciding nothing) past every "
-                f"meeting (width ratio {if_at:.3g}) would need {if_needed}")
+                f"{premises}); its conditional scenario ({if_premises}; reported, deciding nothing) {scenario}")
     return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
             f"{needed}, beyond {MEMORY_CAP}; resting on {premises}")
 
@@ -214,7 +215,10 @@ def test_the_derived_p_eff_leaves_the_routed_down_projections_meeting_undecided(
     traced, derivation, rules = derived()
     held = {"depth": 2, "experts": 1, "granularity": 1}
     counted = finite_width.counted(derivation)
-    assert all(ISOTROPIC_COTANGENTS in law.conditional.stated for law in counted.values() if law.span == (0.0, 1.0))
+    unbounded = {name for name, law in counted.items() if law.span == (0.0, 1.0)}
+    reads = {op.output.name for op in derivation.graph.ops if op.param is not None and op.param.name in W_DOWN}
+    assert reads and reads <= unbounded
+    assert all(ISOTROPIC_COTANGENTS in counted[name].conditional.stated for name in unbounded)
     scenario = finite_width.declare(derivation, ADAM, {n: law.conditional or law for n, law in counted.items()},
                                     damping=0.0)
     for name in W_DOWN:

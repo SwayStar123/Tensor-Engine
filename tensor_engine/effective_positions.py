@@ -239,9 +239,9 @@ def uncorrelated(graph, op, init: dict) -> str | None:
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
     distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
     fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
-    coordinates (`Primitive.carried`) and copies no entry across them (`_copies`: each position's energy averages over
-    its own coordinates, a common diagonal), so S = cI where the data's positions are i.i.d., which a declared data law
-    declares (`of_read`)."""
+    coordinates (`Primitive.carried`) and spreads no fixed-size input across them (`_copies`: each position's
+    energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are i.i.d.,
+    which a declared data law declares (`of_read`)."""
     out = init_provenance(graph, init)
     x = op.inputs[0]
     found, inputs = position_mean((x,), out)
@@ -262,18 +262,22 @@ def uncorrelated(graph, op, init: dict) -> str | None:
         return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
                 "space or a per-position weight shares across coordinates, not S = cI")
     if copied := [o.output.name for o in upstream if _copies(o)]:
-        return (f"{copied[0]} copies an input's entry across its coordinates (`Primitive.axis_links`): a per-position "
-                "gain they share, S = diag(g^2) given the data, not cI")
+        return (f"{copied[0]} spreads an input with no growing axis across its coordinates (`Primitive.axis_links`): a "
+                "per-position gain they share, S = diag(g^2) given the data, not cI")
     return None
 
 
 def _copies(op) -> bool:
-    """Whether an output axis of ``op`` is no axis of one of its inputs (`Primitive.axis_links`): that input's entry is
-    copied across it (a repeat, a new axis, a broadcast)."""
+    """Whether ``op`` spreads an input with no growing axis across a growing output axis it is no axis of
+    (`Primitive.axis_links`): its few entries copied across the coordinates, their share of each position's energy
+    not averaging out (a regroup or a repeat of a growing axis keeps every position's energy an average)."""
     links = of(op).axis_links(op)
-    linked = [{slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
-              for k in range(len(op.output.dims))]
-    return any(inputs != set(range(len(op.inputs))) for inputs in linked)
+    for k, dim in enumerate(op.output.dims):
+        linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
+        if dim.size.powers and any(i not in linked and not any(d.size.powers for d in t.dims)
+                                   for i, t in enumerate(op.inputs)):
+            return True
+    return False
 
 
 def correlated(positions: int, exposure: float, why: str, against: str | None = None,
