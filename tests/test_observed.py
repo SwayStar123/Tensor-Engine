@@ -143,6 +143,7 @@ def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(ch
 _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.flip(0),
               "transposed_copy": lambda x: x.transpose(1, 2).contiguous(),
               "copied_transposed": lambda x: torch.empty_like(x).copy_(x.transpose(1, 2)),
+              "written": lambda x: x.mul_(2), "written_copy": lambda x: x.mul_(2).clone(),
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -152,8 +153,8 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     """Codex's case: a pre-hook gave the norm its operand transposed along equal-sized axes (its calls are no node's,
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
     other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
-    view of it alike in shape and strides. The tensor passed, a view of it alike in layout (an autograd function's, as
-    FSDP's) or a whole copy of it is the same operand."""
+    view of it alike in shape and strides, or a copy of it written first. The tensor passed, a view of it alike in
+    layout (an autograd function's, as FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
     change = _DELIVERED[delivered]
@@ -213,6 +214,42 @@ class _Ordered(nn.Module):
 
     def forward(self, x):
         return self.norm(x.flip(1).transpose(1, 2) if self.swapped else x.transpose(1, 2).flip(1))
+
+
+class _Turn(nn.Module):
+    """A leaf giving its input transposed, or (``copied``) a contiguous copy of that."""
+
+    def __init__(self):
+        super().__init__()
+        self.copied = False
+
+    def forward(self, x):
+        turned = x.transpose(1, 2)
+        return turned.contiguous() if self.copied else turned
+
+
+class _Restrided(nn.Module):
+    """A norm of the leaf's result restrided in place to one layout, whichever layout it had."""
+
+    def __init__(self):
+        super().__init__()
+        self.turn, self.norm = _Turn(), nn.LayerNorm(4)
+
+    def forward(self, x):
+        return self.norm(self.turn(x).as_strided_((4, 4, 4), (16, 4, 1)))
+
+
+def test_an_in_place_call_is_compared_on_the_operands_it_is_passed():
+    """Reviewer's case: a call's operands were logged after it ran, so an in-place restride logged one layout whatever
+    it was passed (the leaf's view of the input, or a copy of it), though their values differ."""
+    model, x = _Restrided(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"norm"}, leaves=("turn",))
+    for copied in (False, True):
+        model.turn.copied = copied
+        with torch.no_grad(), observed(found) as forward:
+            model(x)
+        assert ("norm" in forward.values) != copied, forward.unread
+    assert "not the trace's" in forward.unread["norm"]
 
 
 def test_calls_in_another_order_at_one_call_site_leave_the_value_unread():

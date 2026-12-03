@@ -248,8 +248,8 @@ _aten = torch.ops.aten
 COPIES = {_aten._to_copy.default: "self", _aten.clone.default: "self", _aten.copy.default: "src",
           _aten.copy_.default: "src", _aten.lift_fresh_copy.default: "self"}
 """Ops whose one result is an operand's values element for element, cast to the result's dtype: that operand's name."""
-VIEWS = {_aten._unsafe_view.default, _aten.unsafe_split.Tensor, _aten.unsafe_split_with_sizes.default,
-         _aten.unsafe_chunk.default}    # views of ``self`` their schema does not declare (a reshape's copy, viewed)
+VIEWS = {_aten._unsafe_view.default, _aten.unsafe_split.Tensor,
+         _aten.unsafe_split_with_sizes.default}    # views of ``self`` their schema does not declare
 
 
 def _through(source: torch.dtype, cast: torch.dtype, use):
@@ -308,7 +308,7 @@ class _Uses(TorchDispatchMode):
             fresh = [r for r in (*outputs, *written) if _storage(r) != _storage(x)]
             if spec.alias_info is not None and spec.alias_info.is_write:
                 self.used.setdefault(_storage(x), []).append((self.position, WRITTEN))
-            elif COPIES.get(func) == spec.name:
+            elif COPIES.get(func) == spec.name and outputs:
                 (r,) = outputs
                 self.carried.setdefault(_storage(x), []).append(
                     (self.position, _storage(r), x.dtype, r.dtype, _view(x), _view(r)))
@@ -341,7 +341,7 @@ class _Uses(TorchDispatchMode):
 def _delivers(uses: _Uses, given, passed, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (at `_Uses` position ``since``) element for element: alike in
     structure, each tensor the passed one (a view alike in layout too) or a whole copy of it made since (`COPIES`), alike
-    in shape and strides."""
+    in shape and strides, and the passed one not written since."""
     old, structure = pytree.tree_flatten(passed)
     new, delivered_structure = pytree.tree_flatten(given)
     if structure != delivered_structure:
@@ -353,6 +353,8 @@ def _delivers(uses: _Uses, given, passed, since: int) -> bool:
             if a is not b and a != b:
                 return False
         elif _storage(a) is None or _storage(b) is None or (a.shape, a.stride()) != (b.shape, b.stride()):
+            return False
+        elif any(p > since and use == WRITTEN for p, use in uses.used.get(_storage(a), [])):
             return False
         elif (_storage(a), _view(a), a.dtype) != (_storage(b), _view(b), b.dtype) and not any(
                 p > since and (copy, source, made) == (_storage(b), _view(a), _view(b))
