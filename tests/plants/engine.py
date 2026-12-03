@@ -49,6 +49,7 @@ from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, Secon
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
+from tests.test_claims_attention import _one_key_attention, _sequence_attention
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -615,6 +616,10 @@ PRIMITIVE_CHECKS = {
     # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray
     "tensor_engine.primitives.softmax:check_rows": Plant(lambda: _rows_on_ray(ONE), lambda: _rows_on_ray(Mono.of(seq=1)),
                                                         raises=DerivationError),
+    # an attend broadcasting its values over the weights' keys, or its weights over the values'
+    "tensor_engine.primitives.base:contracted_axes": (
+        Plant(lambda: _sequence_attention(one_value="split"), _sequence_attention, raises=DerivationError),
+        Plant(_one_key_attention, _sequence_attention, raises=DerivationError)),
     "tensor_engine.primitives.base:per_entry_support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),

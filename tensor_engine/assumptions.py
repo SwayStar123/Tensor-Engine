@@ -963,14 +963,16 @@ VALUES_GRADIENT_INDEPENDENCE = Stated(
 
 NO_LOCAL_CONCENTRATION = Stated(
     "no local concentration",
-    "an attention backward sum with K_eff one over fewer positions than its axis holds (a window, a read's count), "
-    "or over slices its operands share that grow (heads), or elsewhere the whole-tensor bound does not cover, reads "
-    "every visible window's, every query row's and every slice's mean squares at the tensors' own: no operand's "
-    "energy concentrates in one window, row or slice. Cauchy-Schwarz over the whole tensors allows (positions / "
-    "count)^1/2 or slices^1/2 more, attained by tensors concentrated in one window or head (executed: "
-    "tests/test_claims_attention.py). Not covered: a count declared below the positions its operand executes, or "
-    "values an attend broadcasts over its keys (their sum over the keys is not read: low by the keys): those "
-    "readings are low for any tensors",
+    "an attention backward sum read as its two-term claim where the whole-tensor bound does not cover it: at any "
+    "K_eff, a sum whose kernel is not derived to run over all the positions its count names (a window, a read's "
+    "count, an axis not derived); with K_eff one, also a sum over slices its operands share that grow (heads) or a "
+    "count shrinking along an axis. The reading takes every visible window's, every query row's and every slice's "
+    "mean squares at the tensors' own: no operand's energy concentrates in one window, row or slice. Cauchy-Schwarz "
+    "over the whole tensors allows (positions / count)^1/2 or slices^1/2 more, attained by tensors concentrated in "
+    "one window or head (executed: tests/test_claims_attention.py). Not covered: a count declared below the "
+    "positions its operand executes, a reader declaring counts other than the contraction's own, or an operand an "
+    "attend broadcasts over the other's keys where their axes are not derived (derived, the attend is refused): "
+    "those readings are low for any tensors",
     consequence=("contract_backward_keys", "contract_backward_queries", "attend_backward_values",
                  "attend_backward_probs"))
 

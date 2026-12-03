@@ -20,8 +20,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
                         trained_common)
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, PairCounts, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation, positions_match, unknown_value)
+                   count_attrs, derived_factor, executed, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
+                   forward_accumulation, unknown_value)
 from .base import ForwardSum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
@@ -77,7 +77,7 @@ def _score_gradient(name: str, aligned: str, other: Expr, count: Expr) -> Expr:
         Under((CONTRACT_GRADIENT_INDEPENDENCE,), claim(aligned, grad=G, factor=K, count=count, operand=other), count),
         claim(name, grad=G, factor=K, count=count, noise=other,
               mean=Sum(other, trained_common(count, Str("value_independence")))),
-        count, Str("value_independence"), Var("output_size"), True, trained=True)
+        count, Str("value_independence"), Var("output_size"), Flag("whole_pairs"), trained=True)
 
 
 class Contract(Primitive):
@@ -89,7 +89,7 @@ class Contract(Primitive):
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
-    positioned = ((1, "keys"), (0, "queries"))
+    positioned = ((1, "keys", False), (0, "queries", False))
     output_factor = True
     bilinear_score = True
 
@@ -121,8 +121,8 @@ class Contract(Primitive):
                  keys: Mono | None = None, queries: Mono | None = None, key_count=None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
         (query, key) pair of positions; ``keys`` / ``queries``: how the numbers of key and query positions grow
-        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`; ``positions_match`` records
-        whether they are the operands' derived position counts, `counts.position_scale`, `base.whole_pairs`);
+        (default: the graph's ``seq``; its readers narrow them, `base.read_pairs`; `base.executed` records whether
+        they are the operands' derived position counts, `base.whole_pairs`);
         ``key_count``: the key positions' finite count expression when it is not the queries'.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
@@ -134,8 +134,7 @@ class Contract(Primitive):
         keys, queries = graph.seq if keys is None else keys, graph.seq if queries is None else queries
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=keys, queries=queries,
-                         positions_match=positions_match(Contract.positioned, graph, (a, b), PairCounts(keys, queries),
-                                                         building=True),
+                         **executed(Contract.positioned, graph, (a, b), PairCounts(keys, queries), building=True),
                          **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -164,8 +163,7 @@ class Contract(Primitive):
         # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
         # of relative size T^-beta/2 (value_independence), T the count of its sum. Read aligned (K_eff one: training's,
         # or value_independence's; over whole positions, a count shrinking along no axis, slices not growing) the sum
-        # takes the whole-tensor `_ALIGNED` claim, else the two-term one (resting on `NO_LOCAL_CONCENTRATION` where read
-        # aligned).
+        # takes the whole-tensor `_ALIGNED` claim, else the two-term one (`aligned_reading`).
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", "CONTRACT_BACKWARD_KEYS_ALIGNED", Input(1),
                                   softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", "CONTRACT_BACKWARD_QUERIES_ALIGNED", X,

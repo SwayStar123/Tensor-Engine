@@ -729,7 +729,7 @@ class Graph:
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
-        from .primitives.base import reconsume, rederive_positions, rematch
+        from .primitives.base import rederive_positions, retake
         from .primitives.softmax import check_rows
         _unreserved("along", (axis,))
 
@@ -770,8 +770,7 @@ class Graph:
                 op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         rederive_positions(g)
         check_rows(g)
-        rematch(g)
-        reconsume(g)
+        retake(g)
         return g
 
     def reaching(self) -> "Graph":

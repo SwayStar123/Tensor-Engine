@@ -25,7 +25,7 @@ is one term, `grad [+ factor] + count + other`. The hypothesis-free bound is ove
 Tk / Tq positions: ms(da) <= f^2 S Tk^2 ms(dS) ms(b); ms(db) <= f^2 S Tq^2 ms(dS) ms(a); ms(dv) <= S Tq^2 ms(p) ms(g);
 ms(dp) <= S D^2 ms(g) ms(v). The one-term reading is that bound only where the shared slices do not grow and, for the
 position sums, the count is all the positions. Elsewhere it also needs the operand's energy spread over heads / windows,
-stated as `no local concentration`. Fourteen executed counterexamples (shipped ops under autograd, deterministic):
+stated as `no local concentration`. Executed counterexamples (shipped ops under autograd, deterministic):
 - A 2-key window over N positions (d_head = f = 1; keys +-sqrt(N/2) at the last two, 0 elsewhere; score gradient (1, -1)
   on the last window): keys RMS 1, visible score gradient RMS ~N^-1/2, one-term reading ~2 N^-1/2, executed query
   gradient RMS sqrt 2: short by sqrt(2N - 1)/2, slope 1/2 in N, bound attained.
@@ -49,17 +49,23 @@ stated as `no local concentration`. Fourteen executed counterexamples (shipped o
 - Square causal attention (T queries and keys, zero logits, alternating values, a unit output gradient at query 2,
   keys 1 and -1 at the first two positions): rms(dP) = T^-1/2, query 2's score gradients +-1/2, executed query gradient
   RMS T^-1/2, reading T * rms(dP) / T * rms(keys) = sqrt 2 / T: short by sqrt(T / 2). The whole-tensor bound holds at
-  the executed score gradient; the softmax rule's 1 / keys reads it low, since row q has q keys. A causal softmax or
-  sink softmax over growing keys withholds its contraction's reading (`short_rows`); the attend's stays (the weights'
-  whole-tensor RMS is 1 / keys up to a log).
-- Values of one position broadcast over T keys (weights (1, T, T), values (1, 1, D), uniform weights, unit gradients):
-  value gradient T per coordinate, reading 1: short by T. An attend is whole only where its values' exact
-  derived position count is its keys' (a slice's or pick's is a bound: not derived). The two-term reading there
-  is low for any tensors: the rule does not read the broadcast's sum over the keys (not fixed).
+  the executed score gradient; the softmax rule's 1 / keys reads it low, since row q has q keys. At init too: over
+  independent unit keys the query gradient's mean square is 1 / 2T against the two-term reading 1 / T^2. A causal
+  softmax or sink softmax over growing keys withholds the contraction's and the attend's readings and states `no
+  local concentration` at any K_eff. The attend's is not proved at the rule's weight scale: square, the weights' mean
+  square is H_T / T^2, so the whole-tensor bound gives the reading only up to sqrt(H_T).
+- An operand broadcast over the other's keys. Values (1, 1, T, D) under uniform weights (1, T, T), unit gradients:
+  value gradient T per coordinate, reading 1. Weights of one key (a one-key sink softmax's 1/2) over T unit values:
+  weights gradient T, reading 1. The engine compares the derived extents of the two key axes (the values' first
+  position axis; the weights' through the contraction's key operand) and refuses the attend where they differ; where
+  one is not derived no aligned claim is read (the two-term reading is then low for any tensors if it broadcasts).
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
   square causal case. `along` retakes `positions_match` and the consumers' marks on the mapped scales.
 The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (fixed: the next entry above).
+  against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
+  on the graph's own scales (`base.retake`), lost or gained, as a graph built there has them.
+The softmax rule's weight exponent -keys is also wrong under a causal mask whose keys outgrow its queries (not fixed).
 The rule reads the `_ALIGNED` claims only under `rulelang.aligned_reading`'s guards (K_eff one, count shrinking along no
 axis, slices not growing, `whole_pairs` for position sums: the counts are the operands' layout-derived extents and
 every consumer of the scores is such a normaliser). With K_eff one outside them, the rule reads the
