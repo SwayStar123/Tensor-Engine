@@ -893,10 +893,11 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     graph = _hand_graph()
     derivation = derive(graph)
 
-    rederive = rules_data._rederive
+    rederive, calls = rules_data._rederive, []
 
     def impossible(*args, **kwargs):
-        if "runs" not in kwargs:        # the baseline's own re-derivation, which the alternatives are compared with
+        calls.append(None)
+        if len(calls) == 1:         # the baseline's own re-derivation, which the alternatives are compared with
             return rederive(*args, **kwargs)
         raise DerivationError("impossible alternative")
 
@@ -964,7 +965,7 @@ def _one_ablation(monkeypatch, d, label) -> list:
 def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
     """two_stage_stack's derivation holds merge's init (an issue every alternative inherits): a knob whose alternative
     changes nothing it exports and adds no diagnostic of its own is charged to no coefficient."""
-    label = "assumption:structures:merge:0"
+    label = "assumption:activation_alignment:independent"
     d = derive_for(two_stage_stack(), ADAM)
     derived = _one_ablation(monkeypatch, d, label)
     found, requires = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
@@ -1020,6 +1021,47 @@ def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkey
     found, _ = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
     assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS if getattr(rules["out"], c) is not None)
     assert not any(found["in"].values())
+
+
+def _planted_documents(monkeypatch, at: int, change) -> None:
+    """`rules_data._document`'s ``at``-th call (1: the derivation's own, 2: the baseline re-derived as the alternatives
+    are, 3 on: the alternatives) changed by ``change``."""
+    real, calls = rules_data._document, []
+
+    def planted(*args, **kwargs):
+        found = real(*args, **kwargs)
+        calls.append(None)
+        if len(calls) == at:
+            change(found)
+        return found
+    monkeypatch.setattr(rules_data, "_document", planted)
+
+
+def test_a_baseline_exporting_otherwise_leaves_the_coefficients_it_differs_on_not_computed(monkeypatch):
+    """Planted: the baseline re-derived as the alternatives are exports `out`'s lr otherwise than the derivation does,
+    so no alternative is measured against the derivation there: out's lr reads not computed, with why; the rest are
+    charged as usual."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:copy_common:in")
+    _planted_documents(monkeypatch, 2, lambda doc: doc["parameters"]["out"]["entries"]["lr"].update(level="planted"))
+    found, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    (why,) = found["out"]["lr"]
+    assert why.startswith("not computed") and requires["baseline"] == [why]
+    assert all(found[n][c] == ("assumption:copy_common",) for n, rule in rules.items() for c in COEFFICIENTS
+               if getattr(rule, c) is not None and (n, c) != ("out", "lr"))
+
+
+def test_a_knob_moving_only_a_factor_is_charged_to_every_coefficient(monkeypatch):
+    """Planted: `structures:in:flat`, whose alternative otherwise exports as the derivation does, moves a factor (an
+    exported coefficient without provenance of its own): every coefficient with a value rests on the knob."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:structures:in:flat")
+    _planted_documents(monkeypatch, 3, lambda doc: doc["factors"].update(planted={"expression": "moved"}))
+    found, requires = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert not requires and all(found[n][c] == ("assumption:structures",) for n, rule in rules.items()
+                                for c in COEFFICIENTS if getattr(rule, c) is not None)
 
 
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):

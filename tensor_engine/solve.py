@@ -358,8 +358,8 @@ class Pretrain:
     # by run (its parameters and multipliers, `_pretraining_groups`), the resolved assumptions it derives from instead
     # (`_rederive`: an ablation applied in the run too)
     runs: Mapping[tuple[str, ...], Assumptions] = field(default_factory=dict)
-    # its own derivation's assumptions are a run's resolved ones as given (a ``runs`` entry): `derive_for` applies no
-    # optimizer defaults (`_for`) over them, so an ablated member reaches the run's solve
+    # its own derivation's assumptions are resolved ones as given (a ``runs`` entry, or `_rederive`'s): `derive_for`
+    # applies no optimizer defaults (`_for`) over them, so an ablated member reaches the solve
     as_given: bool = False
 
 
@@ -3441,13 +3441,15 @@ def _pretrain_of(d: Derivation) -> Pretrain:
 
 
 def _rederive(d: Derivation, assumptions: Assumptions, optimizer=None, *, graph: Graph | None = None,
-              runs: Mapping[tuple[str, ...], Assumptions] | None = None, for_optimizer: bool = False) -> Derivation:
-    """``d`` derived again (by `derive`, or `derive_for` under ``optimizer`` if ``for_optimizer``) from
-    ``assumptions`` (its resolved ones, altered) on ``graph`` (its source), its pretraining runs from its own record
-    (`Derivation.pretrain`, the record's runs included) or, by run, from ``runs``. Every shipped re-derivation goes
-    through it but `exchange.order_point`'s, which certifies and so derives uncertified (`_uncertified`) from its
-    caller's arguments and the record."""
+              runs: Mapping[tuple[str, ...], Assumptions] | None = None, for_optimizer: bool = False,
+              as_given: bool = False) -> Derivation:
+    """``d`` derived again (by `derive`, or `derive_for` under ``optimizer`` if ``for_optimizer``: as given, with no
+    optimizer defaults applied over ``assumptions``, if ``as_given``) from ``assumptions`` (its resolved ones, altered)
+    on ``graph`` (its source), its pretraining runs from its own record (`Derivation.pretrain`, the record's runs
+    included) or, by run, from ``runs``. Every shipped re-derivation goes through it but `exchange.order_point`'s, which
+    certifies and so derives uncertified (`_uncertified`) from its caller's arguments and the record."""
     pretrain = _pretrain_of(d) if runs is None else replace(_pretrain_of(d), runs=runs)
+    pretrain = replace(pretrain, as_given=as_given or pretrain.as_given)
     graph = d.source if graph is None else graph
     if for_optimizer:
         return _derived_for(graph, optimizer, assumptions, *d.derived_with, pretrain)

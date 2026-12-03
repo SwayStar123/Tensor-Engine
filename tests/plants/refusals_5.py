@@ -242,11 +242,18 @@ def _provenance(extra=()):
                                   DecayRadius.UPDATE, None)
 
 
-def _invalid_certificate(*args, **kwargs):
-    """`_rederive` whose alternatives' (not the baseline's own re-derivation's) solver certificates are invalid."""
-    if "runs" not in kwargs:
-        return _rederive(*args, **kwargs)
-    raise CertificateValidationError("planted: an ablation's solver certificate is invalid")
+def _invalid_certificates():
+    """`_provenance` with its alternatives' solver certificates invalid (not its first re-derivation's, the
+    baseline's own)."""
+    calls = []
+
+    def rederive(*args, **kwargs):
+        calls.append(None)
+        if len(calls) == 1:
+            return _rederive(*args, **kwargs)
+        raise CertificateValidationError("planted: an ablation's solver certificate is invalid")
+    with mock.patch.object(rules_data, "_rederive", rederive):
+        return _provenance()
 
 
 def _verifications(change=None):
@@ -281,7 +288,7 @@ RULES_DATA = {
     "tensor_engine.rules_data:_links": Plant(lambda: _verifications(True), _verifications, raises=ValueError),
     "tensor_engine.rules_data:_provenance": (
         Plant(lambda: _provenance(("ghost",)), _provenance, raises=ValueError),
-        Plant(mock.patch.object(rules_data, "_rederive", _invalid_certificate)(_provenance), _provenance,
+        Plant(_invalid_certificates, _provenance,
               raises=CertificateValidationError)),
 }
 
