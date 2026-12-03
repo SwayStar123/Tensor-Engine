@@ -440,6 +440,9 @@ def main(path):
         if int(os.environ.get("RANK", "0")) == 0:
             _prune(run, json.loads((run / "final.json").read_text()))
         return 0
+    # no TF32: its rounding inside kernels is unseen by the premise reading (`observed`), which would refuse
+    torch.set_float32_matmul_precision("highest")
+    torch.backends.cudnn.allow_tf32 = False
     if cfg.deterministic:
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
         torch.use_deterministic_algorithms(True)
@@ -626,10 +629,10 @@ def main(path):
                     sync,
                     arms.autocast(device),
                 ):
-                    with observed(reader.found) if read else nullcontext() as forward:
+                    with observed(reader.found) if read else nullcontext() as forward:    # the loss's reads too
                         logits = model(inputs)
-                    loss, indexer_terms = training_loss(model, logits, targets)
-                    indexer_loss = sum(indexer_terms, logits.new_zeros(()))
+                        loss, indexer_terms = training_loss(model, logits, targets)
+                        indexer_loss = sum(indexer_terms, logits.new_zeros(()))
                 ((loss + indexer_loss) / accumulation).backward()
                 losses.append(loss.detach())
                 indexer_losses.append(indexer_loss.detach())

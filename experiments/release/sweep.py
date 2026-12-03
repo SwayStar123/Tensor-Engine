@@ -473,8 +473,8 @@ PREMISE = "premise"     # a run read for its step-0 premise evidence at a build 
 def premise_runs(config):
     """The runs whose step-0 premise readings ``config``'s engine run needs besides its own (`premises.evidence`): one
     at the trace's base build and one at the tuned reference's, where either is not its own build. Each is ``config``
-    at that build with the same source (engine, seed, data, the parameters' dtype in the forward), one step long; an
-    SP or μP run reads none."""
+    at that build with the same source (engine, seed, data, the parameters' dtype in the forward), one step long, on
+    one node (step 0's windows are the global batch's, however many ranks share them); an SP or μP run reads none."""
     if config["arm"] in ("sp", "mup"):
         return []
     axes = list(config["trace_axes"])

@@ -58,12 +58,18 @@ def test_rank_zeros_gate_decision_is_every_ranks(monkeypatch, tmp_path):
     assert decided[0] == decided[1] and decided[0]["confirmed"] == ["s"] and decided[0]["builds"] == BUILDS
 
 
-def test_a_record_is_published_whole_or_not_at_all(tmp_path):
-    """A reader scanning the records never sees part of one: a write failing midway leaves the path as it was."""
+def test_a_record_is_published_whole_or_not_at_all(tmp_path, monkeypatch):
+    """A reader scanning the records never sees part of one: a publish failing once the new text is staged leaves the
+    path as it was, and no staged file."""
     path = tmp_path / premises.RECORD
     premises._published(path, {"readings": 1})
-    with pytest.raises(TypeError):
-        premises._published(path, {"readings": object()})
+
+    def interrupted(staged, target):
+        assert json.loads(staged.read_text()) == {"readings": 2}
+        raise OSError("interrupted")
+    monkeypatch.setattr(premises.os, "replace", interrupted)
+    with pytest.raises(OSError, match="interrupted"):
+        premises._published(path, {"readings": 2})
     assert json.loads(path.read_text()) == {"readings": 1} and [p.name for p in tmp_path.iterdir()] == [path.name]
 
 
@@ -150,3 +156,8 @@ def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):
     assert premises.pending(tmp_path, configs, "c1", "e") == ["configs/old.json", "configs/new.json"]
     assert sorted(p.name for p in runs.iterdir()) == ["current", "old.code-c0-e.0"]
     assert premises.pending(tmp_path, ["configs/current.json"], None, None) == ["configs/current.json"]
+    for k in range(2):      # reviewer's case: asides of one run at one code outnumber the configs
+        (runs / "old").mkdir()
+        (runs / "old" / "final.json").write_text(json.dumps({"git_commit": "c0", "git_edits": "e"}))
+        premises.pending(tmp_path, ["configs/old.json"], "c1", "e")
+    assert {p.name for p in runs.glob("old.*")} == {f"old.code-c0-e.{k}" for k in range(3)}

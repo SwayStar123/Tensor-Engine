@@ -177,3 +177,57 @@ def test_a_node_read_through_a_copying_reshape_is_read_as_that_reader_uses_it(au
         assert not forward.values and "used it as" in forward.unread["expand"], forward.unread
     else:
         assert forward.values["expand"].dtype == (torch.bfloat16 if autocast else torch.float32), forward.unread
+
+
+class _Weighted(nn.Module):
+    """A parameter passed to a linear as its input: under autocast the linear narrows it."""
+
+    def __init__(self):
+        super().__init__()
+        self.w, self.lin = nn.Parameter(torch.tensor([1.001, -1.0, 1.0, -1.0])), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(self.w) + x
+
+
+def test_a_parameter_narrowed_by_its_reader_is_read_narrowed():
+    """Reviewer's case: operands were kept only when exactly `torch.Tensor`, so a parameter's uses went unlogged and it
+    read as passed though the linear used it in BF16."""
+    forward = _read(_Weighted(), torch.randn(1, 4), {"w"}, autocast=True)
+    assert forward.values["w"].dtype == torch.bfloat16, forward.unread
+
+
+class _Written(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.keep = nn.Identity()
+
+    def forward(self, x):
+        h = self.keep(x * 2)
+        return h.add_(1)
+
+
+def test_a_value_written_in_place_after_it_is_taken_is_unread():
+    forward = _read(_Written(), torch.randn(1, 4), {"mul"})
+    assert not forward.values and "written in place" in forward.unread["mul"], forward.unread
+
+
+@torch.library.custom_op("tensor_engine_tests::halves", mutates_args=())
+def _halves(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return x.to(torch.bfloat16), x * 2
+
+
+class _Halved(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.keep = nn.Identity()
+
+    def forward(self, x):
+        low, high = torch.ops.tensor_engine_tests.halves(self.keep(x))
+        return low.float() + high
+
+
+def test_an_op_giving_a_narrower_and_a_full_result_uses_its_operand_both_ways():
+    """Reviewer's case: one narrower result marked every operand narrowed, though the op also reads it in FP32."""
+    forward = _read(_Halved(), torch.randn(1, 4), {"x"})
+    assert not forward.values and "used it as" in forward.unread["x"], forward.unread

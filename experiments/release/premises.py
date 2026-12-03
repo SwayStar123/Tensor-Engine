@@ -4,6 +4,7 @@ and the gate it passes before its first optimizer step. A premise this cannot re
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import sys
@@ -164,11 +165,14 @@ def evidence(cfg, root, of: dict, digest: str, at_build: dict, windows: str) -> 
 def _published(path, record: dict) -> None:
     """Write ``record`` to ``path`` whole or not at all (a reader scanning the records never sees part of one)."""
     text, staged = json.dumps(record, indent=1), path.with_name(f".{path.name}.tmp")
-    with staged.open("w") as stream:
-        stream.write(text)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(staged, path)
+    try:
+        with staged.open("w") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def gate(cfg, root, run, of: dict, digest: str, reader: Reader, windows: str, rank: int, world: int) -> dict:
@@ -225,7 +229,7 @@ def pending(root, configs, commit: str | None, edits: str | None, dry: bool = Fa
             code = (found.get("git_commit"), found.get("git_edits"))
             if code == (commit, edits) and None not in code:
                 continue
-            aside = [run.with_name(f"{run.name}.code-{code[0]}-{code[1]}.{k}") for k in range(len(configs) + 1)]
+            aside = (run.with_name(f"{run.name}.code-{code[0]}-{code[1]}.{k}") for k in itertools.count())
             if not dry:
                 run.rename(next(path for path in aside if not path.exists()))
         out.append(path)

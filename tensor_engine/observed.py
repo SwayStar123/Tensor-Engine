@@ -1,11 +1,9 @@
 """The values a module's own eager forward gives nodes of its FX trace, each taken once at a call the trace keeps as a
-node (a leaf module's, by forward hooks, or an engine function's, patched where the trace's autowrap patches it, in the
-globals of each module's forward): the call making it (its output) or else one consuming it (its operand). A call is
-told by its key (the module's path, or the function and the path of the module calling it), its order among that key's
-calls and its call site (the source line making it); a forward whose calls of a key differ from the trace's in count or
-sites, or whose key repeats one site, leaves the nodes taken there unread. Every op the forward runs while the value's
-storage holds it (views included) tells how it is used: narrowed to a lower precision (autocast, a mixed-precision
-wrapper) it is read narrowed; written in place, or used both as passed and narrowed, it is unread."""
+node (a leaf module's, by hooks; an engine function's, patched where autowrap patches it): the call making it, else its
+first consumer. A call is told by its key, its order among that key's calls and its call site; any mismatch with the
+trace leaves its nodes unread. Every op touching a value's storage (views and unchanged copies included) tells how the
+forward uses it: narrowed (autocast, a mixed-precision wrapper) it is read narrowed; written, or used both ways, unread.
+Rounding inside a kernel (TF32) or on a tensor without its own storage (a wrapper subclass) is unseen: it refuses all."""
 from __future__ import annotations
 
 import functools
@@ -131,8 +129,12 @@ def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
 WRITTEN = "written in place"
 
 
-def _storage(x: torch.Tensor) -> tuple:
-    return x.device, x.untyped_storage().data_ptr()
+def _storage(x: torch.Tensor) -> tuple | None:
+    """(device, storage address) of ``x``; None: a wrapper subclass, with no storage of its own."""
+    try:
+        return x.device, x.untyped_storage().data_ptr()
+    except (RuntimeError, NotImplementedError):
+        return None
 
 
 def _carries(result: torch.Tensor, x: torch.Tensor) -> bool:
@@ -143,11 +145,10 @@ def _carries(result: torch.Tensor, x: torch.Tensor) -> bool:
 
 
 class _Uses(TorchDispatchMode):
-    """Within it, a log of the ops run, each a position: the storages each allocates; how each uses a tensor operand's
-    storage: written in place (`WRITTEN`), narrowed (into a floating result of lower precision: its dtype) or read as
-    passed (None), a view (a result in its storage, unwritten) using none; and where a result carries an operand's values unchanged (`_carries`: a copy, a
-    reshape copying, a widening cast), whose uses are then the operand's. While ``paused`` (the observer's own copies)
-    only allocations count."""
+    """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
+    storage (`WRITTEN`; narrowed into a floating result of lower precision: its dtype; read as passed: None; a view:
+    none); and results carrying an operand's values unchanged (`_carries`), whose uses are the operand's. While
+    ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -155,6 +156,8 @@ class _Uses(TorchDispatchMode):
         self.allocated: dict[tuple, list[int]] = {}
         self.used: dict[tuple, list[tuple[int, object]]] = {}
         self.carried: dict[tuple, list[tuple[int, tuple]]] = {}
+        self.opaque: set[str] = set()      # ops run on a tensor with no storage of its own
+        self.devices: set[str] = set()
         self.paused = False
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
@@ -165,9 +168,13 @@ class _Uses(TorchDispatchMode):
         operands = [(spec, x) for spec, given in [*zip(func._schema.arguments, args),
                                                   *((named[k], x) for k, x in kwargs.items())]
                     for x in (given if isinstance(given, (list, tuple)) else (given,))
-                    if type(x) is torch.Tensor and x.numel()]
+                    if isinstance(x, torch.Tensor) and x.numel()]
+        outputs = [r for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor) and r.numel()]
+        if any(_storage(x) is None for x in (*(x for _, x in operands), *outputs)):
+            self.opaque.add(str(func))
+            return out
+        self.devices.update(x.device.type for _, x in operands)
         storages = {_storage(x) for _, x in operands}
-        outputs = [r for r in pytree.tree_leaves(out) if type(r) is torch.Tensor and r.numel()]
         for r in outputs:
             if (storage := _storage(r)) not in storages:
                 self.allocated.setdefault(storage, []).append(self.position)
@@ -183,9 +190,20 @@ class _Uses(TorchDispatchMode):
                 self.carried.setdefault(_storage(x), []).append((self.position, _storage(r)))
             if not carriers:
                 narrowed = [dtype for dtype in results if _narrower(x.dtype, dtype)]
-                use = WRITTEN if written else max(narrowed, key=lambda d: torch.finfo(d).eps) if narrowed else None
-                self.used.setdefault(_storage(x), []).append((self.position, use))
+                found = {WRITTEN} if written else {None} if len(narrowed) < len(results) or not results else set()
+                if narrowed and not written:    # beside a result not narrower, it is used both ways
+                    found.add(max(narrowed, key=lambda d: torch.finfo(d).eps))
+                self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)
         return out
+
+    def unseen(self) -> str | None:
+        """Why some use in the forward is not seen (None: every one is)."""
+        if self.opaque:
+            return f"ops ran on tensors with no storage of their own (a wrapper subclass): {sorted(self.opaque)}"
+        if "cuda" in self.devices and (torch.get_float32_matmul_precision() != "highest"
+                                       or torch.backends.cudnn.allow_tf32):
+            return "TF32 was enabled for CUDA ops, which round inside their kernels"
+        return None
 
     def of(self, storage: tuple, at: int, since: int | None = None) -> set:
         """How the ops run while ``storage`` held what it held at position ``at`` (from ``since``: None, its
@@ -235,7 +253,9 @@ def observed(found: Observation) -> Iterator[Forward]:
             if slot not in given:
                 forward.unread.setdefault(name, f"{name}: the forward's call {point[1]} of {_named(point[0])} passes "
                                                 "it by keyword, the trace's positionally")
-            elif isinstance(x := given[slot], torch.Tensor):
+            elif isinstance(x := given[slot], torch.Tensor) and _storage(x) is None:
+                forward.unread.setdefault(name, f"{name}: a wrapper subclass, with no storage of its own")
+            elif isinstance(x, torch.Tensor):
                 uses.paused = True
                 try:
                     taken[name] = (x.detach().clone(), _storage(x), uses.position)
@@ -293,5 +313,8 @@ def observed(found: Observation) -> Iterator[Forward]:
             for name, _ in at:
                 forward.unread.setdefault(name, f"{name}: the forward made {calls[key]} calls of {_named(key)}, the "
                                                 f"trace {found.counts[key]}")
+    unseen = uses.unseen()
     for name, (value, storage, at) in taken.items():
+        if unseen is not None:
+            forward.unread.setdefault(name, f"{name}: {unseen}")
         forward.keep(name, value, set() if storage is None else uses.of(storage, at))
