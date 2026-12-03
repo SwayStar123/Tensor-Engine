@@ -379,7 +379,7 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
     `attend_out`'s RMS and correlation against the shipped sink softmax, the latter the quantity it states: the mean
     cosine over distinct live rows, times (L - 1) / (T - 1) for L live rows of T. Band: the batch-means t band of the
-    measurement (the rule is exact), its SE from the spread of its `SINK_BATCHES` batches."""
+    measurement (the rule draws nothing), its SE from the spread of its `SINK_BATCHES` batches."""
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
     measurements = _measured_sink_outputs(mask)

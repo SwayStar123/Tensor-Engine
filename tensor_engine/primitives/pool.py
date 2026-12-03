@@ -579,8 +579,8 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     """The kurtoses of the output, of the weights p_s and of p_s (v_s - out) over ``law``'s keys, for values independent
     across keys of kurtosis ``kappa`` and the keys' relative ``variances`` (claims.WEIGHTED_SUM_FOURTH_MOMENT for fixed
     weights, the variances in the coefficients; claims.SOFTMAX_BACKWARD_SECOND_MOMENT's p_s^2 (1 - 2 p_s + Sum p^2) per
-    slot at unit variances), each moment exact over the row law (`_slot_moments`). The gradients' are over every key: one
-    no row reads has an exactly zero gradient."""
+    slot at unit variances), each moment enclosed over the row law, then summed in float (`_slot_moments`). The
+    gradients' are over every key: one no row reads has an exactly zero gradient."""
     if law.constant.any():
         raise ValueError("constant keys are not exchangeable with the Gaussian ones: the slots' variances cannot be "
                          "sorted")
@@ -637,7 +637,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
         if relative_se > GRAM_MAX_RELATIVE_SE:
             refuse(f"Monte Carlo logit-map energy factor is unresolved "
                    f"(relative SE {relative_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%})")
-        factor = shared / rows.unit_energy      # the enclosed i.i.d. score-row baseline (`softmax.build_score_rows`)
+        factor = shared / rows.unit_energy      # the i.i.d. score-row baseline (`softmax.build_score_rows`)
         return Coupling(h, factor, factor * relative_se)
 
     a, b = covariance_moments(widths)

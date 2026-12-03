@@ -394,7 +394,7 @@ def row_tables(gaussian: int, constant: int, score_rms: float, degree: int, sink
 
 
 def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:
-    """`row_tables`' values."""
+    """`row_tables`' midpoints (their widths dropped)."""
     return {key: table.value for key, table in row_tables(gaussian, constant, score_rms, degree, sink).items()}
 
 
@@ -572,8 +572,9 @@ _SANDWICH = ((1, "i", "j", "ij"), (-1, "i", "bj", "ib"), (-1, "ia", "j", "aj"), 
 class ScoreRows:
     """Second moments of a score gradient dS_t = A_t dP_t (A_t = diag P_t - P_t P_t^T over row t's visible keys) for
     dP_ts = dO_t . v_s: E[dS_t dS_u^T] = Lambda_tu D_tu, D_tt = E[A_t V A_t] and D_tu = E[A_t] V E[A_u] (V the values'
-    position covariance) under the row law (`SCORE_ROWS`; findings 2026-10-24), as `RowLaw.expect` reads it: float
-    sums of enclosed moment tables, refused past `BUDGET` of the result's largest entry."""
+    position covariance) under the row law (`SCORE_ROWS`; findings 2026-10-24): each `RowLaw.expect` within its
+    outward-rounded bound (`RowLaw.enclose`), refused past `BUDGET`, their sandwich then summed in float (not
+    enclosed)."""
     stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
     law: RowLaw
     # E Sum_k dS_k^2 per unit dP variance at Lambda = V = I, row mean: the claim's formula over the row law, which `energy`

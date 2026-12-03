@@ -370,8 +370,9 @@ def weight_moments(law: KeyLaw, score_rms, sink: float | None = None) -> tuple[n
     """(S_t, M_tu, R_tu) of independent query rows over their visible keys' ``law``, scores i.i.d. N(0, score_rms_t^2)
     at Gaussian keys, 0 at constant ones, a sink slot of logit ``sink`` dropped: S_t = M_tt = E Sum_k p_tk^2, M_tu =
     E[p_t . p_u] = E p_t . E p_u for t != u, and the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink;
-    below it, and 0 on a keyless row, with one). The expectation over the law is a finite sum at its rational
-    probabilities, of the row moment tables (`softmax.row_moments`) at each composition."""
+    below it, and 0 on a keyless row, with one). The expectation over the law is a finite float sum at its rational
+    probabilities (rounded), of the row moment tables' midpoints (`softmax.row_moments`) at each composition: not
+    enclosed (neither the tables' widths nor the sum's rounding is carried)."""
     rms = np.broadcast_to(np.asarray(score_rms, dtype=float), (len(law.rows),))
     energy, mean = np.zeros(len(law.rows)), np.zeros((len(law.rows), len(law.constant)))
     mass, square = np.zeros(len(law.rows)), np.zeros(len(law.rows))
