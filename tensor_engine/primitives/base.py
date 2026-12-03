@@ -1068,7 +1068,7 @@ class Primitive:
 
     # (input, own count, how it lies on the axis): the inputs whose contracted axis's exact derived extent the op
     # declares that count for (`executed`)
-    positioned: tuple[tuple[int, str, "Lies"], ...] = ()    # Top: none, the op records no match: never whole
+    positioned: tuple[tuple[int, str, Lies], ...] = ()      # Top: none, the op records no match: never whole
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
