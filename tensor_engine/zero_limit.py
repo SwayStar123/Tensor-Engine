@@ -15,12 +15,12 @@ def vanishing(v: Scale, zetas: Collection[str]) -> tuple[Scale | None, Scale]:
     for g in terms:
         signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
         if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
-            raise NoLimit(f"onset: {v} divides one parameter still zero by another: no limit")
+            raise NoLimit(f"zero limit: {v} divides one parameter still zero by another: no limit")
         if any(e and min(e.values()) < 0 for e in signs):
             continue
         kept = [m for m, e in zip(g, signs) if not e]
         if not kept:
-            raise NoLimit(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
+            raise NoLimit(f"zero limit: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
         groups.append(kept)
     return (normal(groups) if groups else None), at_rate_zero(v, zetas)
 

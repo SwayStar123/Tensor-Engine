@@ -559,6 +559,25 @@ def test_a_refused_init_reading_leaves_each_forward_row_undetermined():
     assert checks["delta", "res"].undetermined is None and checks["delta", "res"].engine == 0
 
 
+def test_a_refused_init_reading_leaves_each_row_it_reads_undetermined_at_the_init_scale():
+    """At the init gradient scale (the fuzz runs'), a first pass reads its gradient and parameter rows off the init
+    reading too: refused (`NoLimit`), they are undetermined with its reason as the forward rows are, the change rows
+    compared (a9e953e: `validate.gradient_reading` raised `NoLimit`, so the whole comparison was lost)."""
+    d = derive_for(_floored(zero_normed=True), ADAM)
+    ratios = (1.0, 2.0, 4.0)
+    keys = [("forward", "res"), ("grad", "res"), ("param", "z"), ("delta", "res")]
+    data = {r: {k: [r ** 0.5 * (1 + 0.01 * s) for s in range(3)] for k in keys} for r in ratios}
+    grads = validate.gradient_reading(d, "init", True)[0]
+    earliest = validate.earliest_on(grads, "width", ratios)
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, earliest=earliest)
+    checks = {(c.quantity, c.name): c for c in validate._checks(d.graph, d, None, "width", ratios, data, "init",
+                                                                 executed, step=1)}
+    for key in keys[:3]:
+        assert math.isnan(checks[key].engine) and checks[key].undetermined.startswith(
+            "undetermined (its init reading is refused: zn: its divisor's moment vanishes"), key
+    assert checks["delta", "res"].undetermined is None and checks["delta", "res"].engine == 0
+
+
 def _stream():
     return derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
 

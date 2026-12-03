@@ -29,14 +29,14 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
 
 def test_coord_reads_the_forward_rows_of_a_refused_init_reading_undetermined():
     """`coord.criteria` on a derivation whose init reading is refused (`NoLimit`): each forward row is undetermined with
-    the refusal and predicts nothing, the change rows are read as derived (b5b3fd4: predicted at the normaliser's
-    eps-free reading)."""
+    the refusal and predicts nothing, a change row no crossover reaches is gated at its derived exponent (b5b3fd4:
+    predicted at the normaliser's eps-free reading)."""
     d = derive_for(_floored(zero_normed=True), ADAM)
-    keys = [("forward", "zn"), ("forward", "res"), ("delta", "res")]
+    keys = [("forward", "zn"), ("forward", "res"), ("delta", "embed")]
     widths = [128, 256, 512]
     rms = {w: {k: [w ** 0.5 * (1 + 0.01 * s) for s in range(3)] for k in keys} for w in widths}
     rows = {(row["quantity"], row["tensor"]): row for row in coord.criteria("engine", d, widths, rms, coord.STEPS)}
     for key in keys[:2]:
         assert rows[key]["predicted"] is None and rows[key]["undetermined"].startswith(
             "the derivation's forward exponent is undetermined (its init reading is refused: zn: its divisor's"), key
-    assert "init reading" not in rows["delta", "res"]["undetermined"]
+    assert rows["delta", "embed"]["undetermined"] is None and rows["delta", "embed"]["predicted"] == 0

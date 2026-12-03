@@ -8,6 +8,7 @@ the fraction of quantities it resolves), and the power on planted mutants (recov
 import dataclasses
 import math
 from fractions import Fraction
+from functools import partial
 
 import numpy as np
 import pytest
@@ -23,6 +24,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
 from tensor_engine.objectives import CROSS_ENTROPY
+from tests.test_crossovers import _floored
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -290,6 +292,17 @@ def test_the_init_readings_crossovers_are_the_limits():
 
 
 NO_LIMIT_WHY = "the row has no limit as its zero-init parameters vanish"
+
+
+def test_the_gate_reads_each_row_of_a_refused_init_reading_undetermined_at_the_init_scale():
+    """`gate.slopes` at the fuzz runs' init gradient scale on a graph whose init reading is refused (`NoLimit`): each
+    forward, gradient and parameter row it reads is unresolved with the refusal, none a failure (a9e953e: the case
+    raised, a failure record losing every row)."""
+    stats = gate.slopes(partial(_floored, zero_normed=True), ADAM, "width", ratios=RATIOS, looks=(2,), steps=(1,),
+                        base={"d_model": 16, "vocab": 32}, batch=2, seq=2, gradient_scale="init")
+    refused = {(s.quantity, s.name) for s in stats if s.reason and "its init reading is refused" in s.reason}
+    assert {q for q, _ in refused} == {"forward", "grad", "param"} and ("param", "z") in refused
+    assert not any(s.failed for s in stats)
 
 
 def test_a_row_with_no_limit_is_mixed_alone(monkeypatch):

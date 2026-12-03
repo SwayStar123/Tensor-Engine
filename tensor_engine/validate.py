@@ -1693,8 +1693,9 @@ def _varying(pooled: Mapping) -> frozenset:
 def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     """The tensors and parameters whose gradient in the reading ``grads`` (`gradient_reading`) is, along ``axis`` over
     ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
-    copy, every other one over its copies."""
+    copy, every other one over its copies; an undetermined one (`init_or_refused`) is none."""
     found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
+    found = [(name, layers) for name, layers in found if not any(isinstance(g, Undetermined) for g in layers)]
     # no representative gradient: the earliest layer's is the one
     return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
         engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
@@ -2048,15 +2049,23 @@ def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
 def forward_reading(d: Derivation, first_pass: bool) -> Derivation:
     """The reading a measured forward row is compared with: on a ``first_pass``, measured before any step, the init
     reading (`onset.init_reading`: zero-init parameters exactly zero; a forward reads no gradient scale), else ``d``
-    (after a step a zero-init parameter is read at its grown size, as every trained one). Where the init reading is
-    refused (`NoLimit`), ``d`` with its forward rows undetermined with the reason and nothing read off them (no
-    crossover, unsoundness, statement or reach)."""
-    if not first_pass:
-        return d
+    (after a step a zero-init parameter is read at its grown size, as every trained one); `init_or_refused`."""
+    return init_or_refused(d, d.assumptions.gradient_scale) if first_pass else d
+
+
+def init_or_refused(d: Derivation, gradient_scale) -> Derivation:
+    """``d``'s init reading under ``gradient_scale`` (`onset.init_reading`), or where it is refused (`NoLimit`) ``d``
+    with every row it reads (forward, gradient, parameter gradient, their layers) undetermined with the reason and
+    nothing read off them (no crossover, unsoundness, statement or reach): which rows the missing limit reaches is not
+    derived."""
     try:
-        return init_reading(d, d.assumptions.gradient_scale)
-    except NoLimit as refusal:
-        return replace(d, forward={t: Undetermined(f"its init reading is refused: {refusal}") for t in d.forward},
+        return init_reading(d, gradient_scale)
+    except NoLimit as error:
+        refused = Undetermined(f"its init reading is refused: {error}")
+        return replace(d, forward=dict.fromkeys(d.forward, refused), grad=dict.fromkeys(d.grad, refused),
+                       tensor_layers={t: (refused,) * len(found) for t, found in d.tensor_layers.items()},
+                       params={p: replace(r, grad=refused, layer_grads=(refused,) * len(r.layer_grads))
+                               for p, r in d.params.items()},
                        crossovers={}, unsound={}, stated=(), reach={}, reach_on=None)
 
 
@@ -2133,13 +2142,13 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
 
 def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
     """``d``'s gradient and parameter rows read at ``gradient_scale`` (``d`` itself at its own; the init scale on the
-    ``first_pass``, before any step, `onset.init_reading`), and the backward regimes that reading states; the other
+    ``first_pass``, before any step, `init_or_refused`), and the backward regimes that reading states; the other
     reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)."""
     scale = GradientScale(gradient_scale)
     own = scale == d.assumptions.gradient_scale
     regimes = () if own else backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params).flat
     if scale == GradientScale.INIT and first_pass:
-        return init_reading(d), regimes
+        return init_or_refused(d, scale), regimes
     if own:
         return d, ()
     with scoped(zero_set(d)):
@@ -2241,10 +2250,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
             m = first.forward.get(name)
-            if isinstance(m, Undetermined):     # its init reading refused (`forward_reading`)
-                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                    undetermined=str(m)))
-                continue
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
@@ -2268,8 +2273,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "own":
             first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
             gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
-            scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
-                derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
+            gradient = grads.params[name].grad      # undetermined: a refused init reading (`init_or_refused`)
+            scales = next((v for v in (gain, gradient) if isinstance(v, Undetermined)), None)
+            if scales is None and first_step is not None:
+                scales = first_scales(derived, name, first_step, rules[name].multiplier, gradient, gain)
             if gain != Mono() and not isinstance(gain, Undetermined):
                 own_stated = (FIRST_STEP_ROW_SPACE,)
             if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
@@ -2294,9 +2301,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = d.scales[name].sigma
         else:
             r = grads.params.get(name)
-            m = None if r is None else rules[name].multiplier + r.grad
+            m = None if r is None else r.grad if isinstance(r.grad, Undetermined) else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+        if isinstance(m, Undetermined):     # a row of a refused init reading (`init_or_refused`)
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                undetermined=str(m)))
+            continue
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
@@ -3337,6 +3348,11 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             raise UnsupportedMeasurementError(f"update {name}: a seed's displacement is zero, so it has no log-slope: "
                                               f"{seeds} along {axis}")
         alpha, g1 = rule.multiplier, grads.params[name].grad
+        if isinstance(g1, Undetermined):        # a refused init reading (`init_or_refused`)
+            f = fit(x, seeds, _POWER["update"], varying=varying, offset=-engine_slope(alpha, axis, ratios))
+            out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                             undetermined=f"its first gradient is {g1}"))
+            continue
         u = first_update(d, name, optimizer, alpha, g1)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated

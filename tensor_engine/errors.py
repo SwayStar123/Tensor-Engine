@@ -20,7 +20,7 @@ class ScaleTooComplex(DerivationError):
 
 
 class NoLimit(DerivationError):
-    """A reading with no limit as a parameter still zero vanishes (`onset._vanishing`, `crossover.crossovers`)."""
+    """A reading with no limit as a parameter still zero vanishes (`zero_limit.vanishing`, `crossover.crossovers`)."""
 
 
 class BoundedCopySum(DerivationError):
