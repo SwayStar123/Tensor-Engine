@@ -300,15 +300,15 @@ def test_a_tied_parameter_with_only_free_uses_trades_nothing():
 def test_a_partly_witnessed_read_conflicts_only_where_its_upper_bound_cannot_reach():
     """The fixed scores' read, witnessed by its init alone, at a smaller multiplier: at n^-1 its update terms can still
     reach Theta(1) (left open, no conflict); at n^-2 no stable point reaches even that upper bound, so the conflict is
-    real and names the read's necessary condition (`Desideratum.necessary`)."""
+    real and names the read's necessary condition (`Desideratum.at_bound`)."""
     init = {"W_s": ONE}
     read = "scores is Theta(1) in training (read by probs)"
     reachable = derive_for(shared_free(Mono.of(width=-1)), ADAM, init=init)
     assert not reachable.desiderata_conflicts and [i.why for i in reachable.opened["width=1"]] == [read]
     unreachable = derive_for(shared_free(Mono.of(width=-2)), ADAM, init=init)
     assert not unreachable.opened and set(unreachable.desiderata_conflicts) == {"width=1"}
-    assert [(item.family, item.why) for item in unreachable.desiderata_conflicts["width=1"].conflict.desiderata] == [
-        ("necessary", f"{read} (at its upper bound)")]
+    (item,) = unreachable.desiderata_conflicts["width=1"].conflict.desiderata
+    assert (item.family, item.why, item.upper) == ("nondegenerate", f"{read} (at its upper bound)", True)
 
 
 def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):

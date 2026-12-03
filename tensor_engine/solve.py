@@ -294,10 +294,12 @@ class Build:
 
     def asked(self, opened: tuple[Desideratum, ...] = ()) -> tuple[Desideratum, ...]:
         """What a desiderata solve asks: the desiderata, those ``opened`` at their necessary condition
-        (`Desideratum.necessary`), and the case splits making them exact."""
+        (`Desideratum.at_bound`), and the case splits making them exact."""
         if not opened:
             return self.desiderata + self.splits
-        rows = tuple(item.necessary if item in opened else item for item in self.desiderata)
+        # pruned again from the built rows: an opened row's necessary condition no longer implies what it pruned
+        keys = {item.origin for item in opened}
+        rows = _pruned([item.at_bound if item.origin in keys else item for item in self.pruning.before]).after
         return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
 
 
@@ -5041,12 +5043,13 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
     """Stated unless `frozen_reads.greatest` certifies the reads the final solve (``built``) took from the previous one.
     Certified, they certify `HeldCheck.reads` too: a row only tightens as a read falls to the returned point's 1.
-    Desiderata enforced, or abandoned (`coupled_unmet`), read the held reads uncertified: stated."""
+    Desiderata enforced, abandoned (`coupled_unmet`) or left open (`opened`) read the held reads uncertified:
+    stated."""
     from . import frozen_reads           # cycle: frozen_reads imports solve
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
-    system = (not off and not d.enforced and not d.coupled_unmet
+    system = (not off and not d.enforced and not d.coupled_unmet and not d.opened
               and frozen_reads.greatest(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
                                         frozenset(d.given_inits)))
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
@@ -5688,14 +5691,14 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def desiderata() -> tuple[Desideratum, ...]:
         return desiderata_build().desiderata
 
-    asked: dict[tuple, tuple[Desideratum, ...]] = {}
+    asks: dict[tuple, tuple[Desideratum, ...]] = {}
 
-    def enforced(opened: tuple[Desideratum, ...] = ()) -> tuple[Desideratum, ...]:
+    def enforced(left: tuple[Desideratum, ...] = ()) -> tuple[Desideratum, ...]:
         """The desiderata, those ``opened`` at their necessary condition, with the case splits that make them exact
         (`Build.asked`; those the build holds are in its rows and stability): what a desiderata solve asks."""
-        if opened not in asked:
-            asked[opened] = desiderata_build().asked(opened)
-        return asked[opened]
+        if left not in asks:
+            asks[left] = desiderata_build().asked(left)
+        return asks[left]
 
     def conflict(error: Infeasible, axis, asked: tuple[Desideratum, ...]) -> DesiderataConflict:
         requested = stability + mandatory(axis) + asked
@@ -5757,13 +5760,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 values[v][axis] = x
         derivation = evaluate_at(values, unsettled=True)
         if not derivation.settled:      # returned with `unsettled`; no desideratum or stream pin is read off it
-            enforced = [axis for axis in axes if mode[axis] == "enforced"]
+            enforcing = [axis for axis in axes if mode[axis] == "enforced"]
             # the evaluation is joint: every enforced axis keeps the order's point, as an unsettled joint ray does
-            for axis in enforced:
+            for axis in enforcing:
                 abandoned[axis] = (f"order solution kept: the enforced solution's evaluation does not settle "
                                    f"({'; '.join(derivation.unsettled)}){NOT_SHOWN}")
                 mode[axis] = "rejected"
-            return None if enforced else derivation
+            return None if enforcing else derivation
         lowered = False
         for axis in axes:
             failing = violated(derivation, {axis: Fraction(1)}, opened[axis]) if mode[axis] != "rejected" else ()
@@ -6115,9 +6118,12 @@ def _state_opened(derivation: Derivation) -> Derivation:
     derivation.stated += (statement,)
     params = set()
     for item in on:     # a non-lazy row's subject is its tensor, a nondegenerate one's its read
-        read = item.subject if item.family == "nondegenerate" else None
-        params |= {read.tensor} if read is not None and read.parameter else set(
-            nearest_params(derivation.graph, item.subject if read is None else read.tensor))
+        if item.family == "non_lazy":
+            params |= set(nearest_params(derivation.graph, item.subject))
+        elif item.subject.parameter:
+            params.add(item.subject.tensor)
+        else:
+            params |= set(nearest_params(derivation.graph, item.subject.tensor))
     for name in sorted(params):
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     return derivation
@@ -6244,6 +6250,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
                 left: tuple[Desideratum, ...] = ()       # the partly witnessed desiderata left open (`_opened`)
+                if opened is not None:      # a ray solved again (inits held) states only its last solve's
+                    opened.pop(ray, None)
                 while True:
                     offered = desiderata(left)
                     try:
@@ -6704,7 +6712,7 @@ class _EvalContext(_Channels):
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
-        self.diverged = False       # the streams' exact solve derived no fixed point (`_sweep_changes`)
+        self.diverged = False       # the streams' exact solve derived a divergence (`_sweep_changes`)
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
@@ -7197,8 +7205,13 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     for index in range(sweeps):
         ctx, fwd, change, streams, found = round_(deviations, like, True)
         like = ctx
-        # deviations rise from exact copies, the streams with them: diverging below the fixed point, they diverge at it
-        if found == deviations or ctx.diverged:
+        if found == deviations:
+            return ctx, fwd, change, streams
+        if ctx.diverged:    # read monotone in the deviations, which rise from exact copies: unchecked, so a refusal
+            with message():
+                ctx.unsettle(f"copy-deviation rounds stopped at round {index + 1}: its streams diverge (derived), "
+                             "read as diverging at every later round (the streams' monotonicity in the deviations is "
+                             "unchecked)")
             return ctx, fwd, change, streams
         before, deviations = deviations, found
         jump = _jump(lambda state: round_(state, like, True), lambda state: round_(state, like, False)[4],
@@ -7311,7 +7324,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         return bound
     with message():
         ctx.unsettle(f"residual stream changes {why}; last iterate: {streams}")
-    ctx.diverged = isinstance(found, (Diverges, Jumps))
+    ctx.diverged = isinstance(found, Diverges)
     return ctx, fwd, change, streams
 
 

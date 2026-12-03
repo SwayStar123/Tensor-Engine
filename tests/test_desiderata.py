@@ -1006,9 +1006,8 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         f"{CONFLICT} ({every_case}rows: {rows}residual op 'res_attn' has imposed scale on input 1 (parameter "
         f"'step_attn'); {lazy})")
     recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
-    assert {item.why for item in recorded.desiderata} == {
-        "saturated change of res_attn_norm", "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
-        lazy}
+    imposed = "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')"
+    assert {item.why for item in recorded.desiderata} == {"saturated change of res_attn_norm", imposed, lazy}
     assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 

@@ -143,8 +143,8 @@ _BUILT = _Built()
 class Lowered:
     """Witnessed lower-bound terms one consumer reads (``use``), built only by `lower`: a row that needs a lower bound
     (`desiderata.WITNESSED`) holds one, so it cannot read an upper-typed term unwitnessed. ``rest``: the upper-only
-    terms it dropped, untagged, but those it kept; with any, a lower bound on its terms suffices for the consumer's
-    but is not necessary."""
+    terms it dropped and did not also keep, untagged; with any, a lower bound on its terms suffices for the
+    consumer's but is not necessary."""
     terms: tuple
     use: str
     rest: tuple = ()

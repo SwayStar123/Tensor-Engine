@@ -889,6 +889,9 @@ ASSUMPTION_DISPOSITIONS = {
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
                                       "(`solve._uncancelled_reads`)"),
+    "partly witnessed desiderata open": ("conditional modelling assumption — a requirement whose witnessed terms "
+                                         "cannot meet it is met at its upper-only terms' bound, assuming they attain "
+                                         "it (`solve._opened`)"),
     "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
                                         "adds are pairwise nonnegatively correlated, so a tie between them is "
                                         "attained (`positivity.TIES_CONDITIONAL`)"),

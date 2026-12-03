@@ -248,7 +248,7 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
     certified, not stated. With the desiderata, the tanh reads of W_a and split (their changes, through tanh(W_in)
     and the summed stream, only upper bounds) cannot be met from their witnessed terms: left open (`solve._opened`), no
-    ray refused, the same rules, certified."""
+    ray refused, the same rules, stated (an opened row reads the held reads uncertified)."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
@@ -261,8 +261,9 @@ def test_a_binding_held_read_is_certified(monkeypatch):
                                                                            Mono.of(depth="1/2", inner=-1, outer=-1))):
         assert resolve({**known, name: low}).params["mid.down"].mu == mono_min([lowered, Mono.of(inner=-1)])
     opened = derive_for(readout_into_stack(), ADAM)
-    assert not opened.desiderata_conflicts and not _stated(opened) and _rules(opened) == _rules(d)
-    split, w_a = "split is Theta(1) in training (read by tanh(split))", "W_a is Theta(1) in training (read by tanh(W_a))"
+    assert not opened.desiderata_conflicts and _stated(opened) and _rules(opened) == _rules(d)
+    split = "split is Theta(1) in training (read by tanh(split))"
+    w_a = "W_a is Theta(1) in training (read by tanh(W_a))"
     assert {ray: {item.why for item in items} for ray, items in opened.opened.items()} == {
         "outer=1": {w_a, split}, "depth=1, outer=1": {split}}
 

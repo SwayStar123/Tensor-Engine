@@ -2294,15 +2294,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
   are now conditional on that premise (with the signal's noncancellation); `test_damped`'s W_z check passes. Qwen3's
   per-head q / k norm gains are one-sided (honest since #484).
-- **MoE routers' gradients attained under their stated spread (2026-12-02).** #484 made the solver read upper_only ATTAINS
-  rows, and the block softmax's derivative (feature_softmax, pool) was typed upper_only although each op states spread
-  weights: the router gate's update went unwitnessed, its Theta(1)-in-training desideratum fell on its pinned init and
-  lint reported a conflict on every MoE router and DeepSeek's compressor gate. Those rows are now conditional on the
-  op's spread premise (`SPREAD_MEMBERS` gains the derivative's noncancellation; `SPREAD_POOLING` already stated it);
-  `test_damped`'s W_z coherent-reading check passes. Qwen3's per-head q / k norm gains are one-sided (honest, #484).
 - **Desiderata on a partial witness (2026-12-03).** A nondegenerate or non-lazy row whose witness dropped upper-only
   terms (`Lowered.rest`) is asked at its witnessed form first; where an infeasible solve's conflict names it, it is
-  retried at its necessary form, every term at its bound (`Desideratum.necessary`, `solve._opened`), stated
+  retried at its necessary form, every term at its bound (`Desideratum.at_bound`, `solve._opened`), stated
   (`partly witnessed desiderata open`, `Derivation.opened`) and checked exactly at its upper bound. A conflict is
   reported only where that form fails too (planted in `test_tied_head_gauge`). An enforced point whose evaluation does
   not settle keeps the order's solution, as joint rays do, and a derived stream divergence ends the copy-deviation

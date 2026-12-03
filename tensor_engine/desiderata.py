@@ -113,25 +113,32 @@ class Desideratum:
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
     subject: object = field(default=None, compare=False)    # what `violates` checks it on: its `Read` or tensor name
+    upper: bool = False     # its necessary condition: every term, the upper-only ones at their bound (`at_bound`)
 
     @property
     def partial(self) -> bool:
         """Whether its witness dropped upper-only terms (`Lowered.rest`): its alternatives suffice for it, but it can
         hold with none of them, so their infeasibility does not refute it (`solve._opened`)."""
-        return self.family in WITNESSED and bool(self.witness.rest)
+        return self.family in WITNESSED and not self.upper and bool(self.witness.rest)
 
     @property
-    def necessary(self) -> Desideratum:
+    def at_bound(self) -> Desideratum:
         """A partial row's necessary condition: its form over every term, the upper-only ones too."""
         alternatives = tuple(a for term in self.witness.terms + self.witness.rest for a in self.form(term))
-        return Desideratum("necessary", alternatives, f"{self.why} (at its upper bound)", subject=self.subject)
+        return replace(self, alternatives=alternatives, why=f"{self.why} (at its upper bound)", upper=True)
+
+    @property
+    def origin(self):
+        """What identifies it across pruning's rewrites of its alternatives (`solve.Build.asked`)."""
+        return self.family, self.why, self.witness, self.form
 
     def __post_init__(self):
         if self.family not in WITNESSED:
             return
         if self.witness is None or self.form is None:
             raise DerivationError(f"{self.why}: a {self.family} row reads only witnessed terms (`bound_types.lower`)")
-        derived = {a for term in self.witness.terms for a in self.form(term)}
+        terms = self.witness.terms + (self.witness.rest if self.upper else ())
+        derived = {a for term in terms for a in self.form(term)}
         if not self.alternatives or not set(self.alternatives) <= derived:
             raise DerivationError(f"{self.why}: its alternatives are not built from its witnessed terms")
 
@@ -221,9 +228,10 @@ class DesiderataReport:
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
-        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
-        ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
-        or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
+        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones; a
+        read left open (`opened`) is among them, met only at its upper bound. ``"coupled"``: the rays where enforcement
+        fell back to the order's solution (case split abandoned at its limit, its maximum failing the exact check, or
+        its evaluation not settling), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
         found = {"nondegenerate": self._nondegenerate_violations(),

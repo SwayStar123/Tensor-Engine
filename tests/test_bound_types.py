@@ -124,8 +124,8 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
 
 def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     """A nondegenerate or non-lazy row needs a `Lowered` (`bound_types.lower`), the only maker of one, which drops an
-    upper-only tagged term (kept untagged as its rest unless it keeps that term) and refuses where a consumer requires a witness and none is
-    left."""
+    upper-only tagged term (kept untagged as its rest unless it keeps that term) and refuses where a consumer requires
+    a witness and none is left."""
     from tensor_engine.bound_types import Lowered, lower
     from tensor_engine.desiderata import Desideratum
     from tensor_engine.errors import DerivationError
@@ -153,6 +153,13 @@ def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
         Desideratum("non_lazy", (-n,), "x read", witness=witness)
     with pytest.raises(DerivationError, match="witnessed terms"):
         Desideratum("imposed_scale", (Affine(ONE),), "x imposed")
+    # a partial row's necessary condition reads its rest too, and only an upper row may: it is never partial itself
+    partial = lower([upper + wide, Affine(ONE)], "x read")
+    row = Desideratum("nondegenerate", (-Affine(ONE),), "x read", witness=partial, form=lambda term: (-term,))
+    assert row.partial and row.at_bound.alternatives == (-Affine(ONE), -wide)
+    assert row.at_bound.upper and not row.at_bound.partial and row.at_bound.origin != row.origin
+    with pytest.raises(DerivationError, match="not built from its witnessed terms"):
+        dataclasses.replace(row, alternatives=(-wide,))
 
 
 def test_a_divisor_is_one_witnessed_term():
