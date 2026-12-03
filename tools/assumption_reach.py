@@ -122,7 +122,7 @@ def run_check(check: str, model: str, executed) -> CheckRun:
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
     """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
     checkable assumption's status is that run's (`CheckRun.status`; unmeasured without one), with the run's refuted
-    ops and where they fail, and its unmeasured and partial ops' reasons."""
+    ops and where they fail, its unmeasured and partial ops' reasons, and how it read each site (its notes)."""
     for name, run in runs.items():
         if type(run) is not CheckRun or run.token is not _RAN:
             raise ValueError(f"{name}: {run} was not built by `run_check`")
@@ -139,7 +139,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
             if run is not None:
                 v = run.verdict
                 entry.update(refuted=list(v.refuted), unmeasured=dict(v.unmeasured), partial=dict(v.partial),
-                             failures=dict(v.failures))
+                             failures=dict(v.failures), notes=dict(v.notes))
     return out
 
 

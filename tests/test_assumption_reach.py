@@ -1,5 +1,6 @@
 """The assumption-reach tool (`tools/assumption_reach.py`) counts what a derivation rests on, by rung and family."""
 from tensor_engine.objectives import CROSS_ENTROPY
+import itertools
 import json
 from dataclasses import replace
 from functools import cache
@@ -188,9 +189,11 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
     assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
-    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"}))
+    _stub_check(monkeypatch, target, validate.CheckReading({"op": (0.5,)}, {}, failures={"op": "row 3 non-finite"},
+                                                           notes={"op": "p 0.01 (exact tail)"}))
     failed = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
     assert failed["stated"][target.name]["failures"] == {"op": "row 3 non-finite"}
+    assert failed["stated"][target.name]["notes"] == {"op": "p 0.01 (exact tail)"}
     assert f"| {target.name} | refuted | op (row 3 non-finite) | 1 |" in reach.report({MODEL: failed}, golden_only=True)
     run = reach.run_check("stub_check", MODEL, None)
     for runs in ({target.name: reach.run_check("stub_check", "grid:another model", None)},
@@ -199,6 +202,24 @@ def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_conf
             reach.assess(moved, moved_rules, MODEL, runs)
     with pytest.raises(ValueError, match="not a run of its check"):
         reach.assess(d, rules_list, MODEL, {target.name: run})       # no check declared there
+
+
+SITES = {"confirmed": ((2.0,), None), "refuted": ((0.5,), None), "undecided": (None, "undecided: p in [0, 1]")}
+
+
+def test_a_refuted_site_outranks_an_undecided_one_which_outranks_a_confirmed_one(monkeypatch):
+    """Every pair of two sites' outcomes: refuted if one is, else unmeasured if one is undecided, else checked."""
+    d, rules_list = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+    for kinds in itertools.product(SITES, repeat=2):
+        sites = dict(zip("ab", map(SITES.get, kinds)))
+        _stub_check(monkeypatch, target, validate.CheckReading(
+            {site: margin for site, (margin, _) in sites.items() if margin},
+            {site: why for site, (_, why) in sites.items() if why}))
+        found = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
+        assert found["stated"][target.name]["status"] == ("refuted" if "refuted" in kinds else "unmeasured"
+                                                          if "undecided" in kinds else "checked"), kinds
 
 
 @pytest.mark.parametrize("result", [(3, True), True, None, {"op": (2.0,)}])
