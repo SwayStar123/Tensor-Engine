@@ -2342,7 +2342,8 @@ def _tied_coordinates() -> tuple[dict, ...]:
     from tensor_engine.step_constants import SCALED_ROWS, PointMass
     sloped = np.linspace(0.5, 1.5, 16)
     return ({"spectrum": sloped}, {"profile": sloped}, {"gated": True}, {"row_atom": PointMass(0.5, zero=True)},
-            {"row": SCALED_ROWS}, {"row": frozenset({"d"})}, {"along": None}, {"along": Along(cov=np.ones((16, 16)))})
+            {"row": SCALED_ROWS}, {"row": frozenset({"d"})}, {"value": np.ones(16)}, {"along": None},
+            {"along": Along(cov=np.ones((16, 16)))})
 
 
 TIED_COORDINATES = _tied_coordinates()
@@ -2383,7 +2384,8 @@ def test_sgds_action_ratio_reads_the_inputs_fourth_moment():
     """dW = -G on one use is -k delta x^T, its action ||x||^2 delta: the ratio is E ||x||^4 / (n (E x^2)^2), n + 2
     for Gaussian inputs (`GAUSSIAN_USES`) and n - 1 + kurt for any other independent coordinates
     (`INDEPENDENT_COORDINATES`), equal to Laplace draws'. Over K white uses the closed form is the coherence's,
-    1 + (n + 1) / K; off the Gaussian law several uses or a probe spectrum are refused."""
+    1 + (n + 1) / K; off the Gaussian law several uses, and coordinates the law ties (`TIED_COORDINATES`), are
+    refused."""
     from tensor_engine.calculus import Identity
     from tensor_engine.step_constants import (GAUSSIAN_USES, INDEPENDENT_COORDINATES, GradientLaw, Stat, StepContext,
                                               dense_columns)
@@ -2400,7 +2402,7 @@ def test_sgds_action_ratio_reads_the_inputs_fourth_moment():
     white = Uses(np.eye(1), 0.0)
     for law in ({}, {"coherence": coherence(white, white, 8, inputs=16)}):
         assert ratio(Stat(1.0), 8, **law) == (pytest.approx(1 + 17 / 8), {GAUSSIAN_USES})
-    # each tie moves E ||x||^4: Gaussian rows zero together half the time have 2 (n + 2), not n - 1 + 6
+    # each tie moves E ||x||^4: e.g. Gaussian rows zero together half the time have 2 (n + 2), not n - 1 + 6
     for x, uses in ((Stat(1.0, kurt=6.0), 8), *((Stat(1.0, kurt=6.0, **mark), 1) for mark in TIED_COORDINATES)):
         with pytest.raises(FirstStepRefused, match=PREMISE):
             ratio(x, uses)
