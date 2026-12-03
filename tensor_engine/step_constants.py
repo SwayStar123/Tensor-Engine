@@ -1144,13 +1144,12 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
 
 
 def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
-    """``spectrum`` with the norm of a rank-one gradient of flat parts, the one reading of `SpectralLaw.norms` that
-    is exact (unmatched), at the law's sides: it is exact for Gaussian sides (`GAUSSIAN_USES` stated). Where a side's
-    statistics say otherwise, one dense use has ||G||_F = ||delta|| ||x||, each side's squared norm a sum over its
-    own coordinates: read uncorrelated, its variance is (kurt - 1) / size, the Gamma shape times 2 / (kurt - 1)
-    (one magnitude: a fixed norm). Over more uses or a lookup's summed signals the forms mix a side's coordinates
-    and stay the Gaussian ones. Both are approximations (``matched``, `ISOLATED_VALUE`), as every other single
-    value's motion already is."""
+    """``spectrum``, a rank-one gradient's of flat parts (non-flat ones are matched already), at the law's sides.
+    Gaussian sides have the chi^2 forms it holds, exactly (`GAUSSIAN_USES` stated). On one dense use ||G||_F is
+    ||delta|| ||x||, each squared norm a sum over its side's own coordinates: one magnitude fixes it (exact), any
+    other contradicting side is matched at its kurtosis, the shape times 2 / (kurt - 1), its coordinates read
+    uncorrelated. Over more uses or a lookup's summed signals the forms mix a side's coordinates and stay the
+    Gaussian ones. The last two are approximations (``matched``, `ISOLATED_VALUE`)."""
     from .use_limit import GAUSSIAN
     if spectrum.matched:
         return spectrum
@@ -1160,7 +1159,7 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
         law.context.state(GAUSSIAN_USES)
     if all(side == GAUSSIAN for side in taken):
         return spectrum
-    if law.x is None or law.uses > 1:
+    if law.x is None or round(law.uses) > 1:        # the uses the ensemble holds (`use_spaces`)
         return replace(spectrum, matched=True)
     norms = tuple(math.inf if math.isclose(stat.kurt, 1.0) else shape * 2 / (stat.kurt - 1)
                   for shape, stat in zip(spectrum.norms, sides, strict=True))

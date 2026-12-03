@@ -31,8 +31,8 @@ from tests.patching import patch_claim, with_constants
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-# relative rounding of the executed float32 quintic; a seeded count reproduces exactly and is recorded to it
-FLOAT32 = 1e-6
+FLOAT32 = 1e-6              # relative rounding of the executed float32 quintic
+RECORDED = 1e-6             # the digits a frozen number is recorded to (a seeded comparison reproduces to them)
 DRAWS = 10000
 CALIBRATION = [(8, 8, 8), (4, 16, 16), (8, 4, 16), (16, 8, 8), (3, 64, 64), (2, 64, 64), (32, 16, 16)]   # (uses, rows, cols)
 HELD_OUT = [(6, 12, 12), (5, 32, 32), (12, 8, 24), (24, 12, 16), (4, 48, 64), (3, 40, 40), (20, 16, 16)]
@@ -63,8 +63,8 @@ def calibrated(comparisons) -> float:
 
 
 def reproduced(comparisons, frozen: float) -> bool:
-    """Whether `calibrated` on ``comparisons`` returns ``frozen`` to rounding (seeded draws; `FLOAT32` covers it)."""
-    return abs(calibrated(comparisons) - frozen) <= FLOAT32
+    """Whether `calibrated` on ``comparisons`` returns ``frozen`` to its recorded digits (seeded draws)."""
+    return abs(calibrated(comparisons) - frozen) <= RECORDED
 
 
 def inside(case, comparison, budget: float, tests: int = 2) -> bool:
@@ -281,11 +281,12 @@ def test_the_rank_caps_count_is_established_on_held_out_shapes(case, delta, monk
 @pytest.mark.parametrize("case, delta", REFUTED)
 def test_the_count_budget_is_refuted_on_a_listed_held_out_shape(case, delta, monkeypatch):
     """A listed miss: a held-out count whose lower confidence limit is above the budget frozen from the calibration
-    shapes, at its pinned gap and standard error (seeded draws: to rounding). It fails once either moves."""
+    shapes, at its pinned gap and standard error (seeded draws: to the recorded digits). It fails once either
+    moves."""
     assert case in CAP_HELD_OUT and delta in CAP_DELTAS
     gap, error = count_comparison(case, cap_delta(monkeypatch, delta), held_out=True)
     pinned = REFUTED[case, delta]
-    assert max(abs(gap - pinned.value), abs(error - pinned.se)) <= FLOAT32, "moved: update tests/known_misses.py"
+    assert max(abs(gap - pinned.value), abs(error - pinned.se)) <= RECORDED, "moved: update tests/known_misses.py"
     assert outside(case, (gap, error), COUNT_BUDGETS[delta], tests=1), "not refuted: remove it from known_misses"
 
 
