@@ -458,6 +458,9 @@ class Derivation(DesiderataReport):
     # `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
+    # the axes on which its zero-init parameters' grown parts vanish (`onset.init_reading`): its rows are the limit as
+    # they grow, which its probes read too (`_reach`)
+    limit_axes: frozenset[str] = frozenset()
     # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
     orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
@@ -490,7 +493,8 @@ class Derivation(DesiderataReport):
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
     # (the derivation its forward rows come from, the evaluation its change rows come from) where they are not its own
-    # (`validate.held_reading`): each row's reach is probed on its own one's sweep (`_reach`)
+    # (`validate.held_reading`, `validate.compared_reading`): each row's reach is probed on its own one's sweep
+    # (`_reach`)
     reach_on: "tuple[Derivation, Derivation] | None" = field(default=None, repr=False, compare=False)
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
@@ -6592,7 +6596,7 @@ class _EvalContext(_Channels):
         try:
             with claim_reads() as reads, shifted(None if carried is None else crossover.probe(
                     carried, op.output.name, kept_as or quantity, probe[1],
-                    primitives.of(op).base_counts(op, self.graph))):
+                    primitives.of(op).base_counts(op, self.graph), limit_axes=probe[2])):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
         except NotUniform as error:     # the innermost rule names the read whose answer differs between slices
@@ -8500,33 +8504,33 @@ def _param_crossovers(graph: Graph, ctx: _EvalContext) -> dict:
     return out
 
 
-# the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
-_PROBE: ContextVar[tuple[dict, Fraction] | None] = ContextVar("crossover_probe", default=None)
+# the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap, the
+# axes read in the limit: `Derivation.limit_axes`)
+_PROBE: ContextVar[tuple[dict, Fraction, frozenset] | None] = ContextVar("crossover_probe", default=None)
 # the hops `_hop_rates` iterates and the longest period it reads: 32 hops keep a probe of 1/1024 of the gap small
 PROBE_HOPS, MAX_PERIOD = 32, 4
 
 
 def _reach(d: Derivation, axis: str) -> dict:
-    """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
-    one, the rank reading's and a floored divisor's branch change are no claim reading to probe: `crossed_along`).
-    The derivation's sweep, re-run on the ray (`provenance.along_ray`) and checked to give its rows, is probed
-    (`crossover.probe`, `crossover.CROSSOVER_PROBE`): a row is reached where a probe moves its slope. A raised sweep
-    derived to diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth
-    per hop (`crossover.CYCLE_RATE`); hops read off the trail (sampled) mark every reach read with them, growing row or
-    settled, `Reach.sampled`, on `crossover.CYCLE_PERSISTS`. Any other probe that fails or does
-    not settle, hops not certified or growing no row, and a derivation that does not settle leave the crossover's
-    `rests_on` rows mixed, `Reach.why` naming the cause. A reading whose forward and change rows two derivations give
-    (`Derivation.reach_on`) has each part probed on its source's sweep under the source's crossovers and those its
-    rows list (the other part's are the other sweep's claims), every premise stated on the reading."""
+    """By forward or change row, how each "above" crossover along ``axis`` moves it (`crossover.reach`; a "below" one,
+    the rank reading's and a floored divisor's are no claim reading: `crossed_along`), probed on the sweep its rows come
+    from (`_probed_reach`): ``d``'s, or each part's source's (`Derivation.reach_on`) under the source's crossovers and
+    those the part's rows list, a listed record superseding the source's of the same probed claim
+    (`finite_width.declare`). Every premise read is stated on ``d``."""
     def above(of: Derivation, part: Callable = lambda key: key[0] != "param") -> list:
         return [c for key, cs in of.crossovers.items() if part(key) for c in cs
                 if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR]
 
-    if d.reach_on is None:
-        parts = [(d, above(d), lambda key: True)]
-    else:
-        parts = [(source, above(source) + above(d, part), part) for source, part in zip(
-            d.reach_on, (lambda key: key[0] == "forward", lambda key: key[0] == "delta"))]
+    def probed(c: Crossover) -> tuple:     # what a probe reads (`_probed_reach`'s ``carried``)
+        return c.tensor, c.quantity, c.claim, c.leading, c.dropped
+
+    parts = [(d, above(d), lambda key: True)]
+    if d.reach_on is not None:
+        parts = []
+        for source, part in zip(d.reach_on, (lambda key: key[0] == "forward", lambda key: key[0] == "delta")):
+            listed = above(d, part)
+            claims = set(map(probed, listed))
+            parts.append((source, [c for c in above(source) if c in listed or probed(c) not in claims] + listed, part))
     out = {}
     for source, found, part in parts:
         if found:
@@ -8536,22 +8540,34 @@ def _reach(d: Derivation, axis: str) -> dict:
 
 
 def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, part: Callable) -> dict:
-    """`_reach` of ``d``'s rows ``part`` selects under its ``found`` crossovers, probed on ``source``'s sweep (``d``,
-    or the derivation those rows come from: `Derivation.reach_on`); the premises read are stated on ``d``."""
+    """`_reach` of ``d``'s rows ``part`` selects under its ``found`` crossovers on ``source``'s sweep, re-run on the ray
+    (`provenance.along_ray`, read in the limit of its `Derivation.limit_axes`) and checked to give its rows: a row is
+    reached where a probe moves its slope (`crossover.probe`, `crossover.CROSSOVER_PROBE`). A raised probe derived to
+    diverge (every reason `DIVERGES`) is hopped (`_hop_rates`): rows growing for good read their growth per hop
+    (`crossover.CYCLE_RATE`); hops read off the trail mark every reach read with them `Reach.sampled`
+    (`crossover.CYCLE_PERSISTS`). Any other probe failing or not settling, hops not certified, growing no row or read
+    in a limit, a sweep not settling or a row with no limit leave the crossover's rows mixed, `Reach.why` the cause."""
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
                 for key, cs in d.crossovers.items() if part(key) and any(c in found for c in cs)}
 
     if not source.settled:  # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
+    from .onset import NoLimit, in_limit     # cycle: onset imports solve
+
+    def at_ray(v):
+        v = in_limit(v, along.limit_axes) if along.limit_axes else v
+        return None if v is None else v.at(ray)
     ray = {axis: Fraction(1)}
     along = along_ray(source, ray)
-    base, unreached = _probed_rows(along, None)
+    try:
+        base, unreached = _probed_rows(along, None)
+        derived = {(q, name): at_ray(v) for q, by in (("forward", source.forward), ("delta", source.delta))
+                   for name, v in by.items()}
+    except NoLimit as error:
+        return unprobed(f"a row of the derivation's sweep has no limit as its zero-init parameters vanish: {error}")
     if unreached:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle: {'; '.join(unreached)}")
-
-    derived = {(q, name): None if v is None else v.at(ray)
-               for q, by in (("forward", source.forward), ("delta", source.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
     base = {key: slope for key, slope in base.items() if part(key)}
@@ -8572,7 +8588,9 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
                 failed.append(f"its {side} probe's sweep does not settle: {'; '.join(unreached)}")
             probes.append(rows)
         lowered, raised, far = probes
-        if diverges and not failed:
+        if diverges and not failed and along.limit_axes:
+            failed.append("its raised probe's sweep diverges (derived) and hops are not read in a zero-init limit")
+        elif diverges and not failed:
             start = start or _fixed_point(along)
             try:
                 hopped = _hop_rates(along, start, (carried, -crossover.PROBE))
@@ -8658,7 +8676,7 @@ def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> _Hops | Non
     streams, deviations, ctx, base = start
     base = _slopes(base)
     rows, states = [], []
-    token = _PROBE.set(probe)
+    token = _PROBE.set((*probe, along.limit_axes))
     try:
         with rule_memo.scope(fresh=True):
             for _ in range(PROBE_HOPS):
@@ -8787,8 +8805,12 @@ def _row_scales(fwd: dict, change: dict) -> dict:
     return rows
 
 
-def _slopes(rows: dict) -> dict:
-    """Row scales (`_row_scales`) as slopes along the ray."""
+def _slopes(rows: dict, limit_axes: frozenset[str] = frozenset()) -> dict:
+    """Row scales (`_row_scales`) as slopes along the ray, each the limit of the ``limit_axes``
+    (`Derivation.limit_axes`; `onset.NoLimit` where one has none)."""
+    if limit_axes:
+        from .onset import in_limit     # cycle: onset imports solve
+        rows = {key: in_limit(v, limit_axes) for key, v in rows.items()}
     return {key: None if v is None else v.get("t") for key, v in rows.items()}
 
 
@@ -8797,13 +8819,13 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None):
     `provenance.along_ray`) under ``probe`` (`_PROBE`), or (None, by reason its kind: `_EvalContext.unreached`) where
     it does not settle: its last iterate is no result. Each sweep has its own rule memo, even inside another scope: the
     probe changes the rules' readings, and one memo kept across the probes outgrows memory on large graphs."""
-    token = _PROBE.set(probe)
+    token = _PROBE.set(None if probe is None else (*probe, along.limit_axes))
     try:
         with rule_memo.scope(fresh=True):
             ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors)
     finally:
         _PROBE.reset(token)
-    return (_slopes(_row_scales(fwd, change)) if ctx.settled else None), dict(ctx.unreached)
+    return (_slopes(_row_scales(fwd, change), along.limit_axes) if ctx.settled else None), dict(ctx.unreached)
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,

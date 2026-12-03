@@ -248,6 +248,7 @@ def test_an_arm_whose_reach_was_read_sampled_certifies_only_on_that_premise(samp
                                     delta={"dec.stream": Mono.of(width=Fraction(-1))},
                                     stated=(crossover.CYCLE_PERSISTS,) * sampled,
                                     crossover_reach=lambda axis: {}, unsound_along=lambda ray: {})
+    monkeypatch.setattr(coord, "compared", lambda held: held)     # the stand-in is the reading its rows compare with
     derived = {"engine": (None, derivation, ["dec.stream"])}
     records = design.certificate(derived, WIDTHS, coord.STEPS)
     premise = {"arm": "engine", "quantity": "-", "tensor": "-", "derived": True, "reasons": [],

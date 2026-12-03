@@ -343,12 +343,13 @@ def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | No
 
 
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
-          axis: str = "t") -> Callable:
+          axis: str = "t", limit_axes: frozenset[str] = frozenset()) -> Callable:
     """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in
     ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
     `provenance.along_ray`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
     value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
-    of it. ``counts``: the rule's primitive's base counts."""
+    of it. ``counts``: the rule's primitive's base counts. In the limit of the ``limit_axes`` (`onset.init_reading`)
+    a term falling in one is zero, so only the others are the claim's; one rising in one has no limit (refused)."""
     ray = {axis: Fraction(1)}
 
     def shifted(claim, inputs, terms):
@@ -356,13 +357,24 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
                  for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried
         if not kinds:
             return terms
+        if rising := [term for term in terms if any(term.get(z) > 0 for z in limit_axes)]:
+            raise DerivationError(f"{tensor}: {claim.name}'s terms {rising} rise as a zero-init parameter vanishes: "
+                                  "the claim has no limit to probe")
+        live = [not any(term.get(z) for z in limit_axes) for term in terms]
         rates = [term.at(ray) for term in terms]
-        top = max(rates)
+        held = {rate for rate, alive in zip(rates, live) if alive}
+        top = max(held, default=None)
+        if limit_axes:   # the limit's crossovers only: its top live term over another live one
+            kinds = {kind for kind in kinds if kind[1] == top and kind[2] in held}
+        if not kinds:
+            return terms
         gap = min(leading - dropped for _, leading, dropped in kinds)
         if share < 0:
-            return [term + Mono.of(**{axis: -share * gap}) if rate == top else term for term, rate in zip(terms, rates)]
+            return [term + Mono.of(**{axis: -share * gap}) if alive and rate == top else term
+                    for term, rate, alive in zip(terms, rates, live)]
         cap = top - share * gap
-        return [term + Mono.of(**{axis: cap - rate}) if rate > cap else term for term, rate in zip(terms, rates)]
+        return [term + Mono.of(**{axis: cap - rate}) if alive and rate > cap else term
+                for term, rate, alive in zip(terms, rates, live)]
     return shifted
 
 

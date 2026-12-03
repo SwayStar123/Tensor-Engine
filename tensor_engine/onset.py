@@ -953,15 +953,21 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     at, axes = _zeroed(derivation, derivation.scales, zero)
 
     def limit(v):
-        return None if v is None else _vanishing(v, axes)[0]
+        return in_limit(v, axes)
 
     with provenance.scoped(provenance.zero_set(derivation)):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
-    return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
+    return replace(e, limit_axes=frozenset(axes), forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
                    params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)))
                            for p, r in e.params.items()})
+
+
+def in_limit(v: Scale | None, zetas: Collection[str]) -> Scale | None:
+    """``v``'s limit as every axis in ``zetas`` grows faster than every other (`_vanishing`), None where it vanishes (or
+    ``v`` is None); raises `NoLimit` where it has none."""
+    return None if v is None else _vanishing(v, set(zetas))[0]
 
 
 def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str]]:

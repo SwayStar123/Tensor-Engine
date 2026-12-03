@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from scipy import integrate
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize, validate
 from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
@@ -215,6 +215,25 @@ def test_a_batch_scaled_use_count_is_read_along_the_width_and_undetermined_along
     why = "crossover along batch undetermined: P_eff is not fixed along batch"
     assert {x.tensor for x in reads} == {"W1", "head"} and all(x.undetermined.startswith(why) for x in reads)
     assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+
+
+def test_a_declared_readings_step_one_records_supersede_its_sources_hard_count_one():
+    """A declared first-step reading (`validate.first_step_reading`, probed on its evaluation's sweep): each row its
+    sign crossovers reach holds the declared step-one and past-step-one records, not the source evaluation's hard
+    count's as well, which would read the same probed claim twice at step one (2da2c04: counted twice by
+    `crossover.slope_shift`)."""
+    d = derive_for(head(), ADAM)
+    reading = validate.first_step_reading(d, ADAM)[1]
+    hard = {c for found in reading.reach_on[1].crossovers.values() for c in found
+            if c.claim == SIGN_UPDATE_COHERENCE.name and c.axis == "width"}
+    read = fw.declare(reading, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    signs = {key: [r.crossover for r in found if r.crossover.claim == SIGN_UPDATE_COHERENCE.name]
+             for key, found in read.crossover_reach("width").items()}
+    assert hard and any(signs.values())
+    for key, found in signs.items():
+        assert not hard & set(found), key
+        for tensor in {c.tensor for c in found}:
+            assert sorted(c.regime for c in found if c.tensor == tensor) == ["past step one", "step one"], key
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():

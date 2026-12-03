@@ -403,6 +403,30 @@ def test_the_reach_states_its_probe():
     assert CROSSOVER_PROBE in d.stated
 
 
+ZETA = "zero[w]"    # a zero-init parameter's axis (`onset.init_reading`)
+GONE = Mono.from_dict({ZETA: -1})
+
+
+def shifted_in_limit(terms, limit=frozenset({ZETA})) -> list:
+    """The sign claim's ``terms`` (n vs n^1/2 at fan-in n, uses fixed) under a lowering probe of its crossover read in
+    the limit of ``limit`` (`crossover.probe`)."""
+    probe = crossover_module.probe({(SIGN_UPDATE_COHERENCE.name, Fraction(1), Fraction(1, 2))}, "w", "delta", PROBE,
+                                   (), limit_axes=limit)
+    return probe(SIGN_UPDATE_COHERENCE, {"fan_in": Mono.of(t=1), "positions": Mono()}, terms)
+
+
+def test_a_probe_in_a_zero_init_limit_moves_only_the_claims_live_terms():
+    """Read in the limit of a zero-init parameter's axis, a claim's term falling in it is zero: a crossover over or
+    under it is none of the limit's, so nothing shifts (no reach of a term absent at init); the live terms shift as
+    without the limit; a term rising in it has no limit (refused)."""
+    lead, drop = Mono.of(t=1), Mono.of(t=Fraction(1, 2))
+    assert shifted_in_limit([lead, drop]) == shifted_in_limit([lead, drop], frozenset()) != [lead, drop]
+    assert shifted_in_limit([lead + GONE, drop]) == [lead + GONE, drop]
+    assert shifted_in_limit([lead, drop + GONE]) == [lead, drop + GONE]
+    with pytest.raises(DerivationError, match="no limit to probe"):
+        shifted_in_limit([lead - GONE, drop])
+
+
 def _stream():
     return derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
 

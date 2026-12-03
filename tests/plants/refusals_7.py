@@ -51,7 +51,7 @@ from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
-from tests.test_crossovers import _coverage as coverage_crossover
+from tests.test_crossovers import GONE, _coverage as coverage_crossover, shifted_in_limit
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
 from tests.test_tp_kappa import _estimate as estimate
@@ -722,6 +722,9 @@ CROSSOVER = {
         DerivationError),
     "tensor_engine.crossover:coverage_max_ratio.<locals>.at": guards(_shrunk_coverage, (False,), [(True,)],
                                                                       ArithmeticError),
+    "tensor_engine.crossover:probe.<locals>.shifted": guards(
+        lambda term: shifted_in_limit([term, Mono.of(t=Fraction(1, 2))]), (Mono.of(t=1) + GONE,),
+        [(Mono.of(t=1) - GONE,)], DerivationError),
 }
 
 

@@ -1835,7 +1835,7 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
                if not {o.output.name for o in sources} <= executed.above_eps}
     crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
                   for key, cs in d.crossovers.items()}
-    return _held_over(replace(d, crossovers=crossovers, reach={}), executed.on_branch)
+    return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
@@ -2040,6 +2040,32 @@ def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
     return d.orders_memo[key]
 
 
+def forward_reading(d: Derivation, first_pass: bool) -> Derivation:
+    """The reading a measured forward row is compared with: on a ``first_pass``, measured before any step, the init
+    reading (`onset.init_reading`: zero-init parameters exactly zero; a forward reads no gradient scale), else ``d``
+    (after a step a zero-init parameter is read at its grown size, as every trained one)."""
+    return init_reading(d, d.assumptions.gradient_scale) if first_pass else d
+
+
+def compared_reading(d: Derivation, optimizer=None, *, first_pass: bool) -> Derivation:
+    """The reading measured rows are compared with (`_checks`), memoised on ``d``: its change rows held, at the step-1
+    updates under ``optimizer`` (`first_step_reading`, else `held_reading`); its forward rows, their crossovers and
+    unsoundness `forward_reading`'s. Each part's reach is probed on its own sweep (`Derivation.reach_on`)."""
+    key = ("compared", optimizer, first_pass, id(d))
+    if key not in d.orders_memo:
+        reading = held_reading(d) if optimizer is None else first_step_reading(d, optimizer)[1]
+        if (forward := forward_reading(d, first_pass)) is not d:
+            def rows(field: str) -> dict:
+                return ({k: v for k, v in getattr(reading, field).items() if k[0] != "forward"}
+                        | {k: v for k, v in getattr(forward, field).items() if k[0] == "forward"})
+            stated = tuple(s for s in reading.stated if s not in REACH_STATED)     # its reach is read afresh
+            reading = replace(reading, forward=forward.forward, crossovers=rows("crossovers"), unsound=rows("unsound"),
+                              stated=stated + tuple(s for s in forward.stated if s not in stated + REACH_STATED),
+                              reach={}, reach_on=(forward, (reading.reach_on or (None, reading))[1]))
+        d.orders_memo[key] = d, reading
+    return d.orders_memo[key][1]
+
+
 def _reading_label(reading: EpsReading) -> str:
     where = f"{reading.scale} scale" if reading.step is None else f"step {reading.step} ({reading.bracket})"
     where = where if reading.slice is None else f"{where}, slice {reading.slice}"
@@ -2128,11 +2154,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     off_branch = _off_branch(d, axis, executed.dtype, executed.off_branch)
     class_branch = {key: _off_branch(d, axis, executed.dtype, found) for key, found in executed.class_off.items()
                     if found}       # by class probe, from its own endpoints
-    first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
-    if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
-        first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
-                 else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
-    first, grads = _evidenced(first, executed), _evidenced(grads, executed)
+    first, grads = _evidenced(forward_reading(d, executed.first_pass), executed), _evidenced(grads, executed)
     derived = _evidenced(d, executed)
     d = held_reading(derived)
     x = np.array(executed.x)

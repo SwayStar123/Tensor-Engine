@@ -32,7 +32,8 @@ from tensor_engine.frontend import canonical_graph
 from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
-                                    _structural_position, compare, gate, held_reading, n_tests)
+                                    _structural_position, compare, compared_reading, gate, held_reading,
+                                    n_tests)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
@@ -291,15 +292,22 @@ def refusal_reasons(refusal) -> list[str]:
 
 
 def reading(cfg) -> tuple:
-    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
-    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
+    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its `compared` rows' crossovers
+    along width probed; or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria`
+    undetermined)."""
     try:
         traced, derivation = predicted(cfg)
     except REFUSALS as refusal:
         return engine(cfg)[0], refusal
     derivation = held_reading(derivation)
-    derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
+    compared(derivation).crossover_reach("width")   # the probes before the measurement: a failing derivation stops here
     return traced, derivation
+
+
+def compared(derivation):
+    """The reading `measure`'s rows are compared with (`validate.compared_reading`): the forward at init, the change
+    held."""
+    return compared_reading(derivation, first_pass=True)
 
 
 def _violations(unsound) -> list[dict]:
@@ -897,6 +905,7 @@ def arm_stated(derivation) -> list[str]:
     sampled (`reach_stated`), so which rows are low-side rests on the sample; nothing for a refused evaluation."""
     if isinstance(derivation, REFUSALS):
         return []
+    derivation = compared(derivation)
     derivation.crossover_reach("width")     # its statements once its reach is read
     return [crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in derivation.stated else []
 
@@ -1127,8 +1136,9 @@ def decay_bound_rejects(bound, level) -> Passed:
 
 
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
-    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
+    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e of
+    the `compared` reading (forward: at init, delta: the one-step change; each row's crossovers, unsoundness and reach
+    that reading's), as `validate.compare` reads it, and the
     measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
     row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
     steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
@@ -1160,19 +1170,20 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     if refused:
         unsound_along_width, reach, past, below, stated = {}, {}, {}, {}, ()
     else:
-        unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-        reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+        compared_with = compared(derivation)
+        unsound_along_width = compared_with.unsound_along({"width": Fraction(1)})
+        reach = {key: applying for key, found in compared_with.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
-        stated = derivation.stated       # after its reach is read: the probes' statements are among them
-        past = derivation.crossed_along("width", ratios, step=steps)
+        stated = compared_with.stated       # after its reach is read: the probes' statements are among them
+        past = compared_with.crossed_along("width", ratios, step=steps)
         below = {key: tuple(c for c in found if c.holds == "below")
-                 for key, found in derivation.crossovers_along("width", step=steps).items()}
+                 for key, found in compared_with.crossovers_along("width", step=steps).items()}
     for quantity, name in keys:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
             reasons[quantity, name] = str(derivation)
             continue
-        exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+        exponent = (compared_with.forward if quantity == "forward" else compared_with.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
         if unsound:
             violations[quantity, name] = _violations(unsound)
@@ -1214,7 +1225,8 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
         fits, bound = [], None
         if reason is None:
-            engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+            engine = (compared_with.forward if key[0] == "forward" else compared_with.delta)[key[1]].at(
+                {"width": Fraction(1)})
             end = None
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)

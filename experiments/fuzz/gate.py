@@ -256,13 +256,15 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs) -> 
 
 def step_reach(d, optimizer, axis: str, step: int) -> tuple[dict, bool]:
     """(the crossovers moving each row compared at ``step``, `Derivation.crossover_reach`; whether their reading states
-    `crossover.CYCLE_PERSISTS` once they are read) of the reading `_checks` compares it with: step 1's at its step-1
-    updates (`validate.first_step_reading`), a later step's, and step 1's where that reading refuses (`_checks` then
-    compares the held one's other rows), the trained held one."""
+    `crossover.CYCLE_PERSISTS` once they are read) of the reading `_checks` compares it with
+    (`validate.compared_reading`): its change rows step 1's at its step-1 updates, a later step's, and step 1's where
+    that reading refuses (`_checks` then compares the held one's other rows), the trained held one; its forward rows,
+    step 1's measured before any step (`validate.measure`), at init."""
+    first_pass = step == 1
     try:
-        reading = validate.first_step_reading(d, optimizer)[1] if step == 1 else validate.held_reading(d)
+        reading = validate.compared_reading(d, optimizer if step == 1 else None, first_pass=first_pass)
     except validate.UNSOLVED:
-        reading = validate.held_reading(d)
+        reading = validate.compared_reading(d, first_pass=first_pass)
     return reading.crossover_reach(axis), crossover.CYCLE_PERSISTS in reading.stated
 
 

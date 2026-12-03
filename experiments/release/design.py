@@ -193,14 +193,15 @@ def certificate(derived, widths, steps):
         if stated := coord.arm_stated(derivation):
             records.append({"arm": arm, "quantity": "-", "tensor": "-", "derived": True, "reasons": [],
                             "stated": stated})
-        unsound = derivation.unsound_along({"width": Fraction(1)})
+        reading = coord.compared(derivation)
+        unsound = reading.unsound_along({"width": Fraction(1)})
         for name in positions:
             for quantity in coord.QUANTITIES:
                 key = (quantity, name)
-                exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
-                reached = _reaches(derivation, key, steps)
+                exponent = (reading.forward if quantity == "forward" else reading.delta).get(name)
+                reached = _reaches(reading, key, steps)
                 if reached and isinstance(exponent, Mono) and key not in unsound:
-                    records.append(_row(arm, derivation, key, reached, widths, cache))
+                    records.append(_row(arm, reading, key, reached, widths, cache))
     return records
 
 
@@ -231,7 +232,7 @@ def proposal(layout, derived, widths, steps, failing):
     for arm, derivation, positions in _derivations(derived):
         for name in positions:
             for quantity in coord.QUANTITIES:
-                for r in _reaches(derivation, (quantity, name), steps):
+                for r in _reaches(coord.compared(derivation), (quantity, name), steps):
                     if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue
                     scale = max(_ratio(r), 1)

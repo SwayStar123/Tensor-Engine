@@ -17,7 +17,7 @@ from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
 from experiments.release import coord
-from tensor_engine import Graph, crossover, derive_for, solve, validate
+from tensor_engine import Graph, crossover, derive_for, onset, solve, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
@@ -141,9 +141,9 @@ def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes
     (`step_reach`), with one of them reading its hops sampled (`crossover.CYCLE_PERSISTS`, planted on `solve._reach`):
     every compared row of that step is unresolved on both sides, a row no crossover reaches included, and the other
     step's rows keep their derived ranges (a step-1 reading made after the derivation's reach was read does not
-    inherit its reach statements, `validate.held_reading`)."""
+    inherit its reach statements, `validate.compared_reading`)."""
     marked, derived = set(), []
-    reach, judged, first = solve._reach, gate.judged, validate.first_step_reading
+    reach, judged, compared_reading = solve._reach, gate.judged, validate.compared_reading
 
     def sampled_reach(d, axis):
         found = reach(d, axis)
@@ -160,15 +160,15 @@ def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes
             d.crossover_reach("width")      # read before the step-1 reading is made
         return graph, d
 
-    def first_marking(d, optimizer):
-        found = first(d, optimizer)
-        if sampling == "step one":
-            marked.add(id(found[1]))
+    def first_marking(d, optimizer=None, *, first_pass):
+        found = compared_reading(d, optimizer, first_pass=first_pass)
+        if sampling == "step one" and optimizer is not None:
+            marked.add(id(found))
         return found
 
     monkeypatch.setattr(solve, "_reach", sampled_reach)
     monkeypatch.setattr(gate, "judged", judged_marking)
-    monkeypatch.setattr(validate, "first_step_reading", first_marking)
+    monkeypatch.setattr(validate, "compared_reading", first_marking)
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1, 3),
                         base={"in": 16, "hidden": 32, "out": 16}, batch=2, seq=2)
     sampled_step = 1 if sampling == "step one" else 3
@@ -209,28 +209,69 @@ WRITE = ("forward", "write")
 
 
 @pytest.mark.parametrize("step", [1, 3])
-def test_a_readings_forward_rows_take_the_reach_of_the_derivation_they_come_from(step):
-    """The step's reading (`step_reach`: step 1's, a later step's held one) keeps the derivation's forward rows: their
-    reach is the derivation's own probe's (the write lowered by its sweep's sign-coherence crossover, below the grid),
-    its change rows' that of the evaluation they come from, its premises stated on the reading. The gate's range and
-    the coordinate check's law for the write are derived (1e2cd51: mixed, unbounded)."""
+def test_a_readings_forward_rows_take_the_reach_of_the_reading_they_are_compared_with(step):
+    """The step's reading (`step_reach`, `validate.compared_reading`): its forward rows' reach is the probe of the
+    reading they are compared with, its change rows' that of the evaluation they come from, its premises stated on the
+    reading. Step 1's forward is measured at init (`onset.init_reading`: down exactly zero), whose probe in the limit
+    reaches no forward row; a later step's is the derivation's, whose sweep's sign-coherence crossover lowers the write
+    below the grid: there the gate's range and the coordinate check's law are derived (1e2cd51: mixed, unbounded)."""
     _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
-    reading = validate.first_step_reading(d, ADAM)[1] if step == 1 else validate.held_reading(d)
+    reading = validate.compared_reading(d, ADAM if step == 1 else None, first_pass=step == 1)
     assert reading is not d
     reached, sampled = reading.crossover_reach("width"), crossover.CYCLE_PERSISTS in reading.stated
     assert crossover.CROSSOVER_PROBE in reading.stated and crossover.CROSSOVER_PROBE not in d.stated
     assert gate.step_reach(d, ADAM, "width", step) == (reached, sampled)
+    parent, evaluation = reading.reach_on
+    own, theirs = parent.crossover_reach("width"), evaluation.crossover_reach("width")
+    assert {key: found for key, found in reached.items() if key[0] == "forward"} == {
+        key: found for key, found in own.items() if key[0] == "forward"}
+    assert {key: found for key, found in reached.items() if key[0] == "delta"} == {
+        key: found for key, found in theirs.items() if key[0] == "delta"}
+    if step == 1:
+        init = onset.init_reading(d)
+        assert parent.limit_axes == init.limit_axes == {"zero[down]"} and reading.forward == init.forward
+        assert not any(key[0] == "forward" for key in reached) and WRITE in d.crossover_reach("width")
+        return
     x = tuple(np.log(np.array(RATIOS, dtype=float)))
     low, high = gate._shift(reached[WRITE], RATIOS, x, sampled)
     assert math.isfinite(low) and low < 0 and high == 0
     assert coord.row_law(reached[WRITE])[0] == LOWERS and coord.row_law(reached[WRITE])[3] is None
     assert [(r.direction, r.crossover.crossover < RATIOS[0]) for r in reached[WRITE]] == [(LOWERS, True)]
-    parent, evaluation = reading.reach_on
-    own, theirs = parent.crossover_reach("width"), evaluation.crossover_reach("width")
-    assert parent is d and {key: found for key, found in reached.items() if key[0] == "forward"} == {
-        key: found for key, found in own.items() if key[0] == "forward"}
-    assert {key: found for key, found in reached.items() if key[0] == "delta"} == {
-        key: found for key, found in theirs.items() if key[0] == "delta"}
+    assert parent is d
+
+
+def test_an_init_measured_forward_row_is_judged_at_the_init_readings_reach():
+    """`gate.slopes` on the routed write at step 1: its forward is measured before any step, down exactly zero, so the
+    write's statistic carries the init reading's range (none reaches it: two-sided), not the trained derivation's
+    sign-coherence allowance below its exponent (2da2c04: a negative allowance that could hide a miss)."""
+    stats = gate.slopes(_routed_write, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=ROUTED_BASE,
+                        batch=2, seq=4)
+    (write,) = (s for s in stats if (s.quantity, s.name) == WRITE)
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    assert write.reason is None and write.shift == (0.0, 0.0)
+    assert gate._shift(d.crossover_reach("width")[WRITE], RATIOS, write.x, False)[0] < 0
+    init = onset.init_reading(d)
+    assert write.shift == gate._shift(init.crossover_reach("width").get(WRITE, ()), RATIOS, write.x, False)
+    assert write.engine == pytest.approx(float(init.forward["write"].at({"width": Fraction(1)})))
+
+
+def test_the_coordinate_check_reads_an_init_measured_forward_row_off_the_init_reading():
+    """`coord.criteria` on the routed write's held reading (`coord.reading`; `coord.measure` reads the forward at
+    init): the write's forward row takes its exponent and law from the init reading (`coord.compared`), whose probe
+    reaches it with nothing, so it is two-sided, not from the trained derivation, whose sign-coherence crossover lowers
+    it (2da2c04: one-sided, its law fitted to init data)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    held = validate.held_reading(d)
+    widths = (16, 32, 64)
+    rng = np.random.default_rng(0)
+    rms = {width: {WRITE: list(1 + 0.01 * rng.standard_normal(3))} for width in widths}
+    (row,) = coord.criteria("engine", held, widths, rms, coord.STEPS)
+    assert (row["direction"], row["crossovers"]) == (None, [])
+    assert coord.row_law(held.crossover_reach("width")[WRITE])[0] == LOWERS
+    init = onset.init_reading(d)
+    assert WRITE not in init.crossover_reach("width")
+    assert row["predicted"] == pytest.approx(float(init.forward["write"].at({"width": Fraction(1)})))
+    assert coord.compared(held).forward == init.forward != held.forward
 
 
 @pytest.mark.parametrize("rows, listed", [("forward", "delta"), ("delta", "forward")])
