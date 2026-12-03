@@ -29,6 +29,7 @@ EVALUATIONS = 100_000   # acb.integral's work budget per integral: past it the b
 PASSES = 24         # integrations to a relative goal: each refines the absolute goal to the magnitude found
 SKETCH = 10_000     # acb.integral's budget where only a magnitude is wanted (an inner integral on a wide ball)
 WORK = 50_000_000   # evaluations of f a correlation's inner integrals may spend (~5 minutes); past it: indeterminate
+CORE = 96          # a correlation's |x| <= 2^-CORE of its span is bounded, not integrated (see `_conditional`)
 GOAL = 64           # a correlation's integrals aim at 2^-GOAL of its scale: 11 bits finer than the float it determines
 
 
@@ -450,7 +451,8 @@ def _smoothed(pieces, bound, mean, sigma, tolerance):
 def _conditional(form, bound, r: float, rho: float, norm):
     """E f(X) f(Y) = E f(X) g(X), g(x) = E f(rho x + sigma U), sigma = r sqrt(1 - rho^2): closed for a piecewise
     polynomial (`_inner`), else `_smoothed`; g is entire, the integral split where it turns fastest (x = edge / rho) as
-    well as at f's edges. |g(x)| <= min(a + b (sigma + |rho x|), cap) bounds the tail."""
+    well as at f's edges. |g(x)| <= min(a + b (sigma + |rho x|), cap) bounds the tail, and the core |x| <= w = 2^-CORE
+    HALF_WIDTH r by 2 w max|f| max|g| phi_r(0): the integrator never resolves f's O(1) features against a huge r."""
     from flint import acb, arb
     rb, c = arb(r), arb(rho)
     sigma = rb * ((1 - c) * (1 + c)).sqrt()
@@ -479,7 +481,13 @@ def _conditional(form, bound, r: float, rho: float, norm):
     a, b, cap = bound
     given = [[ball(a) + ball(b) * sigma, ball(b) * abs(c) * rb]] + ([[ball(cap)]] if cap is not None else [])
     tail = _least_tail([_growth(bound, arb(0), rb), given], arb(HALF_WIDTH))
-    return _integral(pieces, -reach, reach, _normal(rb), goal).real + arb(0, tail)
+    core = reach / 2 ** CORE        # |x| <= core: below 2 core max|f| max|g| phi_r(0), not integrated
+    w = ball(core)
+    bounds = [(ball(a) + ball(b) * w) * (ball(a) + ball(b) * (sigma + abs(c) * w))]
+    near = 2 * w * min(bounds + ([ball(cap) ** 2] if cap is not None else []), key=float) / (rb * (2 * arb.pi()).sqrt())
+    body = sum((_integral(pieces, low, high, _normal(rb), goal).real for low, high in ((-reach, -core), (core, reach))),
+               arb(0))
+    return body + arb(0, (tail + near).upper())
 
 
 @lru_cache(maxsize=4096)

@@ -145,7 +145,7 @@ def moments(name):
     with mp.workdps(DIGITS):
         f, d, kinks = definitions()[name]
         for which, g in (("f", f), ("d", d)):
-            for r in SCALES:
+            for r in moment_scales(name):
                 rm, reach = mp.mpf(r), _reach(name, r)
                 values = {"mean": _expect(lambda z: g(rm * z), r, kinks, reach),
                           "square": _expect(lambda z: g(rm * z) ** 2, r, kinks, reach),
@@ -212,9 +212,31 @@ def _product(g, kinks, r, rho, degree, reach):
     return cross / np.sum(g(r * x) * outer)
 
 
+PRODUCT_AT_30 = ("identity", "relu", "leaky_relu", "abs", "relu6")
+
+
+def moment_scales(name):
+    """The scales of ``name``'s moment references: exp's at r = 30 spans |z| <= 16 + 4 r = 136 in panels of 1 / 30
+    (about an hour), so not there."""
+    return tuple(r for r in SCALES if not (name == "exp" and r == 30.0))
+
+
 def _feasible(name, r, rho):
-    """exp's product rule at r = 30 would span |z| <= 9 + 2 r = 69, 8280 panels a side: only its 1-D points."""
-    return not (name == "exp" and r == 30.0) or rho in (-1.0, 0.0) or abs(rho) < 1e-6
+    """Whether the kernel grid holds (name, r, rho): every 1-D point (rho = -1, 0, 1e-8), and a product-rule point at
+    r = 30 only for `PRODUCT_AT_30`. There the rule takes about 5 minutes a point on 3 cores (1080 panels of 24 nodes a
+    side; exp's 8280), so the other forms' r = 30 product points (about 3 hours) are not computed. exp keeps at r = 30
+    only rho = -1: its rho = 0 and 1e-8 points' 40-digit quadratures (values near e^-900) ran past 5 and 13 minutes."""
+    if name == "exp" and r == 30.0:
+        return rho == -1.0
+    return r != 30.0 or rho in (-1.0, 0.0) or abs(rho) < 1e-6 or name in PRODUCT_AT_30
+
+
+def grid():
+    """The (name, which, r, rho) kernel jobs and (name, which, r) moment entries the JSON holds."""
+    names = list(definitions())
+    kernels = [(name, which, r, rho) for name in names for which in "fd" for r, rhos in KERNEL_SCALES.items()
+               for rho in rhos if _feasible(name, r, rho)]
+    return kernels, [(name, which, r) for name in names for which in "fd" for r in moment_scales(name)]
 
 
 def kernel(job):
@@ -234,8 +256,7 @@ def kernel(job):
 
 def main():
     names = list(definitions())
-    jobs = [(name, which, r, rho) for name in names for which in "fd" for r, rhos in KERNEL_SCALES.items()
-            for rho in rhos if _feasible(name, r, rho)]
+    jobs = grid()[0]
     with Pool(3) as pool:
         out = {"moments": dict(pool.map(moments, names)), "kernels": {}}
         for (name, which, r, rho), value in pool.imap_unordered(kernel, jobs):

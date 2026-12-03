@@ -214,8 +214,8 @@ def _hardswish(x):
 
 # ----- declared forms on complex balls (`gaussian_forms.Analytic`): f(x, analytic), honouring acb.integral's flag -----
 
-def _logistic(x):
-    return 1 / (1 + (-x).exp())
+def _logistic(x):     # (1 + tanh(x / 2)) / 2: arb's tanh stays finite where 1 / (1 + e^-x)'s wide e^-x holds -1
+    return (1 + (x / 2).tanh()) / 2
 
 
 def _one(x, analytic):
