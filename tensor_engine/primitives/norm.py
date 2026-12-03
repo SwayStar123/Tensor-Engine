@@ -27,7 +27,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from ..along import Along, fixed_dims, fixed_size, flipped, or_inputs
+from ..along import INDEPENDENT, Along, centred, fixed_dims, fixed_size, flipped
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
@@ -87,6 +87,13 @@ EXCHANGEABLE_GROUP = Stated(
     "exchangeable normalised group",
     "a LayerNorm over a fixed-size group of n independent entries reads them as exchangeable: centred, they sum to 0, "
     "so E y_i y_j = -E y^2 / (n - 1) for every pair (exact for identically distributed entries)")
+
+FIXED_GROUP_INDEPENDENT = Stated(
+    "fixed normalised group independent",
+    "the first step reads an RMSNorm over a fixed-size group of n independent zero-mean entries as independent "
+    "zero-mean outputs: they are uncorrelated where each entry's law is symmetric about 0 (the derived zero mean does "
+    "not show it), but not independent: their squares share one statistic, sum y_i^2 = n m / (m + eps), which ties "
+    "them at O(1/n)")
 
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
@@ -800,18 +807,23 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
+        # the normalised entries' along; over a fixed group of independent zero-mean ones `predict` derives none
+        forward = self._forward_along(op, x.along, ctx)
+        stated = None
+        if forward is None and kind == "rms" and not provenance.count_grows(over.size) and centred(x.along):
+            sc.state(FIXED_GROUP_INDEPENDENT)
+            stated = INDEPENDENT
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions,
-                        along=or_inputs(self._forward_along(op, x.along, ctx), [x.along]))
+                        uses=x.uses, positions=x.positions, along=stated or forward)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True)
+                        row=dims if settled else None, structured=True, along=stated)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
