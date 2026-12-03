@@ -157,7 +157,7 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False) -> Correla
     return CorrelationMap(fn, input_rms, derivative)
 
 
-# ----- first-step coefficients (`step_constants`): the Gaussian expectations a backward pass and a step read -----------
+# ----- first-step coefficients (`step_constants`): the Gaussian expectations a backward pass and a step read ----------
 
 def act_abs(fn: str, input_rms: float = 1.0) -> float:
     """E|fn(x)|, x ~ N(0, input_rms^2): the symmetric-law identity an activation declares (`Activation.abs_mean_claim`),

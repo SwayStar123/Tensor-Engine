@@ -583,12 +583,14 @@ KERNELS = sorted(REFERENCES["kernels"])
 def test_correlations_against_the_independent_references(entry):
     """C(rho) of the activation or its derivative against the generator's reference (1-D mpmath at 40 digits, or a
     long-double product rule within its recorded error): the float the enclosure determines at 1 (the map's range);
+    a x + b |x|'s arc-cosine / arc-sine kernel, a float formula of 20 roundings (libm's counted twice) at most;
     C(1) = 1."""
     name, which, r, rho = entry.split()
     mapped = constants.act_corr_map(name, float(r), which == "d")
     value, error = REFERENCES["kernels"][entry]
     with mp.workdps(40):
-        assert abs(mp.mpf(mapped(float(rho))) - mp.mpf(value)) <= math.ulp(1.0) + float(error)
+        rounding = math.ulp(1.0) if ACTIVATIONS[name].linear_halves is None else (1 + mp.mpf(2) ** -53) ** 20 - 1
+        assert abs(mp.mpf(mapped(float(rho))) - mp.mpf(value)) <= rounding + float(error)
     assert mapped(1.0) == 1.0
 
 

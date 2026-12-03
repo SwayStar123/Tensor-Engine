@@ -78,7 +78,7 @@ def _scaled(p: tuple[Fraction, ...], factor: Fraction) -> tuple[Fraction, ...]:
     return _add(tuple(factor * c for c in p))
 
 
-# ----- forms -----------------------------------------------------------------------------------------------------------
+# ----- forms ----------------------------------------------------------------------------------------------------------
 
 class _Pieces:
     """A form given by pieces on the line, ``pieces()``: (low, high, fn) with Fraction ends (None: infinite) and fn(x,
@@ -183,7 +183,7 @@ class Analytic(_Pieces):
         return tuple((ends[i], ends[i + 1], fn) for i, fn in enumerate(self.functions))
 
 
-# ----- integrals -------------------------------------------------------------------------------------------------------
+# ----- integrals ------------------------------------------------------------------------------------------------------
 
 def _tail(bound, half_width) -> object:
     """Int_{|z| > half_width} B(|z|) phi(z) dz for B a polynomial in |z| (ascending arb coefficients), an arb ball."""
@@ -351,7 +351,7 @@ def _sine_moment(quarter: int, r, h):
     return 2 / arb.pi() - 4 / arb.pi() * (series + arb(0, rest.upper()))
 
 
-# ----- correlation -----------------------------------------------------------------------------------------------------
+# ----- correlation ----------------------------------------------------------------------------------------------------
 
 def _reflected_product(form) -> list:
     """The pieces of f(x) f(-x)."""
@@ -415,7 +415,7 @@ def _smoothed(pieces, bound, mean, sigma, tolerance):
     from Re mean are below e^{h^2 / 2 sigma^2} times the declared bound's Gaussian tail past K."""
     from flint import acb, arb
     h = arb(abs(mean.imag).upper())
-    # a ``mean`` wider than the goal (the caller bounding g on a ball) gets a magnitude: SKETCH evaluations (effort only)
+    # a ``mean`` wider than the goal (the caller bounding g on a ball) gets a magnitude: SKETCH evaluations
     limit = EVALUATIONS if mean.rad() <= tolerance else SKETCH
     lift = (h * h / (2 * sigma * sigma)).exp()
     reach = Fraction(math.ceil(HALF_WIDTH + float((h / sigma).upper())) + 1)     # one sigma for the span's rounding
@@ -432,7 +432,7 @@ def _smoothed(pieces, bound, mean, sigma, tolerance):
     centre = Fraction(float(mean.real.mid()))
     width = reach * Fraction(float(sigma.mid()))
     distance = (ball(width) - abs(mean.real - ball(centre))) / sigma     # in sigmas, from Re mean to the span's ends
-    if not distance > HALF_WIDTH:                        # a wide ball: |g| <= min(a + b (|mean| + sigma), cap) on the line
+    if not distance > HALF_WIDTH:          # a wide real ball: |g| <= min(a + b (|mean| + sigma), cap)
         if not mean.imag.is_zero():
             return acb("nan")
         a, b, cap = bound
