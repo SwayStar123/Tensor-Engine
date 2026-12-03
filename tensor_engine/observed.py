@@ -3,9 +3,9 @@ node (a leaf module's, by hooks; an engine function's, patched where autowrap pa
 first consumer. A difference from the trace leaves a node unread: a call's key, order or site, the torch calls at a call
 site its value passes through (in order, with their arguments, layouts and lineage), or an operand a hook delivers in
 place of its caller's. Every op on a value's storage tells how the forward uses it, through its views and its copies and
-casts (`COPIES`, `VIEWS`): read narrowed where a cast rounds it; written, used both ways, or changed otherwise (a cast to
-an integer, two roundings), unread. Rounding inside a
-kernel (TF32) or on a tensor without its own storage (a wrapper subclass) refuses all."""
+casts (`COPIES`, `VIEWS`): read narrowed where a cast rounds it; written, used both ways, or changed otherwise (a cast
+to an integer, two roundings, a view of its bits as another dtype), unread. Rounding inside a kernel (TF32) or on a
+tensor without its own storage (a wrapper subclass) refuses all."""
 from __future__ import annotations
 
 import functools
@@ -227,12 +227,13 @@ def _named(key: tuple) -> str:
 
 
 def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
-    """Whether a cast from floating ``source`` to floating ``target`` rounds or overflows values (a widening cast is
-    exact)."""
+    """Whether a cast from floating ``source`` to floating ``target`` rounds, overflows or underflows values (a widening
+    cast is exact)."""
     if not (source.is_floating_point and target.is_floating_point):
         return False
     wide, narrow = torch.finfo(source), torch.finfo(target)
-    return narrow.eps > wide.eps or narrow.max < wide.max
+    return (narrow.eps > wide.eps or narrow.max < wide.max
+            or narrow.smallest_normal * narrow.eps > wide.smallest_normal * wide.eps)    # the least subnormal
 
 
 WRITTEN = "written in place"
@@ -296,8 +297,10 @@ def _tf32(device: str) -> bool:
 class _Uses(TorchDispatchMode):
     """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
     storage (`WRITTEN`; a view (its schema's alias, `VIEWS`) or a copy (`COPIES`): none, a copy's uses being the
-    operand's at its cast, `_through`, a copy losing values past a rounding `LOSSY`; any other: read as passed, None,
-    and at each narrower result's dtype too: an op of no known semantics may round it so). While ``paused`` (the observer's own copies) only allocations count."""
+    operand's at its cast, `_through`; a copy losing values past a rounding, or a view as another dtype: `LOSSY`; any
+    other: read as passed, None, and at each narrower floating result's dtype too: an op of no known semantics may
+    round it so, though one promoting an integer operand (an index) reads it as passed). While ``paused`` (the
+    observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -342,9 +345,13 @@ class _Uses(TorchDispatchMode):
                 else:
                     self.carried.setdefault(_storage(x), []).append(
                         (self.position, _storage(r), x.dtype, r.dtype, _view(x), _view(r)))
-            elif fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
-                self.used.setdefault(_storage(x), []).extend(
-                    (self.position, use) for use in {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))})
+            else:
+                found = set()
+                if fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
+                    found |= {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))}
+                if any(_storage(r) == _storage(x) and r.dtype != x.dtype for r in outputs):    # its bits reread
+                    found.add(LOSSY)
+                self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)
         return out
 
     def unseen(self) -> str | None:
@@ -406,10 +413,10 @@ def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
             return False
         if _identity(b) == known:
             continue
-        if _rounding(dtype, b.dtype) == LOSSY or view[1:3] != _view(b)[1:3] or not any(
-                p > since and (copy, was, source, made) == (_storage(b), dtype, view, _view(b))
+        if view[1:3] != _view(b)[1:3] or not any(
+                p > since and (copy, was, cast, source, made) == (_storage(b), dtype, b.dtype, view, _view(b))
                 and not _written(uses, copy, p) and all(q <= p for q in uses.allocated.get(copy, []))
-                for p, copy, was, _, source, made in uses.carried.get(storage, [])):
+                for p, copy, was, cast, source, made in uses.carried.get(storage, [])):
             return False
     return True
 

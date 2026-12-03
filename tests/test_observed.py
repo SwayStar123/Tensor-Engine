@@ -265,11 +265,13 @@ class _Cast(nn.Module):
     (torch.float32, (torch.float16, torch.bfloat16), None), (torch.bfloat16, (torch.float16,), torch.float16),
     (torch.int64, (torch.int8,), None), (torch.int64, (torch.bool,), None), (torch.int64, (torch.float32,), None),
     (torch.complex64, (torch.float32,), None),
-    (torch.int8, (torch.int16, torch.float32), torch.int8), (torch.float32, (torch.bfloat16,), torch.bfloat16)])
+    (torch.int8, (torch.int16, torch.float32), torch.int8), (torch.float32, (torch.bfloat16,), torch.bfloat16),
+    (torch.float8_e4m3fnuz, (torch.float8_e4m3fn,), torch.float8_e4m3fn)])
 def test_a_cast_reads_its_operand_at_the_one_dtype_rounding_it(source, dtypes, read):
     """Reviewers' cases: a cast to an integer or bool read its operand as passed, as did an integer narrowed, an
     integer past a float's exact range, a complex value cast real, a cast to a dtype of finer steps but a smaller range
-    (BF16 to FP16 overflows past 65504), and two roundings read as the coarser one. An exact cast keeps its operand; a
+    (BF16 to FP16 overflows past 65504) or a larger least subnormal (FP8 e4m3fnuz to e4m3fn), and two roundings read
+    as the coarser one. An exact cast keeps its operand; a
     cast rounding it to one floating dtype reads it there; any other change leaves it unread."""
     x = (torch.randn(1, 4) * 300).to(source) if source.is_floating_point or source.is_complex else \
         torch.tensor([[300, -7, 2 ** 24 + 1, 5]]).clamp(torch.iinfo(source).min, torch.iinfo(source).max).to(source)
@@ -309,6 +311,35 @@ def test_an_inference_tensor_passed_to_a_call_is_read():
     observer raised on it."""
     forward = _read(_Inferred(), torch.randn(1, 4), {"lin"})
     assert set(forward.values) == {"lin"}, forward.unread
+
+
+def test_a_copy_reinterpreted_as_another_dtype_is_no_copy():
+    """Reviewer's case: a forward hook gave the caller a copy of a BF16 output viewed as FP16 (same size, other
+    numbers): the copy's source dtype matched, its dtype was not checked."""
+    model, x = _Axes().to(torch.bfloat16), torch.randn(4, 4, 4, dtype=torch.bfloat16)
+    found = _found(model, x, {"norm"})
+    model.norm.register_forward_hook(lambda module, args, output: output.clone().view(torch.float16))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "hooks delivered other operands" in forward.unread["norm"], forward.unread
+
+
+class _Reinterpreted(nn.Module):
+    """The kept input's bits viewed as integers and shifted before a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin((self.keep(x).view(torch.int32) >> 1).float())
+
+
+def test_a_view_of_a_values_bits_as_another_dtype_leaves_it_unread():
+    """Reviewer's case: a view rereading a value's bits as another dtype used no storage, so the value read as passed
+    though the forward uses other numbers."""
+    forward = _read(_Reinterpreted(), torch.randn(1, 4), {"keep"})
+    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
 
 
 class _Ordered(nn.Module):
