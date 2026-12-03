@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from functools import cache
 
-from tensor_engine import ADAM, Assumptions, derive_for
-from tensor_engine.bound_types import Divisors, Lowered, lower
+from tensor_engine import ADAM, Assumptions, derive_for, rules
+from tensor_engine.bound_types import Divisors, Lowered, lower, typed_run
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
 from tensor_engine.claims.solver_certificates import _lean_columns
@@ -44,6 +44,15 @@ def _upper(claim: str, direction: str):
     return reader.upper(CLAIMS[claim], op, direction)
 
 
+def _unlisted(reached: bool):
+    """A typed run at the MLP's first linear use reading `propagation_split`, which has no forward ATTAINS entry there,
+    its terms reaching the result or not (a sum with an absent part)."""
+    op, reader = _mlp_upper()
+    width = Mono.of(width=1)
+    return typed_run(reader, op, "forward",
+                     lambda: {0: [rules.propagation_gain(width, width, ONE)] if reached else []})
+
+
 def _witnessed(graph, scale: str):
     """What the last `witness` call of the derivation's consumer-sum statement returned (a nested check, reached only
     through its caller). Its fire is a found witness (the sum is witnessed); its clean case none."""
@@ -66,6 +75,7 @@ PLANTS = {
         DerivationError),
     "tensor_engine.bound_types:Lowered.__post_init__": guards(
         Lowered, ((ONE,), "x read", WITNESS.token), ((((ONE,), "x read", None),)), DerivationError),
+    "tensor_engine.bound_types:typed_run.<locals>.tagged": guards(_unlisted, (False,), ((True,),), DerivationError),
     "tensor_engine.bound_types:lower": guards(lower, ([ONE], "x read", True), (([UPPER_ONLY], "x read", True),),
                                               DerivationError),
     "tensor_engine.claims.attainment:Unattained.upper": guards(

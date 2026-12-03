@@ -8,7 +8,7 @@ from functools import cache
 import pytest
 
 from tensor_engine import rules
-from tensor_engine.bound_types import UPPER_MARK, tagging
+from tensor_engine.bound_types import UPPER_MARK, _tags, tagging
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
@@ -54,7 +54,7 @@ def _upper_terms(op, graph, a, table):
             unlisted = {}
             with shifted(tagging(unattained, op, direction, 1, [], unlisted)):
                 terms = Symbolic().run(op, direction, channel, call_a, p, present, sign) or []
-            assert not unlisted, sorted(unlisted.values())
+            assert not [f.role for f in terms if _tags(f.term) & unlisted.keys()], sorted(unlisted.values())
             for f in terms:
                 factors = [tuple(Key(op.kind, direction, source, index, f.role) for source, index in factor)
                            for factor in f.factors]
