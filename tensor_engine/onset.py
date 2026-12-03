@@ -1320,7 +1320,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         layers = {p: tuple(map(with_run_premises, found)) for p, found in before_state.layers.items()
-                  if grad[p] is not None}
+                  if grad.get(p) is not None}     # frozen: no step, no reading
         readings = {p: layers.get(p, (grad[p],)) for p in trained}
         update = {p: order(p, rs[0], sized[p], eps_at[p]) for p, rs in readings.items()}
         update_early = {p: order(p, rs[-1], sized[p], eps_at[p]) for p, rs in readings.items()}
