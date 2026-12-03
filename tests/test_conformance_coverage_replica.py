@@ -19,7 +19,7 @@ from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS
 from tensor_engine.effective_positions import declared as declared_positions
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
-from tests.coverage_replica import DIGEST, conformance, declared, derived, digest
+from tests.coverage_replica import COTANGENTS, DIGEST, conformance, declared, derived, digest
 from tests.known_misses import listed
 
 pytestmark = pytest.mark.release
@@ -28,28 +28,30 @@ LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 # the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
 MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
-# what the reads' meetings rest on (`finite_width.counted`): structure establishes no replica read's uses
-# uncorrelated, so only the interval up to its routed count's meeting is certified, under the stated isotropic cotangents
-PREMISES = (f"each read's meeting is certified only up to its routed count's, under the stated "
-            f"{ISOTROPIC_COTANGENTS.name}: structure establishes none of its uses uncorrelated")
 
 
 @functools.cache
-def _meetings() -> tuple[float, tuple]:
-    """The width ratio past every sign read's declared meeting (`finite_width.report`), and the ratios from it."""
+def _meetings() -> tuple[float | None, tuple | None, str]:
+    """The width ratio past every sign read's declared meeting (`finite_width.report`, at the gate's `COTANGENTS`), the
+    ratios from it and the premises the meetings rest on (None, None: a meeting with no upper end, undecided)."""
     traced, derivation, _ = derived()
-    ends = [r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
-                                                        DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
-    assert ends and all(map(math.isfinite, ends)), ends
-    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends))
+    reads = [r for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation, cotangents=COTANGENTS),
+                                            "width", DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
+    premises = ", ".join(dict.fromkeys(s.name for r in reads for s in r.law.positions.stated))
+    ends = [r.crossover[1] for r in reads]
+    if not ends or not all(map(math.isfinite, ends)):
+        return None, None, premises
+    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends)), premises
 
 
 def _past_every_meeting(result) -> str:
     """The width ratios that would sit past every sign read's meeting against the run's, for a coverage-lost reason."""
-    at, needed = _meetings()
+    at, needed, premises = _meetings()
     measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
+    if at is None:
+        return f"the run measures width ratios {measured}; a read's meeting has no upper end (undecided: {premises})"
     return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
-            f"{needed}, beyond {MEMORY_CAP}; {PREMISES}")
+            f"{needed}, beyond {MEMORY_CAP}; resting on {premises}")
 
 
 def _gate(name: str, cells, result) -> list[str]:

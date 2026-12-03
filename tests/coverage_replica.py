@@ -7,6 +7,7 @@ import pickle
 import torch
 
 from tensor_engine import ADAM, derive_for, finite_width, parameterize
+from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS
 from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance
 from tests import cached
@@ -40,12 +41,17 @@ def derived():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
+# the gate's declaration: structure establishes no replica read's cotangent law, so its meetings' upper ends rest on it
+COTANGENTS = ISOTROPIC_COTANGENTS
+
+
 @cached.cache
 def declared():
     """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
-    as `finite_width.counted` derives it from its counts and structure (`effective_positions.of_read`)."""
+    as `finite_width.counted` derives it from its counts and structure (`effective_positions.of_read`), under the
+    gate's declared cotangent law (`COTANGENTS`)."""
     _, derivation, _ = derived()
-    return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
+    return finite_width.declare(derivation, ADAM, finite_width.counted(derivation, cotangents=COTANGENTS), damping=0.0)
 
 
 def build_conformance(capability: str) -> bytes:

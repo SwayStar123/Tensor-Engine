@@ -18,6 +18,7 @@ HALVES = np.full(2, 0.5)
 STILL_ROW = [[0.5, 0.5], [0.0, 0.0]]       # one id's successors given, the other's the marginal's remainder
 BRACKETED = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False)
 ESTIMATE = EffectivePositions(0.5, (SIGN_LAW,), None, certified=False)     # no certified interval
+CONDITIONED = EffectivePositions(0.5, (SIGN_LAW,), conditional=EffectivePositions(0.5, (SIGN_LAW,)))
 
 
 def _p(p_eff: float = 40.0, bounded: bool = False) -> EffectivePositions:
@@ -81,11 +82,16 @@ def _along(axis: str):
 
 @cache
 def _dense(act: str | None, dropout: bool = False):
-    """dense x (32) -> ``act`` (None: none) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
+    """dense x (32) -> ``act`` (None: none; "gain": times a position embedding's row) -> W (width) -> (``dropout``)
+    -> head, 128 uses per step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
-    x = x if act is None else g.act(x, act, "act")
+    if act == "gain":
+        x = g.mul(x, g.linear(g.input("pos", g.dim("seq", base_size=16), encoding="position_index"), d, "pos_embed",
+                              base_uses=128), "gained")
+    elif act is not None:
+        x = g.act(x, act, "act")
     h = g.linear(x, g.dim("ff", width=1, base_size=64), "W", base_uses=128)
     h = g.dropout(h, name="drop") if dropout else h
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
@@ -101,11 +107,16 @@ def _uncorrelated(d):
     return ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def _of_read(tokens: int):
-    """The norm case's read W under ``tokens`` uniform token probabilities (its lookup has 256 ids)."""
+def _token_input(d):
+    return ep.token_input(d.graph, _op(d, "W"), provenance.zero_set(d))
+
+
+def _of_read(tokens: int, cotangents=None):
+    """The norm case's read W under ``tokens`` uniform token probabilities (its lookup has 256 ids) and the declared
+    ``cotangents``."""
     d = _scoped()
     return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, 1.0,
-                      DataLaw(tokens=(1 / tokens,) * tokens))
+                      DataLaw(tokens=(1 / tokens,) * tokens), cotangents)
 
 
 PLANTS = {
@@ -113,17 +124,23 @@ PLANTS = {
     "tensor_engine.effective_positions:EffectivePositions.__post_init__": guards(
         EffectivePositions, (0.5, (SIGN_LAW,)),
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
-         (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
+         (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
+         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED)]),     # a conditional's own conditional
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
-    # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids; clean: of dense data itself
-    "tensor_engine.effective_positions:uncorrelated": (Plant(lambda: _uncorrelated(_dense("gelu")),
-                                                             lambda: _uncorrelated(_dense(None))),
-                                                       Plant(lambda: _uncorrelated(_scoped()),
-                                                             lambda: _uncorrelated(_dense(None)))),
+    # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
+    # embedding's row (orthogonal uses, unequal variances); clean: of dense data itself
+    "tensor_engine.effective_positions:uncorrelated": tuple(
+        Plant(lambda d=d: _uncorrelated(d()), lambda: _uncorrelated(_dense(None)))
+        for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"))),
+    # fault: a read of a fresh lookup (its token input named); clean: of dense data
+    "tensor_engine.effective_positions:token_input": Plant(lambda: _token_input(_scoped()),
+                                                           lambda: _token_input(_dense(None))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
-    # fault: a token law over 128 ids for a lookup of 256; clean: over 256
-    "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), [(128,)], DerivationError),
+    # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for;
+    # clean: over 256, undeclared
+    "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), {(128,): DerivationError,
+                                                                          (256, SIGN_LAW): ValueError}),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

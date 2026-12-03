@@ -377,8 +377,9 @@ before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's routed count Theta(1 + P k/N) is the upper end of its sign-update P_eff (Lean count mean and
-  variance; stated balance and spread weights; executed-route slopes); its selection follows its input, so only
-  [1, that count] is certified (findings 2026-12-03).
+  variance; stated balance and spread weights; executed-route slopes) under isotropic cotangents; its selection
+  follows its input, so [1, that count] decides only where they are declared, else only P_eff >= 1 (findings
+  2026-12-03).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
@@ -702,7 +703,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Token collisions and token mixing: P_eff is derived only where structure fixes the input Gram](findings_log.md#2026-12-03--token-collisions-and-token-mixing-p_eff-is-derived-only-where-structure-fixes-the-input-gram)
+- [Token collisions and token mixing: P_eff decides only where its premises are established or declared](findings_log.md#2026-12-03--token-collisions-and-token-mixing-p_eff-decides-only-where-its-premises-are-established-or-declared)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

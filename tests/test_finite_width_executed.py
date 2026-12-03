@@ -26,7 +26,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM
-from tensor_engine.effective_positions import collisions, declared
+from tensor_engine.effective_positions import WHITE_COTANGENTS, collisions, declared
 from tensor_engine.finite_width import AFTER, SignAction, counted, report
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
@@ -188,12 +188,12 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 
 def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
-    """`finite_width.counted` derives the collision P_eff (certified) for exactly the lookup reads; there
-    `finite_width.report` determines them and the executed slope follows both its law (lr(n) A(n)) and its delivered
-    steps across the widths."""
+    """Under declared white cotangents `finite_width.counted` derives the collision P_eff (certified) for exactly the
+    lookup reads; there `finite_width.report` determines them and the executed slope follows both its law
+    (lr(n) A(n)) and its delivered steps across the widths."""
     model, _, steps = crossing
     r = _release(model)
-    derived = counted(r.derivation)
+    derived = counted(r.derivation, cotangents=WHITE_COTANGENTS)
     reads = {x.param: x for x in report(r.derivation, ADAM, derived, "width", CROSSING, damping=0.0)
              if x.law is not None and x.law.positions.certified}
     assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
@@ -241,12 +241,12 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
 @pytest.mark.parametrize("model", ["llama dense", "llama kda"])
 def test_block_zero_p_eff_is_the_collision_count(model):
     """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over READS seeds, is the
-    collision count's within the bootstrap-t band of the mean (the reads are skewed), and the hard count's band
-    excludes it."""
+    collision count's (`finite_width.counted`'s conditional value, its cotangent law undeclared) within the
+    bootstrap-t band of the mean (the reads are skewed), and the hard count's band excludes it."""
     release = _release(model)
     names = lookup_matrices(release.traced.graph)
     derived = counted(release.derivation)
-    (expected,) = {derived[op.output.name].inverse for op in release.traced.graph.ops
+    (expected,) = {derived[op.output.name].conditional.inverse for op in release.traced.graph.ops
                    if op.param is not None and op.param.name in names}
     assert names and expected == collisions(BATCH, SEQ, vocab=VOCAB).inverse
     steps = [first_steps(release, CROSSING[-1], seed, names, batch=BATCH, seq=SEQ) for seed in READS]
@@ -259,19 +259,19 @@ def test_block_zero_p_eff_is_the_collision_count(model):
         assert not lo <= read.mean() <= hi, (name, lo, hi, read.mean())
 
 
-def test_reads_past_token_mixing_sit_in_their_interval_below_the_collision_count():
-    """Dense Llama, held-out seeds: every normed-input read past attention gets `correlated`'s interval from
-    `finite_width.counted`, and its kernel 1/P_eff (averaged over HELD seeds) is not below the interval's lower end
-    1/T (P_eff <= T, under isotropic cotangents) within the bootstrap-t band. Planted wrong counts: the hard count T
-    (`routed`, uncorrelated uses) is rejected at every read, and the collision count at some (token mixing correlates
-    the uses beyond repeated ids), so neither may stand in for the interval."""
+def test_reads_past_token_mixing_sit_in_their_conditional_interval_and_some_below_the_collision_count():
+    """Dense Llama, held-out seeds: every normed-input read past attention gets `correlated`'s P_eff >= 1 from
+    `finite_width.counted` (cotangents undeclared), the interval up to T conditional, and its kernel 1/P_eff (averaged
+    over HELD seeds) is not below that interval's lower end 1/T (P_eff <= T, under isotropic cotangents) within the
+    bootstrap-t band. Planted wrong counts: the hard count T (`routed`, uncorrelated uses) is rejected at every read,
+    and the collision count at some (token mixing correlates the uses beyond repeated ids), so neither may stand in."""
     release = _release("llama dense")
     graph = release.traced.graph
     names = [name for name in normed_input_matrices(graph) if name not in lookup_matrices(graph)]
     derived = counted(release.derivation)
     reads = {op.param.name: derived[op.output.name] for op in graph.ops if op.param is not None and op.param.name in names}
     uses, collision = 1 / (BATCH * SEQ), collisions(BATCH, SEQ, vocab=VOCAB).inverse
-    assert names and all(r.span == (uses, 1.0) and not r.certified for r in reads.values())
+    assert names and all(r.span == (0.0, 1.0) and r.conditional.span == (uses, 1.0) for r in reads.values())
     steps = [first_steps(release, CROSSING[1], seed, names, batch=BATCH, seq=SEQ) for seed in HELD]
     ones = np.ones(len(HELD))
     below = []

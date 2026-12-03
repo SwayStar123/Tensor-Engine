@@ -741,6 +741,29 @@ def _narrow():
     return example, traced, d, parameterize(d, ADAM)
 
 
+def test_an_undeclared_cotangent_law_leaves_the_counted_meeting_undecided():
+    """The down-projection's counted P_eff (`finite_width.counted`: a routed member, `correlated`) places its lr's
+    meeting only under the declared `ISOTROPIC_COTANGENTS`: undeclared, the interval that decides has no upper end, so
+    no ratio is past it (`finite_width.past`), no branch is decided for builds far past the declared meeting
+    (`finite_width.branch`) and `report` reads no width after it."""
+    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS
+    _, _, d, rules = _narrow()
+    lr, held = rules["down.weight"].lr, {"granularity": 1}
+    for cotangents in (None, ISOTROPIC_COTANGENTS):
+        counted = finite_width.counted(d, cotangents=cotangents)
+        declared_d = finite_width.declare(d, ADAM, counted, damping=0.0)
+        at = finite_width.past(declared_d, "down.weight", lr, {"width": 1, **held}, "width", "down.weight.lr")
+        (read,) = (r for r in finite_width.report(d, ADAM, counted, "width", (1, 2 ** 20), damping=0.0)
+                   if r.param == "down.weight")
+        chosen, why = finite_width.branch(declared_d, "down.weight", lr, {"width": 2 ** 20, **held}, "width",
+                                          "down.weight.lr", (2 ** 10, 2 ** 20))
+        if cotangents is None:
+            assert at is None and chosen is None and "undetermined" in why, why
+            assert read.crossover[1] == math.inf and finite_width.AFTER not in {w.side for w in read.widths}
+        else:
+            assert math.isfinite(at) and chosen is not None and read.widths[-1].side == finite_width.AFTER
+
+
 def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
     """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): with no P_eff declared their
     meeting is not placed, so conformance executes it at its base value and every row its first update reaches is

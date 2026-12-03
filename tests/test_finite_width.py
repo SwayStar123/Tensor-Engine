@@ -14,7 +14,8 @@ from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
+from tensor_engine.effective_positions import (SIGN_LAW, EffectivePositions, ceiling, collisions, declared,
+                                             from_kernels, gaussian)
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.update_norms import Clipped, UnitRMS
@@ -705,50 +706,85 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
 
 
 def test_counted_derives_each_reads_p_eff_from_its_structure():
-    """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step): `counted` gives the router,
-    whose input is the embedding's row, the exact collision count over its 8 uses; the experts (2 of 4) and the head,
-    whose inputs read the ids through a route, only `correlated`'s certified interval [1, `routed`'s count]; a read of
-    i.i.d. dense inputs keeps `routed`'s count (`test_conformance_coverage._dense`)."""
-    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, routed
+    """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step). Undeclared cotangents: the
+    router, whose input is the embedding's row, gets `ceiling`'s cotangent-free bracket, the exact collision count
+    `conditional`; the experts (2 of 4) and the head, whose inputs read the ids through a route, only P_eff >= 1, the
+    interval up to `routed`'s count conditional. Declared white cotangents decide both; declared isotropic ones only the
+    upper ends (the collision count reads the white closure)."""
+    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling, routed
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     tokens = math.prod(TOKENS(None)[0].shape)
-    found = fw.counted(d)
-    assert set(found) == {"router.weight", "up", "down", "head.weight"}
-    router = found.pop("router.weight")
-    assert router.certified and router.inverse == collisions(1, tokens, vocab=32).inverse < 1 - 1e-9
-    assert router.value < tokens
-    for name, q in {"up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}.items():
-        law = found[name]
-        assert not law.certified and law.span == (routed(tokens, q).inverse, 1.0), name
-        assert law.stated[0].name == "correlated uses" and ISOTROPIC_COTANGENTS in law.stated
+    exact = collisions(1, tokens, vocab=32).inverse
+    upper = {"up": routed(tokens, 2 / 4).inverse, "down": routed(tokens, 2 / 4).inverse,
+             "head.weight": 1 / tokens}
+    for cotangents in (None, ISOTROPIC_COTANGENTS, WHITE_COTANGENTS):
+        found = fw.counted(d, cotangents=cotangents)
+        assert set(found) == {"router.weight", *upper}
+        router = found.pop("router.weight")
+        if cotangents is WHITE_COTANGENTS:
+            assert router.certified and router.inverse == exact < 1 - 1e-9 and router.conditional is None
+        else:
+            assert router.span == ceiling(1, tokens, vocab=32).span and router.span[0] < exact < router.span[1]
+            assert router.conditional.certified and router.conditional.inverse == exact
+        for name, law in found.items():
+            assert not law.certified and law.stated[0].name == "correlated uses", name
+            if cotangents is None:
+                assert law.span == (0.0, 1.0) and not law.bounded and law.conditional.span == (upper[name], 1.0)
+            else:
+                assert law.span == (upper[name], 1.0) and law.bounded and law.conditional is None
+                assert ISOTROPIC_COTANGENTS in law.stated
 
 
 def test_counted_reads_the_declared_token_law():
     """The router's collision count at a declared Zipf token law is `collisions`' at that law (below the uniform's); a
-    token law of the wrong size is refused."""
+    token law of the wrong size is refused, and so is one law for lookups of two token inputs (two tables of one input
+    share it)."""
     from tensor_engine.assumptions import DataLaw
+    from tensor_engine.effective_positions import WHITE_COTANGENTS
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     tokens = math.prod(TOKENS(None)[0].shape)
     zipf = 1 / np.arange(1, 33)
     data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()))
-    router = fw.counted(d, data)["router.weight"]
+    router = fw.counted(d, data, WHITE_COTANGENTS)["router.weight"]
     assert router.inverse == collisions(1, tokens, list(data.tokens)).inverse > collisions(1, tokens, vocab=32).inverse
     with pytest.raises(DerivationError, match="DataLaw.tokens has 31 entries for the 32 ids"):
         fw.counted(d, DataLaw(tokens=(1 / 31,) * 31))
+    uniform = DataLaw(tokens=(1 / 256,) * 256)
+    with pytest.raises(DerivationError, match=r"token inputs \['ids_a', 'ids_b'\]: whose law it is is ambiguous"):
+        fw.counted(derive_for(two_lookups(shared=False), ADAM), uniform)
+    shared = fw.counted(derive_for(two_lookups(shared=True), ADAM), uniform)
+    assert all(shared[name].conditional.certified for name in ("W_a", "W_b"))
+
+
+def two_lookups(shared: bool) -> Graph:
+    """Two 256-id tables, each normed into its read W_a / W_b (128 uses per step), summed into a head; the tables read
+    one token input if ``shared``, else one each."""
+    g = Graph()
+    d, ff = g.dim("d", width=1, base_size=32), g.dim("ff", width=1, base_size=64)
+    vocab = g.dim("vocab", base_size=256)
+    one = g.input("ids_a", vocab)
+    tables = [g.linear(one if shared or k == "a" else g.input("ids_b", vocab), d, f"embed_{k}", base_uses=128)
+              for k in "ab"]
+    reads = [g.linear(g.norm(e, f"ln_{k}"), ff, f"W_{k}", base_uses=128) for e, k in zip(tables, "ab")]
+    g.loss(g.linear(g.add(*reads, "sum"), g.dim("out", base_size=10), "head", base_uses=128))
+    return g
 
 
 def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_establish():
-    """The CPU dense Llama: block 0's Q / K / V get the collision law, its cotangent premise recorded as not established
-    (attention reads other positions downstream); the head, with nothing downstream, records none."""
+    """The CPU dense Llama: block 0's Q / K / V get the cotangent-free bracket, the collision count conditional with
+    its cotangent premise recorded as contradicted (attention reads other positions downstream); the head, with
+    nothing downstream, records none."""
     r = dense()
     found = fw.counted(r.derivation)
     params = {op.output.name: op.param.name for op in r.traced.graph.ops if op.param is not None}
-    noted = {params[name] for name, law in found.items()
-             if any(s.name == "cotangent premise not established" for s in law.stated)}
-    lookups = {params[name] for name, law in found.items() if law.certified}
+    noted = {params[name] for name, law in found.items() if law.conditional is not None
+             and any(s.name == "cotangent premise not established" for s in law.conditional.stated)}
+    lookups = {params[name] for name, law in found.items()
+               if law.conditional is not None and law.conditional.certified}
     assert len(lookups) == 3 and lookups <= noted
+    assert all(found[n].span == ceiling(1, 128, vocab=256).span for n, p in params.items() if p in lookups)
     (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
     statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
-    assert head not in noted and "isotropic cotangents not established" not in statement
+    assert head not in noted and "structure contradicts" not in statement

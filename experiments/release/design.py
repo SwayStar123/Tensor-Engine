@@ -145,9 +145,12 @@ def _row(arm, derivation, key, reached, widths, cache):
     direction, _, gaps, _, mixed = coord.row_law(reached)
     ratios = tuple(width / widths[0] for width in widths)
     unit = [r for r in reached if _ratio(r) is None or _ratio(r) >= 1]
+    spanned = [r.crossover for r in reached if r.crossover.span is not None]     # a declared law's step-one interval
     record = {"arm": arm, "quantity": key[0], "tensor": key[1], "derived": True, "reaches": len(reached),
               "gaps": len(gaps),
               "largest": max((_ratio(r) for r in reached if _ratio(r) is not None), default=None),
+              "span": (min(c.span[0] for c in spanned), max(c.span[1] for c in spanned)) if spanned else None,
+              "premises": list(dict.fromkeys(s.name for c in spanned for s in c.under)),
               "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": []}
     if unit:
         worst = max(unit, key=lambda r: math.inf if _ratio(r) is None else _ratio(r))
@@ -155,6 +158,10 @@ def _row(arm, derivation, key, reached, widths, cache):
         record["reasons"].append(
             f"{len(unit)} of {len(reached)} crossovers at or above the smallest width {widths[0]}, largest "
             f"{worst.crossover.claim} at {worst.crossover.tensor} ({at})")
+    if any(_ratio(r) == math.inf for r in reached):
+        record["reasons"].append("law undetermined: a step-one crossover's interval has no upper end (a premise "
+                                 f"undeclared; it rests on {', '.join(record['premises'])})")
+        return record
     why, power, drops, _, mix = coord.law_terms(reached, len(widths))
     if why:
         record["reasons"].append(f"law undetermined: {why}")
@@ -274,8 +281,10 @@ def table(records):
             continue
         bounds = "-" if r["bounds"] is None else f"{r['bounds'][0]:.2g} / {r['bounds'][1]:.2g}"
         largest = "?" if r["largest"] is None else f"{r['largest']:.4g}"
+        declared = "" if r["span"] is None else f" (step one {section(r['span'])} under {', '.join(r['premises'])})"
         lines.append(f"{r['arm']:6s} {r['quantity']:7s} {r['tensor']:24s} {r['law']:6s} {r['reaches']:3d} reaches "
-                     f"{r['gaps']} gap, max ratio {largest:>7s}  K {section(r['k'])}  dK {section(r['decayed'])}  "
+                     f"{r['gaps']} gap, max ratio {largest:>7s}{declared}  K {section(r['k'])}  "
+                     f"dK {section(r['decayed'])}  "
                      f"polar {bounds}  " + ("CERTIFIED" if not r["reasons"] else "FAIL: " + "; ".join(r["reasons"])))
     return lines
 

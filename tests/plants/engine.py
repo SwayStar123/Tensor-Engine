@@ -833,6 +833,13 @@ def _counted_reads(exposures: tuple | None) -> dict:
     return finite_width.counted(d)
 
 
+def _two_lookups(shared: bool) -> dict:
+    """`counted` on `tests.test_finite_width.two_lookups` at one uniform token law over 256 ids."""
+    from tensor_engine.assumptions import DataLaw
+    from tests.test_finite_width import two_lookups
+    return finite_width.counted(derive_for(two_lookups(shared), ADAM), DataLaw(tokens=(1 / 256,) * 256))
+
+
 def _unlocated(positions) -> str | None:
     """What a row across W_down's read's step-one sign crossover rests on, at ``positions`` declared."""
     d = finite_width.declare(_moe(), ADAM, positions, damping=0.0)
@@ -844,8 +851,11 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
-                # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
-                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
+                # faults: the down experts' uses at two exposures (one read, one P_eff); one token law for two token
+                # inputs; clean: their own, a law for one input
+                "tensor_engine.finite_width:counted": (
+                    *guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
+                    Plant(lambda: _two_lookups(False), lambda: _two_lookups(True), raises=DerivationError)),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),

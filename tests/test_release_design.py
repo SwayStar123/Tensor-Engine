@@ -1,6 +1,7 @@
 """Gate 1a.1's measurement design and its data-free certificate (`experiments.release.design`)."""
 
 import argparse
+import math
 from dataclasses import replace
 from fractions import Fraction
 
@@ -252,3 +253,25 @@ def test_the_runs_config_reads_the_design(monkeypatch):
     assert arms._engine_key(cfg)[-1] == 2
     other = replace(cfg, reference={"batch_seqs": 256, "tokens": 10 ** 6})    # any other stage: the trace's own batch
     assert arms._engine_key(other)[-1] == arms.TRACE_BATCH
+
+
+def test_a_rows_record_keeps_its_declared_step_one_interval_and_premises():
+    """A row reached by a declared step-one crossover (`finite_width.declare`) records its interval and the premises it
+    rests on beside the scalar cap; an interval without an upper end (a premise undeclared) refuses the row, its law
+    undetermined, before any reading of the crossover's value."""
+    from types import SimpleNamespace
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import Stated
+    premise = Stated("declared cotangent law", "a test's")
+
+    def reach(span):
+        found = crossover.Crossover("w", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
+                                    span[1], 2, Fraction(1), (), True, (premise,), regime="step one", span=span)
+        return crossover.Reach(found, crossover.LOWERS, Fraction(1))
+
+    for span in ((0.25, 0.5), (0.25, math.inf)):
+        derivation = SimpleNamespace(delta={"dec.stream": Mono.of()})
+        record = design._row("engine", derivation, ("delta", "dec.stream"), (reach(span),), WIDTHS, {})
+        assert record["span"] == span and record["premises"] == [premise.name] and record["largest"] == span[1]
+        assert any("at or above the smallest width" in why for why in record["reasons"]) == (span[1] >= 1)
+        assert any("has no upper end" in why for why in record["reasons"]) == (span[1] == math.inf)
