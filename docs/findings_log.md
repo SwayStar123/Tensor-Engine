@@ -44,8 +44,8 @@ were written to a scratch file at 04:25 UTC, before the runs at 04:36 / 04:48, n
 unverified): the collision hypothesis predicted P 85.97 (own slope -0.255) at seeds 100-107 and, for ids uniform over
 32 of the 256 at seeds 200-207, P 26.0; measured own slopes -0.245 / -0.265 / -0.260 / -0.277 (se 0.012-0.022),
 inverted P_eff 82-96 at 256 ids, 27-32 at 32 ids. The routers read close to the collision count (slightly above it
-at 32 ids), unlike the dense Llama's deep reads; why is not derived. Open: the input Gram past token mixing and a cotangent law from
-structure, which would make these intervals points.
+at 32 ids), unlike the dense Llama's deep reads; why is not derived. Open: the input Gram past token mixing and a
+cotangent law from structure, which would make these intervals points.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
