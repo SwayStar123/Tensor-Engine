@@ -1016,15 +1016,18 @@ GRADIENT_ENSEMBLE = Stated(
     "response; a row, column or factored normalisation, a post-step second moment or a Sinkhorn balance, and their "
     "action ratios) reads the deterministic equivalent of the law's Gaussian ensemble (`spectral_law`, "
     "`use_limit`): a row or column normalisation by a formula exact at every size (its forms by quadrature, no "
-    "enclosure), the rest exact as rows and cols grow and off by O(1 / size) at the shape's sizes, unbounded but "
-    "for the power statistics (`gain_bounds`); a post-step moment over Muon's quintic is a few percent off at "
-    "practical sizes, measured, not derived (tests/test_use_limit.py), and refused past min(rows, cols) uses. The "
-    "equivalent is normalised at E ||G||_F^2: a step that divides by each realisation's ||G||_F is refused where "
-    "it holds singular values above it. A spectral step's coherence ratio reads the mean response alone: an "
-    "estimate, as the energy, curvature and lr readings it enters. A width limit over rows or columns is off by "
-    "O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2), refused at 2 or fewer: a gate, not an "
-    "accuracy. Sums over independent rows, columns or entries are read Gaussian; a scale a row or column shares "
-    "across uses is missed (docs/findings_log.md, 2026-11-04)")
+    "enclosure), the rest exact as rows and cols grow (a spectral map at fixed uses or in proportion to them) and "
+    "off by O(1 / size) at the shape's sizes, unbounded but for the power statistics (`gain_bounds`); a post-step "
+    "moment over Muon's quintic is a few percent off at practical sizes, measured, not derived "
+    "(tests/test_use_limit.py), and refused past min(rows, cols) uses. The equivalent is normalised at "
+    "E ||G||_F^2: a step that divides by each realisation's ||G||_F is refused where it holds singular values "
+    "above it. A spectral step's coherence ratio reads the mean response alone: an estimate, not a bound (the "
+    "response's fluctuation, of relative order uses / min(rows, cols), is not derived, and two parameters' overlap "
+    "drops a covariance of either sign), as the energy, curvature and lr readings it enters. A width limit over "
+    "rows or columns is off by O(1 / m_eff + 1 / n_eff) (effective counts (Sum v)^2 / Sum v^2), refused at 2 or "
+    "fewer: a gate, not an accuracy. A row's or column's own use vector, a rank-one gradient's norm and an "
+    "inverse step's size are read under `GAUSSIAN_USES`; other sums over independent rows, columns or entries are "
+    "read Gaussian; a scale a row or column shares across uses is missed (docs/findings_log.md, 2026-11-04)")
 
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
@@ -1045,17 +1048,19 @@ ISOLATED_VALUE = Stated(
     "a singular value alone in its support component of the gradient's deterministic equivalent is read with an "
     "approximate finite-size motion (`SpectralLaw.values`): a rank-one gradient's norm is a Gamma at its Gaussian "
     "forms' mean and variance, its own law (a chi^2) only for flat parts (`GAUSSIAN_USES`); a value above a bulk "
-    "moves as the product of the norms along its direction, to leading order, the bulk's coupling to it dropped, "
-    "and its component's unit mass is the equivalent's evidence that it is one value, not a proof (near the "
-    "transition where it joins the bulk neither holds); no error bound")
+    "moves as the product of the norms along its direction, Gaussian forms whatever the sides' statistics (unlike "
+    "the rank-one norm, not refused off them), to leading order, the bulk's coupling to it dropped, and its "
+    "component's unit mass is the equivalent's evidence that it is one value, not a proof (near the transition "
+    "where it joins the bulk neither holds); no error bound")
 
 KURTOSIS_NORM = Stated(
     "rank-one norm at a side's kurtosis",
     "on one use ||G||_F is |k| ||delta|| ||x||, the sides independent (a lookup's one live column: the signals the "
     "only side); a side whose statistics are not a Gaussian's has its squared norm's mean and variance exactly from "
-    "its kurtosis, its own coordinates' squares uncorrelated, and is read Gamma at them: exact for one magnitude; "
-    "for any other law the moment of order p in [0, 2] the step reads lies, with the reading, between the mean's "
-    "power and (1 + (kurt - 1) / n)^(p - 1) times it (`spectral_law.moment_bounds`), n the side's effective size")
+    "its kurtosis, its own coordinates' squares uncorrelated, and is read Gamma at them, an approximation but for "
+    "one magnitude (exact): for any other law the moment of order p in [0, 2] the step reads lies, with the "
+    "reading, between the mean's power and (1 + (kurt - 1) / n)^(p - 1) times it (`spectral_law.moment_bounds`), n "
+    "the side's effective size")
 
 EXACT_MOMENTS = 6       # the ensemble's exact trace moments the enclosed bounds read (`gaussian_moments`)
 
@@ -1163,7 +1168,7 @@ def gradient_spectrum(law: GradientLaw) -> tuple[SpectralLaw | None, float]:
     return spectrum, frob
 
 
-def _own_sides(law: GradientLaw) -> list[str | None] | None:
+def _own_sides(law: GradientLaw) -> tuple[str | None, ...] | None:
     """One use's sides (the signals; a dense law's inputs) as `_uncontradicted` reads them, where its gradient is one
     outer product (a lookup's: one live column, of a fixed entry) and a side is not taken Gaussian: ||G||_F is then
     |k| ||delta|| ||x|| on each side's own coordinates (`_single_norms`). None for any other law."""
@@ -1171,17 +1176,17 @@ def _own_sides(law: GradientLaw) -> list[str | None] | None:
     live = 1 if law.x is not None else sum(round(c.count * c.active) for c in law.columns)
     if round(law.uses) > 1 or live != 1:            # the uses the ensemble holds (`use_spaces`)
         return None
-    taken = [_uncontradicted(stat) for stat in ((law.delta,) if law.x is None else (law.delta, law.x))]
+    taken = tuple(_uncontradicted(stat) for stat in ((law.delta,) if law.x is None else (law.delta, law.x)))
     return None if all(side == GAUSSIAN for side in taken) else taken
 
 
 def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
-    """``spectrum`` at the law's sides where it is a rank-one gradient's (a value above a bulk is `ISOLATED_VALUE`'s).
-    Its forms are Gaussian ones: over several uses they mix a side's coordinates, so every side is judged
-    (`gaussian_sides`). On one use each squared norm is a sum over its side's own coordinates: a side not taken
-    Gaussian is read at its kurtosis, the shape times 2 / (kurt - 1) (one magnitude: fixed), `KURTOSIS_NORM` stated;
-    under a probe spectrum, whose eigenbasis mixes them, it is refused. ``matched`` is left to a Gaussian side's
-    non-flat form."""
+    """``spectrum`` at the law's sides where it is a rank-one gradient's (a value above a bulk keeps its Gaussian
+    forms on any sides, a leading-order reading already: `ISOLATED_VALUE`). Its forms are Gaussian ones: over several
+    uses they mix a side's coordinates, so every side is judged (`gaussian_sides`). On one use each squared norm is
+    a sum over its side's own coordinates: a side not taken Gaussian is read at its kurtosis, the shape times
+    2 / (kurt - 1) (one magnitude: fixed), `KURTOSIS_NORM` stated; under a probe spectrum, whose eigenbasis mixes
+    them, it is refused. ``matched`` is left to a Gaussian side's non-flat form."""
     from .use_limit import GAUSSIAN, SIDES
     if spectrum.rank != 1:
         return spectrum
@@ -1201,7 +1206,7 @@ def _single_norms(law: GradientLaw, spectrum: SpectralLaw) -> SpectralLaw:
                 law.context.state(statement)
     norms = tuple(math.inf if math.isclose(stat.kurt, 1.0) else shape * 2 / (stat.kurt - 1)
                   for shape, stat in zip(spectrum.norms, sides, strict=True))
-    matched = any(side == GAUSSIAN and not np.allclose(form, 1.0)
+    matched = any(side == GAUSSIAN and not np.allclose(form, form[0])
                   for side, form in zip(taken, _side_forms(law), strict=True))
     return replace(spectrum, norms=norms, matched=matched)
 

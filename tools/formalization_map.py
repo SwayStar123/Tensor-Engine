@@ -1024,7 +1024,8 @@ ASSUMPTION_DISPOSITIONS = {
                                            "between `spectral_law.moment_bounds`' two-moment ends (Lyapunov), not "
                                            "in Lean"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
-                                            "component moves with the norms along its direction, to leading order "
+                                            "component moves with the norms along its direction (Gaussian forms on "
+                                            "any sides), to leading order "
                                             "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "
                                             "of flat rows, columns and uses, where nothing is stated"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
