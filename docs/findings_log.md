@@ -9,10 +9,11 @@ A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Wher
 placed only by a unit constant, the rest may lead at the measured sizes (transformer head: own change flat at 0.016,
 whole change 0.11 -> 0.06 over widths 1-8x). Reading such a row as an upper bound floored at the dropped term (#573,
 #583) is not sound: with terms t_i ~ n^e_i and pairwise correlations rho_ij, the slope of the total is
-sum rho_ij t_i t_j (e_i + e_j) / 2 / |total|^2, a mean of the exponents only if every rho_ij >= 0 is constant over the
-window. Own 1, rest 2 r^-1/2, rho falling from 1 to 0 over one doubling gives slope -0.79 against the floor's -0.5. The
-measured energy share cannot test the premise (|1 - 4.1 r^-1/2| cancels yet stays above the own row at r = 1, 2, 4), and
-a selector reading the data it then judges is uncalibrated. Open: derive how the own/rest correlation scales with width,
+sum rho_ij t_i t_j (e_i + e_j) / 2 / |total|^2, guaranteed a mean of the exponents only when every rho_ij t_i t_j >= 0
+and rho is constant over the window. Own 1, rest 2 r^-1/2, rho falling from 1 to 0 over one doubling gives slope -0.79
+against the floor's -0.5. The measured energy share cannot test the premise: |1 - 4.1 r^-1/2| cancels, stays above the
+own row at r = 1, 2, 4 and falls at -0.71, -0.85 past the floor. A selector reading the data it then judges is
+uncalibrated. Open: derive how the own/rest correlation scales with width,
 or measure the rest per seed (whole minus own change on one draw) and judge the two terms separately. Until then the
 listings stay (grouped and transformer heads, depth_read's head, DUAL's grouped W_o cap, the ffn-axis crossed caps), as
 does the router's (#572, O21).
