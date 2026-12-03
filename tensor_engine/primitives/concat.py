@@ -410,7 +410,10 @@ class Concat(Gather, Primitive):
             coordinates = np.ones(grid.size) if g.profile is None else g.profile
             return tuple(with_profile(g, coordinates[part]) for part in parts)
         # the size-weighted mean square (claims.CONCAT_FORWARD), and so of every per-coordinate moment
-        return StepRule(backward, abs_mean=mean(x.abs for x in xs), kurt=mean(x.kurt for x in xs), uses=mixed,
+        # parts of one undeclared law concatenate to it; any other mixture's E|x| is declared
+        alike = all(x.abs_mean is None for x in xs) and len({(x.rms, x.kurt) for x in xs}) == 1
+        return StepRule(backward, abs_mean=None if alike else mean(x.abs for x in xs),
+                        kurt=mean(x.kurt for x in xs), uses=mixed,
                         positions=xs[0].positions, rms=math.sqrt(mean(ms)))
 
     limit_masked = True

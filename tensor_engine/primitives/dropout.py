@@ -198,7 +198,7 @@ class Dropout(Primitive):
 
         x = xs[0]
         if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
+            return StepRule(lambda g: (g,), abs_mean=x.abs_mean, kurt=x.kurt, inherit=True)
         if op.attrs["per"] != "coordinate":
             raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
                                    "example's gradient at once, so the gradient entries are not independent given the mask")

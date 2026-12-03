@@ -252,9 +252,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       action ratio rest on `GAUSSIAN_USES`, an assumption tied to each formula (a row step: Gaussian inputs, and the
       signals' form as a Gaussian's or, at kurtosis 1 where both sides' uses are uncorrelated, its constant), refused
       where a side's kurtosis, declared E|x| or atom contradicts it: most nonlinear models (Adam-mini, NorMuon,
-      Adafactor, Sinkhorn at K > 1; a lookup's entries are read Gaussian, and the sign step's own action ratio reads
-      Gaussian inputs under its claim `positions_sign_action`: where they contradict it, it states
-      `SIGN_ACTION_SUBSTITUTION` and reads on, until O33 decides its definition and whether it refuses). On a 64-class
+      Adafactor, Sinkhorn at K > 1; a lookup's entries are read Gaussian). The sign step's own action ratio is gated
+      the same way: its refusal is raised by rms, curvature and the greedy lr, which read the ratio, and leaves the
+      gain (`Readings`), so those readings refuse on Adam wherever a weight's inputs are not Gaussian. On a 64-class
       cross-entropy readout at 8 uses the Gaussian reading is 2.1x the executed step and a Gamma match at the kurtosis
       1.21x: the law must carry the use vectors' law (two-point signals, shared means, atoms; an undeclared atom at
       kurtosis 3 passes unseen). A row step's Gaussian inputs could be a width limit in the columns instead of a
@@ -264,8 +264,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E
       ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
       calibrated budget only, which one held-out count refutes (a listed miss, `tests/known_misses.py`): O34.
-      Pass-through rules (bias, dropout, expand, concat, products) still declare a Gaussian E|x| for a stat that
-      declared none, as `scaled` did (latent: none emits kurtosis 1 undeclared).
     - A spectral step's coherence ratio is its mean response alone, an estimate (0.15-0.95 of the closure's), so are
       rms, curvature and the greedy lr; an isolated singular value moves at leading order (`ISOLATED_VALUE`).
     - Not enclosed: the Gaussian forms' quadrature (`quadratic_forms`: its bound excludes rounding) and an isolated

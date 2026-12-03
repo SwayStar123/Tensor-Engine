@@ -419,7 +419,7 @@ def _quadrature(draws, replicas) -> tuple[dict, dict]:
     laws = {key: mixed_law([c.entries[key].law for c in draws]) for key in entries}
 
     def gain(key, mixed):
-        return entries[key].response(mixed, draws[0].sc)[0].gain
+        return entries[key].response(mixed, draws[0].sc).gain
     pooled = {key: gain(key, mixed) for key, mixed in laws.items()}
     if not all(math.isfinite(g) for g in pooled.values()):
         raise FirstStepRefused(f"a gain over the latent's draws is not finite: {pooled}")

@@ -66,14 +66,15 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   and entry the same at 10 and 64, columns 1.00); a Gamma match at the signals' kurtosis 1.04, 1.21 and 1.29. So the
   premise is a stated assumption per formula (`GAUSSIAN_USES`) that the statistics can only contradict: a kurtosis
   that is neither 3 nor 1, a declared E|x| off a Gaussian's, or a declared atom refuses each reading of that side
-  (gain, size, action ratio; the sign step's own action ratio states the substitution instead, todo O33). Kurtosis 3
-  does not establish it: an input 0 w.p. 2/3 and +-sqrt(3) otherwise has it, and on 8 uses a column step's ||U||_F^2
-  is m n (1 - (2/3)^8), not m n. Kurtosis 1 (one magnitude) makes that side's forms constants where both sides' uses
-  are uncorrelated (Rademacher signals with Gaussian inputs: a gradient row is exactly Gaussian given its signals; the
-  Gaussian reading of the signals is E chi_8 / sqrt(8) = 3% low; factored and Sinkhorn converge as O(1 / size)); with
-  inputs sharing half their variance across 8 sequences the form is not fixed (the constant reading 4% high on 64 x
-  64): refused. Adafactor's two listed 1.20 misses on the gelu MLP were this (the draw read 3% under its ensemble's
-  mean and one of them passed the 0.15 band by that): both are refusals now and leave `tests/known_misses.py`.
+  (gain, size, action ratio; a refused action ratio refuses rms, curvature and the greedy lr, which read it, and
+  leaves the gain). Kurtosis 3 does not establish it: an input 0 w.p. 2/3 and +-sqrt(3) otherwise has it, and on 8
+  uses a column step's ||U||_F^2 is m n (1 - (2/3)^8), not m n. Kurtosis 1 (one magnitude) makes that side's forms
+  constants where both sides' uses are uncorrelated (Rademacher signals with Gaussian inputs: a gradient row is
+  exactly Gaussian given its signals; the Gaussian reading of the signals is E chi_8 / sqrt(8) = 3% low; factored and
+  Sinkhorn converge as O(1 / size)); with inputs sharing half their variance across 8 sequences the form is not fixed
+  (the constant reading 4% high on 64 x 64): refused. Adafactor's two listed 1.20 misses on the gelu MLP were this
+  (the draw read 3% under its ensemble's mean and one of them passed the 0.15 band by that): both are refusals now and
+  leave `tests/known_misses.py`.
 - **Hidden by the draw**: Sign-then-Newton-Schulz on several uses has no fixed-uses
   limit (its lifted modes grow with the width; AdaMuon's sign agreement falls 0.62 -> 0.12 over widths 32-512):
   refused. The orthogonalisers' correlation maps: c1 rho <= f <= c1 rho + (1 - c1) rho^3 holds at the map's own

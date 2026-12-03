@@ -76,7 +76,8 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
+    from ..step_constants import (UNPROJECTED, Stat, _correlation, inherited_atoms, product_abs, product_stat, scaled,
+                                  varies)
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -95,7 +96,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
     single = over == 1 and targets == 1
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
-               abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+               abs_mean=product_abs(w, x, scale=scale) if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
                along=replace(along, mean=math.copysign(along.mean, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
@@ -493,7 +494,7 @@ class Mix(Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat, scaled, varies
+        from ..step_constants import StepRule, product_abs, product_stat, scaled, varies
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
@@ -532,7 +533,7 @@ class Mix(Primitive):
         # dx_ir = s w_i g_r
         return StepRule(lambda g: (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
                                    scaled(product_stat(sc, op.inputs[1], g, w), abs(s))),
-                        abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+                        abs_mean=product_abs(w, x, scale=s) if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                         uses=out, gated=True if fixed_over and varies(w) and not _uniform(op, sc.ctx) else None,
                         random_gram=x.random_gram)
 

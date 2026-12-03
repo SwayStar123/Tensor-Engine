@@ -2314,20 +2314,83 @@ def test_the_gaussian_use_premise_is_stated_where_assumed_and_refused_where_cont
         columns.action_ratio(_use_law(inputs=1.8), DEFAULT_BETAS)
 
 
-def test_the_sign_steps_action_states_how_it_reads_its_inputs():
-    """The sign step's own action ratio reads its inputs Gaussian (claim `positions_sign_action`) and is not gated
-    (todo O33): it states `GAUSSIAN_USES` where their statistics allow it and `SIGN_ACTION_SUBSTITUTION` where they
-    contradict it or have one magnitude, returning the same number."""
+def test_the_sign_steps_action_is_gated_on_its_inputs_law():
+    """The sign step's own action ratio (claim `positions_sign_action`: Gaussian inputs) is gated as the readers of
+    `use_limit`: `GAUSSIAN_USES` stated where it reads them Gaussian, whatever the signals; refused on inputs whose
+    statistics contradict it or have one magnitude; one column pairs with none and reads no law (the ratio is 1)."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import GAUSSIAN_USES, SIGN_ACTION_SUBSTITUTION, PointMass, StepContext
-    ratios = []
-    for law, stated in (({}, GAUSSIAN_USES), ({"signals": 6.0}, GAUSSIAN_USES), ({"inputs": 1.8}, SIGN_ACTION_SUBSTITUTION),
-                        ({"inputs": 1.0}, SIGN_ACTION_SUBSTITUTION),
-                        ({"atom": PointMass(2 / 3, zero=True)}, SIGN_ACTION_SUBSTITUTION)):
+    from tensor_engine.step_constants import GAUSSIAN_USES, GradientLaw, PointMass, Stat, StepContext, dense_columns
+    sign = Elementwise()
+    for law in ({}, {"signals": 6.0}):
         sc = StepContext(None, 1, 1, tracked=frozenset())
-        ratios.append(Elementwise().action_ratio(_use_law(**law, context=sc), DEFAULT_BETAS))
-        assert set(sc.stated) & {GAUSSIAN_USES, SIGN_ACTION_SUBSTITUTION} == {stated}, law
-    assert ratios == [ratios[0]] * len(ratios)
+        assert sign.action_ratio(_use_law(**law, context=sc), DEFAULT_BETAS) == pytest.approx(
+            1 + 15 * (2 / math.pi) / 8)
+        assert GAUSSIAN_USES in sc.stated
+    for law in ({"inputs": 1.8}, {"atom": PointMass(2 / 3, zero=True)}):
+        with pytest.raises(FirstStepRefused, match=PREMISE):
+            sign.action_ratio(_use_law(**law), DEFAULT_BETAS)
+    with pytest.raises(FirstStepRefused, match="Gaussian inputs only"):
+        sign.action_ratio(_use_law(inputs=1.0), DEFAULT_BETAS)
+    sc, x = StepContext(None, 1, 1, tracked=frozenset()), Stat(1.0, kurt=1.8)
+    one_column = GradientLaw(16, dense_columns(1, 8, x), 1.0, Stat(0.1), 8.0, True, x, context=sc)
+    assert sign.action_ratio(one_column, DEFAULT_BETAS) == 1 and GAUSSIAN_USES not in sc.stated
+
+
+def test_a_refused_action_ratio_refuses_the_readings_of_it_and_keeps_the_gain():
+    """Adam on a gelu MLP: the hidden weights read gelu outputs, whose kurtosis contradicts the sign action's Gaussian
+    inputs. The gain and the aligned step do not read the ratio and stand; rms, curvature and the greedy lr refuse
+    when read, for any selection holding such a weight, and read for the input weight alone (Gaussian inputs)."""
+    from tensor_engine.calculus import Elementwise
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    graph.tensors["x"].encoding = "dense"
+    sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 1)
+    hidden = sc.params["W_h1", 0]
+    assert isinstance(hidden.action_ratio, FirstStepRefused) and hidden.gain > 0
+    with pytest.raises(FirstStepRefused, match=f"inputs have kurtosis.*{PREMISE}"):
+        Elementwise().action_ratio(hidden.law, DEFAULT_BETAS)
+    for names in (None, {"W_h1"}, {"W_in", "W_out"}):
+        readings = sc.function_space(names)
+        assert readings["gain"] == pytest.approx(sc.gain(names)) and readings["aligned"] > 0
+        for name in ("rms", "curvature", "greedy"):
+            with pytest.raises(FirstStepRefused, match=PREMISE):
+                readings[name]
+    first = sc.function_space({"W_in", "b_in"})
+    assert min(first[name] for name in ("gain", "aligned", "rms", "curvature", "greedy")) > 0
+
+
+def _through(op: str):
+    """x (dense) -> ``op`` (a pass-through of x) -> W_in -> relu -> W_out, at 8 x 16 x 4."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    passed = {"scale": lambda: g.scale(x, Mono(), "passed", base_factor=2.0), "bias": lambda: g.bias(x, "b_x")}[op]()
+    g.loss(g.linear(g.act(g.linear(passed, n, "W_in"), "relu"), d_out, "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"in": 8, "hidden": 16, "out": 4},
+                                                                           {"width": 1.0}, {}))
+
+
+@pytest.mark.parametrize("op", ["scale", "bias"])
+def test_a_pass_through_keeps_an_undeclared_abs_mean_undeclared(op):
+    """A constant-magnitude input that declares no E|x| (kurtosis 1) through a scale or a zero bias: the weight's
+    inputs still declare none and are read at one magnitude, not refused on a Gaussian E|x| the rule filled in."""
+    from tensor_engine import use_limit
+    from tensor_engine.step_constants import Stat, use_law
+    sc = step_constants(_through(op), ADAM, input_stats={"x": Stat(1.0, kurt=1.0)}, betas=DEFAULT_BETAS)
+    law = sc.params["W_in", 0].law
+    assert (law.x.abs_mean, law.x.kurt) == (None, 1.0) and law.x.abs == law.x.rms
+    assert use_law(law, 1) == use_limit.CONSTANT
+
+
+def test_a_products_abs_mean_is_its_factors_and_undeclared_for_a_pass_through():
+    """E|a b| = E|a| E|b|, each factor's own (a constant magnitude's is its RMS, declared or not); with at most one
+    factor varying in magnitude and undeclared the product is that factor's law rescaled and declares none."""
+    from tensor_engine.step_constants import Stat, product_abs, sign_mean
+    gaussian, signs, declared = Stat(2.0), Stat(3.0, kurt=1.0), Stat(2.0, abs_mean=1.2, kurt=5.0)
+    assert product_abs(gaussian, signs) is None and product_abs(signs, signs) is None
+    assert product_abs(gaussian, gaussian) == pytest.approx(sign_mean() ** 2 * 4.0)
+    assert product_abs(declared, signs, scale=-2.0) == pytest.approx(2.0 * 1.2 * 3.0)
+    assert product_abs(declared, gaussian) == pytest.approx(1.2 * sign_mean() * 2.0)
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():

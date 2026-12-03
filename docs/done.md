@@ -2299,3 +2299,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Action ratios refuse where they are read (2026-12-03).** The sign step's action ratio is gated on its inputs' law
+  like the readers of `use_limit`; a transform's refused ratio is raised by rms, curvature and the greedy lr
+  (`step_constants.Readings`), and the gain and the aligned step stand. Pass-throughs (bias, eval dropout, expand,
+  stream, stop-gradient, reshape, scale; a product or concatenation that is one factor's law) keep an undeclared E|x|
+  undeclared, and `Stat.abs` is the RMS at kurtosis 1.

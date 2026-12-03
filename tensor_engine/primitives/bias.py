@@ -317,7 +317,7 @@ class Bias(AddedParameter):
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
                                stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
-            return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
+            return StepRule(lambda g: (g,), abs_mean=xs[0].abs_mean, gradient=gradient, kurt=xs[0].kurt, inherit=True,
                             structured=True, along=xs[0].along, atom=xs[0].atom, row_atom=xs[0].row_atom)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else

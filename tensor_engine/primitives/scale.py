@@ -219,12 +219,12 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
         from dataclasses import replace
 
-        from ..step_constants import StepRule, scaled
+        from ..step_constants import StepRule, passed_abs, scaled
         f = sc.ctx.factor(op)
         along = xs[0].along
         if f < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
+        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=passed_abs(xs[0], f), kurt=xs[0].kurt, inherit=True,
                         structured=True, along=along)
 
     limit_masked = True

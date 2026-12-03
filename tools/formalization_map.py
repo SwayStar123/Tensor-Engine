@@ -1015,9 +1015,6 @@ ASSUMPTION_DISPOSITIONS = {
                              "a kurtosis, declared E|x| or atom can only contradict it (refused); a "
                              "constant-magnitude side on independent uses is read at its fixed forms, nothing "
                              "assumed of it"),
-    "sign action Gaussian substitution": ("approximation, no error bound — the sign step's action ratio reads "
-                                          "dense inputs as Gaussian where their statistics contradict 'Gaussian "
-                                          "use vectors'; ungated while its definition is open (todo O33)"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction, to leading order "
                                             "(`spectral_law.SpectralLaw.values`); exact only for a rank-one gradient "

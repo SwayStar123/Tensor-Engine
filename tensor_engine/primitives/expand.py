@@ -243,7 +243,7 @@ class Expand(BaseValue, Gather, Primitive):
             return (gaussian_read(sc, op.inputs[0], out),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+        return StepRule(backward, abs_mean=xs[0].abs_mean, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
                         row_atom=xs[0].row_atom)
 

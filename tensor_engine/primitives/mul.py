@@ -173,7 +173,7 @@ class Mul(Primitive):
         from dataclasses import replace
 
         from ..along import elementwise_size, product
-        from ..step_constants import StepRule, product_stat
+        from ..step_constants import StepRule, product_abs, product_stat
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
@@ -191,7 +191,7 @@ class Mul(Primitive):
                                  oblique=g.projected)
                          for to, other in zip(op.inputs, (b, a)))
         # E|ab| = E|a| E|b|
-        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
+        return StepRule(backward, abs_mean=product_abs(a, b), kurt=a.kurt * b.kurt, uses=out, structured=True,
                         along=product(a.along, b.along, size))
 
     def limit(self, op, model, xs, layer, name):
