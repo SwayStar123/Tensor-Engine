@@ -375,6 +375,22 @@ def test_an_activation_of_a_gaussian_declares_its_law_for_the_norms(fn, exact):
     assert PRIMITIVES["act"].first_step(op, [Stat(1.5, abs_mean=0.9, kurt=4.0)], None, sc).law is None
 
 
+@pytest.mark.parametrize("kind", ["stream", "stop_gradient"])
+def test_an_identity_keeps_its_input_s_law(kind):
+    """An op that copies its entries declares its input's law (a Gaussian's, or an activation's), so a norm downstream
+    reads it exactly; the Gaussian is not re-inferred from moments."""
+    from tensor_engine import Graph, Mono
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.scalar_integrals import GAUSSIAN
+    from tensor_engine.step_constants import declared
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1))
+    op = (g.stream(x, "s", Mono.of(depth=1)) if kind == "stream" else g.stop_gradient(x)).producer
+    relu = declared(Stat(math.sqrt(0.5), abs_mean=1 / math.sqrt(2 * math.pi), kurt=6.0), _image("relu", 1.0))
+    for stat, law in ((Stat(1.0), GAUSSIAN), (relu, _image("relu", 1.0))):
+        assert PRIMITIVES[kind].first_step(op, [stat], None, None).law == law
+
+
 def test_zero_energy_variance_determines_norms_without_a_gaussian_declaration():
     x, d = Stat(2.0, abs_mean=2.0, kurt=1), Stat(3.0, abs_mean=3.0, kurt=1)
     sc = StepContext(None, 1, 1, frozenset())

@@ -635,8 +635,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
+            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, law=source.law, inherit=True,
+                            structured=True, along=None if structured(source.along) else source.along,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:

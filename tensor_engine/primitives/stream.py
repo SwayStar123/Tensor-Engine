@@ -140,8 +140,8 @@ class Stream(InitRows, BaseValue, Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,     # the identity
-                        structured=True, along=xs[0].along)
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, law=xs[0].law,      # the identity
+                        inherit=True, structured=True, along=xs[0].along)
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]
