@@ -326,13 +326,14 @@ def test_first_step_consumer_reads_norm_rms_at_the_effective_floor():
     row = torch.tensor([[[rms, -rms]]], dtype=torch.float16)
     (out,), _ = model(None, inputs={"x": row})
     executed = out.double().square().mean().sqrt().item()
-    assert executed == pytest.approx(1 / math.sqrt(2), rel=5e-4)
+    half_ulp = torch.finfo(torch.float16).eps / 2     # one fp16 rounding of the executed entries
+    assert executed == pytest.approx(1 / math.sqrt(2), rel=half_ulp)
 
     stat = Stat(rms, 0.0, row=frozenset(x.dims))
     first = step_constants(model, SGD, betas=(0.0, 0.0), data=DataLaw(gaussian_target_rms=1.0),
                            input_stats={x.name: stat})
     passed = first.forward[consumer.name][0].rms
-    assert passed == pytest.approx(executed, rel=5e-4)
+    assert passed == pytest.approx(executed, rel=half_ulp)
     assert passed < math.sqrt(rms * rms / (rms * rms + eps)) - 0.1
 
 

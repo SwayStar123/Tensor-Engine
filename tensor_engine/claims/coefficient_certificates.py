@@ -959,9 +959,9 @@ def _unsupported_norm(op: Op, cfg: Config, *, growing: bool = False) -> Unavaila
     kind = op.attrs["norm_kind"]
     if kind != "rms":
         return refuse({"layer": "LayerNorm", "l2": "L2 normalisation"}.get(kind, f"norm kind {kind!r}"))
-    if op.attrs.get("constant_gain", 1.0) != 1.0:
+    if "constant_gain" in op.attrs:            # stored only when not 1 (`Norm.norm`)
         return refuse("a non-unit constant gain")
-    if op.attrs.get("default_eps") or op.attrs["eps"] != POINT["eps_norm"]:
+    if op.attrs.get("default_eps") or Fraction(op.attrs["eps"]) != Fraction(POINT["eps_norm"]):
         return refuse("an epsilon other than the certificate's eps_norm")
     if op.param is not None:
         rule = cfg.rules.get(op.param.name) if cfg is not None else None
