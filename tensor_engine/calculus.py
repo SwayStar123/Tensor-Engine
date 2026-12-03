@@ -1729,7 +1729,7 @@ LAG_LIFT = Stated(
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
     "(`Transform.lag_lift`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts; each side's crossing is the "
     "more conservative end's, from enclosures of every meeting on the whole ray, in real arithmetic for the filter's "
-    "and the Newton-Schulz coefficients as given float64 reals (not at the executed precision). Premise: the lags "
+    "and the transform's coefficients as given float64 reals (not at the executed precision). Premise: the lags "
     "bring fresh directions while L R is below the term it meets. Without a lag lift L is undetermined and each "
     "crossing R could move is unknown.",
     gradient_rank=True)
@@ -1866,13 +1866,16 @@ class _NoLagLift(Exception):
 
 
 def _scaled(base, ratios: I, exponent: Fraction) -> I:
-    """base ratio^exponent over ``ratios`` (finite, positive), enclosed outward (`certified.bound`)."""
+    """base ratio^exponent over ``ratios`` (finite, positive), enclosed outward (`certified.bound`); refused past the
+    float range, where the bound saturates and a comparison of counts no longer holds."""
     ends = [certified.bound([(Fraction(base), 1), (Fraction(end), exponent)], up) for end in ratios for up in (0, 1)]
+    if math.inf in ends:
+        raise DerivationError(f"count {base} x^{exponent} over ratios {ratios}: past the float range")
     return I(Decimal(min(ends)), Decimal(max(ends)))
 
 
 def _met(a: BaseCount, b: BaseCount, axis: str) -> I:
-    """`_meets` enclosed outward."""
+    """`_meeting` enclosed outward."""
     return I(Decimal(_meeting(a, b, axis, False)), Decimal(_meeting(a, b, axis, True)))
 
 
@@ -1973,7 +1976,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
                                                                        for term in ends)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(size)
     if not fan and size == ONE and all(term.base == 1 for term in ends):
-        if lifted_by is None or lifted_by.lag_lift is not None and lifted_by.lag_lift.constant:
+        if lifted_by is None or (lift := lifted_by.lag_lift) is not None and lift.constant:
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))

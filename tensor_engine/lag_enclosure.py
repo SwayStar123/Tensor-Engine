@@ -305,41 +305,50 @@ def _mean(means: _Means, y, table=None) -> tuple[float, float]:
     return lo, hi
 
 
-def _trend(lift: LagLift, q, ta: int, tb: int | None) -> int:
-    """+1 where N_t = sum_(k<t) v_k A(q v_k) increases with t over steps ta .. tb (None: unbounded), -1 where it
-    decreases, 0 undecided. With lam = 1 / (1 - eps_t), N_t = Phi(lam) for Phi(lam) = sum_k lam w_k A(q lam w_k) -
-    M(lam - 1), M(x) = sum_j (1 - rho) rho^j x A(q (1 - rho) x rho^j) the lags from t on; t increases as lam falls and
-    dPhi / dlam = w_0 B(q lam w_0) + e1 Q(q lam w_1) - Q(q (lam - 1) (1 - rho)) = sum_(k<t) w_k B(q lam w_k) -
-    (1 - eps_t) Q(q lam w_t). The lam range runs to step tb + 1, so a trend holds across a range's end and adjacent
-    ranges of one trend merge. Read from `_means` alone, else with the first ta lags' sum summed."""
+@np.errstate(all="ignore")       # an unbounded operand overflows to inf: outward, so sound
+def _slope(lift: LagLift, q, ta: int, tb: int | None, cut: int) -> tuple[float, float]:
+    """dPhi / dlam over every real lam in [lam_(tb+1), lam_ta] (`_trend`), split at lag ``cut`` (1 or ta):
+    sum_(k<cut) w_k B(q lam w_k) + eps_cut Q(q lam eps_cut (1 - rho)) - Q(q (lam - 1) (1 - rho)), the middle term
+    exactly the lags from cut on (w_k = eps_cut (1 - rho) rho^(k - cut)) and lam - 1 = lam eps' for an eps' between
+    eps_(tb+1) and eps_ta. The first sum is read from `_means`' B table at cut = 1, else summed lag by lag."""
     lags, means = _lags(lift.filt), _means(lift)
     end = (0.0, 0.0) if tb is None else (lags.eps[0][tb + 1], lags.eps[1][tb + 1])
     eps = end[0], lags.eps[1][ta]
     lam = _div((1.0, 1.0), _sub((1.0, 1.0), eps))
-    u = _mul(q, _mul(lam, lags.w0))
+    if cut == 1:
+        head = _mul(lags.w0, _mean(means, _mul(q, _mul(lam, lags.w0)), means.b))
+    else:
+        w = lags.w[0][:cut], lags.w[1][:cut]
+        u = _mul(q, _mul(lam, w))
+        a, da = _energy(lift, u)
+        head = _total(_mul(w, _add(a, _mul(u, da))))
+    rest, gap = (lags.eps[0][cut], lags.eps[1][cut]), _sub((1.0, 1.0), lags.rho)
+    later = _mul(rest, _mean(means, _mul(q, _mul(lam, _mul(rest, gap)))))
+    return _sub(_add(head, later), _mean(means, _mul(q, _mul(_mul(lam, eps), gap))))
+
+
+def _trend(lift: LagLift, q, ta: int, tb: int | None) -> int:
+    """+1 where N_t = sum_(k<t) v_k A(q v_k) increases with t over steps ta .. tb (None: unbounded), -1 where it
+    decreases, 0 undecided. With lam = 1 / (1 - eps_t), N_t = Phi(lam) for Phi(lam) = sum_k lam w_k A(q lam w_k) -
+    M(lam - 1), M(x) = sum_j (1 - rho) rho^j x A(q (1 - rho) x rho^j) the lags from t on; t increases as lam falls and
+    dPhi / dlam = sum_k w_k B(q lam w_k) - Q(q (lam - 1) (1 - rho)) (`_slope`). The lam range runs to step tb + 1, so
+    a trend holds across a range's end and adjacent ranges of one trend merge."""
+    lags, means = _lags(lift.filt), _means(lift)
+    lam = _div((1.0, 1.0), _sub((1.0, 1.0), (0.0, lags.eps[1][ta])))          # up to lam_ta
     if _mul(q, _mul(lam, lags.w1))[1] > means.hi[-1]:      # w_1 > w_0: lag one's lam w_1 above 1 at step one
         return 0
-    if lags.w0[0] >= lags.w1[1] and _range(lift.energy, float(u[1]))[2] <= 0:
+    if lags.w0[0] >= lags.w1[1] and _range(lift.energy, float(_mul(q, _mul(lam, lags.w0))[1]))[2] <= 0:
         # A nonincreasing below every lag's u from step ta on, and w_k nonincreasing: each new lag's weight is at most
         # every earlier one's, at an A at least their mean, so N_t is nondecreasing
         return 1
-    head = _mul(lags.w0, _mean(means, u, means.b))
-    tail = _mean(means, _mul(q, _mul(_mul(lam, eps), _sub((1.0, 1.0), lags.rho))))
-    slope = _sub(_add(head, _mul(lags.e1, _mean(means, _mul(q, _mul(lam, lags.w1))))), tail)
-    if slope[1] < 0 or slope[0] > 0 or ta == 1:
-        return 1 if slope[1] < 0 else -1 if slope[0] > 0 else 0
-    v = _mul(lam, (lags.w[0][:ta], lags.w[1][:ta]))
-    u = _mul(q, v)
-    a, da = _energy(lift, u)
-    first = _total(_mul((lags.w[0][:ta], lags.w[1][:ta]), _add(a, _mul(u, da))))
-    later = _sub((lags.eps[0][ta], lags.eps[1][ta]), end)          # the weight of the lags from ta to tb
-    reach = _b_range(lift, float(_mul(q, _mul(lam, (lags.w[0][ta], lags.w[1][ta])))[1])) if ta < len(lags.w[0]) else (
-        _b_range(lift, float(_mul(q, _mul(lam, _mul(eps, _sub((1.0, 1.0), lags.rho))))[1])))
-    more = _mul((0.0, later[1]), (min(reach[0], 0.0), max(reach[1], 0.0)))
-    slope = _sub(_add(first, more), _mul(_sub((1.0, 1.0), eps), tail))
-    return 1 if slope[1] < 0 else -1 if slope[0] > 0 else 0
+    for cut in (1, ta) if ta > 1 else (1,):
+        slope = _slope(lift, q, ta, tb, cut)
+        if slope[1] < 0 or slope[0] > 0:
+            return 1 if slope[1] < 0 else -1
+    return 0
 
 
+@np.errstate(all="ignore")       # an unbounded operand overflows to inf: outward, so sound
 def _pieces(lift: LagLift, q) -> list[tuple[int, int | None, int]]:
     """Step ranges [t_a, t_b] (None: unbounded) covering t >= 1, each a single step, with its `_trend` (adjacent ranges
     of one trend merged) or, from K lags on, undecided (trend 0); refused past `_NODES` ranges."""
@@ -393,7 +402,9 @@ class LagLift:
         return len(self.filt.taps) == 1 and not self.filt.tails
 
     def enclose(self, q_lo: float, q_hi: float) -> Lift:
-        """The lift over q in [q_lo, q_hi] (0 <= q_lo <= q_hi <= 1)."""
+        """The lift over q in [q_lo, q_hi] (0 <= q_lo <= q_hi <= 1). The budgets count ranges and cells, not time:
+        each range end sums its lags, so one call takes about 1 s up to momentum 0.999, 6 s at 0.9999 and up to a
+        minute at 0.99999."""
         return Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0)) if self.constant else _enclose(
             self, q_lo, q_hi)
 
@@ -475,7 +486,10 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
     interval Newton; a narrow cell over which L is one value is decided in closed form (`linear`); a cell still holding
     zero at relative width `_WIDTH` is kept. Kept boxes no farther apart than the wider of the two are merged: one box
     per meeting, or around a near-tangency (a double root of h is not resolved: its box is returned). Refused past
-    `_CELLS` cells."""
+    `_CELLS` cells (each a lift enclosure, `LagLift.enclose`'s cost: a near-tie at momentum 0.999 can take a
+    minute)."""
+    if exponent < 0 and end is None:
+        raise ValueError(f"lifted meeting of {base} x^{exponent} L: a shrinking R's ratios end at R = 1 (``end``)")
     sigma = exponent - other_exponent
     log_base = _ln(base)
     c = log_base - _ln(other_base)

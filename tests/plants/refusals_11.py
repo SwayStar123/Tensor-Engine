@@ -18,10 +18,11 @@ from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lip
 from tensor_engine import _parametric_affine as PA
 from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
-                                    _NoLagLift)
+                                    _NoLagLift, _scaled)
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
+from tensor_engine.intervals import I
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
@@ -130,12 +131,12 @@ def _lift(transform, uses=2 ** 20):
 
 def _meet(case: str):
     """Muon's R = 16 n against 64 n^2, or a lift whose energy vanishes at u = 0 (A = u^2: d log L / d log q
-    unbounded), one whose range below q = 2^-40 is unbounded, or a cell budget of two."""
+    unbounded), one whose range below q = 2^-40 is unbounded, a cell budget of two, or a shrinking R with no end."""
     lift = {"vanishing energy": LagLift(Filter.ema(0.9), lambda u: odd_polynomial_energy((0.0, 1.0), 1, u)),
             "unbounded range": SimpleNamespace(constant=False, settled=lambda q: (1.0, math.inf))}.get(case,
                                                                                                Orthogonal().lag_lift)
     with mock.patch.object(lag_enclosure, "_CELLS", 2 if case == "cell budget" else lag_enclosure._CELLS):
-        return lag_enclosure.meetings(lift, True, 16, Fraction(1), 64, Fraction(2), None)
+        return lag_enclosure.meetings(lift, True, 16, Fraction(-1 if case == "shrinking" else 1), 64, Fraction(2), None)
 
 
 def _pure_context(attribute: str):
@@ -161,11 +162,14 @@ HELPERS = {
                                                    (RuntimeError, IndexError)),
     "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
-    "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), [("vanishing energy",), ("unbounded range",),
-                                                                     ("cell budget",)], DerivationError),
+    "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
+        ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
+        ("cell budget",): DerivationError, ("shrinking",): ValueError}),
     "tensor_engine.calculus:_lifted_crossings": guards(
         _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
                                  (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError}),
+    "tensor_engine.calculus:_scaled": guards(lambda ratio: _scaled(1e300, I.of(ratio), Fraction(1)), (Fraction(2),),
+                                             [(Fraction(10 ** 9),)], DerivationError),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],

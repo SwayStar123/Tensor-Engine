@@ -12,24 +12,20 @@ from tests import scan_gaps
 from tests.plants import Plant
 
 
-def _crossings(master: bool):
-    if master:
-        return scan_gaps.master_lifted_crossings("width", Fraction(1), scan_gaps.DOUBLE, scan_gaps.Responded(), 1)
-    return _lifted_crossings.__wrapped__("width", Fraction(1), scan_gaps.DOUBLE, scan_gaps.Lifted(), 1)
+def _crossings() -> dict[str, float]:
+    crossings = _lifted_crossings.__wrapped__("width", Fraction(1), scan_gaps.DOUBLE, scan_gaps.Lifted(), 1)
+    return {c.holds: c.ratio for c, _ in crossings}
 
 
-def _tail(master: bool) -> float:
+def _tail() -> float:
     """At a stall limit of 0.5 (peak ratio 1)."""
-    with mock.patch.object(scan_gaps, "stall_ratio", lambda *args: 0.5), \
-            mock.patch.object(stagnation, "stall_ratio", lambda *args: 0.5):
-        if master:
-            return scan_gaps.master_schedule_tail(E4M3, 1, 1, stagnation.StepLaw.GAUSSIAN, 0.5, scan_gaps.bump)
+    with mock.patch.object(stagnation, "stall_ratio", lambda *args: 0.5):
         return stagnation.schedule_tail(E4M3, 1, 1, stagnation.StepLaw.GAUSSIAN, 0.5, scan_gaps.BUMP_PIECES)
 
 
 PLANTS = {
-    "tests.scan_gaps:check_both_meetings": Plant(lambda: scan_gaps.check_both_meetings(_crossings(True)),
-                                                 lambda: scan_gaps.check_both_meetings(_crossings(False))),
-    "tests.scan_gaps:check_the_bump": Plant(lambda: scan_gaps.check_the_bump(_tail(True)),
-                                            lambda: scan_gaps.check_the_bump(_tail(False))),
+    "tests.scan_gaps:check_both_meetings": Plant(lambda: scan_gaps.check_both_meetings(scan_gaps.grid_crossings()),
+                                                 lambda: scan_gaps.check_both_meetings(_crossings())),
+    "tests.scan_gaps:check_the_bump": Plant(lambda: scan_gaps.check_the_bump(scan_gaps.scanned_tail(0.5)),
+                                            lambda: scan_gaps.check_the_bump(_tail())),
 }

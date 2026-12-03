@@ -1,11 +1,13 @@
 """The two former scan gaps (todo O17(d)) against independent references: lifted rank crossings
 (`calculus._lifted_crossings` over `lag_enclosure`) and the stalled tail of a schedule (`stagnation.schedule_tail`),
 with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic). The checks with
-planted faults (master's grid and cell scans) are in `tests/scan_gaps.py`."""
+planted faults (master's grid and cell scans) are in `tests/scan_gaps.py`. The float bands count roundings at the unit
+roundoff U and take libm's erf, erfc and atan2 within glibc 2.39's x86_64 table (`_LIBM_ULPS`)."""
 import importlib
 import math
 from decimal import Decimal
 from fractions import Fraction
+from unittest import mock
 
 import mpmath as mp
 import numpy as np
@@ -31,8 +33,8 @@ def _mp(x):
     return mp.mpf(f.numerator) / f.denominator
 
 
-def _relative_width(box) -> float:
-    return (box[1] - box[0]) / abs(box[0])
+def _relative_width(box):
+    return (np.asarray(box[1]) - np.asarray(box[0])) / abs(np.asarray(box[0]))
 
 
 def _energy_width(lift: LagLift, u: np.ndarray) -> tuple[float, float]:
@@ -41,19 +43,29 @@ def _energy_width(lift: LagLift, u: np.ndarray) -> tuple[float, float]:
     return float(np.max((a_hi - a_lo) / a_lo)), float(np.max(u * np.maximum(abs(d_lo), abs(d_hi)) / a_lo))
 
 
-def _width_bound(lift: LagLift, q: float) -> float:
-    """The width the rounding allows an end of the lift at q, relative to it: A's at q and at the lags' points, each
-    lag's weight carried through up to 3 ulps per power of rho (`_powers` doubles) and a dozen more operations, all
-    amplified by A's log slope where the weights enter A's argument."""
-    count = len(lag_enclosure._lags(lift.filt).w[0])
-    width, slope = _energy_width(lift, q * lag_enclosure._lags(lift.filt).w[1])
-    return _energy_width(lift, np.array([q]))[0] + width + (1 + slope) * (3 * count + 12) * 2.0 ** -52
+def _width_bound(lift: LagLift, q: float) -> tuple[float, float]:
+    """(relative, absolute) width an end of the lift at q may have: the ends are rows at `_pieces`' end steps t and
+    the stationary row. A row's argument q lam_t w_k carries the engine's boxes of w_k and lam_t and two products, A's
+    relative width there is its width at the point plus A's log slope times the argument's, and the row adds A(q)'s
+    width and five outward operations (lam w, q v, v A, the correctly rounded sum, the division); the stationary row
+    also carries the weight from K on over A's range below q w_K, absolutely."""
+    lags = lag_enclosure._lags(lift.filt)
+    count, w, bound = len(lags.w[0]), lags.w, 2.0 ** -51
+    steps = {t for ta, tb, _ in lag_enclosure._pieces(lift, (q, q)) for t in (ta, tb) if t not in (1, None)}
+    lams = {t: lag_enclosure._div((1.0, 1.0), lag_enclosure._sub((1.0, 1.0), (lags.eps[0][t], lags.eps[1][t])))
+            for t in steps} | {count: (1.0, 1.0)}
+    width, slope = _energy_width(lift, np.concatenate([q * lam[1] * w[1][:t] for t, lam in lams.items()]))
+    argument = _relative_width(w).max() + max(_relative_width(lam) for lam in lams.values()) + bound
+    (a_lo, _), _ = lift.energy((np.array([q]), np.array([q])))
+    relative = (1 + argument) * (1 + width + slope * argument) * (1 + _energy_width(lift, np.array([q]))[0])
+    tail = lag_enclosure._range(lift.energy, q * lags.eps[1][count] * (1 - lags.rho[0]))
+    return relative * (1 + bound) ** 5 - 1, lags.eps[1][count] * (tail[4] - tail[3]) / a_lo[0] * (1 + bound) ** 4
 
 
 def _holds(box, value, width):
-    """``box`` holds ``value`` and is at most ``width`` wide relative to it."""
+    """``box`` holds ``value`` and is at most ``width`` (relative, absolute) wide."""
     lo, hi = _mp(box[0]), _mp(box[1])
-    return lo <= value <= hi and hi - lo <= width * abs(value)
+    return lo <= value <= hi and hi - lo <= width[0] * abs(value) + _mp(width[1])
 
 
 def _quintic(s):
@@ -68,8 +80,8 @@ def test_the_quintic_energy_and_its_slope_enclose_100_digit_values(q):
     with mp.workdps(100):
         energy = lambda u: _quintic(mp.sqrt(u)) ** 2 / u
         value, slope = newton_schulz_energy((np.array([float(q)]), np.array([float(q)])))
-        assert _holds((value[0][0], value[1][0]), energy(_mp(q)), 1e-12)
-        assert _holds((slope[0][0], slope[1][0]), mp.diff(energy, _mp(q)), 1e-11)
+        assert _mp(value[0][0]) <= energy(_mp(q)) <= _mp(value[1][0])
+        assert _mp(slope[0][0]) <= mp.diff(energy, _mp(q)) <= _mp(slope[1][0])
 
 
 def _lifts(filt, q, square, steps=2048):
@@ -91,7 +103,8 @@ def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt):
     p(s) = s (1 + s^2): each end within the width rounding allows of the 60-digit extreme partial lift."""
     lift = LagLift(filt, lambda u: odd_polynomial_energy((1.0, 1.0), 1, u))
     q = Fraction(1, 3)
-    ends, width = lift.enclose(float(q), float(q)), _width_bound(lift, float(q))
+    ends = lift.enclose(float(q), float(q))
+    width = _width_bound(lift, float(q))
     with mp.workdps(60):
         values = _lifts(filt, q, False, 512)
         assert _holds(ends.low, min(1, min(values)), width) and _holds(ends.high, max(values), width)
@@ -110,7 +123,8 @@ def test_a_filter_other_than_a_geometric_one_is_refused(filt):
 def test_muons_lift_encloses_its_100_digit_partial_and_stationary_counts(uses):
     """Below 1 (R = 2.3, 11), above (16), and settled (2^40, through the monotone certificate)."""
     lift = Orthogonal().lag_lift
-    ends, width = lift.enclose(1 / uses, 1 / uses), _width_bound(lift, 1 / uses)
+    ends = lift.enclose(1 / uses, 1 / uses)
+    width = _width_bound(lift, 1 / uses)
     with mp.workdps(60):
         values = _lifts(lift.filt, Fraction(1 / uses), True, 600)
         assert _holds(ends.low, min(1, min(values)), width) and _holds(ends.high, max(values), width)
@@ -154,7 +168,7 @@ def test_the_lift_ends_are_tight_at_every_momentum(momentum):
         return
     lifts, width = _brute_lifts(lift.filt, 1 / 16), _width_bound(lift, 1 / 16)
     for box, value in ((ends.low, min(1, lifts.min())), (ends.high, lifts.max()), (ends.stationary, lifts[-1])):
-        assert _within(box, value, box[1] - box[0]) and _relative_width(box) <= width
+        assert _within(box, value, box[1] - box[0]) and box[1] - box[0] <= width[0] * value + width[1]
 
 
 def test_a_slowly_forgetting_filter_at_one_direction_per_lag_is_enclosed():
@@ -162,7 +176,44 @@ def test_a_slowly_forgetting_filter_at_one_direction_per_lag_is_enclosed():
     lift = Orthogonal(momentum=0.995).lag_lift
     ends, lifts, width = lift.enclose(1.0, 1.0), _brute_lifts(lift.filt, 1.0), _width_bound(lift, 1.0)
     for box, value in ((ends.low, min(1, lifts.min())), (ends.high, lifts.max()), (ends.stationary, lifts[-1])):
-        assert _within(box, value, box[1] - box[0]) and _relative_width(box) <= width
+        assert _within(box, value, box[1] - box[0]) and box[1] - box[0] <= width[0] * value + width[1]
+
+
+def _b(u):
+    """B(u) = (u A)' = p(s) p'(s) / s at s = sqrt u for Muon's quintic p (A(u) = p(s)^2 / u), at the working digits."""
+    a, b, c = map(_mp, NEWTON_SCHULZ)
+    if u == 0:
+        return a ** (2 * NEWTON_SCHULZ_STEPS)
+    p, dp = mp.sqrt(u), mp.mpf(1)
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        p, dp = a * p + b * p ** 3 + c * p ** 5, dp * (a + 3 * b * p ** 2 + 5 * c * p ** 4)
+    return p * dp / mp.sqrt(u)
+
+
+@pytest.mark.parametrize("momentum", [0.5, 0.9])
+def test_the_slope_bound_holds_the_40_digit_derivative_at_real_lam_inside_each_range(momentum):
+    """`_trend` reads the sign of `_slope`: at q = 1/16, for ranges at the start, inside, at and past K, the box (cut at
+    lag 1 and at ta) holds dPhi / dlam = sum_k w_k B(q lam w_k) - Q(q (lam - 1) (1 - rho)) from exact weights at
+    lam = 1 / (1 - eps) for eps at five points of [eps_(tb+1), eps_ta], the sums cut where rho^j < 10^-40."""
+    lift = Orthogonal(momentum=momentum).lag_lift
+    (a,), ((c, r),) = lift.filt.taps, lift.filt.tails
+    rho, a2 = Fraction(r) ** 2, Fraction(a) ** 2
+    e1 = Fraction(c) ** 2 * rho / (1 - rho) / (a2 + Fraction(c) ** 2 * rho / (1 - rho))
+    count, cutoff, q = len(lag_enclosure._lags(lift.filt).w[0]), math.ceil(40 / -math.log10(float(rho))), 1 / 16
+    with mp.workdps(40):
+        w0, w1, mrho = _mp(1 - e1), _mp(e1 * (1 - rho)), _mp(rho)
+
+        def derivative(lam):
+            lags = w0 * _b(q * lam * w0) + mp.fsum(w1 * mrho ** j * _b(q * lam * w1 * mrho ** j) for j in range(cutoff))
+            y = q * (lam - 1) * (1 - mrho)
+            return lags - (1 - mrho) * mp.fsum(mrho ** j * _b(y * mrho ** j) for j in range(cutoff))
+        for ta, tb in [(1, None), (1, 3), (2, 5), (3, 3), (count // 2, count - 1), (count, None)]:
+            ends = Fraction(0) if tb is None else e1 * rho ** tb, e1 * rho ** (ta - 1)
+            for cut in {1, ta}:
+                box = lag_enclosure._slope(lift, (q, q), ta, tb, cut)
+                for f in (0, 0.25, 0.5, 0.75, 1):
+                    lam = 1 / (1 - _mp(ends[0] + (ends[1] - ends[0]) * Fraction(f)))
+                    assert box[0] <= derivative(lam) <= box[1], (ta, tb, cut, f)
 
 
 def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
@@ -175,7 +226,7 @@ def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
 
 def test_two_lifted_crossings_inside_one_old_grid_step_are_both_found():
     crossings = _lifted_crossings.__wrapped__("width", Fraction(1), scan_gaps.DOUBLE, scan_gaps.Lifted(), 1)
-    assert scan_gaps.check_both_meetings(crossings)
+    assert scan_gaps.check_both_meetings({c.holds: c.ratio for c, _ in crossings})
 
 
 def test_a_lifted_count_tied_with_a_fan_of_its_exponent_terminates():
@@ -253,6 +304,47 @@ def test_an_unreachable_level_is_refused_not_read_as_a_zero_ratio():
         schedule_tail(E4M3, 400, 1, StepLaw.GAUSSIAN, 0.99, (SchedulePiece(0, 1, 0, 0),))
 
 
+U = 2.0 ** -53
+_LIBM_ULPS = {"erf": 1, "erfc": 5, "atan2": 1}   # glibc 2.39 libm-test-ulps, x86_64 double (atan2 has no entry: 0)
+# a linear arc rounds u and the product; a cosine arc two Decimal roots then float (2 U each), atan2 (relative error
+# at most the inputs' sum plus its ulps, 2 U each), pi, the division and the product
+_ARC_ROUNDINGS = {"linear": 2, "cosine": 4 + 2 * _LIBM_ULPS["atan2"] + 3}
+
+
+def _rounded(k: int) -> float:
+    """The relative error of k roundings, (1 + U)^k - 1 <= k U / (1 - k U), rounded up."""
+    return math.nextafter(float(k * Fraction(U) / (1 - k * Fraction(U))), math.inf)
+
+
+def _libm(name: str, x: float, carried: int) -> float:
+    """|f(x~) - f(x)| for f = erf or erfc evaluated at x~, x carried through ``carried`` roundings: libm's ulps plus
+    |f'| |x| times the carried error."""
+    return _LIBM_ULPS[name] * math.ulp(getattr(math, name)(x)) + 2 / math.sqrt(math.pi) * math.exp(-x * x) * abs(
+        x) * _rounded(carried)
+
+
+def _grid_band(fmt: Format, weight: float, cdf, cdf_error) -> float:
+    """|`unchanged_fraction` - exact| at most: a cell's two erf / erfc (each argument a float of the exact ratio, then
+    over a rounded sqrt 2: 3 roundings) weighted by its mean CDF and that mean's error (``cdf_error`` per half spacing),
+    its mass's difference, the mean's sum and the product rounded once each, and fsum's half ulp."""
+    evaluations = []
+
+    def recorded(name):
+        real = getattr(math, name)
+
+        def f(x):
+            evaluations.append((name, x))
+            return real(x)
+        return f
+    with mock.patch.object(math, "erf", recorded("erf")), mock.patch.object(math, "erfc", recorded("erfc")):
+        cells = stagnation_module._cells.__wrapped__(fmt, weight)
+    errors, ends = [], [_libm(name, x, 3) for name, x in evaluations]
+    for (m, halves), ends in zip(cells, zip(ends[::2], ends[1::2]), strict=True):
+        mean, off = (math.fsum(map(f, halves)) / len(halves) for f in (cdf, cdf_error))
+        errors += [(mean + off) * (sum(ends) + math.ulp(m) / 2), m * (mean * _rounded(2) + off)]
+    return math.fsum(errors) + math.ulp(unchanged_fraction(fmt, weight, cdf)) / 2
+
+
 def _grid_reference(fmt, rms, cdf):
     """sum over grid values v of P(w rounds to v) times the mean of the CDF at its two half spacings."""
     total, v = mp.mpf(0), Fraction(0)
@@ -269,19 +361,23 @@ def _grid_reference(fmt, rms, cdf):
                                         (Format("scaled", 2, 6 * Fraction(2) ** 1022, Fraction(2) ** 1022,
                                                 Fraction(2) ** 1021), 1e308)])
 def test_the_grid_sum_matches_100_digit_cells_with_its_truncated_top_binade(fmt, weight):
+    """The CDF's argument carries 4 roundings (float x, / step, sqrt 2, /)."""
     step = weight / 20
     actual = unchanged_fraction(fmt, weight, lambda x: math.erf(float(x) / step / math.sqrt(2)))
+    band = _grid_band(fmt, weight, lambda x: math.erf(float(x) / step / math.sqrt(2)),
+                      lambda x: _libm("erf", float(x) / step / math.sqrt(2), 4))
     with mp.workdps(100):
         expected = _grid_reference(fmt, _mp(weight), lambda x: mp.erf(x / _mp(step) / mp.sqrt(2)))
-        assert abs(_mp(actual) - expected) < mp.mpf("3e-16")
+        assert abs(_mp(actual) - expected) <= _mp(band)
 
 
 def test_the_grid_sum_keeps_tail_mass_that_erf_differences_lose():
     fmt = Format("tiny", 2, Fraction(6), Fraction(1), Fraction(1, 2))
-    actual = unchanged_fraction(fmt, 0.4, lambda x: float(x > 0.7))
+    actual = unchanged_fraction(fmt, 0.4, lambda x: float(x > 0.7))       # an exact CDF
     with mp.workdps(100):
         expected = _grid_reference(fmt, _mp(0.4), lambda x: mp.mpf(x > _mp(0.7)))
-        assert expected > 0 and abs(_mp(actual) / expected - 1) < mp.mpf("3e-14")
+        band = _grid_band(fmt, 0.4, lambda x: float(x > 0.7), lambda x: 0.0)
+        assert expected > 0 and abs(_mp(actual) - expected) <= _mp(band)
 
 
 @pytest.mark.parametrize("kind", ["linear", "cosine"])
@@ -290,7 +386,8 @@ def test_an_arc_is_inverted_in_closed_form(kind):
     with mp.workdps(100):
         u = (_mp(0.23) - 1) / (_mp(0.1) - 1)
         u = mp.acos(1 - 2 * u) / mp.pi if kind == "cosine" else u
-        assert abs(_mp(piece.tail(0.23)) - _mp(0.75) * (1 - u)) < mp.mpf("3e-16")
+        expected = _mp(0.75) * (1 - u)
+        assert abs(_mp(piece.tail(0.23)) - expected) <= _mp(_rounded(_ARC_ROUNDINGS[kind])) * expected
 
 
 def test_a_stretch_inside_one_old_scan_cell_is_not_skipped(monkeypatch):
@@ -306,7 +403,8 @@ def test_warmup_stable_decay_stalls_in_its_final_arc(monkeypatch, decay):
     shape = (SchedulePiece(0, 0.1, 0, 1), SchedulePiece(0.1, 0.9, 1, 1), SchedulePiece(0.9, 1, 1, 0, decay))
     with mp.workdps(100):
         expected = (1 - _mp(0.9)) * (mp.mpf(1) / 4 if decay == "linear" else mp.mpf(1) / 3)
-        assert abs(_mp(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape)) - expected) < mp.mpf("2e-16")
+        actual = _mp(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape))       # 1 - 0.9 is exact (Sterbenz)
+        assert abs(actual - expected) <= _mp(_rounded(_ARC_ROUNDINGS[decay])) * expected
 
 
 @pytest.mark.parametrize("kind,limit,peak", [("linear", 1e-250, 1), ("cosine", 1e-200, 1e200)])
@@ -316,7 +414,7 @@ def test_a_tail_survives_cancellation_and_ratio_underflow(monkeypatch, kind, lim
     with mp.workdps(100):
         z = _mp(limit) / _mp(peak)
         expected = z if kind == "linear" else 2 * mp.asin(mp.sqrt(z)) / mp.pi
-        assert abs(_mp(actual) / expected - 1) < mp.mpf("5e-16")
+        assert abs(_mp(actual) - expected) <= _mp(_rounded(_ARC_ROUNDINGS[kind])) * expected
 
 
 @pytest.mark.parametrize("shape", [(), (SchedulePiece(0.1, 1, 1, 0),),

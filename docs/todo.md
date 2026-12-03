@@ -253,7 +253,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
     (d) Open from the lag lift: a term tied with R in exponent swaps with R L at no ratio box, so a crossing's
     counts (and its constant, L or 1) are read at stretch middles (`_lifted_crossings`); R below one per lag is
-    unknown, not derived. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
+    unknown, not derived. The budgets count cells, not time: one enclosure takes about 1 s up to momentum 0.999 and
+    up to a minute at 0.99999, and one near-tied meeting about a minute at 0.999.
+    (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
