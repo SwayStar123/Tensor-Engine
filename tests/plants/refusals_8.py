@@ -175,10 +175,13 @@ GRAPH = {
 
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
-def _correlation(fn, rms, rho=0.5, constant=False):
-    """`constants._correlation` of ``fn``'s derivative, of zero second moment (a constant activation: none is
-    registered) if ``constant``."""
-    with mock.patch.object(constants, "_ball", return_value=arb(0)) if constant else mock.MagicMock():
+_FAULTS = {"zero": ("_ball", arb(0)), "wide": ("_ball", arb(0, 1)), "budget": ("correlation", arb("nan"))}
+
+
+def _correlation(fn, rms, rho=0.5, fault=None):
+    """`constants._correlation` of ``fn``'s derivative; ``fault``: a zero second moment (a constant activation: none is
+    registered), one enclosed only as holding 0, or a correlation past the work budget (not finite)."""
+    with mock.patch.object(constants, _FAULTS[fault][0], return_value=_FAULTS[fault][1]) if fault else mock.MagicMock():
         return constants._correlation(fn, rms, rho, True)
 
 
@@ -238,7 +241,8 @@ def _gram(inputs, layer, derivatives=None):
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_correlation, ("tanh", 1.0), [("tanh", 1.0, 1.5)]),
-        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), ("tanh", 1.0, 0.5, True)], DerivationError)),
+        *guards(_correlation, ("tanh", 1.0), [("relu", 0.0), *(("tanh", 1.0, 0.5, fault) for fault in _FAULTS)],
+                DerivationError)),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.quadrature:gaussian_mean": guards(quadrature.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.quadrature:gaussian_mean_vector": guards(
