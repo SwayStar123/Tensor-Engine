@@ -990,5 +990,5 @@ def test_coord_never_looks_again_at_an_existing_output(tmp_path):
                            **_ALL_PASS)
     published = out.read_text()
     code, _ = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 3)},
-                            measure=_unreachable, predicted=_unreachable)
+                            ARMS=("engine",), measure=_unreachable, predicted=_unreachable)
     assert code == first == 1 and out.read_text() == published
