@@ -3,6 +3,7 @@ carried by the final norm's gain and bias instead, an exact rescaling of the los
 with the head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement
 runs the user's module (`validate.module_conformance`) under both rule sets."""
 import copy
+from fractions import Fraction
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -20,7 +21,7 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
 from tensor_engine import rescaling
-from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
+from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, Placed, Placement, placements
 from tensor_engine.sde import Undetermined
 from tests.cached import copied
 from tests.slope_null import Mean, predicted, slopes
@@ -285,20 +286,23 @@ UNWITNESSED = tuple(f"{name}'s own change is not below its init scale" for name 
 
 
 def test_a_tied_parameter_with_only_free_uses_trades_nothing():
-    """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded; but the
-    fixed scores' multiplier is no rescaling (derived with the weight's given init, as the derivation was): every
-    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so the scores' read
-    is witnessed by its init alone. The free multiplier meets it there; the fixed one cannot, so its read is left open
-    at its upper bound, W_q / W_k's updates (`solve._necessary_retry`: a partial witness's infeasibility is no
-    conflict), with the necessary conditions of the matrices' non-laziness, which no witnessed term reaches."""
+    """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded. Every
+    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so the scores'
+    read is witnessed by its init alone and the matrices' non-laziness by no term: their necessary conditions with the
+    witnessed forms are infeasible, so free and fixed alike ask every row at its necessary condition and leave the same
+    rows open (`solve._necessary_retry`; no conflict). With the same premises, the fixed scores' multiplier is a
+    rescaling of the free rules: W_q and W_k carry its n^-1."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
     fixed = derive_for(shared_free(ONE), ADAM, init=init)
-    assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] != ONE
-    assert not free.desiderata_conflicts and not fixed.desiderata_conflicts and not free.opened
-    assert {ray: [item.why for item in opening.items] for ray, opening in fixed.opened.items()} == {
-        "width=1": ["scores is Theta(1) in training (read by probs)", *UNWITNESSED]}
-    assert placements(fixed, ADAM) == NoPlacement("the desiderata left open differ", True)
+    assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] == Mono.of(width=-1)
+    assert not free.desiderata_conflicts and not fixed.desiderata_conflicts
+    for d in (free, fixed):
+        assert {ray: [item.why for item in opening.items] for ray, opening in d.opened.items()} == {
+            "width=1": ["scores is Theta(1) in training (read by probs)", *UNWITNESSED]}
+    assert placements(free, ADAM) == Placed((), ())
+    assert placements(fixed, ADAM) == Placed((Placement({"scores": (ONE, Mono.of(width=-1))}, {
+        "W_q": Mono.of(width=Fraction(-1, 2)), "W_k": Mono.of(width=Fraction(-1, 2))}, {}, ()),), ())
 
 
 def test_a_partly_witnessed_read_conflicts_only_where_its_upper_bound_cannot_reach():
