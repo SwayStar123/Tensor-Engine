@@ -173,9 +173,9 @@ class Grouped(MatrixUse):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         from ..calculus import ADAM
-        from .depth_read import final_gain_mean
+        from .depth_read import HEAD_CHANGE, final_gain_mean
         kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
                   ("gradient_scale", "init"))
         # HyperP's normalised sphere step reads the rank the vocabulary caps in the limit, from 2-4x along width here
@@ -183,7 +183,8 @@ class Grouped(MatrixUse):
         return ConformanceCase(
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon"),
             kwargs=kwargs,
-            deviations=functools.cache(lambda: final_gain_mean(grouped_block(), ADAM, dict(kwargs))))
+            deviations=functools.cache(lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
+                                                *final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}

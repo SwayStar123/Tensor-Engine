@@ -31,6 +31,10 @@ SUBLEADING = "subleading terms at the sizes run (not derived)"
 EDGE = "at the band's edge: held-out and gated seeds disagree on whether it is beyond the band"
 HELD = "held-out: its 'precision offsets' entry; gated: not recorded"
 _FRONTIER = "todo 'Frontier primitives' (MoE, mHC, delta rule, AttnRes open rules and conformance cases)"
+_HEAD = ("the head's per-step change approaches its width-independent limit only from below at these small widths "
+         "(as an MLP's readout does, flat by width ~1000)")
+_HEAD_TODO = ("findings 2026-10-01 'Hardening: conformance tests, fixes they found, Lean proofs' (small-width approach "
+              "of the head's change); no todo item")
 _ROUTER_RANK = ("the router's gradient rank (<= 32 positions per step = d_model) at the edge of the flat-spectrum "
                 "assumption; `calculus.read_rank` reads r = N, the full fan-out: not derived")
 _SELECTED = ("`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor e^(sigma E max_N) of the "
@@ -250,10 +254,8 @@ MISSES: tuple[Miss, ...] = (
            _SELECTED_TODO)
       for quantity, name in (("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                              *((q, n) for q in ("grad", "param") for n in ("W_gate", "W_up", "W_down")))),
-    Miss("primitive deviations", ("depth_read", "width", "delta", "unembed"), "-0.44 ± 0.020 against 0 (Muon)",
-         "led by its input's change at these widths; Muon's own row crosses its rank reading's crossover at 2x the base "
-         "width, so the dropped-term floor that derives it under Adam (`validate.dropped_term_led`) is not read",
-         "findings 2026-12-03 'A change row led by its input's change is floored at its dropped term'"),
+    *(Miss("primitive deviations", (kind, "width", "delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO)
+      for kind in ("depth_read", "grouped")),
     Miss("primitive deviations", ("delta_rule", None, "delta", "W_out"),
          "-0.6 to -0.7 against the engine's 0",
          "the read's change from its scores lies in the span of the memory's few values, overlapping W_out's rows only "
@@ -268,6 +270,17 @@ MISSES: tuple[Miss, ...] = (
            "Sinkhorn eps reads at depth scale'")
       for quantity, name in (("grad", "A"), ("grad", "W_pre"), ("grad", "S_pre"))),
     # ----- test-side deviations ---------------------------------------------------------------------------------------
+    Miss("transformer width head", ("delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO),
+    Miss("dual crossover caps", ("grouped", "groups", "delta", "W_o"),
+         "-0.26 per doubling of heads at 4-16 heads (Muon -0.15, inside the tolerance), flat past 16; cap 0.4, "
+         "master's band",
+         "a crossover of the case's sizes entering through the embedding's unit-RMS-column step (Muon with only that "
+         "step swapped: -0.23); its cause is open",
+         "findings 2026-10-23 'Steepest descent in the derived norm leaves no width or depth in the lr'", 0.4),
+    Miss("piecewise crossover caps", ("W_up0", "act0", "W_down0"),
+         "slopes -0.4 to -0.55 at widths 32-256; cap 0.6, master's band",
+         "crossed fans along width: the crossed projections' changes fall below the engine's (an open crossover, as "
+         "HDiT's merge)", "todo 'Open questions (not tasks yet)' (HDiT merge / split)", 0.6),
     Miss("piecewise crossover caps", ("b.norm", "b.up", "gelu(b.up)", "b.final", "head"),
          "slopes ~ +0.4 along outer; cap 0.55, master's band", "the start's init still weighs at these widths",
          "none (no todo item or findings entry names it)", 0.55),

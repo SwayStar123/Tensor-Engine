@@ -30,8 +30,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
-from tests import (test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids,
-                   test_unit_crossover_bound as floored)
+from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
@@ -363,9 +362,6 @@ PLANTS = {
         Plant(lambda: _fitted(measured=_cheap, earliest=frozenset({"W_in"})), lambda: _fitted(measured=_cheap),
               raises=ValueError)),
     "tensor_engine.validate:own_bounded": Plant(lambda: _own(True), lambda: _own(False), raises=DerivationError),
-    # an own step carrying 0.13 of its row's energy against one carrying 0.81
-    "tensor_engine.validate:dropped_term_led": Plant(lambda: floored._led(own=0.36), lambda: floored._led(own=0.9),
-                                                     fired=lambda bound: bound is not None),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
     "tensor_engine.validate:law_free": Plant(

@@ -3,24 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-03 — A change row led by its input's change is floored at its dropped term
+## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
-A use's first-step change is its own step plus its input's change through the init weight (and their product). Where
-the derivation drops the latter by a crossover placed only by a unit constant, its amplitude is not derived, so at the
-measured sizes it may lead: the slope then lies between the exponent and the dropped term (under
-`NONCANCELLING_CHANGE_TERMS`), not at the exponent. `validate.dropped_term_led` reads such a row as an upper bound floored
-at the dropped term where its own row (the class's step alone) is decided, two-sided, at the row's exponent and carries
-too little of the row's energy (share x gap > `SMALL_SIZES`); the own row then tests the step (planted lr and init faults
-fail it or the forward row). Measured: the transformer head's own change is flat (0.016, n^0) while its whole change falls
-0.11 -> 0.06 over widths 1-8x (own share 2-7 %). This derives the hand-listed `HEAD_CHANGE` deviations of grouped and
-the transformer's width head in every run, and of depth_read under Adam; DUAL's grouped `W_o` crossover cap along groups
-(own share 5 %); and the ffn-axis transformer's crossed-projection caps (W_up0 floored, the others upper-only). Not
-derived, kept: depth_read's head under Muon
-(-0.44), whose own row crosses its rank reading's crossover at 2x the base width; delta_rule's `W_out` and the zero-init
-branch's readout (O22),
-whose own steps sit at n^-1/2 below their rows' n^0 (the own step is the dropped term, the propagated one leads: a floor
-there would hide the leading claim's miss); the replica router (O21), whose own row is undetermined across its sign
-meeting at widths 64 .. 256.
+A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover
+placed only by a unit constant, the rest may lead at the measured sizes (transformer head: own change flat at 0.016,
+whole change 0.11 -> 0.06 over widths 1-8x). Reading such a row as an upper bound floored at the dropped term (#573,
+#583) is not sound: with terms t_i ~ n^e_i and pairwise correlations rho_ij, the slope of the total is
+sum rho_ij t_i t_j (e_i + e_j) / 2 / |total|^2, a mean of the exponents only if every rho_ij >= 0 is constant over the
+window. Own 1, rest 2 r^-1/2, rho falling from 1 to 0 over one doubling gives slope -0.79 against the floor's -0.5. The
+measured energy share cannot test the premise (|1 - 4.1 r^-1/2| cancels yet stays above the own row at r = 1, 2, 4), and
+a selector reading the data it then judges is uncalibrated. Open: derive how the own/rest correlation scales with width,
+or measure the rest per seed (whole minus own change on one draw) and judge the two terms separately. Until then the
+listings stay (grouped and transformer heads, depth_read's head, DUAL's grouped W_o cap, the ffn-axis crossed caps), as
+does the router's (#572, O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

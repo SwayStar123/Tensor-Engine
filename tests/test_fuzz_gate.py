@@ -63,8 +63,8 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity it judges (`gate.QUANTITIES`) has the engine slope and seed-mean
     slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side and
-    floor the check's and its shift its step-1 reading's crossovers' range on these ratios past its floor
-    (`gate._shift`, `gate._beyond_floor`, `step_reach`)."""
+    floor the check's and its shift its step-1 reading's crossovers' range on these ratios (`gate._shift`,
+    `step_reach`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
@@ -75,7 +75,7 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        shift = gate._shift(gate._beyond_floor(c, reached.get((s.quantity, s.name), ())), RATIOS, s.x)
+        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
         assert (s.engine, s.side, s.shift, s.floor) == (c.engine, c.side, shift, c.floor), (s, c)
         assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
@@ -120,14 +120,14 @@ def test_an_upper_bounds_floor_closes_it_from_below():
 
 
 def test_a_crossover_range_shifts_both_closed_sides_and_the_exponent_stays_tested():
-    """Sinkhorn's read change along width under Adam: its crossovers lower it, so its slope may sit below the exponent
+    """Sinkhorn's head change along width under Adam: its crossovers lower it, so its slope may sit below the exponent
     by their derived range (`SlopeStat.shift`) and stays a point prediction. X is judged beyond that range: inside it
     agrees, a persistent over-statement past it or any under-statement fires, and an unresolved end never agrees."""
     run = next(r for r in gate.case_runs(["sinkhorn"]) if r.name == "sinkhorn/width/adam")
     stats = gate.slopes(run.graph, OPTIMIZERS["adam"], "width", looks=(2,), steps=(1,),
                         **{**run.kwargs, "ratios": (1, 2, 4)})
-    read = next(s for s in stats if s.key == ("delta", "read", 1))
-    assert read.side is None and read.shift[0] < 0 == read.shift[1]
+    head = next(s for s in stats if s.key == ("delta", "head", 1))
+    assert head.side is None and head.shift[0] < 0 == head.shift[1]
     rng = np.random.default_rng(3)
 
     def verdict(offset, shift):

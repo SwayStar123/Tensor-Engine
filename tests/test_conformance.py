@@ -29,11 +29,10 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
-from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
-from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, attnres_graph
+from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
 from tensor_engine.validate import (UPPER_ONLY_EPS, Check, Deviation, conformance, expect, expected_quantities, gate,
                                     measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -80,6 +79,8 @@ DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm g
 CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
+# the transformer width run's known misses (tests/known_misses.py), open below their exponent
+HEAD = tuple(Deviation(quantity, name, UPPER, HEAD_CHANGE) for quantity, name in listed("transformer width head"))
 
 
 class _FixedFactor:
@@ -873,12 +874,12 @@ WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUO
 
 @cache
 def _transformer_width(opt, init_law):
-    """One width run of the transformer, shared by the gate and the head's floor test."""
+    """One width run of the transformer (the head's deviation attached), shared by the gate and the seen tests."""
     checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
-    return tuple(checks)
+    return tuple(expect(checks, HEAD, "width"))
 
 
 # the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
@@ -904,16 +905,9 @@ def test_transformer_width(opt, init_law):
     gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
 
 
-def test_transformer_width_head_change_is_floored_where_its_input_change_leads():
-    """Under the Gaussian law the head's change row is floored at its dropped term in every run
-    (`validate.dropped_term_led`: its own step carries too little of its energy), and the floor is used: in some run
-    the two-sided reading at its exponent fails it."""
-    heads = [next(c for c in _transformer_width(opt, "gaussian") if (c.quantity, c.name) == ("delta", "unembed"))
-             for opt in WIDTH_OPTIMIZERS]
-    assert all(c.bound is not None and c.bound.stated is UNIT_CROSSOVER_CONSTANT for c in heads), heads
-    levels = [validate.ERROR_RATE / validate.n_tests(_transformer_width(opt, "gaussian")) for opt in WIDTH_OPTIMIZERS]
-    assert any(gate([replace(c, bound=None, floor=None)], TRANSFORMER_SIZES, level)[0]
-               for c, level in zip(heads, levels)), heads
+def test_transformer_width_head_change_is_seen():
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
+    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -1563,7 +1557,7 @@ def test_only_a_derived_offset_is_spared_being_seen_and_only_where_its_premise_i
 
 def test_a_bounded_deviation_is_gated_on_both_sides():
     """An offset gates two-sided around engine + offset (the lookup's -1/2, the use mean's); a cap gates the open side
-    at the cap (the piecewise crossovers): each fires beyond its edge plus k se, on either side."""
+    at the cap (the piecewise, dual crossovers): each fires beyond its edge plus k se, on either side."""
     k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     offset = Deviation("forward", "x", UPPER, "a known offset", offset=-0.5)
     cap = Deviation("forward", "x", LOWER, "a capped rise", cap=0.55)
@@ -1781,7 +1775,7 @@ def test_a_bounded_deviation_fires_beyond_its_offset():
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations_for(ADAM.name), "compression")
+                    case.deviations(), "compression")
     fired = _fired(checks, case.allowance, "param   pooled_bias ")
     assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
 
@@ -2599,17 +2593,6 @@ def _loosened(kind, rule, sign, axis, base_d) -> set[tuple[str, str]]:
     return outputs if outputs and all(key in found and found[key].side == side for key in outputs) else set()
 
 
-_expect = validate.expect
-
-
-def _redundant(dev, checks) -> bool:
-    """Whether a bound of ``checks`` opens ``dev``'s side of its row; never a parameter's, which `expect` copies onto
-    its damped row (a collision there still raises)."""
-    return dev.quantity != "param" and not dev.derived and any(
-        (c.quantity, c.name) == (dev.quantity, dev.name) and c.bound is not None and c.bound.side == dev.side
-        for c in checks)
-
-
 def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     """Whether this run detects the shifted rule, and any unexplained silence. Bypass the separately tested
     homogeneity guard on certified forward rules so the numerical detector runs."""
@@ -2618,10 +2601,6 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
         if rule == "forward" and kind in CERTIFIED_FORWARD:
             patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
-        # a listing the mutant's derivation bounds on its side is refused by `expect`: the row is gated as the bound
-        # alone, as the mutant's derivation would be in production
-        patch.setattr(validate, "expect", lambda checks, deviations, axis: _expect(
-            checks, [dev for dev in deviations if not _redundant(dev, checks)], axis))
         try:
             checks, d = _recorded(measure)
         except DerivationError:

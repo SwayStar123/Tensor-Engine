@@ -191,15 +191,6 @@ def _shift(reached, ratios, x) -> tuple[float, float]:
     return -math.inf if directions != {crossover.RAISES} else 0.0, math.inf if directions != {crossover.LOWERS} else 0.0
 
 
-def _beyond_floor(check, reached) -> list:
-    """The crossovers moving ``check``'s slope past its bounds: a floor at its dropped term
-    (`validate.dropped_term_led`) already spans its own rule's unit-located ones."""
-    if check.bound is None or check.bound.stated is not crossover.UNIT_CROSSOVER_CONSTANT:
-        return list(reached)
-    return [r for r in reached if not (r.crossover.unit_located
-                                       and (r.crossover.tensor, r.crossover.quantity) == (check.name, "delta"))]
-
-
 def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, steps, gradient_scale, measure_kwargs,
                     nulls) -> dict[int, _Block]:
     """{step: its block} of each of ``steps``, from one run (`validate.measure`); ``reached``: {step: its crossovers
@@ -208,21 +199,18 @@ def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, st
     for step, (_, rules, data, executed) in validate.measure(graph, optimizer, axis, ratios, **{
             **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": tuple(steps), "derivation": d,
             "nulls": nulls}).items():
-        # the own rows are read, not judged: a change row's floor tests its step on them (`validate.dropped_term_led`)
-        data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in (*QUANTITIES, "own")}
+        data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
                                         for r, by_key in data.items()})
         checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data,
                                                                      gradient_scale, executed, step=step,
                                                                      left_out=frozenset(rejected))}
-        compared = {key for key, c in checks.items() if c.undetermined is None and key[0] in QUANTITIES}
+        compared = {key for key, c in checks.items() if c.undetermined is None}
         values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
         skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
-                   for key in data[ratios[0]] if key[0] in QUANTITIES and key not in compared}
-        judged = {key: (checks[key].engine, checks[key].side,
-                        _shift(_beyond_floor(checks[key], reached[step].get(key, ())), ratios, executed.x),
+                   for key in data[ratios[0]] if key not in compared}
+        judged = {key: (checks[key].engine, checks[key].side, _shift(reached[step].get(key, ()), ratios, executed.x),
                         checks[key].floor) for key in compared}
-        out[step] = _Block(len(seeds), values, judged, executed.x,
-                           {k: v for k, v in rejected.items() if k[0] in QUANTITIES}, skipped, executed.nulls,
+        out[step] = _Block(len(seeds), values, judged, executed.x, rejected, skipped, executed.nulls,
                            executed.varying)
     return out
 
@@ -557,10 +545,11 @@ def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[
     for case, identities in case_run_groups(cases, sorted(cases if kinds is None else kinds)):
         kwargs = {k: v for k, v in case.kwargs if k != "seeds"}
         ratios = extended(kwargs.pop("ratios", (1, 2, 4)))
+        expected = frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
+                             for dev in case.deviations())
         misses = {m.axis: m.why for m in case.misses}
-        runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset},
-                     frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
-                               for dev in case.deviations_for(opt)), misses.get(axis))
+        runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset}, expected,
+                     misses.get(axis))
                  for kind, axis, opt in identities]
     return runs
 

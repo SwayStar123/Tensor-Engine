@@ -16,8 +16,10 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
-from tensor_engine.validate import UPPER_ONLY_EPS, conformance, expect, off
+from tensor_engine.bounds import UPPER
+from tensor_engine.validate import UPPER_ONLY_EPS, Deviation, conformance, expect, off, stale
 from tests import references as ref
+from tests.known_misses import listed
 from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
 
 STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
@@ -282,6 +284,12 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 
 
+CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
+             "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
+             "exponent`, findings 2026-10-23)")
+# the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon): (kind, axis,
+# quantity, name) -> its cap, measured, not derived (tests/known_misses.py)
+CROSSOVER_CAPS = listed("dual crossover caps")
 # the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
 # subleading term
 SETTLED_SIZES = 0.1
@@ -310,10 +318,13 @@ def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
-    deviations, open on their side). The only rows without an exponent are the run's exempt ones (`_exempt`), and the
-    damped rows whose step crosses (`damped_crossed`) or whose eps an upper-only gradient sizes; a control run at fewer
-    tokens per step, where none is exempt (`_clean_shape`), measures the exempt rows and they pass."""
+    deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
+    seen in its runs. The only rows without an exponent are the run's exempt ones (`_exempt`), and the damped rows whose
+    step crosses (`damped_crossed`) or whose eps an upper-only gradient sizes; a control run at fewer tokens per step,
+    where none is exempt (`_clean_shape`), measures the exempt rows and they pass."""
     case = conformance_cases()[kind]
+    own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
+                for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
     derived, derive = [], validate.derive_for
 
     def record(*args, **kwargs):        # the derivation each run compares with
@@ -323,25 +334,28 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
 
     def run(kwargs: dict) -> tuple:
         before = len(derived)
-        checks = expect(conformance(case.graph(), DUAL, axis, **kwargs), case.deviations_for(DUAL.name), axis)
+        checks = expect(conformance(case.graph(), DUAL, axis, **kwargs), case.deviations() + own, axis)
         assert len(derived) == before + 1       # the one derivation this run compares with
         return derived[-1], checks
+    runs = []
     for axis in case.axes:
         ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
         d, checks = run(dict(case.kwargs))
+        runs.append(checks)
         exempt = _exempt(d, case.graph(), axis, ratios)
-        open_rows = {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
+        open_rows = {(c.quantity, c.name): c.undetermined for c in runs[-1] if c.undetermined is not None}
         assert {key for key in open_rows if key[0] != "damped"} == exempt
         # a damped row is open where its step crosses, or where its eps is sized on an upper-only gradient (`_checks`)
         crossed = damped_crossed(d, DUAL, axis, ratios)
         assert crossed <= open_rows.keys() and all(key in crossed or why.startswith(UPPER_ONLY_EPS)
                                                    for key, why in open_rows.items() if key[0] == "damped")
-        assert off([c for c in checks if c.undetermined is None], case.allowance) == []
+        assert off([c for c in runs[-1] if c.undetermined is None], case.allowance) == []
         if exempt:
             control_d, control = run(_clean_shape(case.graph(), dict(case.kwargs), axis, ratios))
             assert not _exempt(control_d, case.graph(), axis, ratios)
             rows = [c for c in control if (c.quantity, c.name) in exempt]
             assert {(c.quantity, c.name) for c in rows} == exempt and off(rows, case.allowance) == []
+    assert stale(runs, own, case.allowance) == []
 
 
 @pytest.mark.slow

@@ -46,9 +46,9 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, NONCANCELLING_CHANGE_TERMS,
-                          SMALL_POLAR_RETRACTION, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw,
-                          GradientScale, SpectralProbe, Stated, Structure)
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
+                          Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
@@ -56,7 +56,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
                      UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
+from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -195,8 +195,7 @@ def t_isf(q: float, df: float) -> float:
 class Deviation:
     """A known deviation of a measured slope that no derived bound (`bounds`) allows: open on ``side`` in every run of
     its case or test (UPPER: below the exponent, LOWER: above), its closed side gated as a bound's, and seen (beyond the
-    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis; ``optimizer``: only
-    in runs under that optimizer (`ConformanceCase.deviations_for`). ``rests_on``: only
+    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis. ``rests_on``: only
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
@@ -208,7 +207,6 @@ class Deviation:
     side: str
     why: str
     axis: str | None = None
-    optimizer: str | None = None
     rests_on: Stated | None = None
     offset: float | None = None
     cap: float | None = None
@@ -566,11 +564,7 @@ class ConformanceCase:
         checks = conformance(graph, optimizer, axis, allowance=self.allowance, **kwargs)
         if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
-        return expect(checks, self.deviations_for(optimizer.name), axis)
-
-    def deviations_for(self, optimizer: str) -> tuple[Deviation, ...]:
-        """The deviations of a run under ``optimizer`` (`Deviation.optimizer`)."""
-        return tuple(d for d in self.deviations() if d.optimizer in (None, optimizer))
+        return expect(checks, self.deviations(), axis)
 
 
 # A stated margin over a need measured on one seed set, not derived: the need scales with the slopes' variance, whose
@@ -2452,13 +2446,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
                             unmeasured=unmeasured))
-    # a two-sided change row led by its dropped term is floored there, where its own row tests its own step
-    own_rows = {c.name: c for c in checks if isinstance(c, Check) and c.quantity == "own"}
-    for i, c in enumerate(checks):
-        if isinstance(c, Check) and c.quantity == "delta" and c.undetermined is None and c.bound is None and (
-                led := dropped_term_led(changes, c.name, changes.delta[c.name], axis, ratios, step, data, own_rows)):
-            checks[i] = replace(c, bound=led, floor=engine_slope(led.floor, axis, ratios),
-                                stated=tuple(dict.fromkeys((*c.stated, NONCANCELLING_CHANGE_TERMS))))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
@@ -2519,34 +2506,6 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
     if undetermined := [b.why for b in leading if b.side == UNDETERMINED]:
         raise DerivationError(f"{name}: its leading use's bound is undetermined: {undetermined}")
     return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings
-
-
-def dropped_term_led(d: Derivation, name: str, m, axis: str, ratios, step: int, data: Mapping,
-                     own_rows: Mapping[str, Check]) -> Bound | None:
-    """The bound parameter use ``name``'s first-step change row (exponent ``m`` in reading ``d``) carries where its
-    rule's crossovers placed only by a unit constant (`Crossover.unit_located`) are measured on their dropped side.
-    Premise (`assumptions.NONCANCELLING_CHANGE_TERMS`): the row is its class's own step alone (``data``'s own row, of
-    exponent ``m``) plus a rest led by the dropped terms, not anticorrelated with it. Its slope is then ``m`` less the
-    gap times the rest's share, at most its energy share 1 - own^2 / delta^2: between ``m`` and the lowest dropped
-    term. Where share x gap (the largest over ``ratios``) exceeds `SMALL_SIZES`, an upper bound floored there; the
-    threshold only picks where the weaker reading is needed. None unless the own row (``own_rows``) is decided,
-    two-sided and at ``m``, the weight has one use, ``step`` is the first and the crossovers share one leading term."""
-    op = d.graph.tensors[name].producer
-    own = None if op is None or op.param is None else own_rows.get(op.param.name)
-    if (step != 1 or own is None or own.undetermined is not None or own.bound is not None or not is_mono(m)
-            or own.engine != float(m.get(axis)) or len(param_uses(d.graph, op.param.name)) != 1):
-        return None
-    found = [c for c in d.crossovers_along(axis, step=step).get(("delta", name), ())
-             if (c.tensor, c.quantity) == (name, "delta") and c.unit_located]
-    if len({c.leading for c in found}) != 1:
-        return None
-    gap, key = found[0].leading - min(c.dropped for c in found), ("own", op.param.name)
-    rest = max(1.0 - np.mean(np.square(data[r][key])) / np.mean(np.square(data[r]["delta", name])) for r in ratios)
-    if rest * gap <= SMALL_SIZES:
-        return None
-    return Bound(UPPER, f"its own step carries {1.0 - rest:.2f} of its energy at the least, so its dropped terms may "
-                        f"lead (floored at the lowest): {'; '.join(map(str, found))}",
-                 UNIT_CROSSOVER_CONSTANT, m + Mono.of(**{axis: -gap}))
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,

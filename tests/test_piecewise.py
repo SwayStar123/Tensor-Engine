@@ -19,7 +19,6 @@ from tensor_engine.bound_types import lower
 from tensor_engine.bounds import LOWER, UPPER, bounds
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
-from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT
 from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
                                            slow_stream, transformer, two_stage_stack)
 from tensor_engine.primitives.route import moe_block
@@ -893,9 +892,9 @@ TRANSFORMER = {"vocab": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 3
 def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_jointly():
     """d_ff on its own axis ``ffn``: W_up and W_down are crossed fans, their inits the joint min(fan_in^-1/2,
     fan_out^1/2 / fan_in). Executed (Adam): along ``ffn`` every forward and change conforms; along width the crossed
-    projections' forwards conform and their changes, falling below the engine's at widths 32-256, are upper bounds:
-    resting on upper_only terms, or floored at their dropped term where their input's change leads
-    (`validate.dropped_term_led`); no deviation is declared."""
+    projections' forwards conform but their changes fall (slopes -0.4 to -0.55 at widths 32-256), as HDiT's merge
+    does (its open crossover, docs/todo.md); the derivation marks some of those changes upper bounds itself (they rest on
+    upper_only terms), and only the others are declared."""
     d = derive_for(transformer(n_layers=1, ff_axis=True), ADAM)
     assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
@@ -904,10 +903,12 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     names = ("W_up0", "act0", "W_down0")
     marked = {name for (quantity, name), bound in bounds(gate.derivation, gate.derivation, "width", None).items()
               if quantity == "delta" and bound.side == UPPER}
+    crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
+                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
+                    for name in names if name not in marked)
+    assert crossed
     gate("ffn")
-    floored = {c.name for c in gate("width") if c.quantity == "delta" and c.bound is not None
-               and c.bound.side == UPPER and c.bound.stated is UNIT_CROSSOVER_CONSTANT}
-    assert floored and set(names) <= marked | floored, (marked, floored)
+    assert validate.stale([gate("width", deviations=crossed)], crossed, STACK_SIZES) == []
 
 
 TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}
