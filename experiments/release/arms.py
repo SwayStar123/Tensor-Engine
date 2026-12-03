@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -38,7 +39,7 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
 from tensor_engine.torch_optim import ENGINE_OBJECT_KEYS
-from tensor_engine.validate import UserModule, module_conformance, premise_readings
+from tensor_engine.validate import UserModule, module_conformance, premise_readings, premised_locations
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
@@ -64,10 +65,22 @@ def construct(cfg, *, fast=True, indexer_loss=False):
     )
 
 
-def initialize(cfg, model, data=None):
+def run_model(cfg):
+    """``cfg``'s model as the trainer builds it (`construct`)."""
+    return construct(cfg, fast=not cfg.dense_moe_benchmark, indexer_loss=cfg.arch == "deepseek")
+
+
+def autocast(device):
+    """The context the trainer runs every forward in: BF16 autocast on CUDA, none elsewhere."""
+    return torch.autocast("cuda", dtype=torch.bfloat16, enabled=torch.device(device).type == "cuda")
+
+
+def initialize(cfg, model, data=None, device="cpu"):
+    """Initialise ``model`` for ``cfg``'s arm. An engine arm's rules apply only where `premises_confirmed` (on
+    ``data``, executed on ``device``) holds the premises their locations rest on; its scope is ``premise_evidence``."""
     from experiments.nested_init import nest_    # nested_init uses this module's init stds
-    info = {}
     if cfg.arm in {"sp", "mup"}:
+        info = {}
         shapes = ordinary_shapes(cfg)
         with torch.no_grad():
             for name, parameter in model.named_parameters():
@@ -78,40 +91,85 @@ def initialize(cfg, model, data=None):
         if cfg.nested_init:
             nest_(cfg, model, info)
         return info
+    confirmed, reference_confirmed, evidence, drawn = premises_confirmed(cfg, model, data, device)
+    info = _draw(cfg, model, confirmed)
+    if _digest(model) != drawn:
+        raise RuntimeError("the premises were read on another draw than the run's")
+    return {**info, "reference_confirmed": reference_confirmed, "premise_evidence": evidence}
+
+
+def _draw(cfg, model, confirmed):
+    """``model`` initialised (nested where ``cfg`` says) and multiplied for ``cfg``'s target, its rules applied where
+    ``confirmed`` holds their premises (they gate, setting no value: a draw is the same under any); its info."""
+    from experiments.nested_init import nest_
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    confirmed = premises_confirmed(cfg, scale, data)
     with reference_executors(model):
         traced.init_(model, rules, scale, confirmed=confirmed)
-    info = {
-        "traced": traced,
-        "derivation": derivation,
-        "rules": rules,
-        "stated": [str(item) for item in derivation.stated],
-        "confirmed": confirmed,
-        "reference_confirmed": premises_confirmed(cfg, tuned_scale(cfg), data),
-    }
+    info = {"traced": traced, "derivation": derivation, "rules": rules,
+            "stated": [str(item) for item in derivation.stated], "confirmed": confirmed}
     if cfg.nested_init:
         nest_(cfg, model, info)
     with reference_executors(model):
-        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
-                                 seq_len=cfg.seq, confirmed=confirmed)
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
+                                 derivation=derivation, seq_len=cfg.seq, confirmed=confirmed)
     return info
 
 
-def premises_confirmed(cfg, scale, data=None) -> frozenset[str]:
-    """The premises the engine's located crossovers rest on that hold at ``scale``'s build (`validate.premise_readings`
-    on the traced builder), read on ``data`` (token windows of the run's data, (sequences, seq)); without it on the
+def _digest(model) -> str:
+    """A digest of ``model``'s parameters and buffers."""
+    found = hashlib.sha256()
+    for name, value in sorted(model.state_dict().items()):
+        found.update(name.encode())
+        found.update(value.detach().cpu().contiguous().view(-1).view(torch.uint8).numpy().tobytes())
+    return found.hexdigest()
+
+
+def premises_confirmed(cfg, model, data=None, device="cpu") -> tuple[frozenset[str], frozenset[str], str, str]:
+    """(the premises the engine's located crossovers rest on that hold for this run, those holding for its reference
+    build, the scope of that evidence, the digest of the draw it read). Read (`validate.premise_readings`) at init on
+    the run's own draw: a copy of the constructed ``model`` drawn as `initialize` draws it at ``cfg``'s seed (the
+    global RNG left as it was, so the run draws the same: `initialize` checks the digest), and a base value's premise
+    also on the base build drawn so at the same seed; the reference's on its build so drawn. Read on ``data`` (the
+    run's first windows, (sequences, seq)), executed on ``device`` under the trainer's `autocast`; without data on the
     traced example, which is no data law: only ops whose inputs are law-free are read. One refuted or unread is not
     confirmed, so the rules resting on it refuse there, naming its location's premises."""
-    traced, derivation, rules = engine(cfg)
+    with torch.random.fork_rng(devices=[]):
+        traced, derivation, rules = engine(cfg)
     builder, example = _builders(_engine_key(cfg))
-    at = {axis: size for axis, size in scale.items() if axis in traced.build_axes}
-    module = UserModule(builder, example if data is None else lambda _: (data,), traced, derivation, rules,
-                        inputs_are_data=data is not None, scale=at)
-    readings = premise_readings(module, replace(module, scale=None))
-    return frozenset().union(*(reading.held for reading in readings.values()))
+    every = frozenset(op.output.name for found in premised_locations(derivation).values() for op in found)
+    base = {axis: traced.bases.get(axis, size) if axis in traced.build_axes else size
+            for axis, size in tuned_scale(cfg).items()}
+    drawn = {}
+
+    def reading(scale):
+        """The run's draw at ``scale`` as a checked module (``model`` itself at the run's own)."""
+        key = tuple(sorted(scale.items()))
+        if key not in drawn:
+            at_cfg = replace(cfg, **{SCALE_FIELDS[axis]: size for axis, size in scale.items()})
+            with torch.random.fork_rng(devices=[]):
+                instance = copy.deepcopy(model) if scale == target_scale(cfg) else run_model(at_cfg)
+                _draw(at_cfg, instance, every)
+            drawn[key] = (_digest(instance), UserModule(
+                builder, example if data is None else lambda _: (data,), traced, derivation, rules, device=str(device),
+                inputs_are_data=data is not None, scale={axis: size for axis, size in scale.items()
+                                                         if axis in traced.build_axes},
+                instance=instance.to(device), execution=lambda: autocast(device)))
+        return drawn[key][1]
+
+    def held(scale):
+        with reference_executors(reading(scale).instance), reference_executors(reading(base).instance):
+            readings = premise_readings(reading(scale), reading(base), seeds=1)
+        return frozenset().union(*(found.held for found in readings.values()))
+    confirmed, reference_confirmed = held(target_scale(cfg)), held(tuned_scale(cfg))
+    windows = ("the traced example (no data law: law-free ops only)" if data is None else
+               f"the run's first {len(data)} training windows in its order")
+    evidence = (f"at init, on {windows}, executed on {device}"
+                f"{' under BF16 autocast' if torch.device(device).type == 'cuda' else ''}: this run's draw (seed "
+                f"{cfg.seed}{', nested' if cfg.nested_init else ''}) at {target_scale(cfg)}, base values also on the "
+                f"base build {base} drawn at that seed, the reference's on {tuned_scale(cfg)}")
+    return confirmed, reference_confirmed, evidence, drawn[tuple(sorted(target_scale(cfg).items()))][0]
 
 
 @contextlib.contextmanager

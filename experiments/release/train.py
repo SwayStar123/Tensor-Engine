@@ -182,9 +182,7 @@ def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world, s
                 [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
             )
             values = torch.from_numpy(values).to(device)
-            with torch.autocast(
-                "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
-            ):
+            with arms.autocast(device):
                 logits = model(values[:, :-1])
                 loss = F.cross_entropy(
                     logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum"
@@ -456,14 +454,11 @@ def main(path):
             f"run needs {steps * cfg.batch_seqs} windows but only {train.windows(cfg.seq)} exist"
         )
     order = Order(train.windows(cfg.seq), cfg.seed)
-    model = arms.construct(
-        cfg,
-        fast=not cfg.dense_moe_benchmark,
-        indexer_loss=cfg.arch == "deepseek",
-    )
-    # the premise checks read the run's first windows in its order (`arms.premises_confirmed`)
-    data = torch.from_numpy(np.stack([train.window(order.index(k), cfg.seq)[:-1] for k in range(arms.TRACE_BATCH)]))
-    info = arms.initialize(cfg, model, data)
+    model = arms.run_model(cfg)
+    # an engine arm's premise checks read the run's first windows in its order (`arms.premises_confirmed`)
+    data = None if cfg.arm in {"sp", "mup"} else torch.from_numpy(np.stack(
+        [train.window(order.index(k), cfg.seq)[:-1] for k in range(min(arms.TRACE_BATCH, train.windows(cfg.seq)))]))
+    info = arms.initialize(cfg, model, data, device)
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
@@ -546,7 +541,7 @@ def main(path):
                 "world": world,
                 "parallel_runtime": cfg.parallel if world > 1 else "single",
                 "engine": {
-                    key: info[key] for key in ("stated", "groups") if key in info
+                    key: info[key] for key in ("stated", "groups", "premise_evidence") if key in info
                 },
                 "resumed_from": start_step or None,
                 "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
@@ -584,9 +579,7 @@ def main(path):
                 )
                 with (
                     sync,
-                    torch.autocast(
-                        "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
-                    ),
+                    arms.autocast(device),
                 ):
                     logits = model(inputs)
                     loss, indexer_terms = training_loss(model, logits, targets)

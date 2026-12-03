@@ -36,10 +36,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import cache, cached_property, partial, reduce
 from types import MappingProxyType
-from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
+from typing import Callable, Collection, ContextManager, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
@@ -60,8 +60,8 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR, Crossover
-from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
-from .graph import Graph, Op
+from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved
+from .graph import Dim, Graph, Op
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
@@ -1028,7 +1028,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
     from .counts import on_sequence
-    from .graph import Dim, count_value
+    from .graph import count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
         if not on_sequence(graph, x):
@@ -4449,7 +4449,9 @@ class UserModule:
     ``inputs_are_data`` as `ShippedModel`'s. Off the base, as `module_conformance` runs its sizes, its rules and
     factors run past every crossover (executing there is the check), its nodes must correspond to the base build's,
     and no gradient is read (its objective is seeded at the base); a check of the base build (`floor_branch`) reads an
-    unscaled one."""
+    unscaled one. ``instance``: one module already initialised and multiplied as a run executes it, read in place at
+    seed 0 (its modes changed) instead of fresh instances; ``execution``: the context its forward runs in (a run's
+    autocast)."""
     build: Callable
     example: Callable
     traced: object
@@ -4460,6 +4462,8 @@ class UserModule:
     inputs_are_data: bool = False
     data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
     scale: Mapping[str, float] | None = None
+    instance: torch.nn.Module | None = None
+    execution: Callable[[], ContextManager] = nullcontext
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -4570,13 +4574,19 @@ class UserModule:
         (`_checked_mode`)."""
         if backward and self.ratios:
             return "a gradient is read at the base build only: the objective is seeded there"
+        if self.instance is not None and seed:
+            raise ValueError(f"an instance is one draw, read at seed 0, not {seed}")
         layout = self._base_layout          # built before seeding: its draws are no part of this seed's
         with _rng_kept(), _held_multipliers():
             torch.manual_seed(seed)
             d, rules = self._run
             try:
-                model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
-                                             rules, self._at, self.device, self.init_law)
+                if self.instance is None:
+                    model, inputs = _initialised(self._build(self._at).to(self.device), self.example, self.traced, d,
+                                                 rules, self._at, self.device, self.init_law)
+                else:
+                    model = self.instance
+                    inputs = tuple(x.to(self.device) if isinstance(x, torch.Tensor) else x for x in self.example(model))
                 if dtype is not None:
                     model = model.to(dtype)
                     inputs = tuple(x.to(dtype) if isinstance(x, torch.Tensor) and x.is_floating_point() else x
@@ -4593,7 +4603,7 @@ class UserModule:
             except (FrontendError, UnsupportedMeasurementError) as error:
                 return f"the build at seed {seed} is refused: {error}"
             recorder = _ModuleRecorder(graph, self.traced, keep_values=backward)
-            with torch.set_grad_enabled(backward):
+            with torch.set_grad_enabled(backward), self.execution():
                 recorder.run(*inputs)
             if backward:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
@@ -4870,10 +4880,14 @@ def premised_locations(d: Derivation) -> dict[Op, list[Op]]:
 
 
 def _premised(d: Derivation) -> dict[Op, list[Premise]]:
-    """Per floored divisor whose crossover location is premised, its premises (`primitives.base.lower_premises`)."""
+    """Per floored divisor whose crossover location rests on premises, those its rules read
+    (`parameterization.inherited_premises`: its own and the upstream divisors' it is clipped to)."""
     ops = {op.output.name: op for op in d.graph.ops}
-    return {ops[c.tensor]: sorted(lower_premises(ops[c.tensor], d.graph))
-            for cs in d.crossovers.values() for c in cs if c.premised}
+    found: dict[Op, set] = {}
+    for c, premises in inherited_premises(d).items():
+        if premises:
+            found.setdefault(ops[c.tensor], set()).update(premises)
+    return {op: sorted(premises) for op, premises in found.items()}
 
 
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
@@ -4890,8 +4904,8 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.sinkhorn_logits_bounded` checked on the base build, which the premise is about (the base value it
-    places a location from is the base build's): per Sinkhorn it names, each seed's ratio of its derived bound H* to
+    """`assumptions.sinkhorn_logits_bounded` checked at the build ``model`` executes (`premise_readings` reads it at the
+    base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of its derived bound H* to
     the largest executed |logit| (inf for zero logits), then the stream values its premise places (`_premised_values`):
     held where every one is at least 1; ``failures`` names the side that fails. A non-finite logit raises."""
     graph = model.derivation.graph
@@ -4905,7 +4919,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
         if not math.isfinite(largest):
             raise FloatingPointError(f"{op.output.name}: a non-finite logit at init")
         return bounds[op] / largest if largest else math.inf
-    logits = _on_base_build(model, list(bounds), margin, seeds, first_seed)
+    logits = _on_build(model, list(bounds), margin, seeds, first_seed)
     values = _premised_values(model, SINKHORN_RANGE_CHECK, seeds, first_seed)
     unmeasured = {**values.unmeasured, **logits.unmeasured}
     read = [name for name in logits.margins if name not in unmeasured]
@@ -4920,8 +4934,8 @@ sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
 def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.pool_output_floored` checked on the base build: per pool it names, its premised output value held
-    as executed (`_premised_values`)."""
+    """`assumptions.pool_output_floored` checked at the build ``model`` executes (as `sinkhorn_logit_range`): per pool
+    it names, its premised output value held as executed (`_premised_values`)."""
     return _premised_values(model, POOL_OUTPUT_CHECK, seeds, first_seed)
 
 
@@ -4935,25 +4949,49 @@ PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RAN
 
 def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
                      seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
-    """Per check a premised location of ``model``'s derivation names (`_premised`), its reading on the build its
-    premise is about: ``model``'s, or ``base`` (the base build; None: ``model``'s) for a base value's. Their held
-    sites are what ``model``'s build may pass as ``confirmed`` (`parameterization.require_branch`)."""
+    """Per check a premised location of ``model``'s derivation names (`_premised`), its reading at ``model``'s build,
+    and, for a base value's (`PREMISE_READINGS`), also at ``base`` (the base build, which places the location; None:
+    ``model``'s is it): a site holds only where it holds at both. Their held sites are what ``model``'s build may pass
+    as ``confirmed`` (`parameterization.require_branch`)."""
     checks = sorted({p.check for found in _premised(model.derivation).values() for p in found})
-    return {check: PREMISE_READINGS[check][0](base if base is not None and PREMISE_READINGS[check][1] else model,
-                                              seeds=seeds,
-                                              first_seed=first_seed) for check in checks}
+    out = {}
+    for check in checks:
+        read, on_base = PREMISE_READINGS[check]
+        found = read(model, seeds=seeds, first_seed=first_seed)
+        out[check] = _both(read(base, seeds=seeds, first_seed=first_seed), found) \
+            if on_base and base is not None and base is not model else found
+    return out
+
+
+def _both(at_base: CheckReading, at_build: CheckReading) -> CheckReading:
+    """One reading of a premise from its readings at the base build and at the build applying its location: each
+    site's margins from both, unmeasured, partial or failing where either is, named by build."""
+    def named(part: str) -> dict[str, str]:
+        found = {}
+        for where, reading in (("base build", at_base), ("target build", at_build)):
+            for site, why in getattr(reading, part).items():
+                found[site] = f"{found[site]}; " if site in found else ""
+                found[site] += f"{where}: {why}"
+        return found
+    sites = set(at_base.margins) | set(at_build.margins)
+    return CheckReading({site: at_base.margins.get(site, ()) + at_build.margins.get(site, ()) for site in sites},
+                        named("unmeasured"), named("partial"), named("failures"))
 
 
 def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckReading:
     """Per source of a ``check`` premise a location rests on, each seed's smallest ratio, over every tensor introducing
-    it (its `premised_base` rests on it, no input of its producer's does) at each execution on the base build, of the
-    executed RMS to that premised value, and of the RMS of the mean over the dims the reading keeps a mean over (its
-    ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the tensor's first
-    consumer; one with no consumer, or a mean over a dim its layout does not place, is unmeasured; an execution of
-    another rank than its layout refutes (NaN)."""
+    it (its `premised_base` rests on it, no input of its producer's does) at each execution at the build ``model``
+    executes, of the executed RMS to its premised value (off the base build moved there by the tensor's derived
+    forward exponent, the location's own extrapolation), and of the RMS of the mean over the dims the reading keeps a
+    mean over (its ``mean_over``): at least 1, the value the location is placed from held as executed. Read at the
+    tensor's first consumer. Unmeasured: one with no consumer, a mean over a dim its layout does not place, or over
+    an executed axis not of that dim's size or sharing it with another feature axis (a swap of equal-sized axes keeps
+    rank and shape, so only a unique size identifies it), or a value with no single factor to the build. An execution of
+    another rank than its layout, or a non-finite one, refutes (NaN)."""
     graph = model.derivation.graph
+    ratios = getattr(model, "ratios", {})
     sources = sorted({p for found in _premised(model.derivation).values() for p in found if p.check == check})
-    reads: dict = {p.source: {} for p in sources}     # source -> consumer -> (input index, value, layout, mean axes)
+    reads: dict = {p.source: {} for p in sources}     # source -> consumer -> (input index, value, rank, mean axes)
     unmeasured: dict[str, str] = {}
     for t in graph.tensors.values():
         base = premised_base(t, graph)
@@ -4961,24 +4999,38 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
             p for x in t.producer.inputs if (b := premised_base(x, graph)) is not None for p in b.premises}
         for p in set(sources) & (set() if base is None else base.premises) - upstream:
             consumer = next((op for op in graph.ops if t in op.inputs), None)
-            layout = layout_of(t) or ("batch", "positions", *t.dims)
-            if consumer is None or (missing := [d.name for d in base.mean_over if d not in layout]):
-                unmeasured[p.source] = (f"{t.name}: no op reads it" if consumer is None else
-                                        f"{t.name}: its layout places no axis of {', '.join(missing)}")
+            layout = layout_of(t) or ("batch", "positions", *t.dims)     # the executor's (`layout_of`)
+            exponent = model.derivation.forward[t.name]
+            why = (f"{t.name}: no op reads it" if consumer is None else
+                   f"{t.name}: its layout places no axis of {', '.join(d.name for d in base.mean_over)}"
+                   if not set(base.mean_over) <= set(layout) else None)
+            try:
+                value = moved(exponent, {axis: ratios.get(axis, 1) for axis in exponent.axes}, t.name, base.value)
+            except OpenBranchConstants as error:
+                why = why or f"{t.name}: {error}"
+            if why is not None:
+                unmeasured[p.source] = why
                 continue
-            axes = tuple(layout.index(d) for d in base.mean_over)
-            reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), base.value, len(layout), axes))
+            means = tuple((layout.index(d), model.dim_size(d)) for d in base.mean_over)
+            features = tuple(k for k, d in enumerate(layout) if isinstance(d, Dim))
+            reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), value, len(layout), means,
+                                                             features))
     margins: dict[str, tuple[float, ...]] = {}
     for source, found in reads.items():
-        def margin(op, xs, found=found) -> float:
+        def margin(op, xs, found=found) -> float | str:
             ratios = []
-            for i, value, rank, axes in found[op]:
+            for i, value, rank, means, features in found[op]:
                 x = xs[i].double()
-                if x.ndim != rank:
+                if x.ndim != rank or not bool(x.isfinite().all()):
                     return math.nan
+                sizes = [x.shape[k] for k in features]
+                if unverified := [k for k, size in means if x.shape[k] != size or sizes.count(size) != 1]:
+                    return (f"{op.inputs[i].name}: its axis {unverified[0]} of {tuple(x.shape)} is not identified as "
+                            "the one its mean is over (another feature axis of its size could be swapped with it)")
+                axes = tuple(k for k, _ in means)
                 ratios += [y.pow(2).mean().sqrt().item() / value for y in (x, *((x.mean(dim=axes),) if axes else ()))]
             return math.nan if any(map(math.isnan, ratios)) else min(ratios)    # a NaN refutes; min() would skip it
-        by_op = _on_base_build(model, list(found), margin, seeds, first_seed)
+        by_op = _on_build(model, list(found), margin, seeds, first_seed)
         if by_op.unmeasured:
             unmeasured.setdefault(source, "; ".join(f"{op}: {why}" for op, why in by_op.unmeasured.items()))
         elif source not in unmeasured:
@@ -4986,17 +5038,19 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     return CheckReading(margins, unmeasured)
 
 
-def _on_base_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
-    """Per op of ``ops``, each seed's ``margin(op, inputs)`` over its executions at the base build. Unmeasured: one
-    ``model`` executes at another build (a scaling dim off its declared base size, or none declared, or other than its
-    stream's base block count), or whose inputs as executed are no evidence about the user's data
-    (`model.undeclared`)."""
+def _on_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
+    """Per op of ``ops``, each seed's ``margin(op, inputs)`` (a string: why unmeasured) over its executions at the build
+    ``model`` executes: one it names off the base (`UserModule.ratios`), else the base build, where an op executed at
+    another (a scaling dim off its declared base size, or none declared, or other than its stream's base block count)
+    is unmeasured; so is one whose inputs as executed are no evidence about the user's data (`model.undeclared`)."""
     graph = model.derivation.graph
-    moving = [d for d in graph.dims.values() if d.size.powers]
-    sizes = {d.name: model.dim_size(d) for d in moving}
-    off = [d.name for d in moving if d.base_size is None or sizes[d.name] != d.base_size]
-    why = ("no base build: a dim without a base size" if None in sizes.values() else
-           f"not the base build: {', '.join(off)} off a declared base size")
+    off = []
+    if not getattr(model, "ratios", None):
+        moving = [d for d in graph.dims.values() if d.size.powers]
+        sizes = {d.name: model.dim_size(d) for d in moving}
+        off = [d.name for d in moving if d.base_size is None or sizes[d.name] != d.base_size]
+        why = ("no base build: a dim without a base size" if None in sizes.values() else
+               f"not the base build: {', '.join(off)} off a declared base size")
     unmeasured = {op.output.name: why for op in ops if off}
     unmeasured |= {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
     ops = [op for op in ops if op.output.name not in unmeasured]
@@ -5007,10 +5061,14 @@ def _on_base_build(model, ops, margin, seeds: int, first_seed: int) -> CheckRead
             if isinstance(found := executed[op], str):
                 unmeasured.setdefault(op.output.name, found)
                 continue
-            if len(found) != (blocks := _base_blocks(graph, op)):
+            if not getattr(model, "ratios", None) and len(found) != (blocks := _base_blocks(graph, op)):
                 unmeasured.setdefault(op.output.name, f"not the base build: {len(found)} blocks, not {blocks}")
                 continue
-            margins[op.output.name] += [margin(op, xs) for xs, *_ in found]
+            read = [margin(op, xs) for xs, *_ in found]
+            if why := next((m for m in read if isinstance(m, str)), None):
+                unmeasured.setdefault(op.output.name, why)
+                continue
+            margins[op.output.name] += read
     return CheckReading({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
 
 
@@ -5025,7 +5083,8 @@ def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> C
     """At the build ``model`` executes, per floored divisor with a crossover whose base branch is eps-free, each seed's
     smallest ratio of a row's normalising moment to the larger of the traced and the executed epsilon (at least 1:
     every row above both), named with that build (`parameterization.at_build`): its own evidence of the branch, read
-    only at its ratios (`PastCrossover.excludes`)."""
+    only at its ratios (`PastCrossover.excludes`). A user's or a test's evidence: the release harness reads premises
+    only (`experiments.release.arms.premises_confirmed`)."""
     d = model.derivation
     ops = {op.output.name: op for op in d.graph.ops}
     divisors = {c.tensor for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR}
