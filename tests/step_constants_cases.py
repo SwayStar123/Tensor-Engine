@@ -2420,7 +2420,8 @@ def test_white_uses_are_stated_where_a_parameter_reads_inputs_not_derived_white(
     """`WHITE_USES`: a parameter whose inputs are i.i.d. draws (a lookup's rows, a dense input) or the constant 1
     (`Stat.white`) reads its action ratio with nothing assumed of their realised Gram; behind another layer, or under a
     flat probe spectrum, the premise is stated, for a vector as for a matrix; a refused ratio reads nothing and states
-    nothing, as SGD's and the sign step's under a probe spectrum that is not flat, which contradicts the premise."""
+    nothing, as SGD's, the sign step's and (on fewer rows than inputs) Muon's under a probe spectrum that is not
+    flat, which contradicts the premise."""
     from tensor_engine.assumptions import SpectralProbe
     from tensor_engine.step_constants import WHITE_USES
     sizes = {"in": 32, "hidden": 16, "out": 10}
@@ -2443,8 +2444,7 @@ def test_white_uses_are_stated_where_a_parameter_reads_inputs_not_derived_white(
         assert constants(optimizer) == (False, {"W_in": False, "W_out": True})         # a lookup's rows; W_in reads none
         assert constants(optimizer, "dense") == (True, {"W_in": True, "W_out": False})      # W_out behind a frozen map
         assert constants(optimizer, probed=np.ones(16)) == (True, {"W_in": False, "W_out": False})
-        sloped = constants(optimizer, probed=np.linspace(1.75, 0.25, 16))
-        assert sloped == (optimizer is MUON, {"W_in": False, "W_out": False})   # Muon's ratio reads the shared part only
+        assert constants(optimizer, probed=np.linspace(1.75, 0.25, 16)) == (False, {"W_in": False, "W_out": False})
     scale = functools.partial(constants, ADAM, logits=lambda graph, h: graph.gain(h, "scale", dims=tuple(h.dims)))
     assert scale() == (False, {"W_in": False, "scale": True}) and scale("dense") == (True, {"W_in": True, "scale": False})
     assert constants(ADAM, logits=lambda graph, h: graph.bias(h, "b")) == (False, {"W_in": False, "b": True})
@@ -2546,7 +2546,8 @@ def test_a_products_abs_mean_is_its_factors_and_undeclared_for_a_pass_through():
 def test_the_action_ratios_refuse_a_declared_covariance_between_the_inputs():
     """SGD's and the sign step's ratios read white coordinates. x = (Z, Z), one Gaussian twice (a probe spectrum (2,
     0); a covariance of ones along a fixed axis), has ratios 6 and 2 on one use (sampled), not the white 4 and 1 +
-    2/pi: a declared covariance refuses both, on one use and several; a flat one reads the white values."""
+    2/pi: declared second moments that are not white (a spectrum of any length, a profile, a covariance) refuse
+    both, on one use and several; flat ones read the white values."""
     from tensor_engine.along import Along
     from tensor_engine.calculus import Elementwise, Identity
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
@@ -2559,9 +2560,10 @@ def test_the_action_ratios_refuse_a_declared_covariance_between_the_inputs():
                                                       x), DEFAULT_BETAS)
         error = bands.z() * energy.std(ddof=1) / math.sqrt(len(energy))
         assert abs(energy.mean() - white) > error       # E ||dW x||^2 / (E ||dW||_F^2 E x^2) of the copies
-        for flat in ({}, {"spectrum": np.ones(2)}, {"along": Along(0.0, np.eye(2))}):
+        for flat in ({}, {"spectrum": np.ones(2)}, {"profile": np.ones(2)}, {"along": Along(0.0, np.eye(2))}):
             assert ratio(**flat) == pytest.approx(white)
-        for copies in ({"spectrum": np.array([2.0, 0.0])}, {"along": Along(0.0, np.ones((2, 2)))}):
+        for copies in ({"spectrum": np.array([2.0, 0.0])}, {"spectrum": np.array([3.0, 0.0, 0.0])},
+                       {"profile": np.array([2.0, 0.0])}, {"along": Along(0.0, np.ones((2, 2)))}):
             for uses in (1, 8):
                 with pytest.raises(FirstStepRefused, match="WHITE_USES. contradicted"):
                     ratio(uses, **copies)
@@ -2571,7 +2573,9 @@ def test_a_sign_step_rescaled_by_its_realised_support_refuses_an_atom():
     """Newton-Schulz of Sign(G), a balanced step and a row or column block moment over it are, on one use, the sign
     step over the root of a side's realised nonzero count. Two inputs, each zero half the time and 1 otherwise: the
     exact polar's action energy is 1 where there is a signal, 8/3 of the isotropic value (sampled), not the sign
-    step's 1.5; an atom on a rescaled side refuses the ratio, and none reads the sign step's."""
+    step's 1.5: an atom on inputs whose count rescales the step refuses the ratio. The signals' count scales the
+    action and the size alike (sampled: the sign step's 2 on inputs of one magnitude), so their atom reads the sign
+    step's."""
     from tensor_engine.calculus import Elementwise, Orthogonal
     from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_columns
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
@@ -2582,6 +2586,8 @@ def test_a_sign_step_rescaled_by_its_realised_support_refuses_an_atom():
     size, ms = (count > 0).mean(), (x * x).mean()
     error = bands.z() * energy.std(ddof=1) / math.sqrt(len(energy)) / (size * ms)
     assert energy.mean() / (size * ms) == pytest.approx(8 / 3, abs=error)
+    live = (rng.random((400_000, 4)) < 0.5).any(axis=1)     # four such signals, two inputs of magnitude 1:
+    assert (4.0 / 2 * live).mean() / live.mean() == pytest.approx(2.0)      # ||Sign(G) x||^2 / nnz over ||.||_F^2
     sparse = Stat(math.sqrt(0.5), 0.0, 0.5, 2.0, atom=PointMass(0.5, zero=True))
     signs = Stat(1.0, kurt=1.0)
 
@@ -2589,19 +2595,62 @@ def test_a_sign_step_rescaled_by_its_realised_support_refuses_an_atom():
         return GradientLaw(2, dense_columns(2, 1, inputs), 1.0, signals, 1.0, True, inputs)
     assert Elementwise().action_ratio(law(signs, sparse), DEFAULT_BETAS) == 1.5         # the sign step's own
     over_sign = SignOrthogonal()
-    rescaled = ((over_sign, (0, 1)), (Balanced(), (1,)), (Balanced(side="out"), (0,)),
-                (PostSecondMoment(over_sign, "rows"), (1,)), (PostSecondMoment(over_sign, "columns"), (0,)))
-    for transform, sides in rescaled:
-        for side in (0, 1):
-            read = law(*((sparse, signs) if side == 0 else (signs, sparse)))
-            if side in sides:
-                with pytest.raises(FirstStepRefused, match="realised nonzero count"):
-                    transform.action_ratio(read, DEFAULT_BETAS)
-            else:
-                assert transform.action_ratio(read, DEFAULT_BETAS) == Elementwise().action_ratio(read, DEFAULT_BETAS)
-        assert transform.action_ratio(law(signs, signs), DEFAULT_BETAS) == 2.0
+    rescaled = ((over_sign, True), (Balanced(), True), (Balanced(side="out"), False),
+                (PostSecondMoment(over_sign, "rows"), True), (PostSecondMoment(over_sign, "columns"), False))
+    for transform, by_inputs in rescaled:
+        if by_inputs:
+            with pytest.raises(FirstStepRefused, match="inputs' realised nonzero count"):
+                transform.action_ratio(law(signs, sparse), DEFAULT_BETAS)
+        else:
+            assert transform.action_ratio(law(signs, sparse), DEFAULT_BETAS) == 1.5
+        for signals in (signs, sparse):
+            assert transform.action_ratio(law(signals, signs), DEFAULT_BETAS) == 2.0
     for exact in (PostSecondMoment(over_sign, "entry"), PostSecondMoment(Orthogonal(), "entry")):   # Sign(G) itself
         assert exact.action_ratio(law(signs, sparse), DEFAULT_BETAS) == 1.5
+
+
+def test_a_scalar_reading_the_steps_rms_keeps_the_ratio_only_where_the_law_fixes_it():
+    """A wrapper dividing by the step's realised RMS (`Wrapper.scalar_reads_step`) has the inner's action ratio only
+    where that RMS is fixed. Executed on one use of 8 inputs: the unit-RMS sign step on inputs zero half the time has
+    8 / (1 - 2^-8), not the sign step's 4.5, and unit-RMS SGD on Gaussian inputs has 8, not SGD's 10. Both refuse (as
+    LAMB, AdaMuon, a binding clip and LARS do); a clip that does not bind and a shape's constant read the inner's."""
+    from tensor_engine.calculus import Elementwise, Identity, MemoryClass
+    from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_columns
+    from tensor_engine.update_norms import ADAMUON_STEP, Clipped, UnitRMS
+    sign, sgd = (cls(memory_class=MemoryClass.FIXED) for cls in (Elementwise, Identity))
+    sparse = Stat(math.sqrt(0.5), 0.0, 0.5, 2.0, atom=PointMass(0.5, zero=True))
+    rng = np.random.default_rng(0)
+
+    def ratio(transform, x, uses=1):
+        law = GradientLaw(16, dense_columns(8, uses, x), 1.0, Stat(0.1), float(uses), True, x)
+        return transform.action_ratio(law, DEFAULT_BETAS)
+
+    def executed(inner, inputs):
+        """E ||U x||^2 over E ||U||_F^2 E x^2 of the executed unit-RMS step on rank-one draws, and its band."""
+        step = UnitRMS(inner, by="actual")
+        acted, sizes = [], []
+        for x in inputs:
+            g = torch.tensor(np.outer(rng.standard_normal(16), x))
+            update = step.execute(g, {}, 1, DEFAULT_BETAS, 1e-30).numpy() if x.any() else np.zeros((16, 8))
+            acted.append(((update @ x) ** 2).sum())
+            sizes.append((update ** 2).sum())
+        scale = np.mean(sizes) * (inputs ** 2).mean()
+        return np.mean(acted) / scale, bands.z() * np.std(acted, ddof=1) / math.sqrt(len(acted)) / scale
+    found, error = executed(sign, (rng.random((4000, 8)) < 0.5).astype(float))
+    assert found == pytest.approx(8 / (1 - 2.0 ** -8), abs=error) and abs(found - ratio(sign, sparse)) > error
+    assert ratio(sign, sparse) == pytest.approx(4.5)
+    found, error = executed(sgd, rng.standard_normal((4000, 8)))
+    assert found == pytest.approx(8.0, abs=error) and abs(found - ratio(sgd, Stat(1.0))) > error
+    for transform in (UnitRMS(sign, by="actual"), LAMB.transform, ADAMUON_STEP, Clipped(d=0.25)):
+        with pytest.raises(FirstStepRefused, match="realised RMS.*inputs' realised nonzero count"):
+            ratio(transform, sparse)
+        assert ratio(transform, Stat(1.0, kurt=1.0)) == 8.0
+    for transform in (UnitRMS(sgd, by="actual"), LARS.transform):
+        for uses in (1, 8):
+            with pytest.raises(FirstStepRefused, match="realised RMS: over a linear step"):
+                ratio(transform, Stat(1.0), uses)
+    for transform in (ADAFACTOR.transform, UnitRMS(sign)):
+        assert ratio(transform, sparse) == pytest.approx(4.5)
 
 
 def _mixed_inputs(op: str):
@@ -2623,9 +2672,12 @@ def test_an_undeclared_magnitude_of_another_law_is_never_declared():
     E|x| = 1/2, so the one-use sign ratio at 16 inputs is 4.75 (sampled), not the 7.08 of (2/pi)^2: it reads none
     and refuses, and reads the declared one."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import (GradientLaw, Stat, dense_columns, mixture_abs, product_abs, sign_mean)
+    from tensor_engine.step_constants import (GradientLaw, PointMass, Stat, dense_columns, mixture_abs, product_abs,
+                                              sign_mean)
     laplace, gaussian, signs, declared = Stat(1.0, kurt=6.0), Stat(2.0), Stat(3.0, kurt=1.0), Stat(1.0, 0.0, 0.7, 6.0)
     assert [x.known_abs for x in (laplace, gaussian, signs, declared)] == [None, 2.0 * sign_mean(), 3.0, 0.7]
+    # 0 two times in three, else +-sqrt(3): kurtosis 3 and E|x| = 1 / sqrt(3), no Gaussian's
+    assert Stat(1.0, kurt=3.0, atom=PointMass(2 / 3, zero=True)).known_abs is None
     assert laplace.abs == sign_mean()               # the gain's fallback, never declared from
     for factor in (laplace, gaussian, signs, declared):
         assert product_abs(laplace, factor) is None and mixture_abs([laplace, factor]) is None
@@ -2648,6 +2700,41 @@ def test_an_undeclared_magnitude_of_another_law_is_never_declared():
         known = {name: Stat(1.0, 0.0, 0.7, 6.0) for name in "ab"}
         x = step_constants(_mixed_inputs(op), ADAM, input_stats=known, betas=DEFAULT_BETAS).params["W_in", 0].law.x
         assert x.abs_mean == pytest.approx({"mul": 0.49, "dropout": 0.7}[op])
+    atom = {"a": Stat(1.0, kurt=3.0, atom=PointMass(2 / 3, zero=True))}
+    assert step_constants(_mixed_inputs("dropout"), ADAM, input_stats=atom,
+                          betas=DEFAULT_BETAS).params["W_in", 0].law.x.abs_mean is None
+
+
+def _one_tap():
+    """x (dense) -> a short convolution -> W_out, at 16 channels and one position (one tap)."""
+    g = Graph()
+    d_in, d_out, kernel = g.dim("in"), g.dim("out"), g.dim("kernel")
+    g.loss(g.linear(g.shortconv(g.input("x", d_in, encoding="dense"), kernel, "conv"), d_out, "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    return GraphModel(g, derivation, parameterize(derivation, ADAM), Shape({"in": 16, "out": 4, "kernel": 4},
+                                                                           {"width": 1.0}, {}))
+
+
+def test_a_short_convolution_declares_the_magnitude_its_inputs_law_gives():
+    """Under Gaussian taps y is Gaussian given a Gaussian x's taps (E|y| = sqrt(2/pi) s chi_mean(taps) rms) or given
+    an x of one magnitude (sqrt(2/pi) s sqrt(taps) rms); any other x's E|y| needs its window's norm and is not
+    declared. One tap of a Laplace x has E|y| = E|w| E|x| = sqrt(2/pi) / sqrt(2) of its RMS (sampled), no Gaussian's
+    sqrt(2/pi): it declares none, and its kurtosis is 3 (1 + (kurt_x - 1) / taps) = 18."""
+    from tensor_engine.step_constants import Stat, sign_mean
+
+    def y(**law):
+        constants = step_constants(_one_tap(), ADAM, input_stats={"x": Stat(1.0, **law)}, batch=1, seq_len=1,
+                                   betas=DEFAULT_BETAS)
+        return constants.params["W_out", 0].law.x
+    rng = np.random.default_rng(0)
+    draws = np.abs(rng.standard_normal(400_000) * rng.laplace(scale=math.sqrt(0.5), size=400_000))
+    error = bands.z() * draws.std(ddof=1) / math.sqrt(len(draws))
+    assert draws.mean() == pytest.approx(sign_mean() / math.sqrt(2), abs=error) and sign_mean() - draws.mean() > error
+    laplace, gaussian, signs = y(kurt=6.0), y(), y(kurt=1.0)
+    assert laplace.abs_mean is None and laplace.kurt == pytest.approx(18.0)
+    assert gaussian.abs_mean == pytest.approx(sign_mean() ** 2 * gaussian.rms) and gaussian.kurt == pytest.approx(9.0)
+    assert signs.abs_mean == pytest.approx(sign_mean() * signs.rms) and signs.kurt == pytest.approx(3.0)
+    assert y(kurt=6.0, abs_mean=math.sqrt(0.5)).abs_mean is None
 
 
 def _normed(dropped: bool):
@@ -2735,7 +2822,8 @@ def _tied_squares() -> tuple[dict, ...]:
 
 TIED_SQUARES = _tied_squares()
 # what a law declares of an input's coordinates that `own_inputs` does not read as independent ones
-TIED_COORDINATES = ({"spectrum": np.linspace(0.5, 1.5, 16)}, {"profile": np.linspace(0.5, 1.5, 16)}, *TIED_SQUARES)
+TIED_COORDINATES = ({"spectrum": np.linspace(0.5, 1.5, 16)}, {"profile": np.linspace(0.5, 1.5, 16)},
+                    {"row": frozenset({"d"})}, {"value": np.ones(16)}, *TIED_SQUARES)
 
 
 def test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties():

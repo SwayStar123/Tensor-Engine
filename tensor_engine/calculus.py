@@ -957,13 +957,26 @@ class Wrapper(Transform):
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
-    action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+
+    def action_ratio(self, law, betas):
+        """The inner's. A scalar that reads the step's realised RMS (`scalar_reads_step`) leaves the ratio only where
+        the law fixes that RMS: refused over a linear inner, whose RMS is the gradient's, and over one use's sign
+        step, whose RMS is its support's, where the inputs' support is random (`step_constants.fixed_support`)."""
+        if self.scalar_reads_step and law.x is not None:
+            from .step_constants import fixed_support
+            reading = f"the action ratio of {self.name}, which divides the step by its realised RMS"
+            if self.inner.linear:
+                raise FirstStepRefused(f"{reading}: over a linear step that RMS is the gradient's, random under "
+                                       "the law; the ratio under that per-draw normalisation is not derived")
+            if law.uses == 1 and self.inner.one_use_direction is OneUseDirection.SIGN:
+                fixed_support(law, reading)
+        return self.inner.action_ratio(law, betas)
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -2520,10 +2533,13 @@ class Orthogonal(Transform):
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
         rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
-        1 + rho (n - r) / r."""
+        1 + rho (n - r) / r. With r < n those dimensions are taken white (`step_constants.white_inputs`)."""
         if law.x is None:
             return 1.0
         r = min(law.rows, law.cols)
+        if r < law.cols:
+            from .step_constants import white_inputs
+            white_inputs(law, "Muon's action ratio on fewer rows than inputs")
         return 1.0 + law.corr * (law.cols - r) / r
 
     def momentum_filter(self, betas):

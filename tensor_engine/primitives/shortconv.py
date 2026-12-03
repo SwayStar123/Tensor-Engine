@@ -217,21 +217,33 @@ class ShortConv(Primitive):
         # window (the next K output gradients) holds the same counts mirrored
         taps = sum(min(t + 1, taps_max) for t in range(T)) / T
         s = weight_std(op, ctx)
-        # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
-        # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
+        # given a channel's taps (shared by all its positions) a Gaussian x gives a Gaussian output of variance
+        # ||w||^2 ms_x, ||w|| = s chi_taps: E|y| = sqrt(2/pi) rms s chi_mean(taps) (SHORTCONV_WINDOW at random taps)
         scale = s * math.sqrt(taps)
-        abs_factor, kurt = sign_mean() * s * chi_mean(taps), 3.0 * (1.0 + 2.0 / taps)
+        abs_factor = sign_mean() * s * chi_mean(taps)
+
+        def kurtosis(of):   # 3 (1 + (kurt - 1) / taps): a window of independent positions under Gaussian taps
+            return 3.0 * (1.0 + (of - 1.0) / taps)
 
         def backward(g):    # the same window law read off a Gaussian g given the taps
             read = gaussian_read(sc, op.inputs[0], g)
-            return (replace(read, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
+            return (replace(read, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurtosis(3.0), share=0.0),)
 
         def gradient(g):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
             columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
-        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
+        # E|y| by x's law: a Gaussian's above; one magnitude's output is Gaussian over the taps, variance s^2 taps
+        # ms_x; no other law's is derived (it needs the window's norm)
+        known = x.known_abs
+        if math.isclose(x.kurt, 1.0):
+            abs_mean = sign_mean() * scale * x.rms
+        elif math.isclose(x.kurt, 3.0) and known is not None and math.isclose(known, sign_mean() * x.rms):
+            abs_mean = abs_factor * x.rms
+        else:
+            abs_mean = None
+        return StepRule(backward, abs_mean=abs_mean, gradient=gradient, kurt=kurtosis(x.kurt), inherit=True)
 
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""

@@ -252,13 +252,14 @@ class Stat:
     @property
     def known_abs(self) -> float | None:
         """E|x| where the statistics fix it: declared; the RMS at kurtosis 1 (one magnitude: E x^4 = (E x^2)^2 only
-        then); a Gaussian's at kurtosis 3, the law such a tensor is read as (`_uncontradicted`). None for any other
-        law that declares none."""
+        then); a Gaussian's at kurtosis 3 without an atom, the law such a tensor is read as (`_uncontradicted`).
+        None for any other law that declares none."""
         if self.abs_mean is not None:
             return self.abs_mean
         if math.isclose(self.kurt, 1.0):
             return self.rms
-        return sign_mean() * self.rms if math.isclose(self.kurt, 3.0) else None
+        gaussian = math.isclose(self.kurt, 3.0) and self.atom is None and self.row_atom is None
+        return sign_mean() * self.rms if gaussian else None
 
     @property
     def abs(self) -> float:
@@ -1525,13 +1526,14 @@ def gaussian_sides(law: GradientLaw, reading: str, sides: tuple[int, ...] | None
 def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
     """One dense use's inputs where an action ratio reads their declared statistics alone
     (`INDEPENDENT_COORDINATES`, stated): not taken Gaussian (`gaussian_sides` reads those), nothing declared that
-    ties their coordinates and, for a reading of their ``magnitude``, an E|x| that is declared or one magnitude's.
-    None otherwise."""
+    makes their coordinates dependent (`_tied`, a fixed norm, a latent's value, a spectrum or a profile) and, for a
+    reading of their ``magnitude``, an E|x| that is declared or one magnitude's. None otherwise."""
     from .use_limit import GAUSSIAN
     x = law.x
     known = not magnitude or x.abs_mean is not None or math.isclose(x.kurt, 1.0)
-    if (law.uses > 1 or not x.rms or not known or _tied(x) or x.spectrum is not None or x.profile is not None
-            or _uncontradicted(x) == GAUSSIAN):
+    dependent = (_tied(x) or isinstance(x.row, frozenset) or x.value is not None or x.spectrum is not None
+                 or x.profile is not None)
+    if law.uses > 1 or not x.rms or not known or dependent or _uncontradicted(x) == GAUSSIAN:
         return None
     if law.context is not None:
         law.context.state(INDEPENDENT_COORDINATES)
@@ -1539,28 +1541,28 @@ def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
 
 
 def white_inputs(law: GradientLaw, reading: str) -> None:
-    """Refuses ``reading``, which takes the inputs' coordinates white (`WHITE_USES`), where the law declares a
-    covariance between them: a probe spectrum that is not flat, or a covariance along fixed axes."""
-    cov = None if law.x.along is None else law.x.along.cov
-    if (not np.allclose(_spectrum(law.x, int(law.cols)), 1.0)
-            or (cov is not None and not np.allclose(cov, cov[0, 0] * np.eye(len(cov))))):
+    """Refuses ``reading``, which takes the inputs' coordinates white (`WHITE_USES`), where the law declares second
+    moments that are not: a probe spectrum (for any number of features) or a profile that is not flat, or a
+    covariance along fixed axes."""
+    x = law.x
+    cov = None if x.along is None else x.along.cov
+    declared = (None if x.spectrum is None else resolved(x.spectrum), x.profile)
+    flat = all(part is None or np.allclose(part, np.mean(part)) for part in declared)
+    if not flat or (cov is not None and not np.allclose(cov, cov[0, 0] * np.eye(len(cov)))):
         raise FirstStepRefused(
-            f"{reading} on inputs with a declared covariance between their coordinates (a probe spectrum that is not "
-            "flat, or a covariance along fixed axes): it is read for white coordinates only (`WHITE_USES` "
+            f"{reading} on inputs whose declared second moments are not white (a probe spectrum or a profile that "
+            "is not flat, or a covariance along fixed axes): it is read for white coordinates only (`WHITE_USES` "
             "contradicted)")
 
 
-def fixed_support(law: GradientLaw, reading: str, sides: tuple[int, ...] = (0, 1)) -> None:
-    """Refuses ``reading``, of a step that is a sign step rescaled by the realised count of nonzero entries on
-    ``sides`` (0: the signals, 1: the inputs), where such a side declares an atom: the count then varies per draw,
-    and the rescaled step's action ratio is not the sign step's."""
-    from .use_limit import SIDES
-    for side in sides:
-        stat = (law.delta, law.x)[side]
-        if stat.atom is not None or stat.row_atom is not None:
-            raise FirstStepRefused(
-                f"{reading}: the step is the sign step over the root of its {SIDES[side]}' realised nonzero count, "
-                "which a declared atom makes random; the ratio under that per-draw normalisation is not derived")
+def fixed_support(law: GradientLaw, reading: str) -> None:
+    """Refuses ``reading``, of a step that is a sign step rescaled by its inputs' realised nonzero count, where the
+    inputs declare an atom: the count then varies per draw and the rescaled step's action ratio is not the sign
+    step's. The signals' count leaves the ratio: it scales the action and the step's size alike."""
+    if law.x.atom is not None or law.x.row_atom is not None:
+        raise FirstStepRefused(
+            f"{reading}: the step is the sign step over the root of its inputs' realised nonzero count, which a "
+            "declared atom makes random; the ratio under that per-draw normalisation is not derived")
 
 
 def use_law(law: GradientLaw, side: int) -> str:
@@ -2055,7 +2057,7 @@ class _Entry:
             ratio = self.transform.action_ratio(replace(law, context=sc), self.betas)
         except FirstStepRefused as refusal:
             return refusal
-        if sc is not None and law.x is not None and not law.x.white:
+        if law.x is not None and not law.x.white:
             sc.state(WHITE_USES)
         return ratio
 

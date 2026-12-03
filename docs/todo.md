@@ -371,7 +371,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `function_space`'s own term counts tr(M S Gamma S) twice with `shared_factor`. A dense weight's inputs also carry
     the realised correlations of the layer before, in neither ratio: stated (`WHITE_USES`; a narrow readout's rms
     reads 0.8 of the measured one). Route to deriving it: #556's moments along fixed axes (`Stat.along`), carried
-    to the uses' Gram a frozen map passes on.
+    to the uses' Gram a frozen map passes on. Also open (findings 2026-12-03): Muon's ratio at fewer uses than
+    min(rows, cols) (n / K for the exact polar, read near 1); the sign step's size on signals with zeros (a ReLU's
+    derivative on one use: 2x high, no atom declared on the signal); the ratio of a step divided by its realised
+    RMS where that RMS is random (refused: n on one use of a linear inner); `Stat.abs`'s Gaussian E|x| in the gain
+    for a law that declares none; a kurtosis the rule does not derive has no "not derived" value (`StepRule.kurt`).
   - **O34 Muon at finite sizes (owner, 2026-12-03).** The equivalent's error at the shape for Muon's gain, size and
     rank-cap count has a calibrated budget, no bound, and the count at the claim's cut on 12 uses of 12 x 12 refutes
     it (1.72 +- 0.04%, lower limit 1.59% against 1.57%; listed, `tests/known_misses.py`). A derivation (flat rows and

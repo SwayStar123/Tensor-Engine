@@ -14,7 +14,7 @@ from tensor_engine import newton_schulz as NS
 from tensor_engine import spectral_law as SL
 from tensor_engine import step_constants as SC
 from tensor_engine import use_limit as UL
-from tensor_engine.calculus import Elementwise
+from tensor_engine.calculus import Elementwise, Identity
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.quadratic_forms import QuadratureError
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -88,10 +88,23 @@ def _dense_law(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
     return SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
 
 
-def _white_inputs(slope: float):
-    """`SC.white_inputs` of a dense law of 4 uses on 8 inputs whose probe spectrum runs from 1 - slope to 1 + slope."""
-    x = SC.Stat(1.0, spectrum=np.linspace(1.0 - slope, 1.0 + slope, 8))
+def _white_inputs(slope: float, declared: str = "spectrum", features: int = 8):
+    """`SC.white_inputs` of a dense law of 4 uses on 8 inputs whose ``declared`` second moments (a probe spectrum
+    over ``features``, a profile, or the diagonal of a covariance along a fixed axis) run from 1 - slope to
+    1 + slope."""
+    from tensor_engine.along import Along
+    ms = np.linspace(1.0 - slope, 1.0 + slope, features)
+    x = SC.Stat(1.0, **{declared: Along(0.0, np.diag(ms)) if declared == "along" else ms})
     return SC.white_inputs(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1), 4.0, True, x), "a reading")
+
+
+def _rms_scaled_ratio(inner, mass: float = 0.0):
+    """The action ratio of ``inner`` over its realised RMS on one dense use of 8 inputs, each zero with probability
+    ``mass``."""
+    from tensor_engine.update_norms import UnitRMS
+    x = SC.Stat(1.0, kurt=1.0, atom=SC.PointMass(mass, zero=True) if mass else None)
+    law = SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x)
+    return UnitRMS(inner, by="actual").action_ratio(law, DEFAULT_BETAS)
 
 
 def _fixed_support(mass: float):
@@ -105,7 +118,7 @@ def _sign_step(input_kurt: float):
     refused off Gaussian inputs)."""
     entry = SC._Entry(None, _dense_law(3.0, input_kurt), Elementwise(), DEFAULT_BETAS, 1.0, False, 1.0, True, 0.0, 1.0,
                       False)
-    return entry.step(("w", 0), entry.law, None)
+    return entry.step(("w", 0), entry.law, SC.StepContext(None, 1, 1, tracked=frozenset()))
 
 
 def _reading(name: str, input_kurt: float) -> float:
@@ -224,7 +237,11 @@ PLANTS = {
     "tensor_engine.step_constants:gaussian_sides": guards(
         lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
         [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
-    "tensor_engine.step_constants:white_inputs": guards(_white_inputs, (0.0,), [(0.5,)], FirstStepRefused),
+    "tensor_engine.step_constants:white_inputs": guards(
+        _white_inputs, (0.0,), [(0.5,), (0.5, "spectrum", 4), (0.5, "profile"), (0.5, "along")], FirstStepRefused),
+    "tensor_engine.calculus:Wrapper.action_ratio": guards(
+        _rms_scaled_ratio, (Elementwise(memory_class="fixed"),),
+        [(Elementwise(memory_class="fixed"), 0.5), (Identity(memory_class="fixed"),)], FirstStepRefused),
     "tensor_engine.step_constants:fixed_support": guards(_fixed_support, (0.0,), [(0.5,)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.incoherent": guards(
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),

@@ -15,7 +15,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, mixed_law
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_columns
+from tensor_engine.step_constants import GradientLaw, PointMass, Stat, StepContext, dense_columns
 from tensor_engine.torch_ops import act
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Coherence, Uses
@@ -150,7 +150,8 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
         return dataclasses.replace(draws[0], law=mixed_law([e.law for e in draws]), draws=tuple(zip(weights, draws)))
     entries = {(name, 0): mixed([entry(scale, share) for scale, share in zip(scales, row)])
                for name, row in zip("pq", shares)}
-    steps = {key: e.step(key, e.law, None) for key, e in entries.items()}
+    context = StepContext(None, 2, t, tracked=frozenset())
+    steps = {key: e.step(key, e.law, context) for key, e in entries.items()}
 
     def energy(params):
         sc = StepConstants(params, loss_gradient_ms=1e-3, batch=2, seq_len=t, classes=16, loss_seed=1.0,
@@ -161,7 +162,7 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     assert energy(steps) == pytest.approx(per_draw, rel=1e-12)
     with pytest.raises(FirstStepRefused, match="pooled over a latent's draws"):     # the pooled ratio is not computed
         energy({key: dataclasses.replace(step, drawn=()) for key, step in steps.items()})
-    blended = energy({key: dataclasses.replace(step, drawn=(), action_ratio=entries[key].action(step.law, None))
+    blended = energy({key: dataclasses.replace(step, drawn=(), action_ratio=entries[key].action(step.law, context))
                       for key, step in steps.items()})
     assert abs(blended / per_draw - 1.0) > 0.01
 

@@ -17,9 +17,10 @@ the term was counted twice. It now reads only a spread the uses themselves carry
 - **Shipped path, rms read over measured** (`mlp(2, "identity", biases=False)`, one-hot input of 4096, widths
   n-n-10, Gaussian init, default betas, both per unit lr; `function_space({name})["rms"]` against
   `measure_first_step(..., groups={name: [name]}).rms`, seeds 0-15, RMS over seeds) at width n and batch K (one
-  position, so K uses): (n, K) = (16, 64), (16, 8), (64, 64). The hidden matrix (inputs exactly Gaussian), Adam: 0.95 / 1.00 / 1.01 (1.06 / 1.05 / 1.04
-  before). The readout, Adam: 0.79 / 0.83 / 0.83 (0.97 / 0.93 / 0.98); SGD: 0.55 / 0.68 / 0.74 (0.75 / 0.78 / 0.91),
-  whose aligned reading (`["aligned"]` against the measured `.aligned`) is itself 0.63 / 0.81 / 0.88.
+  position, so K uses): (n, K) = (16, 64), (16, 8), (64, 64). The hidden matrix (inputs exactly Gaussian), Adam:
+  0.95 / 1.00 / 1.01 (1.06 / 1.05 / 1.04 before). The readout, Adam: 0.79 / 0.83 / 0.83 (0.97 / 0.93 / 0.98); SGD:
+  0.55 / 0.68 / 0.74 (0.75 / 0.78 / 0.91), whose aligned reading (`["aligned"]` against the measured `.aligned`)
+  is itself 0.63 / 0.81 / 0.88.
 - **The readout's gap is a premise, now stated (`WHITE_USES`).** Its inputs W h pass on the realised correlations
   of h's uses (variance (1 + S^2) / n_prev at correlation S) besides their own width's, which the ratios and the
   coherent energy do not read; the double count had hidden part of it. Stated wherever a parameter's inputs are
@@ -34,6 +35,20 @@ the term was counted twice. It now reads only a spread the uses themselves carry
   ratio 7.08 for 4.75 at 16 inputs): a law that declares no E|x| and is neither Gaussian nor of one magnitude
   declares none through a product, a mixture or a dropout. Newton-Schulz of Sign(G) on two inputs zero half the
   time acts at 8/3 of the isotropic value, read as the sign step's 1.5: the step divides by its realised support.
+- **The same premises one layer out (independent review of ae99110e3; one use, executed or sampled):** a step
+  divided by its realised RMS is not the inner's ratio where that RMS is random. The unit-RMS sign step (LAMB,
+  AdaMuon) on 8 inputs zero half the time has 8 / (1 - 2^-8), read 4.5; unit-RMS SGD (LARS) on 8 Gaussian inputs
+  has 8, read 10: both refused. Only the inputs' support matters: the signals' count scales the action and the
+  size alike (8 x 8, signals zero half the time: 7.968 +- 0.003 = 8 (1 - 2^-8)). An input 0 two times in three,
+  else +-sqrt 3, has kurtosis 3 and E|x| = 1 / sqrt 3: through a dropout it declared the Gaussian's (sign ratio
+  4.34 for 2.753 +- 0.005 at 8 inputs). A short convolution declared a Gaussian input's E|y| for any input (one
+  tap of a Laplace input, 16 channels: 7.08 for 5.781 +- 0.007). Each now declares none.
+- **Open, each older than this change (todo O33):** Muon's ratio 1 + rho (n - r) / r takes r = min(rows, cols)
+  directions whatever the uses: on 8 uses of 16 inputs (10 rows, rows of a 32-row table) it reads 1.02 for the
+  executed 2.378 +- 0.002 (the exact polar on K independent uses has n / K). The sign step's size counts entries
+  whose signal is zero: behind a ReLU on one use (8 -> 16 -> relu -> 4, Adam) E ||dW x||^2 reads 698.4 for 348.7
+  +- 0.5, and a declared atom on the signals is not read either. A normalised step's size does not read the
+  chance that every signal or input is zero (mass^rows).
 
 ## 2026-12-02 — Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid
 
