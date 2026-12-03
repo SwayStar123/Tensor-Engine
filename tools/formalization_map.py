@@ -1011,8 +1011,8 @@ ASSUMPTION_DISPOSITIONS = {
     "declared cotangent law": ("user declaration — the cotangent law given to `finite_width.counted` "
                                "(`effective_positions.WHITE_COTANGENTS` or "
                                "`effective_positions.ISOTROPIC_COTANGENTS`), not derived from the graph"),
-    "declared data law": ("user declaration — a `DataLaw` given to `finite_width.counted` declares its dense data "
-                          "inputs' positions i.i.d. (`effective_positions.DECLARED_DATA`), not derived"),
+    "declared data law": ("user declaration — an `assumptions.DataLaw` given to `finite_width.counted` declares its "
+                          "dense data inputs' positions i.i.d. (`effective_positions.DECLARED_DATA`), not derived"),
     "isotropic cotangents": ("conditional modelling assumption, not proved — a read's cotangent covariance is "
                              "isotropic across its uses and independent of its inputs, so P_eff <= the routed count; "
                              "decides only where the user declares it"),
