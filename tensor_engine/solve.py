@@ -4958,6 +4958,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     fixed.update(dict.fromkeys(pinned, ONE))
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
+    coupled_starts: frozenset[str] = frozenset()     # streams the coupled rules grow: read at their start's change
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
     derive_starts = assumptions.grown_starts is None
     if derive_starts:
@@ -4972,7 +4973,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         with _recording_solves():
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                 pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
-        starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
+        starts = (tuple(sorted(coupled_starts.union(_grown_starts(graph, derivation)))) if derive_starts
+                  else assumptions.grown_starts)
         if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
             assumptions = replace(assumptions, grown_starts=starts)
         elif _known(graph, derivation) == known:
@@ -5014,9 +5016,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 if any(moved.get(name) != known.get(name) for name in read):
                     known = moved       # the forward scales settle again with the exchange fixed
                     continue
-            if derive_starts and _grown_starts(graph, derivation) != assumptions.grown_starts:
+            coupled_grown = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
+            if not set(coupled_grown) <= set(assumptions.grown_starts):
+                coupled_starts |= set(coupled_grown)      # solved again with these read at their change
+                continue
+            if coupled_grown != assumptions.grown_starts:
                 raise DerivationError(f"the coupled rules change which streams outgrow their start's init: "
-                                      f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
+                                      f"{assumptions.grown_starts} -> {coupled_grown}")
             if certifying:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
@@ -6285,16 +6291,18 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if fallback is not None and unmet is not None:
                 unmet[ray] = fallback
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
+        def returned(point) -> bool:
+            return all(point[v] == solution[v] for v in variables if v.kind in RULE_KINDS and v in point)
+        # a feasible search is kept only at the returned point (a retry or a probe of the ray searched elsewhere)
         since.keep((lambda c: not c.infeasible and all(c.point[i] == solution[v] for i, v in enumerate(variables)
                                                        if v.kind in RULE_KINDS),
-                    lambda r: True))
+                    lambda r: r[6] is None or returned(r[6])))
         certificates, requests = since.made()
         for certificate in certificates:
             _record_gradient_samples(certificate, labels, sample)
         for request in requests:     # the searches over its stability case splits
             result = request[6]
-            if len(request) == 7 and result is not None and all(result[v] == solution[v] for v in variables
-                                                                 if v.kind in RULE_KINDS and v in result):
+            if len(request) == 7 and result is not None:
                 request.append((labels, sample))
         return solution
 

@@ -2302,3 +2302,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   not settle keeps the order's solution, as joint rays do, and a derived stream divergence ends the copy-deviation
   rounds. DeepSeek's `wgate_c` conflict is gone (its width point diverges `dec.stream` behind frozen norm divisors:
   order kept, `coupled`); three tests whose conflicts rested on a partial witness now leave them open.
+  Streams the coupled rules grow are read at their start's change and solved again (was a refusal).
