@@ -788,13 +788,13 @@ def test_gate_1a1_fails_a_result_with_an_arms_stated_entry_no_formatter_reads(tm
     _write_coord(tmp_path, "llama", _coord_result())
     invalid = {**_coord_result("deepseek"), "arms_stated": stated}
     _write_coord(tmp_path, "deepseek", invalid)
-    assert coord.result_invalid(invalid) == reasons
     assert f"; deepseek: its result is not complete ({'; '.join(reasons)})" in _gate_line(tmp_path)
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
     (tmp_path / "coord.json").write_text(json.dumps({**invalid, "skip_conformance": False}))
     with pytest.raises(SystemExit) as exit_info:
         release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])
     assert exit_info.value.code == 2
+    assert coord.result_invalid(invalid) == reasons
 
 
 def test_coord_refuses_an_existing_output_not_stating_every_gated_arm(tmp_path):
