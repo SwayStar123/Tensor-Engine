@@ -89,7 +89,8 @@ def _dense(act: str | None, dropout: bool = False):
     times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
     weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each;
     "shrink": a dense per-position gain over width / heads copied across 4 heads, times dense features over both,
-    regrouped to 32) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
+    regrouped to 32; "spread": a dense per-position gain over width copied across 4 heads (width), times dense features
+    over both, regrouped) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -119,6 +120,11 @@ def _dense(act: str | None, dropout: bool = False):
         h, dh = g.dim("h", heads=1, base_size=4), g.dim("dh", width=1, heads=-1, base_size=8)
         gain = g.expand(g.input("s", dh, encoding="dense"), (h, dh), "copied", new=(0,))
         x = g.reshape(g.mul(gain, g.input("v", (h, dh), encoding="dense"), "gained"), (d,), "regrouped")
+    elif act == "spread":
+        h, w = g.dim("h", width=1, base_size=4), g.dim("w", width=1, base_size=8)
+        gain = g.expand(g.input("s", w, encoding="dense"), (h, w), "copied", new=(0,))
+        x = g.reshape(g.mul(gain, g.input("v", (h, w), encoding="dense"), "gained"),
+                      (g.dim("hw", width=2, base_size=32),), "regrouped")
     elif act == "linear":
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:

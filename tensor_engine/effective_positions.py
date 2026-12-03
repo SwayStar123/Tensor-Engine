@@ -234,7 +234,7 @@ def uncorrelated(graph, op, init: dict) -> str | None:
     set), or None: its input is odd in sign-symmetric data read position-wise (`provenance.position_mean` ZERO), so
     distinct uses are orthogonal, and is a position-wise map (`PositionMap.rows` 1: no fixed per-position table or
     fresh randomness) of that data alone (no ids, position indices or parameters) whose every op carries every input's
-    coordinates (`Primitive.carried`) and spreads no input across an axis it does not grow along (`_copies`: each
+    coordinates (`Primitive.carried`) and copies no input not growing along an axis across it (`_copies`: each
     position's energy averages over its own coordinates, a common diagonal), so S = cI where the data's positions are
     i.i.d., which a declared data law declares (`of_read`)."""
     out = init_provenance(graph, init)
@@ -257,17 +257,18 @@ def uncorrelated(graph, op, init: dict) -> str | None:
         return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
                 "space or a per-position weight shares across coordinates, not S = cI")
     if copied := [o.output.name for o in upstream if _copies(o)]:
-        return (f"{copied[0]} spreads an input across coordinates growing along an axis it does not grow along "
+        return (f"{copied[0]} spreads an input not growing along an axis across coordinates growing along it "
                 "(`Primitive.axis_links`): a per-position gain they share, S = diag(g^2) given the data, not cI")
     return None
 
 
 def _copies(op) -> bool:
     """Whether ``op`` spreads an input across an output dim it is not linked to (`Primitive.axis_links`) that grows
-    along an axis on which the input's total grows slower than the output's: on that axis's ray the input's entries
-    are copied across the coordinates, their share of each position's energy not averaging out (a regroup, split or
-    merge, or a repeat of a growing axis keeps every position's energy an average). Per axis, as each law is read along
-    one axis at a time. Conservative: a fixed-size input concatenated along a growing axis also fires."""
+    along an axis the input's total does not grow along but the output's outgrows: on that axis's ray the input's
+    independent entries stay few (or shrink) while each is copied across more coordinates, its share of each
+    position's energy not averaging out (a regroup, split or merge keeps the totals; an input growing along the axis
+    averages, however often copied). Per axis, as each law is read along one axis at a time. Conservative: a
+    fixed-size part concatenated along a growing axis also fires."""
     def total(tensor, axis):
         return sum(p for d in tensor.dims for a, p in d.size.powers if a == axis)
 
@@ -275,7 +276,8 @@ def _copies(op) -> bool:
     for k, dim in enumerate(op.output.dims):
         linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
         for axis in (a for a, p in dim.size.powers if p > 0):
-            if any(i not in linked and total(t, axis) < total(op.output, axis) for i, t in enumerate(op.inputs)):
+            if any(i not in linked and total(t, axis) <= 0 and total(t, axis) < total(op.output, axis)
+                   for i, t in enumerate(op.inputs)):
                 return True
     return False
 

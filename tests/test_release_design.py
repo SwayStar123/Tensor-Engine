@@ -312,4 +312,5 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
         found, why = proposed(reach(holds))
         assert found is None and why.startswith("saturated crossovers (past the float range")
     unbounded = reach("above", None, (0.0, math.inf), (Stated("declared cotangent law", "a test's"),))
-    assert row(reach("above"), unbounded)[0].startswith("law undetermined: a step-one crossover's interval")
+    assert row(reach("above"), unbounded) == ["law undetermined: a step-one crossover's interval has no upper end (a "
+                                              "premise undeclared; it rests on declared cotangent law)"]
