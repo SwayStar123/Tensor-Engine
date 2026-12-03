@@ -2300,9 +2300,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   lint reported a conflict on every MoE router and DeepSeek's compressor gate. Those rows are now conditional on the
   op's spread premise (`SPREAD_MEMBERS` gains the derivative's noncancellation; `SPREAD_POOLING` already stated it);
   `test_damped`'s W_z coherent-reading check passes. Qwen3's per-head q / k norm gains are one-sided (honest, #484).
-- **Desiderata on a partial witness left open (2026-12-02).** A nondegenerate or non-lazy row whose witness dropped
-  upper-only terms (`Lowered.rest`: a weak gradient's update, an upper-only claim term, a change's unattained part) no
-  longer turns an infeasible desiderata solve into a stability conflict: the axis or joint-ray solve retries with the
-  partial rows its named conflict holds enforced at their upper bound (`Desideratum.necessary`, `solve._opened`),
-  stated (`partly witnessed desiderata open`, `Derivation.opened`); a conflict without partial rows is still one.
-  Fixes `_stacked_moe(squashed=True)`'s conflict and the upper_only score rows' (`test_attention_logits_...`).
+- **Desiderata on a partial witness (2026-12-03).** A nondegenerate or non-lazy row whose witness dropped upper-only
+  terms (`Lowered.rest`) is asked at its witnessed form first; where an infeasible solve's conflict names it, it is
+  retried at its necessary form, every term at its bound (`Desideratum.necessary`, `solve._opened`), stated
+  (`partly witnessed desiderata open`, `Derivation.opened`) and checked exactly at its upper bound. A conflict is
+  reported only where that form fails too (planted in `test_tied_head_gauge`). An enforced point whose evaluation does
+  not settle keeps the order's solution, as joint rays do, and a derived stream divergence ends the copy-deviation
+  rounds. DeepSeek's `wgate_c` conflict is gone (its width point diverges `dec.stream` behind frozen norm divisors:
+  order kept, `coupled`); three tests whose conflicts rested on a partial witness now leave them open.

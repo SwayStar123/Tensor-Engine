@@ -687,16 +687,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
     undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
     strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
-  - **Desiderata on a partial witness.** A nondegeneracy desideratum is enforced on the witnessed part of its terms
-    alone; where that part cannot reach the read while the unwitnessed rest could, the solve is infeasible and lint
-    reports "no stable parameterization exists" (it was the MoE routers' conflict while their gradients were upper
-    only). Witness: `_stacked_moe(squashed=True)`'s second tanh read (its experts' silu change a Lipschitz bound),
-    `test_a_partly_witnessed_read_is_no_stability_conflict` (strict xfail); DeepSeek's `wgate_c` (sinkhorn and
-    sink_softmax cut its gradient: `test_engine_arm_executes_every_lint_fix[deepseek]`). Such a row should be open,
-    not a conflict. A first cut (branch `claude/fix-tensor-engine-defects-imitvo-witness`: open the partial rows a
-    conflict names, state them, keep their all-terms row as a necessary condition) also opens three conflicts tests
-    hold (`test_desiderata` half-depth tradeoff, `test_frozen_reads` binding, `test_tied_head_gauge` free uses), and
-    DeepSeek's opened width solve lands where `dec.stream`'s grown change diverges in evaluation.
+  - **Partial witnesses, after `solve._opened`.** A requirement with no witnessed term has no row at all, so adding a
+    witness can create a conflict; a conflict certificate's stability rows on upper-only terms prove only that no
+    certifiably stable point exists; the opened set is one conflict per round (order-dependent); lint does not report
+    `coupled` fallbacks (DeepSeek's width: the enforced point's norm divisors are frozen, `dec.stream` diverges).
   - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
     coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
