@@ -25,7 +25,8 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
-                                    ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
+                                    ShippedModel, _checks, _contradicted, _zero_inputs, activation_energy_share,
+                                    bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     spread_attention, stale, uniform_ids, use_sum_noncancellation)
@@ -389,6 +390,10 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
+    "tensor_engine.validate:activation_energy_share": Plant(
+        *(lambda edit=edit: activation_energy_share(
+            gradient._shipped(gradient._dense_mlp(act="relu", bias=True), gradient.MLP, edit=edit),
+            seeds=gradient.SEEDS) for edit in (gradient._erase_relu, lambda model: None))),
     "tensor_engine.validate:uniform_ids": (
         Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
               lambda: uniform_ids(ids._shipped())),

@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import ATTAINED_ACT_FORWARD, RELU6_FORWARD_ENERGY
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD
 from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import mlp
 from tests.lean_runner import FORMAL, executed_activations
@@ -216,7 +216,7 @@ def test_act_backward_adjoint_states_every_backward_routed_map():
 
 
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
-    """ReLU6 init rows require realized forward energy, and its change rows are upper-only."""
+    """ReLU6 init rows require realized forward energy, and its change rows the realized change share."""
     table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
     rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]
@@ -226,10 +226,7 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     for row in rows:
         status, basis = nd.row_status(row, table)
         assert not others & {b.split("#", 1)[0] for b in basis}, (row.why, status, basis)
-        if row.init:
-            assert (status, basis) == ("conditional", [RELU6_FORWARD_ENERGY.name])
-        else:
-            assert status == "upper_only" and all(b.startswith("act_lipschitz#0: ") for b in basis), (row.why, basis)
+        assert (status, basis) == ("conditional", [(ATTAINED_ACT_FORWARD if row.init else ATTAINED_ACT_CHANGE).name])
 
 
 @pytest.mark.parametrize("key", [

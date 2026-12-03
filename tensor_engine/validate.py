@@ -45,11 +45,12 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import finite_width, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
+from .assumptions import (ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
+from .claims import attainment, positivity
 from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
@@ -4770,6 +4771,63 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
+
+
+def _energy_sites(d) -> dict[str, tuple]:
+    """Site -> (op, forward, constant) of each activation op and energy-share premise the derivation states, read from
+    the premise's `positivity.READINGS` rows: ``constant`` where the row's term is 1, not an input-scale term."""
+    sites = {}
+    for op in d.graph.ops:
+        prefix = attainment.role_prefix(op)
+        for premise, forward in ((ATTAINED_ACT_FORWARD, True), (ATTAINED_ACT_VJP, False)):
+            roles = {key[4][len(prefix):] for key, read in positivity.READINGS.items()
+                     if read == premise and key[0] == op.kind and key[4].startswith(prefix)}
+            if roles and premise in d.stated:
+                sites[f"{op.output.name} {'forward' if forward else 'VJP'}"] = (op, forward, roles == {"1"})
+    return sites
+
+
+def _energy_margin(uses, forward: bool, constant: bool) -> float | str:
+    """The smallest kept energy fraction over the dtype's eps (the rounding floor of a fraction) among ``uses``: the
+    output's over the input's for an input-scale term, the output's alone for a constant one, the VJP's over its
+    cotangent's; 0 on total erasure. A use with zero input (or cotangent) energy keeps any share: none is read there.
+    Or why there is none."""
+    margins = []
+    for use in uses:
+        x = use.inputs[0].detach().requires_grad_()
+        with torch.enable_grad():
+            y = use.run([x])
+            if not forward and use.grad is None:
+                return "no loss gradient reaches its output"
+            if forward:
+                kept, energy = y.pow(2).mean(), (torch.ones(()) if constant else x.pow(2).mean())
+            else:
+                kept, energy = torch.autograd.grad(y, x, use.grad)[0].pow(2).mean(), use.grad.pow(2).mean()
+        if energy.item() > 0:
+            margins.append(kept.item() / energy.item() / torch.finfo(y.dtype).eps)
+    return min(margins, default="no use with nonzero energy executed")
+
+
+def activation_energy_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.ATTAINED_ACT_FORWARD` and `ATTAINED_ACT_VJP` checked at init: per activation op and premise
+    (``"<output> forward"``, ``"<output> VJP"``), each seed's `_energy_margin`. Total erasure (a ReLU fed only
+    nonpositive values) gives 0 and refutes; any surviving share sits far above the floor."""
+    sites = _energy_sites(model.derivation)
+    margins: dict[str, list[float]] = {name: [] for name in sites}
+    unmeasured = {}
+    for seed in range(first_seed, first_seed + seeds) if sites else ():
+        found = model.gradients([op for op, _, _ in sites.values()], (), seed)
+        for name, (op, forward, constant) in sites.items():
+            uses = found.uses[op]
+            reading = uses if isinstance(uses, str) else _energy_margin(uses, forward, constant)
+            if isinstance(reading, str):
+                unmeasured.setdefault(name, reading)
+            else:
+                margins[name].append(reading)
+    return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
+
+
+activation_energy_share.checks = CHECKS[activation_energy_share.__name__]
 NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 

@@ -177,8 +177,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Activation upper claims: credit once every reader consumes typed readings; open readers:
       - MF2 `forward_read` can omit the divisor premise for a ReLU6 zero row that normalizes to NaN.
       - MF3 `path_change` reads an order-zero update bound as exact for an SGD step of size 1/N.
-      - MF4 Adam's shortcut and `damping` miss order −1 concat columns behind an order-zero gradient.
-      - MF5 TP comparison flags an order −1 ReLU RMS below an order-zero upper bound.
 
       Fixed-scale replay optimization is deferred.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is

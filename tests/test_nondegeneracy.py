@@ -12,7 +12,7 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_ACT_FORWARD, GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER,
-                                       NORM_EPS_NEGLIGIBLE, RELU6_FORWARD_ENERGY)
+                                       NORM_EPS_NEGLIGIBLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
@@ -759,9 +759,8 @@ def test_a_normed_activation_init_witness_uses_its_realized_energy_premise(fn):
     claim = ACTIVATIONS[fn].forward_claim.lower()
     table = attainment.attains_table()
     (key,) = [key for key in table if key[:4] == ("act", "forward", claim, 0) and key[4].startswith(f"{fn}: ")]
-    premise = RELU6_FORWARD_ENERGY if fn == "relu6" else ATTAINED_ACT_FORWARD
-    basis = premise.name
-    assert table[key] == ("conditional", basis) and attainment.READINGS[key] is premise
+    basis = ATTAINED_ACT_FORWARD.name
+    assert table[key] == ("conditional", basis) and attainment.READINGS[key] is ATTAINED_ACT_FORWARD
     _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
     rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]
     assert rows

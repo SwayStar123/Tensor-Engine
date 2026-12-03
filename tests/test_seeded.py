@@ -10,7 +10,7 @@ from experiments import seeded_escape_curved as curved
 from experiments import seeded_escape_shipped as shipped
 from tensor_engine import ADAM, SGD, Mono, derive_for, lint, primitives, seeded, torch_ops
 from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError, LimitRefusal
@@ -367,6 +367,8 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
 
 @pytest.mark.parametrize("fn", ["tanh", "relu6"])
 def test_seeded_state_gradient_reads_matched_vjp_energy(fn):
+    """The executed controls: a VJP keeps a vanishing share (tanh saturated at log(n) / 2) or none (relu6 past 6) of a
+    cotangent, what `ATTAINED_ACT_VJP` excludes; the blocks read the VJP attained only given it, stated on each."""
     for n in (16, 256):
         x0 = math.log(n) / 2 if fn == "tanh" else 8.
         h = torch.ones(n, dtype=torch.float64)
@@ -391,27 +393,25 @@ def test_seeded_state_gradient_reads_matched_vjp_energy(fn):
     one, two, n = g.dim("in", base_size=1), g.dim("two", base_size=2), g.dim("width", width=1)
     left = g.linear(g.input("x", one, encoding="dense"), n, "W_1")
     right = g.linear(left, two, "W_2")
-    g.loss(g.act(g.linear(right, n, "P"), fn))
+    g.loss(g.act(g.linear(right, n, "P"), fn), MSE)
     g.freeze("P")
     d = derive_for(g, SGD)
-    if fn == "tanh":
-        d = dataclasses.replace(d, stated=tuple(s for s in d.stated if s != ATTAINED_ACT_VJP))
-        cross, diagonal = blocks(d, SGD, "W_1", "W_2")
-        assert diagonal is None and ATTAINED_ACT_VJP in cross.stated
-        assert ATTAINED_ACT_VJP in coupling(d, SGD, "W_1", "W_2").stated
-        assert ATTAINED_ACT_VJP in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
-    else:
-        with pytest.raises(DerivationError, match="state gradient is upper bound"):
-            blocks(d, SGD, "W_1", "W_2")
+    d = dataclasses.replace(d, stated=tuple(s for s in d.stated if s != ATTAINED_ACT_VJP))
+    cross, diagonal = blocks(d, SGD, "W_1", "W_2")
+    assert diagonal is None and ATTAINED_ACT_VJP in cross.stated
+    assert ATTAINED_ACT_VJP in coupling(d, SGD, "W_1", "W_2").stated
+    assert ATTAINED_ACT_VJP in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
 
 
-def test_seeded_refuses_an_upper_only_change_between_the_factors():
+def test_seeded_reads_an_activation_change_between_the_factors_given_its_premise():
+    """Saturated tanh keeps a vanishing share of a change (the executed control), what `ATTAINED_ACT_CHANGE` excludes:
+    the blocks read the change attained only given it, stated on the cross block."""
     for n in (16, 256):
         z = torch.tensor([math.log(n) / 2], dtype=torch.float64)
         change = torch_ops.act(z + 1, "tanh") - torch_ops.act(z, "tanh")
         assert 0 < change.item() < 2 / n
-    with pytest.raises(DerivationError, match="change at a is upper bound"):
-        blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2")
+    cross, _ = blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2")
+    assert ATTAINED_ACT_CHANGE in cross.stated
 
 
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
@@ -457,18 +457,22 @@ def _frozen_between():
 
 
 def test_a_frozen_matrix_between_the_factors_rotates_the_change_and_sums_its_fans():
-    """The change W_1's update sets reaches W_2's input rotated by W_f (`rules.Channel.LOCAL`) at its own relative
-    size, so the coupling is the direct pair's; W_f sums n terms forward and backward, so the seed is n^(1/2)."""
+    """The change W_1's update sets reaches W_2's input rotated by W_f (`rules.Channel.LOCAL`), read upper-only (a
+    random matrix on a change built through it: no lower bound), so the coupling refuses; W_f sums n terms forward and
+    backward, so the seed is n^(1/2)."""
     graph = _frozen_between()
     d = derive_for(graph, SGD)
-    assert pair_path(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2").value == Mono()
+    assert pair_path(graph, "W_1", "W_2")
+    # the change through W_f reads `propagation_split` / `linear_init_forward`, upper_only: no premise attains it
+    with pytest.raises(DerivationError, match="W_1's change at W_f is upper bound"):
+        coupling(d, SGD, "W_1", "W_2")
     assert path_reductions(graph, "W_1", "W_2") == {"W_f forward": Mono.of(width=1), "W_f backward": Mono.of(width=1)}
     assert reduction_seed(graph, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
-    # in a residual block the other blocks' feedback stays off the pair's path: W_f keeps the relative change, so the
-    # coupling is the block's without W_f
-    for branch_scale, expected in ((None, Mono()), (Mono.of(depth=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 2)))):
+    # in a residual block too, the pair's path runs through W_f's upper-only propagation
+    for branch_scale in (None, Mono.of(depth=Fraction(-1, 2))):
         d = derive_for(_residual_pair(branch_scale, frozen=True), SGD)
-        assert coupling(d, SGD, "W_a", "W_b").value == expected
+        with pytest.raises(DerivationError, match="W_a's change at W_f is upper bound"):
+            coupling(d, SGD, "W_a", "W_b")
 
 
 def test_coupling_on_a_stream_loop_without_a_random_matrix():

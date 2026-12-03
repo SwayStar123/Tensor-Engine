@@ -6,8 +6,8 @@ import torch
 from scipy import integrate
 
 from tensor_engine import ADAM, Graph, measurable, torch_ops
-from tensor_engine.assumptions import (ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP,
-                                       RELU6_FORWARD_ENERGY, VANISHING_Z_DOT)
+from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.assumptions import ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP, VANISHING_Z_DOT
 from tensor_engine.claims import ACT_RELU6_LOWER, ACT_TANH_LOWER, positivity
 from tensor_engine.claims.attainment import Key, Reading
 from tensor_engine.exponents import ONE
@@ -121,16 +121,20 @@ def test_relu_backward_control_broadcast_gaussian_has_no_sample_lower_bound():
 
 
 def test_relu_forward_control_can_erase_all_input_energy():
+    """The failure its forward premise excludes: an all-nonpositive input leaves no energy, so the row is attained
+    only given `ATTAINED_ACT_FORWARD`, never unconditionally."""
     for width in (64, 1024):
         x = -torch.ones(width)
         assert x.square().mean() == 1
         assert torch.count_nonzero(torch_ops.act(x, "relu")) == 0
-    assert positivity.attains("act", "forward", "act_relu_forward", 0, "relu: x0")[0] == "upper_only"
+    key = ("act", "forward", "act_relu_forward", 0, "relu: x0")
+    assert positivity.attains(*key) == ("conditional", ATTAINED_ACT_FORWARD.name)
+    assert positivity.READINGS[key] is ATTAINED_ACT_FORWARD
 
 
 @pytest.mark.parametrize("fn, claim, cap, premise", [
     ("tanh", ACT_TANH_LOWER, 2, ATTAINED_ACT_FORWARD),
-    ("relu6", ACT_RELU6_LOWER, 36, RELU6_FORWARD_ENERGY),
+    ("relu6", ACT_RELU6_LOWER, 36, ATTAINED_ACT_FORWARD),
 ])
 def test_forward_lower_control_symmetric_spikes(fn, claim, cap, premise):
     for width in (128, 512):
@@ -160,20 +164,18 @@ def test_relu6_symmetric_marginals_do_not_give_realized_forward_attainment():
 
 
 def test_activation_premises_match_the_lower_rows():
-    expected = {
-        ATTAINED_ACT_VJP: {("backward", fn) for fn in (
-            "relu", "leaky_relu", "silu", "gelu", "tanh", "sigmoid", "bounded_decay", "exp", "exp (subgaussian)",
-            "exp (nonpositive)")},
-        ATTAINED_ACT_FORWARD: {("forward", fn) for fn in (
-            "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "leaky_relu", "sigmoid", "silu", "sin", "tanh",
-            "exp", "exp (subgaussian)", "exp (nonpositive)")},
-        RELU6_FORWARD_ENERGY: {("forward", "relu6")},
-        ATTAINED_ACT_CHANGE: {("delta", fn) for fn in ("identity", "leaky_relu", "bounded_decay", "exp",
-                                                       "exp (subgaussian)")},
-    }
-    for premise, rows in expected.items():
+    """Every activation row without an unconditional claim is attained given its direction's premise: none of the
+    registered functions vanishes identically (`positivity.act_lower`)."""
+    premises = {"forward": ATTAINED_ACT_FORWARD, "delta": ATTAINED_ACT_CHANGE, "backward": ATTAINED_ACT_VJP}
+    rows = {key for key, how in positivity.ATTAINS.items() if key[0] == "act"}
+    unconditional = {key for key in rows if positivity.attains(*key)[0] in ("exact", "lower")}
+    assert all(positivity.attains(*key)[0] != "upper_only" for key in rows)
+    assert {fn.split(" (")[0] for fn in (key[4].split(":")[0] for key in rows)} <= ACTIVATIONS.keys()
+    expected = {premise: {key for key in rows - unconditional if premises[key[1]] is premise}
+                for premise in premises.values()}
+    for premise, conditional in expected.items():
         selected = {key for key, reading in positivity.READINGS.items() if reading is premise}
-        assert {(key[1], key[4].split(":")[0]) for key in selected} == rows
+        assert selected == conditional
         for key in selected:
             how, basis = positivity.attains(*key)
             claim = key[2]

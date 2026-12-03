@@ -1200,6 +1200,15 @@ def _open_divisor_groups(graph: Graph, init: dict[Tensor, Estimate],
     return frozenset(missing)
 
 
+def _floored(op: Op, reads: tuple) -> tuple:
+    """``reads`` (op's operands, `rules.operands`) with each upper-bounded divisor read two-sided: a stated floor
+    bounds the executed divisor below, the primitive's own where `divisor_groups_attained`, else `attained_divisors`
+    (`_open_divisor_groups` finds it open)."""
+    floored = {read.input_index for read in primitives.of(op).regime_reads(op) if read.divisor}
+    return tuple(replace(r, status="exact") if i in floored and r is not None and r.status == "upper_bound" else r
+                 for i, r in enumerate(reads))
+
+
 def _audit_divisors(d: Derivation, divided: frozenset[str], alternatives: dict) -> None:
     """State the lower evidence missing from the reciprocal reads in a rule build."""
     if divided:
@@ -7776,7 +7785,7 @@ def _forward_evidence(graph: Graph, scales: dict, ctx: _EvalContext, fwd: dict,
             continue
         operands = rules.operands(op)
         p = op.param.name if op.param else None
-        inputs = (*[found[t] for t in operands], *_param_orders(scales.get(p)))
+        inputs = (*_floored(op, tuple(found[t] for t in operands)), *_param_orders(scales.get(p)))
 
         def run(values):
             xs = ChainMap(dict(zip(operands, values)), fwd)
@@ -8196,8 +8205,8 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
             def run(values):
                 return {0: [rules.param_activation(op, values, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)]}
             if lower is not None:
-                inputs = tuple(lower.activations[t] if r is None else r.estimate(lower.activations)
-                               for r, t in zip(projected, op.inputs))
+                inputs = _floored(op, tuple(lower.activations[t] if r is None else r.estimate(lower.activations)
+                                            for r, t in zip(projected, op.inputs)))
                 typed = typed_run(lower.unattained, op, "param_activation", run, inputs)
                 uncertain = 0 in typed.uncertain if typed is not None else any(not r.has_upper for r in inputs)
                 if uncertain:
@@ -10030,7 +10039,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         lowered = None
         if lower is not None:
             n = len(xs)
-            inputs = (*[lower.activations[t] for t in op.inputs], lower.activations[op.output], *_param_orders(p))
+            inputs = (*_floored(op, tuple(lower.activations[t] for t in op.inputs)), lower.activations[op.output],
+                      *_param_orders(p))
             if (any((id(op), i) in lower.sites for i in range(n))
                     or any(r is not None and r.status != "exact" for r in inputs)):
                 def supported(values, incoming):

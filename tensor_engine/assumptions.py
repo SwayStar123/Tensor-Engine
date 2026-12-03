@@ -171,6 +171,7 @@ class Rung(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
+          "activation_energy_share": ("attained activation forward", "attained activation VJP"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "first_step_alignment": ("first-step alignment",)}
@@ -2028,13 +2029,19 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
+ACT_ENERGY_BEYOND_SAMPLE = Stated(
+    "activation energy share beyond the sample",
+    "the fixed fraction of the input's energy the activation's output (or VJP) keeps is uniform along the scaling axes "
+    "and in training; the base-build init sample does not show it.")
+
 ATTAINED_ACT_FORWARD = Stated(
     "attained activation forward",
     "at every state where the solver reads a realized activation, including init and each trained step and layer "
     "even under init-scale coherence, the executed output's whole-tensor mean square is at least a fixed positive fraction "
     "of the realized input's whole-tensor mean square for an input-scale term, or of 1 for a constant term. "
     "The fraction is uniform along the scaling axes.",
-    consequence=("act_forward_attainment",), state_read=True)
+    consequence=("act_forward_attainment",), state_read=True,
+    check="activation_energy_share", remainder=ACT_ENERGY_BEYOND_SAMPLE)
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2071,7 +2078,7 @@ ATTAINED_ACT_VJP = Stated(
     special_cases=("act_backward_lower", "act_gelu_backward_lower", "act_bounded_decay_backward_lower",
                    "act_leaky_relu_backward_lower",
                    "act_exp_backward", "act_exp_subgaussian_backward", "act_exp_nonpositive_backward"),
-    state_read=True)
+    state_read=True, check="activation_energy_share", remainder=ACT_ENERGY_BEYOND_SAMPLE)
 
 ACT_ENERGY_PREMISES = (ATTAINED_ACT_FORWARD, ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP)
 

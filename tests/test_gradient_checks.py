@@ -72,11 +72,12 @@ def test_the_default_models_confirm_both(graph, depth):
     assert radial.confirmed and all(len(margins) == SEEDS for margins in radial.margins.values())
 
 
-def _dense_mlp(act: str = "tanh", radial: bool = False) -> Graph:
-    """Dense x -> W_in -> act (or an RMS norm with ``radial``, then its square) -> W_out."""
+def _dense_mlp(act: str = "tanh", radial: bool = False, bias: bool = False) -> Graph:
+    """Dense x -> W_in (-> bias b) -> act (or an RMS norm with ``radial``, then its square) -> W_out."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_in")
+    h = g.bias(h, "b") if bias else h
     h = g.mul(y := g.norm(h, "norm"), y, "square") if radial else g.act(h, act, name="h")
     g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
@@ -179,6 +180,11 @@ def _columns_equal(model):
     w = model.params["W_out__0"]
     side = _hidden_side(model, "W_out")
     w.copy_(w.select(side, 0).unsqueeze(side).expand_as(w))
+
+
+def _erase_relu(model):
+    """A bias far below every pre-activation: the ReLU's output and VJP vanish."""
+    model.params["b__0"].fill_(-1e3)
 
 
 def test_a_magnitude_only_consumer_is_refuted_and_a_direction_read_confirms():

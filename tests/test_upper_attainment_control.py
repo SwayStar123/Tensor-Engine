@@ -1,7 +1,9 @@
-"""Executed negative controls for the attainment guard (`attainment.Unattained`): a frozen pretrained bias
-(`Graph.freeze`) that puts every pre-activation where the activation's derivative vanishes (relu6 below 0, the decay
-gate on its cap) kills the gradient reaching the layer upstream, far below the exponent a two-sided reading would
-predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on."""
+"""Executed controls for the activation energy-share premises (`ATTAINED_ACT_FORWARD`, `_CHANGE`, `_VJP`): a frozen
+pretrained bias (`Graph.freeze`) that puts every pre-activation where the activation's derivative vanishes (relu6
+below 0, the decay gate on its cap) kills the gradient reaching the layer upstream, far below the exponent the attained
+reading predicts. The engine reads such activations attained and states the premise on the derivation and the
+parameters; `validate.activation_energy_share` refutes it on the control. Readings that stay one-sided (a random
+matrix's propagation, `depth_push`) are unchanged."""
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -12,7 +14,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, damping, derive_for, parameterize, torch_ops
 from tensor_engine.assumptions import (ACT_EXECUTION_ARITHMETIC, ATTAINED_ACT_CHANGE, ATTAINED_ACT_FORWARD,
-                                       ATTAINED_ACT_VJP, EPS_DAMPED_ONSET, RELU6_FORWARD_ENERGY, Stated)
+                                       ATTAINED_ACT_VJP, EPS_DAMPED_ONSET, Stated)
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.onset import orders
@@ -20,9 +22,12 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import NORM_EXECUTION_FLOOR
 from tensor_engine.readings import reading
 from tensor_engine.rules import ParamScales
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.solve import Estimate, evaluate, path_change
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import activation_energy_share
 from tests.slope_null import SETS, Mean, expected_miss, log_slope
+from tests.test_gradient_checks import SEEDS, _shipped
 
 WIDTHS = (64, 256, 1024)
 SHIFT = -8.0            # P(N(0, O(1)) > 8) ~ 1e-15: relu6' vanishes on the input's whole support
@@ -34,7 +39,7 @@ def relu6_net() -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.bias(g.linear(g.input("x", d_in, encoding="dense"), n, "W"), "b", zero_init=False)
-    g.loss(g.linear(g.act(h, "relu6", name="a"), d_out, "W_out"))
+    g.loss(g.linear(g.act(h, "relu6", name="a"), d_out, "W_out"), CROSS_ENTROPY)
     g.freeze("b", pretrained=True)
     return g
 
@@ -61,20 +66,23 @@ def grad_rms(graph, derivation, width: int, shift: float | None, seed: int = 0) 
     return {name.split(".")[1].split("__")[0]: p.grad.pow(2).mean().sqrt().item() for name, p in model.named_parameters() if p.grad is not None}
 
 
-def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
+def test_the_vjp_premise_covers_the_gradients_a_vanishing_derivative_kills():
     g = relu6_net()
     d = derive_for(g, ADAM)
-    assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")][0] == "upper_only"
-    flagged = d.unattained_grads[0]
-    assert "W" in flagged and "W_out" not in flagged
-    stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
-    assert stated and all(f"{name}: " in stated[0].statement for name in ("W",))
+    assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")] == (
+        "conditional", ATTAINED_ACT_VJP.name)
+    assert not d.unattained_grads[0] and ATTAINED_ACT_VJP in d.stated and ATTAINED_ACT_VJP in d.param_stated["W"]
+    assert not [s for s in d.stated if s.name == "one-sided gradient coefficients"]
     transient = orders(d, ADAM, damping=False)
-    assert transient.estimate("grad", "W", 1).status == "upper_bound"
-    assert transient.estimate("grad", "W_out", 1).status == "exact"
+    assert ATTAINED_ACT_VJP in transient.stated
+    assert transient.estimate("grad", "W", 1).status == transient.estimate("grad", "W_out", 1).status == "exact"
     report = damping(d, ADAM, steps=1)
-    assert report.steps["W"][0].status == report.update("W", 1).status == "upper_bound"
-    assert report.update("W_out", 1).status == "exact"
+    assert ATTAINED_ACT_VJP in report.derivation.stated
+    assert report.steps["W"][0].status == report.update("W", 1).status == report.update("W_out", 1).status == "exact"
+    sizes = {"in": 8, "hidden": WIDTHS[0], "out": 4}
+    shifted = activation_energy_share(_shipped(g, sizes, edit=lambda m: m.params["b__0"].fill_(SHIFT)), seeds=SEEDS)
+    assert "a VJP" in shifted.refuted
+    assert activation_energy_share(_shipped(g, sizes), seeds=SEEDS).confirmed
     reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
     killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
     for name in ("W",):
@@ -227,7 +235,7 @@ def test_bounded_exp_execution_range_excludes_overflow_at_change_endpoints():
     assert "finite inputs and outputs" in premise.statement and "in the execution dtype" in premise.statement
 
 
-def test_nonpositive_exp_upper_reading_requires_partial_endpoints():
+def test_nonpositive_exp_attained_reading_states_partial_endpoints():
     x, part = torch.tensor([-1.0]), torch.tensor([4.0])
     base = torch_ops.act(x, "exp")
     assert torch.equal(torch_ops.act(x + (part - part), "exp"), base)
@@ -245,13 +253,13 @@ def test_nonpositive_exp_upper_reading_requires_partial_endpoints():
         premise = next(s for s in result.stated if s.name == "nonpositive input at a")
         assert "act_exp_nonpositive_change" in premise.consequence
         assert "both endpoints x and x + d are entrywise nonpositive for every full or partial change" in premise.statement
-        assert result.delta[a.name] is not None and result.attained_delta[a.name] is None
-        assert ATTAINED_ACT_VJP in result.stated and ATTAINED_ACT_CHANGE not in result.stated
+        assert result.delta[a.name] is not None and result.attained_delta[a.name] == result.delta[a.name]
+        assert {ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP} <= set(result.stated)
         assert result.grad["W"] is not None and "W" not in result.unattained_grads[0]
     assert premise in orders(d, ADAM).stated
 
 
-def test_damping_reads_relu_change_as_upper_only_with_an_attained_bypass_update():
+def test_damping_reads_relu_change_given_its_premise_with_an_attained_bypass_update():
     h, dh = torch.tensor([-2.0], requires_grad=True), torch.tensor([0.5])
     a = torch_ops.act(h, "relu")
     (passed,) = torch.autograd.grad((h + a).sum(), h)
@@ -267,11 +275,12 @@ def test_damping_reads_relu_change_as_upper_only_with_an_attained_bypass_update(
     report = damping(replace(d, stated=tuple(s for s in d.stated if s is not ATTAINED_ACT_VJP)), ADAM, steps=1)
     assert report.update("W", 1).status == "exact"
     assert report.change[0][h.name].status == "exact"
-    assert report.change[0][a.name].status == "upper_bound"
-    assert ATTAINED_ACT_VJP in report.derivation.stated
+    assert report.change[0][a.name].status == "exact"
+    assert ATTAINED_ACT_CHANGE in report.change[0][a.name].stated
+    assert {ATTAINED_ACT_CHANGE, ATTAINED_ACT_VJP} <= set(report.derivation.stated)
 
 
-def test_attained_readout_step_does_not_attain_the_built_relu6_vjp():
+def test_attained_readout_step_reads_the_built_relu6_vjp_given_its_premise():
     x = torch.ones(1)
     w = torch.full((1, 1), 1 / 8, requires_grad=True)
     v = torch.zeros(1, 2, requires_grad=True)
@@ -299,14 +308,15 @@ def test_attained_readout_step_does_not_attain_the_built_relu6_vjp():
     d = derive_for(g, SGD)
     transient = orders(d, SGD, damping=False)
     report = damping(d, SGD, steps=2)
-    assert RELU6_FORWARD_ENERGY in report.derivation.stated
+    assert {ATTAINED_ACT_FORWARD, ATTAINED_ACT_VJP} <= set(report.derivation.stated)
+    assert ATTAINED_ACT_VJP in transient.stated
     assert transient.estimate("grad", "W", 1) is None
-    assert transient.estimate("grad", "W", 2).status == "upper_bound"
+    assert transient.estimate("grad", "W", 2).status == "exact"
     assert report.change[0][y.name].status == "exact"
-    assert report.training["W"].status == "upper_bound"
+    assert report.training["W"].status == "exact"
     assert report.steps["W"][1].built
-    assert report.steps["W"][1].grad.status != "exact"
-    assert report.update("W", 2).status != "exact"
+    assert report.steps["W"][1].grad.status == "exact"
+    assert report.update("W", 2).status == "exact"
 
 
 @pytest.mark.parametrize("eps", (0.0, 1.0))
@@ -330,7 +340,7 @@ def test_relu6_whole_tensor_attainment_does_not_supply_a_row_divisor(eps):
     d = derive_for(g, SGD)
     for result in d, evaluate(g, d.scales, d.assumptions, d.evaluated_factors):
         assert result.forward_read(h.name).status == "exact"
-        assert RELU6_FORWARD_ENERGY in result.forward_read(h.name).stated
+        assert ATTAINED_ACT_FORWARD in result.forward_read(h.name).stated
         premises = [s for s in result.stated if s.name == "attained divisors"]
         if eps:
             assert not premises
@@ -365,7 +375,7 @@ def test_relu6_zero_row_reads_the_executed_divisor(dtype, eps, finite):
     d = derive_for(g, SGD)
     missed = []
     for result in d, evaluate(g, d.scales, d.assumptions, d.evaluated_factors):
-        assert RELU6_FORWARD_ENERGY in result.forward_read(a.name).stated
+        assert ATTAINED_ACT_FORWARD in result.forward_read(a.name).stated
         if eps:
             assert NORM_EXECUTION_FLOOR in result.gradient_read("V").stated
         else:
@@ -379,7 +389,7 @@ def test_relu6_zero_row_reads_the_executed_divisor(dtype, eps, finite):
         expected_miss(missed, "MF2: typed forward loses the executed row-divisor premise")
 
 
-def test_detached_relu_readout_gradient_inherits_its_upper_only_activation():
+def test_detached_relu_readout_gradient_inherits_its_activation_premise():
     for n in WIDTHS:
         x = torch.cat((-torch.ones(n // 2), torch.full((n // 2,), 1 / n))).double()
         v = torch.ones(1, n, dtype=x.dtype, requires_grad=True)
@@ -395,10 +405,10 @@ def test_detached_relu_readout_gradient_inherits_its_upper_only_activation():
     h = g.stop_gradient(a)
     g.loss(g.linear(h, g.dim("out", base_size=1), "V"))
     d = derive_for(g, SGD)
-    assert d.forward_read(h.name).status == d.gradient_read("V").status == "upper_bound"
+    assert d.forward_read(h.name).status == d.gradient_read("V").status == "exact"
+    assert ATTAINED_ACT_FORWARD in d.forward_read(h.name).stated
     assert d.gradient_read(a.name, parameter=False) is None
-    assert any(s.name == "one-sided gradient coefficients" and "V: lr" in s.statement
-               for s in parameterize(d, SGD)["V"].assumes)
+    assert ATTAINED_ACT_FORWARD in parameterize(d, SGD)["V"].assumes
 
 
 def _capped_writer():
@@ -446,10 +456,10 @@ def test_trained_detached_relu6_needs_the_energy_share_at_the_read_state():
     assert run.bracketed
     for bracket in (run, run.lower):
         read = bracket.estimate("grad", "V", 2)
-        assert RELU6_FORWARD_ENERGY in read.stated
-        assert "each trained step and layer" in RELU6_FORWARD_ENERGY.statement
-        assert "even under init-scale coherence" in RELU6_FORWARD_ENERGY.statement
-        assert RELU6_FORWARD_ENERGY.consequence == ("act_relu6_forward_attainment",)
+        assert ATTAINED_ACT_FORWARD in read.stated
+        assert "each trained step and layer" in ATTAINED_ACT_FORWARD.statement
+        assert "even under init-scale coherence" in ATTAINED_ACT_FORWARD.statement
+        assert ATTAINED_ACT_FORWARD.consequence == ("act_forward_attainment",)
 
 
 def test_fixed_scale_cache_preserves_upper_update_and_growth():
@@ -471,12 +481,12 @@ def test_fixed_scale_cache_preserves_upper_update_and_growth():
     g = Graph()
     one, width = g.dim("one", base_size=1), g.dim("hidden", width=1)
     h = g.linear(g.input("x", one, encoding="dense"), width, "U", zero_init=True)
-    g.loss(h)
-    g.loss(g.linear(g.stop_gradient(h), one, "V"))
-    zero = Mono()
+    g.loss(h, MSE)
+    g.loss(g.linear(g.stop_gradient(h), one, "V"), MSE)
+    zero, readout = Mono(), Mono.of(width=-1)       # V reads the width-n h: a readout init keeps its output O(1)
     premise = Stated("bounded writer step", "The supplied update and its accumulation are upper bounds.")
     upper = Estimate(zero, "upper_bound", (premise,))
-    exact = {"U": ParamScales(None, zero, zero), "V": ParamScales(zero, zero)}
+    exact = {"U": ParamScales(None, zero, zero), "V": ParamScales(readout, readout)}
     bounded = exact | {"U": ParamScales(None, zero, zero, mu_read=upper, grown_read=upper)}
     with rule_memo.scope():
         plain, weak, again = evaluate(g, exact), evaluate(g, bounded), evaluate(g, bounded)
@@ -494,7 +504,7 @@ def test_fixed_scale_cache_preserves_upper_update_and_growth():
                   "MF3: path_change drops the supplied upper update reading")
 
 
-def test_precision_keeps_capped_writer_update_and_weight_open():
+def test_precision_reads_capped_writer_update_and_weight_given_the_vjp_premise():
     from tensor_engine.precision.range import Kind, Regime, stored_tensors
     from tensor_engine.sde import Undetermined
 
@@ -506,14 +516,15 @@ def test_precision_keeps_capped_writer_update_and_weight_open():
     assert du.count_nonzero() == u.count_nonzero() == 0
     g, _, _ = _capped_writer()
     d = derive_for(g, SGD)
-    assert d.gradient_read("U").status == "upper_bound"
-    stored, _ = stored_tensors(d, SGD)
+    assert d.gradient_read("U").status == "exact" and ATTAINED_ACT_VJP in d.gradient_read("U").stated
+    stored, stated = stored_tensors(d, SGD)
     rows = {row.kind: row for row in stored if row.name == "U" and row.regime is Regime.TRAINED}
+    assert ATTAINED_ACT_VJP in stated and ATTAINED_ACT_VJP in rows[Kind.GRADIENT].assumes
     for kind in (Kind.GRADIENT, Kind.UPDATE, Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT):
-        assert isinstance(rows[kind].rms, Undetermined)
+        assert not isinstance(rows[kind].rms, Undetermined)
 
 
-def test_upper_only_growth_cannot_witness_a_second_step_gradient(monkeypatch):
+def test_attained_growth_witnesses_a_second_step_gradient_given_its_premise(monkeypatch):
     from importlib import import_module
 
     u = torch.zeros(1, 1, dtype=torch.float64, requires_grad=True)
@@ -542,14 +553,15 @@ def test_upper_only_growth_cannot_witness_a_second_step_gradient(monkeypatch):
 
     monkeypatch.setattr(onset, "state", record)
     run = orders(replace(d), SGD, damping=False)       # fresh orders_memo (init=False: default_factory)
-    assert carried and set(carried) == {("upper_bound", "upper_bound")}
+    assert carried and set(carried) == {("exact", "exact")}
     for bracket in (run, run.lower):
+        assert ATTAINED_ACT_VJP in bracket.stated
         assert bracket.estimate("grad", "V", 1) is None
-        assert bracket.estimate("grad", "V", 2).status == "upper_bound"
-        assert bracket.first("grad", "V") is None
+        assert bracket.estimate("grad", "V", 2).status == "exact"
+        assert bracket.first("grad", "V") == 2
 
 
-def test_adam_eps_may_bind_when_nominal_gradient_ties_its_size():
+def test_adam_eps_is_sized_at_the_attained_gradient_given_its_premise():
     from tensor_engine.onset import _damps_nothing
     from tensor_engine.torch_optim import EngineOptimizer
 
@@ -562,11 +574,11 @@ def test_adam_eps_may_bind_when_nominal_gradient_ties_its_size():
     d = derive_for(g, ADAM)
     free = orders(d, ADAM, damping=False)
     assert free.bracketed
-    assert d.gradient_read("U").status == "upper_bound"
+    assert d.gradient_read("U").status == "exact" and ATTAINED_ACT_VJP in d.param_stated["U"]
     assert free.at("grad", "U", 1) == free.steady["grad"]["U"]
-    assert not _damps_nothing(d, ADAM, free)
-    assert d.params["U"].eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["U"]
-    assert orders(d, ADAM).estimate("update", "U", 1).status != "exact"
+    assert _damps_nothing(d, ADAM, free)
+    assert d.params["U"].eps_gradient is not None and EPS_DAMPED_ONSET not in d.param_stated["U"]
+    assert orders(d, ADAM).estimate("update", "U", 1).status == "exact"
     r = d.params["U"]
     transform = ADAM.transform_for(r.param, r.geometry)
     opt = EngineOptimizer([{"params": [u], "optimizer": ADAM, "transform": transform,
@@ -574,10 +586,10 @@ def test_adam_eps_may_bind_when_nominal_gradient_ties_its_size():
                           record_damping=True)
     u.grad = du
     opt.step()
-    assert u.count_nonzero() == 0 and opt.damped[u][0][0].size() == 0
+    assert u.count_nonzero() == 0 and opt.damped[u][0][0].size() is None     # a zero operand: nothing damped
 
 
-def test_adam_undamped_shortcut_reads_the_weaker_projection_slice():
+def test_adam_undamped_shortcut_accepts_the_attained_projection_slice():
     from tensor_engine import parts
     from tensor_engine.onset import _damps_nothing
     from tensor_engine.torch_optim import EngineOptimizer
@@ -590,8 +602,8 @@ def test_adam_undamped_shortcut_reads_the_weaker_projection_slice():
     first = g.slice(h, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))})
     second = g.slice(h, (half,), "second", select={0: (Fraction(1, 2), Fraction(1))})
     shifted = g.add(second, g.input("shift", half, encoding="dense"), "shifted")
-    g.loss(first)
-    g.loss(g.act(shifted, "relu6"))
+    g.loss(first, MSE)
+    g.loss(g.act(shifted, "relu6"), MSE)
     d = derive_for(g, ADAM)
     r = d.params["U"]
     transform = ADAM.transform_for(r.param, r.geometry)
@@ -614,13 +626,13 @@ def test_adam_undamped_shortcut_reads_the_weaker_projection_slice():
 
     free = orders(d, ADAM, damping=False)
     slices = parts.slice_steps(d, ADAM)["U"]
-    assert any(r.slice == "second" and r.estimate.status == "upper_bound" for r in slices)
+    assert any(r.slice == "second" for r in slices) and all(r.estimate.status == "exact" for r in slices)
     assert free.bracketed and all(r.status == "exact" for r in free.gradient_reads("U"))
-    assert r.eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["U"]
-    assert not _damps_nothing(d, ADAM, free)
+    assert r.eps_gradient is not None and EPS_DAMPED_ONSET not in d.param_stated["U"]
+    assert ATTAINED_ACT_VJP in d.param_stated["U"]
+    assert _damps_nothing(d, ADAM, free)
     run = orders(d, ADAM)
-    update = run.estimate("update", "U", 1)
-    assert update.status == "undetermined" and EPS_DAMPED_ONSET in update.stated
+    assert run.estimate("update", "U", 1).status == "exact"
 
 
 def _relu_weak_columns(n):
@@ -628,7 +640,7 @@ def _relu_weak_columns(n):
     return torch_ops.act(x, "relu")
 
 
-def test_adam_damping_reads_the_weaker_concat_columns():
+def test_adam_damping_reads_the_concat_columns_given_the_forward_premise():
     from tensor_engine.onset import _damps_nothing
     from tensor_engine.torch_optim import EngineOptimizer
 
@@ -655,18 +667,16 @@ def test_adam_damping_reads_the_weaker_concat_columns():
         torch.testing.assert_close(v[0, :n], torch.full_like(weak, -1 / 2))
         torch.testing.assert_close(v[0, n:3 * n // 2], torch.zeros_like(weak[:n // 2]))
         torch.testing.assert_close(v[0, 3 * n // 2:], torch.full_like(weak[n // 2:], -1 / (n + 1)))
-    assert r.eps_gradient is None and EPS_DAMPED_ONSET in d.param_stated["V"]
-    shortcut = _damps_nothing(d, ADAM, orders(d, ADAM, damping=False))
-    update = damping(d, ADAM, steps=1).update("V", 1)
-    missed = ["undamped shortcut"] if shortcut else []
-    if update is not None and update.status == "exact":
-        missed.append("exact damping report")
-    else:
-        assert update is None or update.status in ("undetermined", "upper_bound")
-    expected_miss(missed, "MF4: damping does not use concat-column evidence")
+    # the executed columns fall as 1/n: the engine reads them at order 0 under the forward premise this input breaks
+    assert r.eps_gradient is not None and EPS_DAMPED_ONSET not in d.param_stated["V"]
+    assert ATTAINED_ACT_FORWARD in d.param_stated["V"]
+    assert _damps_nothing(d, ADAM, orders(d, ADAM, damping=False))
+    report = damping(d, ADAM, steps=1)
+    assert ATTAINED_ACT_FORWARD in report.derivation.stated
+    assert report.update("V", 1).status == "exact"
 
 
-def test_tp_forward_comparison_accepts_a_smaller_relu_order():
+def test_tp_forward_comparison_flags_a_smaller_order_the_relu_premise_excludes():
     from tensor_engine.onset import init_forward
     from tensor_engine.tp.compare import scalar_exp, verdicts
 
@@ -677,14 +687,12 @@ def test_tp_forward_comparison_accepts_a_smaller_relu_order():
     a = g.act(g.input("x", g.dim("features", width=1), encoding="dense"), "relu", "a")
     g.loss(g.linear(a, g.dim("out", base_size=1), "V"))
     d = derive_for(g, SGD)
-    assert d.forward_read(a.name).status == "upper_bound"
+    assert d.forward_read(a.name).status == "exact" and ATTAINED_ACT_FORWARD in d.forward_read(a.name).stated
     nominal = scalar_exp(init_forward(d)[a.name])
     assert nominal == 0
     rows = [("forward", a.name, 0, Fraction(-1), 1 / math.sqrt(2))]
     (row,) = verdicts(rows, {("forward", a.name): nominal})
-    missed = row.verdict == "TP smaller" and row.kind == "real"
-    assert missed or row.kind == "agree"
-    expected_miss([row.verdict] if missed else [], "MF5: TP comparison treats the init forward upper bound as exact")
+    assert (row.verdict, row.kind) == ("TP smaller", "real")
 
 
 def test_fixed_scale_divisor_audit_reuses_forward_evidence(monkeypatch):
@@ -818,7 +826,7 @@ def test_exp_change_bounded_whole_endpoints_do_not_bound_partial_endpoints():
         assert ATTAINED_ACT_CHANGE in result.stated
         premise = next(s for s in result.stated if s.name == "bounded input range at a")
         assert "both endpoints of every full or partial change" in premise.statement
-        assert result.delta[a.name] is not None and result.attained_delta[a.name] is None
+        assert result.delta[a.name] is not None and result.attained_delta[a.name] == result.delta[a.name]
     assert premise in orders(d, ADAM).stated
 
 
