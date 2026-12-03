@@ -27,6 +27,7 @@ import copy
 import dataclasses
 import functools
 import math
+import sys
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -58,7 +59,7 @@ from .errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupported
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
-from .intervals import INF, ONE as DECIMAL_ONE, I
+from .intervals import INF, ONE as DECIMAL_ONE, I, exp, ln_bounds
 from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
@@ -1866,12 +1867,17 @@ class _NoLagLift(Exception):
 
 
 def _scaled(base, ratios: I, exponent: Fraction) -> I:
-    """base ratio^exponent over ``ratios`` (finite, positive), enclosed outward (`certified.bound`); refused past the
-    float range, where the bound saturates and a comparison of counts no longer holds."""
-    ends = [certified.bound([(Fraction(base), 1), (Fraction(end), exponent)], up) for end in ratios for up in (0, 1)]
-    if math.inf in ends:        # boundary: float — `certified.bound` saturates to inf past the float range
-        raise DerivationError(f"count {base} x^{exponent} over ratios {ratios}: past the float range")
-    return I(Decimal(min(ends)), Decimal(max(ends)))
+    """base ratio^exponent over ``ratios`` (positive), enclosed outward: by directed floats (`certified.bound`) inside
+    the normal float range, else through enclosed logs, which do not saturate."""
+    if ratios.hi < INF:
+        ends = [certified.bound([(Fraction(base), 1), (Fraction(end), exponent)], up) for end in ratios
+                for up in (0, 1)]
+        if sys.float_info.min <= min(ends) and max(ends) < sys.float_info.max:   # boundary: float — unsaturated
+            return I(Decimal(min(ends)), Decimal(max(ends)))
+    log_base = I.of(base)
+    logs = [I(ln_bounds(log_base.lo).lo, ln_bounds(log_base.hi).hi) + I.of(exponent) * ln_bounds(end)
+            for end in ratios]
+    return exp(I(min(x.lo for x in logs), max(x.hi for x in logs)))
 
 
 def _met(a: BaseCount, b: BaseCount, axis: str) -> I:
@@ -1889,7 +1895,8 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). A term of R's
     own exponent is no meeting: a crossing's counts are the mins at the middles of the stretches beside it, which may
     name R where that term is the smaller at the crossing (or the reverse). Refused where the lift is not derived over
-    R's range: R below one direction per lag (the lift's model needs R >= 1) or no lift."""
+    R's range: R below one direction per lag (the lift's model needs R >= 1) or no lift; and where a meeting may lie
+    past the float range (no float ratio holds it)."""
     if not all(math.isfinite(term.base) for term in terms):    # boundary: float — a float base count's finiteness
         raise DerivationError(f"lifted crossings along {axis}: a non-finite base count in {terms}")
     uses, lift = terms[0], transform.lag_lift
@@ -1908,6 +1915,8 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
                 box = _met(a, b, axis)
                 if box.hi >= 1 and (r_one is None or box.lo <= r_one.hi):
                     boxes.append(box)
+    if any(box.hi > Decimal(sys.float_info.max) for box in boxes):     # boundary: float — no float ratio holds it
+        raise DerivationError(f"lifted crossings along {axis} of {terms}: a meeting may lie past the float range")
     top = r_one.lo if r_one is not None else INF
     points = sorted({DECIMAL_ONE, *(p for box in boxes for p in box if DECIMAL_ONE <= p < top)}
                     | ({top} if r_one is not None else set()))

@@ -2,11 +2,12 @@
 (`calculus._lifted_crossings` over `lag_enclosure`) and the stalled tail of a schedule (`stagnation.schedule_tail`),
 with the enclosed lift pieces they rest on (the schedule tail is closed form in float arithmetic). The checks with
 planted faults (master's grid and cell scans) are in `tests/scan_gaps.py`. The float bands count roundings at the unit
-roundoff U and take libm's erf, erfc and atan2 within glibc 2.39's x86_64 table (`_LIBM_ULPS`)."""
+roundoff U and add libm's error measured at each call's own argument against 40 digits (any platform's libm)."""
 import importlib
 import math
 from decimal import Decimal
 from fractions import Fraction
+from typing import NamedTuple
 from unittest import mock
 
 import mpmath as mp
@@ -75,13 +76,46 @@ def _quintic(s):
     return s
 
 
+class _Run(NamedTuple):
+    """A value and a bound on how far an outward-rounded interval end computing it may lie from it: each operation
+    propagates its operands' bounds and adds one rounding to nearest and one ulp outward (3 U of its magnitude)."""
+    v: mp.mpf
+    e: mp.mpf
+
+    def _rounded(self):
+        return _Run(self.v, self.e + 3 * _mp(U) * (abs(self.v) + self.e))
+
+    def __add__(self, other):
+        return _Run(self.v + other.v, self.e + other.e)._rounded()
+
+    def __mul__(self, other):
+        return _Run(self.v * other.v, abs(self.v) * other.e + abs(other.v) * self.e + self.e * other.e)._rounded()
+
+
+def _energy_runs(u: float) -> tuple[_Run, _Run]:
+    """A and dA/du with their bounds, by `odd_polynomial_energy`'s natural extension at a point (its mean-value meets
+    only narrow it), operation by operation; `_horner` included."""
+    exact = lambda x: _Run(_mp(x), mp.mpf(0))
+    z, dz, a, da = exact(u), exact(1), exact(1), exact(0)
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        f, df = exact(NEWTON_SCHULZ[-1]), exact(0)
+        for c in reversed(NEWTON_SCHULZ[:-1]):
+            df, f = df * z + f, f * z + exact(c)
+        f2, twice = f * f, exact(2) * (f * df)
+        da, a, dz, z = da * f2 + a * twice * dz, a * f2, (f2 + z * twice) * dz, z * f2
+    return a, da
+
+
 @pytest.mark.parametrize("q", [Fraction(1, 10 ** 6), Fraction(1, 16), Fraction(1, 2), Fraction(1)])
 def test_the_quintic_energy_and_its_slope_enclose_100_digit_values(q):
+    """Each box holds the 100-digit value and is at most twice its running rounding bound wide (`_energy_runs`)."""
     with mp.workdps(100):
         energy = lambda u: _quintic(mp.sqrt(u)) ** 2 / u
         value, slope = newton_schulz_energy((np.array([float(q)]), np.array([float(q)])))
-        assert _mp(value[0][0]) <= energy(_mp(q)) <= _mp(value[1][0])
-        assert _mp(slope[0][0]) <= mp.diff(energy, _mp(q)) <= _mp(slope[1][0])
+        runs = _energy_runs(float(q))
+        for box, exact, run in ((value, energy(_mp(q)), runs[0]), (slope, mp.diff(energy, _mp(q)), runs[1])):
+            lo, hi = _mp(box[0][0]), _mp(box[1][0])
+            assert lo <= exact <= hi and hi - lo <= 2 * run.e
 
 
 def _lifts(filt, q, square, steps=2048):
@@ -271,6 +305,22 @@ def test_a_float_base_count_is_read_exactly():
     assert (crossing.holds, crossing.ratio, lift) == ("above", 16.5 / 4, 1.0)
 
 
+@pytest.mark.parametrize("momentum", [0, 0.95])
+def test_counts_past_the_float_range_meet_inside_it(momentum):
+    """R = 1e155 n against n^2: R is the min from n = 1e155 L on, where n^2 is past the float range (compared through
+    enclosed logs); at momentum 0 and at the low end of 0.95 (L = 1 there) exactly at 1e155."""
+    terms = (BaseCount("uses", "uses", Mono.of(width=1), 1e155), BaseCount("fan", "fan", Mono.of(width=2), 1))
+    ((crossing, lift),) = _lifted_crossings.__wrapped__("width", Fraction(1), terms, Orthogonal(momentum=momentum), 0)
+    assert (crossing.holds, crossing.ratio, lift) == ("above", 1e155, 1.0)
+
+
+def test_a_meeting_past_the_float_range_is_refused():
+    """R = 1e300 n meets 1e-10 n^2 at n = 1e310: no float ratio holds it."""
+    terms = (BaseCount("uses", "uses", Mono.of(width=1), 1e300), BaseCount("fan", "fan", Mono.of(width=2), 1e-10))
+    with pytest.raises(DerivationError, match="past the float range"):
+        _lifted_crossings.__wrapped__("width", Fraction(1), terms, Orthogonal(), 1)
+
+
 @pytest.mark.parametrize("base,error", [(0.5, _NoLagLift), (math.inf, DerivationError), (math.nan, DerivationError)])
 def test_a_use_count_below_one_or_not_finite_is_refused(base, error):
     """The lift's model needs R >= 1 (normalised singular values at most 1): below it the lift is not derived, which
@@ -305,10 +355,6 @@ def test_an_unreachable_level_is_refused_not_read_as_a_zero_ratio():
 
 
 U = 2.0 ** -53
-_LIBM_ULPS = {"erf": 1, "erfc": 5, "atan2": 1}   # glibc 2.39 libm-test-ulps, x86_64 double (atan2 has no entry: 0)
-# a linear arc rounds u and the product; a cosine arc two Decimal roots then float (2 U each), atan2 (relative error
-# at most the inputs' sum plus its ulps, 2 U each), pi, the division and the product
-_ARC_ROUNDINGS = {"linear": 2, "cosine": 4 + 2 * _LIBM_ULPS["atan2"] + 3}
 
 
 def _rounded(k: int) -> float:
@@ -316,11 +362,31 @@ def _rounded(k: int) -> float:
     return math.nextafter(float(k * Fraction(U) / (1 - k * Fraction(U))), math.inf)
 
 
+def _up(x) -> float:
+    return math.nextafter(float(x), math.inf)
+
+
 def _libm(name: str, x: float, carried: int) -> float:
-    """|f(x~) - f(x)| for f = erf or erfc evaluated at x~, x carried through ``carried`` roundings: libm's ulps plus
-    |f'| |x| times the carried error."""
-    return _LIBM_ULPS[name] * math.ulp(getattr(math, name)(x)) + 2 / math.sqrt(math.pi) * math.exp(-x * x) * abs(
-        x) * _rounded(carried)
+    """|f(x~) - f(x)| at most for f = erf or erfc called at the float x~, x carried through ``carried`` roundings:
+    libm's error at x~, measured against 40 digits, plus |f'| |x| times the carried error (to first order)."""
+    with mp.workdps(40):
+        exact = (mp.erf if name == "erf" else mp.erfc)(_mp(x))
+        slope = 2 / mp.sqrt(mp.pi) * mp.exp(-_mp(x) ** 2) * abs(_mp(x))
+        return _up(abs(_mp(getattr(math, name)(x)) - exact) + slope * _mp(_rounded(carried)))
+
+
+def _arc_band(piece: SchedulePiece, value: Fraction) -> float:
+    """`SchedulePiece.tail`'s relative error at ``value``: a linear arc rounds u and the product; a cosine arc two
+    Decimal roots then float (2 U each: atan2's relative error is at most its inputs' sum), atan2's own error at its
+    arguments measured against 40 digits, then pi, the division and the product."""
+    if piece.kind == "linear":
+        return _rounded(2)
+    u = (value - Fraction(piece.last)) / (Fraction(piece.first) - Fraction(piece.last))
+    y, x = stagnation_module._sqrt(u), stagnation_module._sqrt(1 - u)
+    with mp.workdps(40):
+        exact = mp.atan2(_mp(y), _mp(x))
+        own = _up(abs(_mp(math.atan2(y, x)) - exact) / exact)
+    return _up((1 + _rounded(7)) * (1 + own) - 1)
 
 
 def _grid_band(fmt: Format, weight: float, cdf, cdf_error) -> float:
@@ -387,7 +453,7 @@ def test_an_arc_is_inverted_in_closed_form(kind):
         u = (_mp(0.23) - 1) / (_mp(0.1) - 1)
         u = mp.acos(1 - 2 * u) / mp.pi if kind == "cosine" else u
         expected = _mp(0.75) * (1 - u)
-        assert abs(_mp(piece.tail(0.23)) - expected) <= _mp(_rounded(_ARC_ROUNDINGS[kind])) * expected
+        assert abs(_mp(piece.tail(0.23)) - expected) <= _mp(_arc_band(piece, Fraction(0.23))) * expected
 
 
 def test_a_stretch_inside_one_old_scan_cell_is_not_skipped(monkeypatch):
@@ -404,17 +470,19 @@ def test_warmup_stable_decay_stalls_in_its_final_arc(monkeypatch, decay):
     with mp.workdps(100):
         expected = (1 - _mp(0.9)) * (mp.mpf(1) / 4 if decay == "linear" else mp.mpf(1) / 3)
         actual = _mp(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape))       # 1 - 0.9 is exact (Sterbenz)
-        assert abs(actual - expected) <= _mp(_rounded(_ARC_ROUNDINGS[decay])) * expected
+        assert abs(actual - expected) <= _mp(_arc_band(shape[2], Fraction(0.25))) * expected
 
 
 @pytest.mark.parametrize("kind,limit,peak", [("linear", 1e-250, 1), ("cosine", 1e-200, 1e200)])
 def test_a_tail_survives_cancellation_and_ratio_underflow(monkeypatch, kind, limit, peak):
     monkeypatch.setattr(stagnation_module, "stall_ratio", lambda *args: limit)
-    actual = schedule_tail(E4M3, 1, peak, StepLaw.GAUSSIAN, 0.5, (SchedulePiece(0, 1, 1, 0, kind),))
+    piece = SchedulePiece(0, 1, 1, 0, kind)
+    actual = schedule_tail(E4M3, 1, peak, StepLaw.GAUSSIAN, 0.5, (piece,))
+    band = _arc_band(piece, Fraction(limit) / Fraction(peak))
     with mp.workdps(100):
         z = _mp(limit) / _mp(peak)
         expected = z if kind == "linear" else 2 * mp.asin(mp.sqrt(z)) / mp.pi
-        assert abs(_mp(actual) - expected) <= _mp(_rounded(_ARC_ROUNDINGS[kind])) * expected
+        assert abs(_mp(actual) - expected) <= _mp(band) * expected
 
 
 @pytest.mark.parametrize("shape", [(), (SchedulePiece(0.1, 1, 1, 0),),

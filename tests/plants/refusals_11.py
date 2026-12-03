@@ -18,11 +18,10 @@ from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lip
 from tensor_engine import _parametric_affine as PA
 from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
-                                    _NoLagLift, _scaled)
+                                    _NoLagLift)
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
-from tensor_engine.intervals import I
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.errors import DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
@@ -167,9 +166,8 @@ HELPERS = {
         ("cell budget",): DerivationError, ("shrinking",): ValueError}),
     "tensor_engine.calculus:_lifted_crossings": guards(
         _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
-                                 (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError}),
-    "tensor_engine.calculus:_scaled": guards(lambda ratio: _scaled(1e300, I.of(ratio), Fraction(1)), (Fraction(2),),
-                                             [(Fraction(10 ** 9),)], DerivationError),
+                                 (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError,
+                                 (Orthogonal(), 1e300): DerivationError}),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],
