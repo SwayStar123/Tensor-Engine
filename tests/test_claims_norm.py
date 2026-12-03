@@ -17,8 +17,8 @@ from tensor_engine.claims import (CENTRED_NORM_FLOOR_BACKWARD, CLAMPED_NORM_FLOO
 from tensor_engine.claims.credit import BRIDGES
 from tensor_engine.model_zoo.models import hdit_graph, transformer
 from tensor_engine.primitives.base import floor_bound
+from tests.models_coverage import CLAMP_EPS, floor_bound_graph
 from tests.patching import patch_claim
-from tests.rulecheck_differential_shared import CLAMP_EPS, floor_bound_graph
 from tests.rule_quantities import l2_shift as _l2_shift
 
 F = Fraction

@@ -253,6 +253,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         radial = not centred and not floor_bound(op)
         return (tuple(a for a in super().own_stated(op, assumptions) if radial or a is not BOUNDED_RADIAL_SHARE)
                 + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ())
+                # the floor claims' two-sided sides in a gain's scale need its values away from 0, trainable or not
                 + ((GAIN_AWAY_FROM_ZERO,) if floor_bound(op) and op.param is not None else ()))
 
     def upstream_stated(self, op, d, optimizer):
