@@ -8345,7 +8345,7 @@ def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # bou
     (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
     positive ratio (inf for a falling moment, 0 for a growing one). A non-finite one (a base value whose square
     underflows) places none: None."""
-    if eps is None or not math.isfinite(eps):
+    if eps is None or not math.isfinite(eps):  # boundary: float — an underflowed moment's ratio
         return None
     if eps == 0:
         return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio
