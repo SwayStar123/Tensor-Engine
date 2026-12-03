@@ -181,7 +181,8 @@ def inherited_premises(d: Derivation) -> dict[Crossover, frozenset]:
         if c.crossover is not None:
             upstream = _upstream_names(ops[c.tensor])
             found = found.union(*(premises(u) for u in divisors if u.axis == c.axis and u.tensor in upstream))
-        assert found or not c.premised, f"{c.tensor}: a premised location names no premised source"
+        # an unknown location (a refuted premise's) keeps its premises stated but rests on none
+        assert found or not c.premised or c.crossover is None, f"{c.tensor}: a premised location names no source"
         return found
     return {c: premises(c) for c in divisors}
 

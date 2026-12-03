@@ -1960,8 +1960,8 @@ class Evidence(NamedTuple):
 def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (off: its mean moment off the
     side of eps its rule reads, `floor_bound`, as `floor_branch` compares it; below: a row at or below the larger of
-    its executed and traced eps, which a premised location was placed against; unread: rows `_moments` cannot read,
-    no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
+    its executed and traced eps, which a premised location was placed against, or NaN; unread: rows `_moments`
+    cannot read, no evidence either way; strays: a row off that side or NaN, not shown on its branch row by row)."""
     off, below, unread, strays = set(), set(), set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
@@ -1973,7 +1973,7 @@ def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
         mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
         if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
             off.add(op.output.name)
-        if any(bool((m <= max(eps, traced)).any()) for m, eps, traced in found):
+        if any(bool(((m <= max(eps, traced)) | m.isnan()).any()) for m, eps, traced in found):
             below.add(op.output.name)
         if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | m.isnan()).any())
                for m, eps, traced in found):

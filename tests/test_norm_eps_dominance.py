@@ -2652,14 +2652,17 @@ def test_a_refuted_inherited_floor_premise_is_not_held_over():
     assert all({p.source for p in inherited_premises(d)[c]} == {"h"} for c in kv(d))
     for above, located in ((frozenset(), False), (frozenset({"h"}), True)):     # h refuted; h's rows confirmed
         runs = Executed((), None, True, on_branch=frozenset({"kv", "c_norm"}), above_eps=above)
-        assert all((c.crossover is not None) is located for c in kv(_evidenced(d, runs)))
+        evidenced = _evidenced(d, runs)
+        assert all((c.crossover is not None) is located for c in kv(evidenced))
+        # read again, an unknown location rests on no premise (it keeps the refuted one stated)
+        assert all(bool(inherited_premises(evidenced)[c]) is located for c in kv(evidenced))
 
 
 @pytest.mark.parametrize("eps,rest,first,clean", [(1e-2, 1e-3, 10.0, 1.0), (1.0, 1e-3, 1.5, 1e-3)])
 def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, clean):
     """A norm on its eps-free branch (eps 1e-2) or floor-bound one (eps 1), rows of RMS ``rest`` but the first's
     ``first``: the mean moment reads on the branch, some row is off it, so the divisor is a stray; a NaN row is a stray
-    too; every row at ``clean``, on its side, none is."""
+    and below eps; every row at ``clean``, on its side, none is."""
     from tensor_engine.primitives.base import floor_bound
     from tensor_engine.validate import _evidence
     g = Graph()
@@ -2673,7 +2676,8 @@ def test_a_divisor_is_on_its_branch_only_where_every_row_is(eps, rest, first, cl
         return _evidence(g, {"x": [rows]})
     off, _, unread, strays = read(rest, first)
     assert not off and strays == {"n"} and not unread
-    assert read(clean, math.nan)[3] == {"n"}
+    _, below, _, strays = read(clean, math.nan)
+    assert below == strays == {"n"}     # a NaN row is no row above eps (`Evidence.above_eps`)
     off, _, _, strays = read(clean, clean)
     assert not off and not strays
 
