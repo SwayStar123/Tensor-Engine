@@ -361,7 +361,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     23-36% on its own definition, and `mixed_uses` is read as 1). At M = I the two definitions agree (8.23), and the
     engine reads 9.22: the ratio of expectations (findings 2026-12-03). Decide the definition, then whether
     `function_space`'s own term counts tr(M S Gamma S) twice with `shared_factor`. A dense weight's inputs also carry
-    the realised covariance of the layer before, in neither ratio (a narrow readout's rms reads 0.8 of the measured one).
+    the realised correlations of the layer before, in neither ratio: stated (`WHITE_USES`; a narrow readout's rms
+    reads 0.8 of the measured one). Route to deriving it: #556's moments along fixed axes (`Stat.along`), carried
+    to the uses' Gram a frozen map passes on.
   - **O34 Muon at finite sizes (owner, 2026-12-03).** The equivalent's error at the shape for Muon's gain, size and
     rank-cap count has a calibrated budget, no bound, and the count at the claim's cut on 12 uses of 12 x 12 refutes
     it (1.72 +- 0.04%, lower limit 1.59% against 1.57%; listed, `tests/known_misses.py`). A derivation (flat rows and

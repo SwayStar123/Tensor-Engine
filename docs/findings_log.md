@@ -14,10 +14,15 @@ the term was counted twice. It now reads only a spread the uses themselves carry
 - **Correlated uses (64 x 64, within 0.4 / across 0.2 at 4 positions, batch 2 and 16):** SGD 14.26 +- 0.07 and
   4.99 +- 0.06 against 14.33 and 4.94 (15.30 and 5.99 before). The sign step 8.23 and 3.05 against 9.22 and 3.43
   (9.82 and 4.08): what is left is the ratio of expectations (todo O33).
-- **Shipped path (linear MLP 4096-n-n-10, 16 seeds, Adam), rms read over measured:** the hidden matrix (inputs
-  exactly Gaussian) 0.95 / 1.00 / 1.01 at (n, K) = (16, 64), (16, 8), (64, 64) (1.06 / 1.05 / 1.04 before). The
-  readout 0.79 / 0.83 / 0.83 (0.97 / 0.93 / 0.98): its inputs have the realised covariance of the layer before, not
-  modelled, which the double count had partly hidden.
+- **Shipped path, rms read over measured** (`mlp(2, "identity", biases=False)`, one-hot input of 4096, widths
+  n-n-10, one parameter stepped alone, `measure_first_step` seeds 0-15, RMS over seeds) at (n, K) = (16, 64),
+  (16, 8), (64, 64). The hidden matrix (inputs exactly Gaussian), Adam: 0.95 / 1.00 / 1.01 (1.06 / 1.05 / 1.04
+  before). The readout, Adam: 0.79 / 0.83 / 0.83 (0.97 / 0.93 / 0.98); SGD: 0.55 / 0.68 / 0.74 (0.75 / 0.78 / 0.91),
+  its aligned step itself 0.63 / 0.81 / 0.88 of the measured one.
+- **The readout's gap is a premise, now stated (`WHITE_USES`).** Its inputs W h pass on the realised correlations
+  of h's uses (variance (1 + S^2) / n_prev) besides their own width's, which the ratios and the coherent energy do
+  not read; the double count had hidden part of it. Stated wherever a matrix's inputs are not i.i.d. draws
+  (`Stat.white`: a dense input, a lookup of independent Gaussian rows). No calibrated band, so not a known miss.
 - **The tests' GPT (2 layers, 8 x 16 uses, 3 seeds, Adam):** readout 0.93 (1.05 before), hidden 0.79 (0.79).
 
 ## 2026-12-02 — Matrix-optimizer first steps from deterministic equivalents: what moved, and what a draw hid

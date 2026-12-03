@@ -218,6 +218,9 @@ class Stat:
     # forward tensors only: its inner products across positions are a function of a fixed-size random draw (a random
     # fixed-size tensor varying per use, or one read through it), so they keep a Theta(1) spread over inits at any width
     random_gram: bool = False
+    # forward tensors only: its uses are i.i.d. draws at the correlations it carries (a dense input, a lookup of
+    # independent Gaussian rows), so their realised Gram over n coordinates is n's alone; False: not derived
+    white: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
@@ -877,6 +880,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    white: bool = False                 # its output's `Stat.white`
 
 
 @dataclass
@@ -1043,6 +1047,14 @@ ISOTROPIC_ACTION = Stated(
     "a transform without a rule for its step's action on a use's input (`Transform.action_ratio`) reads the step as "
     "independent of that input, ratio 1: not derived for it, and low wherever the step keeps the gradient's row "
     "space (a row-normalised step on K flat independent uses of n inputs has 1 + (n - 1) / K)")
+
+WHITE_USES = Stated(
+    "uses' inputs white at the read",
+    "a matrix's rms, curvature and greedy lr (its action ratio and coherent energy) read its inputs' n coordinates as "
+    "i.i.d. at the correlations its uses carry. Derived for i.i.d. draws (a dense input, a lookup of independent "
+    "Gaussian rows: `Stat.white`); assumed behind any other layer, where a frozen map passes on the realised "
+    "correlations of its own inputs (variance (1 + S^2) / n_prev more): not read, which reads the rms low at narrow "
+    "widths")
 
 INDEPENDENT_COORDINATES = Stated(
     "independent input coordinates",
@@ -1960,9 +1972,12 @@ class _Entry:
         """The transform's action ratio on ``law``, or its refusal: the gain does not read the ratio, so the refusal
         is raised by the readings that do (`ParamStep.incoherent`)."""
         try:
-            return self.transform.action_ratio(replace(law, context=sc), self.betas)
+            ratio = self.transform.action_ratio(replace(law, context=sc), self.betas)
         except FirstStepRefused as refusal:
             return refusal
+        if law.x is not None and law.cols > 1 and not law.x.white:
+            sc.state(WHITE_USES)
+        return ratio
 
     def response(self, law: GradientLaw, sc: StepContext) -> StepResponse:
         """The transform's first step on ``law`` (a step read on the gradient's ensemble states it in ``sc``)."""
@@ -2140,13 +2155,14 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
+    spectrum = None if probe is None else probe.forward.get((op.output.name, layer))
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
-                            spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
+                            spectrum=spectrum,
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, **atoms))
+                            row=rule.row, white=rule.white and spectrum is None, **atoms))
     return rule, stat
 
 
@@ -2362,7 +2378,8 @@ def _input_stat(t, sc) -> Stat:
     rms, rho = enc.moments(n, None)
     positions = _input_positions(t, sc)
     if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
-        return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if t.encoding == DENSE else None)
+        dense = t.encoding == DENSE
+        return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if dense else None, white=dense)
     if t.ids is not None:
         rho = across = float((id_law(t, lambda d: sc.ctx.numel((d,)), sc.token_probs, positions) ** 2).sum())
     elif enc.from_ids and sc.token_probs is not None:

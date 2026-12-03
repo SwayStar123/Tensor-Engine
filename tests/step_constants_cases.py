@@ -2429,6 +2429,33 @@ def test_the_action_ratios_over_several_uses_are_exact_at_the_inputs_width(n, us
             assert abs(sampled.mean() - ratio) < bands.z(4) * sampled.std(ddof=1) / math.sqrt(draws), (transform, law)
 
 
+def test_white_uses_are_stated_where_a_matrix_reads_inputs_not_derived_white():
+    """`WHITE_USES`: a matrix whose inputs are i.i.d. draws (a lookup's rows, a dense input: `Stat.white`) reads its
+    action ratio with nothing assumed of their realised Gram; behind another layer, or under a probe spectrum, the
+    premise is stated; a refused ratio reads nothing and states nothing."""
+    from tensor_engine.assumptions import SpectralProbe
+    from tensor_engine.step_constants import WHITE_USES
+
+    def constants(optimizer, dense=False, act=None, probed=False, batch=8):
+        graph = Graph()
+        h = graph.linear(graph.input("x", graph.dim("in")), graph.dim("hidden", width=1), "W_in")
+        graph.tensors["x"].encoding = "dense" if dense else graph.tensors["x"].encoding
+        graph.loss(graph.linear(h if act is None else graph.act(h, act), graph.dim("out"), "W_out"), CROSS_ENTROPY)
+        derivation = derive_for(graph, optimizer)
+        model = GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                           Shape({"in": 32, "hidden": 16, "out": 10}, _ratios_of({"width": 1.0}), {}))
+        probe = SpectralProbe(forward={(h.name, 0): np.linspace(1.75, 0.25, 16)}) if probed else None
+        sc = step_constants(model, optimizer, batch=batch, probe=probe, betas=DEFAULT_BETAS)
+        return WHITE_USES in sc.stated, {name: step.law.x is not None and step.law.x.white for (name, _), step in sc.params.items()}
+    for optimizer in (ADAM, SGD, MUON):
+        assert constants(optimizer) == (False, {"W_in": False, "W_out": True})         # a lookup's rows; W_in reads none
+        assert constants(optimizer, dense=True) == (True, {"W_in": True, "W_out": False})   # W_out behind a frozen map
+        assert constants(optimizer, probed=True) == (True, {"W_in": False, "W_out": False})
+    assert constants(MUON, act="gelu") == (True, {"W_in": False, "W_out": False})
+    assert constants(ADAM, act="gelu")[0] is False          # eight uses of gelu outputs: Adam's ratio is refused
+    assert constants(ADAM, act="gelu", batch=1)[0] is True
+
+
 def test_the_other_action_ratios_say_what_they_read():
     """SGD's ratio reads the Gaussian inputs' fourth moments: gated and stated as the sign step's. A transform without
     a rule reads its step isotropic and states it; a balance of one iteration is the row normalisation (side "out":
