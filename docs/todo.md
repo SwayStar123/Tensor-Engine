@@ -373,8 +373,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Blocked (findings 2026-12-03): the design reads its sign reads' step-one law, undetermined while their P_eff
-    rests on an undeclared premise, so no design certifies and `coord.main` refuses the gate. `--concentrated`
-    declares the premise, but structure refuses it on every Llama read: unblocks with O21 / #556.
+    rests on an undeclared premise, so no design certifies and `coord.main` refuses the gate. Needs, every arm: for
+    block 0's Q / K / V a distinct-id sampler (`DataLaw.distinct`; the registered one draws i.i.d.) and a design
+    trace whose block 0 reads the embedding, not `blocks.stream`; for every later read and the head a finite-width
+    P_eff bound (O21 / #556). A declared Gram concentration gives only the asymptotic count.
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any
     seed; a row passes only with its decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks.
     → PROTOCOL change log 2026-11-11 (design). Two decay bounds per row (`coord.decay_contrast`, Lean

@@ -671,9 +671,35 @@ def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
     which the scale-free premise does not see: not refused, the declared read certifying T = 128; a gain over width
     drawn at random is refused (`_rescales`)."""
     for kind in ("layernorm", "scalar"):
-        assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128)
+        assert _refused(kind) is None and _read(kind).span == (1 / 128, 1 / 128) and _read(kind).limit
     assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
     assert _read("drawn").span == (0.0, 1.0)
+
+
+def test_refused_reads_a_gains_effective_init_and_a_random_ones_independence():
+    """A ones gain set to zero by the init override (a zero-trace Gram), and a one-entry random gain read twice
+    upstream of the read (its square scaling a Gram its own first read shaped): not shown uniform gains, refused."""
+    from tensor_engine import provenance
+    from tests.plants.refusals_13 import _dense, _op
+    d = _dense("layernorm")
+    assert ep.refused(d.graph, _op(d, "W"), {"ln": "zero"}).startswith("ln reads the parameter ln, not shown")
+    assert ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d)) is None
+    assert _refused("twice").startswith("again reads the parameter scaled, not shown a nonzero uniform gain")
+
+
+def test_a_declared_gram_concentration_is_the_asymptotic_count_and_places_no_finite_width_meeting():
+    """The premise is a limit: G_n = diag(1 + 2048 / n, 1) concentrates, yet with the cotangent on the second use
+    P_eff = 66 at fan 32, not T = 2. The declared read's T is flagged `limit`, and `finite_width` leaves its step-one
+    crossover undetermined rather than place a meeting at the base."""
+    from tensor_engine import ADAM, finite_width
+    from tensor_engine.assumptions import DataLaw
+    from tests.plants.refusals_13 import _dense
+    assert ep.gaussian(np.diag([1 + 2048 / 32, 1.0]), np.diag([0.0, 1.0])).value == pytest.approx(66, rel=1e-9)
+    d = _dense(None)
+    found = finite_width.counted(d, DataLaw(concentrated=("W",)))
+    assert found["W"].limit and found["W"].value == 128
+    (why,) = (why for op, _, _, why in finite_width._laws(d, ADAM, found, {"damping": 0.0}) if op.output.name == "W")
+    assert why.startswith("crossover undetermined: the ") and "is the asymptotic count along the ray" in why
 
 
 def test_the_gram_premise_is_trace_weighted_as_the_law_reads_trace_weighted_means():
@@ -687,7 +713,7 @@ def test_the_gram_premise_is_trace_weighted_as_the_law_reads_trace_weighted_mean
     q = weights * grams.sum(1) / (weights @ grams.sum(1))
     assert q[1] == pytest.approx(1 / 3, rel=1e-5) and grams[1, 1] / grams[1].sum() == pytest.approx(1, rel=1e-5)
     statement = ep.GRAM_CONCENTRATION.statement
-    assert "dQ = tr G / E tr G dP" in statement and "in P-probability alone does not suffice" in statement
+    assert "under dQ = tr G / E tr G dP" in statement and "the asymptotic count, no bound at a finite width" in statement
 
 
 def test_refused_catches_duplicated_uses_across_a_fixed_axis():

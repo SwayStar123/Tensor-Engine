@@ -99,6 +99,22 @@ def test_a_gram_concentration_declared_through_the_design_is_refused_by_structur
                                                       "upper end") for r in records)
 
 
+def test_the_design_traces_block_zero_qkv_read_the_shared_stream_so_distinct_ids_do_not_reach_them(registered):
+    """Block 0's Q / K / V in every arm's design trace: with i.i.d. ids (the registered sampler) or distinct ones
+    (`DataLaw.distinct`), P_eff >= 1 only, as they read `blocks.stream`, which carries every block's writes, not a
+    lookup of the ids (`effective_positions._lookup`): Gate 1a.1 needs both a distinct-id sampler and a trace whose
+    block 0 reads the embedding alone before their T is derived."""
+    from tensor_engine import finite_width
+    from tensor_engine.assumptions import DataLaw
+    laws = (DataLaw(tokens=(1 / 64,) * 64, tokens_of="tok_ids"), DataLaw(tokens_of="tok_ids", distinct=True))
+    for arm, held, _ in design._derivations(registered):
+        for law in laws:
+            found = finite_width.counted(held, law)
+            for name in (f"blocks.0.mixer.w{k}.weight" for k in "qkv"):
+                assert found[name].span == (0.0, 1.0), (arm, name)
+                assert "no collision law: blocks.stream is a residual stream's" in found[name].stated[0].statement
+
+
 def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window(pilot, pilot_certificate):
     records = pilot_certificate
     assert len(_failures(records)) == len(records) > 0

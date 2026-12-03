@@ -236,7 +236,8 @@ def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
     law at its declared input (``declared``: for every read, or by output name; empty: none) or carrying the hard
     crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, the law's premise misses it, its
-    parameter has several uses, or its P_eff is an uncertified estimate (`EffectivePositions.span` None). Refused: a
+    parameter has several uses, its P_eff only a limit (`EffectivePositions.limit`) or an uncertified estimate
+    (`EffectivePositions.span` None). Refused: a
     name, or a single declaration, no use has a law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
@@ -265,6 +266,9 @@ def _laws(d, optimizer, declared, options) -> list:
             elif (shared := uses[op.param.name]) > 1:
                 why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
                        "its step sums: needs a declared joint update law across them")
+            elif law.positions.limit:
+                why = (f"crossover undetermined: the {law.what} {law.count:.4g} is the asymptotic count along the ray, "
+                       "with no finite-width bound to place a meeting at the base")
             elif law.positions.span is None:
                 error = law.positions.error
                 why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"

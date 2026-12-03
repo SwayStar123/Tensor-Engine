@@ -2219,20 +2219,25 @@ class DataLaw:
     law does not see, so the measured text law is a bound on how much the target law can matter. ``targets_filled``: the
     targets' law is the tokens' (`from_counts` without target counts), not declared. ``tokens_of``: the one-hot input
     ``tokens`` is the law of. ``concentrated``: the reads (their outputs' names) whose uses' normalized input Gram the
-    user declares concentrated on the identity along the ray (`effective_positions.GRAM_CONCENTRATION`). Given to
-    `finite_width.counted` it declares ``tokens`` for ``tokens_of``'s lookups, ``targets`` where given and not filled,
-    and that concentration for ``concentrated``; a None law declares nothing there."""
+    user declares concentrated on the identity along the ray (`effective_positions.GRAM_CONCENTRATION`). ``distinct``:
+    ``tokens_of``'s ids within a step are distinct (drawn without replacement; ``tokens`` then i.i.d. no longer). Given
+    to `finite_width.counted` it declares ``tokens`` for ``tokens_of``'s lookups, ``targets`` where given and not
+    filled, that concentration for ``concentrated`` and distinct ids where ``distinct``; a None law declares nothing
+    there."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
     tokens_of: str | None = None
     gaussian_target_rms: float | None = None    # a squared error's real targets: Gaussian (`mse_targets`)
     concentrated: tuple[str, ...] = ()
+    distinct: bool = False
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):
         if not (type(self.concentrated) is tuple and all(type(n) is str for n in self.concentrated)):
             raise ValueError(f"DataLaw.concentrated: {self.concentrated!r}, not a tuple of read names")
+        if type(self.distinct) is not bool or self.distinct and self.tokens_of is None:
+            raise ValueError(f"DataLaw.distinct: {self.distinct!r}, not a bool, or true for no input (`tokens_of`)")
         for name in ("tokens", "targets"):
             law = getattr(self, name)
             if law is not None and not (type(law) is tuple and law

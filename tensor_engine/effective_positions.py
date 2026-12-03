@@ -29,7 +29,7 @@ from . import lineage
 from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
 from .exponents import ONE
 from .param_geometry import Share
-from .primitives.base import PARAM
+from .primitives.base import PARAM, sign_symmetric_draw, unknown_value
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -71,7 +71,8 @@ class EffectivePositions:
     error (None: not estimated); ``bracket``: certified bounds; ``certified``: ``inverse`` is the law's own value, not
     an estimate (`span`); ``scope``: what the law asks of a read (`IdScope`; None: nothing); ``bounded``: P_eff <= the
     read's uses per step T; ``moving``: the share of output rows with a nonzero gradient (d'Sd > 0); ``conditional``:
-    the law under undeclared premises, reported only (this one decides)."""
+    the law under undeclared premises, reported only (this one decides); ``limit``: the value holds only as the read's
+    limit along the ray, the asymptotic count, certifying no finite-width meeting (`finite_width._laws`)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -81,6 +82,7 @@ class EffectivePositions:
     bounded: bool = False
     moving: float = 1.0
     conditional: EffectivePositions | None = None
+    limit: bool = False
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -230,13 +232,10 @@ WHITE_COTANGENTS = Stated(
     "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
 GRAM_CONCENTRATION = Stated(
     "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
-    "for its fixed count M of uses per step, the Gram G of their inputs, normalized G / tr G, tends to I / M in "
-    "probability along the ray under the trace-weighted law dQ = tr G / E tr G dP (equal energy at every use, "
-    "vanishing cross terms, no duplicated uses, and no rare high-energy steps carrying the mean energy), so 1/P_eff = "
-    "E_Q[d'G^2d / (d'Gd tr G)], bounded and continuous at I / M, tends to 1/T (T the routed count); in P-probability "
-    "alone does not suffice (G = diag(1, n) with probability 1/n carries Q-mass near 1/3: P_eff 3/2 for T = 2); "
-    "scale-free, so a gain uniform across the uses and drawn independently of the data keeps it; structure can only "
-    "refuse it (`refused`)")
+    "for its fixed count M of uses per step, G / tr G (G their inputs' Gram) tends to I / M in probability along the "
+    "ray under dQ = tr G / E tr G dP; then 1/P_eff = E_Q[d'G^2d / (d'Gd tr G)], each moving row's quotient between "
+    "the extreme eigenvalues of G / tr G, tends to 1/T: the asymptotic count, no bound at a finite width; structure "
+    "can only refuse it (`refused`)")
 
 
 def refused(graph, op, init: dict) -> str | None:
@@ -271,7 +270,8 @@ def refused(graph, op, init: dict) -> str | None:
                    if any(not any(t is c for c in of(o).carried(o)) for t in o.inputs)]:
         return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
                 "space or a per-position weight shares across coordinates, not S = cI")
-    if rescaled := next(filter(None, map(_rescales, upstream)), None):
+    zero = zero_params(graph, init)
+    if rescaled := next(filter(None, (_rescales(o, zero) for o in upstream)), None):
         return (f"{rescaled}: a gain the graph introduces need not be uniform across the read's coordinates, "
                 "S = diag(g^2) given the data, not cI")
     if copied := [o.output.name for o in upstream if _copies(o)]:
@@ -280,7 +280,7 @@ def refused(graph, op, init: dict) -> str | None:
     return None
 
 
-def _rescales(op) -> str | None:
+def _rescales(op, zero: frozenset) -> str | None:
     """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter other than a uniform gain
     (`_uniform_gain`), it is parameter-free and entrywise but not one fixed scalar function at every place (a table, a
     buffer or randomness: `Primitive.scalar_function`), or it assembles an output axis from several inputs side by side
@@ -288,7 +288,7 @@ def _rescales(op) -> str | None:
     fire."""
     rule = of(op)
     if op.param is not None:
-        if not _uniform_gain(op):
+        if not _uniform_gain(op, zero):
             return f"{op.output.name} reads the parameter {op.param.name}, not shown a nonzero uniform gain at init"
     elif rule.elementwise and rule.scalar_function(op) is None:
         return f"{op.output.name} is entrywise but no fixed scalar function (a table, buffer or randomness)"
@@ -300,18 +300,20 @@ def _rescales(op) -> str | None:
     return None
 
 
-def _uniform_gain(op) -> bool:
+def _uniform_gain(op, zero: frozenset) -> bool:
     """Whether ``op`` multiplies its one input entrywise by its parameter (`Primitive.parameter_multiplied_inputs`), one
-    nonzero value across its entries at init from its declared init: a single entry or a constant start (a traced
-    "const" law, else the primitive's `constant_param` ones), neither zero, pretrained nor read through a map. It scales
-    G by g^2, which `GRAM_CONCENTRATION` (scale-free) does not see."""
+    nonzero value g across its entries at init ``zero`` (`provenance.zero_params`) from its declared init, not read
+    through a map: a constant start (a traced "const" law, else the primitive's `constant_param` ones; G to g^2 G, Q
+    unchanged), or a single entry drawn at random (`sign_symmetric_draw`, 0 < E g^2 < inf) read nowhere else, so
+    independent of the Gram it scales (its law under Q unchanged)."""
     p, rule = op.param, of(op)
-    if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.zero_init
-            or p.pretrained is not None or "parameter_map" in op.attrs):
+    if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.name in zero
+            or "parameter_map" in op.attrs):
         return False
-    single = all(d.extent == 1 for d in p.shape)
-    constant = p.init_law == "const" or (p.init_law is None and rule.constant_param)
-    return single or constant
+    if unknown_value(op) is None:
+        return p.init_law == "const" or (p.init_law is None and rule.constant_param)
+    alone = not p.tied and p.name not in {o.param.name for o in Graph.upstream_ops(op.inputs) if o.param is not None}
+    return all(d.extent == 1 for d in p.shape) and sign_symmetric_draw(op) and alone
 
 
 def _copies(op) -> bool:
@@ -416,7 +418,7 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         if declared and found is None:
             law = routed(positions, 1.0)
             return dataclasses.replace(law, stated=tuple(GRAM_CONCENTRATION if s is UNCORRELATED_INPUTS else s
-                                                         for s in law.stated))
+                                                         for s in law.stated), limit=True)
         why = (f"its declared Gram concentration refused by structure: {found}" if declared else
                f"Gram concentration not declared (`DataLaw.concentrated`){f'; refused: {found}' if found else ''}")
         return correlated(positions, 1.0, f"{why}; no collision law: {rejected}", against, isotropic)
@@ -428,6 +430,13 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         return correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown", against,
                           isotropic)
     ids = math.prod(d.base_size for d in dims)
+    if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
+        if positions > ids:
+            raise DerivationError(f"{op.output.name}: DataLaw.distinct draws {positions} distinct ids per step from "
+                                  f"the {ids} of {lookup.output.name}")
+        law = _distinct(positions, ids)
+        return law if (why := law.misses(graph, op, init)) is None else correlated(positions, 1.0, why, against,
+                                                                                    isotropic)
     tokens = None if data is None or lookup.inputs[0].name != data.tokens_of else data.tokens
     if tokens is not None and len(tokens) != ids:
         raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(tokens)} entries for the {ids} ids of "
@@ -462,6 +471,15 @@ def _law_free(positions: int, ids: int) -> EffectivePositions:
         "`IdScope`); no token law declared: 1/P_eff in [1/T, 1] (the ratio sum c a^2 / sum a^2 lies in [1, T] per "
         "draw for every cotangent independent of the inputs)"), SIGN_LAW), (1 - 1 / positions) / 2,
         (1 / positions, 1.0), certified=False, scope=IdScope(ids, positions), bounded=True)
+
+
+def _distinct(positions: int, ids: int) -> EffectivePositions:
+    """A lookup read's P_eff where its uses' ids are distinct within a step (`DataLaw.distinct`): T exactly."""
+    return EffectivePositions(1 / positions, (Stated(
+        "distinct-id read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
+        "`IdScope`); its T uses per step read distinct ids (`DataLaw.distinct`), whose inputs are centred and "
+        "independent given them: S = I, d'S^2d / d'Sd = 1 per draw for every cotangent, 1/P_eff = 1/T at every "
+        "width"), SIGN_LAW), scope=IdScope(ids, positions), bounded=True)
 
 
 @functools.cache

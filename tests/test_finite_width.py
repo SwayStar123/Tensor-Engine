@@ -793,6 +793,28 @@ def two_lookups(shared: bool) -> Graph:
     return g
 
 
+def test_the_dense_llamas_block_zero_qkv_read_t_with_distinct_ids_and_their_collisions_without():
+    """The CPU dense Llama (256 ids, T = 128): block 0's Q / K / V read a normed lookup of the ids. Drawn distinct per
+    step (`DataLaw.distinct`), S = I given them: P_eff = T exactly, for every cotangent, at every width; drawn i.i.d.
+    (a repeat with positive probability at fixed T and vocabulary) they keep the collision bracket [1/T, E c_max / T].
+    The reads past attention are unchanged either way."""
+    from tensor_engine.assumptions import DataLaw
+    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    d = dense().derivation
+    qkv = [f"blocks.0.mixer.w{k}.weight" for k in "qkv"]
+    iid = DataLaw(tokens=(1 / 256,) * 256, tokens_of="tok_ids")
+    distinct = replace(iid, distinct=True)
+    skewed = replace(distinct, targets=(0.7,) + (0.3 / 255,) * 255)
+    with_repeats, without = fw.counted(d, iid), fw.counted(d, distinct)
+    for name in qkv:
+        assert without[name].span == (1 / 128, 1 / 128) and without[name].stated[0].name == "distinct-id read"
+        assert fw.counted(d, skewed, WHITE_COTANGENTS)[name].span == (1 / 128, 1 / 128)
+        low, high = with_repeats[name].span
+        assert low == 1 / 128 < high < 1 and with_repeats[name].stated[0].name == "token-collision read"
+    assert {n: law.span for n, law in without.items() if n not in qkv} == {
+        n: law.span for n, law in with_repeats.items() if n not in qkv}
+
+
 def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_establish():
     """The CPU dense Llama, nothing declared: block 0's Q / K / V get [1/T, 1], the collision count conditional, both
     with their cotangent premise recorded as not established (attention reads other positions downstream); the head,

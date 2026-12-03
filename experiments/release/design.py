@@ -42,7 +42,7 @@ def grid(uses, vocab):
 MAX_POSITIONS = 128
 START = Design(8, 128, 320)     # the search's first candidate: the grid's top
 # registered per model (`search` on the hard count's crossovers; with each sign read's step-one law none certifies:
-# structure refuses a declared Gram concentration on every Llama read, so it waits for #556)
+# its registered sampler draws i.i.d. ids, and a declared Gram concentration is only a limit; todo 27)
 DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}
 
 

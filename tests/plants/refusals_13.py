@@ -95,8 +95,9 @@ def _dense(act: str | None, dropout: bool = False):
     across 4 copies growing with width, times dense features over both, regrouped; "duplicated": x copied into 2 fixed
     heads, W read over width at each; "rescaled": dense 2 fixed heads, the second doubled (slice, scale, concat), W read
     over width at each; "tabled_heads": the same by a fixed per-head table; "layernorm": a layer norm with its ones
-    gain; "scalar": times a one-entry gain drawn at random; "drawn": times a gain over width drawn at random) -> W
-    (width) -> (``dropout``) -> head, 128 uses per step (times W's broadcast heads), derived."""
+    gain; "scalar": times a one-entry gain drawn at random; "twice": times that gain twice; "drawn": times a gain over
+    width drawn at random) -> W (width) -> (``dropout``) -> head, 128 uses per step (times W's broadcast heads),
+    derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -147,6 +148,9 @@ def _dense(act: str | None, dropout: bool = False):
     elif act == "scalar":
         x = g.gain(x, "scaled", ())
         g.params["scaled"].init_law = "normal"
+    elif act == "twice":
+        x = g.gain(g.gain(x, "scaled", ()), "again", (), param_name="scaled")
+        g.params["scaled"].init_law = "normal"
     elif act == "drawn":
         x = g.gain(x, "drawn", (d,))
         g.params["drawn"].init_law = "normal"
@@ -174,14 +178,15 @@ HALF = Share(ONE, Fraction(1, 2))     # a member at half exposure, the same alon
 
 
 def _of_read(tokens: int, cotangents=None, skewed: bool = False, concentrated: bool = False,
-             share: Share | None = None):
-    """The norm case's read W at its member's ``share`` (None: dense) under ``tokens`` uniform token probabilities (its
-    lookup has 256 ids), a ``skewed`` target law (else uniform), the declared ``cotangents`` and W's Gram declared
-    ``concentrated``."""
+             share: Share | None = None, distinct: bool = False, positions: int = 128):
+    """The norm case's read W over ``positions`` uses at its member's ``share`` (None: dense) under ``tokens`` uniform
+    token probabilities (its lookup has 256 ids), ``distinct`` ids per step, a ``skewed`` target law (else uniform),
+    the declared ``cotangents`` and W's Gram declared ``concentrated``."""
     d = _scoped()
     targets = (0.7, 0.1, 0.1, 0.1) if skewed else None
-    law = DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids", concentrated=("W",) * concentrated)
-    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, share, law, cotangents)
+    law = DataLaw(tokens=(1 / tokens,) * tokens, targets=targets, tokens_of="ids", concentrated=("W",) * concentrated,
+                  distinct=distinct)
+    return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), positions, share, law, cotangents)
 
 
 PLANTS = {
@@ -205,23 +210,27 @@ PLANTS = {
                   lambda: _dense("linear"), lambda: _dense("mix"), lambda: _dense("duplicated"),
                   lambda: _dense("rescaled"), lambda: _dense("tabled_heads"), lambda: _dense("drawn"))),
     # faults: a join of a doubled head beside another, a fixed per-head table, a matrix's read, a gain over width drawn
-    # at random; clean: a split reshape (one input), a product whose axes all link, a layer norm's ones gain, a
-    # one-entry gain drawn at random
+    # at random, a one-entry random gain read twice, a ones gain set to zero; clean: a split reshape (one input), a
+    # product whose axes all link, a layer norm's ones gain, a one-entry gain drawn at random
     "tensor_engine.effective_positions:_rescales": tuple(
-        Plant(lambda f=f: ep._rescales(f()), lambda c=c: ep._rescales(c()))
+        Plant(lambda f=f: ep._rescales(f(), frozenset()), lambda c=c: ep._rescales(c(), frozenset()))
         for f, c in ((lambda: _op(_dense("rescaled"), "joined"), lambda: _op(_dense("split"), "split")),
                      (lambda: _op(_dense("tabled_heads"), "tabled"), lambda: _op(_dense("heads"), "gained")),
                      (lambda: _op(_dense(None), "W"), lambda: _op(_dense("layernorm"), "ln")),
-                     (lambda: _op(_dense("drawn"), "drawn"), lambda: _op(_dense("scalar"), "scaled")))),
+                     (lambda: _op(_dense("drawn"), "drawn"), lambda: _op(_dense("scalar"), "scaled")),
+                     (lambda: _op(_dense("twice"), "again"), lambda: _op(_dense("scalar"), "scaled")))) + (
+        Plant(lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset({"ln"})),       # its gain set to zero
+              lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset())),),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,
     # isotropy declared against a skewed target law, a Gram concentration declared on the lookup read or on it as a
-    # routed member, an unrecorded share; clean: over 256, undeclared
+    # routed member, an unrecorded share, 257 distinct ids per step of 256; clean: over 256, undeclared
     "tensor_engine.effective_positions:of_read": guards(_of_read, (256,), {
         (128,): DerivationError, (256, SIGN_LAW): ValueError, (256, ep.ISOTROPIC_COTANGENTS, True): DerivationError,
         (256, None, False, True): DerivationError, (256, None, False, True, HALF): DerivationError,
-        (256, None, False, False, UNRECORDED): ValueError}),
+        (256, None, False, False, UNRECORDED): ValueError,
+        (256, None, False, False, None, True, 257): DerivationError}),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),

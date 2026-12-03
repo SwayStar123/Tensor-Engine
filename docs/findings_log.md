@@ -42,8 +42,13 @@ Gate 1a.1's design (`experiments/release/design.py`) now reads each sign read's 
 `finite_width.counted`, `declare`): a change through ten steps includes step one, whose meeting can lie past the hard
 count's (two fixed heads, cotangents on the low-energy one: P_eff 5, meeting at fan 5 pi / 2 - 1, not pi). Nothing is
 declared, so every Llama row's law is undetermined and no design certifies; `coord.main` refuses the gate and checks.
-A declaration (`--concentrated`) reaches the design but structure refuses it on every Llama read (their inputs' shared
-mean undecided, `provenance.position_mean`), so the gate waits for #556 to derive P_eff.
+A declared Gram concentration is a limit: it gives the asymptotic count T, no finite-width meeting
+(`EffectivePositions.limit`; G_n = diag(1 + 2048/n, 1) concentrates yet P_eff is 66 at fan 32, T = 2), so it cannot
+certify a gate row. A lookup read whose ids are distinct per step (`DataLaw.distinct`) has S = I given them: P_eff = T
+exactly at every width for every cotangent (the CPU dense Llama's block-0 Q / K / V); i.i.d. ids keep the collision
+bracket. Gate 1a.1, every arm: block 0's Q / K / V need a distinct-id sampler (the registered one draws i.i.d.) and a
+design trace whose block 0 reads the embedding alone (it reads `blocks.stream`, carrying every block's writes); every
+read past attention, and the head, needs a finite-width P_eff bound from its own Gram (#556).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
