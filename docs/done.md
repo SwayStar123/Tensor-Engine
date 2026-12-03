@@ -2292,5 +2292,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **The replica router's width slope (2026-12-02).** n^-0.43 is the router's own step before its sign meeting plus its
   input's change through the init weight (n^-1/2, no lr): derived, then measured term by term with a planted lr fault
-  (`experiments/router_change_terms.py`). The rule stands; the reading that floors such a row is prototyped on a
-  branch, not landed. The O30 shared-cause hypothesis is refuted for this row (findings 2026-12-02).
+  (`experiments/router_change_terms.py`). The row does not refute the rule; the own step's P_eff is a post-hoc
+  approximation (the declared count misses by 3-6 SE); the reading that floors such a row is prototyped on a branch,
+  not landed. The O30 shared-cause hypothesis is refuted for this row (findings 2026-12-02).

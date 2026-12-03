@@ -8,11 +8,13 @@ floored-divisor crossovers lifted so that every ratio executes. Per router: the 
 per-seed slope with its standard error over seeds (its base value in brackets), kappa = rms(W0 dx) rms(x) /
 (rms(s) rms(dx)) (1: dx random against W0's rows) and, at each ratio, the P_eff at which the sign action law
 (`finite_width.SignAction`, damping 0) gives the measured own term over the entry step and the input's RMS.
-``--plant q`` steps every router at ratio^q times its derived lr (the planted fault: the own term moves by q, the
-total by less); ``--init c`` scales every router's init (the own term does not move, the input term moves by c).
+``--plant q`` steps the routers at ratio^q times their derived lr (the planted fault: the own term moves by q, the
+total by less), every router or only ``--planted`` (an upstream router's step reaches a later router's dx through the
+selected weights: ``--planted`` isolates the target, so its W0 dx's sensitivity to its own lr reads apart from that);
+``--init c`` scales every router's init (the own term does not move, the input term moves by c).
 
     PYTHONPATH=. python experiments/router_change_terms.py --seeds 8
-    PYTHONPATH=. python experiments/router_change_terms.py --seeds 8 --plant 0.5
+    PYTHONPATH=. python experiments/router_change_terms.py --seeds 8 --plant 0.5 [--planted dec.0.moe.body.router]
     PYTHONPATH=. python experiments/router_change_terms.py --seeds 8 --init 0.1
 """
 from __future__ import annotations
@@ -58,7 +60,7 @@ def _p_eff(action: float, fan_in: int) -> float:
     return (m1 * m1 * fan_in ** 2 + (m3 - m2 - m1 * m1) * fan_in) / (action - m2 * fan_in)
 
 
-def measure(seeds: int, ratios, plant: float, init: float, seq: int | None, free: bool) -> dict:
+def measure(seeds: int, ratios, plant: float, init: float, seq: int | None, free: bool, planted=ROUTERS) -> dict:
     traced, d, rules = derived()
     rules = _coherent({name: replace(r, past_crossover=()) for name, r in rules.items()})
     d = replace(d, crossovers={k: tuple(c for c in cs if c.claim != FLOORED_DIVISOR) for k, cs in d.crossovers.items()})
@@ -77,7 +79,7 @@ def measure(seeds: int, ratios, plant: float, init: float, seq: int | None, free
             modules, seen, lrs = dict(model.named_modules()), {}, {}
             for group in groups:
                 if group["name"].startswith(ROUTERS):
-                    group["lr"] *= ratio ** plant
+                    group["lr"] *= ratio ** plant if group["name"].startswith(tuple(planted)) else 1
                     lrs[group["name"].removesuffix(".weight")] = group["lr"]
             with torch.no_grad():
                 for k in ROUTERS:
@@ -113,12 +115,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--ratios", type=float, nargs="+", default=[1, 2, 4])
-    parser.add_argument("--plant", type=float, default=0.0, help="every router's lr times ratio^plant")
+    parser.add_argument("--plant", type=float, default=0.0, help="the planted routers' lr times ratio^plant")
+    parser.add_argument("--planted", nargs="+", default=ROUTERS, choices=ROUTERS, help="the routers --plant scales")
     parser.add_argument("--init", type=float, default=1.0, help="every router's init times this")
     parser.add_argument("--seq", type=int, help="positions per sequence (default: the replica's)")
     parser.add_argument("--free", action="store_true", help="re-select in the after-step pass")
     args = parser.parse_args()
-    found = measure(args.seeds, args.ratios, args.plant, args.init, args.seq, args.free)
+    found = measure(args.seeds, args.ratios, args.plant, args.init, args.seq, args.free, args.planted)
     x = np.log(args.ratios)
     for k, by in found.items():
         line = []
