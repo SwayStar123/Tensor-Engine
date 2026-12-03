@@ -294,7 +294,8 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
 
     def reach(holds, value=math.inf, span=None, under=()):
         found = crossover.Crossover("w", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
-                                    value, 2, Fraction(1), (), True, under, regime="step one", span=span, holds=holds)
+                                    value, 2, None if value is None else Fraction(1), (), True, under,
+                                    regime="step one", span=span, holds=holds)
         return crossover.Reach(found, crossover.LOWERS, Fraction(1))
 
     def row(*reached):
@@ -310,5 +311,5 @@ def test_a_saturated_crossover_refuses_its_row_and_proposes_no_count():
         assert row(reach(holds)) == ["1 of 1 crossovers saturated (past the float range, no ratio), first claim at w"]
         found, why = proposed(reach(holds))
         assert found is None and why.startswith("saturated crossovers (past the float range")
-    unbounded = reach("above", math.inf, (0.25, math.inf), (Stated("declared cotangent law", "a test's"),))
+    unbounded = reach("above", None, (0.0, math.inf), (Stated("declared cotangent law", "a test's"),))
     assert row(reach("above"), unbounded)[0].startswith("law undetermined: a step-one crossover's interval")

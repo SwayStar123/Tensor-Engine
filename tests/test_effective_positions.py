@@ -639,13 +639,15 @@ def test_uncorrelated_needs_no_entry_copied_across_coordinates():
 def test_uncorrelated_checks_a_copy_along_each_axis_its_output_grows_on():
     """A per-position gain on a heads axis (base 1) copied across a width axis, times dense features over both: the
     gain grows along heads, but a law is read along one axis at a time, and along width (heads held) one gain scales
-    every feature at a position (S = diag(g^2) given the data, as for the scalar copy beside it, not cI). Refused."""
+    every feature at a position (S = diag(g^2) given the data, as for the scalar copy beside it, not cI). So too a
+    gain over width / heads copied across heads: along heads (width held) its entries shrink to one. Both refused."""
     from tensor_engine import finite_width, provenance
     from tensor_engine.assumptions import DataLaw
     from tests.plants.refusals_13 import _dense, _op
-    d = _dense("heads")
-    assert "copied spreads an input" in ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
-    assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
+    for kind in ("heads", "shrink"):
+        d = _dense(kind)
+        assert "copied spreads an input" in ep.uncorrelated(d.graph, _op(d, "W"), provenance.zero_set(d))
+        assert finite_width.counted(d, DataLaw())["W"].span == (0.0, 1.0)
 
 
 def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():

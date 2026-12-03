@@ -263,19 +263,19 @@ def uncorrelated(graph, op, init: dict) -> str | None:
 
 
 def _copies(op) -> bool:
-    """Whether ``op`` spreads an input across a growing output axis it is no axis of (`Primitive.axis_links`) along an
-    axis the output grows on and the input does not: on that axis's ray the input's entries are copied across the
-    coordinates, their share of each position's energy not averaging out (a regroup, split or merge, or a repeat of a
-    growing axis keeps every position's energy an average). Per axis, as each law is read along one axis at a time.
-    Conservative: a fixed-size input concatenated along a growing axis also fires, though it copies nothing."""
-    def grows(tensor, axis):
-        return sum(p for d in tensor.dims for a, p in d.size.powers if a == axis) > 0
+    """Whether ``op`` spreads an input across an output dim it is not linked to (`Primitive.axis_links`) that grows
+    along an axis on which the input's total grows slower than the output's: on that axis's ray the input's entries
+    are copied across the coordinates, their share of each position's energy not averaging out (a regroup, split or
+    merge, or a repeat of a growing axis keeps every position's energy an average). Per axis, as each law is read along
+    one axis at a time. Conservative: a fixed-size input concatenated along a growing axis also fires."""
+    def total(tensor, axis):
+        return sum(p for d in tensor.dims for a, p in d.size.powers if a == axis)
 
     links = of(op).axis_links(op)
     for k, dim in enumerate(op.output.dims):
         linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
-        for axis in (a for a, p in dim.size.powers if p > 0 and grows(op.output, a)):
-            if any(i not in linked and not grows(t, axis) for i, t in enumerate(op.inputs)):
+        for axis in (a for a, p in dim.size.powers if p > 0):
+            if any(i not in linked and total(t, axis) < total(op.output, axis) for i, t in enumerate(op.inputs)):
                 return True
     return False
 

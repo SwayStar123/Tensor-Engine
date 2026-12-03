@@ -87,9 +87,9 @@ def _dense(act: str | None, dropout: bool = False):
     per-position table; "linear": tanh of a random linear map; "expand": times a dense per-position scalar copied
     across x's coordinates; "heads": a dense per-position gain on a heads axis (base 1) copied across a width axis,
     times dense features over both, regrouped to one axis; "mix": a position-wise mix of dense values (4 x 32) by dense
-    weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads (heads) of
-    width / heads) -> W (width) -> (``dropout``) -> head, 128 uses per
-    step, derived."""
+    weights (4); "regroup": dense (4 heads x 8) regrouped to 32; "split": x split into 4 heads of width / heads each;
+    "shrink": a dense per-position gain over width / heads copied across 4 heads, times dense features over both,
+    regrouped to 32) -> W (width) -> (``dropout``) -> head, 128 uses per step, derived."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     x = g.input("x", d, encoding="dense")
@@ -115,6 +115,10 @@ def _dense(act: str | None, dropout: bool = False):
         x = g.reshape(heads, (d,), "regrouped")
     elif act == "split":
         x = g.reshape(x, (g.dim("h", heads=1, base_size=4), g.dim("dh", width=1, heads=-1, base_size=8)), "split")
+    elif act == "shrink":
+        h, dh = g.dim("h", heads=1, base_size=4), g.dim("dh", width=1, heads=-1, base_size=8)
+        gain = g.expand(g.input("s", dh, encoding="dense"), (h, dh), "copied", new=(0,))
+        x = g.reshape(g.mul(gain, g.input("v", (h, dh), encoding="dense"), "gained"), (d,), "regrouped")
     elif act == "linear":
         x = g.act(g.linear(x, g.dim("h", width=1, base_size=32), "W_in", base_uses=128), "tanh", "act")
     elif act is not None:
@@ -152,13 +156,15 @@ PLANTS = {
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED)]),     # a conditional's own conditional
     "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
-    # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates or a gain
-    # on a heads axis copied across a width axis, or a mix weighting dense values by dense weights over 4 (orthogonal
-    # uses, unequal variances), of tanh of a random linear map of it (S its sample Gram); clean: of dense data itself
+    # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
+    # on a heads axis copied across a width axis or over width / heads copied across heads, or a mix weighting dense
+    # values by dense weights over 4 (orthogonal uses, unequal variances), of tanh of a random linear map of it (S its
+    # sample Gram); clean: of dense data itself
     "tensor_engine.effective_positions:uncorrelated": tuple(
         Plant(lambda d=d: _uncorrelated(d()), lambda: _uncorrelated(_dense(None)))
         for d in (lambda: _dense("gelu"), _scoped, lambda: _dense("gain"), lambda: _dense("table"),
-                  lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("linear"),
+                  lambda: _dense("expand"), lambda: _dense("heads"), lambda: _dense("shrink"),
+                  lambda: _dense("linear"),
                   lambda: _dense("mix"))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),

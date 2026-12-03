@@ -226,4 +226,5 @@ def test_the_derived_p_eff_leaves_the_routed_down_projections_meeting_undecided(
         assert chosen is None and "undetermined" in why, why
     assert _meetings()[:2] == (None, None)
     diagnostic = _past_every_meeting(SimpleNamespace(ratios={"width": 1}, past={}))
-    assert ISOTROPIC_COTANGENTS.name in diagnostic.split("conditional scenario")[1], diagnostic
+    _, scenario = diagnostic.partition("conditional scenario")[::2]
+    assert ISOTROPIC_COTANGENTS.name in scenario and "reported, deciding nothing" in scenario, diagnostic
