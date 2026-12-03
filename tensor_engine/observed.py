@@ -114,10 +114,11 @@ class _Calls(TorchFunctionMode):
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
+        leaves = None if self.inside else self.leaves((args, kwargs))    # as passed: an in-place call relays them
         out = func(*args, **kwargs)
-        if not self.inside:
+        if leaves is not None:
             calls = self.made.setdefault(key := self.node or _calling_site(), [])
-            calls.append((func, self.leaves((args, kwargs))))
+            calls.append((func, leaves))
             for r in pytree.tree_leaves(out):
                 if isinstance(r, torch.Tensor):
                     self.by[r] = (key, len(calls) - 1)
@@ -233,6 +234,11 @@ def _narrower(source: torch.dtype, target: torch.dtype) -> bool:
 WRITTEN = "written in place"
 
 
+def _view(x: torch.Tensor) -> tuple:
+    """Which of its storage's elements ``x`` is, in which order."""
+    return x.storage_offset(), tuple(x.shape), tuple(x.stride())
+
+
 def _storage(x: torch.Tensor) -> tuple | None:
     """(device, storage address) of ``x``; None: a wrapper subclass (DTensor's kind), with no storage of its own."""
     return None if is_traceable_wrapper_subclass(x) else (x.device, x.untyped_storage().data_ptr())
@@ -242,7 +248,8 @@ _aten = torch.ops.aten
 COPIES = {_aten._to_copy.default: "self", _aten.clone.default: "self", _aten.copy.default: "src",
           _aten.copy_.default: "src", _aten.lift_fresh_copy.default: "self"}
 """Ops whose one result is an operand's values element for element, cast to the result's dtype: that operand's name."""
-VIEWS = {_aten._unsafe_view.default}    # views of ``self`` their schema does not declare (a reshape's copy, viewed)
+VIEWS = {_aten._unsafe_view.default, _aten.unsafe_split.Tensor, _aten.unsafe_split_with_sizes.default,
+         _aten.unsafe_chunk.default}    # views of ``self`` their schema does not declare (a reshape's copy, viewed)
 
 
 def _through(source: torch.dtype, cast: torch.dtype, use):
@@ -270,7 +277,7 @@ class _Uses(TorchDispatchMode):
         self.position = 0
         self.allocated: dict[tuple, list[int]] = {}
         self.used: dict[tuple, list[tuple[int, object]]] = {}
-        self.carried: dict[tuple, list[tuple[int, tuple, torch.dtype, torch.dtype]]] = {}
+        self.carried: dict[tuple, list[tuple]] = {}    # storage -> (position, copy's storage, dtypes, `_view`s)
         self.opaque: set[str] = set()      # ops run on a tensor with no storage of its own
         self.rounded: set[str] = set()     # ops run with TF32 on: their kernels round fp32 operands
         self.paused = False
@@ -296,14 +303,16 @@ class _Uses(TorchDispatchMode):
             return out
         if any(x.dtype == torch.float32 and _tf32(x.device.type) for _, x in operands):
             self.rounded.add(str(func))
+        written = [x for spec, x in operands if spec.alias_info is not None and spec.alias_info.is_write]
         for spec, x in operands:
+            fresh = [r for r in (*outputs, *written) if _storage(r) != _storage(x)]
             if spec.alias_info is not None and spec.alias_info.is_write:
                 self.used.setdefault(_storage(x), []).append((self.position, WRITTEN))
             elif COPIES.get(func) == spec.name:
                 (r,) = outputs
-                self.carried.setdefault(_storage(x), []).append((self.position, _storage(r), x.dtype, r.dtype))
-            elif fresh := [r for r in outputs if spec.alias_info is None and not (func in VIEWS and spec.name == "self")
-                           or _storage(r) != _storage(x)]:    # a view's uses are its own; any other result reads it
+                self.carried.setdefault(_storage(x), []).append(
+                    (self.position, _storage(r), x.dtype, r.dtype, _view(x), _view(r)))
+            elif fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
                 self.used.setdefault(_storage(x), []).extend(
                     (self.position, use) for use in {None, *(r.dtype for r in fresh if _narrower(x.dtype, r.dtype))})
         return out
@@ -323,7 +332,7 @@ class _Uses(TorchDispatchMode):
         start = max((p for p in allocated if p <= at), default=0) if since is None else since
         end = min((p for p in allocated if p > at), default=math.inf)
         found = {use for p, use in self.used.get(storage, []) if start <= p < end}
-        for p, other, source, cast in self.carried.get(storage, []):
+        for p, other, source, cast, _, _ in self.carried.get(storage, []):
             if start <= p < end:
                 found |= {_through(source, cast, use) for use in self.of(other, p, p + 1)}
         return found
@@ -331,20 +340,23 @@ class _Uses(TorchDispatchMode):
 
 def _delivers(uses: _Uses, given, passed, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (at `_Uses` position ``since``) element for element: alike in
-    structure, each tensor the passed one (a view alike in layout too) or a copy of it made since (`COPIES`), alike in
-    shape and strides."""
+    structure, each tensor the passed one (a view alike in layout too) or a whole copy of it made since (`COPIES`), alike
+    in shape and strides."""
     old, structure = pytree.tree_flatten(passed)
     new, delivered_structure = pytree.tree_flatten(given)
     if structure != delivered_structure:
         return False
     for a, b in zip(old, new):
-        if not isinstance(a, torch.Tensor) or not isinstance(b, torch.Tensor):
+        if type(a) is not type(b):
+            return False
+        if not isinstance(a, torch.Tensor):
             if a is not b and a != b:
                 return False
         elif _storage(a) is None or _storage(b) is None or (a.shape, a.stride()) != (b.shape, b.stride()):
             return False
-        elif (_storage(a), a.storage_offset(), a.dtype) != (_storage(b), b.storage_offset(), b.dtype) and not any(
-                p > since and copy == _storage(b) for p, copy, _, _ in uses.carried.get(_storage(a), [])):
+        elif (_storage(a), _view(a), a.dtype) != (_storage(b), _view(b), b.dtype) and not any(
+                p > since and (copy, source, made) == (_storage(b), _view(a), _view(b))
+                for p, copy, _, _, source, made in uses.carried.get(_storage(a), [])):
             return False
     return True
 
@@ -369,12 +381,17 @@ class Forward:
             self.values[name] = value if (dtype := next(iter(used))) is None else value.to(dtype)
 
 
+def _global_hooks() -> bool:
+    return bool(torch.nn.modules.module._global_forward_pre_hooks or torch.nn.modules.module._global_forward_hooks)
+
+
 @contextmanager
 def observed(found: Observation) -> Iterator[Forward]:
     """Within it, one eager forward of ``found.module`` is observed into the yielded `Forward` (filled on leaving)."""
     forward = Forward(unread=dict(found.unread))
     calls, scopes, uses, taken, made = Counter(), [], _Uses(), {}, _Calls()
     passing, replaced = [], []      # what each module's caller passes or forward gives, before the hooks; where not
+    hooked = _global_hooks()
 
     def take(point, given, output: bool) -> None:
         """The nodes ``found`` takes at ``point`` from its operands or ``output`` (``given``: slot -> what the call
@@ -479,8 +496,7 @@ def observed(found: Observation) -> Iterator[Forward]:
     unseen = uses.unseen()
     if unseen is None and replaced:
         unseen = f"hooks delivered other operands than their callers' to {sorted(set(replaced))}"
-    if unseen is None and (torch.nn.modules.module._global_forward_pre_hooks
-                           or torch.nn.modules.module._global_forward_hooks):
+    if unseen is None and (hooked or _global_hooks()):
         unseen = "global module hooks ran before the observer's"
     for name, (value, storage, at) in taken.items():
         if unseen is not None:

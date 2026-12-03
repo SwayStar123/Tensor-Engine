@@ -141,6 +141,8 @@ def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(ch
 
 
 _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.flip(0),
+              "transposed_copy": lambda x: x.transpose(1, 2).contiguous(),
+              "copied_transposed": lambda x: torch.empty_like(x).copy_(x.transpose(1, 2)),
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -149,8 +151,9 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
 def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_unread(hook, delivered):
     """Codex's case: a pre-hook gave the norm its operand transposed along equal-sized axes (its calls are no node's,
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
-    other layout; so too a forward hook giving the caller another output. The tensor passed, a view of it alike in
-    layout (an autograd function's, as FSDP's) or a copy of it is the same operand."""
+    other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
+    view of it alike in shape and strides. The tensor passed, a view of it alike in layout (an autograd function's, as
+    FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
     change = _DELIVERED[delivered]
@@ -165,6 +168,40 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     else:
         assert not forward.values and all("hooks delivered other operands" in forward.unread[n]
                                           for n in ("transpose", "norm")), forward.unread
+
+
+def test_a_global_module_hook_leaves_every_value_unread():
+    """A global module hook runs before the observer's hooks, so what it delivers is not seen."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"transpose"})
+    handle = torch.nn.modules.module.register_module_forward_pre_hook(lambda module, args: None)
+    try:
+        with torch.no_grad(), observed(found) as forward:
+            model(x)
+    finally:
+        handle.remove()
+    assert not forward.values and "global module hooks" in forward.unread["transpose"], forward.unread
+
+
+class _ForeachCopied(nn.Module):
+    """The kept input copied into a BF16 buffer by an op giving no result (a foreach copy, as a wrapper's copy-in)."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep = nn.Identity()
+
+    def forward(self, x):
+        x = self.keep(x)
+        buffer = torch.empty(x.shape, dtype=torch.bfloat16)
+        torch._foreach_copy_([buffer], [x])
+        return buffer.float() * 2
+
+
+def test_an_op_writing_a_narrower_operand_rounds_what_it_reads():
+    """Reviewer's case: an op giving no tensor result logged no use of its operand, though it writes it rounded into
+    another (a foreach copy into BF16): its written operands are results too, so the read is unread."""
+    forward = _read(_ForeachCopied(), torch.randn(1, 4), {"keep"})
+    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
 
 
 class _Ordered(nn.Module):

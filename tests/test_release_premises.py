@@ -232,7 +232,7 @@ def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered
     assert all(check(sweep.stamped(config, tmp_path)) is None for config in configs)
     assert "premise run of no run registered now" in check(sweep.stamped({**configs[0], "seed": 99}, tmp_path))
     ordinary = {**sweep.stage_configs("small", "smoke", [])[0], "stage": sweep.PREMISE}
-    assert "premise run" in check(sweep.stamped(ordinary, tmp_path))
+    assert "no one-step premise run" in check(sweep.stamped(ordinary, tmp_path))
     for change in ({"tokens": 0}, {"stop_at_step": 2}, {"eval_every": 1}):
         broken = {**configs[0], **change}
         assert sweep.run_name(broken) == sweep.run_name(configs[0])
@@ -256,6 +256,19 @@ def test_premise_runs_split_their_batch_as_their_targets_train_after_calibration
     configs = sweep.generate("small", "W", "premises", tmp_path / "runs")
     assert needed != named(r for c in targets for r in sweep.premise_runs(c))
     assert {c["name"] for c in configs} == needed
+    check = gates.authorizer(tmp_path)
+    assert all(check(config) is None for config in configs)
+
+
+def test_a_dry_roots_premise_runs_are_its_shrunk_runs(tmp_path):
+    """Reviewer's case: at a dry root the smoke phases train their runs shrunk (`sweep.at_root`), but the premise
+    registry read the full-size ones, so a dry run's premise runs were no shrunk run's evidence."""
+    sweep.mark_dry(tmp_path)
+    (tmp_path / "data").mkdir()
+    shrunk = [c for phase in sweep.DIAGNOSTIC_PHASES["smoke"] for c in sweep.diagnostic_phase(tmp_path, phase)]
+    needed = {sweep.run_name(sweep.stamped(r, tmp_path)) for c in shrunk for r in sweep.premise_runs(c)}
+    configs = sweep.generate("small", "smoke", "premises", tmp_path / "runs")
+    assert needed and {c["name"] for c in configs} == needed
     check = gates.authorizer(tmp_path)
     assert all(check(config) is None for config in configs)
 

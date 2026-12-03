@@ -1090,11 +1090,19 @@ def calibrated(root, configs):
     return found
 
 
+def trained_configs(root, variant, stage, rows):
+    """The runs ``stage`` registers now as they train under the release ``root``: a diagnostic stage's as its phases
+    list them (`diagnostic_phase`: shrunk at a dry root), any other's calibrated (`calibrated`)."""
+    if stage in DIAGNOSTIC_PHASES:
+        return [c for phase in DIAGNOSTIC_PHASES[stage] for c in diagnostic_phase(root, phase)]
+    return calibrated(root, stage_configs(variant, stage, rows))
+
+
 def premise_configs(root, variant, stage, rows):
-    """The premise runs (`premise_runs`) of the runs ``stage`` registers now as they train (`calibrated`), one per
-    evidence: the first run reading it."""
+    """The premise runs (`premise_runs`) of the runs ``stage`` trains (`trained_configs`), one per evidence: the first
+    run reading it."""
     named = {}
-    for run in (run for config in calibrated(root, stage_configs(variant, stage, rows)) for run in premise_runs(config)):
+    for run in (run for config in trained_configs(root, variant, stage, rows) for run in premise_runs(config)):
         named.setdefault(run_name(run), run)
     return list(named.values())
 
