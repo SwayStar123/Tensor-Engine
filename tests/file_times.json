@@ -11022,7 +11022,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_unattained_divisors]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_verify_gradients]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_verify_sampled_rules]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:derive_uncertified]": 1.0,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:eps_mismatch]": 5.6,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:maxima_alone]": 1.6,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:path_change]": 0.1,
