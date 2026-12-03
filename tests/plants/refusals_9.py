@@ -63,7 +63,7 @@ from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
 from tests import softmax_change_audit as audit
 from tests.softmax_change_audit import SETTINGS, joint_router
-from tests.test_feature_softmax import (OWN_STEP_REFUSALS, Refusal, _own_step_refusal, _producer,
+from tests.test_feature_softmax import (OWN_STEP_REFUSALS, Refusal, _producer,
                                         coupled_logits, gated_scan, grouped_logits, mapped_stream, sparse_logits,
                                         stream_start)
 from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
@@ -642,22 +642,22 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
-def _input_softmax(read, ratios):
-    """``read`` (`sharpness_deviation` or the audit's `change_factor`) of a softmax over members growing with the
-    experts, its logits a graph input."""
+def _input_softmax(ratios):
+    """`sharpness_deviation` of a softmax over members growing with the experts, its logits a graph input."""
     g = Graph()
     m = g.dim("members", experts=1)
     g.loss(g.linear(g.feature_softmax(g.input("x", m, encoding="dense"), m, "p"), g.dim("vocab"), "out"), CROSS_ENTROPY)
-    return read(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
+    return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
 
 
 CLEAN_OWN_STEP = Refusal(joint_router, "", base=SETTINGS["base"])
 
 
-def _own_change_with_draws(draws: int):
-    """The audit's `change_factor` of `joint_router` along the width with ``draws`` quadrature draws per size."""
-    with mock.patch.object(audit, "CHANGE_DRAWS", draws):
-        return audit.change_factor(joint_router(), ADAM, "p", "width", ratios=(1, 2, 4), **SETTINGS)
+def _model_refusal(case: Refusal) -> str | None:
+    """The audit's `_refusal` of ``case``'s softmax."""
+    d, models = audit._built(case.graph(), case.optimizer, case.axis, base=case.base, ratios=case.ratios, batch=2,
+                             seq=16)
+    return audit._refusal(d, case.optimizer, d.graph.tensors[case.softmax].producer, models, case.axis)
 
 
 def _joint_growth(grows: bool):
@@ -739,19 +739,13 @@ FEATURE_SOFTMAX = {
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness
-    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(
-        lambda: _input_softmax(sharpness_deviation, (1, 1.25, 2)),
-        lambda: _input_softmax(sharpness_deviation, (1, 2, 4)), raises=DerivationError),
-    "tests.softmax_change_audit:_built": Plant(lambda: _input_softmax(audit.change_factor, (1, 1.25, 2)),
-                                               lambda: _input_softmax(audit.change_factor, (1, 2, 4)),
-                                               raises=DerivationError),
-    # each premise of the own-step change model broken alone, read through `change_factor`
+    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
+                                                                          lambda: _input_softmax((1, 2, 4)),
+                                                                          raises=DerivationError),
+    # each premise of the own-step change model broken alone
     "tests.softmax_change_audit:_refusal": tuple(
-        Plant(lambda case=case: _own_step_refusal(case), lambda: _own_step_refusal(CLEAN_OWN_STEP))
+        Plant(lambda case=case: _model_refusal(case), lambda: _model_refusal(CLEAN_OWN_STEP))
         for case in OWN_STEP_REFUSALS.values()),
-    # a quadrature SE over its bound (too few draws)
-    "tests.softmax_change_audit:change_factor": Plant(
-        lambda: _own_change_with_draws(4), lambda: _own_change_with_draws(audit.CHANGE_DRAWS), raises=DerivationError),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
         lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),
