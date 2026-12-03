@@ -6698,6 +6698,7 @@ class _EvalContext(_Channels):
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
+        self.diverged = False       # the streams' exact solve derived no fixed point (`_sweep_changes`)
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
@@ -7190,7 +7191,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     for index in range(sweeps):
         ctx, fwd, change, streams, found = round_(deviations, like, True)
         like = ctx
-        if found == deviations:
+        # deviations rise from exact copies, the streams with them: diverging below the fixed point, they diverge at it
+        if found == deviations or ctx.diverged:
             return ctx, fwd, change, streams
         before, deviations = deviations, found
         jump = _jump(lambda state: round_(state, like, True), lambda state: round_(state, like, False)[4],
@@ -7303,6 +7305,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         return bound
     with message():
         ctx.unsettle(f"residual stream changes {why}; last iterate: {streams}")
+    ctx.diverged = isinstance(found, (Diverges, Jumps))
     return ctx, fwd, change, streams
 
 
