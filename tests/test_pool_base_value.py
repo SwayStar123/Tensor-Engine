@@ -183,6 +183,11 @@ def test_a_one_slot_pool_keeps_its_values_base():
     assert declared_base(out, g) == declared_base(values, g)
 
 
+def _alternating(x):
+    """Values +1, -1 along the positions, shaped as ``x``."""
+    return (-1.0) ** torch.arange(x.shape[1]).view(1, -1, *[1] * (x.ndim - 2)) * torch.ones_like(x)
+
+
 def _checked(ratio=2, overlap=False, output=None, cancelling=False):
     """`pool_output_floor` of a pool whose output feeds a floored norm through s (so its location rests on the
     premise), the executed output s reads mapped by ``output`` (None: as executed). ``cancelling``: Codex's
@@ -197,8 +202,7 @@ def _checked(ratio=2, overlap=False, output=None, cancelling=False):
     pooling = next(o for o in d.graph.ops if o.kind == "pool")
 
     def cancelling_inputs(xs):
-        sign = (-1.0) ** torch.arange(xs[0].shape[1]).view(1, -1, *[1] * (xs[0].ndim - 2))
-        return (sign * torch.ones_like(xs[0]), torch.ones_like(xs[1]), *xs[2:])
+        return (_alternating(xs[0]), torch.ones_like(xs[1]), *xs[2:])
 
     def executions(ops, seed):
         found = shipped.executions([*ops, pooling], seed)
@@ -277,6 +281,34 @@ def test_a_pool_whose_output_cancels_is_refuted_though_its_values_and_logits_kee
         assert all(x.pow(2).mean().sqrt() >= LOGIT_SHARE * declared_base(t, d.graph).value
                    for x, t in zip(xs[:2], op.inputs))
     assert reading.refuted == (op.output.name,) and set(reading.margins[op.output.name]) == {0.0}
+
+
+class _AtWidth(Replayed):
+    """`Replayed` named a build off the base (`UserModule.ratios`): 4x its width."""
+    ratios = {"width": 4}
+
+
+def test_a_pool_cancelling_only_at_the_target_build_is_refused_there():
+    """pool -> width^-1 scale -> norm -> readout: the base pool keeps its premised value, the 4x-width pool executes
+    opposite values at equal logits and pools to 0, and no floor-row premise guards the norm. The location is placed
+    from the base value and applied at the target, so the premise is read at both: held at the base alone, refuted
+    once the target is read too."""
+    from tensor_engine.validate import premise_readings
+    _, d, executions = _checked()
+    pooling = next(o for o in d.graph.ops if o.kind == "pool")
+    pooled = pooling.output.name
+
+    def cancelling(ops, seed):      # the target's pool executed on values +1, -1 over each block at equal logits
+        found = executions([*ops, pooling], seed)
+        outs = [PRIMITIVES["pool"].run(pooling, (_alternating(xs[0]), torch.ones_like(xs[1]), *xs[2:]), w, ctx)
+                for xs, w, ctx in found[pooling]]
+        return {op: [((outs[i], *xs[1:]) if op.output.name == "s" else xs, w, ctx)
+                     for i, (xs, w, ctx) in enumerate(found[op])] for op in ops}
+    base, target = Replayed(d, executions), _AtWidth(d, cancelling)
+    assert set(premise_readings(base)) == {POOL_OUTPUT_CHECK}
+    assert premise_readings(base)[POOL_OUTPUT_CHECK].held == {pooled}
+    both = premise_readings(target, base, seeds=SEEDS)[POOL_OUTPUT_CHECK]
+    assert both.refuted == (pooled,) and not both.held
 
 
 def _clipped():

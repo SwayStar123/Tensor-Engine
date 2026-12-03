@@ -2559,6 +2559,17 @@ def _premised_mhc(write: str = "sigmoid", **options):
     return derive_for(g, ADAM)
 
 
+def test_a_mean_over_copies_is_unread_where_a_channel_axis_has_the_copies_size():
+    """Four copies of a width-4 stream: copies and channels have one size, so a swap of the two keeps rank and shape
+    (copies [+1, -1] per channel average to 0 over copies, not over channels). The mean's axis is not identified: the
+    Sinkhorn's premise is unmeasured, not held; at width 32 it is read."""
+    g = _mhc(eps=1e-6, final="l2", width=4)
+    g.base_depths["stream"] = BLOCKS
+    reading = _logit_range(derive_for(g, ADAM))
+    assert "B" not in reading.held and "is not identified as the one its mean is over" in reading.unmeasured["B"]
+    assert "B" in _logit_range(_premised_mhc(logit_scale=0.05)).held
+
+
 def _logit_range(d):
     from tensor_engine.validate import sinkhorn_logit_range
     return sinkhorn_logit_range(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
