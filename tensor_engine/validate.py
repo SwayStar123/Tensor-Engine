@@ -4773,8 +4773,9 @@ COLLISION_WORK = 10 ** 9    # word products an exact collision tail may take (a 
 SIGN_BLOCKS = 16            # sign-flip blocks per example at most, by cost: 2**15 sign vectors enumerated each
 SIGN_BINS = 2 ** 8            # first bins over the pooled range of the sign-flip null, doubled while undecided
 SIGN_LAW_BITS = 2 ** 24       # the pooled law's packed bits at most: bins double within it, no law if SIGN_BINS exceed
-CHERNOFF_SLACK = Fraction(1, 2 ** 30)   # per example: above the float error of its log mean exp (`_log_mean_exp`)
-LN2 = Fraction(math.log(2))             # within 2**-53 of ln 2
+CHERNOFF_SLACK = Fraction(1, 2 ** 30)   # per example: its log mean exp's float error, as assumed (no test sees it)
+LN2 = Fraction(math.log(2))             # ln 2 within 2**-52 if libm's log is within 2 ulps
+NO_LAW = "no binned law within SIGN_LAW_BITS"
 CHERNOFF_BINS = 64                      # bins per example of the float histograms that set the Chernoff rate
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
@@ -5242,8 +5243,8 @@ def _at_least(law: tuple[np.ndarray, int, int], t: int) -> Fraction:
 
 
 def _exp_up(x: Fraction) -> Fraction:
-    """An upper bound on min(exp(x), 1): float exp (within an ulp) raised by 2**-40, or below exp(-700) a power of two
-    (ln 2 within 2**-52 of `LN2`)."""
+    """min(exp(x), 1) rounded up in floats: float exp raised by 2**-40, or below exp(-700) a power of two over
+    `LN2` + 2**-52; an upper bound under `_sign_flip_bounds`'s libm assumption."""
     if x >= 0:
         return Fraction(1)
     if x > -700:
@@ -5253,16 +5254,19 @@ def _exp_up(x: Fraction) -> Fraction:
 
 
 def _log_mean_exp(values: np.ndarray, lam: float) -> Fraction:
-    """An upper bound on log mean exp(lam (v - max v)) over ``values`` (2**k of them): its float sum is within 2**-32
-    relatively (each term within 2**20 ulps, at most 2**15 of them, the largest 1), raised by `CHERNOFF_SLACK`."""
+    """log mean exp(lam (v - max v)) over ``values`` (2**k of them) rounded up in floats: the float sum's relative
+    error (each argument rounded within 2**-43, at most 2**15 terms summed, the largest 1) and log's stay below
+    `CHERNOFF_SLACK`; an upper bound under `_sign_flip_bounds`'s libm assumption. The values are not kept: the
+    caller recomputes them per example, bounding memory."""
     total = float(np.exp(lam * (values - values.max()).astype(np.float64)).sum())
     return Fraction(math.log(total)) + CHERNOFF_SLACK - (LN2 - Fraction(1, 2 ** 52)) * (len(values).bit_length() - 1)
 
 
-def _chernoff_rate(centres: np.ndarray, counts: np.ndarray, shift: float) -> float:
+def _chernoff_rate(centres: np.ndarray, counts: np.ndarray, shift: Fraction) -> float | None:
     """A float log2 lam near the minimiser of the Chernoff exponent of P(sum >= ``shift``) for independent draws from
     per-example histograms (rows of bin ``centres`` and ``counts``), by golden section (it is convex in lam) over
-    2**-30 to 2**30 times the Gaussian rate shift / variance."""
+    2**-30 to 2**30 times the Gaussian rate shift / variance; None where that rate is no positive float (lam 0: the
+    bound 1, still valid)."""
     logs = np.log(np.where(counts > 0, counts, 1)) + np.where(counts > 0, 0.0, -np.inf)
     variance = float(((counts * centres ** 2).sum(1) / counts.sum(1)).sum())
 
@@ -5270,7 +5274,10 @@ def _chernoff_rate(centres: np.ndarray, counts: np.ndarray, shift: float) -> flo
         z = 2.0 ** u * centres + logs
         top = z.max(1, keepdims=True)
         return float((top[:, 0] + np.log(np.exp(z - top).sum(1))).sum() - 2.0 ** u * shift)
-    a, b = math.log2(shift / variance) - 30, math.log2(shift / variance) + 30
+    if not (rate := float(shift) / variance) > 0:
+        return None
+    shift = float(shift)
+    a, b = math.log2(rate) - 30, math.log2(rate) + 30
     golden = (math.sqrt(5) - 1) / 2
     while b - a > 2 ** -10:
         c, d = b - golden * (b - a), a + golden * (b - a)
@@ -5278,7 +5285,7 @@ def _chernoff_rate(centres: np.ndarray, counts: np.ndarray, shift: float) -> flo
     return (a + b) / 2
 
 
-def _sign_flip_bounds(grams: Sequence, level: float | None) -> tuple[tuple[Fraction, Fraction, Fraction], ...]:
+def _sign_flip_bounds(grams: Sequence, level: float | None) -> tuple:
     """For the upper and lower sign-flip tails of pooled sum_b 1' G_b 1 over per-example Gram matrices ``grams``,
     under the flips of contiguous blocks of each example's units, up to `SIGN_BLOCKS` per example (every unit its own
     block if that many): an exact rational bracket (lo, hi) and a Chernoff bound. Under independent sign-symmetric
@@ -5288,15 +5295,16 @@ def _sign_flip_bounds(grams: Sequence, level: float | None) -> tuple[tuple[Fract
     Bracket: rounded to bins of a power of two with a bounded error (`_binned`), their pooled law an exact convolution
     (`_pooled_law`), the bins doubling while a bracket straddles ``level``, while its law is surely within
     `SIGN_LAW_BITS` (else (0, 1)). Chernoff: exp(-lam t) prod_b mean exp(lam x_b) over the same subgroup, lam set in
-    floats (`_chernoff_rate`), the product outward-rounded (`_log_mean_exp`, `_exp_up`). Both bound the same tail
-    from above, so their minimum is a valid p-value. Time and memory are linear in the examples."""
+    floats (`_chernoff_rate`), the product rounded up in floats (`_log_mean_exp`, `_exp_up`), assuming libm's exp and
+    log within 2**12 ulps and log 2 within 2 ulps (not an enclosure). Both bound the same tail from above, so their
+    minimum is a valid p-value. Time and memory are linear in the examples. Also whether a law was formed."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
     if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
         raise ValueError("sign-flip null requires finite square Gram matrices")
     interactions = _block_interactions([g for g in grams if len(g) > 1])
     total = sum(int(abs(w).sum()) for w in interactions)
     if not total:                   # every value ties the observed one
-        return (Fraction(1),) * 3, (Fraction(1),) * 3
+        return (Fraction(1),) * 3, (Fraction(1),) * 3, False
     observed = sum(int(w.sum()) for w in interactions)
     fine = total.bit_length() - 50              # each example's values below 2**51 in units 2**fine
     width = (sum(len(w) - 1 for w in interactions) + 8) // 8       # bytes of a count of the pooled law
@@ -5316,8 +5324,9 @@ def _sign_flip_bounds(grams: Sequence, level: float | None) -> tuple[tuple[Fract
     data = Fraction(observed) / Fraction(2) ** fine
     shifts = [sign * data - rest for sign in (1, -1)]       # the floored sum's own tail there holds the exact one's
     centres, counts = (np.array([found[k] for found in summaries], dtype=np.float64) for k in (0, 1))
-    rates = [2.0 ** _chernoff_rate(sign * centres, counts, float(shift)) if shift > 0 else 0.0
+    found = [_chernoff_rate(sign * centres, counts, shift) if shift > 0 else None
              for sign, shift in zip((1, -1), shifts)]
+    rates = [0.0 if u is None else 2.0 ** u for u in found]
     exponents = [-Fraction(lam) * shift for lam, shift in zip(rates, shifts)]
     for w in interactions if any(rates) else ():
         values = _example_values(w, fine)[0]
@@ -5341,7 +5350,7 @@ def _sign_flip_bounds(grams: Sequence, level: float | None) -> tuple[tuple[Fract
                                                       for (lo, hi), c in zip(brackets, chernoff)):
             break
         bins *= 2
-    return tuple((lo, hi, c) for (lo, hi), c in zip(brackets, chernoff))
+    return *((lo, hi, c) for (lo, hi), c in zip(brackets, chernoff)), bool(finest)
 
 
 def coherence_p_values(grams: Sequence, level: float | None = None) -> tuple[PValue, PValue]:
@@ -5349,14 +5358,15 @@ def coherence_p_values(grams: Sequence, level: float | None = None) -> tuple[PVa
     per-example Gram matrices ``grams`` under sign flips of their units, the randomisation null of independent
     sign-symmetric contributions (the trace is invariant): aligned units raise it, cancelling ones lower it. Each is
     the least of its bounds (`_sign_flip_bounds`, refined at ``level``), rounded up, its bracket's lower end its
-    ``least``: valid either way."""
-    bounds = _sign_flip_bounds(grams, level)
+    ``least``: valid either way. A bound formed with no binned law says so (`NO_LAW`)."""
+    *bounds, formed = _sign_flip_bounds(grams, level)
     group = "a block subgroup" if any(len(g) > SIGN_BLOCKS for g in grams) else "every unit sign"
     found = []
     for lo, hi, chernoff in bounds:
         kind = ("exact" if lo == min(hi, chernoff) else "binned bound on the" if hi < chernoff
                 else "Chernoff bound on the")
-        found.append(_p_value(min(hi, chernoff), f"{kind} sign-flip tail over {group}", lo))
+        method = f"{kind} sign-flip tail over {group}" + ("" if formed or kind == "exact" else f", {NO_LAW}")
+        found.append(_p_value(min(hi, chernoff), method, lo))
     return tuple(found)
 
 
@@ -5409,10 +5419,13 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
             margins[name] = (low / level,)
             failures[name] = f"the uses cancel on {sample}: p = {low:.3g} ({low.method}) below the level {level:.3g}"
             continue
-        if p > level and (p.least <= level or low.least < level):
-            unmeasured[name] = (f"undecided on {sample}: aligned p in [{p.least:.3g}, {p:.3g}], cancelling p in "
-                                f"[{low.least:.3g}, {low:.3g}] about the level {level:.3g}, its binned law capped "
-                                f"at SIGN_LAW_BITS = {SIGN_LAW_BITS} bits")
+        tails = {"aligned": (p, p.least <= level), "cancelling": (low, low.least < level)}
+        straddling = [f"the {tail} p in [{q.least:.3g}, {q:.3g}] ({q.method})" for tail, (q, open_) in tails.items()
+                      if open_]
+        if p > level and straddling:
+            cause = "no binned law formed" if NO_LAW in p.method + low.method else "its binned law at the finest bins"
+            unmeasured[name] = (f"undecided on {sample}: {' and '.join(straddling)} about the level {level:.3g}; "
+                                f"{cause} within SIGN_LAW_BITS = {SIGN_LAW_BITS} bits")
             continue
         margins[name] = (max(level / p, 1.0),)
         if p > level:
