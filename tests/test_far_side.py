@@ -15,8 +15,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued, _read,
-                                            factor_branches, format_table, require_branch)
+from tensor_engine.parameterization import (COMPARED, STEP_FIELDS, PastCrossover, _changed, _continued, _continues,
+                                            _read, factor_branches, format_table, require_branch)
 from tensor_engine.primitives.base import EPS_DOMINATED, EPS_FREE
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.primitives.route import SelectionTail
@@ -45,7 +45,7 @@ def test_past_bs_crossover_every_coefficient_is_the_floor_bound_builds():
     (gain,) = rules["norm"].past_crossover
     differ = {name for name in COMPARED if getattr(rules["norm"], name) != getattr(floor["norm"], name)}
     assert differ and not gain.fields and {name for name, _ in gain.beyond} == differ
-    assert FAR_SIDE_CONTINUATION in rules["norm"].assumes and FAR_SIDE_CONTINUATION not in rules["W_in"].assumes
+    assert FAR_SIDE_CONTINUATION in rules["norm"].assumes
     for name in ("W_in", "W_out"):
         require_branch(rules[name], {"width": 128}, STEP_FIELDS + ("init_std", "multiplier"))
     require_branch(rules["norm"], {"width": 64}, STEP_FIELDS)
@@ -114,8 +114,8 @@ def _chain_graph() -> Graph:
 def _moment(d, name: str):
     """(order along width, eps over its base value) of ``name``'s divisor in ``d``."""
     op = next(op for op in d.graph.ops if op.output.name == name)
-    moment, q, *_ = floor_reading(op, d.graph, {t: d.forward[t.name] for t in d.graph.tensors.values()})
-    return moment.get("width"), q
+    found = floor_reading(op, d.graph, {t: d.forward[t.name] for t in d.graph.tensors.values()})
+    return found.moment.get("width"), found.eps
 
 
 def test_two_divisors_crossing_along_one_axis_form_a_chain_placed_by_continuity():
@@ -411,12 +411,154 @@ def _flattening(branches: dict[str, str] | None = None) -> Graph:
 
 
 def test_an_earlier_flip_flattened_by_a_later_one_keeps_its_branch():
-    """n2 flips first; n1's later flip flattens n2's moment, which sits where n2's regime moved it, on its eps-free
-    branch: the chain derives both regimes. The same flat moment just flipped would stay at its epsilon: refused."""
-    first, second = far_side.chain(derive_for(_flattening(), ADAM), "width", "past").regimes
-    assert (first.flipped, second.flipped) == ((("n2", EPS_FREE),), (("n1", EPS_DOMINATED),))
+    """n2 flipped, n1 flipping after it flattens n2's moment where n2's regime moved it, on its eps-free branch:
+    consistent. The same flat moment just flipped would stay at its epsilon: refused."""
     d = derive_for(_flattening({"n1": EPS_DOMINATED, "n2": EPS_FREE}), ADAM)
     assert _moment(d, "n2")[0] == 0
     assert far_side.inconsistency(d, ["n1", "n2"], ["n1"], "width", "past") is None
     assert "flipped at its epsilon, it stays there" in far_side.inconsistency(d, ["n1", "n2"], ["n1", "n2"],
                                                                                 "width", "past")
+
+
+def test_a_flattening_chain_stops_at_its_first_flip_located_by_a_bound():
+    """Flattening needs n1 upstream of n2, so n2's base value is a bound (n1's output, its rows above eps) and n2 flips
+    first: their order is not derived, at any base constants (no exact fixture reaches this chain's two regimes)."""
+    chain = far_side.chain(derive_for(_flattening(), ADAM), "width", "past")
+    assert not chain.regimes and chain.pending == ("n1", "n2") and "n2: located only by a bound" in chain.why
+
+
+def _bounded_graph(b_at: float = 20) -> Graph:
+    """Two norms on their eps-free branches, each to its own loss: A (L2 over a width dim with no declared base size,
+    so its base value is a lower bound) is eps-free at least through 10x and may cross only later; B (RMS, moment
+    order -2) meets eps exactly at ``b_at``."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    loose = g.dim("loose", width=1)
+    x = g.input("x", d_in)
+    a = g.scale(g.linear(x, loose, "W_a"), B, "sa", base_factor=(10 * P402_EPS) ** 0.5)
+    g.loss(g.linear(g.norm(a, "A", eps=P402_EPS, kind="l2"), d_out, "W_outa"), CROSS_ENTROPY)
+    b = g.scale(g.linear(x, n, "W_b"), B, "sb", base_factor=b_at * P402_EPS ** 0.5)
+    g.loss(g.linear(g.norm(b, "B", eps=P402_EPS), d_out, "W_outb"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_divisor_located_only_by_a_bound_leaves_the_order_past_it_underived():
+    """A's 10x is a bound, B's 20x exact: at 30x the build may be in the B-only regime, which reading A first skips.
+    The order is not derived, so every field on either is refused from A's bound on and admitted before it."""
+    d = derive_for(_bounded_graph(), ADAM)
+    chain = far_side.chain(d, "width", "past")
+    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(10)
+    assert "located only by a bound" in chain.why
+    for rule in parameterize(d, ADAM).values():
+        require_branch(rule, {"width": 8}, COMPARED)
+        with pytest.raises(DerivationError, match="located only by a bound"):
+            require_branch(rule, {"width": 30}, COMPARED)
+
+
+def test_a_branch_declared_on_a_divisor_with_no_epsilon_is_refused():
+    """eps 0: no floored divisor, so no branch to declare; undeclared, the norm's output stays scale-invariant."""
+    def graph(branch):
+        g = Graph()
+        d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+        h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), B, "s", base_factor=1e-2)
+        g.loss(g.linear(g.norm(h, "norm", eps=0, branch=branch), d_out, "W_out"), CROSS_ENTROPY)
+        return g
+    with pytest.raises(DerivationError, match="norm: branch 'eps-dominated' declared, but its divisor has no epsilon"):
+        derive_for(graph(EPS_DOMINATED), ADAM)
+    d = derive_for(graph(None), ADAM)
+    assert d.forward["s"] != Mono() and d.forward["norm"] == Mono()
+
+
+def test_kept_fields_admitted_past_a_crossover_state_the_continuation():
+    """Control B: W_in's fields are kept past 100x, so its admission there rests on the far side too."""
+    rules = parameterize(derive_for(_scaled_mlp(B, 1e-1), ADAM), ADAM)
+    assert not rules["W_in"].past_crossover and FAR_SIDE_CONTINUATION in rules["W_in"].assumes
+
+
+def test_an_exact_flip_before_a_bound_is_ordered_and_the_bound_flip_follows_as_a_bound():
+    """B exactly at 5x crosses before A's bound (10x), crossed there or beyond: two regimes, the second a bound."""
+    first, second = far_side.chain(derive_for(_bounded_graph(5), ADAM), "width", "past").regimes
+    assert (first.flipped, first.at, first.bound) == ((("B", EPS_DOMINATED),), pytest.approx(5), False)
+    assert (second.flipped, second.at, second.bound) == ((("A", EPS_DOMINATED),), pytest.approx(10), True)
+
+
+def _after_bound(third: bool = False) -> Graph:
+    """x -> W_in -> RMS norm n0 (flat) -> width^-1 -> gainless norm n1 -> RMS norm n2 (and n3): n1's location rests on
+    n0's rows above eps (a premised bound, ~2.24x); n2's (n3's) moment is flat until n1 flips, then falls."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "n0", eps=P402_EPS, gain=False)
+    h = g.norm(g.scale(h, B, "s1", base_factor=(10 * P402_EPS) ** 0.5), "n1", eps=P402_EPS, gain=False)
+    for name in ("n2", "n3") if third else ("n2",):
+        g.loss(g.linear(g.norm(h, name, eps=P402_EPS), d_out, "W_" + name), CROSS_ENTROPY)
+    return g
+
+
+def test_a_premised_location_is_a_bound():
+    d = derive_for(_after_bound(), ADAM)
+    op = next(op for op in d.graph.ops if op.output.name == "n1")
+    found = floor_reading(op, d.graph, {t: d.forward[t.name] for t in d.graph.tensors.values()})
+    assert found.known and found.premise and not found.exact
+    first = far_side.chain(d, "width", "past").regimes[0]
+    assert first.flipped == (("n1", EPS_DOMINATED),) and first.bound and first.premise
+
+
+def test_past_a_bound_flip_one_later_crossing_continues_located_by_a_bound():
+    """n2, flat until n1's flip, falls only past it: a later true flip delays it, so its location by continuity from
+    n1's bound, from its own base value, is a bound too."""
+    d = derive_for(_after_bound(), ADAM)
+    first, second = far_side.chain(d, "width", "past").regimes
+    order, q = _moment(d, "n2")
+    new_order, _ = _moment(first.derivation, "n2")
+    assert order == 0 and second.flipped == (("n2", EPS_DOMINATED),) and second.bound
+    assert second.at == pytest.approx(first.at * q ** (1 / float(new_order)))
+
+
+def test_past_a_bound_flip_two_later_crossings_stop():
+    chain = far_side.chain(derive_for(_after_bound(third=True), ADAM), "width", "past")
+    (regime,) = chain.regimes
+    assert regime.bound and chain.pending == ("n2", "n3") and "located only by a bound" in chain.why
+
+
+def _bounded_below() -> Graph:
+    """Floor-bound norms, each to its own loss, whose moments grow down the axis: A (after a flat RMS norm, its base
+    value an upper bound) holds its floor at least down to 0.1x; B meets eps exactly at 0.05x."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    x = g.input("x", d_in)
+    a = g.norm(g.linear(x, n, "W_a"), "n0", eps=P402_EPS, gain=False)
+    a = g.scale(a, B, "sa", base_factor=0.1 * P402_EPS ** 0.5)
+    g.loss(g.linear(g.norm(a, "A", eps=P402_EPS), d_out, "W_outa"), CROSS_ENTROPY)
+    b = g.scale(g.linear(x, n, "W_b"), B, "sb", base_factor=0.05 * P402_EPS ** 0.5)
+    g.loss(g.linear(g.norm(b, "B", eps=P402_EPS), d_out, "W_outb"), CROSS_ENTROPY)
+    return g
+
+
+def test_below_the_base_a_divisor_located_only_by_a_bound_leaves_the_order_past_it_underived():
+    d = derive_for(_bounded_below(), ADAM)
+    chain = far_side.chain(d, "width", "below")
+    assert not chain.regimes and chain.pending == ("A", "B") and chain.at == pytest.approx(0.1)
+    assert "A: located only by a bound" in chain.why
+    for rule in parameterize(d, ADAM).values():
+        require_branch(rule, {"width": 0.5}, COMPARED)
+        with pytest.raises(DerivationError, match="located only by a bound"):
+            require_branch(rule, {"width": 1 / 30}, COMPARED)
+
+
+def test_only_fields_admitted_past_a_crossover_state_the_continuation():
+    """A key with no crossing entry, with only a selection's, or whose every gated field stays gated past the
+    regime does not rest on the far side; one whose gated field a regime admits, or changes, does."""
+    d = derive_for(_scaled_mlp(B, 1e-1), ADAM)
+    tail = SelectionTail("r", (Fraction(2), (("experts", Fraction(1)),)), (Fraction(4), ()), (Fraction(8), ()))
+    selection = PastCrossover(("eps",), "r", "experts", "selection", None, "unselected members", tail.selected[1],
+                              tail=tail)
+    entry = _base_entry()
+    assert not _continues(d, (), ())
+    assert not _continues(d, (selection,), (selection,))
+    assert not _continues(d, (entry,), (replace(entry, why="still gated"),))
+    assert _continues(d, (entry,), ())
+    assert _continues(d, (), (replace(entry, fields=(), beyond=(("lr", B),)),))
+    g = _scaled_mlp(B, 1e-1)
+    g.loss(g.linear(g.input("y", g.dim("side", base_size=16)), g.dims["out"], "W_side"), CROSS_ENTROPY)
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert FAR_SIDE_CONTINUATION in rules["W_in"].assumes and FAR_SIDE_CONTINUATION not in rules["W_side"].assumes

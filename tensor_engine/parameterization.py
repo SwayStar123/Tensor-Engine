@@ -396,7 +396,8 @@ def _stopped(p: PastCrossover, last, why: str, at: float | None, under: tuple[st
 def _changed(regime: far_side.Regime, axis: str, side: str, before: Mapping | None,
              after: Mapping | None) -> list[PastCrossover]:
     """One key's crossovers at ``regime``'s start: its coefficients ``before`` it against ``after`` (None: no such
-    key on that side, every field the other side has undetermined)."""
+    key on that side, every field the other side has undetermined), compared as symbolic exponent expressions. A rule
+    still emits its base coefficient; ``beyond`` serves diagnostics and refusals only."""
     out = []
     for tensor, branch in regime.flipped:
         if before is None or after is None:
@@ -667,12 +668,26 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         found = _rendered_rules(far, optimizer, gauge, training, decay_radius, run)
         return _rule_values(found), {name: rule.past_crossover for name, rule in found.items()}
 
-    past = _continued(d, {name: rule.past_crossover for name, rule in rules.items()}, _rule_values(rules), values)
+    entries = {name: rule.past_crossover for name, rule in rules.items()}
+    past = _continued(d, entries, _rule_values(rules), values)
     for name, rule in rules.items():
         rule.past_crossover = past[name]
-        if any(p.beyond for p in past[name]):
+        if _continues(d, entries[name], past[name]):
             rule.assumes = tuple(dict.fromkeys(rule.assumes + (FAR_SIDE_CONTINUATION,)))
     return rules
+
+
+def _continues(d: Derivation, entries: tuple[PastCrossover, ...], past: tuple[PastCrossover, ...]) -> bool:
+    """Whether a key's coefficients past a crossover rest on its far side: a field it changes (``beyond``), or a field
+    the base's ``entries`` gate that a derived regime keeps and ``past`` (the continued entries) no longer gates."""
+    if any(p.beyond for p in past):
+        return True
+    for p in entries:
+        if p.tail is None and far_side.chain(d, p.axis, p.side).regimes:
+            gated = {name for q in past if (q.axis, q.side) == (p.axis, p.side) for name in q.fields}
+            if set(p.fields) - gated:
+                return True
+    return False
 
 
 def _rendered_rules(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius,

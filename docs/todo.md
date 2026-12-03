@@ -279,18 +279,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
-  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** Done: the far side is the other branch's own
-    maximal solve, the branch declared and its condition checked (`far_side`; per field in `Rule.past_crossover`:
-    kept, the far side's, or undetermined with why). Open:
+  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** Done: the far side is the solver's maximum with
+    the other branch declared, its moment slopes checked consistent (not a proof that a build is on it, or of
+    uniqueness: `FAR_SIDE_CONTINUATION`; per field in `Rule.past_crossover`: kept, the far side's, or undetermined).
+    Open:
     (a) applying a far side: a build past a crossover is still refused for the fields it changes (the base constant
     re-based at the crossover, a single axis first);
     (b) where the condition binds (`readout_into_stack`: the trained moment is above eps past the crossover) the regime
     is mixed, init rows eps-dominated and trained rows eps-free: the branch read per row, not per op;
     likewise a just-flipped divisor whose moment stays flat at its eps (a clamped l2) is on neither branch;
-    (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`): their order is not
-    derived, so nothing past them is; (d) a joint move across axes past a crossover (a far regime's crossover on
-    another axis gates every field). Next: the eps-dominated Lean theorems for the norm's forward, change, backward
-    and gain gradient.
+    (c) several divisors crossing at underived locations (attnres, `readout_stack_final_norm`) or the earliest at a
+    bound: their order is not derived, so nothing past them is; (d) a joint move across axes past a crossover (a far
+    regime's crossover on another axis gates every field). Next: the eps-dominated Lean theorems for the norm's
+    forward, change, backward and gain gradient.
     Depth (2026-12-02): a Block AttnRes's norms are located along depth where the data's scale is declared (base
     values through the depth stack, its pushes and a zero query's read), at the earliest layer's forward too under
     `EARLIEST_LAYER`. Open: (e) its reads' key divisors stay unlocated (they need a lower side for an attention

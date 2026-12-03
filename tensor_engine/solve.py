@@ -8271,7 +8271,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         found = floor_reading(op, graph, fwd)
         if found is None:
             continue
-        moment, eps, known, under, premise, larger_only = found
+        moment, eps, known, under, premise = found.moment, found.eps, found.known, found.under, found.premise
+        larger_only = found.larger_only
         bound = floor_bound(op)
 
         def record(axis, order, leading, dropped, holds):
@@ -8313,13 +8314,21 @@ def _earliest_eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono], earliest: di
     return rests_on(graph, own, assumptions) if own else {}
 
 
-def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | None:
-    """Of ``op``'s floored divisor (`Primitive.eps_moment` over its `Primitive.eps_sources`; None: none) at forward
-    scales ``fwd``: (its moment's scale; eps over its base value, each source's read only at an order it is proved at,
-    `Base.extrapolates`; whether that value bounds the moment on the side its branch (`floor_bound`) makes a
-    crossover location conservative, so the location is derived; what the location rests on; its premise: an upper
-    bound through floored norms read as a lower one under their rows' `floor_rows_above_eps`; whether that lower side
-    holds at builds no smaller along any axis only, `Crossover.larger_only`)."""
+class FloorReading(NamedTuple):
+    """A floored divisor's moment read against its eps (`floor_reading`)."""
+    moment: Mono
+    eps: float | None       # eps over the moment's base value (None: not derived)
+    known: bool             # the value bounds the moment on the side its branch makes a location conservative
+    under: tuple[str, ...]  # what the location rests on
+    premise: tuple[str, ...]    # an upper bound through floored norms read as a lower one (`floor_rows_above_eps`)
+    exact: bool             # the location is the crossover's own (exact, unpremised), not one it crosses at or beyond
+    larger_only: bool       # its lower side holds at builds no smaller along any axis only (`Crossover.larger_only`)
+
+
+def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> FloorReading | None:
+    """Of ``op``'s floored divisor (`Primitive.eps_moment` over its `Primitive.eps_sources`, each source's base read
+    only at an order it is proved at, `Base.extrapolates`; None: none) at forward scales ``fwd``, read on the side its
+    branch (`floor_bound`) makes a crossover location conservative."""
     def base(t):
         found = declared_base(t, graph)
         return None if found is None else found.extrapolates(lambda name: fwd.get(graph.tensors[name]))
@@ -8340,7 +8349,7 @@ def floor_reading(op: Op, graph: Graph, fwd: Mapping[Tensor, Mono]) -> tuple | N
     # a bound divisor reads no lower side (`sides`): several or proved_at sources leave it unknown, not larger_only
     larger_only = not bound and (len(sources) > 1 or any(
         b.proved_at for t in sources if (b := declared_base(t, graph)) is not None))
-    return moment, eps, side in sides, under, premise, larger_only
+    return FloorReading(moment, eps, side in sides, under, premise, side == EXACT and not premise, larger_only)
 
 
 Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived
