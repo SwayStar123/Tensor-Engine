@@ -40,8 +40,8 @@ from tensor_engine.primitives.base import Accumulation, GatedStatistic, Unsuppor
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives import norm
-from tensor_engine.primitives.norm import (_check_l2_extents, _l2_count, _l2_extent, _l2_floor_extent, _l2_group_count,
-                                           _l2_layout_error, l2_count)
+from tensor_engine.primitives.norm import (_NoReference, _check_l2_extents, _l2_count, _l2_extent, _l2_floor_extent,
+                                           _l2_group_count, _l2_layout_error, l2_count)
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
@@ -425,7 +425,7 @@ NORM = {
     "tensor_engine.primitives.norm:_l2_count": guards(_feature_count, (), [(3,), (2, True)]) + guards(
         _position_count, (), [(0,), (4, n)]),
     "tensor_engine.primitives.norm:_l2_count.<locals>.reference": guards(
-        lambda dim: _l2_reference(**dim), ({"base_size": 2},), [({"width": 1},)], LookupError),
+        lambda dim: _l2_reference(**dim), ({"base_size": 2},), [({"width": 1},)], _NoReference),
     "tensor_engine.primitives.norm:_l2_extent.<locals>.size": guards(_shrinking_extent, (), [(0,), (2, True)]),
     "tensor_engine.primitives.norm:_l2_group_count": guards(_group_count, (), [(1, 0), (3,)]),
     "tensor_engine.primitives.norm:_check_l2_extents": guards(_l2_extents, ((2, 4),), [((),), ((2, 4), 0), ((2, 5),)],
