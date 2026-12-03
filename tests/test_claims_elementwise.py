@@ -347,7 +347,8 @@ def test_identity_uses_the_exact_claims_for_delta_and_backward():
     with claims_used() as used:
         assert rules.delta(_act("identity"), [X], [DX], None, _Ctx()) == [DX]
         assert rules.backward(_act("identity"), [X], G, None, None, TRAINING) == [G]
-    assert {c.name for c in used} == {claims.ACT_IDENTITY_CHANGE.name, claims.ACT_IDENTITY_BACKWARD.name}
+    assert {(c.name, c.term_indices) for c in used} == {(claims.ACT_IDENTITY_CHANGE.name, (0,)),
+                                                        (claims.ACT_IDENTITY_BACKWARD.name, ())}
 
 
 def act_arms(direction: str) -> list[tuple[str | None, tuple[str, ...]]]:
