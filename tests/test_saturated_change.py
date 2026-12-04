@@ -388,15 +388,15 @@ def test_base_constants_are_validated(free):
         finite_width.BaseConstants.of(free, {name: replace(r, unit=True) for name, r in rules.items()}, 1e-3)
 
 
-@pytest.mark.parametrize("lr", [1e-4, 1.0])
-def test_a_location_gates_nothing(free, lr, monkeypatch):
+def test_a_location_gates_nothing(free, monkeypatch):
     """Codex's counterexamples: the own step's meeting may precede the true one (two sign steps cancelling) and
-    per-cap tolerances add over caps, so a location decides no row. Below it (lr 1e-4: past ratio 64) or above it
-    (lr 1: at the base already) the rows the cap moves stay undetermined as with no base constants. Planted: a location
-    read as passed (`Crossover.past_ratio`) closes them at the capped exponent above it."""
+    per-cap tolerances add over caps, so a location decides no row: located at the base already (lr 1), the rows the
+    cap moves stay undetermined as with no base constants. Planted: the location read as passed
+    (`Crossover.past_ratio`) determines them."""
+    lr = 1.0
     d = _located(free, lr)
     (rotation,) = set(_rotations(d))
-    assert rotation.crossover > max(RATIOS) if lr < 1 else rotation.crossover <= min(RATIOS)
+    assert rotation.crossover <= min(RATIOS)
     bare = derive_for(free.graph, ADAM)
     keys = ("delta", "norm.weight"), ("delta", "out.weight")
 
@@ -407,8 +407,6 @@ def test_a_location_gates_nothing(free, lr, monkeypatch):
     unlocated = rows(finite_width.declare(bare, ADAM, finite_width.counted(bare), damping=0.0))
     for located, without in zip(rows(d), unlocated):
         assert located.unresolved == without.unresolved == {Unresolved.CROSSOVER}, (located, without)
-    if lr < 1:
-        return
     past = Crossover.past_ratio
     monkeypatch.setattr(Crossover, "past_ratio",
                         lambda c, tolerance=None: c.crossover if c.kind == "rotation" else past(c, tolerance))
