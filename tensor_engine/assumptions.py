@@ -826,6 +826,12 @@ REPEATED_SELECTION = Stated(
     consequence=("reshape_backward_repeated",),
 )
 
+NONEMPTY_SELECTION = Stated(
+    "nonempty selection",
+    "A position selection that some small extent empties (a slice dropping a fixed prefix or suffix) keeps at least "
+    "one entry at the base build and at every executed extent: the graph declares no base extent to check it against "
+    "(a declared one is checked, `reshape._effective_selection`; the executor refuses an empty output).")
+
 SELECTION_ENERGY = Stated(
     "selection energy",
     "For a reshape selection, the energy of the selected entries, counting copies, is at least c times the "

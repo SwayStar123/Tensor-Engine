@@ -67,7 +67,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
-from ..primitives.base import Primitive, sign_symmetric_draw, weight_std
+from ..primitives.base import Primitive, laid_out_pairwise, sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -945,9 +945,10 @@ class LimitModel:
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
                     return ("B", "P", *tensor_or_dims.dims)
-                # a pairwise tensor's (batch, queries, keys, *dims) over the same positions: the tape's queries and keys
-                if (len(layout) == 3 + len(tensor_or_dims.dims) and layout[0] == "batch" and layout[1] == layout[2]
-                        and not isinstance(layout[1], Dim) and layout[3:] == tensor_or_dims.dims):
+                # a pairwise tensor's (batch, queries, keys, *dims), its keys at their own positions (a rectangle's
+                # pooled ones too): the tape's queries and keys
+                if (len(layout) == 3 + len(tensor_or_dims.dims) and layout[0] == "batch"
+                        and laid_out_pairwise(tensor_or_dims) and layout[3:] == tensor_or_dims.dims):
                     return ("B", "P", "K", *tensor_or_dims.dims)
                 return tuple("B" if axis == "batch" else axis if isinstance(axis, Dim) else ("P", index)
                              for index, axis in enumerate(layout))

@@ -126,11 +126,13 @@ class PairCounts(NamedTuple):
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
+    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's); ``held``: the hidden entries
+    are known to stay so held (False: an op that does not keep them, `Primitive.hidden_after`, may have moved them)."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
     empty: bool = False
+    held: bool = True
 
     @property
     def keys(self) -> Mono | None:
@@ -945,7 +947,8 @@ class Primitive:
 
     def reads_visible_entries(self, op: Op) -> bool:
         """Whether its RMS rules read masked logits over their visible entries (-inf entries left out, as `validate`
-        measures them), so a NaN-free masked input has a finite reading.
+        measures them), so a NaN-free masked input whose hidden entries are known to stay -inf (`KeyRestriction.held`)
+        has a finite reading.
         Top: the whole-tensor reading refuses every masked input."""
         return False
 
@@ -1127,11 +1130,13 @@ class Primitive:
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
-            return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
+            return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}",
+                                  held=False)
         kept = [r for r, state in found if state == KEPT]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
-                                                        "restrictions: the keys it leaves visible are not derived")
+                                                        "restrictions: the keys it leaves visible are not derived",
+                                  held=all(r.held for r in kept))
         return kept[0] if kept else None
 
     def own_gains(self, op: Op) -> OwnGains | None:
@@ -2226,6 +2231,12 @@ def may_be_nonfinite(t: Tensor) -> bool:
     return may_nan or (shown is not None and shown.hidden == MASKED)
 
 
+def hidden_held(t) -> bool:
+    """Whether ``t``'s hidden entries, if it has any, are known to stay held (`KeyRestriction.held`)."""
+    shown = visible_keys(t)
+    return shown is None or shown.held
+
+
 def may_be_nan(t: Tensor) -> bool:
     """Whether ``t`` may hold NaN."""
     return _key_state(t)[1]
@@ -2483,15 +2494,16 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
 def union_restrictions(parts: list[KeyRestriction], hidden: str, *, same_rows: bool = True) -> KeyRestriction:
     """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
     (and queries) as the largest part, to leading order. With disjoint rows, any part can contribute an empty row."""
+    held = all(r.held for r in parts)
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
-        return unknown
+        return replace(unknown, held=held)
     union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
-                                            "differently by direction")
+                                            "differently by direction", held=held)
     empty = all if same_rows else any
-    return KeyRestriction(union, hidden, empty=empty(r.empty for r in parts))
+    return KeyRestriction(union, hidden, empty=empty(r.empty for r in parts), held=held)
 
 
 def _reached(t, gradient: bool = True):

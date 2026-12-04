@@ -408,6 +408,10 @@ def rope_angles(T: int, d: int, base: float = ROPE_BASE, position_scale: float =
 # run in and the graph inputs' encodings.
 
 
+class _Undeclared(ValueError):
+    """A count with no declared reference extent (`Context.check_extent` refuses it)."""
+
+
 @dataclass
 class Context:
     """What an op's execution needs besides its inputs and parameter, at the model's current shape.
@@ -453,6 +457,13 @@ class Context:
         if actual != expected:
             raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
 
+    def declared_extent(self, op, axis, expr) -> int | None:
+        """``expr`` at this shape where every count it reads is declared; else None."""
+        try:
+            return self._declared_extent(op, axis, expr)
+        except _Undeclared:
+            return None
+
     def _declared_extent(self, op, axis, expr) -> int:
         """Evaluate a build count. Bare growing axes use a unit reference when none was supplied."""
         graph = op.graph
@@ -483,7 +494,7 @@ class Context:
                     return self.position_count(value)
                 if all(ratio == 1 for ratio in self.ratios.values()):
                     return base
-            raise ValueError(f"{op.output.name}: {axis} has no declared reference extent")
+            raise _Undeclared(f"{op.output.name}: {axis} has no declared reference extent")
 
         return count_value(expr, leaf)
 

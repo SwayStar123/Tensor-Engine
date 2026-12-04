@@ -2293,4 +2293,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O6 shape follow-up (2026-12-02).** Reshape selections read executed cardinalities and classify signed aliases after
   cropping. Attainment has separate energy premises. Scale rules refuse crop counts known to vanish, and execution
   checks rounded feature crops. Concat's scale rules use finite whole-tensor counts and account for broadcast gradient sums.
-  The routed cross term uses the aligned gain over the executed top count.
+  The routed cross term reads the declared alignment's gain over the executed top count.

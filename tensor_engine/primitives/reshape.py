@@ -11,6 +11,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
+from ..assumptions import NONEMPTY_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, Mono
@@ -351,6 +352,18 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         finite_rms_inputs=True)
     claims = rule_set.claims()
 
+    def upstream_stated(self, op, d, optimizer):
+        selection = effective_selection(op) if selects_entries(op) else None
+        return (NONEMPTY_SELECTION,) if selection is not None and selection.may_empty else ()
+
+    def premise_reach(self, op, graph):
+        # the selection's backward reaches the parameters upstream, its value every coefficient downstream
+        reached = [op.output]
+        for o in graph.ops:
+            if any(t in reached for t in o.inputs):
+                reached.append(o.output)
+        return tuple(reached)
+
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
         return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
@@ -665,6 +678,13 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 ctx.check_extent(op, f"cropped feature axis {k}", dim, size)
                 if _crop_count(size, lo, hi) <= 0:
                     raise ValueError(f"{op.output.name}: feature crop selects no entries")
+            axis, index = _selected(op)
+            layout = op.inputs[0].physical_layout
+            if ctx.guard_shape_counts and isinstance(index, slice) and layout is not None and _is_integer(axis):
+                extent = ctx.declared_extent(op, f"selected axis {axis}", layout[axis])   # undeclared: run checks it
+                if extent is not None and not range(extent)[index]:
+                    raise ValueError(f"{op.output.name}: the position selection {index} keeps no entries at the "
+                                     f"build's extent {extent}")
 
     def predict(self, op, xs, ctx):
         return xs[0]
@@ -830,6 +850,7 @@ class Selection(NamedTuple):
     repeats: bool
     axis: int | None = None
     selected_count: object = None
+    may_empty: bool = False     # empty at some executed extent the build does not exclude (`NONEMPTY_SELECTION`)
 
 
 def effective_selection(op) -> Selection | None:
@@ -900,12 +921,35 @@ def _effective_selection(op) -> Selection | None:
             effective = _crop_count(exact, lo, hi)
         else:
             return None  # a second selection here needs the rounded, cropped extent
+    base = None if effective is not None else _base_extent(extent, graph)
+    if base is not None and isinstance(selector, slice) and not range(base)[selector]:
+        raise DerivationError(f"{y.name}: the position selection {selector} keeps no entries at the base build "
+                              f"(extent {base})")
     selected = _selected_size(selector, source, effective, extent)
     if selected is None:
         return None
-    target, repeats, count = selected
+    target, repeats, count, may_empty = selected
     shared = total_size(tuple(x.dims[k] for k in select if k != feature))
-    return Selection(shared + target, shared + source, repeats, axis, count)
+    return Selection(shared + target, shared + source, repeats, axis, count, may_empty and base is None)
+
+
+class _Undeclared(Exception):
+    pass
+
+
+def _base_extent(extent, graph) -> int | None:
+    """``extent`` at the base build where the graph declares it (dims' base sizes, traced input axes); else None."""
+    def leaf(value):
+        if isinstance(value, Dim) and value.base_size is not None:
+            return value.base_size
+        extents = {} if graph is None else graph.position_extents
+        if isinstance(value, tuple) and value[0] == "input" and value[1:] in extents:
+            return extents[value[1:]][0]
+        raise _Undeclared
+    try:
+        return count_value(extent, leaf)
+    except _Undeclared:
+        return None
 
 
 def _crop_count(size: int, lo, hi) -> int:
@@ -920,24 +964,25 @@ def _slice_extent(extent, index: slice) -> tuple | None:
 
 
 def _selected_size(index, source: Mono, exact: int | None, extent):
-    """Count scale, possible aliasing, and output axis extent under PyTorch indexing."""
+    """Count scale, possible aliasing, output axis extent under PyTorch indexing, and whether some extent empties it."""
     if _is_integer(index):
-        return (ONE, False, None) if exact is None or -exact <= index < exact else None
+        return (ONE, False, None, False) if exact is None or -exact <= index < exact else None
     if isinstance(index, slice):
         if (count := _slice_extent(extent, index)) is None:
             return None
         if exact is not None:
             count = len(range(exact)[index])
-            return (ONE, False, count) if count else None
+            return (ONE, False, count, False) if count else None
         start, stop = index.start, index.stop
         if start is not None and start < 0 and stop is not None and stop >= 0:
             return None      # a negative start can overtake a fixed stop
-        if not range(1 + abs(start or 0) + abs(stop or 0))[index]:
+        settled = 1 + abs(start or 0) + abs(stop or 0)      # emptiness is the same at every extent from here
+        if not range(settled)[index]:
             return None      # empty at every large extent; an empty crop at a small one is refused by `run`
         grows = (start is None or start >= 0) and (stop is None or stop < 0)
         if not grows and (limit := len(range(1)[index])) == len(range(max(2, abs(start or 0), abs(stop or 0)))[index]):
             count = limit
-        return (source if grows else ONE), False, count
+        return (source if grows else ONE), False, count, any(not range(n)[index] for n in range(1, settled))
     if not isinstance(index, (tuple, list, np.ndarray)) or not all(isinstance(i, (int, np.integer, np.bool_))
                                                                     for i in index):
         return None      # no integer or boolean table: its count is not derived
@@ -947,14 +992,14 @@ def _selected_size(index, source: Mono, exact: int | None, extent):
     if table.dtype == bool:
         count = int(table.sum())
         # Boolean indexing itself requires the mask length to match the axis.
-        return (ONE, False, count) if count and source == ONE and exact in (None, table.size) else None
+        return (ONE, False, count, False) if count and source == ONE and exact in (None, table.size) else None
     if table.dtype.kind != "i" or (exact is not None and any(not -exact <= int(i) < exact for i in table)):
         return None
     signed = table < 0
     if exact is not None:
         table = np.where(signed, table + exact, table)
     aliases = len(np.unique(table)) < table.size or (exact is None and signed.any() and not signed.all())
-    return ONE, bool(aliases), int(table.size)
+    return ONE, bool(aliases), int(table.size), False
 
 
 def _base_count(dims) -> int | None:

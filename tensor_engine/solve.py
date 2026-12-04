@@ -2635,6 +2635,24 @@ def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[
     return found
 
 
+def _reading_params(graph: Graph, sites) -> set[str]:
+    """The parameters whose coefficients read an attained row at its (key, op) sites: a backward row's result reaches
+    the parameters upstream of the op's inputs; a forward or delta row's value, those upstream of its output and those
+    reading it downstream."""
+    names: set[str] = set()
+    for key, op in sites:
+        if key[1] == "backward":
+            names |= upstream_params(list(op.inputs))
+            continue
+        names |= upstream_params([op.output])
+        reached = {id(op.output)}
+        for o in graph.ops:
+            if any(id(t) in reached for t in o.inputs):
+                reached.add(id(o.output))
+                names |= {o.param.name} if o.param is not None else set()
+    return names
+
+
 def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
     """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
     return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
@@ -5871,7 +5889,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
+    for statement, sites in structure.reading_sites().items():
+        derivation.stated += () if statement in derivation.stated else (statement,)
+        for name in sorted(_reading_params(graph, sites) & derivation.params.keys()):
+            derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + (statement,)))
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}

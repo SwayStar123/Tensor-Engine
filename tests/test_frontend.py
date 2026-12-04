@@ -356,7 +356,7 @@ def test_position_selection_reads_possible_aliases_after_setup(index, positions,
     with claims_used() as used:
         assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
     assert {c.name for c in used} == {"reshape_backward_repeated" if repeated else "reshape_backward_scatter"}
-    assert (REPEATED_SELECTION in InitStructure(traced.graph, frozenset(), {}).readings()) is repeated
+    assert (REPEATED_SELECTION in InitStructure(traced.graph, frozenset(), {}).reading_sites()) is repeated
 
     native = Selection(16)
     forward = native.forward

@@ -1459,8 +1459,16 @@ def _fixed_graph_model(g, positions=8):
 
 
 def test_the_v4_style_graph_executes_with_its_objective():
-    """The joint softmax and auxiliary objective execute at a fixed build."""
+    """One forward / backward / step of the keymask conformance graph through the shipped measurement: the joint softmax
+    over the window and the selected compressed keys, the indexer trained only by its objective (detached input); and
+    at a fixed build, the objective's gradient reaching the indexer alone."""
     from tensor_engine.primitives.keymask import conformance_graph
+    from tensor_engine.validate import measure, seed_mean
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    _, _, data, _ = measure(conformance_graph(), ADAM, "width", (1, 2), base, {}, seq=8, batch=2, seeds=1)
+    for key in [("forward", "far"), ("grad", "selector"), ("param", "W_qi"), ("delta", "attended"),
+                ("forward", "probs")]:
+        assert math.isfinite(seed_mean(key[0], data[2][key])) and seed_mean(key[0], data[2][key]) > 0, key
 
     torch.manual_seed(0)
     model = _fixed_graph_model(conformance_graph())

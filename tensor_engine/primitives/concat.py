@@ -195,15 +195,21 @@ class Concat(Gather, Primitive):
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis, joined=axes[0])
 
     def own_stated(self, op, assumptions=None):
-        # The consumer-built slice diagnostic applies to feature concat in training; a scatter read attained
-        # (`unattained_inputs`) rests on its part's energy.
-        zero = frozenset(name for name, p in op.graph.params.items() if provenance.zero_at_init(p))   # derive's
-        energy = (CONCAT_PART_ENERGY,) if op.attrs["along"] == "features" and not concat_counts(op).slice and \
-            _attained_scatter(op, op.graph, zero) else ()
+        # the consumer-built slice diagnostic applies to feature concat in training
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
-            return energy
-        return self.assumes + energy
+            return ()
+        return self.assumes
+
+    def upstream_stated(self, op, d, optimizer):
+        # a scatter read attained (`unattained_inputs`) rests on its part's energy, carried by that part's parameters
+        return (CONCAT_PART_ENERGY,) if self.premise_reach(op, d.graph) else ()
+
+    def premise_reach(self, op, graph):
+        if op.attrs["along"] != "features" or concat_counts(op).slice:
+            return ()
+        zero = frozenset(name for name, p in graph.params.items() if provenance.zero_at_init(p))   # derive's
+        return tuple(op.inputs[i] for i in sorted(_attained_scatter(op, graph, zero)))
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
@@ -252,7 +258,7 @@ class Concat(Gather, Primitive):
                 return None
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
-                                            f"{along}")
+                                            f"{along}", held=all(r.held for r in restricted))
 
     def unattained_inputs(self, op, claim, graph, zero):
         # the scatter attains g (`CONCAT_PART_ENERGY`) only at alike slices, for a part neither diluted nor broadcast
@@ -352,18 +358,9 @@ class Concat(Gather, Primitive):
         import torch
         if any(x.numel() == 0 for x in xs):
             raise ValueError(f"{op.output.name}: concat RMS requires nonempty parts")
-        geometry = concat_layout(op)
         if op.attrs.get("along") == "positions":
-            if geometry is None:
-                # The count rule refuses unresolved layouts.
-                return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
-            layouts, axis = geometry
-            rank = len(layouts[0])
-            if any(value.ndim != rank for value in xs):
-                raise ValueError(f"{op.output.name}: position concat requires rank {rank} inputs")
-            for layout, value in zip(layouts, xs):
-                ctx.check_extent(op, f"concat axis {axis}", layout[axis], value.shape[axis])
-            return torch.cat(xs, dim=axis)
+            return torch.cat(xs, dim=_position_axis(op, ctx, [x.shape for x in xs]))
+        geometry = concat_layout(op)
         joined = attr_axes(self, op, None, "axis")[0]
         features = len(op.output.dims)
         prefixes = [value.shape[:-features] for value in xs]
@@ -469,15 +466,15 @@ class Concat(Gather, Primitive):
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
-        """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
+        """The parts placed side by side along the axis the finite run joins (`_position_axis`), a linear sum of the
         parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
         if op.attrs.get("along") != "positions":
             raise LimitRefusal(f"concat {op.output.name} along features is not executed")
         import torch
-        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
-        dim = 2 if pairwise else 1
-        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
-        out = model.tape.concat(xs, dim, axes, name)
+        if any(x.axes != xs[0].axes for x in xs):
+            raise LimitRefusal(f"concat {op.output.name}: parts on different tape axes {[x.axes for x in xs]}")
+        dim = _position_axis(op, model.ctx, [x.shape for x in xs])
+        out = model.tape.concat(xs, dim, xs[0].axes, name)
         if any(x.mask is not None for x in xs):
             out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
                                  dim)
@@ -613,6 +610,21 @@ def _joined_axis(op, rank: int) -> int:
     if axis is None:
         return 2 if rank == 3 + len(op.output.dims) else 1
     return axis % rank
+
+
+def _position_axis(op, ctx, shapes) -> int:
+    """The axis a positions concat joins its executed parts (of ``shapes``) along: the recorded layout's, the parts'
+    ranks and joined extents checked against it; none recorded, `_joined_axis` (the count rule refuses it)."""
+    geometry = concat_layout(op)
+    if geometry is None:
+        return _joined_axis(op, len(shapes[0]))
+    layouts, axis = geometry
+    rank = len(layouts[0])
+    if any(len(shape) != rank for shape in shapes):
+        raise ValueError(f"{op.output.name}: position concat requires rank {rank} inputs")
+    for layout, shape in zip(layouts, shapes):
+        ctx.check_extent(op, f"concat axis {axis}", layout[axis], shape[axis])
+    return axis
 
 
 def _rank(t) -> int:

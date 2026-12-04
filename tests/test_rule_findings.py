@@ -16,7 +16,7 @@ from scipy import stats
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, solve, torch_ops, validate)
-from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
+from tensor_engine.assumptions import (CONCAT_PART_ENERGY, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
                                        GradientScale, NotMaximal)
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import orders
@@ -1164,6 +1164,29 @@ def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
         assert damped.endswith(f"the unattained `{CONCAT_BACKWARD_SCATTER.name}`")
         left = []
     assert left == []
+
+
+def _two_branch_concat() -> Graph:
+    """loss(head cat(W_a x, W_b x)): equal-width trained branches read by a random head (alike slices)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    parts = [g.linear(x, g.dim(name, width=1), f"W_{name}") for name in ("a", "b")]
+    g.loss(g.linear(g.concat(parts, (g.dim("cat", width=1),), "y"), g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_each_part_s_rendered_rule_states_the_concat_part_energy_its_slice_reads(optimizer):
+    """Each branch's backward slice is read attained (`CONCAT_PART_ENERGY`), so both branches' rendered rules state it,
+    on the slice path (equal parts) and for the scatter's attained part (W_h beside a fixed part); the head, which
+    reads no slice, does not."""
+    for graph, parts in ((_two_branch_concat(), ("W_a", "W_b")), (_concat_graph({}, None), ("W_h",))):
+        d = derive_for(graph, optimizer, init_independent_of=("depth",))
+        rules = parameterize(d, optimizer)
+        for name in parts:
+            assert CONCAT_PART_ENERGY in d.param_stated[name] and CONCAT_PART_ENERGY in rules[name].assumes, name
+        head = "head" if "head" in rules else "W_out"
+        assert CONCAT_PART_ENERGY not in rules[head].assumes
 
 
 def test_the_concat_gate_fires_on_a_mutated_init(monkeypatch):

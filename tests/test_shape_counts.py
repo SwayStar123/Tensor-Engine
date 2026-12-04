@@ -7,7 +7,8 @@ import pytest
 import torch
 
 from tensor_engine import SGD, Graph, derive_for, parameterize, rules
-from tensor_engine.assumptions import Assumptions, CONCAT_SCATTER_COUNTS, REPEATED_SELECTION, SELECTION_ENERGY
+from tensor_engine.assumptions import (Assumptions, CONCAT_SCATTER_COUNTS, NONEMPTY_SELECTION, REPEATED_SELECTION,
+                                       SELECTION_ENERGY)
 from tensor_engine.claims import attainment, coefficient_certificates as cert, positivity
 from tensor_engine.claims.attainment import InitStructure, attains_table
 from tensor_engine.claims.core import claims_used, regimes_read
@@ -200,17 +201,17 @@ def test_shape_rms_requires_positive_reference_and_whole_counts():
     regrouped = graph.reshape(x, (d,), "regrouped").producer
     expanded = graph.expand(x, (copies, d), "expanded", new=(0,)).producer
     base = {"d": 1, "copies": 2}
-    zero_ref = GraphModel(graph, None, {}, Shape(base, {}, {}, base_seq=0))
-    with pytest.raises(ValueError, match="nonpositive reference extent 0"):
-        zero_ref.execute(selected, [torch.ones(1, 1, 1)], 0)
+    with pytest.raises(ValueError, match="nonpositive reference extent 0"):     # refused as the model is built
+        GraphModel(graph, None, {}, Shape(base, {}, {}, base_seq=0))
     model = GraphModel(graph, None, {}, Shape(base, {}, {}, base_seq=1))
-    for executor, shape in ((zero_ref, (1, 0, 1)), (model, (0, 1, 1))):
+    for shape in ((1, 0, 1), (0, 1, 1)):
+        model._guard_shape_counts = True
         empty = torch.empty(shape, requires_grad=True)
         for op in (selected, regrouped, expanded):
             with pytest.raises(ValueError, match="RMS requires a nonempty input"):
-                executor.execute(op, [empty], 0)
-        executor._guard_shape_counts = False
-        output = executor.execute(selected, [empty], 0)
+                model.execute(op, [empty], 0)
+        model._guard_shape_counts = False
+        output = model.execute(selected, [empty], 0)
         grad, = torch.autograd.grad(output.sum(), empty)
         assert output.square().mean().isnan() and grad.square().mean().isnan()
 
@@ -233,7 +234,7 @@ def test_signed_table_aliases_after_a_feature_crop():
     with claims_used() as used:
         read, = rules.backward(op, [ONE], ONE, None, None, Assumptions())
     assert {c.name for c in used} == {"reshape_backward_repeated"}
-    assert REPEATED_SELECTION in InitStructure(graph, frozenset(), {}).readings()
+    assert REPEATED_SELECTION in InitStructure(graph, frozenset(), {}).reading_sites()
 
     retained = []
     for n in (2, 8, 32):
@@ -258,7 +259,7 @@ def test_selection_forward_and_delta_read_whole_tensor_energy(table):
     x = graph.input("x", d, encoding="dense")
     op = graph.slice(x, (d,), "picked", position_index=(1, table)).producer
     ctx = SimpleNamespace(assumptions=Assumptions())
-    assert SELECTION_ENERGY in InitStructure(graph, frozenset(), {}).readings()
+    assert SELECTION_ENERGY in InitStructure(graph, frozenset(), {}).reading_sites()
     readings = []
     for key, call in zip(SELECTION_KEYS, (lambda: rules.forward(op, [ONE], None, ctx),
                                          lambda: rules.delta(op, [ONE], [ONE], None, ctx))):
@@ -290,7 +291,7 @@ def _assert_selection_rms_undetermined(graph, op):
                  lambda: rules.backward(op, [ONE], ONE, None, None, a)):
         with pytest.raises(DerivationError, match="executed (selection|scatter) cardinality ratio is undetermined"):
             call()
-    assert SELECTION_ENERGY not in InitStructure(graph, frozenset(), {}).readings()
+    assert SELECTION_ENERGY not in InitStructure(graph, frozenset(), {}).reading_sites()
 
 
 def test_a_slice_that_can_become_empty_has_no_rms_rule():
@@ -310,25 +311,46 @@ def test_a_slice_that_can_become_empty_has_no_rms_rule():
 
 @pytest.mark.parametrize("index,small", [(slice(2, None), 2), (slice(2, -1), 3)], ids=["tail", "inner"])
 def test_a_position_slice_empty_only_at_small_extents_derives_and_the_executor_refuses_them(index, small):
-    """slice(2, None) and slice(2, -1) keep n - 2 and n - 3 of n positions: their rule reads the extent's growth, and
-    an execution at an extent they empty is refused; a slice empty at every extent has no rule."""
+    """slice(2, None) and slice(2, -1) keep n - 2 and n - 3 of n positions: their rule reads the extent's growth under
+    `NONEMPTY_SELECTION` where the base extent is not declared, carried by the parameters on both sides; a build at an
+    extent they empty is refused, and so is a graph declaring such a base; a slice empty at every extent has no
+    rule."""
     graph = Graph(seq=Mono.of(width=1))
     d = graph.dim("d", base_size=3)
     x = graph.input("x", d, encoding="dense")
     op = graph.slice(x, (d,), "tail", position_index=(1, index)).producer
     for n in (8, small):
-        model = GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}, base_seq=n))
+        shape = Shape({"d": 3}, {}, {}, base_seq=n)
         if n > small:
+            model = GraphModel(graph, None, {}, shape)
             assert model.execute(op, [torch.ones(1, n, 3)], 0).shape == (1, len(range(n)[index]), 3)
             continue
-        with pytest.raises(ValueError, match="reshape RMS requires a nonempty output"):
-            model.execute(op, [torch.ones(1, n, 3)], 0)
+        with pytest.raises(ValueError, match="keeps no entries at the build's extent"):
+            GraphModel(graph, None, {}, shape)
     selection = effective_selection(op)
     assert selection is not None and selection.input == selection.output == Mono.of(width=1) + d.size
+    assert selection.may_empty
+    kept = derive_for(_trained_slice(index, small + 1), SGD, init_independent_of=("depth",))
+    assert NONEMPTY_SELECTION not in kept.stated            # a declared base it keeps entries at
+    with pytest.raises(DerivationError, match="keeps no entries at the base build"):
+        _trained_slice(index, small)                        # refused as the graph is built
+    derived = derive_for(_trained_slice(index, None), SGD, init_independent_of=("depth",))
+    assert all(NONEMPTY_SELECTION in derived.param_stated[name] for name in ("W_in", "W_out"))
     empty = Graph(seq=Mono.of(width=1))
     e = empty.dim("d", base_size=3)
     never = empty.slice(empty.input("x", e, encoding="dense"), (e,), "never", position_index=(1, slice(3, 2))).producer
     _assert_selection_rms_undetermined(empty, never)
+
+
+def _trained_slice(index, base) -> Graph:
+    """W_out(slice(W_in x)) over a growing length, its base ``base`` declared (None: undeclared)."""
+    g = Graph(seq=Mono.of(width=1))
+    x = g.input("x", g.dim("in"), encoding="dense")
+    if base is not None:
+        x.layout = ("batch", g.dim("length", width=1, base_size=base), *x.dims)
+    h = g.linear(x, g.dim("h", width=1), "W_in")
+    g.loss(g.linear(g.slice(h, h.dims, "tail", position_index=(1, index)), g.dim("out"), "W_out"))
+    return g
 
 
 def test_selection_uses_its_fixed_traced_reference_extent():
@@ -602,6 +624,32 @@ def test_shape_rules_read_masked_logits_over_visible_entries_or_refuse(reader, n
             with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
                 call()
             assert not used
+
+
+@pytest.mark.parametrize("reader", ["reshape", "key_join"])
+def test_visible_entry_reading_refuses_hidden_logits_moved_off_minus_inf(reader):
+    """A negation turns masked logits into +inf, which a regroup or a key join after it would read as visible entries:
+    no visible-entries reading is certified (`KeyRestriction.held`)."""
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=1)
+    q = graph.input("q", d, encoding="dense")
+    masked = graph.keymask(graph.contract(q, q, over=d, name="scores"), "masked", "window", count=1)
+    negated = graph.scale(masked, ONE, "negated", base_factor=-1.0)
+    scales = [ONE]
+    if reader == "reshape":
+        output = graph.reshape(negated, (), "copied")
+    else:
+        output = graph.concat([negated, masked], (), "joined", along="positions")
+        scales.append(ONE)
+    graph.loss(output)
+    (value,), _ = GraphModel(graph, None, {}, Shape({"d": 1}, {"width": 4}, {}))(
+        None, inputs={"q": torch.ones(1, 4, 1, dtype=torch.float64)})
+    assert value.isposinf().any()           # what a visible-entries reading would measure
+    assert value[~value.isneginf()].square().mean().isinf()
+    for call in _rms_reads(output.producer, scales):
+        with claims_used() as used, pytest.raises(DerivationError, match="no finite whole-tensor RMS"):
+            call()
+        assert not used
 
 
 @pytest.mark.parametrize("join", ["batch", "queries", "nan_keys"])
