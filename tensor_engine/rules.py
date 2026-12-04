@@ -656,7 +656,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     loss's (`torch_model.loss_fn`, `validate`, `step_constants`) for a parameter used once per loss position, else
     times its positions over the loss's (`solve.mean_shares`); tensor gradients are the position-summed loss's (O(1)
     per output entry). The mean's coherent part is one use's (the aligned reading, `USE_SUM_NONCANCELLATION_BEYOND_SAMPLE`
-    wherever the uses are not certified to be one), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
+    on every trained parameter), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

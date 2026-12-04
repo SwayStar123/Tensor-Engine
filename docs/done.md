@@ -2294,3 +2294,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   cropping. Attainment has separate energy premises. Scale rules refuse crop counts known to vanish, and execution
   checks rounded feature crops. Concat's scale rules use finite whole-tensor counts and account for broadcast gradient sums.
   The routed cross term reads the declared alignment's gain over the executed top count.
+  Use-sum noncancellation is stated on every trained parameter: a fixed count cancels as a growing one can.

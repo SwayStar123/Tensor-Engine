@@ -1028,7 +1028,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.
-  - p29: use-sum noncancellation counts are conservative where a traced position change has no recorded layout; the
+  - p29: use-sum noncancellation is stated on every trained parameter (one use per example is not derived); the
     cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
     position law and per-primitive Gram carrying; the read scale between fixed-rank and spherical inputs: P52; the
     trained averaged-loss read: P53.

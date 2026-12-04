@@ -74,7 +74,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .crossover import Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
                               backward_cuts, loss_key_count, pairwise_contractions,
-                              positions_stated, unknown_value, use_positions)
+                              positions_stated, unknown_value)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
@@ -104,9 +104,8 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exa
 from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
-from .counts import absolute, is_batch_axis, layout_lead, position_counts
-from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .lipschitz import layout_of
+from .counts import absolute, position_counts
+from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -115,7 +114,7 @@ from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_suppor
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry, sequence_uses, support_premises, use_norm
+from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -4391,80 +4390,12 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
-def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
-    """The counts a parameter's gradient sums over across its uses: the op's hard uses per example (`sequence_uses`)
-    and the P_eff its primitive gives its weight gradient (`use_positions`: `Primitive.gradient_positions`, which
-    `weight_gradient` reads, else the stated output P_eff). Not `weight_gradient`'s ``within`` terms (a depth read's
-    sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`, not across uses; its ``share`` and
-    routed fractions only shrink the count."""
-    return sequence_uses(op), use_positions(op, graph)
-
-
-def _grows_per_example(scale) -> bool:
-    """Whether a count grows without its batch factor (`graph.batch_factor`; any term of an envelope)."""
-    monos = [scale] if is_mono(scale) else [m for group in scale.groups for m in group]
-    return any(power > 0 for m in monos for _, power in (m - batch_factor(m, None, "a use count")).powers)
-
-
-def _one_position(t) -> bool:
-    """Whether ``t``'s certified layout (`layout_lead`) places it at exactly one position per example."""
-    entries = layout_lead(t)
-    return entries is not None and all(isinstance(e, int) and not isinstance(e, bool) and e == 1 for e in entries[1:])
-
-
-def _canonical(t) -> bool:
-    """Whether ``t`` executes in its canonical layout (`layout_of`): the example axis first and its dims trailing in
-    order, where the executor's broadcasting aligns a parameter with them (a permute moves them off it)."""
-    layout = layout_of(t)
-    return layout is not None and is_batch_axis(layout[0]) and tuple(layout[len(layout) - len(t.dims):]) == t.dims
-
-
-def _one_use(op, graph: Graph, readers: int, executed_once: Callable[[], frozenset[str]]) -> bool:
-    """Whether ``op`` applies each stored entry of its parameter once per example, read off what executes: the only,
-    untied, untraced-repeat (`Graph.base_uses`) reader of the parameter as stored (no `parameter_map`: an expand
-    aliases entries), at one position (`_one_position`) in `_canonical` layouts, each axis of each tensor linked
-    (`Primitive.axis_links`, transitively) to its own parameter axis of the same dim, and so executed
-    (``executed_once``: `executed_uses.applied_once`). Else not certified."""
-    sites = (*op.inputs, op.output)
-    if (readers != 1 or op.param.tied or graph.base_uses.get(op.output.name, 1) != 1 or "parameter_map" in op.attrs
-            or not all(map(_one_position, sites)) or not all(map(_canonical, sites))):
-        return False
-    try:
-        groups = primitives.of(op).axis_links(op)
-    except DerivationError:
-        return False
-    component = {}                                   # slot -> its connected component (a shared set)
-    for group in groups:
-        merged = set(group).union(*(component.get(slot, ()) for slot in group))
-        for slot in merged:
-            component[slot] = merged
-
-    def stored(slot, dim) -> frozenset:              # the parameter axes of ``dim`` an axis is linked to
-        return frozenset(s for s in component.get(slot, ()) if s[0] == "param" and getattr(op.param, s[1])[s[2]] == dim)
-    tensors = [[stored(("in", i, k), dim) for k, dim in enumerate(t.dims)] for i, t in enumerate(op.inputs)]
-    tensors.append([stored(("out", k), dim) for k, dim in enumerate(op.output.dims)])
-    return (all(all(axes) and len(frozenset().union(*axes)) == sum(map(len, axes)) for axes in tensors if axes)
-            and op.param.name in executed_once())
-
-
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter whose gradient sums over more than one
-    contribution per example, or may: unless certified to be one (`_one_use`: tied uses, broadcast copies, several
-    positions); a fixed count cancels as a growing one can (u and -(1 - 1/n) u), so knowing it fixed is no lower
-    bound. A growing count of its weight gradient's own (`_use_counts`:
-    P_eff) states it too."""
-    result: dict[str, tuple[Stated, ...]] = {}
-    from .executed_uses import applied_once      # cycle: the executor imports solve
-    readers = Counter(op.param.name for op in graph.ops if op.param is not None)
-    executed_once = cache(lambda: rule_memo.once(("applied once", graph), graph, lambda: applied_once(graph)))
-    for op in graph.ops:
-        if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
-                or d.grad.get(op.output.name) is None):
-            continue
-        if (not _one_use(op, graph, readers[op.param.name], executed_once)
-                or any(_grows_per_example(c) for c in _use_counts(op, graph))):
-            result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
-    return result
+    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter its gradient reaches: one use per example
+    is not derived, and a fixed count cancels as a growing one can (u and -(1 - 1/n) u)."""
+    return {op.param.name: beside((USE_SUM_NONCANCELLATION,)) for op in graph.ops
+            if op.param is not None and op.param.trainable and not op.attrs.get("parameter_detached")
+            and d.grad.get(op.output.name) is not None}
 
 
 def mean_shares(graph: Graph) -> dict[str, Mono | None]:

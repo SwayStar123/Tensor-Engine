@@ -229,8 +229,11 @@ def _isolated(fn):
     return run
 
 
-def taped(model, tokens=None, inputs=None) -> list:
-    """``model`` (a `GraphModel`) run forward once without gradients: each executed (op, layer, inputs, output)."""
+@_isolated
+def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
+    """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
+    ``roots`` (tensor name -> its demanded entries at every instance, e.g. a loss inside a repeated block at each
+    layer: a bool tensor broadcast to its executed shape; default: every entry of each loss and returned tensor)."""
     model.tape = []
     try:
         with torch.no_grad():
@@ -242,15 +245,6 @@ def taped(model, tokens=None, inputs=None) -> list:
         raise Unexecuted(f"the graph does not execute at these sizes{after}: {error}") from error
     finally:
         tape, model.tape = model.tape, None
-    return tape
-
-
-@_isolated
-def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
-    """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
-    ``roots`` (tensor name -> its demanded entries at every instance, e.g. a loss inside a repeated block at each
-    layer: a bool tensor broadcast to its executed shape; default: every entry of each loss and returned tensor)."""
-    tape = taped(model, tokens, inputs)
     producer: dict[int, int] = {}
     sources = []
     for i, (op, layer, xs, out) in enumerate(tape):

@@ -1067,7 +1067,7 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     return g
 
 
-USE_COUNTS = {   # graphs whose parameters sum over a count per example not certified to be one
+USE_COUNTS = {   # graphs whose parameters sum over a count per example, fixed or growing
     "channel-first, growing length": lambda: _use_channels({}, lambda g: g.seq),
     "channel-first, growing channels, fixed length": lambda: _use_channels({"width": 1}, lambda g: 4),
     "fixed lead under a growing seq": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))),
@@ -1144,85 +1144,30 @@ def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     assert _use_sum_carriers(g) == [trained] * 3
 
 
-def test_use_sum_noncancellation_is_not_stated_at_one_certified_position():
-    """Control: at one recorded position per example nothing is summed, so no parameter states the premise."""
-    assert _use_sum_carriers(_use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (1,)))) == [set()] * 3
-
-
-@pytest.mark.parametrize("uses", ["tied", "fixed copies", "repeated feature"])
-def test_use_sum_noncancellation_is_stated_at_a_fixed_use_count_above_one(uses):
-    """At one position, a weight used twice (tied) or applied along a fixed axis (two heads, or the other copy of its
-    own input dim) still sums two contributions per example, which can cancel (u and -u / 2): its fixed count is the
-    same `Mono` as one, so only its axis links certify one use, and the premise is stated."""
-    if uses == "tied":
-        g, x = _use_graph((("d", {"width": 1}),), lambda g: (1,))
-        h = g.linear(x, x.dims[0], "W_in")
-        g.loss(g.linear(g.linear(h, x.dims[0], "W_in2", shared="W_in"), g.dim("out"), "W_out"), CROSS_ENTROPY)
-        expected = {"W_in"}
-    elif uses == "fixed copies":
-        g, x = _use_graph((("heads", {"base_size": 2}), ("d", {"width": 1})), lambda g: (1,))
-        _use_mlp(g, x, over=x.dims[-1:])
-        expected = {"W_in"}      # W_out contracts the heads
-    else:                        # features (d, d): W_in reads the last d, applied along the first (a dim of its own)
-        g = Graph(seq=Mono.of(seq=1))
-        d = g.dim("d", base_size=2)
-        x = g.input("x", (d, d), encoding="dense")
-        x.layout = ("batch", 1, d, d)
-        _use_mlp(g, x, over=(d,))
-        expected = {"W_in"}
-    assert _use_sum_carriers(g) == [expected] * 3
-
-
-@pytest.mark.parametrize("weight", ["every axis", "the last axis", "a scalar"])
-def test_a_lerp_weight_over_every_axis_at_one_position_is_one_use(weight):
-    """A lerp weight reaches each input axis through the output axis it shares (`Primitive.axis_links`' groups taken
-    transitively): over every axis of x (e, d) it is one use; over d alone or as a scalar it is applied along the axes
-    it lacks, a copy count, and states it."""
-    g, x = _use_graph((("e", {"base_size": 2}), ("d", {"width": 1})), lambda g: (1,))   # one position per example
-    h = g.linear(x, x.dims[-1], "W_in", over=x.dims[-1:])
-    dims = {"every axis": x.dims, "the last axis": x.dims[-1:], "a scalar": ()}[weight]
-    mixed = g.lerp(x, h, "mixed", "w", dims=dims)
-    g.loss(g.linear(mixed, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    assert ["w" in carriers for carriers in _use_sum_carriers(g)] == [weight != "every axis"] * 3
-
-
-@pytest.mark.parametrize("site", ["canonical", "permuted", "expanded", "stored as one", "offset rows", "zeroed rows",
-                                  "detached"])
-def test_one_use_is_read_from_the_executed_site(site, monkeypatch):
-    """One position, d of extent 2, a weight over d: canonical, each feature reads its own stored entry, one use. Each
-    other site applies a stored entry twice per example and states the premise: a (d, 1, batch) layout (as a permute
-    leaves it) broadcasts the weight over the trailing batch axis; an expanded one-entry storage (the frontend's
-    `ParameterMap` of ``w.expand(2)``) or a one-entry storage override (``parameter_shape``) aliases both features to
-    one entry; an offset by a (2, 1) table (rows 0 and -2) broadcasts its canonical (B, 1, d) input to (B, 2, d), also
-    when a relu zeroes the second row (rows 0 and -1e6), whose executed operand alone hides the use; a gain whose run
-    detaches its weight has a zero Jacobian, which reaches nothing and certifies nothing."""
+@pytest.mark.parametrize("site", ["one position", "permuted", "expanded", "offset rows", "stored as one"])
+def test_use_sum_noncancellation_is_stated_wherever_a_parameter_is_trained(site):
+    """One use per example is not derived, so every trained parameter states the premise: at one position, and at the
+    sites that apply a stored entry twice per example while the IR reads one position (a (d, 1, batch) layout
+    broadcasting the weight over its trailing batch axis; a ``w.expand(2)`` `ParameterMap`; an offset by a (2, 1)
+    table broadcasting a (B, 1, d) input to (B, 2, d); a one-entry ``parameter_shape``)."""
     from tensor_engine.buffers import BufferFamily
     from tensor_engine.frontend import ParameterMap
-    from tensor_engine.primitives.gain import Gain
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", base_size=2)
     a, b = (g.input(name, (d,), encoding="dense") for name in "ab")
     for t in (a, b):
         t.layout = (d, 1, "batch") if site == "permuted" else ("batch", 1, d)
-    if site in ("offset rows", "zeroed rows"):
-        second = -2.0 if site == "offset rows" else -1e6
-        rows = BufferFamily("two fixed rows", lambda op, ctx: torch.tensor([[0.0], [second]]))
+    if site == "offset rows":
+        rows = BufferFamily("two fixed rows", lambda op, ctx: torch.tensor([[0.0], [-2.0]]))
         a = g.offset(a, "shifted", buffer="rows", family=rows, physical_rank=2)
-    if site == "zeroed rows":
-        a = g.act(a, "relu", "zeroed")
-    if site == "detached":
-        monkeypatch.setattr(Gain, "run", lambda self, op, xs, w, ctx: xs[0] * w.detach())
-    if site in ("expanded", "offset rows", "zeroed rows", "detached"):
-        y = g.gain(a, "y", (d,), "w")
-    else:
-        y = g.lerp(a, b, "y", "w", dims=(d,))
+    y = g.gain(a, "y", (d,), "w") if site in ("expanded", "offset rows") else g.lerp(a, b, "y", "w", dims=(d,))
     if site == "expanded":
         y.producer.attrs.update(parameter_map=ParameterMap(0.0, 1.0, lambda w: w.expand(2), (1,), False, (1,), (None,)),
                                 parameter_shape=(1,))
     if site == "stored as one":
         y.producer.attrs["parameter_shape"] = (1,)
     g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    assert ["w" in carriers for carriers in _use_sum_carriers(g)] == [site != "canonical"] * 3
+    assert _use_sum_carriers(g) == [{"w", "W_out"}] * 3
 
 
 def _use_sum_carriers(g) -> list[set]:
@@ -1630,11 +1575,10 @@ SEQ = Mono.of(seq=1)
     ("pool", SEQ, ONE, None)])                            # coherent positions pooled: not derived
 def test_a_bias_after_a_position_reduction_reads_the_derived_effective_positions(reduce, seq, positions, expected):
     """Not derived, the premise reads the graph's P_eff capped by the count (here one, never the count ratio r^-1)."""
-    from tensor_engine.primitives.base import effective_positions
-    from tensor_engine.solve import _use_counts
+    from tensor_engine.primitives.base import effective_positions, use_positions
     g, op = _bias_after(reduce, seq, positions)
     assert effective_positions(op, g) == expected
-    assert _use_counts(op, g)[1] == (positions if expected is None else expected)
+    assert use_positions(op, g) == (positions if expected is None else expected)
 
 
 def _pool_growing_with_the_sequence(positions):
