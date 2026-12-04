@@ -1812,14 +1812,14 @@ def _site_shapes(gm: fx.GraphModule, record: Mapping[str, Any], block_of: Callab
 
 
 def _positions_changed(base: Mapping[tuple, list], deeper: Mapping[tuple, list], values: Mapping[str, Any]) -> bool:
-    """Whether a base site (`_site_shapes`) whose value the builder read with position axes (``values``: its `Value`s;
-    a batch axis that merged positions counts) has other sizes along them in the deeper build, or is not there: the
-    extents' laws are then not constant along its depth."""
+    """Whether a base site (`_site_shapes`) whose value the builder read with runtime positions (``values``: its
+    `Value`s; a batch axis that merged positions counts, a depth-stacked history does not) has other sizes along them
+    in the deeper build, or is not there: the extents' laws are then not constant along its depth."""
     for key, entries in base.items():
         value = values.get(entries[0][0])
         if not isinstance(value, Value) or len(value.axes) != len(entries[0][1]):
             continue
-        dims = [k for k, axis in enumerate(value.axes) if axis.role == "pos" or axis.merged is not None]
+        dims = [k for k, axis in enumerate(value.axes) if axis.runtime_position is not None or axis.merged is not None]
         if dims and (key not in deeper or _sizes(deeper[key], dims) != _sizes(entries, dims)):
             return True
     return False
