@@ -239,6 +239,19 @@ def test_the_premises_phase_lists_and_the_gate_authorizes_exactly_the_registered
         assert "no one-step premise run" in check(sweep.stamped(broken, tmp_path)), change
 
 
+def test_a_benchmarks_premise_runs_are_authorized_whatever_the_stage_2_calibration(tmp_path):
+    """Stage 1b's premise runs come before the benchmarks that refresh calibration/micro.json, but authorizing them
+    calibrated every stage's runs, so a stale file refused them: a diagnostic stage's premise runs read no
+    calibration."""
+    (tmp_path / "data").mkdir()
+    (tmp_path / "calibration").mkdir()
+    (tmp_path / "calibration" / "micro.json").write_text(json.dumps({"inputs": "stale", "shapes": {}}))
+    configs = sweep.generate("small", "bench", "premises", tmp_path / "runs")
+    assert configs
+    check = gates.authorizer(tmp_path)
+    assert [check(config) for config in configs] == [None] * len(configs)
+
+
 def test_premise_runs_split_their_batch_as_their_targets_train_after_calibration(tmp_path, monkeypatch):
     """Codex's case: the premise registry took each target's estimated micro-batch; stage 1b's calibration halving it
     left the trainer reading at a split no premise run read (the job finished; the target found no evidence). The
@@ -286,6 +299,19 @@ def test_the_premises_phase_refuses_to_overwrite_an_unreadable_or_foreign_config
         path.write_text(text)
         with pytest.raises(RuntimeError, match=f"refusing to overwrite different config: {path}"):
             sweep.main(argv)
+
+
+def test_the_premises_phase_refuses_a_kept_config_its_gate_refuses(tmp_path, monkeypatch):
+    """A kept premise run's file with its one-step controls changed (tokens 0) keeps its name and recipe, so it was
+    listed though its trainer refuses it: the file listed is authorized, not the config generated."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    (tmp_path / "data").mkdir()
+    argv = ["--variant", "small", "--stage", "smoke", "--phase", "premises"]
+    sweep.main(argv)
+    path = sorted((tmp_path / "configs" / "small" / "smoke").glob("*.json"))[0]
+    path.write_text(json.dumps({**json.loads(path.read_text()), "tokens": 0}))
+    with pytest.raises(SystemExit, match=f"{path}: .* is no one-step premise run"):
+        sweep.main(argv)
 
 
 def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):

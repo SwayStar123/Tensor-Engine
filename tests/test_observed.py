@@ -164,6 +164,7 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
               "copy_written": lambda x: x.clone().mul_(2), "data_set": _data_set,
               "negated_view": torch._neg_view,
               "reinterpreted": lambda x: x.view(torch.int32).to(x.dtype),
+              "restrided_alike": lambda x: x.as_strided(x.shape, x.stride(), x.storage_offset()),
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -174,8 +175,9 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
     other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
     view of it alike in shape and strides, or a copy of it written before or after; and a tensor given other storage
-    in place (``.data``), a negated view, a cast of its bits reinterpreted. The tensor passed, a view of it alike in
-    layout (an autograd function's, as FSDP's) or a whole copy of it is the same operand."""
+    in place (``.data``), a negated view, a cast of its bits reinterpreted; and a tensor alike in storage and layout
+    that no whole view or copy made (an ``as_strided``). The tensor passed, a whole view of it (``view_as``'s, as an
+    autograd function returning its input makes, FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
     change = _DELIVERED[delivered]
@@ -267,13 +269,13 @@ class _Cast(nn.Module):
     (torch.complex64, (torch.float32,), None),
     (torch.int8, (torch.int16, torch.float32), torch.int8), (torch.float32, (torch.bfloat16,), torch.bfloat16),
     (torch.float8_e4m3fnuz, (torch.float8_e4m3fn,), torch.float8_e4m3fn),
-    (torch.float8_e5m2, (torch.float8_e5m2fnuz,), torch.float8_e5m2fnuz)])
+    (torch.float8_e5m2, (torch.float8_e5m2fnuz,), torch.float8_e5m2fnuz),
+    (torch.float16, (torch.bfloat16, torch.float16), None)])
 def test_a_cast_reads_its_operand_at_the_one_dtype_rounding_it(source, dtypes, read):
-    """Reviewers' cases: a cast to an integer or bool read its operand as passed, as did an integer narrowed, an
-    integer past a float's exact range, a complex value cast real, a cast to a dtype of finer steps but a smaller range
-    (BF16 to FP16 overflows past 65504), a larger least subnormal (FP8 e4m3fnuz to e4m3fn) or no infinity (FP8 e5m2
-    to e5m2fnuz), and two roundings read as the coarser one. An exact cast keeps its operand; a cast rounding it to one
-    floating dtype reads it there; any other change leaves it unread."""
+    """An exact cast keeps its operand; one floating rounding reads it there (to finer steps but a smaller range, BF16
+    to FP16; a larger least subnormal; no infinity); any other change leaves it unread: a cast to an integer or bool,
+    an integer narrowed or past a float's exact range, a complex value cast real, two roundings (FP16 to BF16 and
+    back: 65504 becomes 65536, then inf)."""
     x = (torch.randn(1, 4) * 300).to(source) if source.is_floating_point or source.is_complex else \
         torch.tensor([[300, -7, 2 ** 24 + 1, 5]]).clamp(torch.iinfo(source).min, torch.iinfo(source).max).to(source)
     forward = _read(_Cast(dtypes), x, {"keep"})
@@ -414,7 +416,7 @@ def test_a_rounded_part_of_a_complex_value_leaves_it_unread(part):
     """Reviewer's case: a complex FP64 value's imaginary part rounded to FP32 read as the value cast to FP32, which
     keeps its real part."""
     forward = _read(_Part(part), torch.randn(1, 4, dtype=torch.complex128), {"keep"})
-    assert not forward.values and "rounded a real view of it" in forward.unread["keep"], forward.unread
+    assert not forward.values and LOSSY in forward.unread["keep"], forward.unread
 
 
 class _RealPart(nn.Module):
@@ -515,6 +517,34 @@ def test_another_hooks_calls_are_not_the_forwards():
     with torch.no_grad(), observed(found) as forward:
         model(x)
     assert "transpose" in forward.values, forward.unread
+
+
+class _Branched(nn.Module):
+    """A rectifier of one of two values made on other lines (``other``: the second) at one call site."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin, self.other = nn.Identity(), nn.Linear(4, 4), False
+
+    def forward(self, x):
+        a = x + 1
+        b = x - 1
+        return self.lin(self.keep(torch.relu(b if self.other else a)))
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_a_call_taking_a_value_made_by_another_call_leaves_it_unread(other):
+    """A call's tensor made at another call site was logged as made elsewhere, whichever call made it, so the
+    rectifier of the other value matched the trace's: each tensor is logged by the call made it."""
+    model, x = _Branched(), torch.randn(2, 4)
+    found = _found(model, x, {"keep"})
+    model.other = other
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if other:
+        assert not forward.values and "are not the trace's" in forward.unread["keep"], forward.unread
+    else:
+        assert "keep" in forward.values, forward.unread
 
 
 class _Switched(nn.Module):
@@ -740,6 +770,26 @@ _LIBRARY.impl("halves", lambda x, full: (x.to(torch.bfloat16), _FULL[list(_FULL)
               "CompositeExplicitAutograd")
 _LIBRARY.impl("halves_view", lambda x: (x.to(torch.bfloat16), x.view(x.shape)), "CompositeExplicitAutograd")
 _LIBRARY.impl("masked_view", lambda x: (x.view(x.shape), x > 0), "CompositeExplicitAutograd")
+_LIBRARY.define("negated(Tensor x) -> Tensor")
+_LIBRARY.impl("negated", lambda x: x.bfloat16().neg().float(), "CompositeExplicitAutograd")
+
+
+class _Negated(nn.Module):
+    """An opaque kernel negating the kept input in BF16, giving FP32."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(torch.ops.tensor_engine_tests.negated(self.keep(x)))
+
+
+def test_an_opaque_kernel_reading_its_operand_leaves_it_unread():
+    """An op of no known semantics giving an FP32 result read its FP32 operand as passed, though it rounds it to BF16
+    first: a read is known only through an op of the table."""
+    forward = _read(_Negated(), torch.randn(1, 4), {"keep"})
+    assert not forward.values and "no known semantics" in forward.unread["keep"], forward.unread
 
 
 class _Halved(nn.Module):

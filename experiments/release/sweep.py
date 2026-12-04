@@ -1426,9 +1426,10 @@ def main(argv=None):
     ).resolve()
     from . import gates    # the gate table imports this module
     calibration_path, shapes = calibration(root)
+    authorize = gates.authorizer(root)
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, root / "runs")
-        if refusal := next(filter(None, map(gates.authorizer(root), configs)), None):
+        if refusal := next(filter(None, map(authorize, configs)), None):
             sys.exit(f"no {stage} {a.phase} task list: {refusal}")
         for c in configs:
             calibrated = shapes is not None and c["stage"] in CALIBRATED_STAGES
@@ -1447,6 +1448,8 @@ def main(argv=None):
                 same = False
             if not same:
                 raise RuntimeError(f"refusing to overwrite different config: {path}")
+            if kept != c and (refusal := authorize(kept)):    # the file the task list runs, not ``c``
+                sys.exit(f"no {stage} {a.phase} task list: {path}: {refusal}")
             groups.setdefault(kept["nodes"], []).append(str(path.resolve()))
         for nodes, paths in groups.items():
             (out.parent / f"{stage}-{a.phase}-n{nodes}.list").write_text(

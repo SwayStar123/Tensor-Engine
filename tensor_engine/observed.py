@@ -1,11 +1,15 @@
 """The values a module's own eager forward gives nodes of its FX trace, each taken once at a call the trace keeps as a
 node (a leaf module's, by hooks; an engine function's, patched where autowrap patches it): the call making it, else its
-first consumer. A difference from the trace leaves a node unread: a call's key, order or site, the torch calls at a call
-site its value passes through (in order, with their arguments, layouts and lineage), or an operand a hook delivers in
-place of its caller's. Every op on a value's storage tells how the forward uses it, through its views and its copies and
-casts (`COPIES`, `VIEWS`): read narrowed where a cast rounds it; written, used both ways, or changed otherwise (a cast
-to an integer, two roundings, a view of its bits as another real dtype), unread. Rounding inside a kernel (TF32) or on a
-tensor without its own storage (a wrapper subclass) refuses all."""
+first consumer.
+
+One rule: a node is read only if every path from the value taken to an operand the forward computes on is known by
+construction. Each step is the very object passed on, or an op call of the table, logged per call with the call that
+made each tensor: an exact copy or view (`COPIES`, `VIEWS`, an aten op's schema alias), one declared cast, or a read at
+a known dtype (`OWN`, `PROMOTED`, pointwise ops, `INTO`). Anything else leaves it unread: an op outside the table, a
+kernel rounding inside (TF32), a tensor with no storage of its own, a value written in place or read two ways, a cast
+chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a whole view or
+copy made of it (`WHOLE`, `COPIES`), or the forward's calls at a site its value passes through differing from the
+trace's (in order, with arguments, layouts and producing calls)."""
 from __future__ import annotations
 
 import functools
@@ -14,13 +18,16 @@ import os
 import re
 import sys
 import types
+import weakref
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from numbers import Number
 
 import torch
 from torch import fx
+from torch._prims_common import ELEMENTWISE_TYPE_PROMOTION_KIND, elementwise_dtypes
 from torch.utils import _pytree as pytree
 from torch.overrides import TorchFunctionMode
 from torch.utils._python_dispatch import TorchDispatchMode, is_traceable_wrapper_subclass
@@ -92,7 +99,7 @@ class _Calls(TorchFunctionMode):
     """Within it, each torch function or method the code calls outside an observed call or another's hook
     (``inside``: how many are running), by its node of the trace being run (``node``), else its call site, in order:
     the function and its arguments flattened (sequences, mappings, slices opened), each tensor as its shape, strides
-    and the call made it (by key and index; None: no call logged here)."""
+    and the call made it (a logged call by key and index, an observed call by its point, `mark`; None: neither)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -125,32 +132,47 @@ class _Calls(TorchFunctionMode):
                     self.by[r] = (key, len(calls) - 1)
         return out
 
+    def mark(self, out, point) -> None:
+        """``out`` as made by the observed call at ``point``."""
+        for r in pytree.tree_leaves(out):
+            if isinstance(r, torch.Tensor):
+                self.by[r] = ("call", point)
+
 
 def _at_sites(made: dict, site_of) -> dict[tuple, list]:
-    """``made`` (`_Calls.made`) per call site (``site_of`` a key's; keys of one site in their order): a call's tensors
-    made at its own site by their index there, any other as made elsewhere."""
+    """``made`` (`_Calls.made`) per call site (``site_of`` a key's; keys of one site in their order), each tensor by
+    the call made it: an observed call's point, a logged call's site and index there (None: neither)."""
     offsets, found = {}, {}
     for key, calls in made.items():
         offsets[key] = (site := site_of(key), len(found.setdefault(site, [])))
         found[site] += calls
 
-    def local(leaf, site):
-        if not (isinstance(leaf, tuple) and len(leaf) == 4 and leaf[0] == "tensor") or leaf[3] is None:
-            return leaf
-        made_at, start = offsets.get(leaf[3][0], (None, 0))
-        return (*leaf[:3], start + leaf[3][1] if made_at == site else None)
-    return {site: [(func, [local(leaf, site) for leaf in leaves]) for func, leaves in calls]
+    def producer(by):
+        if by is None or by[0] == "call":
+            return by
+        site, start = offsets.get(by[0], (None, 0))
+        return None if site is None else (site, start + by[1])
+
+    def lineage(leaf):
+        is_tensor = isinstance(leaf, tuple) and len(leaf) == 4 and leaf[0] == "tensor"
+        return (*leaf[:3], producer(leaf[3])) if is_tensor else leaf
+    return {site: [(func, [lineage(leaf) for leaf in leaves]) for func, leaves in calls]
             for site, calls in found.items()}
 
 
-def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple) -> dict[str, list]:
-    """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept)."""
+def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, points: Mapping[str, tuple]
+                  ) -> dict[str, list]:
+    """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept), a node of
+    ``points`` (an observed call's) making its value."""
     calls = _Calls()
 
     class Run(fx.Interpreter):
         def run_node(self, node):
             calls.node = node.name
-            return super().run_node(node)
+            out = super().run_node(node)
+            if node.name in points:
+                calls.mark(out, points[node.name])
+            return out
     with torch.no_grad(), _state_restored(module), calls:
         Run(raw).run(*inputs)
     return calls.made
@@ -172,7 +194,7 @@ def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[
             sites[key, counts[key]] = _traced_site(node)
             counts[key] += 1
     repeated = {key for key in counts if len({sites[key, k] for k in range(counts[key])}) < counts[key]}
-    traced, through = _traced_calls(module, raw, inputs), {}
+    traced, through = _traced_calls(module, raw, inputs, order), {}
     for node in raw.graph.nodes:
         if node.name in traced and node.name not in order and not _within(node, executors):
             through[node.name] = _traced_site(node)
@@ -286,16 +308,74 @@ COPIES = {_aten._to_copy.default: "self", _aten.clone.default: "self", _aten.cop
 """Ops whose one result is an operand's values element for element, cast to the result's dtype: that operand's name."""
 VIEWS = {_aten._unsafe_view.default, _aten.unsafe_split.Tensor,
          _aten.unsafe_split_with_sizes.default}    # views of ``self`` their schema does not declare
+WHOLE = {_aten.alias.default, _aten.detach.default, _aten.lift_fresh.default, _aten.view.default}
+"""Views that are all of their operand, as it is, where they keep its shape (``view_as``'s; an autograd function's of
+an input it returns, as FSDP's)."""
+CHANGED = {_aten._neg_view.default, _aten._conj.default, _aten.view.dtype}
+"""Views whose elements are not their operand's values: negated, conjugated, or its bits read as another dtype (as
+complex pairs of its own real dtype excepted, a view as ``view_as_complex``'s)."""
+OWN = {_aten.mm.default, _aten.bmm.default, _aten.addmm.default, _aten.baddbmm.default, _aten.mv.default,
+       _aten.addmv.default, _aten.dot.default, _aten.convolution.default, _aten._softmax.default,
+       _aten._log_softmax.default, _aten.native_layer_norm.default, _aten.native_group_norm.default,
+       _aten._fused_rms_norm.default, _aten._scaled_dot_product_flash_attention.default,
+       _aten._scaled_dot_product_flash_attention_for_cpu.default, _aten.sum.default, _aten.sum.dim_IntList,
+       _aten.mean.default, _aten.mean.dim, _aten.prod.default, _aten.prod.dim_int, _aten.amax.default,
+       _aten.amin.default, _aten.max.default, _aten.max.dim, _aten.min.default, _aten.min.dim, _aten.argmax.default,
+       _aten.argmin.default, _aten.var.correction, _aten.var_mean.correction, _aten.std.correction,
+       _aten.linalg_vector_norm.default, _aten.cumsum.default, _aten.cumprod.default, _aten.topk.default,
+       _aten.sort.default, _aten.sort.stable, _aten.any.default, _aten.any.dim, _aten.all.default, _aten.all.dim,
+       _aten.nonzero.default, _aten.gather.default, _aten.index_select.default, _aten.index.Tensor,
+       _aten.embedding.default, _aten.scatter.value, _aten._local_scalar_dense.default}
+"""Ops reading each operand at its own dtype, or at the one their ``dtype`` argument declares."""
+PROMOTED = {_aten.cat.default, _aten.stack.default}
+"""Ops reading their operands at their promoted dtype, as pointwise ops (`torch.Tag.pointwise`) do."""
+INTO = {_aten.index_put.default: "values", _aten.index_put_.default: "values", _aten.scatter.src: "src",
+        _aten.scatter_.src: "src", _aten.scatter_add.default: "src", _aten.scatter_add_.default: "src",
+        _aten.index_copy.default: "source", _aten.index_copy_.default: "source", _aten.index_add.default: "source",
+        _aten.index_add_.default: "source", _aten.masked_scatter.default: "source",
+        _aten.masked_scatter_.default: "source", _aten.slice_scatter.default: "src",
+        _aten.select_scatter.default: "src", _aten.diagonal_scatter.default: "src"}
+"""Ops casting one operand (its name) to ``self``'s dtype, reading the rest at their own."""
+UNREAD = {_aten.zeros_like.default, _aten.ones_like.default, _aten.empty_like.default, _aten.full_like.default,
+          _aten.new_zeros.default, _aten.new_ones.default, _aten.new_empty.default, _aten.new_full.default}
+"""Ops reading no operand's values."""
 
 
-def _through(source: torch.dtype, cast: torch.dtype, use):
-    """A use of a copy of a ``source`` tensor cast to ``cast`` (``use``: as `_Uses` logs it for the copy) as a use of
-    the source: written, or read at the cast or the use where one rounds it (`_rounding`; None: as passed; two
-    roundings, or another change: `LOSSY`)."""
-    if use in (WRITTEN, LOSSY):
-        return use
-    changes = {_rounding(source, dtype) for dtype in (cast, use) if dtype is not None} - {None}
-    return LOSSY if len(changes) > 1 or LOSSY in changes else next(iter(changes), None)
+def _declared(func, args, kwargs) -> torch.dtype | None:
+    """The dtype ``func``'s ``dtype`` or ``out_dtype`` argument declares (None: none)."""
+    given = {**{spec.name: x for spec, x in zip(func._schema.arguments, args)}, **kwargs}
+    return next((x for name in ("dtype", "out_dtype") if isinstance(x := given.get(name), torch.dtype)), None)
+
+
+def _promoted(x: torch.Tensor, args, kwargs, results) -> tuple | str:
+    """The cast reading ``x`` at its op's computation dtype by type promotion over its tensor and number arguments: an
+    integer's cast to a float where the op computes in floats; a float's none where promotion keeps it (else not
+    known: a zero-dim operand promoted to a dimensioned one's narrower dtype)."""
+    operands = [a for a in pytree.tree_leaves((args, kwargs)) if isinstance(a, (torch.Tensor, Number))
+                and not isinstance(a, bool)]
+    computed, result = elementwise_dtypes(*operands, type_promotion_kind=ELEMENTWISE_TYPE_PROMOTION_KIND.DEFAULT)
+    if x.dtype.is_floating_point or x.dtype.is_complex:
+        return () if _rounding(x.dtype, result) is None else f"promoted to {result}"
+    if not (computed.is_floating_point or computed.is_complex) and any(
+            r.dtype.is_floating_point or r.dtype.is_complex for r in results):
+        computed = torch.get_default_dtype()    # an integer op computing in floats (true division, say)
+    return ("cast", computed),
+
+
+def _effect(source: torch.dtype, steps: tuple):
+    """What reading a ``source`` value through ``steps`` reads: None, its values; a dtype, their one rounding there;
+    `LOSSY`, more than one change, or another (`_rounding`), or a complex value rounded as its real parts."""
+    current, rounded = source, []
+    for kind, dtype in steps:
+        change = _rounding(current, dtype) if kind == "cast" else (
+            None if current.to_real() == dtype.to_real() else LOSSY)
+        if change == LOSSY:
+            return LOSSY
+        rounded += [] if change is None else [change]
+        current = dtype
+    if len(rounded) > 1 or (rounded and source.is_complex and not rounded[0].is_complex):
+        return LOSSY
+    return rounded[0] if rounded else None
 
 
 def _tf32(device: str) -> bool:
@@ -304,20 +384,19 @@ def _tf32(device: str) -> bool:
 
 
 class _Uses(TorchDispatchMode):
-    """Within it, a log of the ops run, each a position: the storages each allocates; how each uses an operand's
-    storage (`WRITTEN`; a view (its schema's alias, `VIEWS`) or a copy (`COPIES`): none, a copy's uses being the
-    operand's at its cast, `_through`; a copy losing values past a rounding, or a view of its bits as another real
-    dtype, even unused or made by its producer: `LOSSY`; any other: read as passed, None, and at each narrower floating
-    result's dtype too, `LOSSY` if complex: an op of no known semantics may round it so). Assumed, not seen: an
-    integer operand of an op with a floating result is an index, read as passed (one promoted past the float's exact
-    range is missed). While ``paused`` (the observer's own copies) only allocations count."""
+    """Within it, a log of the ops run, each a position: the storages each allocates and how each uses an operand's
+    storage: `WRITTEN`; a view (an aten op's schema alias, `VIEWS`) none, but `LOSSY` (`CHANGED`); a copy (`COPIES`)
+    none itself, its own uses being the operand's through its cast; a read the steps it is read through (a view of it
+    as its dtype, then the casts `OWN`, `PROMOTED`, pointwise ops and `INTO` declare); an op of no known semantics, its
+    name. While ``paused`` (the observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
         self.position = 0
         self.allocated: dict[tuple, list[int]] = {}
         self.used: dict[tuple, list[tuple[int, object]]] = {}
-        self.carried: dict[tuple, list[tuple]] = {}    # storage -> (position, copy's storage, dtypes, `_view`s)
+        self.carried: dict[tuple, list[tuple]] = {}    # storage -> (position, copy's storage, its dtypes)
+        self.whole = WeakTensorKeyDictionary()    # a whole view or copy -> (position, its operand, `_identity`)
         self.opaque: set[str] = set()      # ops run on a tensor with no storage of its own
         self.rounded: set[str] = set()     # ops run with TF32 on: their kernels round fp32 operands
         self.paused = False
@@ -343,27 +422,39 @@ class _Uses(TorchDispatchMode):
             return out
         if any(x.dtype == torch.float32 and _tf32(x.device.type) for _, x in operands):
             self.rounded.add(str(func))
-        written = [x for spec, x in operands if spec.alias_info is not None and spec.alias_info.is_write]
         for spec, x in operands:
-            fresh = [r for r in (*outputs, *written) if _storage(r) != _storage(x)]
-            if spec.alias_info is not None and spec.alias_info.is_write:
-                self.used.setdefault(_storage(x), []).append((self.position, WRITTEN))
-            elif COPIES.get(func) == spec.name and outputs:
-                (r,) = outputs
-                if _rounding(x.dtype, r.dtype) == LOSSY:
-                    self.used.setdefault(_storage(x), []).append((self.position, LOSSY))
-                else:
-                    self.carried.setdefault(_storage(x), []).append(
-                        (self.position, _storage(r), x.dtype, r.dtype, _view(x), _view(r)))
-            else:
-                found = set()
-                if fresh or not (spec.alias_info is not None or (func in VIEWS and spec.name == "self")):    # no view
-                    found |= {None, *(LOSSY if x.is_complex() or r.is_complex() else r.dtype for r in fresh
-                                      if _narrower(x.dtype.to_real(), r.dtype.to_real()))}
-                if any(_storage(r) == _storage(x) and r.dtype.to_real() != x.dtype.to_real() for r in outputs):
-                    found.add(LOSSY)
-                self.used.setdefault(_storage(x), []).extend((self.position, use) for use in found)
+            self.used.setdefault(_storage(x), []).extend(
+                (self.position, use) for use in self._uses(func, args, kwargs, spec, x, outputs))
         return out
+
+    def _uses(self, func, args, kwargs, spec, x, outputs) -> list:
+        """How ``func`` uses its operand ``x`` (passed as ``spec``), as `_Uses` logs it."""
+        if spec.alias_info is not None and spec.alias_info.is_write:
+            return [WRITTEN]
+        if func in CHANGED and not (func == _aten.view.dtype and x.dtype.to_real() == args[1].to_real()):
+            return [LOSSY]
+        viewed = (spec.alias_info is not None and func.namespace == "aten") or (func in VIEWS and spec.name == "self")
+        if func in WHOLE and len(outputs) == 1 and outputs[0].shape == x.shape:
+            self.whole[outputs[0]] = (self.position, weakref.ref(x), _identity(x))
+        if viewed or func in UNREAD:
+            return []
+        if COPIES.get(func) == spec.name:
+            if not outputs:    # into no elements
+                return []
+            (r,) = outputs
+            self.carried.setdefault(_storage(x), []).append((self.position, _storage(r), x.dtype, r.dtype))
+            self.whole[r] = (self.position, weakref.ref(x), _identity(x))
+            return []
+        read = ("view", x.dtype),
+        if func in OWN:
+            return [read + ((("cast", dtype),) if (dtype := _declared(func, args, kwargs)) else ())]
+        if func in INTO:
+            self_dtype = next(y.dtype for s, y in zip(func._schema.arguments, args) if s.name == "self")
+            return [read + ((("cast", self_dtype),) if INTO[func] == spec.name else ())]
+        if func in PROMOTED or torch.Tag.pointwise in func.tags:
+            cast = _promoted(x, args, kwargs, outputs)
+            return [cast if isinstance(cast, str) else read + cast]
+        return [f"read by {func}, an op of no known semantics"]
 
     def unseen(self) -> str | None:
         """Why some use in the forward is not seen (None: every one is)."""
@@ -375,14 +466,15 @@ class _Uses(TorchDispatchMode):
 
     def of(self, storage: tuple, at: int, since: int | None = None) -> set:
         """How the ops run while ``storage`` held what it held at position ``at`` (from ``since``: None, its
-        allocation) used it, directly or through a copy of it."""
+        allocation) used it, directly or through a copy of it: each a reason it is not read, or its steps."""
         allocated = self.allocated.get(storage, [])
         start = max((p for p in allocated if p <= at), default=0) if since is None else since
         end = min((p for p in allocated if p > at), default=math.inf)
         found = {use for p, use in self.used.get(storage, []) if start <= p < end}
-        for p, other, source, cast, _, _ in self.carried.get(storage, []):
+        for p, other, source, cast in self.carried.get(storage, []):
             if start <= p < end:
-                found |= {_through(source, cast, use) for use in self.of(other, p, p + 1)}
+                found |= {use if isinstance(use, str) else (("view", source), ("cast", cast), *use)
+                          for use in self.of(other, p, p + 1)}
         return found
 
 
@@ -406,9 +498,9 @@ def _written(uses: _Uses, storage: tuple, since: int) -> bool:
 
 def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (`_passed`) element for element: alike in structure, each tensor the
-    passed one as it was (`_identity`), or a whole copy of it made since (`COPIES`; no `LOSSY` cast, nor one between
-    real and complex) whose storage no op wrote or allocated again since its making; the passed storage written since
-    by no op (a write no op makes, through a NumPy view, is not seen)."""
+    passed object, or the result of a whole view (`WHOLE`) or copy (`COPIES`; no `LOSSY` cast, nor one between real
+    and complex) of it made since, no op having written either since (a write no op makes, through a NumPy view, is
+    not seen)."""
     leaves, delivered = pytree.tree_flatten(given)
     if delivered != structure:
         return False
@@ -419,15 +511,14 @@ def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
             if isinstance(a, torch.Tensor) or (a is not b and a != b):
                 return False
             continue
-        storage, view, dtype = known
-        if _storage(b) is None or _written(uses, storage, since):
+        if _storage(b) is None or _written(uses, known[0], since):
             return False
-        if _identity(b) == known:
+        if b is a and _identity(b) == known:    # not given other storage in place (``.data``)
             continue
-        if view[1:3] != _view(b)[1:3] or dtype.is_complex != b.dtype.is_complex or not any(
-                p > since and (copy, was, cast, source, made) == (_storage(b), dtype, b.dtype, view, _view(b))
-                and not _written(uses, copy, p) and all(q <= p for q in uses.allocated.get(copy, []))
-                for p, copy, was, cast, source, made in uses.carried.get(storage, [])):
+        made, operand, identity = uses.whole.get(b, (None, None, None))
+        if (made is None or made <= since or operand() is not a or identity != known
+                or known[2].is_complex != b.dtype.is_complex
+                or _rounding(known[2], b.dtype) == LOSSY or _written(uses, _storage(b), made)):
             return False
     return True
 
@@ -439,20 +530,18 @@ class Forward:
     unread: dict[str, str] = field(default_factory=dict)
 
     def keep(self, name: str, value, used: set) -> None:
-        """Node ``name`` as taken (``value``), as the forward used it (``used``, `_Uses.of`; a complex value rounded
-        through a real view, its real or imaginary part or the whole, unread: the log does not tell them apart)."""
+        """Node ``name`` as taken (``value``), as the forward's ``used`` (`_Uses.of`) read it (`_effect`)."""
         if name in self.unread:
             return
-        used = used or {None}
         if not isinstance(value, torch.Tensor):
             self.unread[name] = f"{name}: the call observed there gave no tensor"
-        elif WRITTEN in used or LOSSY in used or len(used) > 1:
-            self.unread[name] = (f"{name}: the forward used it as {sorted(map(str, used))} (None: as passed), so the "
-                                 "value its ops read is not told")
-        elif value.is_complex() and None not in used:
-            self.unread[name] = f"{name}: the forward rounded a real view of it to {next(iter(used))}"
+            return
+        effects = {use if isinstance(use, str) else _effect(value.dtype, use) for use in used} or {None}
+        if len(effects) > 1 or isinstance(effect := next(iter(effects)), str):
+            self.unread[name] = (f"{name}: the forward used it as {sorted(map(str, effects))} (None: its values), so "
+                                 "the value its ops read is not told")
         else:
-            self.values[name] = value if (dtype := next(iter(used))) is None else value.to(dtype)
+            self.values[name] = value if effect is None else value.to(effect)
 
 
 def _global_hooks() -> bool:
@@ -499,15 +588,21 @@ def observed(found: Observation) -> Iterator[Forward]:
 
     def leave(point, output) -> None:
         take(point, {None: output}, True)
+        if point[0] in found.counts:    # a call the trace keeps as a node
+            made.mark(output, point)
 
     def opaque(path) -> bool:
         return ("module", path) in found.counts or path in found.executors    # its calls are no node's
 
     def delivered(path, given) -> None:     # by the hooks between the observer's: theirs (a wrapper's)
-        if not _delivers(uses, given, *passing.pop()):
+        passed = passing.pop()
+        if not _delivers(uses, given, *passed):
             replaced.append(path)
+        for (a, _), b in zip(passed[0], pytree.tree_leaves(given)):    # made by the call made the passed one
+            if isinstance(a, torch.Tensor) and b is not a and a in made.by:
+                made.by[b] = made.by[a]
 
-    def opened(path, module, args, kwargs) -> None:    # first of the hooks: theirs (a wrapper's) make no node's calls
+    def opened(module, args, kwargs) -> None:    # first of the hooks: theirs (a wrapper's) make no node's calls
         made.inside += 1
         passing.append(_passed((args, kwargs), uses.position))
 
@@ -540,7 +635,7 @@ def observed(found: Observation) -> Iterator[Forward]:
 
     handles = []
     for path, module in found.module.named_modules():
-        handles += [module.register_forward_pre_hook(functools.partial(opened, path), prepend=True, with_kwargs=True),
+        handles += [module.register_forward_pre_hook(opened, prepend=True, with_kwargs=True),
                     module.register_forward_pre_hook(functools.partial(before, path), with_kwargs=True),
                     module.register_forward_hook(functools.partial(closing, path), prepend=True),
                     module.register_forward_hook(functools.partial(after, path), with_kwargs=True)]
