@@ -39,10 +39,11 @@ def table_within(op) -> bool:
     has one entry or its input axis's fixed dim's extent, on an input of known layout (`counts.executed_layout`).
     False: not proved (`TABLE_WITHIN_INPUT` is stated, and the executor refuses a table beyond its input, `within`).
     A table the graph proves beyond its input is refused (more axes, or a recorded extent that is neither one nor its
-    axis's exact one, `graph.exact_count`): no run executes it with the output laid out as the input, which every
-    rule and extent reads."""
+    axis's exact one, `graph.exact_count`; a position count only where it is the input's own,
+    `counts.own_position_counts`): no run executes it with the output laid out as the input, which every rule and
+    extent reads."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
-    from ..counts import executed_layout
+    from ..counts import executed_layout, own_position_counts
     shape = recorded_shape(op)
     if not shape:
         return shape is not None
@@ -51,8 +52,12 @@ def table_within(op) -> bool:
     if axes is None:
         return False
     under = axes[max(len(axes) - len(shape), 0):]
-    if len(shape) > len(axes) or any(None not in (size, exact_count(axis)) and size not in (1, exact_count(axis))
-                                     for size, axis in zip(shape, under)):
+
+    def beyond(size, axis) -> bool:
+        count = exact_count(axis)
+        return None not in (size, count) and size not in (1, count) and \
+            (isinstance(axis, Dim) or own_position_counts(op.inputs[0]))
+    if len(shape) > len(axes) or any(map(beyond, shape, under)):
         raise DerivationError(f"{op.kind} {op.output.name}: its fixed table of shape "
                               f"({', '.join('?' if size is None else str(size) for size in shape)}) is beyond its "
                               f"input {op.inputs[0].name}'s axes ({', '.join(map(str, axes))}): the output's layout "

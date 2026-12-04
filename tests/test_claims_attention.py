@@ -28,6 +28,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph, Tensor, total_size
 from tensor_engine.primitives.base import whole_pairs
+from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.solve import unstepped_graph
 from tests import bands
 from tests.patching import patch_claim, with_constants
@@ -1291,6 +1292,7 @@ def test_a_fixed_table_the_graph_proves_beyond_its_input_is_refused_before_any_c
             derive_for(beyond(), SGD)
     for within in (recorded((1,) * 3, width=1), recorded((1, 1, 6), base_size=6)):
         assert TABLE_WITHIN_INPUT not in derive_for(within, SGD).stated
+
     def joined() -> Graph:
         """A table of the joined extent on a feature concat, whose handed-on layout places its parts' dim."""
         g = Graph()
@@ -1300,9 +1302,20 @@ def test_a_fixed_table_the_graph_proves_beyond_its_input_is_refused_before_any_c
         g.loss(g.linear(h, g.dim("out"), "W_out"))
         h.producer.attrs["table_value"] = torch.ones(1, 1, 8).tolist()
         return g
+
+    def sliced() -> Graph:
+        """A table of the kept positions' extent past a position slice, whose handed-on layout counts its input's."""
+        g = Graph()
+        x = g.input("x", g.dim("in"), encoding="dense")
+        x.layout = ("batch", 8, *x.dims)
+        kept = Reshape.slice(g, x, x.dims, "kept", position_index=slice(4))
+        h = g.scale(g.scale(kept, Mono(), "past"), Mono(), "tabled")
+        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        h.producer.attrs["table_value"] = torch.ones(1, 4, 1).tolist()
+        return g
     # a growing dim has no exact extent; a layout's bare number may be a size the trace saw; a layout that does not
-    # place the tensor's own dims, and a pairwise tensor's, are not known: stated, not refused
-    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1), joined(),
+    # place the tensor's own dims or count its own positions, and a pairwise tensor's, are not known: stated, not refused
+    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1), joined(), sliced(),
                      _thin_attention(scores=_tabled((1,) * 5))):
         assert TABLE_WITHIN_INPUT in derive_for(unproved, SGD).stated
 

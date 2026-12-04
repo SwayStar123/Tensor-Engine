@@ -204,6 +204,18 @@ def executed_layout(t, keyed: dict) -> tuple | None:
     return ("batch", None, *t.dims) if key_axis(t, keyed) is False else None
 
 
+def own_position_counts(t) -> bool:
+    """Whether the position entries of ``t``'s layout (`lipschitz.layout_of`) count its own axes: its recorded
+    layout's, or one handed on only by producers keeping their inputs' positions (`index_maps.position_map`; a gather
+    hands on its input's counts)."""
+    from .index_maps import position_map
+    while t.physical_layout is None:
+        if t.producer is None or not position_map(t.producer).keeps:
+            return False
+        t = t.producer.inputs[0]
+    return True
+
+
 def arrangement(t, keyed: dict) -> tuple | None:
     """``t``'s `executed_layout`, for telling whether tensors lie along the same axes: the example axis, an only
     position axis (the same axis at any count) and each run of feature dims (a kernel's own to read) as
