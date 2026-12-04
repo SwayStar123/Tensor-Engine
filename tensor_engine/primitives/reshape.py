@@ -938,7 +938,7 @@ def _empty_below(index: slice, settled: int) -> bool:
     """Whether ``index`` keeps no entries at some extent n < ``settled``: the clamped bounds' gap is linear in n
     between the breaks where n passes |start| or |stop|, so its least is at a break or an end."""
     ends = (abs(index.start or 0), abs(index.stop or 0))
-    candidates = {1, settled - 1} | {end + step for end in ends for step in (-1, 0, 1)}
+    candidates = {1, settled - 1} | {end + delta for end in ends for delta in (-1, 0, 1)}
     return any(not range(n)[index] for n in candidates if 1 <= n < settled)
 
 

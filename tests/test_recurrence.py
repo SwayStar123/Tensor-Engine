@@ -1173,6 +1173,17 @@ def test_use_sum_noncancellation_is_stated_at_a_fixed_use_count_above_one(uses):
     assert _use_sum_carriers(g) == [expected] * 3
 
 
+@pytest.mark.parametrize("weight", ["every axis", "a scalar"])
+def test_a_lerp_weight_over_every_axis_at_one_position_is_one_use(weight):
+    """A lerp weight reaches each input axis through the output axis it shares (`Primitive.axis_links`' groups taken
+    transitively): over every axis it is one use; a scalar weight is applied along d, a copy count, and states it."""
+    g, x = _use_graph((("d", {"width": 1}),), lambda g: (1,))
+    h = g.linear(x, x.dims[0], "W_in")
+    mixed = g.lerp(x, h, "mixed", "w", dims=x.dims if weight == "every axis" else ())
+    g.loss(g.linear(mixed, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    assert _use_sum_carriers(g) == [set() if weight == "every axis" else {"w"}] * 3
+
+
 def _use_sum_carriers(g) -> list[set]:
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
