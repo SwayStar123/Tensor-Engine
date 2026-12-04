@@ -500,7 +500,10 @@ class Act(BaseValue, Primitive):
             else:
                 ms = act_moment(fn, 2, r)
                 mean = act_moment(fn, 1, r) / math.sqrt(ms) if ms > 0 else 0.0
-            along = _forward_along(along, _input_correlation(along), act_corr_map(fn, r), mean)
+            correlation = _input_correlation(along)
+            if along.cov is not None and correlation is not _UNDERIVED and mean is not None:
+                ctx.state(JOINTLY_GAUSSIAN)
+            along = _forward_along(along, correlation, act_corr_map(fn, r), mean)
         return Moments(act_rms(fn, r), act_corr(fn, r, rho), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -565,11 +568,16 @@ _UNDERIVED = object()
 
 GAUSSIAN_INPUT = Stated(
     "gaussian activation input",
-    "an activation's init moments read each input entry as a centred Gaussian at its RMS, and entries correlated along "
-    "fixed axes as jointly Gaussian (the Mehler map of their correlation): exact in the width limit of a sum of "
-    "independent terms over a growing fan-in, and for a moment needing only the sign symmetry the input has (relu's "
-    "mean square of a symmetric law); a skewed, bounded or scale-mixture entry (a normalised fixed group, a Sinkhorn) "
-    "has other moments")
+    "an activation's init moments read each input entry as a centred Gaussian at its RMS: exact in the width limit of "
+    "a sum of independent terms over a growing fan-in, and for a moment needing only the sign symmetry the input has "
+    "(relu's mean square of a symmetric law); a skewed, bounded or scale-mixture entry (a normalised fixed group, a "
+    "Sinkhorn) has other moments")
+
+JOINTLY_GAUSSIAN = Stated(
+    "jointly gaussian entries",
+    "an activation of entries correlated along fixed axes reads them jointly Gaussian (the Mehler map of their "
+    "correlation): exact for copies and sums of Gaussian entries, not for the bounded entries of a normalised fixed "
+    "group or of a Sinkhorn")
 
 
 def _input_correlation(along):
