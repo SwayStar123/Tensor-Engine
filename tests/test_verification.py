@@ -391,6 +391,21 @@ def test_a_gauge_dressed_as_a_probed_one_is_charged_in_full(adam_mlp, make):
                for rule in rules.values() for c in GAUGED if c in rule.verification)
 
 
+@pytest.mark.parametrize("kind", PROBED_GAUGES, ids=lambda k: k.name)
+def test_a_probed_gauge_whose_multiplier_reads_a_rebound_global_is_charged_in_full(adam_mlp, monkeypatch, kind):
+    """The globals a probed multiplier names (`ONE`) are bound as imported (`PROBED_GLOBALS`): rebound, even to an
+    equal value, the gauge is no longer the probed one and its gauged coefficients are charged."""
+    from tensor_engine import parameterization
+    assert check_probed(kind()) is kind                     # the clean case
+    monkeypatch.setattr(parameterization, "ONE", Mono())
+    assert parameterization.ONE == ONE and parameterization.ONE is not ONE
+    assert check_probed(kind()) is None and solve_reads(kind()) == GAUGED
+    d, _ = adam_mlp
+    lp = verification.exists(d)
+    assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
+               for rule in parameterize(d, ADAM, kind()).values() for c in GAUGED if c in rule.verification)
+
+
 def test_claims_read_while_rendering_are_charged(monkeypatch):
     """`parameterize`'s own reads (the optimizer calculus, eps sizing) reach every coefficient reading the solve or a
     rendering computation, and no other."""

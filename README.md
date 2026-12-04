@@ -170,9 +170,10 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled (single-toggle ablations, re-derived as the derivation was), each entry and factor lists under
 `depends_on` every knob whose alternative changes anything exported that reaches it (conservative: nearly every knob
 reaches every entry through the shared `exists` links). Its `moves` lists the knobs whose alternative changes its value
-or status: its own, its rule's status and refusals, or its qualifying premises (exact). A knob whose alternative is not
-derived (under `requires`) is listed as the plain knob in every `depends_on` and as `not computed: <knob>` in every
-`moves`; an entry the baseline does not reproduce reads `not computed: <why>` in both.
+or status: its own, its rule's status and refusals, its qualifying premises, or the crossovers and decay readings it
+reads (exact). A knob whose alternative is not derived (under `requires`) is listed as the plain knob in every
+`depends_on` and as `not computed: <knob>` in every `moves` (`load_rules` checks both directions); an entry the baseline
+does not reproduce reads `not computed: <why>` in both.
 Untoggleable primitive statements are global. The document intentionally omits O(1) constants such as the base
 learning rate: theory does not determine them. Record the optimizer and gauge beside the document. `load_rules`
 reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure (`Rule.exposure`,

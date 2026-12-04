@@ -509,8 +509,9 @@ PROVENANCE_METHOD = ("single-toggle ablation of the whole exported document. dep
                      "changes anything exported that reaches the entry (sound and conservative: every LP premise "
                      "sits on every coefficient, so nearly every knob is charged everywhere); moves: those whose "
                      "alternative changes the entry's value or status (its own, its rule's status and refusals, its "
-                     "qualifying premises; exact). A knob whose alternative is not derived is listed as the plain knob "
-                     "in every depends_on and as `not computed: <knob>` in every moves")
+                     "qualifying premises, the crossovers and decay readings it reads; exact). A knob whose "
+                     "alternative is not derived is listed as the plain knob in every depends_on and as "
+                     "`not computed: <knob>` in every moves")
 NOT_COMPUTED = "not computed: "
 # an entry's value and status: its own, its qualifying premises' kinds, and its rule's status and refusals
 # (`BLOCK_STATUS`, with the rule's premises where the entry is qualified); a factor's, its expression and premises
@@ -655,14 +656,20 @@ def _moved(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
 
 
 def _changed(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
-    """The entries of ``old`` (`_document`) whose value or status (`VALUE_FIELDS`, `BLOCK_STATUS`) ``new`` exports
-    otherwise, absent included, as (the parameters' coefficients, the factors)."""
+    """The entries of ``old`` (`_document`) whose value or status (`VALUE_FIELDS`, `BLOCK_STATUS`, the crossovers it
+    reads) ``new`` exports otherwise, absent included, as (the parameters' coefficients, the factors)."""
     def value(block: Mapping | None, coefficient: str) -> tuple | None:
         if block is None:
             return None
         entry = block["entries"][coefficient]
+        # the crossovers past which it is undetermined (each naming its fields; one naming none, every entry's), its
+        # lr's branch crossovers, its decay's readings with where each holds
+        past = [c for c in block["past_crossover"]
+                if coefficient in c["fields"] or not set(c["fields"]) & set(COEFFICIENTS)]
         return (*(entry.get(key) for key in VALUE_FIELDS), *(block[key] for key in BLOCK_STATUS),
-                block["premises"] if "premises" in entry else None)
+                block["premises"] if "premises" in entry else None, past,
+                block["lr_crossovers"] if coefficient == "lr" else None,
+                (block["decay_reading"], block["decay_readings"]) if coefficient == "weight_decay" else None)
 
     def factor_value(factor: Mapping | None) -> tuple | None:
         return None if factor is None else (factor["expression"], factor["premises"])
@@ -833,7 +840,10 @@ def _load_charges(entry: Mapping, requires: Mapping[str, Sequence[str]],
                   where: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """An entry's or a factor's provenance (`Charges`), its ``depends_on`` and ``moves``: lists of nonempty strings,
     each knob that moves it one it depends on (or marked not computed for one), and each ``not computed: X`` accounted
-    for by ``requires``: X a knob of one of its labels, or the item one of its reasons."""
+    for by ``requires``: X a knob of one of its labels, or the item one of its reasons. Conversely each knob whose
+    alternative is not derived (a label of ``requires`` whose reasons are not themselves not computed) is marked not
+    computed in its ``moves``, as `_provenance` charges every entry and factor, unless the entry itself is not
+    computed (its ``moves`` one of those reasons)."""
     found = []
     for key in ("depends_on", "moves"):
         value = entry.get(key)
@@ -848,6 +858,12 @@ def _load_charges(entry: Mapping, requires: Mapping[str, Sequence[str]],
     if unrequired := [k for k in (*depends_on, *moves) if k.startswith(NOT_COMPUTED)
                       and k.removeprefix(NOT_COMPUTED) not in knobs and k not in reasons]:
         raise ValueError(f"{where}: {unrequired} name no knob or reason of the provenance's requires")
+    failed = {":".join(label.split(":")[:2]) for label, whys in requires.items()
+              if not any(why.startswith(NOT_COMPUTED) for why in whys)}
+    marked = {k.removeprefix(NOT_COMPUTED) for k in moves if k.startswith(NOT_COMPUTED)}
+    if not reasons & set(moves) and (unmarked := sorted(failed - marked)):
+        raise ValueError(f"{where}.moves: the knobs {unmarked} whose alternatives are not derived are not marked "
+                         "not computed")
     return depends_on, moves
 
 

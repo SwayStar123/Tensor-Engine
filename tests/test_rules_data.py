@@ -1138,6 +1138,11 @@ def test_what_each_change_of_the_exported_document_charges():
     assert moved(lambda doc: doc["factors"].update(planted=doc["factors"]["scores"])) == everything
 
 
+PAST_EPS = {"fields": ["eps"], "tensor": "planted", "axis": "width", "side": "past", "at": 2.0,
+            "branch": "eps-free", "limit": None, "orders": {}, "premise": [], "tail": None, "text": "planted"}
+READING = {"reading": "planted", "holds": [], "weight_decay": {"undetermined": "planted"}}
+
+
 def test_what_each_change_of_the_exported_document_moves():
     """`rules_data._changed`: an entry's own value or status (`VALUE_FIELDS`), its rule's status or refusals
     (`BLOCK_STATUS`: every entry of the rule), a qualified entry's premises, a factor's expression or premises, or the
@@ -1163,6 +1168,33 @@ def test_what_each_change_of_the_exported_document_moves():
     assert changed(lambda doc: doc["factors"]["scores"].update(level="planted")) == (set(), set())
     assert changed(lambda doc: doc["parameters"].pop("W_q")) == every_w_q
     assert changed(lambda doc: doc["factors"].pop("scores")) == (set(), {"scores"})
+    # the crossovers and decay readings an entry reads: each naming its fields, past ones naming none every entry's
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(past_crossover=[PAST_EPS])) == ({("W_q", "eps")}, set())
+    unnamed = {**PAST_EPS, "fields": []}
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(past_crossover=[unnamed])) == every_w_q
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(lr_crossovers=["planted"])) == ({("W_q", "lr")}, set())
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(decay_readings=[READING])) == (
+        {("W_q", "weight_decay")}, set())
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(decay_reading="planted")) == (
+        {("W_q", "weight_decay")}, set())
+
+
+@pytest.mark.parametrize("change, moved", [
+    (lambda block: block.update(lr_crossovers=["planted"]), "lr"),
+    (lambda block: block.update(past_crossover=[PAST_EPS]), "eps"),
+    (lambda block: block.update(decay_readings=[READING]), "weight_decay"),
+    (lambda block: block.update(decay_readings=[{**READING, "holds": [{"planted": "crossover"}]}]), "weight_decay")],
+    ids=["lr_crossovers", "past_crossover", "decay_readings", "decay_reading_holds"])
+def test_a_knob_changing_only_a_crossover_moves_the_entry_reading_it(monkeypatch, change, moved):
+    """Planted: `copy_common:in`'s alternative (which moves no value) exports `out` with one crossover or decay reading
+    changed: the entry reading it moves by the knob, no other does."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:copy_common:in")
+    _planted_documents(monkeypatch, 3, lambda doc: change(doc["parameters"]["out"]))
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert {(n, c): labels for n, by in charges.moves.items() for c, labels in by.items() if labels} == {
+        ("out", moved): ("assumption:copy_common",)}
 
 
 def test_a_qualified_entry_s_premises_moving_moves_it():
@@ -1216,29 +1248,42 @@ def _attention_export():
                                               base_sizes={"width": 32, "seq": 8, "heads": 2})))
 
 
-@pytest.mark.parametrize("where", ["parameter", "factor"])
-@pytest.mark.parametrize("key, value, match", [
-    ("depends_on", "assumption:copy_common", "depends_on: expected a list of nonempty strings"),
-    ("depends_on", [1], "depends_on: expected a list of nonempty strings"),
-    ("moves", [""], "moves: expected a list of nonempty strings"),
-    ("moves", ["assumption:copy_common"], r"moves: \['assumption:copy_common'\] are not in its depends_on"),
-    ("moves", ["not computed: assumption:copy_common"], "are not in its depends_on"),
-    ("requires", {}, r"\['not computed: assumption:copy_common'\] name no knob or reason of the provenance's requires"),
-    ("requires", {"assumption:structures:W_q:sign": ["why"]}, "name no knob or reason")])
-def test_load_rules_refuses_charges_not_lists_of_names_or_moves_not_depended_on(where, key, value, match):
-    """``depends_on`` and ``moves`` are lists of names, each knob it moves by one it depends on, and each knob not
-    computed one whose alternative `requires` says why."""
+KNOB, UNKNOWN = "assumption:copy_common", "not computed: assumption:copy_common"
+
+
+def _owned(where: str) -> tuple[dict, dict]:
+    """attention_block's export as if its `copy_common` alternative were not derived (`requires`): every entry and
+    factor depends on the knob and marks it not computed, the owner (W_q's lr or the factor) also moving by it."""
     data = deepcopy(_attention_export())
-    owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
-    owner["depends_on"] = ["assumption:copy_common"]
-    owner["moves"] = ["assumption:copy_common", "not computed: assumption:copy_common"]
     data["provenance"]["requires"] = {"assumption:copy_common:scores": ["solver failure: planted"]}
-    load_rules(deepcopy(data))      # the clean case: a knob it moves by, one not computed, both depended on
-    if key == "requires":
-        data["provenance"]["requires"] = value
-    else:
-        owner["depends_on"] = []
-        owner[key] = value
+    for entry in [*(e for p in data["parameters"].values() for e in p["entries"].values()), *data["factors"].values()]:
+        entry.update(depends_on=[KNOB], moves=[UNKNOWN])
+    owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
+    owner["moves"] = [KNOB, UNKNOWN]
+    return data, owner
+
+
+@pytest.mark.parametrize("where", ["parameter", "factor"])
+@pytest.mark.parametrize("change, match", [
+    (lambda data, owner: owner.update(depends_on=KNOB), "depends_on: expected a list of nonempty strings"),
+    (lambda data, owner: owner.update(depends_on=[1]), "depends_on: expected a list of nonempty strings"),
+    (lambda data, owner: owner.update(moves=[""]), "moves: expected a list of nonempty strings"),
+    (lambda data, owner: owner.update(depends_on=[], moves=[KNOB]), r"moves: \['assumption:copy_common'\] are not in"),
+    (lambda data, owner: owner.update(depends_on=[], moves=[UNKNOWN]), "are not in its depends_on"),
+    (lambda data, owner: data["provenance"].update(requires={}),
+     r"\['not computed: assumption:copy_common'\] name no knob or reason of the provenance's requires"),
+    (lambda data, owner: data["provenance"].update(requires={"assumption:structures:W_q:sign": ["why"]}),
+     "name no knob or reason"),
+    (lambda data, owner: owner.update(moves=[KNOB]),
+     r"moves: the knobs \['assumption:copy_common'\] whose alternatives are not derived are not marked not computed")],
+    ids=["depends_on_str", "depends_on_int", "moves_empty", "moves_undepended", "unknown_undepended",
+         "requires_empty", "requires_other", "marker_dropped"])
+def test_load_rules_refuses_charges_not_lists_of_names_or_moves_not_depended_on(where, change, match):
+    """``depends_on`` and ``moves`` are lists of names, each knob it moves by one it depends on, each knob not computed
+    one whose alternative `requires` says why, and each such knob marked not computed in every entry and factor."""
+    data, owner = _owned(where)
+    load_rules(deepcopy(data))      # the clean case: a knob it moves by and marks not computed, depended on
+    change(data, owner)
     with pytest.raises(ValueError, match=match):
         load_rules(data)
 

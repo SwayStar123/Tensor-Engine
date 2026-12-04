@@ -82,6 +82,10 @@ PROBED_GAUGES = (MultiplierFree, UnitInit)
 PROBED_MULTIPLIERS = MappingProxyType({kind: kind.multiplier for kind in PROBED_GAUGES})
 PROBED_READS = MappingProxyType({kind: kind.reads_solve for kind in PROBED_GAUGES})
 PROBED_CODES = MappingProxyType({kind: kind.multiplier.__code__ for kind in PROBED_GAUGES})
+# the module globals their code names (`ONE`), as bound at import (None: unbound)
+PROBED_GLOBALS = MappingProxyType({kind: MappingProxyType({name: kind.multiplier.__globals__.get(name)
+                                                           for name in kind.multiplier.__code__.co_names})
+                                   for kind in PROBED_GAUGES})
 
 
 def _schedule_factor(base, factor):
@@ -584,14 +588,17 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
 def check_probed(gauge) -> type | None:
     """The probed gauge class (`PROBED_GAUGES`) ``gauge`` is an exact instance of, by identity (an ``__eq__`` can
     spoof one), with no instance state (a library gauge has none: nothing shadows its class), the default attribute
-    lookup, and its class holding the multiplier the probe ran with its code as imported (`PROBED_MULTIPLIERS`,
-    `PROBED_CODES`); else None. `gauge_multiplier` renders such a gauge by that function itself."""
+    lookup, and its class holding the multiplier the probe ran with its code and the globals it names as imported
+    (`PROBED_MULTIPLIERS`, `PROBED_CODES`, `PROBED_GLOBALS`); else None. `gauge_multiplier` renders such a gauge by that
+    function itself."""
     kind = type(gauge)
     found = next((probed for probed in PROBED_GAUGES if kind is probed), None)
     if found is None or vars(gauge) or kind.__getattribute__ is not object.__getattribute__:
         return None
     function = PROBED_MULTIPLIERS[found]
-    return found if vars(kind).get("multiplier") is function and function.__code__ is PROBED_CODES[found] else None
+    bound = all(function.__globals__.get(name) is value for name, value in PROBED_GLOBALS[found].items())
+    return found if (vars(kind).get("multiplier") is function and function.__code__ is PROBED_CODES[found]
+                     and bound) else None
 
 
 def gauge_multiplier(gauge: Gauge, r: ParamResult) -> Mono:
