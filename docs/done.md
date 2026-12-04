@@ -2337,3 +2337,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   checks walk only cells whose value can differ (value bits in the trie); `_positive_ray`'s memo and last check in
   integers; the 83 own rows read in forked workers (`validate._own_rows`, logs replayed as memo hits). DeepSeek-V4.1
   depth 5.6 h -> 3.0 h, of which module measurement is now 2.3 h (width: 3.5 h of 3.9 h). Timing table: the PR.
+- **Routed gradients' order statistic (2026-12-02).** The router's and the members' gradient slopes along the experts
+  by quadrature on the shipped route, audited at 128 seeds with planted faults
+  (`experiments/route_selection_gradient.py`); a candidate cause of #519's router eps rows, reproduced only at the
+  replica's measured logit RMS (findings 2026-12-02).

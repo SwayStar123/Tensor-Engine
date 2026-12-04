@@ -116,6 +116,49 @@ maps' Gaussian draws, which no sampled input statistic certifies for the execute
 reads the executed RMS of the tensor introducing the premise against its premised value (`_premised_values`). A
 location clipped to an upstream premised end now records those premises on its crossover (`solve._eps_crossovers`),
 so its JSON export carries them (conservatively: every location over an upstream premised base names them).
+## 2026-12-02 — A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)
+
+PR #519's DeepSeek-V4.1 experts rerun reads the routers' eps rows at -0.589 / -0.607 (se 0.010) against -1/2, the
+experts' at -0.50. A candidate cause: for a top-k route over scores phi(s) with normalised weights the logits' gradient
+is a_i = 1[i selected] phi'(s_i) (u_i - <w, u>) / Sum_sel phi. The rules read its support (exposure k / N: -1/2). The
+selected logits are the top k of N and climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 also moves
+through phi' / phi there, the normaliser and the selected weights' spread: a factor proposed below any power of N,
+checked at N = 4 .. 16 only (Gaussian logits, fixed k, the normalised maps below) whose slope correction vanishes with
+sigma (the factor need not). By quadrature over i.i.d. Gaussian logits at their predicted RMS (tokens independent) and
+an i.i.d. members' cotangent, on the shipped score map and route with autograd
+(`experiments/route_selection_gradient.py`; `route.moe_block`, N = 4 .. 16 at k = 2, 128 seeds;
+`tests/test_route_selection_gradient.py`, plants). The law is the measurement's estimator: the mean over groups of one
+seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs from the slope of log E by at most
+0.0015 per row (0.011 on the router along granularity):
+
+| scores | router: law | measured | members: law | measured W_gate / W_up / W_down |
+| --- | --- | --- | --- | --- |
+| sqrt-softplus | -0.669 | -0.666 ± 0.019 | -0.505 | -0.509 / -0.503 / -0.505 (± 0.006-0.008) |
+| sqrt-softplus, logits x 0.1 | -0.515 | -0.511 ± 0.019 | -0.500 | -0.506 / -0.501 / -0.502 (± 0.006-0.008) |
+| exp | -0.450 | -0.447 ± 0.020 | -0.523 | -0.521 / -0.515 / -0.516 (± 0.006-0.008) |
+| sigmoid | -0.938 | -0.935 ± 0.021 | -0.508 | -0.510 / -0.505 / -0.506 (± 0.006-0.008) |
+| softmax, unnormalised | -0.814 | -0.785 ± 0.018 | -0.989 | -0.963 / -0.963 / -0.962 (± 0.008-0.010) |
+
+The law's quadrature se is about 0.001 per router row; the maps share their draws, so a contrast between maps is read on
+paired groups (sigmoid less sqrt-softplus -0.269, se 0.0005; the groups correlate 0.94). The measured rows are the rerun
+of this script (seeds fixed).
+
+- The replica's rows (sqrt-softplus, N = 4 .. 16 at k = 2) are reproduced only at a measured logit RMS: the law gives
+  -0.601 / -0.590 at logit RMS 0.62 / 0.56 (`--router sqrt_softplus --init 0.62` / `0.56`: the `moe_block`'s predicted
+  RMS is 1, so `--init` is the RMS) against #519's -0.589 / -0.607 (se 0.010), but 0.62 / 0.56 are the replica's
+  measured init logit RMS at width 64. At the `moe_block`'s RMS 1 the law gives -0.669, 6-8 SE from #519's rows.
+  The engine predicts no init RMS on the replica (`UserModule.predicted_rms` refuses: its mHC mix reads stream entries
+  that share `embed.weight` as uncorrelated), so the law's logit scale is not derived there, and the replica was not
+  rerun here: whether this is the cause is open until that scale is.
+- Not a sharp softmax: exp, a softmax over the selected members, moves the router above -1/2. Not an exposure
+  conversion: the members' rows meet their own law near -1/2. At vanishing logits the law is the rules' exponent.
+- The members' second moment E Sum_sel w^2 from the same draws is their gradients' factor (`_SELECTED`): the
+  unnormalised softmax's -0.99 against the rules' -3/2, measured -0.96.
+- 16 seeds leave the router row's standard error at about 0.05; 128 are used.
+- Open: the unnormalised softmax's members sit 0.026-0.028 above the law (W_gate and W_down outside their bands, W_up,
+  with the largest SE, inside); granularity (k / N fixed: router -0.764 ± 0.016 for -0.819, 3.4 SE, members' W_down
+  -0.959 ± 0.007 for -0.997, 5 SE); correlated positions; the members' cotangent's dependence on N; past step one. Not
+  yet an engine rule (todo O1).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

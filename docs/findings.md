@@ -376,6 +376,12 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
+- Under a normalised top-k route at fixed k, i.i.d. Gaussian logits and the score maps analysed (sqrt-softplus, exp,
+  sigmoid), a router's gradient along the experts is its support factor times the selection's order-statistic factor
+  (the selected logits climb the tail: phi' / phi, the normaliser, the weights' spread), checked over N = 4 .. 16 (below
+  any power of N is the law's form, not checked asymptotically); its slope correction vanishes at low logit RMS (the
+  factor itself need not). Quadrature on the shipped route against 128 seeds in four normalised cases, three score maps
+  (the fourth is sqrt-softplus at a tenth of its logits); not yet an engine rule.
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
@@ -693,6 +699,9 @@ before they are relied on.
 - **Paper conflicts (2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
+- **The routed gradients' order statistic** (2026-12-02): a candidate cause of #519's router eps rows, reproduced
+  only at the replica's measured logit RMS (the engine predicts none there); the unnormalised softmax's members (3 SE)
+  and granularity (router 3 SE, members' W_down 5 SE).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
@@ -701,6 +710,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-proposed-below-any-power-of-n-checked-at-n--4--16)
 - [Own rows: the per-row budget's basis](findings_log.md#2026-12-02--own-rows-the-per-row-budgets-basis)
 - [A Sinkhorn premise is checked on the stream values it places, not its logits alone](findings_log.md#2026-12-02--a-sinkhorn-premise-is-checked-on-the-stream-values-it-places-not-its-logits-alone)
 - [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
