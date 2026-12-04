@@ -1129,3 +1129,49 @@ def test_running_statistics_a_norm_updates_undeclared_are_unread():
     declare, so the mean was read as before the update."""
     forward = _read(_RunningStats(), torch.randn(3, 4), {"keep"})
     assert "keep" not in forward.values, forward.values
+
+
+class _Mover(nn.Module):
+    """Moves its operand's storage (``mode``) then, ``written``, doubles it in place."""
+
+    def __init__(self, mode, written):
+        super().__init__()
+        self.mode, self.written = mode, written
+
+    def forward(self, h):
+        storage = h.untyped_storage()
+        if self.mode == "resize":
+            storage.resize_(storage.nbytes() + 4096)
+        elif self.mode == "share":
+            h.share_memory_()
+        elif self.mode == "dispatched":
+            h.resize_(h.numel() + 1024)
+        if self.written:
+            h.mul_(2)
+        return h * 1
+
+
+class _Moved(nn.Module):
+    def __init__(self, mode, written):
+        super().__init__()
+        self.keep, self.mover = nn.Linear(4, 4), _Mover(mode, written)
+
+    def forward(self, x):
+        return self.mover(self.keep(x))
+
+
+@pytest.mark.parametrize("mode, written", [
+    (None, False), (None, True), ("resize", True), ("share", True), ("dispatched", True)])
+def test_a_value_whose_storage_moves_is_unread(mode, written):
+    """Reviewer's case: a storage resized (to another address) after the value was taken ended its log there, so a
+    write after was unseen: a move is a use where the storage was."""
+    forward = _read(_Moved(mode, written), torch.randn(3, 4), {"keep"}, leaves=(_Mover,))
+    assert ("keep" in forward.values) == (mode is None and not written), forward.unread
+
+
+def test_one_observed_forward_at_a_time():
+    """An observer inside another would take the storage moves the outer one watches."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"norm"})
+    with observed(found), pytest.raises(RuntimeError, match="another observed forward is open"), observed(found):
+        pass

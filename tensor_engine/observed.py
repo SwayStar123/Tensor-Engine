@@ -390,7 +390,7 @@ def _effect(source: torch.dtype, steps: tuple):
 
 def _reduced(device: str) -> bool:
     """Whether an op on ``device`` may compute on fp32 operands at a lower precision (TF32, BF16): a backend's
-    ``fp32_precision`` (or its parent's) not IEEE, as the legacy flags set it too; a device of no known backends."""
+    ``fp32_precision`` (or its parent's) not IEEE, as the legacy flags set it too; yes on a device of none known."""
     b = torch.backends
     kernels = {"cpu": [(b.mkldnn.matmul, b.mkldnn), (b.mkldnn.conv, b.mkldnn), (b.mkldnn.rnn, b.mkldnn)],
                "cuda": [(b.cuda.matmul, b), (b.cudnn.conv, b.cudnn), (b.cudnn.rnn, b.cudnn)]}.get(device)
@@ -400,7 +400,13 @@ def _reduced(device: str) -> bool:
                != "ieee" for k, parent in kernels)
 
 
-_resize = torch.UntypedStorage.resize_
+MOVED = "moved to other storage"
+MOVES = {name: getattr(torch.UntypedStorage, name) for name in ("resize_", "share_memory_")}
+"""Storage methods moving its elements outside dispatch (to another address or memory), as torch defines them."""
+
+
+def _moving(storage, uses, name, *args):
+    return uses.moved(name, storage, *args)
 
 
 class _Uses(TorchDispatchMode):
@@ -408,7 +414,8 @@ class _Uses(TorchDispatchMode):
     storage: `WRITTEN`; a view (an aten op's schema alias, `VIEWS`) none, but `LOSSY` (`CHANGED`); a copy (`COPIES`)
     none itself, its own uses being the operand's through its cast; a read the steps it is read through (a view of it
     as its dtype, then the casts `OWN`, `PROMOTED`, pointwise ops and `INTO` declare); an op of no known semantics, its
-    name. While ``paused`` (the observer's own copies) only allocations count."""
+    name; an op or a storage method (`MOVES`) moving an operand's storage, `MOVED` there. While ``paused`` (the
+    observer's own copies) only allocations count."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -423,18 +430,23 @@ class _Uses(TorchDispatchMode):
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
-        out = func(*args, **kwargs)
-        self.position += 1
         named = {spec.name: spec for spec in func._schema.arguments}
         operands = [(spec, x) for spec, given in [*zip(func._schema.arguments, args),
                                                   *((named[k], x) for k, x in kwargs.items())]
                     for x in (given if isinstance(given, (list, tuple)) else (given,))
                     if isinstance(x, torch.Tensor) and x.numel()]
+        before = [_storage(x) for _, x in operands]
+        out = func(*args, **kwargs)
+        self.position += 1
         outputs = [r for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor) and r.numel()]
-        if any(_storage(x) is None for x in (*(x for _, x in operands), *outputs)):
+        if any(_storage(x) is None for x in (*(x for _, x in operands), *outputs)) or None in before:
             self.opaque.add(str(func))
             return out
-        storages = {_storage(x) for _, x in operands}
+        for (_, x), storage in zip(operands, before):
+            if _storage(x) != storage:    # its storage moved (``resize_``, ``set_``)
+                self.used.setdefault(storage, []).append((self.position, MOVED))
+        operands = [(spec, x) for spec, x in operands if x.numel()]
+        storages = set(before)
         for r in outputs:
             if (storage := _storage(r)) not in storages:
                 self.allocated.setdefault(storage, []).append(self.position)
@@ -478,14 +490,17 @@ class _Uses(TorchDispatchMode):
             return [cast if isinstance(cast, str) else read + cast]
         return [f"read by {func}, an op of no known semantics"]
 
-    def resized(self, storage: torch.UntypedStorage, size: int) -> torch.UntypedStorage:
-        """``storage`` resized to ``size`` bytes outside dispatch: its elements, at either address, allocated again."""
+    def moved(self, name: str, storage: torch.UntypedStorage, *args):
+        """``storage`` moved by its method ``name`` (`MOVES`): `MOVED` where it was (before the ops the move runs),
+        then allocated again there and where it is."""
         before = (storage.device, storage.data_ptr())
-        _resize(storage, size)
+        self.position += 1
+        self.used.setdefault(before, []).append((self.position, MOVED))
+        out = MOVES[name](storage, *args)
         self.position += 1
         for key in {before, (storage.device, storage.data_ptr())}:
             self.allocated.setdefault(key, []).append(self.position)
-        return storage
+        return out
 
     def unseen(self) -> str | None:
         """Why some use in the forward is not seen (None: every one is)."""
@@ -595,6 +610,8 @@ def _global_hooks() -> bool:
 @contextmanager
 def observed(found: Observation) -> Iterator[Forward]:
     """Within it, one eager forward of ``found.module`` is observed into the yielded `Forward` (filled on leaving)."""
+    if any(getattr(torch.UntypedStorage, name) is not method for name, method in MOVES.items()):
+        raise RuntimeError("another observed forward is open: one at a time sees its storages move")
     forward = Forward(unread=dict(found.unread))
     calls, scopes, uses, taken, made = Counter(), [], _Uses(), {}, _Calls()
     passing, replaced = [], []      # what each module's caller passes or forward gives, before the hooks; where not
@@ -688,11 +705,13 @@ def observed(found: Observation) -> Iterator[Forward]:
     try:
         for g, name, fn in patched:
             g[name] = wrappers[fn]
-        torch.UntypedStorage.resize_ = lambda storage, size: uses.resized(storage, size)
+        for name in MOVES:
+            setattr(torch.UntypedStorage, name, functools.partialmethod(_moving, uses, name))
         with uses, made:
             yield forward
     finally:
-        torch.UntypedStorage.resize_ = _resize
+        for name, method in MOVES.items():
+            setattr(torch.UntypedStorage, name, method)
         for g, name, fn in patched:
             g[name] = fn
         for handle in handles:
