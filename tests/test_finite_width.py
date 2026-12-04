@@ -895,14 +895,20 @@ def test_a_limit_bracket_reaching_zero_renders_an_infinite_count():
     assert "in [1, inf], the asymptotic count along the ray" in whys["W"]
 
 
-def _sphere_read(fan: int, uses: int):
-    """ids (4 x ``uses``) -> embed (fan ``fan``) -> RMSNorm (eps 0) -> W -> head, ``uses`` uses per step, derived."""
+def _sphere_read(fan: int, uses: int, eps: float = 0.0):
+    """ids (4 x ``uses``) -> embed (fan ``fan``) -> RMSNorm (``eps``) -> W -> head, ``uses`` uses per step, derived."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=4 * uses), g.dim("d", width=1, base_size=fan)
-    h = g.norm(g.linear(g.input("ids", vocab), d, "embed", base_uses=uses), "ln", eps=0.0)
+    h = g.norm(g.linear(g.input("ids", vocab), d, "embed", base_uses=uses), "ln", eps=eps)
     h = g.linear(h, g.dim("ff", width=1, base_size=4), "W", base_uses=uses)
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=uses))
     return derive_for(g, ADAM)
+
+
+def _sphere_law(d):
+    from tensor_engine.assumptions import DataLaw
+    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    return fw.counted(d, DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10), WHITE_COTANGENTS)["W"]
 
 
 def _sphere_inverse(fan: int, uses: int, draws: int, seed: int) -> tuple[float, float]:
@@ -926,72 +932,63 @@ def _outside(bracket: tuple[float, float], fan: int, uses: int) -> bool:
 def test_spherical_rows_bracket_the_sign_response_at_fan_two():
     """Two distinct rows RMS-normalised at fan 2 (on the circle of radius sqrt 2), white cotangents: J = 2 E a^2 - 1, a
     the first row's cosine to the gradient (P413's identity; quadrature over the cotangent's and the rows' angles),
-    J = 1 - 2/pi (the referee's closed form; A^2 = 2.4627), inside the engine's bracket [J n0/(n0 + 2), J], J = 1/2,
-    held from n0 = pi - 1 (the meeting at J); the fixed cotangent
-    (1, 1) gives J = 0 (A^2 = 2), outside it, so the bracket needs white cotangents; Gaussian rows give 2 + 2/pi."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    J = 1 - 2/pi (the referee's closed form; A^2 = 2.4627) within the engine's bracket (0, 1/T], the proved end alone,
+    which has no certified ends to read a meeting at (`SignAction.ends`); the fixed cotangent (1, 1) gives J = 0
+    (A^2 = 2); Gaussian rows give 2 + 2/pi."""
     angle = (np.arange(1000) + 0.5) * 2 * np.pi / 1000
     phi, theta = angle[:, None], angle[None, :]
     cosine = (np.cos(phi) + np.sin(phi) * np.cos(theta)) ** 2 / (1 + np.sin(2 * phi) * np.cos(theta))
     white = 2 * cosine.mean() - 1
     fixed = 2 * (np.cos(theta / 2) ** 2).mean() - 1
     assert white == pytest.approx(1 - 2 / np.pi, abs=1e-5) and fixed == pytest.approx(0.0, abs=1e-9)
-    law = fw.counted(_sphere_read(2, 2), DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10),
-                     WHITE_COTANGENTS)["W"]
-    assert law.sphere == pytest.approx(np.pi - 1) and not law.limit and not law.bounded
-    assert law.span == pytest.approx((0.5 * (np.pi - 1) / (np.pi + 1), 0.5))
-    assert law.span[0] < white < law.span[1] and fixed < law.span[0]
-    ends = sorted(fw.SignAction(e.positions).action_sq(2.0) for e in fw.SignAction(law).ends)
-    assert ends[0] < 2 * (1 + 2 / np.pi * white) < ends[1]
-    assert fw.SignAction(declared(2.0, "T")).action_sq(2.0) == pytest.approx(2 + 2 / np.pi)
+    law = _sphere_law(_sphere_read(2, 2))
+    assert law.sphere and not law.limit and not law.bounded and law.span == (0.0, 0.5)
+    assert 0 < white < 0.5 and fw.SignAction(declared(2.0, "T")).action_sq(2.0) == pytest.approx(2 + 2 / np.pi)
+    assert law.stated[0].name == "spherical rows" and SIGN_LAW not in law.stated
+    with pytest.raises(ValueError, match="lower end is not proved"):
+        fw.SignAction(law).ends
 
 
 def test_the_spherical_bracket_holds_where_a_wrong_one_is_caught():
-    """At fan 8, T = 4 (past n0 = 2 pi - 1, the meeting at J = 1/4) the Monte Carlo J (rows on the sphere, white
-    cotangents) lies in the engine's bracket; the planted bracket [1/T, (1 + 2/n)/T] (P_eff's bracket misread as J's)
-    is caught by the same check. It decides at damping 0 only; `report` leaves its drift and step open."""
+    """At fan 8, T = 4 the Monte Carlo J (rows on the sphere, white cotangents) lies in the engine's bracket (0, 1/T];
+    the planted bracket [1/T, (1 + 2/n)/T] (P_eff's bracket misread as J's) is caught by the same check. It decides at
+    damping 0 only; `report` leaves its drift and step open."""
     from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
     d = _sphere_read(8, 4)
-    data = DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10)
-    law = fw.counted(d, data, WHITE_COTANGENTS)["W"]
-    start = 2 * np.pi - 1
-    assert law.sphere == pytest.approx(start) and law.span == pytest.approx((start / (start + 2) / 4, 1 / 4))
-    assert not _outside(law.span, 8, 4) and _outside((1 / 4, 1.5 / 4), 8, 4)
+    law = _sphere_law(d)
+    assert law.span == (0.0, 1 / 4) and not _outside(law.span, 8, 4) and _outside((1 / 4, 1.5 / 4), 8, 4)
     whys = {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, {"W": law}, {"damping": 0.1})}
     assert "derived in the sign limit only" in whys["W"]
     assert {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, {"W": law}, {"damping": 0.0})}["W"] is None
-    assert "moves with the fan-in" in {r.tensor: r for r in fw.report(d, ADAM, {"W": law}, "width", (1, 2),
-                                                                       damping=0.0)}["W"].undetermined
-    assert fw.counted(d, data)["W"].limit                # no white cotangents declared: the width limit's
+    assert "bounded on one side only" in {r.tensor: r for r in fw.report(d, ADAM, {"W": law}, "width", (1, 2),
+                                                                         damping=0.0)}["W"].undetermined
+    assert fw.counted(d, DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10))["W"].limit   # no white ones
 
 
-def test_the_spherical_crossing_at_32_uses_is_certified_from_fan_52_and_leaves_the_slope_open():
-    """T = 32 distinct ids on the sphere: the step-one crossing lies between the Gaussian meeting 16 pi - 1 = 49.3 and
-    the bracket's 51.3 (n0 = 16 pi - 1), so fan 52 is the first certified coherent one (Gaussian rows: 50). The
-    crossing is all it certifies: its count moves with the fan-in, so the slope's tolerance reading
-    (`Crossover.min_ratio`) is open, also past the crossing and through an export."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
-    d = _sphere_read(32, 32)
-    law = fw.counted(d, DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10), WHITE_COTANGENTS)["W"]
-    (c,) = {c for found in fw.declare(d, ADAM, {"W": law}, damping=0.0).crossovers.values() for c in found
+@pytest.mark.parametrize("fan", [32, 128])
+def test_spherical_rows_place_only_the_before_side(fan):
+    """T = 32 distinct ids on the sphere: only J <= 1/T is proved, so every fan-in below the meeting there, 16 pi - 1 =
+    49.3, is before it, and none is certified after (the unproved lower end decides nothing): at base fan 128, past
+    it, the step-one change row is still crossed at every ratio, with or without a slope tolerance, also through an
+    export."""
+    d = _sphere_read(fan, 32)
+    declared_ = fw.declare(d, ADAM, {"W": _sphere_law(d)}, damping=0.0)
+    (c,) = {c for found in declared_.crossovers.values() for c in found
             if c.tensor == "W" and c.span is not None and c.axis == "width"}       # one crossover, reached by two rows
-    low, high = (32 * r for r in c.span)
-    assert low == pytest.approx(16 * np.pi - 1, rel=1e-9) and 51 < high < 52 and not c.slope
-    assert c.min_ratio(0.1) is None and c.min_ratio(10.0) is None and "its slope open" in str(c)
-    assert c.crossed_by(2.0, 4.0, tolerance=0.1) and not c.crossed_by(2.0, 4.0)
-    declared_ = fw.declare(d, ADAM, {"W": law}, damping=0.0)
-    rules = parameterize(declared_, ADAM)
-    loaded = load_rules(export_rules(declared_, rules, optimizer=ADAM, base_sizes={"width": 32}))
+    assert fan * c.span[0] == pytest.approx(16 * np.pi - 1, rel=1e-9) and c.span[1] == c.crossover == math.inf
+    assert not c.slope and c.min_ratio(0.1) is None and "spherical rows" in {s.name for s in c.under}
+    assert c.crossed_by(1.0, 4.0) and c.crossed_by(1.0, 4.0, tolerance=0.1)
+    assert any(c in found for found in declared_.crossed_along("width", (1, 2, 4), step=1).values())
+    loaded = load_rules(export_rules(declared_, parameterize(declared_, ADAM), optimizer=ADAM,
+                                     base_sizes={"width": fan}))
     assert loaded.crossovers == declared_.crossovers
 
 
-@pytest.mark.parametrize("case", ["layer norm", "dropped lookup", "no target law"])
-def test_the_spherical_bracket_needs_an_rms_norm_of_the_lookup_and_a_uniform_target_law(case):
+@pytest.mark.parametrize("case", ["layer norm", "dropped lookup", "no target law", "eps"])
+def test_the_spherical_bracket_needs_an_rms_norm_of_the_lookup_at_eps_0_and_a_uniform_target_law(case):
     """A layer norm (centred: not on the sphere), dropout between the lookup and the norm (masked rows: not uniform on
-    it), or white cotangents without a declared uniform target law each leave the read the width limit's."""
+    it), white cotangents without a declared uniform target law, or an RMSNorm with eps 0.9 (its output radius moves
+    with the row's mean square, about 1 here) each leave the read the width limit's."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import WHITE_COTANGENTS
     g = Graph()
@@ -999,13 +996,37 @@ def test_the_spherical_bracket_needs_an_rms_norm_of_the_lookup_and_a_uniform_tar
     e = g.linear(g.input("ids", vocab), dim, "embed", base_uses=4)
     if case == "dropped lookup":
         e = g.dropout(e, name="drop")
-    h = g.norm(e, "ln", eps=0.0, kind="layer" if case == "layer norm" else "rms")
+    h = g.norm(e, "ln", eps=0.9 if case == "eps" else 0.0, kind="layer" if case == "layer norm" else "rms")
     g.loss(g.linear(g.linear(h, g.dim("ff", width=1, base_size=4), "W", base_uses=4), g.dim("out", base_size=10),
                     "head", base_uses=4))
     targets = None if case == "no target law" else (0.1,) * 10
     law = fw.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True, targets=targets),
                      WHITE_COTANGENTS)["W"]
-    assert law.limit and law.sphere is None
+    assert law.limit and not law.sphere
+
+
+@pytest.mark.parametrize("case", ["copied axis", "norm ball"])
+def test_a_declared_law_needs_each_fan_coordinate_its_own_stored_entry(case):
+    """A one-hot row copied along d and read by A over the vocabulary (output (d, d)), W contracting both: d copies of
+    one Gaussian vector; a lookup whose executed rows are clipped into a norm ball (`Graph.limit_columns`): neither
+    is a fresh Gaussian with independent coordinates across W's fan, so a declared P_eff places no meeting
+    (`effective_positions._curved`)."""
+    from tensor_engine.norm_ball import NormBall
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=4), g.dim("d", width=1, base_size=2)
+    ids = g.input("ids", vocab)
+    if case == "copied axis":
+        e = g.linear(g.expand(ids, (d, vocab), "copied", new=(0,)), d, "A", base_uses=2, over=(vocab,))
+        over = (d, d)
+    else:
+        e = g.linear(ids, d, "A", base_uses=2)
+        g.limit_columns(e, NormBall(1.0))
+        over = (d,)
+    h = g.linear(e, g.dim("ff", width=1, base_size=4), "W", base_uses=2, over=over)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=2))
+    (read,) = (r for r in fw.report(derive_for(g, ADAM), ADAM, declared(2.0, "T"), "width", (1, 2), damping=0.0)
+               if r.param == "W")
+    assert read.undetermined is not None and "past A" in read.undetermined and read.crossover is None
 
 
 def test_distinct_ids_through_a_computed_id_map_are_refused():

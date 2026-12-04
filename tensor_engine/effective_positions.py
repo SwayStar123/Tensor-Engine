@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Sequence
@@ -29,7 +30,7 @@ from . import lineage
 from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
 from .exponents import ONE
 from .param_geometry import Share
-from .primitives.base import PARAM, floor_bound, sign_symmetric_draw, unknown_value
+from .primitives.base import PARAM, sign_symmetric_draw, unknown_value
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -74,8 +75,8 @@ class EffectivePositions:
     ``bounded``: P_eff <= the read's uses per step T; ``moving``: the share of output rows with a nonzero gradient
     (d'Sd > 0); ``conditional``: the law under undeclared premises, reported only (this one decides); ``limit``: the
     value (or bracket) holds only as the read's limit along the ray, certifying no finite-width meeting
-    (`finite_width._laws`); ``sphere``: the read's rows are on the sqrt(n)-sphere (`_sphere`), the bracket holding
-    at fan-ins from this one up, in the sign limit (damping 0) only."""
+    (`finite_width._laws`); ``sphere``: the read's rows are on the sqrt(n)-sphere (`_sphere`), its bracket (0, J]
+    the proved end alone, in the sign limit (damping 0) only."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -86,7 +87,7 @@ class EffectivePositions:
     moving: float = 1.0
     conditional: EffectivePositions | None = None
     limit: bool = False
-    sphere: float | None = None
+    sphere: bool = False
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -106,8 +107,8 @@ class EffectivePositions:
             raise ValueError("a conditional law is the one under its premises: it has no conditional of its own")
         if self.limit and (self.certified or self.bounded):
             raise ValueError("a limit law certifies no value or bound at a finite width")
-        if self.sphere is not None and (self.sphere < 2 or self.certified or self.bracket is None or self.limit):
-            raise ValueError("a spherical-row law is a bracket from a fan-in of at least 2, not a value or a limit")
+        if self.sphere and (self.certified or self.bracket is None or self.bracket[0] != 0 or self.limit):
+            raise ValueError("a spherical-row law is a bracket (0, J], its proved end alone, not a value or a limit")
 
     @property
     def span(self) -> tuple[float, float] | None:
@@ -124,7 +125,7 @@ class EffectivePositions:
         or None."""
         zero = zero_params(graph, init)
         lookup, why = _lookup(op, zero)
-        on_sphere = self.sphere is not None and lookup is not None and _sphere(graph, op, lookup) is not None
+        on_sphere = self.sphere and lookup is not None and _sphere(op, lookup)
         past = None if on_sphere else _past(_curved(graph, op, init), self.limit)
         if self.scope is None:
             return past
@@ -193,22 +194,28 @@ def _lookup(op, zero: frozenset) -> tuple:
 
 
 def _fresh(op, zero: frozenset) -> bool:
-    """Whether ``op``'s parameter is a fresh i.i.d. normal draw at init ``zero``: random (`differs_at_init`), not in
-    the zero set, not pretrained, no traced non-normal init."""
+    """Whether ``op`` reads its parameter's stored entries as a fresh i.i.d. normal draw at init ``zero``: random
+    (`differs_at_init`), not in the zero set, not pretrained, no traced non-normal init, no norm ball (the executed
+    lookup clips its rows, `Graph.limit_columns`) and no parameter map (a view may repeat stored entries)."""
     p = op.param
     return (p is not None and p.name not in zero and p.pretrained is None and p.init_law in (None, "normal")
-            and differs_at_init(op))
+            and p.ball is None and "parameter_map" not in op.attrs and differs_at_init(op))
+
+
+def _own_coordinates(op, source) -> bool:
+    """Whether each fan coordinate of the read ``op`` is its own output coordinate of ``source``'s parameter: the
+    fan's dims, counted with multiplicity, among its out dims, and no other axis of its output named like one (a
+    broadcast copy the read could contract)."""
+    fan, out, axes = Counter(op.param.in_dims), Counter(source.param.out_dims), Counter(source.output.dims)
+    return all(n <= out[dim] and axes[dim] == out[dim] for dim, n in fan.items())
 
 
 def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
-    """(the op past which the read ``op``'s input is not shown conditionally Gaussian with coordinates independent
-    across its fan, whether `Primitive.law` makes it Gaussian in the width limit), or None: back from the input every
-    op a fixed smooth scalar function (`Primitive.scalar_function`: no parameter, table or randomness) odd and
-    positively homogeneous in its one input (`odd_slots`, `Rescaling.homogeneous`: so linear, x -> c x), to a graph
-    input (the sign law's stated premise) or a map linear in a fresh normal parameter (`_fresh`) not read upstream of
-    it, starting new coordinates (`Primitive.carried`) whose output dims hold the read's whole fan
-    (no prefix dim sharing its rows). Anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
-    weight) is past the finite-width sign law."""
+    """(the op past which the read ``op``'s input is not shown Gaussian with coordinates independent across its fan,
+    whether `Primitive.law` makes it Gaussian in the width limit), or None: back through fixed linear scalar maps
+    (smooth, odd and positively homogeneous: x -> c x) to a graph input (the sign law's stated premise) or a map
+    linear in a fresh normal parameter (`_fresh`) not read upstream, starting new coordinates (`Primitive.carried`),
+    each fan coordinate its own (`_own_coordinates`)."""
     if len(op.inputs) != 1 or op.param is None:
         return op.output.name, False
     zero, t = zero_params(graph, init), op.inputs[0]
@@ -218,8 +225,8 @@ def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
                 and 0 in rule.rescaling(producer).homogeneous:     # odd, positively homogeneous: x -> c x
             t = source
             continue
-        if (PARAM in rule.linear_inputs(producer) and _fresh(producer, zero)
-                and set(op.param.in_dims) <= set(p.out_dims) and not any(x is source for x in rule.carried(producer))
+        if (PARAM in rule.linear_inputs(producer) and _fresh(producer, zero) and _own_coordinates(op, producer)
+                and not any(x is source for x in rule.carried(producer))
                 and not any(o.param is not None and o.param.name == p.name
                             for o in Graph.upstream_ops(producer.inputs))):
             return None
@@ -272,11 +279,10 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
 
 SPHERE_ROWS = Stated(
     "spherical rows",
-    "P413, refereed: T distinct rows uniform on the sqrt(n)-sphere, cotangents white and independent of them, sign "
-    "limit: A^2 = n[1 + (2/pi)(n - 1)J] and J <= 1/T (proved, on the exact sphere: a norm's floor, if any, stated "
-    "negligible); J >= (n / (n + 2)) / T is not proved, stated: "
-    "sharp as T -> inf, true to first order in 1/n, Monte Carlo n, T in 2..128; fixed cotangents can break it "
-    "(n = T = 2, d = (1, 1): J = 0)")
+    "P413, refereed: T distinct ids' rows RMS-normalised at eps 0 over exactly the read's fan (uniform on the "
+    "sqrt(n)-sphere, independent), cotangents white and independent of them, sign limit: A^2 = n[1 + (2/pi)(n - 1)J] "
+    "with J <= 1/T (proved), so every fan-in below the meeting at 1/T, pi T / 2 - 1, is before it; the after side is "
+    "open (a lower bound on J is a conjecture, findings 2026-12-04)")
 ISOTROPIC_COTANGENTS = Stated(
     "isotropic cotangents",
     "a read's output cotangents are rotation-invariant across its uses and independent of its inputs, so for every "
@@ -493,10 +499,9 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         return _limited(correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown",
                                    against, isotropic), curved)
     ids = math.prod(d.base_size for d in dims)
-    sphere = _sphere(graph, op, lookup) if white and curved is not None else None
     if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
-        law = _spherical(_distinct(positions, ids), sphere, declaration) if sphere else _limited(
-            _distinct(positions, ids), curved)
+        law = (_spherical(positions, ids, declaration) if white and curved is not None and _sphere(op, lookup)
+               else _limited(_distinct(positions, ids), curved))
         if (why := law.misses(graph, op, init)) is not None:
             return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
         return _noted(law, downstream)
@@ -522,27 +527,21 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         conditional=law)
 
 
-def _sphere(graph, op, lookup) -> tuple[Stated, ...] | None:
-    """The premises under which the read ``op`` reads, at each use, its id's row of ``lookup``'s fresh normal table
-    (`_lookup`) RMS-normalised over exactly the read's fan with a known gain c (`Primitive.row_multiple`): c sqrt(n) u,
-    u uniform on the unit sphere, independent across distinct ids; exactly at eps 0, else under the stated negligible
-    floor (an approximation; refused where the floor binds at the base, `floor_bound`); None: it is not."""
+def _sphere(op, lookup) -> bool:
+    """Whether the read ``op`` reads, at each use, its id's row of ``lookup``'s fresh normal table (`_lookup`)
+    RMS-normalised at eps 0 over exactly the read's fan with a known gain c (`Primitive.row_multiple`): c sqrt(n) u,
+    u uniform on the unit sphere, independent across distinct ids."""
     norm = op.inputs[0].producer if len(op.inputs) == 1 else None
-    if (norm is None or op.param is None or len(norm.inputs) != 1 or norm.inputs[0].producer is not lookup
-            or not of(norm).row_multiple(norm, tuple(op.param.in_dims)) or floor_bound(norm)):
-        return None
-    return (*of(norm).rescaling(norm).stated.get(0, ()), SPHERE_ROWS)
+    return (norm is not None and op.param is not None and len(norm.inputs) == 1 and norm.inputs[0].producer is lookup
+            and bool(of(norm).row_multiple(norm, tuple(op.param.in_dims))) and of(norm).floored(norm) is False)
 
 
-def _spherical(law: EffectivePositions, premises: tuple[Stated, ...], declaration: Stated) -> EffectivePositions:
-    """Distinct ids' ``law`` (1/P_eff = J = 1/T) carried to rows on the sphere (`_sphere`, ``premises``) under declared
-    white cotangents (``declaration``): J n / (n + 2) <= 1/P_eff <= J at fan-in n >= 2 (`SPHERE_ROWS`), held from
-    n0 = the meeting at J, pi / (2J) - 1 (every fan below it is before the meeting under either law), at least 2."""
-    j = law.inverse
-    start = max(2.0, math.pi / (2 * j) - 1)
-    low = j * start / (start + 2)
-    return dataclasses.replace(law, inverse=(low + j) / 2, error=(j - low) / 2, bracket=(low, j), certified=False,
-                               bounded=False, stated=(*law.stated, *premises, declaration), sphere=start)
+def _spherical(positions: int, ids: int, declaration: Stated) -> EffectivePositions:
+    """T = ``positions`` distinct ids' rows on the sphere (`_sphere`) under declared white cotangents
+    (``declaration``): 1/P_eff = J in (0, 1/T], the proved end alone (`SPHERE_ROWS`)."""
+    j = 1 / positions
+    return EffectivePositions(j / 2, (SPHERE_ROWS, DISTINCT_TOKENS, declaration), j / 2, (0.0, j), certified=False,
+                              scope=IdScope(ids, positions), sphere=True)
 
 
 def _past(curved: tuple[str, bool] | None, limit: bool) -> str | None:

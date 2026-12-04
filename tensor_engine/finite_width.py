@@ -103,8 +103,11 @@ class SignAction:
         if self.positions.span is None:
             raise ValueError("P_eff is an uncertified estimate or a width limit, with no certified interval: it "
                              "decides nothing")
+        if self.positions.sphere:
+            raise ValueError("a spherical-row law's lower end is not proved: it has no certified ends "
+                             "(`finite_width._spherical`)")
         low, high = self.positions.span
-        return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True, sphere=None))
+        return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True))
                      for x in (high, low))
 
     @property
@@ -267,7 +270,7 @@ def _laws(d, optimizer, declared, options) -> list:
             elif (shared := uses[op.param.name]) > 1:
                 why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
                        "its step sums: needs a declared joint update law across them")
-            elif law.positions.sphere is not None and law.damping != 0:
+            elif law.positions.sphere and law.damping != 0:
                 why = (f"crossover undetermined: its spherical rows' bracket is derived in the sign limit only, not at "
                        f"damping {law.damping:g} (`effective_positions.SPHERE_ROWS`)")
             elif law.positions.limit:
@@ -366,8 +369,21 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
     first = replace(c, base=base, crossover=high, constant=Fraction(upper.constant), conservative=low != high,
-                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high),
-                    slope=law.positions.sphere is None)
+                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
+    return first, replace(c, regime="past step one")
+
+
+def _spherical(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
+    """``c`` (the hard count's) read at step one on spherical rows (`effective_positions.SPHERE_ROWS`, sign limit) from
+    the proved end J = 1/T alone: every fan-in below the meeting there, pi / (2J) - 1, is before it; the after side is
+    open (an infinite upper end, the slope open: `Crossover.slope`). Past step one it stays."""
+    j = law.positions.bracket[1]
+    low = ((math.pi / (2 * j) - 1) / fan_in.base) ** (1 / float(fan_in.size.at({c.axis: Fraction(1)})))
+    base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}, at least", b.size, 1 / j) if b.input == law.reads
+                 else b for b in c.base)
+    first = replace(c, base=base, crossover=math.inf, constant=Fraction(2 / math.pi / (1 - 2 * j / math.pi)),
+                    conservative=True, under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one",
+                    span=(low, math.inf), slope=False)
     return first, replace(c, regime="past step one")
 
 
@@ -465,7 +481,9 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     def read(c):
         if c in hard and c.tensor in laws:
             law, fan_in = laws[c.tensor]
-            return _declared(c, law, fan_in) if _along(c, law, fan_in) is None else _undetermined(c, law, record)
+            if _along(c, law, fan_in) is not None:
+                return _undetermined(c, law, record)
+            return (_spherical if law.positions.sphere else _declared)(c, law, fan_in)
         if c in hard and c.tensor in missed:
             undeclared = isinstance(declared, Mapping) and c.tensor not in declared     # no P_eff given for it
             return _undetermined(c, missed[c.tensor][0], record, undeclared)
@@ -490,9 +508,9 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
         rate = 0.0 if fan_in is None else float(fan_in.size.at(ray))
         if why is None and hard and not any(_readable(c, law, fan_in) for c in hard):
             why = "; ".join(sorted({_along(c, law, fan_in) for c in hard}))
-        if why is None and law.positions.sphere is not None:
-            why = ("its spherical rows' bracket moves with the fan-in: the drift and step at a width are not derived "
-                   "(`declare` reads its crossover)")
+        if why is None and law.positions.sphere:
+            why = ("its spherical rows' P_eff is bounded on one side only, moving with the fan-in: the drift and step "
+                   "at a width are not derived (`declare` reads its crossover's before side)")
         if why is not None:
             if hard or rate:
                 out.append(Read(op.param.name, op.output.name, axis, base, undetermined=why))

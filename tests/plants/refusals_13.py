@@ -21,6 +21,7 @@ HALVES = np.full(2, 0.5)
 STILL_ROW = [[0.5, 0.5], [0.0, 0.0]]       # one id's successors given, the other's the marginal's remainder
 BRACKETED = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False)
 ESTIMATE = EffectivePositions(0.5, (SIGN_LAW,), None, certified=False)     # no certified interval
+SPHERED = EffectivePositions(0.25, (SIGN_LAW,), 0.25, (0.0, 0.5), certified=False, sphere=True)  # its upper end alone
 CONDITIONED = EffectivePositions(0.5, (SIGN_LAW,), conditional=EffectivePositions(0.5, (SIGN_LAW,)))
 
 
@@ -224,9 +225,9 @@ PLANTS = {
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED),       # a conditional's own conditional
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, True),       # a certified limit
-         (0.5, (SIGN_LAW,), 0.1, (0.4, 0.6), False, None, False, 1.0, None, False, 1.0),    # a sphere below fan 2
-         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, False, 4.0),          # a certified sphere
-         (0.5, (SIGN_LAW,), 0.1, None, False, None, False, 1.0, None, False, 4.0)]),       # a sphere with no bracket
+         (0.5, (SIGN_LAW,), 0.1, (0.4, 0.6), False, None, False, 1.0, None, False, True),   # an unproved lower end
+         (0.5, (SIGN_LAW,), 0.0, (0.0, 0.5), True, None, False, 1.0, None, False, True),   # a certified sphere
+         (0.5, (SIGN_LAW,), 0.1, None, False, None, False, 1.0, None, False, True)]),      # a sphere with no bracket
     # faults: a P_eff for 255 ids, for a table over 2 heads W reads at each (2 uses per id), a certified one past a
     # norm (Gaussian only in the width limit); clean: 256 ids on the raw table, one use each
     "tensor_engine.effective_positions:EffectivePositions.misses": (
@@ -306,8 +307,9 @@ PLANTS = {
         ep.gaussian, (np.eye(2),), [(np.zeros((2, 2)),), (np.eye(2), np.zeros((2, 2)))]),
     # ---- finite_width ----------------------------------------------------------------------------------------------
     "tensor_engine.finite_width:SignAction.__post_init__": guards(fw.SignAction, (_p(),), [(_p(), -1.0)]),
-    "tensor_engine.finite_width:SignAction.ends": Plant(lambda: fw.SignAction(ESTIMATE).ends,
-                                                        lambda: fw.SignAction(BRACKETED).ends, raises=ValueError),
+    "tensor_engine.finite_width:SignAction.ends": (
+        Plant(lambda: fw.SignAction(ESTIMATE).ends, lambda: fw.SignAction(BRACKETED).ends, raises=ValueError),
+        Plant(lambda: fw.SignAction(SPHERED).ends, lambda: fw.SignAction(BRACKETED).ends, raises=ValueError)),
     "tensor_engine.finite_width:SignAction.own": Plant(lambda: fw.SignAction(BRACKETED).own,
                                                        lambda: fw.SignAction(_p()).own, raises=ValueError),
     "tensor_engine.finite_width:SignAction.misses": Plant(lambda: _misses(255, sign=True),

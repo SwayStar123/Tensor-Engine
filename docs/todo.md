@@ -375,14 +375,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Blocked (findings 2026-12-03): the design reads its sign reads' step-one law, undetermined while their P_eff
     rests on an undeclared premise, so no design certifies and `coord.main` refuses the gate. Open rows (μP, engine;
     SP has none): the stream and logits changes. Every sign certificate past anything but a fixed linear scalar map is
-    the width limit's, except P413's bracket (`results/pro_prompts/P413_*`, `effective_positions._spherical`) for
-    RMS-normalised distinct-id lookup rows under white cotangents. Needs: for block 0's Q / K / V a trace whose
+    the width limit's, except P413's proved end J <= 1/T (`results/pro_prompts/P413_*`,
+    `effective_positions._spherical`) for distinct-id lookup rows RMS-normalised at eps 0 under white cotangents,
+    placing the before side only. Needs: for block 0's Q / K / V a trace whose
     block 0 reads the embedding through its norm, a distinct-id sampler and a white-cotangent declaration the gate can
     stand on (attention makes Q / K / V's cotangents depend on the inputs); for every later read and the head a
     finite-width P_eff bound from the Gram past token mixing (O21 / #556) and a cotangent law (findings 2026-12-04);
-    a slope bound on J(n) (sphere crossovers leave `Crossover.slope` open, so `coord.row_law` refuses their rows);
-    a proof of P413's lower end and of the collision bracket (only J <= sum c^2 / T^2 is proved); a Lean statement of
-    the bracket (optional).
+    a proof of P413's conjectured lower end J >= (n/(n + 2))/T (until then no row is certified after its meeting),
+    then a slope bound on J(n) (sphere crossovers leave `Crossover.slope` open, so `coord.row_law` refuses their rows);
+    a quantitative finite-width floor bound for eps > 0; the collision bracket (only J <= sum c^2 / T^2 is proved); a
+    Lean statement of the bound (optional). The eight post-norm / SwiGLU reads: P415 (independent derivation).
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any
     seed; a row passes only with its decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks.
     → PROTOCOL change log 2026-11-11 (design). Two decay bounds per row (`coord.decay_contrast`, Lean
