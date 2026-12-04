@@ -1021,10 +1021,10 @@ GRADIENT_ENSEMBLE = Stated(
 GAUSSIAN_USES = Stated(
     "Gaussian use vectors",
     "a first step's gain, size or action ratio that reads a side's K-use vectors beyond their second moments "
-    "(`use_limit`'s readers, the sign step's action ratio, an inverse step's size, a rank-one gradient's norm over "
-    "several uses) takes them Gaussian. Assumed: no sum over the other axis averages a violation away. The law's "
-    "statistics can only contradict it (`use_law`: kurtosis, a declared E|x| or atom; one magnitude on uncorrelated "
-    "uses reads its constants); a violation at a Gaussian's kurtosis passes undeclared")
+    "(`use_limit`'s readers, the sign step's action ratio, an inverse step's size, a rank-one norm at K > 1) takes "
+    "them Gaussian. Assumed: no sum over the other axis averages a violation away. The law's statistics can only "
+    "contradict it (`use_law`: kurtosis, a declared E|x| or atom; one magnitude on uncorrelated uses reads its "
+    "constants); a violation at a Gaussian's kurtosis passes undeclared")
 
 SIGN_ACTION_SUBSTITUTION = Stated(
     "sign action Gaussian substitution",
