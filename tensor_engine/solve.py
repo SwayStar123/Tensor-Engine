@@ -104,7 +104,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exa
 from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
-from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
+from .counts import absolute, layout_lead, position_counts
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
@@ -4390,30 +4390,24 @@ def _grows_per_example(scale) -> bool:
     return any(power > 0 for m in monos for _, power in (m - batch_factor(m, None, "a use count")).powers)
 
 
-def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
-    """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
-    the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
-    scales = {}
-    analysis = CountAnalysis(graph)
-    for t in graph.tensors.values():
-        entries = layout_lead(t)
-        scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
-    return scales
+def _one_position(t) -> bool:
+    """Whether ``t``'s certified layout (`layout_lead`) places it at exactly one position per example."""
+    entries = layout_lead(t)
+    return entries is not None and all(isinstance(e, int) and not isinstance(e, bool) and e == 1 for e in entries[1:])
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter one use of which sums its gradient over a
-    count per example not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its weight
-    gradient's own counts (`_use_counts`: broadcast copies, uses, P_eff). An unknown count states it (a premise stated,
-    never dropped)."""
+    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter one use of which sums its gradient over
+    more than one contribution per example, or may: its inputs' or output's positions unless certified to be one
+    (`_one_position`; a fixed count cancels as a growing one can, so knowing it fixed is no lower bound), or a
+    growing count of its weight gradient's own (`_use_counts`: broadcast copies, uses, P_eff)."""
     result: dict[str, tuple[Stated, ...]] = {}
-    leads = _lead_scales(graph)
     for op in graph.ops:
         if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
                 or d.grad.get(op.output.name) is None):
             continue
-        scales = [leads[t.name] for t in (*op.inputs, op.output)]
-        if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
+        if (not all(map(_one_position, (*op.inputs, op.output)))
+                or any(_grows_per_example(c) for c in _use_counts(op, graph))):
             result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
     return result
 

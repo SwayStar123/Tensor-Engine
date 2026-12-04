@@ -30,7 +30,6 @@ from tensor_engine.graph import AVERAGED
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
-from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
@@ -888,9 +887,9 @@ def _executed_uses(graph, seq):
 def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
     """A step's gradient sums a parameter's uses over the positions (`rules.param_activation` reads one use's coherent
     part: the premise `USE_SUM_NONCANCELLATION`). Every optimizer's derivation of a scan over growing positions states
-    it on each trained parameter (all used per position). Fixed recorded uses omit it; the downstream scan read, whose
-    layout is unrecorded, keeps it even at fixed seq. Where the inputs keep the mean's coherent part, the executed
-    mean is the derived fraction of one use's."""
+    it on each trained parameter (all used per position), and so does a fixed sequence: a fixed count is no lower
+    bound, so every parameter executed at more than one use per example states it. Where the inputs keep the mean's
+    coherent part, the executed mean is the derived fraction of one use's."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     ratios, allowance = _scan_gradient_ratios((1, 1, 1, 1))
@@ -900,14 +899,13 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
         small = _executed_uses(graph, 8)
         large = _executed_uses(graph, 16) if seq != ONE else small
         grows = {name for name in small if large[name] > small[name]}
-        unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
-                      and any(layout_of(t) is None for t in (*op.inputs, op.output))}
+        summed = {name for name in small if small[name] > 1}
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            assert grows <= carriers      # never an under-statement
-            assert carriers - grows <= unrecorded    # an over-statement only where a position count is unrecorded
+            assert summed <= carriers      # never an under-statement, fixed counts included
         assert grows or seq == ONE        # the executed oracle fires where positions grow
+        assert summed == set(small)       # every parameter sums over its positions
 
 
 def test_a_sign_cancelling_law_keeps_the_scan_mean_at_a_fixed_fraction_of_one_use():
@@ -1003,7 +1001,7 @@ def _use_pairs(keys):
 def _use_declared():
     g, x = _use_graph((("d", {"width": 1}),), seq=ONE)
     h = g.linear(x, g.dim("h"), "W_in", uses=Mono.of(seq=1))
-    a = g.act(g.slice(h, h.dims, "strided", position_index=slice(None, None, 2)), "relu", "a")
+    a = g.act(g.slice(h, h.dims, "strided", position_index=(1, slice(None, None, 2))), "relu", "a")
     g.loss(g.linear(a, g.dim("out"), "W_out"))
     return g
 
@@ -1069,74 +1067,67 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     return g
 
 
-MLP_PARAMS = {"W_in", "W_out"}
-USE_COUNTS = {   # graph -> the parameters that sum over a count per example not known to stay fixed
-    "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.seq), MLP_PARAMS),
-    "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), MLP_PARAMS),
-    "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
-    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))), MLP_PARAMS),
-    "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
-    "a quotient below one times its inverse": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
-    "T // (T / width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
-    "T // (T // width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))), MLP_PARAMS),
-    "(T // width)[:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
-    "T // T[::width]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
-    "T[::T^2] * T (a slice keeps one position)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("slice", g.seq, None, None, Mono.of(seq=2)), g.seq),))), MLP_PARAMS),
-    "conv(T, stride T^2) * T (one position kept)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("conv", g.seq, 1, Mono.of(seq=2), 0, 1), g.seq),))), MLP_PARAMS),
-    "pool(T, stride T^2, ceil) * T": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))), MLP_PARAMS),
-    "T // T[::2]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))), set()),
-    "T[::(T + 1)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("add", g.seq, 1)),))), set()),
-    "T[::(2 * T)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))), set()),
-    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
-                        set()),
-    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
-                           MLP_PARAMS),
-    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -3, None, None),))), set()),
-    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, -3, None),))),
-                           MLP_PARAMS),
-    "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
-                      MLP_PARAMS),
-    "reversed to a stop: T[:4:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, 4, -1),))), MLP_PARAMS),
-    "reversed from -3: T[-3::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, -3, None, -1),))), MLP_PARAMS),
-    "reversed from 5: T[5::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, 5, None, -1),))), set()),
-    "reversed last 2: T[:-3:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, -3, -1),))), set()),
-    "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
-                                                                       seq=ONE)), MLP_PARAMS),
-    "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
-                                         MLP_PARAMS),
-    "per-op uses, then an unrecorded slice": (_use_declared, MLP_PARAMS),
-    "strided slice, no layout": (lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
-        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=slice(None, None, 2))), MLP_PARAMS),
-    "growing heads": (lambda: _use_heads({"width": 1}), {"W_in"}),
-    "fixed heads": (lambda: _use_heads({}), set()),
-    "pool over a growing block": (_use_pool, {"W_in", "W_logits", "blocked_bias", "W_out"}),
-    "pairs over growing keys": (lambda: _use_pairs(Mono.of(seq=1)), {"b"}),
-    "pairs over fixed keys": (lambda: _use_pairs(ONE), {"b"}),
-    "traced conv, transpose, linear: fixed length": (lambda: _traced_conv(None), set()),
-    "traced conv, transpose, linear: growing length": (lambda: _traced_conv((16, 32)), {
-        "c1.weight", "c1.bias", "c2.weight", "c2.bias", "l.weight", "l.bias"}),
-    "traced conv, pool, reshape, linear": (lambda: _traced_pool(False), set()),
-    "traced conv, ceil-mode pool, reshape, linear": (lambda: _traced_pool(True), set()),
-    "broadcast sum, fixed operand first": (lambda: _use_broadcast_sum(True), {"W"}),
-    "broadcast sum, growing operand first": (lambda: _use_broadcast_sum(False), {"W"}),
-    "broadcast sum, fixed unrecorded layout": (lambda: _use_broadcast_sum(True, ONE), {"W"}),
-    "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
-    "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
+USE_COUNTS = {   # graphs whose parameters sum over a count per example not certified to be one
+    "channel-first, growing length": lambda: _use_channels({}, lambda g: g.seq),
+    "channel-first, growing channels, fixed length": lambda: _use_channels({"width": 1}, lambda g: 4),
+    "fixed lead under a growing seq": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))),
+    "growing mul count": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))),
+    "fixed mul count": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))),
+    "a quotient below one times its inverse": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))),
+    "T // (T / width)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))),
+    "T // (T // width)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))),
+    "(T // width)[:-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))),
+    "T // T[::width]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))),
+    "T[::T^2] * T (a slice keeps one position)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("slice", g.seq, None, None, Mono.of(seq=2)), g.seq),))),
+    "conv(T, stride T^2) * T (one position kept)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("conv", g.seq, 1, Mono.of(seq=2), 0, 1), g.seq),))),
+    "pool(T, stride T^2, ceil) * T": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))),
+    "T // T[::2]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))),
+    "T[::(T + 1)]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, None, ("add", g.seq, 1)),))),
+    "T[::(2 * T)]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))),
+    "slice to a stop": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
+    "slice from a start": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
+    "the last 3": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -3, None, None),))),
+    "all but the last 3": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, -3, None),))),
+    "from -5 to -2": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
+    "reversed to a stop: T[:4:-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, 4, -1),))),
+    "reversed from -3: T[-3::-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, -3, None, -1),))),
+    "reversed from 5: T[5::-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, 5, None, -1),))),
+    "reversed last 2: T[:-3:-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.seq, None, -3, -1),))),
+    "inferred batch axis, fixed counts": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
+                                                                       seq=ONE)),
+    "inferred batch axis, growing seq": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
+    "per-op uses, then an unrecorded slice": _use_declared,
+    "strided slice, no layout": lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
+        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=(1, slice(None, None, 2)))),
+    "growing heads": lambda: _use_heads({"width": 1}),
+    "fixed heads": lambda: _use_heads({}),
+    "pool over a growing block": _use_pool,
+    "pairs over growing keys": lambda: _use_pairs(Mono.of(seq=1)),
+    "pairs over fixed keys": lambda: _use_pairs(ONE),
+    "traced conv, transpose, linear: fixed length": lambda: _traced_conv(None),
+    "traced conv, transpose, linear: growing length": lambda: _traced_conv((16, 32)),
+    "traced conv, pool, reshape, linear": lambda: _traced_pool(False),
+    "traced conv, ceil-mode pool, reshape, linear": lambda: _traced_pool(True),
+    "broadcast sum, fixed operand first": lambda: _use_broadcast_sum(True),
+    "broadcast sum, growing operand first": lambda: _use_broadcast_sum(False),
+    "broadcast sum, fixed unrecorded layout": lambda: _use_broadcast_sum(True, ONE),
+    "traced int slice": lambda: _traced_slice(slice(None, 4)),
+    "traced slice from a start": lambda: _traced_slice(slice(1, None)),
 }
 
 
@@ -1146,14 +1137,23 @@ def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     position entries wherever its features sit, exact count expressions (a product, a slice bounded by its stop, a
     rounding term in slice, convolution or pool lengths, a pool's ceil_mode flag, a pool's T / block with a block growing
     as T^1/2), growing broadcast copies (heads: W_in's; W_out contracts them), and unrecorded layouts (including
-    broadcast sums and pairwise scores): stated where a count may grow or has no certified feature placement."""
+    broadcast sums and pairwise scores): each sums over more than one entry per example, so every trained parameter
+    states it (a fixed count is no lower bound)."""
+    g = USE_COUNTS[case]()
+    trained = {op.param.name for op in g.ops if op.param is not None and op.param.trainable}
+    assert _use_sum_carriers(g) == [trained] * 3
+
+
+def test_use_sum_noncancellation_is_not_stated_at_one_certified_position():
+    """Control: at one recorded position per example nothing is summed, so no parameter states the premise."""
+    assert _use_sum_carriers(_use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (1,)))) == [set()] * 3
+
+
+def _use_sum_carriers(g) -> list[set]:
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    build, expected = USE_COUNTS[case]
-    g = build()
-    found = [{name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-             for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD))]
-    assert found == [expected] * 3
+    return [{name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
+            for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD))]
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -1344,11 +1344,10 @@ def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
 
 
 @pytest.mark.parametrize("start", [1, None], ids=["drop-prefix", "full-slice"])
-@pytest.mark.parametrize("reading", ["upper bound", "positive scale", "layouts", "derivation"])
+@pytest.mark.parametrize("reading", ["upper bound", "positive scale", "derivation"])
 def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, reading):
     """Thirty slices take linear work, including cross-calls between upper bounds and attained scales."""
     import tensor_engine.counts as counts_module
-    import tensor_engine.solve as solve
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
 
@@ -1392,10 +1391,6 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
                 assert scale is None             # dropping a prefix need not leave a positive count
             else:
                 assert set(scale) == expected
-        elif reading == "layouts":
-            scales = solve._lead_scales(g)
-            assert set(scales[x.name]) == expected
-            assert set(scales[y.name]) == expected
         else:
             derivation = derive(g)
             assert USE_SUM_NONCANCELLATION in derivation.stated
