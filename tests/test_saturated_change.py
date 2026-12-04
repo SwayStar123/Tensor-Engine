@@ -177,8 +177,9 @@ def test_unlocated_without_base_constants_or_a_certified_law(traced):
     assert not _rotations(finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0))
     refused = _located(traced, 1e-3, declared={})
     (record,) = [s for s in refused.stated if s.name == "undetermined finite-width reads"]
-    assert not _rotations(refused) and "proj: no sign read with a certified first-step law" in record.statement.replace(
-        "norm.weight: saturation unlocated: ", "")
+    assert not _rotations(refused)
+    assert "norm.weight: saturation unlocated: proj.weight is no sign read with a certified first-step law" in (
+        record.statement)
 
 
 @pytest.mark.parametrize("lr", [1e-4, 1e-3, 0.3, 1.0])
