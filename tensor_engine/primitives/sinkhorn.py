@@ -76,8 +76,8 @@ UNIFORM_SINKHORN = Stated(
     "uniform sinkhorn entries",
     "a Sinkhorn whose logits the quadrature does not read at init (correlated or underived along the matrix, fixed "
     "dims beside it, or a matrix past `QUADRATURE_COST`) is read as the uniform matrix: every entry 1 / n at every "
-    "position. At eps = 0 that is the entries' mean, a lower bound on their RMS, reached only by logits without spread; "
-    "their moments along the matrix are not derived")
+    "position. At eps = 0 that is the entries' mean, a lower bound on their RMS, reached only by logits without "
+    "spread; their moments along the matrix are not derived")
 
 
 class Sinkhorn(Primitive):

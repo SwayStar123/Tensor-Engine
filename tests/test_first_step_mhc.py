@@ -312,8 +312,8 @@ def test_copies_through_a_concat_are_refused_under_a_step_that_is_not_entrywise(
 
 def test_a_random_bias_shared_along_a_fixed_axis_refuses_a_step_that_is_not_entrywise():
     """A bias drawn once over d and shared along the fixed n, on entries whose along `predict` leaves underived (two
-    sigmoids of a linear onto (n, d)): its output's along is not derived (executed: its fluctuations correlate along
-    n at about 1), so Muon on a weight reading it refuses rather than reading independent entries."""
+    sigmoids of a linear onto (n, d)): its output's along is not derived, so Muon on a weight reading it refuses
+    rather than reading independent entries."""
     g = Graph()
     vocab, d, n, f = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)

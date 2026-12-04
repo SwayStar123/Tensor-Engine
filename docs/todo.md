@@ -270,12 +270,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     folded into a fixed axis, a linear use along a carried fixed axis of uncentred inputs or reusing a fixed-fan-in
     draw, a route over growing members with fixed feature axes, a `residual`'s, `score_bias`'s or constant bias's sum,
     a LayerNorm of entries correlated within its group (`centred_mean_square`'s covariance form is no claim yet).
-    (d) Stated, not derived: an activation's Gaussian input (`GAUSSIAN_INPUT`, `JOINTLY_GAUSSIAN`), a route's weights
-    (`TYPICAL_ROUTE_WEIGHTS`), a fixed group's norm statistic under eps (`FIXED_GROUP_AT_MEAN`) and its first-step
-    outputs (`FIXED_GROUP_INDEPENDENT`), a mean no rule derives (`UNDERIVED_MEAN`), a read's factoring
-    (`STREAM_MOMENTS`), a Sinkhorn the quadrature does not read (`UNIFORM_SINKHORN`; the quadrature has no certified
-    bound, O17). Unstated, as on master: the first step's along where no rule derives one (independent where every
-    input's is), and `Bias.first_step`'s draw read zero-mean.
+    (d) Stated, not derived: an activation's input read a centred Gaussian, a derived nonzero mean not read
+    (`GAUSSIAN_INPUT`, `JOINTLY_GAUSSIAN`), a route's weights (`TYPICAL_ROUTE_WEIGHTS`), a fixed group's norm
+    statistic under eps (`FIXED_GROUP_AT_MEAN`) and its first-step outputs (`FIXED_GROUP_INDEPENDENT`), a mean no rule
+    derives (`UNDERIVED_MEAN`), a read's factoring (`STREAM_MOMENTS`), a Sinkhorn the quadrature does not read
+    (`UNIFORM_SINKHORN`; the quadrature has no certified bound, O17). Unstated, as on master: the first step's along
+    where no rule derives one (independent where every input's is), and `Bias.first_step`'s draw read zero-mean.
     (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
     (`rescaling.absorbed`): traced mHC modules and Kimi K3 refuse there under the unit gauge, as on master;
     `GraphModel(unit=True)` executes them.

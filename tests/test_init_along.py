@@ -53,8 +53,8 @@ GATES = {
     # an RMSNorm over the n relu gates: its statistic over a fixed group ties them, not derived
     "normed": lambda g, z, n: g.norm(g.act(z, "relu", name="open"), "gate", gain=False, over=(n,)),
     # a slice of a longer stored bias: each gate adds its own entry
-    "sliced": lambda g, z, n: g.bias(z, "gate", param_dims=(g.dim("stored"),), param_slice=(Fraction(0), Fraction(1, 2)),
-                                     zero_init=False),
+    "sliced": lambda g, z, n: g.bias(z, "gate", param_dims=(g.dim("stored"),),
+                                     param_slice=(Fraction(0), Fraction(1, 2)), zero_init=False),
     # a fixed-size square draw used twice in series: its second use reads its own entries
     "reused": lambda g, z, n: g.linear(g.linear(z, (n,), "W_square"), (n,), "gate", shared="W_square"),
     # gelu of a LayerNorm over the n: bounded entries read jointly Gaussian
@@ -86,7 +86,8 @@ def _sum(kind: str) -> Graph:
     e = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     a, b = g.linear(e, d, "W_a"), g.linear(e, d, "W_b")
     if kind in ("floored", "unresolved"):
-        lifted = g.offset(g.scale(a, Mono(), "small", base_factor=0.01), "lifted", value=3.0 if kind == "floored" else 1e9)
+        small = g.scale(a, Mono(), "small", base_factor=0.01)
+        lifted = g.offset(small, "lifted", value=3.0 if kind == "floored" else 1e9)
         y = g.norm(lifted, "sum", gain=False, kind="layer", eps=1e-4)
     elif kind == "shifted":
         y = g.offset(g.act(a, "sigmoid", name="gate"), "sum", value=0.5)
@@ -257,6 +258,16 @@ def _folded() -> Graph:
     return g
 
 
+def _uncentred_act() -> Graph:
+    """gelu of the sigmoid of a fresh map's entries."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    twice = g.act(g.act(g.linear(x, d, "W"), "sigmoid", name="once"), "gelu", name="twice")
+    g.loss(g.linear(twice, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _fixed_norm(kind: str, eps: float) -> Graph:
     """A norm of ``kind`` ("clamp": a clamped l2 one) with ``eps`` over the fixed n of a fresh map's entries."""
     g = Graph()
@@ -307,6 +318,7 @@ CASES = {
     **{f"routed_{values}": (lambda values=values: _routed(values), BASE | {"k": 2}, {"width": 1.0}, {})
        for values in ("copies", "fresh")},
     "routed_single": (lambda: _routed("fresh", 1), BASE | {"k": 1}, {"width": 1.0}, {}),
+    "uncentred_act": (_uncentred_act, BASE, {"width": 1.0}, {}),
     **{f"unread_{kind}": (lambda kind=kind: _centred_unread(kind), BASE | {"n": 2 if kind == "paired" else 4, "one": 1},
                           {"width": 1.0}, {}) for kind in ("dropped", "paired", "shares")},
 }
@@ -503,6 +515,15 @@ def test_an_activation_of_correlated_entries_states_its_joint_gaussian_reading()
     assert GAUSSIAN_INPUT in independent.init_stated and JOINTLY_GAUSSIAN not in independent.init_stated
 
 
+def test_an_activation_of_entries_with_a_derived_nonzero_mean_reads_them_centred():
+    """gelu of a sigmoid's outputs, whose nonzero mean is derived: the stated reading (`GAUSSIAN_INPUT`, centred at
+    the RMS) does not read that mean and misses the executed model."""
+    model = _model("uncentred_act", False)
+    model.predicted_rms(SEQ)
+    assert GAUSSIAN_INPUT in model.init_stated
+    assert ("twice", 0) in _misses("uncentred_act", False)
+
+
 @pytest.mark.parametrize("case", ["gated_read", "flipped_read", "linear_read", "centred_read"])
 def test_a_pass_states_the_gaussian_input_reading_exactly_where_a_nonlinear_activation_is(case):
     model = _model(case, False)
@@ -687,7 +708,8 @@ def test_a_regroup_s_coordinate_is_a_function_of_given_axes_exactly_where_it_is(
         source, target = np.unravel_index(flat, sources), np.unravel_index(flat, targets)
         for given in itertools.product((False, True), repeat=len(sources)):
             picked = [k for k, g in enumerate(given) if g]
-            key = np.ravel_multi_index([source[k] for k in picked], [sources[k] for k in picked]) if picked else 0 * flat
+            shape = [sources[k] for k in picked]
+            key = np.ravel_multi_index([source[k] for k in picked], shape) if picked else 0 * flat
             for k in range(len(targets)):
                 function = len(np.unique(key * targets[k] + target[k])) == len(np.unique(key))
                 chosen = [j == k for j in range(len(targets))]
@@ -696,16 +718,18 @@ def test_a_regroup_s_coordinate_is_a_function_of_given_axes_exactly_where_it_is(
 
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2", "clamp"])
 def test_a_fixed_group_s_statistic_read_at_its_mean_is_stated_where_eps_enters(kind):
-    """With eps (1, the entries' mean square) the output's mean square reads m / (m + eps) at E m (`FIXED_GROUP_AT_MEAN`)
-    and misses the executed norm; at eps 0 (h is 1) nothing is stated and it matches; over the growing d (the floored
-    LayerNorm, eps its centred mean square) nothing is stated either."""
+    """With eps (1, the entries' mean square) the output's mean square reads m / (m + eps) at E m
+    (`FIXED_GROUP_AT_MEAN`) and overestimates the executed norm (Jensen); at eps 0 (h is 1) nothing is stated and it
+    matches; over the growing d (the floored LayerNorm, eps its centred mean square) nothing is stated either."""
     for eps in (1.0, 0.0):
         case = f"fixed_{kind}_{eps:g}"
         model = _model(case, False)
         floored = floored_fixed_group(model.graph, model.predicted_rms(SEQ))
         assert floored == (eps > 0)
         assert (FIXED_GROUP_AT_MEAN in model.init_stated) == floored
-        assert (("normed", 0) in _misses(case, False)) == floored
+        missed = _misses(case, False).get(("normed", 0))
+        assert (missed is not None) == floored
+        assert not floored or missed[0] > missed[1]
     growing = _model("floored_sum", False)
     growing.predicted_rms(SEQ)
     assert FIXED_GROUP_AT_MEAN not in growing.init_stated

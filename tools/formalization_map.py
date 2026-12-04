@@ -1112,10 +1112,11 @@ ASSUMPTION_DISPOSITIONS = {
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "route weights at a typical value": ("approximation, not proved — a route's init moment reads its selected "
-        "weights at 1 / k (normalised: a lower bound, E sum w^2 >= 1 / k) or at the scores' RMS (unnormalised: no "
-        "direction derived)"),
+        "weights at 1 / k (normalised without eps: a lower bound, E sum w^2 >= 1 / k; with eps no direction) or at "
+        "the scores' RMS (unnormalised: no direction derived)"),
     "fixed-group statistic at its mean": ("approximation, not proved — over a fixed-size group the statistic does "
-        "not concentrate; the at-mean reading of the concave m / (m + eps) overestimates by Jensen, its gap not derived"),
+        "not concentrate; the at-mean reading of the concave m / (m + eps) overestimates by Jensen, its gap not "
+        "derived"),
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
@@ -1130,8 +1131,8 @@ ASSUMPTION_DISPOSITIONS = {
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
     "exchangeable normalised group": ("conditional modelling assumption — a LayerNorm over a fixed group reads its "
-        "independent entries exchangeable; centred, they sum to 0, which gives their covariance exactly for identically "
-        "distributed entries"),
+        "independent entries exchangeable; centred, they sum to 0, which gives their covariance exactly for "
+        "identically distributed entries"),
     "fixed normalised group independent": ("approximation, not proved — the first step reads an RMSNorm over a "
         "fixed group of independent zero-mean entries as independent outputs; uncorrelated for sign-symmetric entries, "
         "their squares tied at O(1/n) through the shared statistic"),
@@ -1141,12 +1142,12 @@ ASSUMPTION_DISPOSITIONS = {
     "underived mean read zero": ("approximation, not proved — a mean no rule derives is read zero: a sum drops the "
         "cross term of its summands' means, a LayerNorm's centring the squared mean"),
     "gaussian activation input": ("approximation, not proved — an activation's init moments read each input entry "
-        "as a centred Gaussian at its RMS, exact in the width limit of a CLT sum and for a moment needing only a "
-        "symmetry the input has"),
+        "as a centred Gaussian at its RMS (a derived nonzero mean not read), exact in the width limit of a CLT sum "
+        "and for a moment needing only a symmetry the input has"),
     "jointly gaussian entries": ("approximation, not proved — an activation maps the correlation of entries along "
         "fixed axes by its Mehler map, exact for jointly Gaussian entries"),
-    "uniform sinkhorn entries": ("approximation, not proved — a Sinkhorn whose logits the quadrature does not read is "
-        "read as the uniform matrix 1 / n, a lower bound on its entries' RMS at eps = 0"),
+    "uniform sinkhorn entries": ("approximation, not proved — a Sinkhorn whose logits the quadrature does not read "
+        "is read as the uniform matrix 1 / n, a lower bound on its entries' RMS at eps = 0"),
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).

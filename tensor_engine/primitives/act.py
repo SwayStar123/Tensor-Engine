@@ -568,10 +568,10 @@ _UNDERIVED = object()
 
 GAUSSIAN_INPUT = Stated(
     "gaussian activation input",
-    "an activation's init moments read each input entry as a centred Gaussian at its RMS: exact in the width limit of "
-    "a sum of independent terms over a growing fan-in, and for a moment needing only the sign symmetry the input has "
-    "(relu's mean square of a symmetric law); a skewed, bounded or scale-mixture entry (a normalised fixed group, a "
-    "Sinkhorn) has other moments")
+    "an activation's init moments read each input entry as a centred Gaussian at its RMS, a derived nonzero mean not "
+    "read: exact in the width limit of a sum of independent terms over a growing fan-in, and for a moment needing only "
+    "the sign symmetry the input has (relu's mean square of a symmetric law); an uncentred, skewed, bounded or "
+    "scale-mixture entry (another activation's output, a normalised fixed group, a Sinkhorn) has other moments")
 
 JOINTLY_GAUSSIAN = Stated(
     "jointly gaussian entries",

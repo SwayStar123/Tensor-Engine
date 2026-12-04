@@ -2049,13 +2049,13 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0, dtype=torch.float64)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0,
+                          dtype=torch.float64, state=lambda assumption: None)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
         assert Norm().predict(op, [Moments(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, state=ctx.state)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
     effective = torch.tensor(3.0, requires_grad=True)
