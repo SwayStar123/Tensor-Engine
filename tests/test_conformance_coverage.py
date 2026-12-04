@@ -725,11 +725,14 @@ class _Narrow(nn.Module):
         super().__init__()
         self.embed = nn.Embedding(256, width)
         self.norm = nn.RMSNorm(width)
+        self.up = nn.Linear(width, width // 2 // granularity, bias=False)
+        self.back = nn.Linear(width // 2 // granularity, width, bias=False)
         self.down = nn.Linear(width // 2 // granularity, width, bias=False)
         self.head = nn.Linear(width, 256, bias=False)
 
     def forward(self, idx, x):
-        return self.head(self.norm(self.embed(idx) + self.down(x)))
+        h = self.embed(idx)
+        return self.head(h + self.down(x) + self.back(torch.relu(self.up(self.norm(h)))))
 
 
 @cache
@@ -989,7 +992,7 @@ def test_before_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_incoh
     *_, declared_d = _dense(4, 128)
     premises = tuple(dict.fromkeys(s for cs in declared_d.crossovers.values() for c in cs
                                    if c.tensor in {op.output.name for op in param_uses(declared_d.graph, "w.weight")}
-                                   and c.span is not None for s in c.under))
+                                   and c.span is not None and c.axis == "width" for s in c.under))
     unstated = replace(declared_d, stated=tuple(s for s in declared_d.stated if s not in premises))
     _, branch, checks = _dense_run(4, 128, finite_width.BEFORE, unstated)
     assert set(branch.premises) == set(premises)
