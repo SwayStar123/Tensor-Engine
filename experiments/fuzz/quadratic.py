@@ -174,10 +174,11 @@ def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float
 
 def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,
            mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
-           base_eps: float = BASE_EPS) -> Rendered:
+           base_eps: float = BASE_EPS, base_relative: bool = False) -> Rendered:
     """The engine's group for the quadratic's parameter at ``condition``, at its family's matched-horizon gamma_D
     (`sde.matched_horizon`: the quadratic is built on the family); ``mutant``: a planted extra exponent per rendered
-    quantity ("lr", "eps" or one of `BETAS`). The rules read the groups' base betas (a fixed filter's side)."""
+    quantity ("lr", "eps" or one of `BETAS`). The rules read the groups' base betas (a fixed filter's side);
+    ``base_relative``: ``training``'s ranges are over ``base`` (`Quadratic.training`), which is then their unit."""
     d = derive_for(GRAPH, chain)
     betas = base_betas or class_betas(chain, quad, base.steps)
     rules = parameterize(d, chain, training=training, base_betas=betas)
@@ -189,7 +190,9 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
         rules = parameterize(d, chain)
     model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
                                               ratios(condition, base), {}))
-    groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=betas)
+    unit = base if base_relative else Condition(1, 1)
+    groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=betas,
+                          base_sizes={"batch": base.batch / unit.batch, "tokens": base.tokens / unit.tokens})
     group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
     for quantity, extra in (mutant or {}).items():
         group = _scaled(group, quantity, extra.value(ratios(condition, base)))
@@ -232,7 +235,8 @@ def engine_exponent(chain: Chain, quad: Quadratic, kind: str, base: Condition, q
                     factors=(1, 2, 4), base_relative: bool = False,
                     base_betas: tuple[float, float] | None = None) -> tuple[Fraction | None, str | None]:
     training = quad.training(path(kind, base, factors), base, base_relative)
-    return exponent_along(render(chain, quad, base, base, training, base_betas=base_betas), quantity, kind, None)
+    rendered = render(chain, quad, base, base, training, base_betas=base_betas, base_relative=base_relative)
+    return exponent_along(rendered, quantity, kind, None)
 
 
 def stream_seed(*parts) -> int:

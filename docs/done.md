@@ -2291,8 +2291,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
 - **O10, fixed-memory batch and duration rules (2026-12-02).** A fixed filter's readout reads its filtered first
-  moment's side at the executed filter's exact sums, emitted only where decided (swept ranges, checked at derivation
-  only; betas through `parameterize(base_betas=)`, bound at render; or `noise_dominated()`'s assertion). Noise side:
+  moment's side at the executed filter's exact sums, emitted only where decided (swept ranges, enforced at render;
+  betas through `parameterize(base_betas=)`, bound at render; or `noise_dominated()`'s assertion). Noise side:
   the Newton-Schulz quintic and sphere-normalised steps derive by invariant descent under stated isotropic innovations
   (a counted rank below the fans is refused). Mean side: the drift-only lr ~ B/D, a finite-range reading. Of the
   golden's 2254 underived and 572 violating lines, 68 stay underived (a step reading a second moment of its own: 66

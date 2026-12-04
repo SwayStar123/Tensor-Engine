@@ -1081,7 +1081,8 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`)."""
+        `parameterization.require_branch`), and in the ranges a rule's side was compared over (`Rule.checked_ranges`,
+        in ``scale``'s units)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving))
@@ -1108,7 +1109,7 @@ class Traced:
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
-                            branch_reference=tuned, stock=spec.stock)
+                            branch_reference=tuned, stock=spec.stock, base_sizes=reference)
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero

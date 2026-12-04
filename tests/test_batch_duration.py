@@ -1,6 +1,7 @@
 """Two-moment batch/duration rule."""
 
 import dataclasses
+import json
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -12,7 +13,7 @@ import torch
 
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
-                           derive_for, parameterize)
+                           derive_for, export_rules, load_rules, parameterize)
 from tensor_engine import calculus, sde
 from tensor_engine.assumptions import NORMALISED_DESCENT, ROW_NORMALISED_DESCENT, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
@@ -452,13 +453,59 @@ def test_a_fixed_filter_s_side_binds_the_groups_to_the_betas_it_was_read_at():
 
     def groups(betas):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mean},
-                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=LION, graph=graph,
-                            base_betas=betas)
+                            {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=LION, graph=graph,
+                            base_betas=betas, base_sizes={"batch": 16, "tokens": 4096})
     assert groups((0.9, 0.99))[0]["betas"] == (0.9, 0.99)
     with pytest.raises(ValueError, match="derived at base betas 0.9, 0.99, not at the groups' base_betas"):
         groups((0.9, 0.95))
     with pytest.raises(ValueError, match="base_betas are read by the batch/duration factors only"):
         parameterize(d, LION, base_betas=(0.9, 0.99))
+
+
+def test_a_side_compared_over_ranges_renders_only_inside_them():
+    """`param_groups` places the base build and the build (base size x ratio) in the ranges a rule's side was compared
+    over, on each axis its A/sigma moves along. Lion's mean side over B in [1, 2] refuses 4 B. Muon's over a swept
+    duration with the batch held renders inside the sweep and refuses a moved batch, a build past the sweep (its
+    exported rule too) and a base build outside it or not given. An asserted side, and a base point stated alone
+    (`TrainingScale.moments`: the transferred side asserted), record no range."""
+    graph, unit = mlp(biases=False), {"batch": 1, "tokens": 1}
+
+    def derived(optimizer, betas, ranges, ratio):
+        training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=ratio)
+        d = derive_for(graph, optimizer)
+        return d, training, parameterize(d, optimizer, training=training, base_betas=betas)
+
+    def groups(optimizer, betas, rule, base_sizes=None, **ratios):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                            {"width": 1} | unit | ratios, 0.1, 1e-8, optimizer=optimizer, graph=graph,
+                            base_betas=betas, base_sizes=base_sizes)
+    lion = derived(LION, (0.9, 0.99), (("batch", 1, 2), ("tokens", 1, 1)), 4)[2]["W_h1"]
+    assert lion.checked_ranges == (("batch", 1, 2), ("tokens", 1, 1))
+    assert groups(LION, (0.9, 0.99), lion, unit, batch=2)[0]["lr"] == lion.lr.value({"width": 1, "batch": 2,
+                                                                                    "tokens": 1}, 0.1)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[1, 2\] only, and the build's batch is 4"):
+        groups(LION, (0.9, 0.99), lion, unit, batch=4)
+
+    betas = (0.95, 0.95)
+    d, training, rules = derived(MUON, betas, (("batch", 1, 1), ("tokens", 1, 2)), 0.5)
+    held = rules["W_h1"]
+    assert held.lr.get("tokens") == -1      # the filtered mean's drift-only lr
+    assert groups(MUON, betas, held, unit, tokens=2)[0]["lr"] == held.lr.value({"width": 1, "batch": 1, "tokens": 2},
+                                                                              0.1)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[1, 1\] only, and the build's batch is 2"):
+        groups(MUON, betas, held, unit, batch=2)
+    with pytest.raises(DerivationError, match="the base build's tokens is 4"):
+        groups(MUON, betas, held, {"batch": 1, "tokens": 4})
+    with pytest.raises(DerivationError, match="the base build's batch .`base_sizes`. or the build's ratio to it is not"):
+        groups(MUON, betas, held)
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=MUON, training=training,
+                                                           base_sizes={"width": 32} | unit, base_betas=betas))))
+    assert loaded.rules["W_h1"].checked_ranges == held.checked_ranges
+    with pytest.raises(DerivationError, match="the build's tokens is 4"):
+        groups(MUON, betas, loaded.rules["W_h1"], loaded.base_sizes, tokens=4)
+    based = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=0.1)
+    assert parameterize(d, MUON, training=WEAK)["W_h1"].checked_ranges == ()
+    assert parameterize(derive_for(graph, ADAM), ADAM, training=based)["W_h1"].checked_ranges == ()
 
 
 def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():

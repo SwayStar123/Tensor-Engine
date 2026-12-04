@@ -429,6 +429,7 @@ class TrainingScale:
     mean_gradient: Mono = Mono()   # A; `schedule` reads it at each parameter's own batch and tokens (exposure)
     token_noise: Mono = Mono()
     displacement: Mono = Mono()    # Delta, the distance the run moves the parameter, read like A (exposure)
+    # each axis's sizes over the transfer, in the units `torch_bridge.param_groups`' ``base_sizes`` are given in
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
     regime_change: bool = False
     stationary_response: StationaryResponse | None = None
@@ -523,10 +524,23 @@ class TrainingScale:
             return None, f"{label}: A and noise cross inside the stated axis ranges"
         return (self.mean_gradient if min(signs) > 0 else noise), None
 
+    def _noises(self, batch: Mono, tokens: Mono) -> tuple[Mono, Mono]:
+        """The noise each moment's A is compared with: the run's (a) and one step's (b)."""
+        return tuple(SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=axis)[0] for axis in (tokens, batch))
+
+    def checked_ranges(self, *, batch: Mono = B, tokens: Mono = D) -> tuple[tuple[str, float, float], ...]:
+        """The stated ranges its sides are compared over (`_dominant`): those of the axes a stated A/sigma moves
+        along, where one of them sweeps. Ranges of one point state the base only (`moments`)."""
+        if self.mean_noise_ratio is None:
+            return ()
+        moved = {axis for noise in self._noises(batch, tokens)
+                 for axis, power in (self.mean_gradient - noise).powers if power}
+        ranges = tuple(stated for stated in self.axis_ranges if stated[0] in moved)
+        return ranges if any(low < high for _, low, high in ranges) else ()
+
     def moments(self, *, batch: Mono = B, tokens: Mono = D,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
-        noise_a = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=tokens)[0]
-        noise_b = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=batch)[0]
+        noise_a, noise_b = self._noises(batch, tokens)
         a, error_a = self._dominant("first moment a", noise_a)
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
@@ -592,6 +606,8 @@ class ScheduleExponents:
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
     assumes: tuple[Stated, ...] = field(repr=False)
     decided: tuple[Decided, ...] = field(default=(), repr=False)    # obligations decided at this use, under a guard
+    # the ranges its sides were compared over (`TrainingScale.checked_ranges`), enforced at render
+    checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), repr=False)
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
@@ -1066,7 +1082,7 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
         mean = None if error else side == scale.mean_gradient
         decided = (f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at the corners of the stated "
                    "ranges only (an axis with a one-point range is held there: no transfer along it is checked); "
-                   "a build outside them is not checked, here or at render")
+                   "a build outside them is refused at render (`torch_bridge.param_groups`)")
         if not error and not any(low < high and moves.get(axis) for axis, low, high in scale.axis_ranges):
             mean, error = None, ("filtered first moment: its side is checked at one point only (every range its "
                                  "A/sigma moves along is one point); state the ranges the transfer covers "
@@ -1623,8 +1639,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              step_diffusion=step_diffusion,
-                             assumes=tuple(assumptions), decided=tuple(decided), response_source=response_source,
-                             corrector_status=scale.corrector_status,
+                             assumes=tuple(assumptions), decided=tuple(decided),
+                             checked_ranges=scale.checked_ranges(batch=batch, tokens=tokens),
+                             response_source=response_source, corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"
                              if memory is MemoryClass.SLOW else None)

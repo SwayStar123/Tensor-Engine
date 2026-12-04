@@ -78,26 +78,28 @@ def _clocked(rule_change: dict | None = None, **change):
     graph, rule = _ranged(HORIZON)
     rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
-            "optimizer": HORIZON, "graph": graph} | change
+            "optimizer": HORIZON, "graph": graph, "base_sizes": {"batch": 16, "tokens": 16384}} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
 
 
-def _sided(base_betas: tuple[float, float]):
-    """Groups of W_h1 under Lion, its rule derived at base betas (0.9, 0.99), rendered at ``base_betas``."""
+def _sided(base_betas: tuple[float, float] = (0.9, 0.99), batch: float = 2):
+    """Groups of W_h1 under Lion, its rule derived at base betas (0.9, 0.99) with its side compared over batch in
+    [16, 64], rendered at ``base_betas`` and ``batch`` times the base build's 16."""
     graph = mlp(biases=False)
     training = replace(ranged(Mono.of(tokens="-1/2")), mean_noise_ratio=0.5)
     rule = parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                        {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=LION, graph=graph,
-                        base_betas=base_betas)
+                        {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=LION, graph=graph,
+                        base_betas=base_betas, base_sizes={"batch": 16, "tokens": 4096})
 
 
 def _coupled(base_weight_decay: float):
     graph, rule = _ranged(COUPLED)
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                        {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=COUPLED, graph=graph,
-                        base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
+                        {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=COUPLED, graph=graph,
+                        base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99),
+                        base_sizes={"batch": 16, "tokens": 4096})
 
 
 # a param_groups fault: (rule change, call change, what it raises)
@@ -108,7 +110,7 @@ GROUP_FAULTS = {
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
-    "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
+    "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 0.25}}, DerivationError),
     "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
     "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
 }
@@ -252,7 +254,8 @@ def _verification(level: str, undetermined: bool = False, **found):
 PLANTS = {
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
-        Plant(fault=lambda: _sided((0.9, 0.95)), clean=lambda: _sided((0.9, 0.99)), raises=ValueError),
+        Plant(fault=lambda: _sided((0.9, 0.95)), clean=_sided, raises=ValueError),
+        Plant(fault=lambda: _sided(batch=8), clean=_sided, raises=DerivationError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)

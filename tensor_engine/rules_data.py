@@ -28,7 +28,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -132,6 +132,15 @@ def _load_decided(item, where: str) -> Decided:
     if not isinstance(item, Mapping) or set(item) != {"name", "outcome", "reason"}:
         raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}}")
     return Decided(item["name"], item["outcome"], item["reason"])
+
+
+def _load_checked_ranges(items, where: str) -> tuple[tuple[str, float, float], ...]:
+    def valid(item):
+        return (isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
+                and all(type(bound) in (int, float) for bound in item[1:]) and 0 < item[1] <= item[2])
+    if not isinstance(items, list) or not all(map(valid, items)):
+        raise ValueError(f"{where}: each checked range is [axis, low, high] with 0 < low <= high")
+    return tuple(map(tuple, items))
 
 
 def _rational(value, field: str) -> Fraction:
@@ -487,8 +496,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
-                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
-    """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
+                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None,
+                 base_betas: tuple[float, float] | None = None) -> dict:
+    """Rules must match the rendering options (``base_betas``: `parameterize`'s). Provenance re-derives each alternative; O(1) constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
@@ -498,7 +508,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base_betas=base_betas)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -559,6 +569,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
             "decided": [_decided(item) for item in rule.decided],
+            "checked_ranges": [list(stated) for stated in rule.checked_ranges],
             "premises": [_stated(item) for item in rule.qualified_by],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
@@ -858,6 +869,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             values["one_minus_beta2"], assumes=assumes,
                             decided=tuple(_load_decided(item, f"{name}.decided[{i}]")
                                           for i, item in enumerate(parameter["decided"])),
+                            checked_ranges=_load_checked_ranges(parameter["checked_ranges"], f"{name}.checked_ranges"),
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],

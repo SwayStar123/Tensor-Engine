@@ -224,9 +224,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - a general (Kronecker) covariance for the quintic: isotropy is stated, O17(b)'s law (#540) has not landed;
     - a second moment of its own inside a sphere (HyperP's AdamH, 66 golden rows), NorMuon / AdaMuon hybrids, tangent
       steps, fixed-scale wrappers of Muon (`Wrapper` forwards no declaration);
-    - the stated ranges decide a side (the filtered one; the per-step one even at a one-point range, every
-      optimizer) but are not enforced at render: `axis_ranges` are in the scale's own units, `param_groups` ratios
-      relative to the base build. Declare the units, record the ranges on the rule, refuse a build outside them;
+    - ranges of one point state the base only: the per-step side there is asserted for the transfer (master's
+      convention, every optimizer), so no range is enforced at render;
     - `Orthogonal` accepts a momentum outside [0, 1).
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
     ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a

@@ -256,6 +256,8 @@ class Rule:
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
+    # the ranges its schedule's sides were compared over (`sde.TrainingScale.checked_ranges`), enforced at render
+    checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
@@ -540,7 +542,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
-                           decided=decided,
+                           decided=decided, checked_ranges=() if extra is None else extra.checked_ranges,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,

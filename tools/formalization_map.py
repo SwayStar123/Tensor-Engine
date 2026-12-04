@@ -420,7 +420,7 @@ ASSUMPTION_DISPOSITIONS = {
                                         "decided exactly at the stated corners of a swept range from its sums S1, "
                                         "S2, by the per-step side where the lift cannot move it, or by the caller's "
                                         "assertion; else undecided (refused); a build outside the ranges is "
-                                        "not checked at render"),
+                                        "refused at render (`torch_bridge.outside_checked`)"),
     "base betas read": "decided, never stated (`Rule.decided`) — a rule derived with base betas is bound to them; "
                        "`torch_bridge.param_groups` refuses others",
     "isotropic Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with covariance "
