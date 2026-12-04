@@ -1147,7 +1147,11 @@ _MOVES = {"resize": lambda h: h.untyped_storage().resize_(h.untyped_storage().nb
           "set_view": lambda h: torch.empty(0).set_(h.untyped_storage(), 0, (3, 4)).mul_(1),
           "set_grown": lambda h: torch.empty(0).set_(h.untyped_storage(), 0, (4108,)),
           "byteswap": lambda h: h.untyped_storage().byteswap(torch.float32),
-          "numpy": lambda h: h.numpy().__setitem__(slice(None), 7), "data_set": lambda h: setattr(h, "data", h + 1)}
+          "numpy": lambda h: h.numpy().__setitem__(slice(None), 7), "data_set": lambda h: setattr(h, "data", h + 1),
+          "cuda_array": lambda h: getattr(h, "__cuda_array_interface__", None)}    # raises on the CPU, after the call
+
+
+_SHOWN = {"shown": lambda h: (str(h), h.tolist(), h[0, 0].item())}    # hands no memory out
 
 
 class _Mover(nn.Module):
@@ -1160,7 +1164,7 @@ class _Mover(nn.Module):
 
     def forward(self, h):
         if self.mode is not None:
-            _MOVES[self.mode](h)
+            {**_MOVES, **_SHOWN}[self.mode](h)
         if self.written:
             h.mul_(2)
         return h * 1
@@ -1176,18 +1180,19 @@ class _Moved(nn.Module):
 
 
 @pytest.mark.parametrize("written", [False, True])
-@pytest.mark.parametrize("mode", [None, *_MOVES])
+@pytest.mark.parametrize("mode", [None, "shown", *_MOVES])
 def test_a_value_whose_storage_moves_is_unread(mode, written):
     """Reviewer's cases: a storage resized (to another address) after the value was taken ended its log there, so a
     write after was unseen: a move is a use where the storage was; and an op making an empty tensor of it nonempty
     again was logged as allocating it, as was one setting a tensor to it, and a storage it set grown; a move on another
-    thread; and memory handed to NumPy or replaced (``.data``). Each changes or moves it by itself."""
+    thread; and memory handed to NumPy or CUDA arrays, or replaced (``.data``). Each changes or moves it by itself; a
+value shown, listed or taken as a number is no change."""
     model, x = _Moved(None, False), torch.randn(3, 4)
     found = _found(model, x, {"keep"}, leaves=(_Mover,))
     model.mover.mode, model.mover.written = mode, written    # after the trace, which compiles some of them
     with torch.no_grad(), observed(found) as forward:
         model(x)
-    assert ("keep" in forward.values) == (mode is None and not written), forward.unread
+    assert ("keep" in forward.values) == (mode in (None, "shown") and not written), forward.unread
 
 
 def test_one_observed_forward_at_a_time():

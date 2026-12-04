@@ -9,9 +9,10 @@ a known dtype (`OWN`, `PROMOTED`, pointwise ops, `INTO`). Anything else leaves i
 kernel rounding inside (TF32, BF16: `_reduced`), a tensor with no storage of its own, a value written in place or read
 two ways, a cast chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a
 chain of whole views and copies made of it (`_made_of`), or the forward's calls at a site its value passes through
-differing from the trace's (in order, with arguments, layouts and producing calls). The forward runs on the observing
-thread (another thread's ops are not seen: modules run on one refuse every value) and changes memory through torch
-(memory handed out, `ESCAPES`, refuses every value; a raw pointer's writes are not seen)."""
+differing from the trace's (in order, with arguments, layouts and producing calls); and every value, where modules run
+on another thread or memory is handed out of dispatch (`ESCAPES`). Assumed, not seen: the forward's ops run on the
+observing thread with torch functions enabled (a plain thread's, or one under ``DisableTorchFunction``, are not seen),
+and no memory handed out before it or through ``to_dlpack``, nor a raw pointer, is written during it."""
 from __future__ import annotations
 
 import functools
@@ -98,15 +99,18 @@ class Observation:
     executors: Collection[str]          # modules whose forward runs other code than the trace's
 
 
-ESCAPES = {torch.Tensor.numpy, torch.Tensor.__array__, torch.Tensor.__dlpack__, torch.Tensor.data.__set__}
-"""Torch functions handing a tensor's memory to code outside dispatch, or giving it other memory (``.data =``)."""
+ESCAPES = {torch.Tensor.numpy: "numpy", torch.Tensor.__array__: "__array__", torch.Tensor.__dlpack__: "__dlpack__",
+           torch.Tensor.__cuda_array_interface__.__get__: "__cuda_array_interface__",
+           torch.Tensor.data.__set__: ".data ="}
+"""Torch functions handing a tensor's memory to code outside dispatch, or giving it other memory: their names."""
 
 
 class _Calls(TorchFunctionMode):
     """Within it, each torch function or method the code calls outside an observed call or another's hook
     (``inside``: how many are running), by its node of the trace being run (``node``), else its call site, in order:
     the function and its arguments flattened (sequences, mappings, slices opened), each tensor as its shape, strides
-    and the call made it (a logged call by key and index, an observed call by its point, `mark`; None: neither)."""
+    and the call made it (a logged call by key and index, an observed call by its point, `mark`; None: neither); and,
+    anywhere, the `ESCAPES` called (``escaped``) and the threads module hooks ran on (``threads``)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -132,7 +136,7 @@ class _Calls(TorchFunctionMode):
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
         if func in ESCAPES:
-            self.escaped.add(func.__name__)
+            self.escaped.add(ESCAPES[func])
         leaves = None if self.inside else self.leaves((args, kwargs))    # as passed: an in-place call relays them
         out = func(*args, **kwargs)
         if leaves is not None:
