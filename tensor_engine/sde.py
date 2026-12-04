@@ -998,8 +998,8 @@ def _filter_sums(data: TransformRuleData, betas) -> tuple[Fraction, Fraction] | 
 
 
 def _dc_gain_positive(data: TransformRuleData) -> bool:
-    """Whether the readout filter's DC gain is certified positive at every base beta (`symbolic_betas.lead` on the
-    open unit box)."""
+    """Whether the readout filter's DC gain is certified positive at every base beta in (0, 1) (`symbolic_betas.lead` on
+    the open unit box)."""
     try:
         gain = lead(as_gaps(data.momentum_filter(Gaps.betas()).dc_gain), (0, 0))
     except (UnsupportedMeasurementError, NotEvaluated):

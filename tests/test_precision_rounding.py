@@ -147,7 +147,7 @@ B, D = Mono.of(batch=1), Mono.of(tokens=1)
     (Elementwise(), WEAK, (B - D) / 2), (Elementwise(memory_class="hybrid"), WEAK, (B - D) / 2),
     # centred fixed response of degree 0: Gamma = 0, so lr = (B - D)/2
     (Elementwise(memory_class="fixed"), CENTRED, (B - D) / 2),
-    # Lion's filter lifts A/sigma, so its noise side is asserted: a one-point ratio does not decide it
+    # Lion's filter lifts A/sigma and a ratio stated at one point checks no transfer: its noise side is asserted
     (Elementwise(power=1, damped=False, memory_class="fixed"),
      replace(CENTRED, mean_noise_ratio=None, noise_asserted=True), (B - D) / 2)])
 def test_step_diffusion_hand_derived(transform, scale, diffusion):
