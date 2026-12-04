@@ -5,7 +5,6 @@ Every expectation is the engine's prediction against the executed `GraphModel`, 
 (`tests.bands.mean_rel`, Bonferroni over the tensors compared)."""
 import itertools
 import math
-from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -18,14 +17,17 @@ from tensor_engine.along import UNDERIVED_MEAN, Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.act import GAUSSIAN_INPUT
+from tensor_engine.primitives import norm, of
+from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN, Act
+from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives import norm
-from tensor_engine.primitives.base import Moments
-from tensor_engine.primitives.mix import ORTHOGONAL_TERMS, STREAM_MOMENTS, Mix
+from tensor_engine.primitives.mix import STREAM_MOMENTS, Mix
+from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
 from tensor_engine.primitives.reshape import Reshape, _function_of
+from tensor_engine.primitives.route import TYPICAL_ROUTE_WEIGHTS
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
+from tensor_engine.provenance import count_grows
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
 from tests.cached import cache
@@ -212,11 +214,11 @@ def _carved(consumer: str) -> Graph:
     return g
 
 
-def _routed(values: str) -> Graph:
-    """Normalised top-2 of 4 sigmoid scores over fixed members: ``values`` "copies" (the embedding's: the output is the
-    embedding) or "fresh" (a fresh map's)."""
+def _routed(values: str, top: int = 2) -> Graph:
+    """Normalised top-``top`` of 4 sigmoid scores over fixed members: ``values`` "copies" (the embedding's: the output
+    is the embedding) or "fresh" (a fresh map's)."""
     g = Graph()
-    vocab, d, n, k = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("k", base_size=2)
+    vocab, d, n, k = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4), g.dim("k", base_size=top)
     e = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(e, "ln", gain=False)
     scores = g.act(g.linear(x, (n,), "W_router"), "sigmoid", name="scores")
@@ -255,6 +257,17 @@ def _folded() -> Graph:
     return g
 
 
+def _fixed_norm(kind: str, eps: float) -> Graph:
+    """A norm of ``kind`` ("clamp": a clamped l2 one) with ``eps`` over the fixed n of a fresh map's entries."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    y = g.norm(g.linear(x, (d, n), "W"), "normed", gain=False, kind="l2" if kind == "clamp" else kind, over=(n,),
+               eps=eps, clamp=kind == "clamp")
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 # name: (graph, base sizes, ratios, blocks per stream)
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {"width": 1.0}, {}),
@@ -289,8 +302,11 @@ CASES = {
     "carved_layernorm": (lambda: _carved("layernorm"), BASE | {"d": 16, "k": 4, "c": 8, "c2": 8}, {"width": 1.0}, {}),
     "carved_sinkhorn": (lambda: _carved("sinkhorn"), BASE | {"k": 16, "c": 16, "c2": 16}, {"width": 1.0}, {}),
     "folded_read": (_folded, BASE, {"width": 1.0}, {}),
+    **{f"fixed_{kind}_{eps:g}": (lambda kind=kind, eps=eps: _fixed_norm(kind, eps), BASE, {"width": 1.0}, {})
+       for kind in ("rms", "layer", "l2", "clamp") for eps in (0.0, 1.0)},
     **{f"routed_{values}": (lambda values=values: _routed(values), BASE | {"k": 2}, {"width": 1.0}, {})
        for values in ("copies", "fresh")},
+    "routed_single": (lambda: _routed("fresh", 1), BASE | {"k": 1}, {"width": 1.0}, {}),
     **{f"unread_{kind}": (lambda kind=kind: _centred_unread(kind), BASE | {"n": 2 if kind == "paired" else 4, "one": 1},
                           {"width": 1.0}, {}) for kind in ("dropped", "paired", "shares")},
 }
@@ -300,6 +316,18 @@ STACKS = (*STREAMS, "attnres")
 EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection", "gates_sum", "shifted_sum",
          "negated_sum", "floored_sum", "centred_copies", "noisy_copies", "square_normed",
          "square_rows", "carved_sinkhorn")
+
+
+def nonlinear(graph: Graph) -> bool:
+    """Whether ``graph`` has an activation that does not return its input unchanged (`GAUSSIAN_INPUT`)."""
+    return any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in graph.ops)
+
+
+def floored_fixed_group(graph: Graph, predicted: dict) -> bool:
+    """Whether a norm with eps over a fixed-size group reads an input of nonzero ``predicted`` RMS
+    (`FIXED_GROUP_AT_MEAN`)."""
+    return any(op.kind == "norm" and of(op).floored(op) and not count_grows(op.attrs["over"].size)
+               and any(predicted[op.inputs[0].name]) for op in graph.ops)
 
 
 @cache
@@ -370,7 +398,7 @@ def test_a_stack_s_unit_gauge_pass_states_what_its_op_constants_read(case):
     kinds = {op.kind for op in model.graph.ops}
     assert (STREAM_MOMENTS in stated) == ("mix" in kinds)
     assert (SINKHORN_QUADRATURE in stated) == ("sinkhorn" in kinds)
-    assert (GAUSSIAN_INPUT in stated) == _nonlinear(model.graph)
+    assert (GAUSSIAN_INPUT in stated) == nonlinear(model.graph)
 
 
 def _reads(case: str) -> set:
@@ -462,25 +490,24 @@ def test_a_sum_with_a_summand_of_underived_mean_states_its_orthogonal_reading():
     assert ("sum", 0) in _misses("dropped_sum", False)
 
 
-def _nonlinear(graph: Graph) -> bool:
-    """Whether ``graph`` has an activation that does not return its input unchanged."""
-    return any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in graph.ops)
-
-
-def test_an_activation_of_correlated_entries_states_its_gaussian_reading():
+def test_an_activation_of_correlated_entries_states_its_joint_gaussian_reading():
     """gelu of a LayerNorm over two entries (bounded, summing to 0) reads them jointly Gaussian, stated
-    (`GAUSSIAN_INPUT`): the read of copies it weights misses the executed model."""
+    (`JOINTLY_GAUSSIAN`): the read of copies it weights misses the executed model. A sigmoid of a fresh map's
+    independent entries states only its marginal reading (`GAUSSIAN_INPUT`)."""
     model = _model("bounded_read", False)
     model.predicted_rms(SEQ)
-    assert GAUSSIAN_INPUT in model.init_stated
+    assert JOINTLY_GAUSSIAN in model.init_stated
     assert ("read", 0) in _misses("bounded_read", False)
+    independent = _model("gated_read", False)
+    independent.predicted_rms(SEQ)
+    assert GAUSSIAN_INPUT in independent.init_stated and JOINTLY_GAUSSIAN not in independent.init_stated
 
 
 @pytest.mark.parametrize("case", ["gated_read", "flipped_read", "linear_read", "centred_read"])
 def test_a_pass_states_the_gaussian_input_reading_exactly_where_a_nonlinear_activation_is(case):
     model = _model(case, False)
     model.predicted_rms(SEQ)
-    assert (GAUSSIAN_INPUT in model.init_stated) == _nonlinear(model.graph)
+    assert (GAUSSIAN_INPUT in model.init_stated) == nonlinear(model.graph)
 
 
 def test_an_odd_activation_of_skewed_centred_entries_derives_no_mean(monkeypatch):
@@ -490,7 +517,8 @@ def test_an_odd_activation_of_skewed_centred_entries_derives_no_mean(monkeypatch
     mean is a derived zero and the read derives."""
     with pytest.raises(DerivationError, match="read: mix reads the entries of copies along n as uncorrelated"):
         _model("skewed_odd_read", False).predicted_rms(SEQ)
-    assert _model("symmetric_odd_read", False).predicted_rms(SEQ)["read"]
+    # the gate reads its LayerNorm's entries (on a sphere of fixed radius, not Gaussian) as Gaussian (`GAUSSIAN_INPUT`)
+    assert _misses("symmetric_odd_read", False).keys() == {("gate", 0)}
     monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
     assert ("read", 0) in _misses("skewed_odd_read", False)
 
@@ -500,16 +528,16 @@ def test_a_negated_read_s_rms_is_positive():
     assert predicted > 0 and not _misses("negated_read", False)
 
 
-def test_an_orthogonal_read_of_operands_with_derived_means_states_it():
-    """Its cross term of the means is dropped (`ORTHOGONAL_TERMS`); with zero-mean weights there is none. A pass
+def test_an_orthogonal_read_of_operands_with_derived_means_is_refused():
+    """Their cross term, over (over - 1) (E w E x)^2, is not dropped; with zero-mean weights there is none. A pass
     reaches this branch only past the refusal of values that may share a mean (`GraphModel._along_refusal`), so the
     rule is called on such moments directly."""
     model = _model("negated_read", False)
     op = model.graph.tensors["read"].producer
-    for weights, stated in ((Along(0.9), True), (Along(0.0), False)):
-        ctx = replace(model.ctx, stated={})
-        Mix().predict(op, [Moments(0.5, 0.0, weights), Moments(1.0, 0.0, Along(0.5))], ctx)
-        assert (ORTHOGONAL_TERMS in ctx.stated) == stated
+    values = Moments(1.0, 0.0, Along(0.5))
+    with pytest.raises(DerivationError, match="read: its operands' derived nonzero means give its terms a cross term"):
+        Mix().predict(op, [Moments(0.5, 0.0, Along(0.9)), values], model.ctx)
+    assert Mix().predict(op, [Moments(0.5, 0.0, Along(0.0)), values], model.ctx)[0] > 0
 
 
 def test_independent_zero_mean_weights_carry_any_values():
@@ -554,11 +582,9 @@ def test_a_sinkhorn_whose_logits_the_quadrature_does_not_read_is_stated_uniform(
 
 
 def test_a_square_map_s_repeated_axis_is_told_apart_by_position():
-    """A LayerNorm over the last n of an (n, n) map centres each row apart (its read misses as one group of n^2), and a
-    bias over the last n is one draw along the first (its read misses as independent draws): `square_normed` and
-    `square_biased` meet the executed reads (`test_predicted_init_moments_match_the_executed_model`); here the
-    LayerNorm over the last n of row copies: one row's centring, not exact copies' zero."""
-    assert not _misses("square_rows", False)
+    """A LayerNorm over the last n of an (n, n) map centres each row apart (`square_normed`, `square_rows` in `EXACT`)
+    and a bias over the last n is one draw along the first (`square_biased`, the next test); here the LayerNorm over
+    the last n of row copies is one row's centring, not exact copies' zero."""
     assert _model("square_rows", False).predicted_rms(SEQ)["centred"][0] > 0
 
 
@@ -570,9 +596,18 @@ def test_a_bias_over_a_square_map_s_last_axis_is_one_draw_along_the_first():
     assert band < SHARED_DRAW and abs(draws.mean() / predicted - 1) <= band
 
 
-def test_a_route_over_fresh_members_derives():
-    """Its values independent along the members: nothing is refused (its weights' uniform reading is the route's)."""
-    assert _model("routed_fresh", False).predicted_rms(SEQ)["routed"][0] > 0
+def test_a_route_s_typical_weights_are_stated_where_they_are_a_reading():
+    """Over fresh members (independent along them, nothing refused) normalised top-2 weights read 1 / k each, stated
+    (`TYPICAL_ROUTE_WEIGHTS`): a lower bound (E sum w^2 >= 1 / k) the executed route exceeds. One normalised weight is
+    1: nothing stated, and the route matches."""
+    model = _model("routed_fresh", False)
+    model.predicted_rms(SEQ)
+    assert TYPICAL_ROUTE_WEIGHTS in model.init_stated
+    predicted, executed, _ = _misses("routed_fresh", False)[("routed", 0)]
+    assert executed > predicted
+    single = _model("routed_single", False)
+    single.predicted_rms(SEQ)
+    assert TYPICAL_ROUTE_WEIGHTS not in single.init_stated and not _misses("routed_single", False)
 
 
 def test_a_sinkhorn_of_logits_with_a_bias_shared_along_rows_is_stated_uniform():
@@ -657,3 +692,28 @@ def test_a_regroup_s_coordinate_is_a_function_of_given_axes_exactly_where_it_is(
                 function = len(np.unique(key * targets[k] + target[k])) == len(np.unique(key))
                 chosen = [j == k for j in range(len(targets))]
                 assert _function_of(targets, chosen, sources, given) == function, (targets, k, sources, given)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2", "clamp"])
+def test_a_fixed_group_s_statistic_read_at_its_mean_is_stated_where_eps_enters(kind):
+    """With eps (1, the entries' mean square) the output's mean square reads m / (m + eps) at E m (`FIXED_GROUP_AT_MEAN`)
+    and misses the executed norm; at eps 0 (h is 1) nothing is stated and it matches; over the growing d (the floored
+    LayerNorm, eps its centred mean square) nothing is stated either."""
+    for eps in (1.0, 0.0):
+        case = f"fixed_{kind}_{eps:g}"
+        model = _model(case, False)
+        floored = floored_fixed_group(model.graph, model.predicted_rms(SEQ))
+        assert floored == (eps > 0)
+        assert (FIXED_GROUP_AT_MEAN in model.init_stated) == floored
+        assert (("normed", 0) in _misses(case, False)) == floored
+    growing = _model("floored_sum", False)
+    growing.predicted_rms(SEQ)
+    assert FIXED_GROUP_AT_MEAN not in growing.init_stated
+
+
+def test_a_unit_constant_of_a_nan_prediction_is_refused(monkeypatch):
+    """No builder graph reaches it (an activation of probabilities refuses its NaN input first), so the activations'
+    rule is made to predict NaN: the unit constant is refused, not left at 1."""
+    monkeypatch.setattr(Act, "predict", lambda self, op, xs, ctx: Moments(math.nan, 0.0))
+    with pytest.raises(DerivationError, match="its unit constant needs a unit-scale RMS"):
+        _model("gated_read", True)

@@ -16,7 +16,6 @@ from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers, _load_check_parameters, _record,
                                     _run_check_graph, _symbolic_trace, trace)
 from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
-from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.base import stored_std
@@ -26,6 +25,7 @@ from tensor_engine.setup_plan import Multipliers, setup_plan
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
+from tests.test_init_along import nonlinear
 
 BETAS, LR, EPS, DECAY = (0.9, 0.95), 1e-2, 1e-8, 0.1
 
@@ -191,9 +191,8 @@ def test_a_plan_states_what_its_op_constants_assume(case, assumed):
     build, _, _, _, scale, seq_len = CASES[case]
     plan = setup_plan(traced, build(scale), rules, scale,
                       multipliers=Multipliers(dict(d.factors), factor_branches(d), d, seq_len))
-    nonlinear = any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in traced.graph.ops)
     assert {STREAM_MOMENTS, SINKHORN_QUADRATURE, GAUSSIAN_INPUT} & set(plan.stated) == assumed | (
-        {GAUSSIAN_INPUT} if nonlinear else set())
+        {GAUSSIAN_INPUT} if nonlinear(traced.graph) else set())
 
 
 @pytest.mark.parametrize("case", ["gpt_tied", "swiglu"])

@@ -1111,6 +1111,11 @@ ASSUMPTION_DISPOSITIONS = {
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
+    "route weights at a typical value": ("approximation, not proved — a route's init moment reads its selected "
+        "weights at 1 / k (normalised: a lower bound, E sum w^2 >= 1 / k) or at the scores' RMS (unnormalised: no "
+        "direction derived)"),
+    "fixed-group statistic at its mean": ("approximation, not proved — over a fixed-size group the statistic does "
+        "not concentrate; the at-mean reading of the concave m / (m + eps) overestimates by Jensen, its gap not derived"),
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
@@ -1136,8 +1141,10 @@ ASSUMPTION_DISPOSITIONS = {
     "underived mean read zero": ("approximation, not proved — a mean no rule derives is read zero: a sum drops the "
         "cross term of its summands' means, a LayerNorm's centring the squared mean"),
     "gaussian activation input": ("approximation, not proved — an activation's init moments read each input entry "
-        "as a centred Gaussian at its RMS and correlated entries along fixed axes as jointly Gaussian (its Mehler "
-        "map), exact in the width limit of a CLT sum and for a moment needing only a symmetry the input has"),
+        "as a centred Gaussian at its RMS, exact in the width limit of a CLT sum and for a moment needing only a "
+        "symmetry the input has"),
+    "jointly gaussian entries": ("approximation, not proved — an activation maps the correlation of entries along "
+        "fixed axes by its Mehler map, exact for jointly Gaussian entries"),
     "uniform sinkhorn entries": ("approximation, not proved — a Sinkhorn whose logits the quadrature does not read is "
         "read as the uniform matrix 1 / n, a lower bound on its entries' RMS at eps = 0"),
 }

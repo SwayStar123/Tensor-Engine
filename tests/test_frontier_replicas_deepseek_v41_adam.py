@@ -9,12 +9,12 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Exposure, Mono, TrainingScale, derive_for, export_rules
-from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.attend import Attend
 from tensor_engine.primitives.mix import STREAM_MOMENTS
+from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
 from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
@@ -25,6 +25,7 @@ from experiments.models.frontier import loaded_buffers
 from tests import bands
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, registry, rules, traced
+from tests.test_init_along import floored_fixed_group
 
 
 shared.define_tests(globals())
@@ -73,8 +74,8 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     for name in attends | topk:
         del model.unpredicted[name]
     predicted = model.predicted_rms(rep.seq)
-    nonlinear = any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in graph.ops)
-    assert set(model.init_stated) == {STREAM_MOMENTS, SINKHORN_QUADRATURE} | ({GAUSSIAN_INPUT} if nonlinear else set())
+    assert set(model.init_stated) == {STREAM_MOMENTS, SINKHORN_QUADRATURE, GAUSSIAN_INPUT} | (
+        {FIXED_GROUP_AT_MEAN} if floored_fixed_group(graph, predicted) else set())
     probabilities = {name for name, layers in predicted.items() if math.isnan(layers[0])}
     assert probabilities == {op.output.name for op in graph.ops if op.kind in ("softmax", "sink_softmax")}
     assert predicted.keys() == executed.keys()

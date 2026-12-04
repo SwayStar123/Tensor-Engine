@@ -1,6 +1,6 @@
 """Plants of the init moments along fixed axes (`Moments.along`): a read of streams whose second moments along the
-summed axis are not derived (an odd activation's mean included), a hyper-residual over fixed-size features, the
-Sinkhorn quadrature and a LayerNorm's centred mean square and groups."""
+summed axis are not derived (an odd activation's mean included), an orthogonal read of operands with derived means, a
+hyper-residual over fixed-size features, the Sinkhorn quadrature and a LayerNorm's centred mean square and groups."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -13,6 +13,7 @@ from tensor_engine.along import Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.hyper_residual import HyperResidual
+from tensor_engine.primitives.mix import Mix
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives.norm import _init_statistic, _same_group
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -44,6 +45,12 @@ def _odd_read_refusal(case: str):
     with mock.patch.object(GraphModel, "_along_refusal", waived):
         model.predicted_rms(SEQ)
     return model._along_refusal(*seen["read"])
+
+
+def _orthogonal_read(weights: Along):
+    """`Mix.predict` at the negated read of a fresh map's entries, its weights ``weights`` and values of mean 0.5."""
+    model, op = _op("negated_read", "mix")
+    return Mix().predict(op, [Moments(0.5, 0.0, weights), Moments(1.0, 0.0, Along(0.5))], model.ctx)
 
 
 @cache
@@ -89,6 +96,9 @@ PLANTS = {
         Plant(lambda: _odd_read_refusal("skewed_odd_read"), lambda: _odd_read_refusal("symmetric_odd_read"))),
     "tensor_engine.primitives.hyper_residual:HyperResidual.predict": guards(
         _hyper, ("hyper_residual",), [("fixed_features",)], raises=DerivationError),
+    # an orthogonal read of operands with derived nonzero means (their cross term)
+    "tensor_engine.primitives.mix:Mix.predict": guards(_orthogonal_read, (Along(0.0),), [(Along(0.9),)],
+                                                      raises=DerivationError),
     "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": Plant(lambda: _sinkhorn_unread(None),
                                                                lambda: _sinkhorn_unread(Along(0.0))),
     # a spread the mean ratio's rounding does not resolve; correlated entries in more than one group
