@@ -42,12 +42,12 @@ def _scoped():
 
 
 def _at(ids: int) -> EffectivePositions:
-    """A P_eff scoped to ``ids`` ids at the norm case's 128 uses per step."""
+    """A P_eff scoped to ``ids`` ids at the raw case's 128 uses per step."""
     return EffectivePositions(0.01, (SIGN_LAW,), scope=IdScope(ids, 128))
 
 
 def _misses(ids: int, sign: bool = False):
-    """`misses` of a P_eff scoped to ``ids`` ids (``sign``: of its `SignAction`) for the norm case's read W."""
+    """`misses` of a P_eff scoped to ``ids`` ids (``sign``: of its `SignAction`) for the raw case's read W."""
     d = _scoped()
     law = fw.SignAction(_at(ids)) if sign else _at(ids)
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))

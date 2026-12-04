@@ -535,6 +535,7 @@ def test_the_release_dense_model_places_no_collision_meeting_at_a_finite_width()
     by_read = fw.declare(r.derivation, ADAM, {deep: declared(60.0, "a test's per-read P_eff")}, **SIGN)
     by_span = {c for found in by_read.crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in by_span if c.exact} == {deep}
+    assert {c.tensor for c in by_span if not c.exact} == {c.tensor for c in laws} - {deep}     # not named: undetermined
 
 
 SCOPES = ("raw", "norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
@@ -809,9 +810,9 @@ def test_the_dense_llamas_block_zero_qkv_read_t_with_distinct_ids_and_their_coll
 
 def test_an_id_law_past_a_norm_is_the_width_limits_count():
     """Two distinct rows at fan 2 through an RMSNorm (eps 0: rows on the circle of radius sqrt 2), cotangent (1, 1):
-    the uses' mean squared sign response is 2 (quadrature over both angles), where the Gaussian sign law at
-    P_eff = T = 2 gives 2 + 2/pi. So past a norm (not linear in its input) distinct ids' T and the collision count are limits, no
-    span (`effective_positions._limited`); on the raw table T is exact."""
+    the uses' mean squared sign response is 2 (quadrature over both angles); raw Gaussian rows give 2 + 2/pi
+    (quadrature), the sign law at P_eff = T = 2. So past a norm (not linear in its input) distinct ids' T and the
+    collision count are limits, no span (`effective_positions._limited`); on the raw table T is exact."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import WHITE_COTANGENTS
     angle = (np.arange(2000) + 0.5) * 2 * np.pi / 2000
@@ -819,7 +820,11 @@ def test_an_id_law_past_a_norm_is_the_width_limits_count():
     first, second = rows[:, None, :], rows[None, :, :]
     sign = np.sign(first + second)
     assert ((sign * first).sum(-1) ** 2 + (sign * second).sum(-1) ** 2).mean() / 2 == pytest.approx(2, abs=1e-3)
-    assert 2 * (1 + (2 / np.pi) / 2) == pytest.approx(2 + 2 / np.pi)
+    # raw Gaussian rows: independent coordinates, so E[(s . x)^2] = 2 + 2 E[sign(a + b) a]^2 over a, b ~ N(0, 1)
+    a = np.linspace(-9, 9, 3001)
+    weight = np.exp(-(a[:, None] ** 2 + a[None, :] ** 2) / 2) * (a[1] - a[0]) ** 2 / (2 * np.pi)
+    paired = (weight * np.sign(a[:, None] + a[None, :]) * a[:, None]).sum()
+    assert 2 + 2 * paired ** 2 == pytest.approx(2 + 2 / np.pi, abs=1e-3)
     distinct = DataLaw(tokens_of="ids", distinct=True)
     white = DataLaw(tokens=(1 / 256,) * 256, targets=(0.1,) * 10, tokens_of="ids")
     normed = derive_for(scoped("norm"), ADAM)
@@ -831,7 +836,7 @@ def test_an_id_law_past_a_norm_is_the_width_limits_count():
     assert raw.span == (1 / 128, 1 / 128) and not raw.limit
     whys = {op.output.name: why for op, _, _, why in fw._laws(normed, ADAM, fw.counted(normed, distinct),
                                                                {"damping": 0.0})}
-    assert "is the asymptotic count along the ray" in whys["W"]
+    assert "is 128, the asymptotic count along the ray" in whys["W"]
 
 
 def test_distinct_ids_through_a_computed_id_map_are_refused():
@@ -876,7 +881,8 @@ def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_
     assert len(lookups) == 3
     for name, law in found.items():
         if params[name] in lookups:
-            assert law.span is None and law.limit and noted(law) and noted(law.conditional)
+            assert law.span is None and law.limit and law.bracket == (1 / 128, 1.0)
+            assert noted(law) and noted(law.conditional)
     (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
     statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
     assert "isotropy not established: no target law is declared" in statement and "downstream" not in statement

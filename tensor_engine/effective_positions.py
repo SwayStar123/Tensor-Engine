@@ -101,14 +101,14 @@ class EffectivePositions:
             raise ValueError(f"moving row share {self.moving} is not in (0, 1]")
         if self.conditional is not None and self.conditional.conditional is not None:
             raise ValueError("a conditional law is the one under its premises: it has no conditional of its own")
-        if self.limit and (self.certified or self.bounded or self.bracket is not None):
-            raise ValueError("a limit law certifies no value, bound or bracket at a finite width")
+        if self.limit and (self.certified or self.bounded):
+            raise ValueError("a limit law certifies no value or bound at a finite width")
 
     @property
     def span(self) -> tuple[float, float] | None:
-        """The interval 1/P_eff is certified in: the value where certified, else the bracket (None: none, an estimate
-        deciding nothing)."""
-        return (self.inverse, self.inverse) if self.certified else self.bracket
+        """The interval 1/P_eff is certified in: the value where certified, else the bracket (None: none, an estimate or
+        a width limit deciding nothing)."""
+        return None if self.limit else (self.inverse, self.inverse) if self.certified else self.bracket
 
     @property
     def value(self) -> float:
@@ -468,17 +468,18 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
                                       "a target law" if targets is None else None)))
     return dataclasses.replace(holds, stated=(*holds.stated, Stated(
         "undeclared premises", f"the collision count {law.value:.6g} rests on {missing}, neither established by "
-        "structure nor declared (`finite_width.counted`): conditional, reported only; the bracket decides")),
+        "structure nor declared (`finite_width.counted`): conditional, reported only; the bracket "
+        f"{'bounds the limit' if curved else 'decides'}")),
         conditional=law)
 
 
 def _limited(law: EffectivePositions, curved: str | None) -> EffectivePositions:
     """``law`` as the asymptotic count where the read's input is Gaussian only in the width limit, past ``curved`` (a
-    map not linear in its input, `_lookup`): no value, bound or bracket certified at a finite width."""
+    map not linear in its input, `_lookup`): no value or bound certified at a finite width, a bracket the limit's."""
     return law if curved is None else dataclasses.replace(law, stated=(*law.stated, Stated(
         "width-limit input", f"its input is Gaussian only in the width limit past {curved} (`Primitive.law`), not "
         "linear in its input: the law is its asymptotic count, certifying nothing at a finite width")),
-        certified=False, bounded=False, bracket=None, limit=True)
+        certified=False, bounded=False, limit=True)
 
 
 def _shared(targets) -> float:
@@ -503,7 +504,8 @@ def _distinct(positions: int, ids: int) -> EffectivePositions:
         "distinct-id read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
         "`IdScope`); its T uses per step read distinct ids (`DataLaw.distinct`), whose inputs are centred and "
         "independent given them: S = I, d'S^2d / d'Sd = 1 per draw for every cotangent independent of the inputs, "
-        "1/P_eff = 1/T at every width"), DISTINCT_TOKENS, SIGN_LAW), scope=IdScope(ids, positions), bounded=True)
+        "1/P_eff = 1/T at every width where its input is Gaussian (`_limited` otherwise)"), DISTINCT_TOKENS, SIGN_LAW),
+        scope=IdScope(ids, positions), bounded=True)
 
 
 @functools.cache

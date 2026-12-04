@@ -9,8 +9,9 @@ The sign law (P300 (8)) needs Gaussian input coordinates. A raw lookup's rows ar
 in the width limit (`Norm.law`). Two distinct rows at fan 2, RMSNorm eps 0, cotangent (1, 1): mean squared sign
 response 2 (quadrature), the law at P_eff = T = 2 gives 2 + 2/pi. So distinct ids' T, the collision count and its
 bracket certify a finite-width meeting only through maps linear in their input; past any other they are the
-asymptotic count (`effective_positions._limited`). `DataLaw.distinct` is refused through a computed id map (8 tokens
-read modulo 4 send 0 and 4 to one row).
+width limit's (`effective_positions._limited`). Open: a dense read's bracket under declared cotangents
+(`correlated`) rests on the same Gaussian premise past a norm and is still certified. `DataLaw.distinct` is refused
+through a computed id map (8 tokens read modulo 4 send 0 and 4 to one row).
 Gate 1a.1 (Llama design trace, distinct ids declared): SP has no low-side row; in μP and engine the stream change
 (`blocks.stream`) and the logits change (`out.weight`) stay undetermined, each held by all 8 sign reads' open step-one
 crossovers. Missing, per read class:
