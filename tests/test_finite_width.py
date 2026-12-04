@@ -262,12 +262,11 @@ def test_a_declared_derivations_first_step_reading_keeps_its_declared_records():
 
 
 def test_a_first_step_reading_is_memoised_per_copy():
-    """`validate.first_step_reading` of a derivation and of its declared copy, which shares its memo: each reads its
-    own crossovers (9c2b810: the copy got the original's reading, its declared records lost)."""
+    """`validate.first_step_reading` of a derivation and then of its declared copy: each reads its own crossovers
+    (9c2b810: the copy got the original's reading, its declared records lost)."""
     d = derive_for(head(), ADAM)
     validate.first_step_reading(d, ADAM)
     declared_d = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
-    assert declared_d.orders_memo is d.orders_memo
     regimes = {r for found in _sign_regimes(validate.first_step_reading(declared_d, ADAM)[1].crossovers).values()
                for r in found}
     assert regimes == {"step one", "past step one"}
@@ -400,6 +399,11 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
         first = {c for found in read.crossovers.values() for c in found if c.tensor == "W1" and c.applies(1)
                  and c.claim == SIGN_UPDATE_COHERENCE.name}
         assert first and all(c.span == (0, math.inf) for c in first)
+        # only a read given no P_eff rests on an unlocated crossover by name (`unlocated`)
+        named = "rests on W1's lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
+        expected = named if isinstance(given, dict) else None
+        assert {fw.unlocated(c, read) for c in first} == {expected}
+        assert all((fw.UNDECLARED in c.under) == (expected is not None) for c in first)
         (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
         assert f"W1: {w1.undetermined}" in record.statement
     d = derive_for(head(), muon)
@@ -776,3 +780,29 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
     assert "not an odd map" in reads["W2"].undetermined
+
+
+def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
+    """A copy's first-step reading (`validate.first_step_reading`, memoised on the derivation) carries its own
+    crossovers: declared and undeclared copies of one derivation never share a memoised reading."""
+    from tensor_engine.validate import first_step_reading
+    d = derive_for(head(), ADAM)
+    located = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    unlocated = fw.declare(d, ADAM, {}, **SIGN)
+
+    def spans(copy):
+        return {c.span for cs in first_step_reading(copy, ADAM)[1].crossovers.values() for c in cs if c.span}
+    assert (0.0, math.inf) not in spans(located)
+    assert spans(unlocated) == {(0.0, math.inf)}
+
+
+def test_counted_reads_each_sign_reads_uses_per_step_at_its_exposure():
+    """A traced MoE (`tests.test_frontend_moe`): `counted` gives each sign read `routed` over the example's tokens per
+    step, at its member's k / N (the experts' 2 of 4) or 1 (the router and head, dense)."""
+    from tensor_engine.effective_positions import routed
+    from tests.test_frontend_moe import TOKENS, _trace
+    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
+    tokens = math.prod(TOKENS(None)[0].shape)
+    expected = {"router.weight": 1.0, "up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}
+    assert {name: law.inverse for name, law in fw.counted(d).items()} == {
+        name: routed(tokens, q).inverse for name, q in expected.items()}

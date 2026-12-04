@@ -5,14 +5,17 @@ buckets (#464, seeds 557 and 591), shrunk."""
 from dataclasses import replace
 from functools import cache
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 import pytest
 
-from tensor_engine import ADAFACTOR, ADAM, LION, SGD, crossover, derive, derive_for, parameterize, trace
+from tensor_engine import (ADAFACTOR, ADAM, LION, SGD, crossover, derive, derive_for, parameterize, trace,
+                           validate)
 from tensor_engine.exponents import mono_max
+from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.readings import reading
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
                                     module_conformance, n_tests, own_change, param_uses)
@@ -122,13 +125,13 @@ def _zero_up(width):
 
 
 def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_probes_its_change_rows_on_it():
-    """A zero-init up is read at its grown size: the derivation's (n^-1/2) in the reading's forward rows, its step-1
-    update (n^-1) in the evaluation its change rows come from. The change rows' reach is the evaluation's own (probed
-    on its sweep, `Derivation.reach_on`); a forward row, the derivation's, is probed on the derivation's sweep."""
+    """With a zero-init up, the reading's forward rows (the derivation's) are not all those of the evaluation at the
+    step-1 updates its change rows come from. The change rows' reach is the evaluation's own (probed on its sweep,
+    `Derivation.reach_on`); a forward row, the derivation's, is probed on the derivation's sweep."""
     derivation = derive_for(trace(_zero_up, EXAMPLE, (16, 32), {"x": "BF"}).graph, SGD)
     scales, first = first_step_reading(derivation, SGD)
     evaluated = reading(derivation, scales)
-    assert first.forward["up.weight"] != evaluated.forward["up.weight"]
+    assert first.forward == derivation.forward != evaluated.forward
     reached = first.crossover_reach("width")
     expected = evaluated.crossover_reach("width")
     changes = {k: v for k, v in reached.items() if k[0] == "delta"}
@@ -141,3 +144,27 @@ def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_probes_it
     other = replace(first, crossovers={**first.crossovers, key: (claim,)}, reach={})
     parent = replace(derivation, crossovers={**derivation.crossovers, key: (claim,)}, reach={})
     assert key not in other.crossover_reach("width") and key not in parent.crossover_reach("width")
+
+
+def _eps_undetermined(d, optimizer, axis: str) -> tuple[set, set]:
+    """(the change rows `validate._checks` leaves undetermined as crossed by the first step's eps damping, along
+    ``axis`` over `RATIOS`, on synthetic RMS for every change row; those `validate.first_step_eps_crossed` derives)."""
+    rows = {r: {("delta", name): (1.0 / r, 1.1 / r) for name, m in d.delta.items() if m is not None} for r in RATIOS}
+    executed = validate.Executed(tuple(np.log(RATIOS)), optimizer, True, stepped=optimizer, probed=optimizer,
+                                 probed_first=optimizer)
+    checks = validate._checks(d.graph, d, None, axis, RATIOS, rows, d.assumptions.gradient_scale, executed, step=1)
+    return ({(c.quantity, c.name) for c in checks if c.undetermined and "eps damps" in c.undetermined},
+            validate.first_step_eps_crossed(d, optimizer, axis, RATIOS).keys() & set(rows[1]))
+
+
+def test_a_first_step_its_eps_damps_leaves_the_changes_it_moves_undetermined():
+    """readout_into_stack's eps are unsized (`EPS_DAMPED_ONSET`: its init-scale reading does not settle), so the rules
+    render them at the training gradient, above the stage-a weights' step-1 gradient along ``inner``: the eps-damped
+    and undamped first steps differ, and where they cross rests on the base constants. The changes that difference
+    moves are undetermined, and only those; a first step its sized eps does not damp leaves none (`_TokenGate`)."""
+    graph = validate.at_measurement(readout_into_stack(final_norm=True), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+                                    {"mid": 2}, batch=validate.BATCH, seq=validate.SEQ)
+    found, derived = _eps_undetermined(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, "inner")
+    assert derived and found == derived
+    clean = derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
+    assert _eps_undetermined(clean, ADAM, "width") == (set(), set())

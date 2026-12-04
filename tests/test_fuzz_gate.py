@@ -22,6 +22,7 @@ from tensor_engine import Graph, Mono, crossover, derive_for, onset, solve, vali
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests.test_crossovers import _floored
@@ -695,3 +696,37 @@ def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
     assert rates["runs"][0] <= gate.admitted(len(runs)), (rates, {n: f for n, f in fired.items() if f})
     assert all(v.calibrated for vs in verdicts.values() for v in vs)
     assert resolved([v for vs in verdicts.values() for v in vs]) >= RESOLVED_FLOOR, rates
+
+
+def _dead_parameter(kind: str):
+    """An MLP beside a parameter no gradient reaches: no loss reads it (``unreached``) or a stop_gradient cuts it."""
+    g = Graph()
+    d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in)
+    h = g.act(g.linear(x, width, "W_in"), "relu", name="h")
+    if kind == "unreached":
+        g.linear(x, width, "W_dead")
+    else:
+        h = g.add(h, g.stop_gradient(g.linear(x, width, "W_dead"), "cut"), "h2")
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("kind", ["unreached", "gradient_cut"])
+def test_a_dead_parameter_has_no_gradient_and_only_its_forward_rows_judged(kind):
+    """A parameter no gradient reaches has none (not an unattained one, a bound: `solve.unattained_paths`): unreached,
+    it gets no rule; cut, an init-only rule (no lr), and of its rows only the forward one is judged (`validate._checks`
+    crashed reading a stop_gradient's backward rule for it)."""
+    d = derive_for(_dead_parameter(kind), ADAM)
+    assert not ({"W_dead"} & d.unattained_grads[0] or {"W_dead", "x"} & d.unattained_grads[1]), d.unattained_grads
+    stats = gate.slopes(lambda: _dead_parameter(kind), ADAM, "width", ratios=(1, 2, 4), looks=(2,), steps=(1,),
+                        base={"in": 8, "hidden": 8, "out": 4})
+    judged = {(s.quantity, s.name) for s in stats if s.reason is None}
+    assert {("param", "W_in"), ("param", "W_out"), ("grad", "h")} <= judged
+    if kind == "unreached":
+        assert "W_dead" not in d.params and [s.name for s in d.unstepped["W_dead"]] == ["unreached parameter"]
+        assert not {key for key in judged if key[1] == "W_dead"}
+    else:
+        r = d.params["W_dead"]
+        assert (r.sigma, r.mu, r.grad, r.param.trainable) == (ONE, None, None, False)
+        assert {key for key in judged if key[1] in ("W_dead", "cut")} == {("forward", "W_dead"), ("forward", "cut")}

@@ -18,7 +18,7 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import Kronecker, transform_named
+from tensor_engine.calculus import Chain, Kronecker, transform_named
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.calculus import executed_transforms
 
@@ -333,7 +333,7 @@ def _sphere_dL(direction, per, step, W0, G, lr=1e-6):
     """The real EngineOptimizer (sphere=True) on the linear loss <G, W>: (observed change, -lr <P_T G, u>)."""
     from tensor_engine.torch_optim import EngineOptimizer
     W = torch.nn.Parameter(W0.clone())
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [W], "lr": lr, "direction": direction, "sphere": True,
+    opt = EngineOptimizer([{"optimizer": Chain(transform_named(direction)), "betas": (0.9, 0.99), "params": [W], "lr": lr, "direction": direction, "sphere": True,
                             "per": per,
                             "step": step, "out_ndim": 1, "eps": 1e-12}])
     u = transform_named(direction, momentum=opt.defaults["momentum"]).execute(G, {}, 1, opt.param_groups[0]["betas"], 1e-12)

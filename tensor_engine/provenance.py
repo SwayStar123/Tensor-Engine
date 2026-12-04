@@ -2005,8 +2005,8 @@ def depth_copy_sums(graph: Graph) -> list[tuple[CopySum, tuple[str, ...]]]:
                     f"the L layers' contributions to {op.param.name}'s gradient at {op.output.name} are neither "
                     f"identical nor of mean zero at init ({m.rest}): their common part's size is not derived")
                 trained = {k for k in odd if graph.params[k].trainable}
-                common = m == ZERO_MEAN and bool(trained - graph.depth_tied)
-                tied = tuple(sorted(trained & graph.depth_tied)) if m == ZERO_MEAN else ()
+                tied = tuple(sorted(k for k in trained if graph.params[k].depth_tied)) if m == ZERO_MEAN else ()
+                common = m == ZERO_MEAN and len(tied) < len(trained)
                 out.append((CopySum(op.output.name, depth, (), m == WHOLE, common, bound=bound, tied=tied), updates))
         return out
     return cached(("depth copy sums",), graph, compute)
