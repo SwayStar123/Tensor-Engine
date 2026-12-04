@@ -1142,7 +1142,12 @@ _MOVES = {"resize": lambda h: h.untyped_storage().resize_(h.untyped_storage().nb
           "share": torch.Tensor.share_memory_, "share_filename": lambda h: h.untyped_storage()._share_filename_cpu_(),
           "dispatched": lambda h: h.resize_(h.numel() + 1024), "regrown": lambda h: h.resize_(0).resize_(3, 4),
           "empty_view": lambda h: h[:0].resize_(3, 4).mul_(1), "storage_fill": lambda h: h.untyped_storage().fill_(0),
-          "strided_empty": lambda h: h[:0].as_strided((3, 4), (4, 1)).mul_(1), "thread": _on_a_thread}
+          "strided_empty": lambda h: h[:0].as_strided((3, 4), (4, 1)).mul_(1), "thread": _on_a_thread,
+          "out_empty": lambda h: torch.add(h, 1, out=h[:0]),
+          "set_view": lambda h: torch.empty(0).set_(h.untyped_storage(), 0, (3, 4)).mul_(1),
+          "set_grown": lambda h: torch.empty(0).set_(h.untyped_storage(), 0, (4108,)),
+          "byteswap": lambda h: h.untyped_storage().byteswap(torch.float32),
+          "numpy": lambda h: h.numpy().__setitem__(slice(None), 7), "data_set": lambda h: setattr(h, "data", h + 1)}
 
 
 class _Mover(nn.Module):
@@ -1170,12 +1175,18 @@ class _Moved(nn.Module):
         return self.mover(self.keep(x))
 
 
-@pytest.mark.parametrize("mode, written", [(None, False), (None, True), *((mode, True) for mode in _MOVES)])
+@pytest.mark.parametrize("written", [False, True])
+@pytest.mark.parametrize("mode", [None, *_MOVES])
 def test_a_value_whose_storage_moves_is_unread(mode, written):
     """Reviewer's cases: a storage resized (to another address) after the value was taken ended its log there, so a
     write after was unseen: a move is a use where the storage was; and an op making an empty tensor of it nonempty
-    again was logged as allocating it, as was one setting a tensor to it; and a move on another thread."""
-    forward = _read(_Moved(mode, written), torch.randn(3, 4), {"keep"}, leaves=(_Mover,))
+    again was logged as allocating it, as was one setting a tensor to it, and a storage it set grown; a move on another
+    thread; and memory handed to NumPy or replaced (``.data``). Each changes or moves it by itself."""
+    model, x = _Moved(None, False), torch.randn(3, 4)
+    found = _found(model, x, {"keep"}, leaves=(_Mover,))
+    model.mover.mode, model.mover.written = mode, written    # after the trace, which compiles some of them
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
     assert ("keep" in forward.values) == (mode is None and not written), forward.unread
 
 
@@ -1185,3 +1196,33 @@ def test_one_observed_forward_at_a_time():
     found = _found(model, x, {"norm"})
     with observed(found), pytest.raises(RuntimeError, match="another observed forward is open"), observed(found):
         pass
+
+
+class _Threaded(nn.Module):
+    """Runs its submodule on another thread, as ``DataParallel`` does."""
+
+    def __init__(self):
+        super().__init__()
+        self.inner = nn.Identity()
+
+    def forward(self, x):
+        out = []
+        thread = threading.Thread(target=lambda: out.append(self.inner(x)))
+        thread.start()
+        thread.join()
+        return out[0]
+
+
+class _OnAThread(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.keep, self.runner = nn.Linear(4, 4), _Threaded()
+
+    def forward(self, x):
+        return self.runner(self.keep(x))
+
+
+def test_a_module_run_on_another_thread_leaves_every_value_unread():
+    """Reviewer's case: another thread's ops are not seen, so a module run on one may write a value unseen."""
+    forward = _read(_OnAThread(), torch.randn(3, 4), {"keep"}, leaves=(_Threaded,))
+    assert "another thread" in forward.unread.get("keep", ""), forward.values

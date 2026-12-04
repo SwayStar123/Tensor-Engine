@@ -10,7 +10,8 @@ kernel rounding inside (TF32, BF16: `_reduced`), a tensor with no storage of its
 two ways, a cast chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a
 chain of whole views and copies made of it (`_made_of`), or the forward's calls at a site its value passes through
 differing from the trace's (in order, with arguments, layouts and producing calls). The forward runs on the observing
-thread: another thread's ops are not seen."""
+thread (another thread's ops are not seen: modules run on one refuse every value) and changes memory through torch
+(memory handed out, `ESCAPES`, refuses every value; a raw pointer's writes are not seen)."""
 from __future__ import annotations
 
 import functools
@@ -18,6 +19,7 @@ import math
 import os
 import re
 import sys
+import threading
 import types
 import weakref
 from collections import Counter
@@ -96,6 +98,10 @@ class Observation:
     executors: Collection[str]          # modules whose forward runs other code than the trace's
 
 
+ESCAPES = {torch.Tensor.numpy, torch.Tensor.__array__, torch.Tensor.__dlpack__, torch.Tensor.data.__set__}
+"""Torch functions handing a tensor's memory to code outside dispatch, or giving it other memory (``.data =``)."""
+
+
 class _Calls(TorchFunctionMode):
     """Within it, each torch function or method the code calls outside an observed call or another's hook
     (``inside``: how many are running), by its node of the trace being run (``node``), else its call site, in order:
@@ -108,6 +114,8 @@ class _Calls(TorchFunctionMode):
         self.inside = 0
         self.node: str | None = None
         self.by = WeakTensorKeyDictionary()
+        self.escaped: set[str] = set()     # `ESCAPES` called
+        self.threads = {threading.get_ident()}    # where hooks ran
 
     def leaves(self, value) -> list:
         if isinstance(value, (list, tuple)):
@@ -123,6 +131,8 @@ class _Calls(TorchFunctionMode):
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
+        if func in ESCAPES:
+            self.escaped.add(func.__name__)
         leaves = None if self.inside else self.leaves((args, kwargs))    # as passed: an in-place call relays them
         out = func(*args, **kwargs)
         if leaves is not None:
@@ -404,9 +414,9 @@ def _reduced(device: str) -> bool:
 MOVED = "moved to other storage"
 MOVES = {name: getattr(torch.UntypedStorage, name) for name in (
     "resize_", "share_memory_", "_share_fd_cpu_", "_share_filename_cpu_", "_share_cuda_", "_resize_with_addr_",
-    "_swap_data_ptr_", "_set_from_file", "_set_cdata")}
-"""Storage methods moving their elements outside dispatch (to another address or memory), as torch defines them
-(called on `torch.UntypedStorage`: its C base cannot be patched, so a call on the base itself is not seen)."""
+    "_swap_data_ptr_", "_set_from_file", "_set_cdata", "_byteswap")}
+"""Storage methods changing or moving their elements outside dispatch (to another address or memory), as torch
+defines them (called on `torch.UntypedStorage`: its C base cannot be patched, so a call on the base is not seen)."""
 
 
 class _Uses(TorchDispatchMode):
@@ -436,18 +446,19 @@ class _Uses(TorchDispatchMode):
                   for x in (given if isinstance(given, (list, tuple)) else (given,))]
         tensors = [(spec, x) for spec, x in passed if isinstance(x, torch.Tensor)]
         before = [(_storage(x), x.numel()) for _, x in tensors]
+        held = [(x, (x.device, x.data_ptr())) for _, x in passed if isinstance(x, torch.UntypedStorage)]
         out = func(*args, **kwargs)
         self.position += 1
         outputs = [r for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor) and r.numel()]
         if any(_storage(x) is None for x in (*(x for _, x in tensors), *outputs)) or any(s is None for s, _ in before):
             self.opaque.add(str(func))
             return out
-        for (_, x), (storage, _) in zip(tensors, before):
-            if _storage(x) != storage:    # its storage moved (``resize_``, ``set_``)
-                self.used.setdefault(storage, []).append((self.position, MOVED))
+        moved = [(storage, _storage(x)) for (_, x), (storage, _) in zip(tensors, before)]
+        for old, new in [*moved, *(((s, (x.device, x.data_ptr())) for x, s in held))]:
+            if new != old:    # its storage moved (``resize_``, ``set_``)
+                self.used.setdefault(old, []).append((self.position, MOVED))
         operands = [(spec, x) for (spec, x), (_, n) in zip(tensors, before) if n or x.numel()]
-        storages = {s for s, _ in before} | {(x.device, x.data_ptr()) for _, x in passed    # empty ones too
-                                             if isinstance(x, torch.UntypedStorage)}
+        storages = {s for s, _ in before} | {s for _, s in held}    # empty ones too
         for r in outputs:
             if (storage := _storage(r)) not in storages:
                 self.allocated.setdefault(storage, []).append(self.position)
@@ -666,6 +677,7 @@ def observed(found: Observation) -> Iterator[Forward]:
 
     def opened(module, args, kwargs) -> None:    # first of the hooks: theirs (a wrapper's) make no node's calls
         made.inside += 1
+        made.threads.add(threading.get_ident())
         passing.append(_passed((args, kwargs), uses.position))
 
     def before(path, module, args, kwargs) -> None:
@@ -731,6 +743,10 @@ def observed(found: Observation) -> Iterator[Forward]:
     unseen = uses.unseen()
     if unseen is None and replaced:
         unseen = f"hooks delivered other operands than their callers' to {sorted(set(replaced))}"
+    if unseen is None and made.escaped:
+        unseen = f"the forward handed memory to code outside dispatch: {sorted(made.escaped)}"
+    if unseen is None and len(made.threads) > 1:
+        unseen = "modules ran on another thread, whose ops are not seen"
     if unseen is None and (hooked or _global_hooks()):
         unseen = "global module hooks ran before the observer's"
     for name, (value, storage, at) in taken.items():
