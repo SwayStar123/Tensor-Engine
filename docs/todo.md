@@ -272,6 +272,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
+    The eps misses (decoder `base_res`, `enc_collapse.fn.weight`) are closed (findings 2026-12-04). Still open: the
+    mixing's trained exponent (n^0 or n^-1 by stream symmetry), and eps below float32's floor on an exact-copies
+    sublayer.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

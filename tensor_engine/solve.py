@@ -306,8 +306,8 @@ class ParamResult:
     # the gradient its damping eps is sized at (None: its own): its run's smallest reading (`size_eps`), else the
     # smallest row slice's (`parts.row_block_steps`)
     eps_gradient: Mono | Envelope | None = None
-    # where some read of it is not placed (`unproven_edges`), its gradient through the placed ones alone: a lower
-    # bound its eps reads (None: none placed)
+    # where a lower-bound pass moves it (`_proven_grads`: no unplaced read, no gauge leak), its gradient there: a
+    # lower bound its eps reads (None: none reaches it)
     unproven: bool = False
     proven_grad: Mono | Envelope | None = None
     # where its stream blocks' layers read it differently, the representative layer's gradient, then each differing
@@ -1389,14 +1389,15 @@ def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
 
 def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
                   seen: dict) -> dict[str, Mono | None]:
-    """By parameter whose gradient ``full`` an `unproven_edges` edge moves, its gradient through the others alone
-    (None: none)."""
+    """By parameter whose gradient ``full`` a lower-bound pass moves, its gradient there (None: none): through no
+    `unproven_edges` edge, and with no normalisation's gauge leak (`copies.Symmetry.leaks`, upper-only readings)."""
     edges = unproven_edges(graph)
-    if not edges:
+    if not edges and symmetry is None:
         return {}
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
-    uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
+    exact = None if symmetry is None else replace(symmetry, leaks=False)
+    uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=exact, withheld=edges)[0], acts,
                        scratch, seen)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
@@ -3528,7 +3529,8 @@ class EpsReading(NamedTuple):
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
     whole parameter (``slice`` None) or of its row slice ``slice``; ``earliest``: a block parameter's at its stream
     block's earliest layer (`earliest_layer`); ``open_mean``: the shrinking count of
-    positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's."""
+    positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's;
+    ``proven``: a lower bound's (`ParamResult.proven_grad`), the gradient's value at least it."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
@@ -3536,6 +3538,7 @@ class EpsReading(NamedTuple):
     slice: str | None = None
     earliest: bool = False
     open_mean: Mono | None = None
+    proven: bool = False
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3568,9 +3571,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # a block parameter's layers' readings, the earliest one's too (`earliest_layer`)
         readings += [EpsReading(g, at_scale, earliest=k > 0) for at, at_scale in zip((d, other), scales)
                      if name in at.params for k, g in enumerate(at.params[name].layer_grads)]
-        # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: no size derived)
-        readings += [EpsReading(at.params[name].proven_grad, at_scale) for at, at_scale in zip((d, other), scales)
-                     if name in at.params and at.params[name].unproven]
+        # a lower bound (`_proven_grads`: an unplaced read's gradient not sent, no gauge leak; None: reaches none)
+        readings += [EpsReading(at.params[name].proven_grad, at_scale, proven=True)
+                     for at, at_scale in zip((d, other), scales) if name in at.params and at.params[name].unproven]
         per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
                      else name in rows)
         if per_entry:
@@ -3616,7 +3619,9 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     sizes = {}
     for name in names:
         r = d.params[name]
-        readings = [reading.gradient for reading in found[name]]
+        # a lower bound reaching none: the gradient is zero, sent by unplaced reads or by gauge leaks, which the other
+        # readings bound above (`size_eps` states it may still damp)
+        readings = [reading.gradient for reading in found[name] if not unreached(reading)]
         size = r.eps_gradient or r.grad
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
@@ -3634,6 +3639,11 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     for split in sliced_regimes if by_slice else ():
         regimes = split(by_slice).merged(regimes)
     return sizes, ReadRegimes(regimes), found
+
+
+def unreached(reading: EpsReading) -> bool:
+    """A lower bound (`_proven_grads`) that reaches none of its parameter: it sizes nothing."""
+    return reading.proven and reading.gradient is None
 
 
 def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
@@ -3664,7 +3674,7 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-    found = [name for name, size in sizes.items() if size is None]
+    found = [name for name, size in sizes.items() if size is None or any(map(unreached, read[2][name]))]
     if not found:
         return found
     from .onset import orders     # cycle: onset imports solve

@@ -81,7 +81,7 @@ from .parts import slices_of
 from .sde import Undetermined
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons, unreached)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2166,13 +2166,14 @@ def _reading_label(reading: EpsReading) -> str:
 
 
 def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, axis, ratios) -> dict[str, tuple]:
-    """Each damped row's (bound, ceiling, incomplete, earliest) from the solver's readings at the executed row slices
-    (`solve.executed_eps_readings`); ``earliest``: the rendered eps is sized on earliest layers' readings alone
-    (`solve.EARLIEST_LAYER`), no other reading of its size. Two-sided where the rendered eps is not that sizing (it rests on readings the step
-    does not make), or where it is the reading of an onset step the run executes (``executed.steps`` from a fresh
-    model, whatever gradient scale the rows compare with), both brackets alike there. Else LOWER, eps sized on a reading
-    not executed (a gradient scale's state, a later step, one bracket only):
-    ceiled at the executed steps' larger bracket, and its coverage reported incomplete."""
+    """Each damped row's (bound, ceiling, incomplete, earliest, floored) from the solver's readings at the executed row
+    slices (`solve.executed_eps_readings`); ``earliest``: the rendered eps is sized on earliest layers' readings alone
+    (`solve.EARLIEST_LAYER`), no other reading of its size; ``floored``: on lower bounds' alone (`EpsReading.proven`).
+    Two-sided where the rendered eps is not that sizing (it rests on readings the step does not make), or where it is
+    the reading of an onset step the run executes (``executed.steps`` from a fresh model, whatever gradient scale the
+    rows compare with), both brackets alike there. Else LOWER, eps sized on a reading not executed (a gradient scale's
+    state, a later step, one bracket only): ceiled at the executed steps' larger bracket, and its coverage reported
+    incomplete."""
     read = executed_eps_readings(d, optimizer, names, executed.row_keyed)
     found = {}
     for name in names:
@@ -2182,14 +2183,16 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rules[name].multiplier), axis, ratios)
         if read is None or read[1][name] is None:
             found[name] = (Bound(LOWER, "eps is sized on no reading the solver derives"), None,
-                           "the solver derives no eps reading here", False)
+                           "the solver derives no eps reading here", False, False)
             continue
-        readings, size = read[0][name], read[1][name]
+        readings = [reading for reading in read[0][name] if not unreached(reading)]     # they size nothing
+        size = read[1][name]
         if abs(at(size) - slope) > 1e-9:
-            found[name] = (None, None, None, False)
+            found[name] = (None, None, None, False, False)
             continue
         sized = [reading for reading in readings if abs(at(reading.gradient) - slope) <= 1e-9]
         earliest = bool(sized) and all(reading.earliest for reading in sized)      # rests on that reading alone
+        floored = bool(sized) and all(reading.proven for reading in sized)
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
             # a step with an open init mean along the axis is no reading the run makes
@@ -2199,7 +2202,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
         step_eps = {k: [at(mono_min(grads)) for grads in by.values()] for k, by in observed.items()
                     if set(by) == {"aligned", "lower"}}
         if any(max(values) <= slope + 1e-9 for values in step_eps.values()):
-            found[name] = (None, None, None, earliest)
+            found[name] = (None, None, None, earliest, floored)
             continue
         sizing = sorted({_reading_label(reading) for reading in readings if at(reading.gradient) <= slope + 1e-9})
         shrinking = next((r.open_mean for r in readings if r.open_mean is not None and r.open_mean.get(axis)), None)
@@ -2207,7 +2210,8 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
                        min((max(values) for values in step_eps.values()), default=None),
                        f"its init gradient's mean over positions shrinking as {shrinking} is not derived (the mean of "
                        "its terms against their noise, claims.SUM_OF_MEAN_PLUS_NOISE)" if shrinking is not None else
-                       f"its sizing reading ({'; '.join(sizing)}) is not one of steps 1..{executed.steps}", earliest)
+                       f"its sizing reading ({'; '.join(sizing)}) is not one of steps 1..{executed.steps}", earliest,
+                       floored)
     return found
 
 
@@ -2401,7 +2405,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()) + probed.get(k, ()))):
             checks.append(undetermined(f"not derived for this run: {'; '.join(off)}"))
             continue
-        if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
+        if (quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER
+                and not damped_rows[name][4]):      # an eps sized on a lower bound damps no step it bounds
             reasons = unattained_reasons(grads, name)
             checks.append(undetermined(
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
@@ -2434,7 +2439,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             bound = Bound(UPPER, "one class's own step, or its decay, moves the loss inputs at most as the whole step "
                                  "does (a change's exponent is the largest of its contributions)")
         if quantity == "damped":
-            bound, ceiling, incomplete, _ = damped_rows[name]
+            bound, ceiling, incomplete, _, _ = damped_rows[name]
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):

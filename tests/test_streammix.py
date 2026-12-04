@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -24,7 +25,7 @@ from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
-from tensor_engine.exponents import ONE, mono_max, mono_min
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
@@ -35,6 +36,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import _along_assumptions, _at_other_scale, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import SMALL_SIZES, STACK_RATIOS, fired, module_conformance
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
 
@@ -435,8 +437,9 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
                                                                                                 random_biases):
     """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
     (SINKHORN_EXECUTED, fixed size and iters): in training the deviation part's order, so the mixing's gradient and lr
-    read as at eps = 0. At init it can exceed the deviation part, and eps, sized at the run's smallest gradient
-    (`solve.size_eps`), reads it; a declared growth contracting the defect restores every eps = 0 reading."""
+    read as at eps = 0. At init it can exceed the deviation part; that leak is upper-only, so eps, sized at the run's
+    smallest gradient (`solve.size_eps`, the leak-free floor `solve._proven_grads`), is eps = 0's. A declared growth
+    contracting the defect restores every eps = 0 reading."""
     def scales(eps, decay=Mono()):
         d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
                                    eps=eps)
@@ -445,13 +448,13 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
                          for name in ("W_res", "S_res")}
 
     _, exact_init, exact = scales(0.0)
-    assert scales(1e-6, Mono.of(width="1/2"))[2] == exact
+    assert scales(1e-6, Mono.of(width=1))[2] == exact
     d, _, positive = scales(1e-6)
     defect = d.numeric_scales[("B", "eps")][0] + exact_init.grad["B"]     # Mono + is the product of scales
     for name, (grad, lr, init, eps) in positive.items():
         assert (grad, lr) == exact[name][:2]
         assert init == mono_max([exact[name][2], defect])
-        assert eps == (None if exact[name][3] is None else mono_min([grad, init]))
+        assert eps == exact[name][3]
 
 
 @pytest.mark.parametrize("iters", [1, 2, 4])
@@ -857,6 +860,35 @@ def test_the_shared_derivations_equal_fresh_ones_and_follow_every_argument():
 def test_mhc_model_runs():
     model = MHC(32, depth=2)
     assert model(torch.randint(0, 64, (2, 8))).shape == (2, 8, 64)
+
+
+def test_mixing_eps_at_the_leak_free_floor_leaves_the_mixing_updates_undamped(monkeypatch):
+    """A mixing's init gradient is its gauge-free part <g_k - mean g, X_j - mean X>: eps sized there (a lower-bound
+    pass reads no gauge leak, `copies.Symmetry.leaks`) leaves the first updates at their undamped order, which the
+    executed update rows check. Planted, the Sinkhorn's leak sizes eps above the gradient and an update row fails.
+    Rows whose damped quantity sits at float32 roundoff (`Check.unmeasured`: an exact-copies sublayer's mixing
+    gradient is zero but for rounding) measure the arithmetic, not eps."""
+    traced = traced_mhc()
+
+    def run():
+        derivation = derive_for(traced.graph, ADAM)
+        rules = parameterize(derivation, ADAM)
+        return rules, module_conformance(lambda width, depth: MHC(width, depth), TOKENS, traced, derivation, rules,
+                                         ADAM, seeds=8, allow_unobservable=True, axes=("width",),
+                                         ratios={"width": (1, 2, 4, 8), "depth": STACK_RATIOS})["width"]
+    rules, clean = run()
+    original = Sinkhorn.copy_backward
+    monkeypatch.setattr(Sinkhorn, "copy_backward", lambda self, op, xs, g, p, factor, a, scales, sym: original(
+        self, op, xs, g, p, factor, a, scales, replace(sym, leaks=True)))
+    planted_rules, planted = run()
+    moved = {name for name in rules if rules[name].eps != planted_rules[name].eps}
+    assert moved
+
+    def updates(checks):
+        at_roundoff = {c.name for c in checks if c.quantity == "damped" and c.unmeasured is not None}
+        return [c for c in checks if c.quantity == "update" and c.name in moved - at_roundoff]
+    assert updates(clean) and not fired(updates(clean), SMALL_SIZES), updates(clean)
+    assert fired(updates(planted), SMALL_SIZES), updates(planted)
 
 
 def test_mhc_traces_as_a_stream_along_width_and_depth():

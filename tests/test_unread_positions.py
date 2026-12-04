@@ -10,10 +10,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine import ADAM, derive_for, parameterize, solve, trace, validate
+from tensor_engine.assumptions import EPS_DAMPED_ONSET
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.validate import SMALL_SIZES
+from tensor_engine.validate import SMALL_SIZES, fired, module_conformance
 from tests import bands
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
@@ -418,3 +421,44 @@ def test_a_feature_scan_or_rotation_reads_only_the_features_it_reaches(module, a
         assert unread == (not hit), found
         certain = set(range(4)) - set(missing) if must is None else {k % 4 for k in must}
         assert unread or certain <= hit, found
+
+
+class PooledKeys(nn.Module):
+    """Queries reading their own window and causal blocks of softmax-pooled keys: no read of the pooled keys is
+    certain (the blocks mask hides every key from the first block's queries), so none of gain's or wg's is placed."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(64, width)
+        self.wq, self.wkv, self.wg, self.wown = (nn.Linear(width, FEATURES, bias=False) for _ in range(4))
+        self.gain = nn.Parameter(torch.ones(FEATURES))
+        self.head = nn.Linear(FEATURES, 64, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        kv = pool(self.wkv(x), self.wg(x), 2) * self.gain
+        q, own = self.wq(x), self.wown(x)
+        scores = torch.cat([keymask(q @ own.transpose(-1, -2), "window", count=2),
+                            keymask(q @ kv.transpose(-1, -2), "blocks", block=2)], dim=-1)
+        return self.head(scores.softmax(-1) @ torch.cat([own, kv], dim=1))
+
+
+@pytest.mark.parametrize("planted", [False, True])
+def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(planted, monkeypatch):
+    """gain's gradient is zero or what the unplaced reads send, which its other readings bound above: eps is sized at
+    the smallest of those and stated as possibly damping (`solve.unreached`), so the executed damped row passes.
+    Planted, the unreached lower bound sizes nothing, eps falls back to the trained reading and the damped row fails."""
+    if planted:
+        for module in (solve, validate):
+            monkeypatch.setattr(module, "unreached", lambda reading: False)
+    tokens = lambda m: (torch.randint(0, 64, (2, 8)),)       # noqa: E731
+    traced = trace(PooledKeys, tokens, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    derivation = derive_for(traced.graph, ADAM)
+    gain = derivation.params["gain"]
+    assert gain.unproven and gain.proven_grad is None and EPS_DAMPED_ONSET in derivation.param_stated["gain"]
+    assert (gain.eps_gradient is None) == planted
+    checks = module_conformance(PooledKeys, tokens, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=8, allow_unobservable=True, axes=("width",),
+                                ratios={"width": (1, 2, 4, 8)})["width"]
+    (damped,) = [c for c in checks if (c.quantity, c.name) == ("damped", "gain")]
+    assert bool(fired([damped], SMALL_SIZES)) == planted, damped

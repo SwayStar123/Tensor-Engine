@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-04 — mHC mixing and collapse eps: sized at the leak-free init floor
+
+These are the replica's eps misses along width: the decoder `base_res` rows (gradient upper -1/2, measured -1.44;
+updates -0.93 / -0.85 against 0) and `enc_collapse.fn.weight`'s damped row (-0.97 against 0, no eps reading).
+PR #526's explanation covers `base_res` only.
+- **Mixing.** Write G_jk = <g_k, X_j> = A + B_j + C_k + E_jk.
+  - Proved (row-shift invariance, permutation equivariance): at copy-constant logits the Sinkhorn backward kills
+    every gauge part except the column-constant part's eps leak.
+  - Assumed (CLT): E ~ n^-3/2. The leak, at most n^-1 with a tiny constant, is upper-only.
+  - A lower-bound pass now reads no gauge part through a sum defect (`copies.Symmetry.leaks`). `hyper_residual`
+    reads the mixing's centred part bilinearly; it was read in the streams' deviation alone, n^-1.
+  - eps: `base_res` L^-1 n^-3/2 (was n^-1/2), `alpha_res` L^-1 n^-2 (was n^-3/2).
+  - Float64 slopes (ratios 1-16): -1.56 / -1.55 / -1.51 and -1.84 .. -2.32.
+  - The float32 flattening at 8-32x (-0.80 / -0.59) is the rounding floor u |A| ~ n^-1/2.
+  - The init floor sets the coefficient: eps there damps no step on either side of the leak crossover.
+- **Blind derivation** (separate agent). It agrees on n^-3/2, on `fn` at n^-1 and on the floor.
+  - Recorded, not decided: its trained exponent is n^0 if the streams break symmetry, n^-1 if they stay symmetric.
+    Both put eps at init.
+- **`enc_collapse.fn.weight`.** Its only path runs through unplaced reads (the decoders' top-k of the global KV), so
+  the placed-only lower bound reached none and eps fell back to the trained n^0.
+  - Fix: an unreached lower bound sizes nothing (`solve.unreached`). eps takes the smallest other reading (n^-1),
+    with `EPS_DAMPED_ONSET` stated.
+  - Rejected: keeping fixed-count unplaced reads as placed is unsound
+    (`test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient` fires).
+- **Open.** An exact-copies sublayer's mixing gradient is zero but for rounding, so eps below float32's floor lets
+  Adam step on rounding (miniature mHC `h.0.hc_attn.base_res` update +0.72; the replica's `enc.0.attn` +0.03).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
