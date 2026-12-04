@@ -29,6 +29,11 @@ PR #526's explanation covers `base_res` only.
     (`test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient` fires).
 - **Open.** An exact-copies sublayer's mixing gradient is zero but for rounding, so eps below float32's floor lets
   Adam step on rounding (miniature mHC `h.0.hc_attn.base_res` update +0.72; the replica's `enc.0.attn` +0.03).
+  The replica's `enc.0.moe.hc.base_res` update reads +0.43 ± 0.055 against 0 (underpowered at 8 seeds, not failing).
+  An eps sized on lower bounds alone skips `UPPER_ONLY_EPS`, which, like `EPS_DAMPED_ONSET`, covers only the
+  bracketed steps.
+- **Replica** (8 seeds, ratios 1/2/4): 0 failing. Damped rows read -1.47 / -1.00 against the lower bound -3/2 for the
+  decoder `base_res`, and -0.97 against -1 for `enc_collapse.fn.weight`. The updates read +0.03 / +0.12.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
