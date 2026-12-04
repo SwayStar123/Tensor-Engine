@@ -69,11 +69,12 @@ class IdScope:
 @dataclass(frozen=True)
 class EffectivePositions:
     """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first). ``error``: its evaluation
-    error (None: not estimated); ``bracket``: certified bounds; ``certified``: ``inverse`` is the law's own value, not
-    an estimate (`span`); ``scope``: what the law asks of a read (`IdScope`; None: nothing); ``bounded``: P_eff <= the
-    read's uses per step T; ``moving``: the share of output rows with a nonzero gradient (d'Sd > 0); ``conditional``:
-    the law under undeclared premises, reported only (this one decides); ``limit``: the value holds only as the read's
-    limit along the ray, the asymptotic count, certifying no finite-width meeting (`finite_width._laws`)."""
+    error (None: not estimated); ``bracket``: certified bounds (a limit's: the limit's); ``certified``: ``inverse`` is
+    the law's own value, not an estimate (`span`); ``scope``: what the law asks of a read (`IdScope`; None: nothing);
+    ``bounded``: P_eff <= the read's uses per step T; ``moving``: the share of output rows with a nonzero gradient
+    (d'Sd > 0); ``conditional``: the law under undeclared premises, reported only (this one decides); ``limit``: the
+    value (or bracket) holds only as the read's limit along the ray, certifying no finite-width meeting
+    (`finite_width._laws`)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -475,11 +476,12 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
 
 def _limited(law: EffectivePositions, curved: str | None) -> EffectivePositions:
     """``law`` as the asymptotic count where the read's input is Gaussian only in the width limit, past ``curved`` (a
-    map not linear in its input, `_lookup`): no value or bound certified at a finite width, a bracket the limit's."""
+    map not linear in its input, `_lookup`): no value or bound certified at a finite width; an uncertified law's
+    bracket kept as the limit's."""
     return law if curved is None else dataclasses.replace(law, stated=(*law.stated, Stated(
         "width-limit input", f"its input is Gaussian only in the width limit past {curved} (`Primitive.law`), not "
-        "linear in its input: the law is its asymptotic count, certifying nothing at a finite width")),
-        certified=False, bounded=False, limit=True)
+        "linear in its input: the law is the width limit's, certifying nothing at a finite width")),
+        certified=False, bounded=False, bracket=None if law.certified else law.bracket, limit=True)
 
 
 def _shared(targets) -> float:

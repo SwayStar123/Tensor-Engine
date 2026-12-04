@@ -824,7 +824,7 @@ def test_an_id_law_past_a_norm_is_the_width_limits_count():
     a = np.linspace(-9, 9, 3001)
     weight = np.exp(-(a[:, None] ** 2 + a[None, :] ** 2) / 2) * (a[1] - a[0]) ** 2 / (2 * np.pi)
     paired = (weight * np.sign(a[:, None] + a[None, :]) * a[:, None]).sum()
-    assert 2 + 2 * paired ** 2 == pytest.approx(2 + 2 / np.pi, abs=1e-3)
+    assert 2 + 2 * paired ** 2 == pytest.approx(fw.SignAction(declared(2.0, "T")).action_sq(2.0), abs=1e-3)
     distinct = DataLaw(tokens_of="ids", distinct=True)
     white = DataLaw(tokens=(1 / 256,) * 256, targets=(0.1,) * 10, tokens_of="ids")
     normed = derive_for(scoped("norm"), ADAM)
@@ -883,6 +883,9 @@ def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_
         if params[name] in lookups:
             assert law.span is None and law.limit and law.bracket == (1 / 128, 1.0)
             assert noted(law) and noted(law.conditional)
+    whys = {op.output.name: why for op, _, _, why in fw._laws(r.derivation, ADAM, found, {"damping": 0.0})}
+    assert all("is in [1, 128], the asymptotic count" in whys[name] for name, law in found.items()
+               if params[name] in lookups)
     (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
     statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
     assert "isotropy not established: no target law is declared" in statement and "downstream" not in statement

@@ -377,9 +377,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     SP has none): the stream and logits changes. Needs: for block 0's Q / K / V a trace reading the embedding alone,
     a distinct-id sampler and a finite-width sign-response bound for RMS-normalised rows; for every later read and
     the head a finite-width P_eff bound from the Gram past token mixing (O21 / #556) and a cotangent law (findings
-    2026-12-04). A declared Gram concentration gives only the asymptotic count. Open: a dense read's bracket under
-    declared cotangents past a norm is still certified, though the sign law's Gaussian premise holds there only in
-    the limit.
+    2026-12-04). A declared Gram concentration gives only the asymptotic count. Open: every non-id P_eff past a norm
+    (`correlated`'s spans, declared counts) decides under the stated sign law, whose Gaussian premise holds there only
+    in the width limit.
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any
     seed; a row passes only with its decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks.
     → PROTOCOL change log 2026-11-11 (design). Two decay bounds per row (`coord.decay_contrast`, Lean

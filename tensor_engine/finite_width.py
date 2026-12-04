@@ -101,7 +101,8 @@ class SignAction:
         """The law at the ends of the interval P_eff is certified in (`EffectivePositions.span`), lower meeting
         first."""
         if self.positions.span is None:
-            raise ValueError("P_eff is an uncertified estimate with no certified interval: it decides nothing")
+            raise ValueError("P_eff is an uncertified estimate or a width limit, with no certified interval: it "
+                             "decides nothing")
         low, high = self.positions.span
         return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True))
                      for x in (high, low))
@@ -268,8 +269,7 @@ def _laws(d, optimizer, declared, options) -> list:
                        "its step sums: needs a declared joint update law across them")
             elif law.positions.limit:
                 limit = law.positions.bracket
-                held = f"{law.count:.4g}" if limit is None else (
-                    f"in [{1 / limit[1]:.4g}, {math.inf if limit[0] == 0 else 1 / limit[0]:.4g}]")
+                held = f"{law.count:.4g}" if limit is None else f"in [{1 / limit[1]:.4g}, {1 / limit[0]:.4g}]"
                 why = (f"crossover undetermined: the {law.what} is {held}, the asymptotic count along the ray, with no "
                        "finite-width bound to place a meeting at the base")
             elif law.positions.span is None:
