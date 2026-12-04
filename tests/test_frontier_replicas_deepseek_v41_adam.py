@@ -15,6 +15,7 @@ from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.attend import Attend
 from tensor_engine.primitives.mix import STREAM_MOMENTS
 from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
+from tensor_engine.primitives.route import TYPICAL_ROUTE_WEIGHTS
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
 from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
@@ -43,7 +44,7 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     as their rule reads them and each attend's output replaced by its executed mean square, every other tensor's
     prediction but the probabilities' (no unit-scale RMS: NaN), each carried read's among them, meets the executed
     inits within its sampling band; the pass states the stream moments, the Sinkhorn quadrature and the Gaussian
-    activation input exactly."""
+    activation input, and exactly where the graph has them a floored fixed-size norm group and a route."""
     d, r = rules("deepseek_v41", "adam", replica_tier)
     t = traced("deepseek_v41", replica_tier)
     rep = registry(replica_tier)["deepseek_v41"]
@@ -75,7 +76,8 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
         del model.unpredicted[name]
     predicted = model.predicted_rms(rep.seq)
     assert set(model.init_stated) == {STREAM_MOMENTS, SINKHORN_QUADRATURE, GAUSSIAN_INPUT} | (
-        {FIXED_GROUP_AT_MEAN} if floored_fixed_group(graph, predicted) else set())
+        {FIXED_GROUP_AT_MEAN} if floored_fixed_group(graph, predicted) else set()) | (
+        {TYPICAL_ROUTE_WEIGHTS} if any(op.kind == "route" for op in graph.ops) else set())
     probabilities = {name for name, layers in predicted.items() if math.isnan(layers[0])}
     assert probabilities == {op.output.name for op in graph.ops if op.kind in ("softmax", "sink_softmax")}
     assert predicted.keys() == executed.keys()
