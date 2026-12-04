@@ -810,17 +810,36 @@ def test_coord_refuses_an_existing_output_not_stating_every_gated_arm(tmp_path):
     assert release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])[0] == 0
 
 
+EMPTY_ARM = {"sp": ["blocks.stream"], "mup": ["blocks.stream"], "engine": []}
+
+
 def test_coord_replays_a_fail_with_an_empty_gated_arm_with_its_own_exit_code(tmp_path):
     """`main` writes a FAIL whose ``gated`` arm is empty (`decide`): replay returns its exit code, and collection
     reports FAIL for it."""
-    result = {**_coord_result(), "skip_conformance": False, "verdict": "FAIL", "passed": False,
-              "gated": {"sp": ["t"], "mup": ["t"], "engine": []}}
+    result = {**_coord_result(), "skip_conformance": False, "verdict": "FAIL", "passed": False, "gated": EMPTY_ARM}
     assert coord.result_invalid(result) == []
     (tmp_path / "coord.json").write_text(json.dumps(result))
     assert release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])[0] == 1
-    _write_coord(tmp_path, "llama", {**result, "verdict": "PASS", "passed": True})
+    _write_coord(tmp_path, "llama", result)
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+@pytest.mark.parametrize("claim", [{}, {"passed": None}, {"verdict": "FAIL"}])
+def test_coord_refuses_an_existing_pass_with_an_empty_gated_arm(tmp_path, capsys, claim):
+    """A result claiming a pass (its verdict, or ``passed``) with an arm gating no tensor is not what `main` writes
+    (`decide` fails it): replay refuses it with the reason collection fails the same file with (3a7791f: replay
+    exited 0 on the PASS collection reported FAIL for)."""
+    result = {**_coord_result(), "skip_conformance": False, "gated": EMPTY_ARM, **claim}
+    reason = "gated['engine'] is empty in a PASS"
+    (tmp_path / "coord.json").write_text(json.dumps(result))
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._invoke_coord(tmp_path, "128,256", 1, ["--gate"])
+    assert exit_info.value.code == 2 and reason in capsys.readouterr().err
+    assert coord.result_invalid(result) == [reason]
+    _write_coord(tmp_path, "llama", result)
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    assert reason in _gate_line(tmp_path) and _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
 @pytest.mark.parametrize("gated, reason", GATED_INVALID)

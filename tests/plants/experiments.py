@@ -410,8 +410,7 @@ def _coord_result(drop: bool = False, row: dict | None = None, **changes) -> dic
 
 
 COORD_PASS_FAULTS = ({"drop": True}, {"passed": False}, {"conformance_failures": ["a check off"]},
-                     {"conformance_underpowered": ["a check underpowered"]},
-                     {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": []}}, {"row": {"passed": False}},
+                     {"conformance_underpowered": ["a check underpowered"]}, {"row": {"passed": False}},
                      {"row": {"passed": False, "reported": True, "arm": "engine"}})
 
 
@@ -619,6 +618,7 @@ COORD_FAULTS = {"uncommitted": {"commit": None}, "edited": {"edits": "a diff"}, 
                 "an arm unstated": {"arms_stated": {"sp": [], "mup": []}},
                 "no gated map": {"gated": None}, "a gated arm missing": {"gated": {"sp": ["t"], "mup": ["t"]}},
                 "gated names no strings": {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": [["t"]]}},
+                "a PASS gating nothing for an arm": {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": []}},
                 "an extra statement": {"arms_stated": {**{arm: [] for arm in coord.ARMS}, "extra": 7}},
                 "a statement of no gated arm": {"arms_stated": {**{arm: [] for arm in coord.ARMS}, "extra": []}}}
 

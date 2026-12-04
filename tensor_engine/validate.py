@@ -1834,20 +1834,25 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     measured sizes."""
     refuted = {op.output.name for op, sources in premised_locations(d).items()
                if not {o.output.name for o in sources} <= executed.above_eps}
-    crossovers = {key: tuple(replace(c, crossover=None) if c.tensor in refuted and c.premised else c for c in cs)
-                  for key, cs in d.crossovers.items()}
-    return _held_over(replace(d, crossovers=crossovers), executed.on_branch)
+    unknown = _relocated(d, lambda c: replace(c, crossover=None) if c.tensor in refuted and c.premised else c)
+    return _held_over(unknown, executed.on_branch)
 
 
 def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
     """``d`` with each underived crossover location of a divisor ``on_branch`` (its rows on its branch at every
     measured size, `Executed.on_branch`) read as outside the measured sizes: there its derived exponent holds."""
-    if not on_branch:
+    return _relocated(d, lambda c: replace(c, crossover=math.inf if c.holds == "below" else 0.0)
+                      if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch
+                      and not c.premised else c)
+
+
+def _relocated(d: Derivation, located: Callable) -> Derivation:
+    """``d`` with each crossover record ``located`` (itself where unchanged); ``d`` itself where none changes, so the
+    readings memoised on it are reused."""
+    crossovers = {key: tuple(map(located, cs)) for key, cs in d.crossovers.items()}
+    if all(new is old for key, cs in crossovers.items() for new, old in zip(cs, d.crossovers[key])):
         return d
-    return replace(d, crossovers={key: tuple(
-        replace(c, crossover=math.inf if c.holds == "below" else 0.0)
-        if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch and not c.premised else c
-        for c in cs) for key, cs in d.crossovers.items()})
+    return replace(d, crossovers=crossovers)
 
 
 def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> dict[tuple[str, str], tuple[str, ...]]:

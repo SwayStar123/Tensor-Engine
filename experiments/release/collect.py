@@ -287,14 +287,15 @@ STAGE_VARIANTS = {stage.collect: variant for variant, stage in gates.STAGES.item
 def coord_passed(result) -> Passed:
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
     and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
-    one. A result that claims a pass is `_coord_result`'s, so its ``gated`` is valid (`coord.result_invalid`)."""
+    one. A result that claims a pass is `_coord_result`'s, so its ``gated`` is valid, no arm's empty
+    (`coord.result_invalid`)."""
     if result.get("passed") is not True:
         return False
     rows = result.get("criteria", [])
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in result["gated"][arm]}
     return (result.get("conformance_failures") == [] and result.get("conformance_underpowered") == []
-            and all(result["gated"][arm] for arm in ARMS) and covered >= required
+            and covered >= required
             and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
                     for row in rows))
 

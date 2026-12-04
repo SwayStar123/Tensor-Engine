@@ -918,7 +918,8 @@ def arms_stated(stated: dict) -> str:
 def result_invalid(result: dict) -> list[str]:
     """Why a published result's ``gated`` and ``arms_stated`` are not what `main` writes (empty when valid): each maps
     every arm of `ARMS` (``arms_stated``: and every gated arm) to a list of names, ``arms_stated`` none that is not
-    gated. One reason per defect: a field that is no map gives that reason alone."""
+    gated, and a PASS gates a tensor of every arm (`decide` fails an arm gating none). One reason per defect: a field
+    that is no map gives that reason alone."""
     fields = {field: result.get(field) for field in ("gated", "arms_stated")}
     maps = {field: value for field, value in fields.items() if isinstance(value, dict)}
     reasons = [f"{field} is {value!r}, not a map from each arm to its list of names"
@@ -928,9 +929,12 @@ def result_invalid(result: dict) -> list[str]:
                 if field in maps for arm in arms if arm not in maps[field]]
     reasons += [f"arms_stated states for {arm!r}, which is not a gated arm"
                 for arm in maps.get("arms_stated", ()) if arm not in gated_arms]
-    return reasons + [f"{field}[{arm!r}] is {names!r}, not a list of names" for field, mapping in maps.items()
-                      for arm, names in mapping.items()
-                      if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
+    reasons += [f"{field}[{arm!r}] is {names!r}, not a list of names" for field, mapping in maps.items()
+                for arm, names in mapping.items()
+                if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
+    if result.get("verdict") == "PASS" or result.get("passed") is True:
+        reasons += [f"gated[{arm!r}] is empty in a PASS" for arm, names in maps.get("gated", {}).items() if names == []]
+    return reasons
 
 
 def row_law(reached) -> tuple:
@@ -1145,30 +1149,19 @@ def decay_bound_rejects(bound, level) -> Passed:
 
 
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
-    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e of
-    the `compared` reading (forward: at init, delta: the one-step change; each row's crossovers, unsoundness and reach
-    that reading's), as `validate.compare` reads it, and the measured slope over all widths, the mean of per-seed slopes
-    with its standard error (``slope``; an undetermined row reports the slope of the seeds' mean RMS) (the delta
-    measured is the cumulative change after ``--steps`` steps, compared with the one-step prediction). The crossovers
-    along width that bound a change through ``steps`` steps (`Crossover.applies`) and move the row's slope
-    (`Derivation.crossover_reach`, resting on `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``)
-    set its check (`row_law`, `slope_check`): none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it,
-    at most that above e and, below, their law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's
-    ``order``; a mix of one gap with its null family, `mix_atoms`, one of several gaps undetermined) with its leading
-    coefficient significantly positive and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror
-    (at least SLOPE_TOLERANCE plus its margin below e; the law's power is negative). A quantity without a single derived
-    exponent (missing, an Envelope, Undetermined, its evaluation refused, resting on a rule requirement violated along
-    width, `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a
-    "below" one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
-    (`row_law`), whose mix its widths do not identify (`law_drops`), or whose law is unidentifiable, is undetermined: it
-    does not pass, and its measured slope is still reported (None only where the RMS is zero); ``seed_limited`` where
-    more seeds can lift it (`law_fit`, a slope without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined
-    only by violated requirements are reported, not gated. Each "above" crossover's own minimum width
-    (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum
-    (`Crossover.max_ratio`) are reported, not gated: they bound nothing about the row. Every row with a derived
-    exponent, reached or not, carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set
-    by `judge`. ``derivation``: `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal:
-    every row is undetermined with it."""
+    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed; the delta is the cumulative
+    change after ``steps`` steps), compared as `validate.compare` reads it with the `compared` reading's width exponent
+    (forward: at init, delta: the one-step change) and that reading's crossovers, unsoundness and reach.
+    ``derivation``: `reading`'s, or its refusal (every row undetermined with it).
+
+    A row carries its ``predicted`` exponent and ``measured`` slope (the mean of per-seed slopes; ``slope``: its
+    standard error and seed count), the crossovers reaching it with the check they set (`row_law`, `slope_check`,
+    `low_side`: two-sided where none does, one-sided with its law fitted where they lower or raise it), the premises
+    it rests on (``stated``) and, with a derived exponent, its ``decay_bounds``. ``undetermined`` says why a row has
+    no single derived exponent, is measured across a crossover of it, or has no identified law (``seed_limited``: more
+    seeds can lift it): it does not pass, its slope still reported. Reported, not gated: an `UNSOUND_REPORTED` arm's
+    row undetermined only by violated requirements, and each crossover's own width bound. ``passed`` is set by
+    `judge`."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
