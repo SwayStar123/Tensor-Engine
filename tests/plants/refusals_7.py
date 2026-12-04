@@ -15,6 +15,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
+from tensor_engine.graph import Dim, IdMap
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
@@ -160,8 +161,9 @@ def _drawn(extents=None):
         return V.draw_inputs(model, 2, 3)
 
 
-def _distinct_ids(batch: int):
-    """`draw_inputs` of ``batch`` x 3 distinct ids (`DataLaw.distinct`) from a lookup of 4: refused above 4."""
+def _distinct_ids(batch: int, mapped: bool = False):
+    """`draw_inputs` of ``batch`` x 3 distinct ids (`DataLaw.distinct`) from a lookup of 4: refused above 4, or
+    ``mapped`` from 8 tokens read modulo 4 (`graph.IdMap`: tokens 0 and 4 read one row)."""
     g = Graph()
     d = g.dim("d", width=1, base_size=4)
     g.loss(g.linear(g.linear(g.input("ids", g.dim("vocab", base_size=4)), d, "embed"), g.dim("out", base_size=4),
@@ -169,6 +171,9 @@ def _distinct_ids(batch: int):
     derived = derive_for(g, ADAM)
     model = GraphModel(g, derived, parameterize(derived, ADAM), Shape({"vocab": 4, "d": 4, "out": 4},
                                                                       {"width": 1.0}, {})).double()
+    if mapped:
+        g.tensors["ids"].ids = IdMap(Dim("tokens", Mono(), 8), Mono(), 0, 4, 3, False, torch.int64, ((8, 4),),
+                                     ((None, lambda t: t % 4),))
     drawn = V.draw_inputs(model, batch, 3, DataLaw(tokens_of="ids", distinct=True))["ids"]
     if len(set(drawn.argmax(-1).flatten().tolist())) != batch * 3:
         raise AssertionError("distinct ids drawn with a repeat")
@@ -286,7 +291,7 @@ VALIDATE = {
         lambda name, positions: V._structural_position(TRACED, positions, name), ("t", {"x": ("outside", 0)}),
         [("u", {}), ("t", {})], U),
     "tensor_engine.validate:draw_inputs": (*guards(_drawn, (), [([2, 3],)], U),
-                                           *guards(_distinct_ids, (1,), [(2,)], ValueError)),
+                                           *guards(_distinct_ids, (1,), [(2,), (1, True)], ValueError)),
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
         ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},),
         ({"nulls": {1: None}},)]) + (

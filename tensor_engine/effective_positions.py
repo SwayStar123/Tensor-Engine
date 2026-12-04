@@ -58,9 +58,10 @@ SIGN_LAW = Stated(
 
 @dataclass(frozen=True)
 class IdScope:
-    """What a token-collision P_eff was computed for: a read whose input at each use is a coordinate-carrying odd map of
-    that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init (`Primitive.law`), over ``ids`` distinct ids,
-    a count fixed along every axis, at ``uses`` uses per step."""
+    """What an id law (a collision count or bracket, a distinct-id T) was computed for: a read whose input at each use
+    is a coordinate-carrying odd map of that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init
+    (`Primitive.law`; at a finite width only through maps linear in their input, else the law is a limit), over ``ids``
+    ids, a count fixed along every axis, at ``uses`` uses per step, one id each."""
     ids: int
     uses: int
 
@@ -118,7 +119,7 @@ class EffectivePositions:
         or None."""
         if self.scope is None:
             return None
-        lookup, why = _lookup(op, zero_params(graph, init))
+        lookup, why, curved = _lookup(op, zero_params(graph, init))
         law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
@@ -139,11 +140,16 @@ class EffectivePositions:
                                         if c.input == "positions"), None)):
                 why = (f"its {uses} uses per step read the {read} ids per step of {lookup.output.name} (a feature axis "
                        "of the lookup broadcast in the read): not one id per use, which its id law reads")
+            elif curved is not None and not self.limit:
+                why = (f"its input is Gaussian only in the width limit past {curved}, not linear in its input "
+                       "(`Primitive.linear_inputs`): an id law holds there only as a limit "
+                       "(`EffectivePositions.limit`)")
         return why
 
 
 def _lookup(op, zero: frozenset) -> tuple:
-    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not):
+    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None, the first map on the way
+    not linear in its input or None), or (None, why not, None):
     every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input back, each odd in its
     one input (`Primitive.odd_slots`) and carrying its coordinates (`Primitive.carried`: a linear map starts a new
     space, whose coordinates are correlated across the fan given its weight), not a stream and not using the read's
@@ -151,36 +157,38 @@ def _lookup(op, zero: frozenset) -> tuple:
     in the zero set ``zero``, not pretrained, no traced non-normal init: rows independent, entries i.i.d. symmetric):
     distinct ids' inputs are centred and independent, and independent across the fan."""
     if len(op.inputs) != 1:
-        return None, f"it reads {len(op.inputs)} inputs"
+        return None, f"it reads {len(op.inputs)} inputs", None
     if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if position_map(o).rows != 1]:
         return None, (f"{mixing[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): P_eff "
-                      "is not derived past a token-mixing op")
-    t = op.inputs[0]
+                      "is not derived past a token-mixing op"), None
+    t, curved = op.inputs[0], None
     while (producer := t.producer) is not None:
         primitive = of(producer)
         name = producer.output.name
         if producer.param is not None and op.param is not None and producer.param.name == op.param.name:
-            return None, f"its input is built from its own parameter (at {name})"
+            return None, f"its input is built from its own parameter (at {name})", None
         if primitive.stream_role is not None:
-            return None, f"{name} is a residual stream's, which carries every block's writes"
+            return None, f"{name} is a residual stream's, which carries every block's writes", None
         source = producer.inputs[0] if len(producer.inputs) == 1 else None
         if source is not None and source.producer is None and source.encoding == ONE_HOT:
             table = producer.param
             if table is None or PARAM not in primitive.odd_slots(producer):
-                return None, f"{name} reads ids {source.name} but is not odd in a table"
+                return None, f"{name} reads ids {source.name} but is not odd in a table", None
             if (table.pretrained is not None or table.name in zero or table.init_law not in (None, "normal")
                     or not differs_at_init(producer)):
                 return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero or constant at init, "
-                              "pretrained or of a traced non-normal init)")
-            return producer, None
+                              "pretrained or of a traced non-normal init)"), None
+            return producer, None, curved
         if source is None or 0 not in primitive.odd_slots(producer):
             return None, (f"{name} is not an odd map of one input (`Primitive.odd_slots`), so distinct ids' inputs "
-                          "need not stay centred and independent")
+                          "need not stay centred and independent"), None
         if not any(x is source for x in primitive.carried(producer)):
             return None, (f"{name} starts a new coordinate space (`Primitive.carried`): its coordinates are "
-                          "correlated across the fan given its weight")
+                          "correlated across the fan given its weight"), None
+        if curved is None and 0 not in primitive.linear_inputs(producer):
+            curved = name
         t = source
-    return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
+    return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})", None
 
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
@@ -309,12 +317,13 @@ def _rescales(op, zero: frozenset) -> str | None:
 def _uniform_gain(op, zero: frozenset) -> bool:
     """Whether ``op`` multiplies its one input entrywise by its parameter (`Primitive.parameter_multiplied_inputs`), one
     nonzero value g across its entries at init ``zero`` (`provenance.zero_params`) from its declared init, not read
-    through a map: a constant start (a traced "const" law, else the primitive's `constant_param` ones; G to g^2 G, Q
-    unchanged), or a single entry drawn at random (`sign_symmetric_draw`, 0 < E g^2 < inf) read nowhere else (not
-    tied), so independent of the Gram it scales (its law under Q unchanged)."""
+    through a map, its output not zero for a nonzero input (`Primitive.forward_zero`: a fixed factor 0): a constant
+    start (a traced "const" law, else the primitive's `constant_param` ones; G to g^2 G, Q unchanged), or a single
+    entry drawn at random (`sign_symmetric_draw`, 0 < E g^2 < inf) read nowhere else (not tied), so independent of the
+    Gram it scales (its law under Q unchanged)."""
     p, rule = op.param, of(op)
     if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.name in zero
-            or "parameter_map" in op.attrs):
+            or "parameter_map" in op.attrs or rule.forward_zero(op, [False], False)):
         return False
     if unknown_value(op) is None:       # a known nonzero start: a "const" law or the primitive's constant
         return True
@@ -418,7 +427,7 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     if member:
         return correlated(positions, exposure, f"a routed member (exposure {exposure:.6g} at the base): its "
                           "selection follows its router's read of the input", against, isotropic)
-    lookup, rejected = _lookup(op, zero_params(graph, init))
+    lookup, rejected, curved = _lookup(op, zero_params(graph, init))
     if lookup is None:
         found = refused(graph, op, init)
         if declared and found is None:
@@ -438,7 +447,7 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
                           isotropic)
     ids = math.prod(d.base_size for d in dims)
     if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
-        law = _distinct(positions, ids)
+        law = _limited(_distinct(positions, ids), curved)
         if (why := law.misses(graph, op, init)) is not None:
             return correlated(positions, 1.0, why, against, isotropic)
         return _noted(law, downstream)
@@ -446,13 +455,14 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     if tokens is not None and len(tokens) != ids:
         raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(tokens)} entries for the {ids} ids of "
                               f"{lookup.output.name}")
-    law = _collision_law(positions, ids, tokens, targets)
+    law = _limited(_collision_law(positions, ids, tokens, targets), curved)
     if (why := law.misses(graph, op, init)) is not None:
         return correlated(positions, 1.0, why, against, isotropic)
     law = _noted(law, downstream)
     if cotangents is WHITE_COTANGENTS and tokens is not None and targets is not None:
         return dataclasses.replace(law, stated=(*law.stated, declaration))
-    holds = _noted(_ceiling(positions, ids, tokens) if tokens is not None else _law_free(positions, ids), downstream)
+    holds = _noted(_limited(_ceiling(positions, ids, tokens) if tokens is not None else _law_free(positions, ids),
+                            curved), downstream)
     missing = ", ".join(filter(None, ("`WHITE_COTANGENTS`" if cotangents is not WHITE_COTANGENTS else None,
                                       "a token law" if tokens is None else None,
                                       "a target law" if targets is None else None)))
@@ -460,6 +470,15 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         "undeclared premises", f"the collision count {law.value:.6g} rests on {missing}, neither established by "
         "structure nor declared (`finite_width.counted`): conditional, reported only; the bracket decides")),
         conditional=law)
+
+
+def _limited(law: EffectivePositions, curved: str | None) -> EffectivePositions:
+    """``law`` as the asymptotic count where the read's input is Gaussian only in the width limit, past ``curved`` (a
+    map not linear in its input, `_lookup`): no value, bound or bracket certified at a finite width."""
+    return law if curved is None else dataclasses.replace(law, stated=(*law.stated, Stated(
+        "width-limit input", f"its input is Gaussian only in the width limit past {curved} (`Primitive.law`), not "
+        "linear in its input: the law is its asymptotic count, certifying nothing at a finite width")),
+        certified=False, bounded=False, bracket=None, limit=True)
 
 
 def _shared(targets) -> float:

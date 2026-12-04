@@ -26,7 +26,7 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import Reduction
+from tensor_engine.graph import Dim, IdMap, Reduction
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import param_geometry
@@ -835,11 +835,16 @@ def _counted_reads(conflicting: bool) -> dict:
     return finite_width.counted(d)
 
 
-def _distinct_reads(vocab: int) -> dict:
-    """`counted` with distinct ids per step declared for a lookup of ``vocab`` ids read at 128 uses per step."""
+def _distinct_reads(vocab: int, mapped: bool = False) -> dict:
+    """`counted` with distinct ids per step declared for a lookup of ``vocab`` ids read at 128 uses per step
+    (``mapped``: rows computed from twice as many tokens modulo ``vocab``, `graph.IdMap`)."""
     g = Graph()
-    e = g.linear(g.input("ids", g.dim("vocab", base_size=vocab)), g.dim("d", width=1, base_size=32), "embed",
-                 base_uses=128)
+    rows = g.dim("vocab", base_size=vocab)
+    ids = g.input("ids", rows)
+    if mapped:
+        ids.ids = IdMap(Dim("tokens", Mono(), 2 * vocab), Mono(), 0, vocab, 128, False, torch.int64,
+                        ((2 * vocab, vocab),), ((None, lambda t: t % vocab),))
+    e = g.linear(ids, g.dim("d", width=1, base_size=32), "embed", base_uses=128)
     g.loss(g.linear(g.norm(e, "ln"), g.dim("out", base_size=10), "head", base_uses=128))
     return finite_width.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True))
 
@@ -869,7 +874,7 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                 # law naming its one-hot input
                 "tensor_engine.finite_width:counted": (
                     *guards(_counted_reads, (False,), [(True,)], DerivationError),
-                    *guards(_distinct_reads, (256,), [(64,)], DerivationError),      # 128 distinct ids of 64
+                    *guards(_distinct_reads, (256,), [(64,), (256, True)], DerivationError),  # 128 of 64; mapped
                     *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",), ("W_a",), ("ids_a", ("no_read",)),
                                                       ("ids_a", ("W_a",)), ("ids_a", ("embed_a",))], DerivationError)),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read

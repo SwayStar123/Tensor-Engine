@@ -37,8 +37,8 @@ def _derived(optimizer=ADAM, base_uses: int = 200, batch: bool = False):
 
 @cache
 def _scoped():
-    """`scoped`'s norm case derived, where the collision law's premise holds for W."""
-    return derive_for(scoped("norm"), ADAM)
+    """`scoped`'s raw case derived, where the collision law's premise holds for W at every width."""
+    return derive_for(scoped("raw"), ADAM)
 
 
 def _at(ids: int) -> EffectivePositions:
@@ -59,6 +59,14 @@ def _per_use(case: str):
     uses = 256 if case == "heads table" else 128
     law = EffectivePositions(1 / uses, (SIGN_LAW,), scope=IdScope(256, uses), bounded=True)
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
+
+
+def _normed(constant: float):
+    """A layer norm's op (its ones gain) times the fixed ``constant``, on dense features (not derived: at 0 every read
+    after it has a zero gradient, `onset.DegenerateInit`)."""
+    g = Graph()
+    return g.norm(g.input("x", g.dim("d", width=1, base_size=32), encoding="dense"), "ln", kind="layer",
+                  constant_gain=constant).producer
 
 
 def _op(d, tensor: str = "W1"):
@@ -231,7 +239,8 @@ PLANTS = {
                      (lambda: _op(_dense("drawn"), "drawn"), lambda: _op(_dense("scalar"), "scaled")),
                      (lambda: _op(_dense("twice"), "again"), lambda: _op(_dense("scalar"), "scaled")))) + (
         Plant(lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset({"ln"})),       # its gain set to zero
-              lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset())),),
+              lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset())),
+        Plant(lambda: ep._rescales(_normed(0.0), frozenset()), lambda: ep._rescales(_normed(1.0), frozenset()))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,

@@ -1,8 +1,8 @@
 """P300 (8)'s finite-width law of the first sign step against the executed step on the shipped path: released models at
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
 change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
-`finite_width.SignAction`), and the shipped prediction (`finite_width.counted`, `finite_width.report`) on the
-reads it covers. Premise: Adam at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's
+`finite_width.SignAction`), and the shipped prediction (`finite_width.counted`, a width limit past the norm) on
+the reads it covers. Premise: Adam at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's
 first-step u = eps / RMS(g), eps its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on
 damped rows).
 
@@ -29,7 +29,7 @@ from tensor_engine import ADAM
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.graph import ONE_HOT
 from tensor_engine.effective_positions import WHITE_COTANGENTS, collisions, declared
-from tensor_engine.finite_width import AFTER, SignAction, counted, report
+from tensor_engine.finite_width import AFTER, SignAction, counted
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
                                         paired_slopes)
@@ -191,24 +191,22 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
     """Under declared white cotangents and data law (uniform tokens and targets) `finite_width.counted` derives the
-    collision P_eff (certified) for exactly the lookup reads; there `finite_width.report` determines them and the
-    executed slope follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
+    collision P_eff for exactly the lookup reads, as the width limit past their RMSNorm (`EffectivePositions.limit`:
+    no finite-width certificate); the executed slope follows its law (lr(n) A(n)) across the widths, a regression
+    check of the limit at these widths, not a certificate."""
     model, _, steps = crossing
     r = _release(model)
     (ids,) = {t.name for t in r.traced.graph.tensors.values() if t.producer is None and t.encoding == ONE_HOT}
     uniform = (1 / VOCAB,) * VOCAB
     derived = counted(r.derivation, DataLaw(tokens=uniform, targets=uniform, tokens_of=ids), WHITE_COTANGENTS)
-    reads = {x.param: x for x in report(r.derivation, ADAM, derived, "width", CROSSING, damping=0.0)
-             if x.law is not None and x.law.positions.certified}
+    reads = {op.param.name: derived[op.output.name] for op in r.traced.graph.ops
+             if op.param is not None and op.output.name in derived and derived[op.output.name].limit}
     assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
     p = collisions(BATCH, SEQ, vocab=VOCAB)
-    for name, read in reads.items():
-        assert read.law.positions.inverse == p.inverse
-        delivered = {w.fan_in: w.step[0] for w in read.widths}
-        assert all(w.step[0] == w.step[1] for w in read.widths)
-        for predicted in (lambda s: law_change(s, p), lambda s: delivered[s.n]):
-            gap = _gap(steps, name, predicted)
-            assert abs(gap.value) <= _band(gap, 2 * len(reads)), (name, gap)
+    for name, law in reads.items():
+        assert law.inverse == p.inverse and law.span is None
+        gap = _gap(steps, name, lambda s: law_change(s, p))
+        assert abs(gap.value) <= _band(gap, 2 * len(reads)), (name, gap)
 
 
 @pytest.mark.parametrize("wrong", ["no 1/n correction", "coherent from the base", "P_eff = uses"])

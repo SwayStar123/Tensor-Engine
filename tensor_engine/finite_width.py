@@ -377,12 +377,17 @@ def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) ->
     step undetermined), under the data law the user declares (None: undeclared; `of_read` reads what it declares) and
     the cotangent law the user declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count or
     exposure. Refused: crossovers counting differently, a token law naming no input or no one-hot input, a declared
-    Gram concentration naming no counted dense read, distinct ids more per step than their input has."""
+    Gram concentration naming no counted dense read, distinct ids more per step than their input has or through a
+    computed id map."""
     if data is not None and data.tokens is not None and data.tokens_of is None:
         raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
     named = None if data is None or data.tokens_of is None else d.graph.tensors.get(data.tokens_of)
     if data is not None and data.tokens_of is not None and (named is None or named.encoding != ONE_HOT):
         raise DerivationError(f"DataLaw.tokens_of names {data.tokens_of!r}, no one-hot input of the graph")
+    if data is not None and data.distinct and named.ids is not None:
+        raise DerivationError(f"DataLaw.distinct: {data.tokens_of}'s rows are computed from its tokens "
+                              "(`graph.IdMap`), a map that can send distinct tokens to one row: declare it on an input "
+                              "read directly")
     if data is not None and data.distinct:
         ids = math.prod(dim.base_size or math.inf for dim in named.dims)
         for op in (op for op in d.graph.ops if any(t is named for t in op.inputs)):

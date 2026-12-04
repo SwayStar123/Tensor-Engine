@@ -5332,10 +5332,14 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
             inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims),
                                          dtype=torch.float64)
         elif enc.from_ids:
+            distinct = data is not None and data.distinct and t.name == data.tokens_of
+            if distinct and t.ids is not None:
+                raise ValueError(f"DataLaw.distinct: {t.name}'s rows are computed from its tokens (`graph.IdMap`), "
+                                 "which can send distinct tokens to one row")
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
             size_of = partial(shape.dim_size, graph)
             count = token_range(t, size_of)
-            if data is not None and data.distinct and t.name == data.tokens_of:
+            if distinct:
                 if batch * positions > count:
                     raise ValueError(f"DataLaw.distinct: {batch * positions} distinct ids per step from {count}")
                 tokens = torch.randperm(count)[:batch * positions].view(batch, positions)

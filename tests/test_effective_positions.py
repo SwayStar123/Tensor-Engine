@@ -677,6 +677,14 @@ def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
     assert _read("drawn").span == (0.0, 1.0)
 
 
+def test_a_gain_times_a_fixed_zero_is_not_uniform():
+    """A layer norm with its ones gain times a literal 0 (`constant_gain`) has a zero-trace output Gram: not exempted as
+    a uniform gain (`Primitive.forward_zero`), unlike the same norm times 1."""
+    from tests.plants.refusals_13 import _normed
+    assert "not shown a nonzero uniform gain" in ep._rescales(_normed(0.0), frozenset())
+    assert ep._rescales(_normed(1.0), frozenset()) is None
+
+
 def test_refused_reads_a_gains_effective_init_and_a_random_ones_independence():
     """A ones gain set to zero by the init override (a zero-trace Gram), and a one-entry random gain read twice
     upstream of the read (its square scaling a Gram its own first read shaped): not shown uniform gains, refused."""
