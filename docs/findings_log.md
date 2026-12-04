@@ -11,11 +11,13 @@ response puts it after. So a finite-width sign certificate needs the read's inpu
 independent coordinates: a graph input, or a fresh normal map not read upstream, reached through single-input
 coordinate-carrying linear maps (`effective_positions._curved`). Past a norm (Gaussian in the width limit) every law is
 the limit's; past a map not Gaussian even there (an activation, a normed dense input) the sign law is not derived.
-P413 (two answers; refereed, Monte Carlo n, T in 2..128): rows uniform on the sqrt(n)-sphere, white cotangents:
-A^2 = n[1 + (2/pi)(n - 1)J] exactly, J in [J_G n/(n + 2), J_G] at n >= 2 (J_G = 1/T distinct; the collision count).
-Fixed cotangents can leave it (n = T = 2, d = (1, 1): J = 0), so it needs white cotangents. The engine certifies that
-bracket for a lookup read through an RMSNorm over exactly its fan (`_spherical`), in the sign limit, from the base
-fan-in (or the meeting, if lower); `report` leaves its drift and step open (the bracket moves with n).
+P413 (two answers, refereed; Monte Carlo n, T in 2..128): T distinct rows uniform on the sqrt(n)-sphere, white
+cotangents: A^2 = n[1 + (2/pi)(n - 1)J] exactly (proved), J <= 1/T (proved: a Chebyshev-sum lemma), J >= (n/(n + 2))/T
+not proved (sharp as T -> inf, first order in 1/n, Monte Carlo). n = T = 2: J = 1 - 2/pi; fixed d = (1, 1): J = 0, so
+white cotangents are needed. Collisions: only J <= sum c^2 / T^2 is proved. The engine brackets distinct-id lookup
+reads through an RMSNorm over exactly their fan (`_spherical`), the lower end stated (`SPHERE_ROWS`), in the sign
+limit, from the base fan-in (or the meeting, if lower); `report` leaves drift and step open (the bracket moves with n);
+collisions past a norm stay limits. At T = 32 the first coherent fan is 52 (Gaussian 50).
 
 ## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
 

@@ -265,10 +265,10 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
 
 SPHERE_ROWS = Stated(
     "spherical rows",
-    "P413 (unrefereed answers, checked by an independent referee and Monte Carlo over n, T in 2..128): rows uniform on "
-    "the sqrt(n)-sphere, white cotangents independent of them: A^2 = n[1 + (2/pi)(n - 1)J] exactly, the Gaussian "
-    "rows' J_G bracketing J in [J_G n / (n + 2), J_G] at fan-in n >= 2 (distinct ids: J_G = 1/T; collisions: their "
-    "count); derived in the sign limit only")
+    "P413, refereed: T distinct rows uniform on the sqrt(n)-sphere, cotangents white and independent of them, sign "
+    "limit: A^2 = n[1 + (2/pi)(n - 1)J] exactly and J <= 1/T (proved); J >= (n / (n + 2)) / T is not proved, stated: "
+    "sharp as T -> inf, true to first order in 1/n, Monte Carlo n, T in 2..128; fixed cotangents can break it "
+    "(n = T = 2, d = (1, 1): J = 0)")
 ISOTROPIC_COTANGENTS = Stated(
     "isotropic cotangents",
     "a read's output cotangents are rotation-invariant across its uses and independent of its inputs, so for every "
@@ -496,14 +496,12 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     if tokens is not None and len(tokens) != ids:
         raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(tokens)} entries for the {ids} ids of "
                               f"{lookup.output.name}")
-    law = _collision_law(positions, ids, tokens, targets)
-    exact = cotangents is WHITE_COTANGENTS and tokens is not None and targets is not None
-    law = _spherical(law, graph, op, sphere, declaration) if sphere and exact else _limited(law, curved)
+    law = _limited(_collision_law(positions, ids, tokens, targets), curved)
     if (why := law.misses(graph, op, init)) is not None:
         return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
     law = _noted(law, downstream)
-    if exact:
-        return law if law.sphere else dataclasses.replace(law, stated=(*law.stated, declaration))
+    if cotangents is WHITE_COTANGENTS and tokens is not None and targets is not None:
+        return dataclasses.replace(law, stated=(*law.stated, declaration))
     holds = _noted(_limited(_ceiling(positions, ids, tokens) if tokens is not None else _law_free(positions, ids),
                             curved), downstream)
     missing = ", ".join(filter(None, ("`WHITE_COTANGENTS`" if cotangents is not WHITE_COTANGENTS else None,
@@ -530,16 +528,16 @@ def _sphere(graph, op, lookup) -> tuple[Stated, ...] | None:
 
 def _spherical(law: EffectivePositions, graph, op, premises: tuple[Stated, ...], declaration: Stated
                ) -> EffectivePositions:
-    """The Gaussian rows' ``law`` (1/P_eff in [a, J], `span`) carried to rows on the sphere (`_sphere`, ``premises``)
-    under declared white cotangents (``declaration``): a n / (n + 2) <= 1/P_eff <= J at fan-in n >= 2 (P413), held
-    from n0 = the base fan-in or, if lower, the meeting at J (pi / (2J) - 1: below it every fan is before the meeting
-    under either law), at least 2. No span or fan-in: the width limit's."""
+    """Distinct ids' ``law`` (1/P_eff = J = 1/T) carried to rows on the sphere (`_sphere`, ``premises``) under declared
+    white cotangents (``declaration``): J n / (n + 2) <= 1/P_eff <= J at fan-in n >= 2 (`SPHERE_ROWS`), held from n0 =
+    the base fan-in or, if lower, the meeting at J (pi / (2J) - 1: below it every fan is before the meeting under
+    either law), at least 2. No fan-in: the width limit's."""
     fan = next((c.base for c in of(op).base_counts(op, graph) if c.input == "fan_in"), None)
-    if fan is None or law.span is None:
+    if fan is None:
         return _limited(law, (op.inputs[0].producer.output.name, True))
-    a, j = law.span
-    start = max(2.0, min(float(fan), math.inf if j == 0 else math.pi / (2 * j) - 1))
-    low = a * start / (start + 2)
+    j = law.inverse
+    start = max(2.0, min(float(fan), math.pi / (2 * j) - 1))
+    low = j * start / (start + 2)
     return dataclasses.replace(law, inverse=(low + j) / 2, error=(j - low) / 2, bracket=(low, j), certified=False,
                                bounded=False, stated=(*law.stated, *premises, declaration), sphere=start)
 

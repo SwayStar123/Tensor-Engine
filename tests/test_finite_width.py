@@ -904,7 +904,7 @@ def _outside(bracket: tuple[float, float], fan: int, uses: int) -> bool:
 def test_spherical_rows_bracket_the_sign_response_at_fan_two():
     """Two distinct rows RMS-normalised at fan 2 (on the circle of radius sqrt 2), white cotangents: J = 2 E a^2 - 1, a
     the first row's cosine to the gradient (P413's identity; quadrature over the cotangent's and the rows' angles),
-    J T = 0.7268 (A^2 = 2.4627), inside the engine's bracket [n/(n + 2), 1]/T = [0.25, 0.5]; the fixed cotangent
+    J = 1 - 2/pi (the referee's closed form; A^2 = 2.4627), inside the engine's bracket [n/(n + 2), 1]/T = [0.25, 0.5]; the fixed cotangent
     (1, 1) gives J = 0 (A^2 = 2), outside it, so the bracket needs white cotangents; Gaussian rows give 2 + 2/pi."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import WHITE_COTANGENTS
@@ -913,7 +913,7 @@ def test_spherical_rows_bracket_the_sign_response_at_fan_two():
     cosine = (np.cos(phi) + np.sin(phi) * np.cos(theta)) ** 2 / (1 + np.sin(2 * phi) * np.cos(theta))
     white = 2 * cosine.mean() - 1
     fixed = 2 * (np.cos(theta / 2) ** 2).mean() - 1
-    assert white * 2 == pytest.approx(0.72676, abs=1e-4) and fixed == pytest.approx(0.0, abs=1e-9)
+    assert white == pytest.approx(1 - 2 / np.pi, abs=1e-5) and fixed == pytest.approx(0.0, abs=1e-9)
     law = fw.counted(_sphere_read(2, 2), DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10),
                      WHITE_COTANGENTS)["W"]
     assert law.sphere == 2 and law.span == (0.25, 0.5) and not law.limit and not law.bounded
