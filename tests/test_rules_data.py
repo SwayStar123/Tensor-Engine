@@ -1091,4 +1091,5 @@ def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
     assert load_rules(raw).rules["W_down"].lr_crossovers == rules["W_down"].lr_crossovers
     notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
     assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
-    assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
+    assert SIGN_UPDATE_COHERENCE.name in notes[0]
+    assert "declare its P_eff (effective_positions.declared, finite_width.declare)" in notes[0]

@@ -755,7 +755,8 @@ def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
                                 axes=("width",))
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
     why = checks["update", "down.weight"].undetermined
-    assert "down.weight's lr is open" in why and "declare P_eff (finite_width.declare)" in why
+    assert "down.weight's lr is open" in why
+    assert "declare its P_eff (effective_positions.declared, finite_width.declare)" in why
     assert checks["update", "head.weight"].undetermined is None
     # another class's step probe steps that class alone: no executed open value reaches it
     assert all(c.undetermined is None or "is open" not in c.undetermined or c.undetermined.startswith(f"{name}'s")
