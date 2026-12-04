@@ -724,8 +724,8 @@ class _Switching(torch.nn.Module):
 @pytest.mark.parametrize("kind", ["mha", "sdpa"])
 @pytest.mark.parametrize("switch", [False, True])
 def test_a_deeper_call_is_certified_by_what_it_executes(kind, switch):
-    """A batch_first switch (2 queries executed, not 16) or a diagonal mask at depth 2 loses depth (the mask every
-    ray); no switch keeps it."""
+    """A batch_first switch (2 queries executed, not 16) or a diagonal mask at depth 2 fails the certificate: every ray
+    refuses; no switch keeps depth."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.frontend import trace
     traced = trace(lambda width, depth: _Switching(width, depth, kind, switch),
@@ -858,12 +858,12 @@ def test_a_swept_axis_needs_every_build_to_execute_its_fitted_extents():
                                   {"width": (8, 16)}, {}, {}, {"tokens"}, {"depth"}, None)
     assert certified(18) == ({"width": frozenset({("traced", "width", (8, 16)), ("calls", "width")}),
                               "tokens": frozenset({("calls", "tokens")}),
-                              "depth": frozenset({("declared", "depth"), ("calls", "depth")})}, {})
-    scopes, reasons = certified(12)
+                              "depth": frozenset({("declared", "depth"), ("calls", "depth")})}, {}, None)
+    scopes, reasons, failure = certified(12)
     assert not scopes and reasons.keys() == {"width", "tokens", "depth"}
-    assert all("where the graph fitted (12, 12, True)" in reason for reason in reasons.values())
+    assert all(reason == failure and "where the graph fitted (12, 12, True)" in reason for reason in reasons.values())
     assert certified(18, SimpleNamespace(ops=graph.ops * 2)) == ({}, dict.fromkeys(
-        ("width", "tokens", "depth"), "a causal op records no executed call"))
+        ("width", "tokens", "depth"), "a causal op records no executed call"), "a causal op records no executed call")
 
 
 @pytest.mark.parametrize("pad", [False, True])
@@ -1151,3 +1151,60 @@ def test_a_found_and_a_declared_stack_on_one_axis_state_both():
     assert causal
     for op in causal:
         assert {structural_depth("depth", 2), stacked_extents(("depth",)), TRACED_CALLS} <= set(of(op).stated(op))
+
+
+class _PaddedAtFour(_BatchPadded):
+    """Causal attention over 16 positions, padded to 20 only at batch 4: the doubled graph executes, with a pad more."""
+    def __init__(self, width):
+        super().__init__(width, False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        if idx.size(0) == 4:
+            x = F.pad(x, (0, 0, 0, 4))
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        return self.head(F.scaled_dot_product_attention(q, k, v, is_causal=True))
+
+
+def test_a_doubled_graph_executed_otherwise_fails_every_ray():
+    """A graph executed at twice the batch that differs from the base build's fails the certificate (width refuses
+    too); a model raising there refuses batch alone (`test_a_model_failing_at_twice_the_batch_...`)."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    traced = trace(_PaddedAtFour, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}, check=False)
+    for axis in ("width", "batch"):
+        with pytest.raises(DerivationError, match="along which no trace established them"):
+            traced.graph.along({axis: Fraction(1)})
+        assert "differs from the base build's beyond literals" in traced.graph.extent_reasons[axis]
+
+
+@pytest.mark.parametrize("fill", ["lowest", "-inf", "bool"])
+def test_a_finite_fill_states_the_scores_stay_below_it(fill):
+    """A causal mask hiding keys with the dtype's lowest value states `FINITE_FILL` on its row counts: an fp16 score
+    of 131072 added to the fill in fp32 would beat a visible key. -inf and boolean masks state no such bound."""
+    from tensor_engine.primitives.softmax import FINITE_FILL
+    from tensor_engine.solve import derive
+    from tensor_engine.frontend import trace
+
+    def build(width):
+        model = _LowestMasked(width)
+        if fill != "lowest":
+            hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
+            model.mask = ~hidden if fill == "bool" else torch.zeros(16, 16).masked_fill(hidden, -math.inf)
+        return model
+    traced = trace(build, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    for derivation in (derive(traced.graph), derive(traced.graph.along({"width": Fraction(1)}))):
+        causal = [op for op in derivation.graph.ops if "key_extent" in op.attrs]
+        assert causal and all((FINITE_FILL in of(op).stated(op)) == (fill == "lowest") for op in causal)
+
+
+def test_a_zero_rate_ray_respects_a_failed_certificate():
+    """A call whose certificate failed refuses a ray at rate 0 and the unmoved graph alike: nothing certifies it."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.solve import derive
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: _BatchPadded(width, True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"})
+    for derived in (lambda: traced.graph.along({"width": Fraction(0)}), lambda: derive(traced.graph)):
+        with pytest.raises(DerivationError, match="certificate failed|no trace established them"):
+            derived()

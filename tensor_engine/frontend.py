@@ -1663,10 +1663,13 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
     declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `softmax.stacked_extents`
     run = RUN_AXES - set(base) - set(stacks.values())     # the run's axes: a model axis of that name is checked
-    builder.g.extent_scopes, builder.g.extent_reasons = _certified_extents(
+    builder.g.extent_scopes, builder.g.extent_reasons, builder.g.extent_failure = _certified_extents(
         builder.causal_calls, builder.g, list(zip(gms, models, records)), axes,
         {a: (*deeper_records[a], deeper[a][1]) for a in deeper_records}, outside, run, declared,
         lambda: _batch_doubled(models[0], examples[0], gms[0], layouts, use_export))
+    for gm in (*gms, *(held[0] for held in deeper_records.values())):
+        for node in gm.graph.nodes:
+            node.meta.pop("executed_mask", None)        # certified: release the masks' call-time copies
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -1838,17 +1841,18 @@ def _lifted_removed(model: nn.Module):
 
 def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, swept: Mapping[str, tuple],
                        deeper: Mapping[str, tuple], outside, run: set[str], declared: set[str],
-                       batched: Callable) -> tuple[dict, dict]:
+                       batched: Callable) -> tuple[dict, dict, str | None]:
     """Each axis's probe scope where every causal call's executed call (`_executed_call`) certifies its extents (a
     frozenset of `Graph.extent_scopes` entries), else its reason. A swept axis needs distinct sizes and every build
     executing the fitted extents; a found stack's (``deeper``: graph, model, record, depth) every twin
     (`_stack_twins`) executing the base call's; batch the model at twice the batch (``batched``, `_batch_doubled`)
     doing so; a declared stack rests on its statement; ``tokens`` is no build's input. Every scope rests on the module
     executing honest calls (`TRACED_CALLS`). A call executed unreadable, not causal or not as fitted (at any build or
-    twin) refuses every axis, a declared one included."""
+    twin), or a probe graph executed otherwise, is the certificate's failure (third): it refuses every axis, a declared
+    one included, and every ray (`Graph.extent_failure`); a model raising at twice the batch refuses batch alone."""
     axes = set(swept) | set(deeper) | run | declared
     if len(calls) != sum("key_extent" in op.attrs for op in graph.ops):
-        return {}, dict.fromkeys(axes, "a causal op records no executed call")
+        return {}, dict.fromkeys(axes, "a causal op records no executed call"), "a causal op records no executed call"
     base = {name: (call[1][0], call[2][0], True) for name, call in calls.items()}
     reasons = {a: "its two builds are one point" for a, v in swept.items() if v[0] == v[1]}
     failed = []         # a call not executed as the causal call the graph models, in any build
@@ -1874,14 +1878,19 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
     elif "batch" in run:
         try:
             gm, model, record, twins, sizes = batched()
-        except Exception as error:      # the model at twice the batch is user code: whatever it raises refuses
+        except Exception as error:      # user code raising before the probe executes: batch alone refuses
             reasons["batch"] = f"the base model at twice the batch raised {type(error).__name__}: {error}"
         else:
             scopes["batch"] = frozenset({("doubled", "batch", sizes)})
-            _twins_differ(calls, base, twins, (gm, record), "batch", failed)
-    if failed:
-        reasons |= dict.fromkeys(axes, "; ".join(dict.fromkeys(failed)))
-    return {a: scope | {("calls", a)} for a, scope in scopes.items() if a in axes and a not in reasons}, reasons
+            if twins is None:           # executed, and not as the base build: every axis refuses
+                failed.append("the graph executed at twice the batch differs from the base build's beyond literals")
+            else:
+                _twins_differ(calls, base, twins, (gm, record), "batch", failed)
+    failure = "; ".join(dict.fromkeys(failed)) or None
+    if failure:
+        reasons |= dict.fromkeys(axes, failure)
+    certified = {a: scope | {("calls", a)} for a, scope in scopes.items() if a in axes and a not in reasons}
+    return certified, reasons, failure
 
 
 def _twins_differ(calls: Mapping[str, tuple], base: Mapping[str, tuple], twins: Mapping, build: tuple, axis: str,
@@ -2007,8 +2016,8 @@ def _causal_visibility(queries: int, keys: int) -> torch.Tensor:
 def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts: Mapping[str, str],
                    use_export: bool) -> tuple:
     """``model``'s canonical graph and record on ``inputs`` repeated along each batch axis (``layouts`` of ``gm``'s
-    placeholders), with each of its nodes' twin in ``gm`` (same op, target and operand nodes, literals free) and the
-    batch sizes executed."""
+    placeholders), with each of its nodes' twin in ``gm`` (same op, target and operand nodes, literals free; None: the
+    graph executed differs beyond literals) and the batch sizes executed."""
     placeholders = [n for n in gm.graph.nodes if n.op == "placeholder"]
     if len(placeholders) != len(inputs):
         raise FrontendError(f"its graph has {len(placeholders)} inputs for the example's {len(inputs)}")
@@ -2023,12 +2032,11 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
         other, record = canonical_graph(model, doubled, use_export=use_export)
     nodes, own = list(other.graph.nodes), list(gm.graph.nodes)
     index = [{node: k for k, node in enumerate(graph)} for graph in (own, nodes)]
-    if len(nodes) != len(own) or any(
-            (a.op, a.target if a.op != "get_attr" else None) != (b.op, b.target if b.op != "get_attr" else None)
-            or [index[0][n] for n in a.all_input_nodes] != [index[1][n] for n in b.all_input_nodes]
-            for a, b in zip(own, nodes)):
-        raise FrontendError("its graph differs from the base build's beyond literals")
-    return other, model, record, dict(zip(nodes, own)), (*sizes, *(2 * size for size in sizes))
+    differs = len(nodes) != len(own) or any(
+        (a.op, a.target if a.op != "get_attr" else None) != (b.op, b.target if b.op != "get_attr" else None)
+        or [index[0][n] for n in a.all_input_nodes] != [index[1][n] for n in b.all_input_nodes]
+        for a, b in zip(own, nodes))
+    return other, model, record, None if differs else dict(zip(nodes, own)), (*sizes, *(2 * size for size in sizes))
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -4793,6 +4801,7 @@ class _Builder:
         self.current_stack: str | None = None
         self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible), softmax applies
         self.causal_calls: dict[str, tuple] = {}    # causal node -> (how its weights read, queries, keys per build)
+        self.finite_fills: set[str] = set()         # calls whose mask hides keys with a finite fill (`FINITE_FILL`)
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
@@ -6733,7 +6742,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: {op_key(n)} of a computed tensor is modelled only as a fixed attention "
                                 "mask: a fixed table filling scores with -inf, read only by softmaxes over their last "
                                 f"(key) axis (fills {sorted(fills)}, other readers {readers})")
-        self.score_masks[n.name] = mask, true_means_visible
+        self.score_masks[n.name] = mask, true_means_visible, any(math.isfinite(fill) for fill in fills)
         return x
 
     def softmax(self, n1, x: Value, dim) -> Value:
@@ -6766,6 +6775,8 @@ class _Builder:
         query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
         count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
         masked = self.score_masks.get(n1.args[0].name)
+        if masked is not None and masked[2]:
+            self.finite_fills.add(n1.name)
         mask, mask_count, attending = ("none", None, None) if masked is None else self.attention_mask(
             n1, masked[0], query_sizes, key_sizes, true_means_visible=masked[1], is_causal=False,
             weights=("masked", positions[0], positions[-1]))
@@ -6777,7 +6788,8 @@ class _Builder:
             scores = self.g.keymask(scores, n1.name + "_mask", "window", count=mask_count, queries=attending,
                                     keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
             mask, keys = "none", None
-        return Value(self.g.softmax(scores, n1.name, mask=mask, keys=keys, queries=attending, key_count=count), x.axes)
+        return Value(self.g.softmax(scores, n1.name, mask=mask, keys=keys, queries=attending, key_count=count,
+                                    finite_fill=n1.name in self.finite_fills), x.axes)
 
     def group_norm(self, n, x: Value, groups: tuple, weight, bias, epses: tuple) -> Value:
         """GroupNorm: each of a fixed number of channel groups centred and normalised over its channels and the
@@ -6838,7 +6850,8 @@ class _Builder:
             keys = None
         if bias is not None:
             scores = bias(scores, prefix + "_bias")
-        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count,
+                               finite_fill=n.name in self.finite_fills)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
@@ -6882,6 +6895,8 @@ class _Builder:
                                         "dtype's lowest value)")
                 if (mask[visible] != 0).any():
                     raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
+                if torch.isfinite(mask[~visible]).any():
+                    self.finite_fills.add(n.name)
             else:
                 raise FrontendError(f"{n.name}: attention mask must be boolean or floating point")
             visible = visible.expand(*visible.shape[:-2], queries, keys)
@@ -9115,6 +9130,8 @@ class _Builder:
             if not all(_hidden(fill, dtype).all() for fill in fills):
                 raise FrontendError(f"{n.name}: a score bias with finite fixed entries (a finite additive bias) needs "
                                     "a fixed-table score rule")
+            if any(torch.isfinite(fill).any() for fill in fills):
+                self.finite_fills.add(n.name)
             attn_mask = tuple(attn_mask)
         mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
                                                           true_means_visible=True, is_causal=causal,

@@ -464,6 +464,7 @@ class Graph:
         # declaration along every axis
         self.extent_scopes: dict[str, frozenset[tuple]] | None = None
         self.extent_reasons: dict[str, str] = {}    # why each other axis a trace scales along is not certified
+        self.extent_failure: str | None = None      # a trace's failed certificate: every ray refuses (`check_rows`)
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
