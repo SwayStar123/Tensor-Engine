@@ -85,8 +85,8 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, carry_backward, EpsReading, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, carry_backward, derive_for, eps_params,
+                    evaluate_resolved, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2501,7 +2501,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             continue
         crossings = list(dict.fromkeys([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                                        + (own_crossed if quantity == "own" else [])
-                                       + (eps_crossed[name] + list(eps_sized_crossings(derived, name, axis, ratios))
+                                       + (eps_crossed[name] + list(eps_sized_crossings(derived, name, axis, ratios, step))
                                           if quantity == "damped" else [])))
         if crossings:
             checks.append(undetermined(crossed_why(crossings, d, ratios), unresolved=frozenset({Unresolved.CROSSOVER}),
@@ -3665,8 +3665,9 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
         if c.undetermined is not None:
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
             continue
-        if crossings := eps_sized_crossings(d, c.name, axis, ratios):
-            out.append(Check("eps", c.name, math.nan, math.nan, undetermined=crossed_why(crossings, d, ratios),
+        if crossings := eps_sized_crossings(d, c.name, axis, ratios, 1):     # compared at the gradient before a step
+            out.append(Check("eps", c.name, math.nan, math.nan, seeds=c.seeds, stated=c.stated, share=c.share,
+                             pooled=c.pooled, undetermined=crossed_why(crossings, d, ratios),
                              unresolved=frozenset({Unresolved.CROSSOVER}), crossings=crossings))
             continue
         r, first = d.params[c.name], compared[c.name].grad
@@ -3695,11 +3696,12 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     return out, skipped
 
 
-def eps_sized_crossings(d: Derivation, name: str, axis: str, ratios) -> tuple:
-    """The crossovers along ``axis`` over ``ratios`` that the gradient ``name``'s eps is sized at rests on: its
-    parameter row (`Derivation.crossovers`, holding the other gradient scale's reading it is sized at,
-    `solve.size_eps`). A row reading that eps (its damped and eps rows) is decided only where there are none."""
-    return d.crossed_along(axis, ratios, step=1, tolerance=SMALL_SIZES).get(("param", name), ())
+def eps_sized_crossings(d: Derivation, name: str, axis: str, ratios, step: int) -> tuple:
+    """The crossovers along ``axis`` over ``ratios`` at optimizer step ``step`` that ``name``'s eps is sized at rests
+    on: its parameter row (`Derivation.crossovers`), which holds every claim of the other gradient scale's reading an
+    eps is sized at (`solve.size_eps`), or of its own where sized there. A row reading that eps (its damped, eps and
+    update rows) is decided only where there are none."""
+    return d.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).get(("param", name), ())
 
 
 def crossed_why(crossings, d: Derivation, ratios) -> str:
@@ -3804,6 +3806,10 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
             crossings += crossed
         eps = optimizer.eps(r, alpha)
+        if eps is not None and (sized := eps_sized_crossings(d, name, axis, ratios, 1)):
+            why.append(crossed_why(sized, d, ratios))
+            unresolved.add(Unresolved.CROSSOVER)
+            crossings += sized
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
             bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the step "

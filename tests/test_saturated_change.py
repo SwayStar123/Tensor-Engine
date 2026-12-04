@@ -106,11 +106,12 @@ def test_no_saturation_where_the_cap_does_not_bind():
 
 def test_first_step_rows_crossed(traced):
     """The change rows resting on the saturation, the steps reading them (the gate's failing rows before), and the eps
-    rows of an eps sized at the training-scale gradient resting on it (`validate.eps_sized_crossings`) are undetermined
-    across it, none failed; the init-scale gradient row compared keeps its verdict."""
+    damped, eps and update rows of an eps sized at the training-scale gradient resting on it
+    (`validate.eps_sized_crossings`) are undetermined across it, none failed; the init-scale gradient row compared
+    keeps its verdict."""
     resting = {key for key in _saturated(derive_for(traced.graph, ADAM).crossovers) if key[0] == "delta"}
     checks = _checks(traced)
-    eps = {("damped", "proj.weight"), ("eps", "proj.weight")}
+    eps = {("damped", "proj.weight"), ("eps", "proj.weight"), ("update", "proj.weight")}
     assert resting and resting | eps | {("step", "proj.weight"), ("decay", "proj.weight")} <= _crossed(checks)
     (gradient,) = [c for c in checks if (c.quantity, c.name) == ("param", "proj.weight")]
     assert gradient.undetermined is None

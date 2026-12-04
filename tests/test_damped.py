@@ -541,19 +541,20 @@ def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_
 
 def test_an_eps_sized_on_a_saturated_gradient_is_undetermined():
     """A projection feeding a normaliser over a fixed head (tests/test_gradient_peak.py): Adam sizes its eps at the
-    training reading, whose gradient rests on the normaliser's saturation (`crossover.SATURATED`), so the damped row
-    reading that eps is undetermined, crossed there, at either compared scale; the init-scale gradient row, which reads
-    no trained change, keeps its verdict."""
+    training reading, whose gradient rests on the normaliser's saturation (`crossover.SATURATED`), so the damped and
+    update rows reading that eps are undetermined, crossed there, at either compared scale; the init-scale gradient row
+    and the forward and loss-side gradient rows, which read no trained change, keep their verdicts."""
     from tests.test_gradient_peak import normalised_projection
     base = {"vocab": 32, "d_model": 32, "k": 8}
     for scale in ("training", "init"):
         checks = conformance(normalised_projection(), ADAM, "width", ratios=(1, 2, 4, 8), base=base, batch=2, seq=4,
                              seeds=8, gradient_scale=scale)
-        (row,) = (c for c in _damped(checks) if c.name == "W_r")
-        assert row.undetermined is not None and validate.Unresolved.CROSSOVER in row.unresolved, row
-        assert {(c.tensor, c.claim) for c in row.crossings} == {("ln_r", SATURATED)}, row.crossings
-        (gradient,) = (c for c in checks if (c.quantity, c.name) == ("param", "W_r"))
-        assert (gradient.undetermined is None) == (scale == "init"), gradient
+        rows = {(c.quantity, c.name): c for c in checks}
+        for row in (rows["damped", "W_r"], rows["update", "W_r"]):
+            assert row.undetermined is not None and validate.Unresolved.CROSSOVER in row.unresolved, row
+            assert ("ln_r", SATURATED) in {(c.tensor, c.claim) for c in row.crossings}, row.crossings
+        assert (rows["param", "W_r"].undetermined is None) == (scale == "init"), rows["param", "W_r"]
+        assert rows["forward", "ln_r"].undetermined is None and rows["grad", "unembed"].undetermined is None
 
 
 def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):

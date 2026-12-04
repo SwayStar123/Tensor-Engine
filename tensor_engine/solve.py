@@ -3658,13 +3658,14 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     sizes, regimes, _ = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
+    crossovers = dict(d.crossovers)     # a copy: ``d`` may share its rows with the derivation it was copied from
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
             if crossed := other.crossovers.get(("param", name)):     # the other reading's parameter row
-                d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
+                crossovers["param", name] = _union(crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-    d.crossovers = carry_backward(d.graph, d.crossovers, d.assumptions, d.gradient_sized)
+    d.crossovers = carry_backward(d.graph, crossovers, d.assumptions, d.gradient_sized)
     found = [name for name, size in sizes.items() if size is None]
     if not found:
         return found
