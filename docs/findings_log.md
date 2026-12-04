@@ -16,7 +16,8 @@ damped row (-0.97 against 0).
 - **`enc_collapse.fn.weight`.** No read placed: its zero lower bound leaves the gradient unknown, so eps takes the
   smallest other reading (n^-1) with `EPS_DAMPED_ONSET` (`solve.bounds_nothing`).
 - **Measured.** Miniature mHC (8 seeds, ratios 1/2/4): `hc_mlp.base_res` update -1.03, exact-copies `hc_attn.base_res`
-  -0.25. Replica: REPLICA_LINE.
+  -0.25. Replica (8 seeds, ratios 1/2/4): 0 failing; decoder `base_res` updates -0.93 / -0.85, `enc.0.moe` -0.56
+  (all against the lower bound -1, ceiling 0), damped rows -1.47 / -1.00 below eps -1/2.
 - **Open.** A Sinkhorn / mixing backward keeping R (model code, todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
