@@ -599,11 +599,10 @@ def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cl
 
 
 def _calibrate(root):
-    """Stage 1b's calibration of every shape the Stage 2 grid submits."""
-    shapes = {
-        sweep.shape_key(c): c["micro_seqs"]
-        for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
-    }
+    """Stage 1b's calibration of every benchmarked shape (`sweep.bench_configs`), at its least benchmarked micro-batch."""
+    shapes = {}
+    for c in sweep.bench_configs(root):
+        shapes[sweep.shape_key(c)] = min(c["micro_seqs"], shapes.get(sweep.shape_key(c), c["micro_seqs"]))
     (root / "calibration").mkdir()
     (root / "calibration" / "micro.json").write_text(json.dumps(    # current: the benchmark runs as they are now
         {"inputs": sweep.inputs_hash(root, [c["name"] for c in sweep.bench_configs(root)]), "shapes": shapes}))
@@ -742,6 +741,7 @@ def test_advance_submits_gate_21s_due_later_look_through_the_sweep_cli(cluster_w
     submits exactly its runs."""
     root = tmp_path / "root"
     monkeypatch.setenv("RELEASE_ROOT", str(root))
+    _calibrate(root)
     carried = {}
     while True:
         state, due, reason, _ = advance.decide(root, "small")
@@ -761,7 +761,6 @@ def test_advance_submits_gate_21s_due_later_look_through_the_sweep_cli(cluster_w
     assert due.key == "w-1" and due.phase == "w-seeds-1"
     expected = advance.expected(due, "small", root)
     assert expected
-    _calibrate(root)
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 0, result.stderr[-2000:]
     listed = [name for call in _phase_arrays(calls) for name in _listed(call)]
