@@ -16,7 +16,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.crossover import RAISES, SATURATED, Crossover, Reach
 from tensor_engine.exponents import ONE, Mono, swept
 from tensor_engine.frontend import Traced, trace
-from tensor_engine.validate import (Check, Unresolved, _banded, _saturation_range, fired, module_conformance,
+from tensor_engine.validate import (Check, Unresolved, _closed, _saturation_range, fired, module_conformance,
                                     powered_seeds)
 from tests.test_module_conformance import MODULE_SIZES
 
@@ -41,6 +41,20 @@ class FreeProjection(NormedProjection):
     def __init__(self, width):
         super().__init__(width)
         self.norm = nn.RMSNorm(16, eps=0.0)
+
+
+class TwoHeads(nn.Module):
+    """Two floor-free capped heads over the growing features, summed: the readout rests on both caps."""
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.proj_a, self.proj_b = nn.Linear(width, 16, bias=False), nn.Linear(width, 16, bias=False)
+        self.norm_a, self.norm_b = nn.RMSNorm(16, eps=0.0), nn.RMSNorm(16, eps=0.0)
+        self.out = nn.Linear(16, 8, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        return self.out(self.norm_a(self.proj_a(h)) + self.norm_b(self.proj_b(h)))
 
 
 class NormedFeatures(nn.Module):
@@ -216,34 +230,64 @@ class _Box:
 
 def test_caps_are_read_jointly_over_their_box():
     """Codex's counterexample: two caps whose shifts s, t in [0, 1/2] move a row to max((s + t) / 2, s + t - 1/8) move
-    it by 3/8 each alone and 7/8 together: the range is the box corners' (no sum or max of single probes). A cap moving
-    only a use another use dominates leaves the largest where derived: (0, 0), so it relaxes nothing. A cap moving a
-    row both ways, or one with no slope bound, gives no range."""
+    it by 3/8 each alone and 7/8 together: the range is the box corners' (no sum or max of single probes), gated with
+    one allowance on it. A cap moving only a use another use dominates leaves the largest where derived: (0, 0), so it
+    relaxes nothing. A cap moving a row both ways, one with no slope bound, corners showing a response not monotone in
+    a shift (|s - t|) or changing which rows move give no range."""
     c = Crossover("a", "delta", "width", SATURATED, "alternatives", Fraction(0), Fraction(1, 2), (), None, 1, None, (),
                   False, slope=1.0)
     other, row = replace(c, tensor="b"), ("delta", "y")
     reached = {row: (Reach(c, RAISES, Fraction(1)), Reach(other, RAISES, Fraction(1)))}
     joint = _Box((c, other), lambda s, t: {row: max((s + t) / 2, s + t - Fraction(1, 8))})
     alone = _Box((c,), lambda s: {row: max(s / 2, s - Fraction(1, 8))})
-    assert _saturation_range(joint, "width", [row], reached, [c, other])[:2] == (0, Fraction(7, 8))
+    band = _saturation_range(joint, "width", [row], reached, [c, other])
+    assert band[:2] == (0, Fraction(7, 8))
     assert _saturation_range(alone, "width", [row], reached, [c])[:2] == (0, Fraction(3, 8))
+    bound, floor, ceiling = _closed(None, None, Mono(), "width", RATIOS, band)
+    gated = [Check("delta", "y", 0.0, y, 0.01, 9, bound, floor, ceiling=ceiling).failure(0.1, 0.05)
+             for y in (0.95, 1.05)]
+    assert gated[0] is None and gated[1]
     uses = [("delta", "u"), ("delta", "v")]
     dominated = _Box((c,), lambda s: {uses[0]: s - 2, uses[1]: Fraction(0)})
     assert _saturation_range(dominated, "width", uses, {uses[0]: reached[row][:1]}, [c])[:2] == (0, 0)
     mixed = {row: (Reach(c, crossover.MIXED, None, "a breakpoint"),)}
-    assert _saturation_range(joint, "width", [row], mixed, [c])[0] is None
-    assert _saturation_range(joint, "width", [row], reached, [replace(c, slope=None)])[0] is None
+    for box, found, caps in (
+            (joint, mixed, [c]), (joint, reached, [replace(c, slope=None)]),
+            (_Box((c, other), lambda s, t: {row: abs(s - t)}), reached, [c, other]),
+            (_Box((c,), lambda s: {row: s if s else None, ("delta", "z"): Fraction(-1)}), reached, [c])):
+        assert _saturation_range(box, "width", [row, ("delta", "z")], found, caps)[0] is None
 
 
 def test_attainment_is_resolved_before_the_band():
-    """Codex's counterexample: an upper bound whose attained floor equals the derived slope (0) reads two-sided, so a
-    +1/2 rise across a cap is gated in [0, 1/2] with one allowance on the combined range, not cleared by the floor
-    branch; an upper bound's closed side and floor move with the range."""
-    bound, floor, ceiling = _banded(None, None, None, 0.0, Fraction(0), Fraction(1, 2), "a cap")
+    """Codex's counterexample: an upper bound whose attained floor equals the derived slope (0) reads two-sided, then
+    a +1/2 rise across a cap is gated in [0, 1/2] with one allowance (`_closed`, the gate's own path), not cleared by
+    the floor branch; an upper bound's closed side and its floor move with the range."""
+    bound, floor, ceiling = _closed(Bound(UPPER, "attained", floor=Mono()), None, Mono(), "width", RATIOS,
+                                    (Fraction(0), Fraction(1, 2), "a cap"))
 
     def check(measured):
         return Check("delta", "y", 0.0, measured, 0.01, 9, bound, floor, ceiling=ceiling)
     assert check(0.5).failure(0.1, 0.05) is None and check(0.55).failure(0.1, 0.05) is None
     assert check(0.7).failure(0.1, 0.05) and check(-0.2).failure(0.1, 0.05)
-    upper, floor, ceiling = _banded(Bound(UPPER, "attained"), -0.2, None, 0.0, Fraction(-1, 4), Fraction(1, 2), "caps")
-    assert (upper.side, upper.slack, floor, ceiling) == (UPPER, 0.5, -0.45, None)
+    upper, floor, ceiling = _closed(Bound(UPPER, "attained", floor=Mono.of(width=Fraction(-1, 5))), None, Mono(),
+                                    "width", RATIOS, (Fraction(-1, 4), Fraction(1, 2), "caps"))
+    assert (upper.side, upper.slack, floor, ceiling) == (UPPER, 0.5, pytest.approx(-0.45), None)
+
+
+def test_two_caps_are_moved_each_at_its_own_site():
+    """The joint probe moves each cap by its own share (`Derivation.capped_rows`): each head's change rises by its gap
+    times its share alone, the summed readout by the larger; gated in their joint band, none fails."""
+    traced = trace(TwoHeads, EXAMPLE, (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM, Assumptions(parallel_share=Fraction(0)))
+    caps = {c.tensor: c for cs in d.crossovers.values() for c in cs if c.claim == SATURATED}
+    a, b = caps["norm_a.weight"], caps["norm_b.weight"]
+    base = d.capped_rows("width", {a: Fraction(0), b: Fraction(0)})
+    for shares in ((1, 0), (0, 1), (1, 1)):
+        rows = d.capped_rows("width", dict(zip((a, b), map(Fraction, shares))))
+        for cap, share in zip((a, b), shares):
+            key = ("delta", cap.tensor)
+            assert rows[key] - base[key] == share * (cap.dropped - cap.leading)
+    checks = _checks(traced, TwoHeads, Fraction(0))
+    (readout,) = [c for c in checks if (c.quantity, c.name) == ("delta", "out.weight")]
+    assert readout.undetermined is None and readout.ceiling > readout.engine
+    assert fired(checks, MODULE_SIZES) == []

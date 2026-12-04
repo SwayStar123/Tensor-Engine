@@ -573,7 +573,7 @@ class Primitive:
     def cap_slope(self, op: Op, share: float) -> float | None:
         """The supremum of its capped change's local log-slope above the cap's exponent, a multiple of its uncapped
         term's gap (`crossover.Crossover.slope`), where its input's step has a parallel share at most ``share``
-        (`finite_width.parallel_share`). None: not bounded.
+        (`Assumptions.parallel_share`). None: not bounded.
         Top: a cap with no slope law bounds nothing."""
         return None
 
