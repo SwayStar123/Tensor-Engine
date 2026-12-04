@@ -9,7 +9,7 @@ import itertools
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from decimal import ROUND_CEILING, Context, Decimal, localcontext
 from fractions import Fraction
 from functools import cache
 
@@ -66,9 +66,11 @@ class Crossover:
     "below": ``leading`` holds only below it: a min's (a lifted or shrinking rank reading's), a sum's whose leading
     term falls to the dropped one (a norm's eps, `solve._eps_crossovers`), or a coverage's (``kind`` "coverage":
     1 - (1 - q)^P, P draws each covering with chance q, terms 1 and P q, ``base`` the counts (P q, P),
-    `coverage_max_ratio`: its law is exact, so ``power`` is not read and ``constant`` is 1). ``crossover``: the ratio
+    `coverage_max_ratio`: its law is exact, so ``power`` is not read and ``constant`` is 1), or, above, a rotation's
+    (``kind`` "rotation": a direction read of a change, `rotation_ratio`, ``base`` the terms of its relative change's
+    square R^2, ``constant`` 1, the cap R = 1). ``crossover``: the ratio
     to the base build where they are equal (None: unknown; inf: saturated, past the largest float);
-    ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
+    ``kind``: `Claim.terms_kind`, "coverage" or "rotation"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
@@ -101,6 +103,10 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.kind == "rotation" and (self.holds != "above" or not self.base or self.dropped <= self.leading
+                                        or any(b.base is None or b.size.get(self.axis) < 0 for b in self.base)):
+            raise ValueError(f"{self.tensor} {self.quantity}: a rotation holds above, its dropped exponent past its "
+                             "leading one, its R^2 terms known at the base and none falling along its axis")
         if self.span is not None:
             low, high = self.span
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
@@ -156,6 +162,8 @@ class Crossover:
         gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
+        if self.kind == "rotation" and self.crossover is not None:
+            return rotation_ratio(self, rotation_relative(-gap, tolerance))
         if self.kind == "alternatives" or self.crossover is None:
             return self.crossover
         if gap < 0:
@@ -185,8 +193,8 @@ class Crossover:
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
         may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
-        min: below it the other term is all of it, `min_ratio`) or a law's (`span`: below `min_ratio` at ``tolerance``
-        its slope may depart by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
+        min: below it the other term is all of it, `min_ratio`), a law's (`span`) or a rotation's (below `min_ratio` at
+        ``tolerance`` its slope may depart by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
         fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
@@ -194,8 +202,9 @@ class Crossover:
 
     def past_ratio(self, tolerance: float | None = None) -> float | None:
         """For an "above" one, the least ratio from which ratios no longer cross it (`crossed_by`; None: unknown): a
-        law's `min_ratio` at ``tolerance`` (no tolerance: its crossover), alternatives' crossover; 0 for any other."""
-        if self.span is not None:
+        law's or a rotation's `min_ratio` at ``tolerance`` (no tolerance: its crossover), alternatives' crossover; 0
+        for any other."""
+        if self.span is not None or self.kind == "rotation":
             return self.crossover if tolerance is None else self.min_ratio(tolerance)
         return self.crossover if self.kind == "alternatives" else 0.0
 
@@ -624,6 +633,42 @@ def saturated(tensor: str, quantity: str, term, cap) -> list[Crossover]:
     return [Crossover(tensor, quantity, axis, SATURATED, "alternatives", cap.get(axis), term.get(axis), (), None, 1,
                       None, (), False, (SATURATED_CHANGE,))
             for axis in sorted(term.axes | cap.axes) if term.get(axis) > cap.get(axis)]
+
+
+def rotation_relative(gap: Fraction, tolerance: Fraction) -> Fraction:
+    """The relative change R from which a direction read's local slope departs from its capped exponent by at most
+    ``tolerance``, its uncapped one ``gap`` above, rounded up. A change of relative size R orthogonal to its input turns
+    the direction by |dy| = sqrt(2 (1 - 1 / s)), s = sqrt(1 + R^2), whose log-slope in R is (1 + s) / (2 s^2), falling;
+    the relative change grows at most as fast as ``gap``, so the slope is at most gap (1 + s) / (2 s^2), within
+    ``tolerance`` from s = (gap + sqrt(gap^2 + 8 tolerance gap)) / (4 tolerance)."""
+    with localcontext(Context(prec=40, rounding=ROUND_CEILING)):
+        g, t = Decimal(gap.numerator) / gap.denominator, Decimal(tolerance.numerator) / tolerance.denominator
+        s = (g + (g * g + 8 * t * g).sqrt()) / (4 * t)
+        return Fraction(max(s * s - 1, Decimal(0)).sqrt())
+
+
+def rotation_ratio(c: Crossover, relative: Fraction) -> float | None:
+    """The least ratio along ``c``'s axis from which its relative change, sqrt(sum_b b.base r^b.size) over its R^2
+    terms, is at least ``relative`` (rounded up; 0: at the base already or below; inf: never). The terms grow along the axis,
+    so the root is bracketed and bisected on log r, its upper end kept."""
+    target = relative * relative
+    terms = [(Fraction(b.base), Fraction(b.size.get(c.axis))) for b in c.base]
+
+    def reaches(r: Fraction) -> bool:
+        return sum(base * Fraction(certified.bound([(r, size)], False)) for base, size in terms) >= target
+    if reaches(Fraction(1, 2 ** 60)):
+        return 0.0
+    if not any(size > 0 and base > 0 for base, size in terms):
+        return math.inf
+    low, high = Fraction(1, 2 ** 60), Fraction(1)
+    while not reaches(high):
+        low, high = high, high * 2 ** 16
+        if high > 2 ** 1000:
+            return math.inf
+    while high / low > 1 + Fraction(1, 2 ** 20):
+        middle = Fraction(certified.bound([(low * high, Fraction(1, 2))], True))
+        low, high = (low, middle) if reaches(middle) else (middle, high)
+    return float(certified.bound([(high, Fraction(1))], True))
 
 
 def _end(c, high: bool) -> Fraction:

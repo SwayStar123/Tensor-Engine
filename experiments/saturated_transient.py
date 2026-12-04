@@ -30,21 +30,26 @@ from tests.test_saturated_change import EXAMPLE, NormedProjection
 BASE = 32
 
 
-def _run(traced, d, rules, width: int, seed: int, lr: float, steps: int) -> list[torch.Tensor]:
-    """The head's input on a probe batch after each of ``steps`` steps (index 0: init)."""
+def _run(traced, d, rules, width: int, seed: int, lr: float, steps: int, betas, fresh: bool) -> list[torch.Tensor]:
+    """The head's input on a probe batch after each of ``steps`` steps (index 0: init); ``fresh``: a new batch per
+    step, labelled by a fixed random linear teacher, else one batch of random labels throughout."""
     torch.manual_seed(seed)
     model, scale = NormedProjection(width), {"width": width}
     traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d)
-    opt = EngineOptimizer(traced.param_groups(model, rules, scale, lr, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.95),
+    opt = EngineOptimizer(traced.param_groups(model, rules, scale, lr, 1e-12, optimizer=ADAM, base_betas=betas,
                                               reference=traced.bases))
     data = torch.Generator().manual_seed(1000 + seed)
     x, y, probe = torch.randn(64, 16, generator=data), torch.randint(0, 8, (64,), generator=data), torch.randn(
         64, 16, generator=data)
+    teacher = torch.randn(16, 8, generator=data)
     head = []
     for _ in range(steps + 1):
         with torch.no_grad():
             head.append(model.proj(torch.relu(model.up(probe))).double())
+        if fresh:
+            x = torch.randn(64, 16, generator=data)
+            y = (x @ teacher).argmax(-1)
         opt.zero_grad()
         F.cross_entropy(model(x), y).backward()
         opt.step()
@@ -53,6 +58,10 @@ def _run(traced, d, rules, width: int, seed: int, lr: float, steps: int) -> list
 
 def _change(before: torch.Tensor, after: torch.Tensor) -> float:
     return (F.rms_norm(after, (16,)) - F.rms_norm(before, (16,))).pow(2).mean().sqrt().item()
+
+
+def _rms(t: torch.Tensor) -> float:
+    return t.pow(2).mean().sqrt().item()
 
 
 def _slope(ratios, values) -> float:
@@ -65,15 +74,18 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=4)
     parser.add_argument("--steps", default="1,2,5,10,30,100")
     parser.add_argument("--ratios", default="1,4,16,64")
+    parser.add_argument("--betas", default="0.9,0.95")
+    parser.add_argument("--fresh", action="store_true", help="a fresh teacher-labelled batch per step")
     args = parser.parse_args()
     steps, ratios = [int(s) for s in args.steps.split(",")], [float(r) for r in args.ratios.split(",")]
+    betas = tuple(float(b) for b in args.betas.split(","))
     traced = trace(NormedProjection, EXAMPLE, (16, BASE), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     f, c = d.forward["proj.weight"].get("width"), d.delta["proj.weight"].get("width")
     print(f"head input exponents: forward {f}, change {c}; lr {args.lr}, {args.seeds} seeds, widths "
           f"{[int(BASE * r) for r in ratios]}")
-    runs = {(r, s): _run(traced, d, rules, int(BASE * r), s, args.lr, max(steps))
+    runs = {(r, s): _run(traced, d, rules, int(BASE * r), s, args.lr, max(steps), betas, args.fresh)
             for r in ratios for s in range(args.seeds)}
     for t in steps:
         measured = [math.sqrt(np.mean([_change(runs[r, s][t - 1], runs[r, s][t]) ** 2 for s in range(args.seeds)]))
@@ -86,7 +98,12 @@ def main() -> None:
                 before = head[0] * r ** float(f) + (head[t - 1] - head[0]) * r ** float(c)
                 sq.append(_change(before, before + (head[t] - head[t - 1]) * r ** float(c)) ** 2)
             predicted.append(math.sqrt(np.mean(sq)))
+        terms = {name: _slope(ratios, [math.sqrt(np.mean([_rms(term(runs[r, s])) ** 2 for s in range(args.seeds)]))
+                                       for r in ratios])
+                 for name, term in (("D", lambda h: h[t] - h[t - 1]), ("A", lambda h: h[t - 1] - h[0]))
+                 if t > 1 or name == "D"}
         print(f"step {t:4d} measured slope {_slope(ratios, measured):+.2f} predicted {_slope(ratios, predicted):+.2f}  "
+              f"head input {' '.join(f'{k} {v:+.2f}' for k, v in terms.items())}  "
               f"change {' '.join(f'{v:.2e}' for v in measured)}")
 
 

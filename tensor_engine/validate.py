@@ -2193,10 +2193,12 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
 
     def changes(field: str) -> dict:
         """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's (what derive
-        added beyond its evaluation, e.g. a rank reading's crossovers, kept)."""
+        added beyond its evaluation, e.g. a rank reading's crossovers, kept; what it replaced, e.g. a declared
+        location's, left out)."""
         mine, base, theirs = (getattr(e, field) for e in (d, free, held))
         added = {k: tuple(x for x in v if x not in base.get(k, ())) for k, v in mine.items() if k[0] == "delta"}
-        delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
+        kept = {k: tuple(x for x in v if x in mine.get(k, ()) or x not in base.get(k, ())) for k, v in theirs.items()}
+        delta = {k: tuple(dict.fromkeys(kept.get(k, ()) + added.get(k, ()))) for k in added.keys() | kept.keys()}
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
     return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta,

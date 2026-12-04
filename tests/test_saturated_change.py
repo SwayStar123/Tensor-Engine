@@ -1,11 +1,14 @@
 """A change read at its cap (`crossover.SATURATED`): a norm over a fixed-size head reading growing features through a
 fan_in^-1 projection. The norm input is CLT-small at init and moved by Theta(1), so its relative change grows as
-width^1/2 until it meets the norm's full rotation at a base-constant-set width; the first step is measured below it."""
+width^1/2 until it meets the norm's full rotation at a base-constant-set width (`finite_width.BaseConstants`)."""
+import math
+from dataclasses import replace
+
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, crossover, derive_for, parameterize
+from tensor_engine import ADAM, crossover, derive_for, finite_width, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.validate import Check, fired, module_conformance, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
@@ -46,11 +49,27 @@ def traced():
     return trace(NormedProjection, EXAMPLE, (16, 32), {"x": "BF"})
 
 
-def _checks(traced) -> list[Check]:
-    d = derive_for(traced.graph, ADAM)
+def _checks(traced, d=None, lr: float = 1e-3) -> list[Check]:
+    d = derive_for(traced.graph, ADAM) if d is None else d
     result = module_conformance(NormedProjection, EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                                seeds=SEEDS)
+                                seeds=SEEDS, base_lr=lr)
     return [c for c in result["width"] if isinstance(c, Check)]
+
+
+def _base(traced, lr: float) -> finite_width.BaseConstants:
+    """The gate's base constants: its lr for every group and the traced init at the reference build (multipliers 1)."""
+    init = {name: std for name, (kind, std) in traced.base_init.items() if kind == "normal"}
+    return finite_width.BaseConstants({name: lr for name in init}, init)
+
+
+def _located(traced, lr: float, declared=None):
+    d = derive_for(traced.graph, ADAM)
+    return finite_width.declare(d, ADAM, finite_width.counted(d) if declared is None else declared,
+                                base=_base(traced, lr), damping=0.0)
+
+
+def _rotations(d) -> list[crossover.Crossover]:
+    return [c for cs in d.crossovers.values() for c in cs if c.claim == crossover.SATURATED and c.kind == "rotation"]
 
 
 def test_saturation_recorded_at_derived_exponents(traced):
@@ -85,4 +104,63 @@ def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
     (`derive_for` is not cached across calls, so the patch reaches the derivation)."""
     monkeypatch.setattr(crossover, "saturated", lambda *args: [])
     failed = fired(_checks(traced), MODULE_SIZES)
+    assert any(line.split()[:2] == ["step", "proj.weight"] for line in failed), failed
+
+
+def test_location_is_the_own_steps_closed_form(traced):
+    """From the base constants: R^2(r) = (lr / std)^2 (m1^2 f r / P_eff + 1 - m1^2 / P_eff) at the sign limit (one
+    moving row share, P_eff 8 counted, fan-in f = 16 r), so R = 1 at r = (1 - b) / a, nothing measured."""
+    d = _located(traced, 1e-3)
+    (P,) = {p.value for p in finite_width.counted(d).values()}
+    q, m1sq = (1e-3 / traced.base_init["proj.weight"][1]) ** 2, 2 / math.pi
+    a, b = q * m1sq * 16 / P, q * (1 - m1sq / P)
+    located = _rotations(d)
+    assert located and {(c.tensor, c.regime, c.conservative) for c in located} == {("norm.weight", "step one", True)}
+    for c in located:
+        assert c.crossover == pytest.approx((1 - b) / a, rel=1e-5)
+        assert finite_width.SATURATION_OWN_STEP in c.under
+        assert any(x.claim == crossover.SATURATED and x.regime == "past step one" and x.crossover is None
+                   for x in d.crossovers["delta", c.tensor])
+
+
+def test_unlocated_without_base_constants_or_a_certified_law(traced):
+    """No declared base: the saturation stays unlocated; a declared base with the producing read's law undeclared
+    (P_eff not certified there): unlocated, with why in the stated undetermined reads."""
+    d = derive_for(traced.graph, ADAM)
+    assert not _rotations(finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0))
+    refused = _located(traced, 1e-3, declared={})
+    (record,) = [s for s in refused.stated if s.name == "undetermined finite-width reads"]
+    assert not _rotations(refused) and "proj: no sign read with a certified first-step law" in record.text.replace(
+        "norm.weight: saturation unlocated: ", "")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("lr", [1e-4, 1e-3, 0.3, 1.0])
+def test_gate_places_widths_on_the_located_side(traced, lr):
+    """Executed: below the located width (lr 1e-4, 1e-3: past ratio 64) the saturated rows are crossed by the location
+    and measure its uncapped exponent; above it (lr 0.3, 1.0: at the base already) they are compared at the capped
+    one and pass."""
+    d = _located(traced, lr)
+    (past,) = {c.min_ratio(crossover.SMALL_SIZES) for c in _rotations(d)}
+    checks = _checks(traced, d, lr)
+    assert fired(checks, MODULE_SIZES) == []
+    rows = [c for c in checks if (c.quantity, c.name) in {("delta", "norm.weight"), ("delta", "out.weight")}]
+    if past > max(RATIOS):
+        (rotation,) = {x for c in rows for x in c.crossings}
+        assert rotation.kind == "rotation" and all(c.undetermined is not None for c in rows)
+        uncapped = [replace(c, engine=float(rotation.dropped), undetermined=None, unresolved=frozenset(),
+                            crossings=()) for c in rows]
+        assert fired(uncapped, MODULE_SIZES) == []
+        assert fired([replace(c, engine=float(rotation.leading)) for c in uncapped], MODULE_SIZES)
+    else:
+        assert past <= min(RATIOS) and rows and all(c.undetermined is None and not c.crossings for c in rows)
+
+
+@pytest.mark.slow
+def test_planted_misplaced_location_fails(traced, monkeypatch):
+    """Planted fault: a location at the base build (the cap reached at every width) compares the rows measured below
+    it at the capped exponent, and the gate fails them."""
+    monkeypatch.setattr(crossover, "rotation_ratio", lambda *args: 0.0)
+    monkeypatch.setattr(finite_width, "rotation_ratio", lambda *args: 0.0)
+    failed = fired(_checks(traced, _located(traced, 1e-3)), MODULE_SIZES)
     assert any(line.split()[:2] == ["step", "proj.weight"] for line in failed), failed
