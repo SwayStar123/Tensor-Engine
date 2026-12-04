@@ -48,8 +48,7 @@ ORTHOGONAL_TERMS = Stated(
     "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
     "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be; at init, operands of derived nonzero means drop "
-    "their cross term, (E w E x)^2 per pair of independent terms")
+    "rows of one random matrix are orthogonal, others need not be")
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
@@ -521,9 +520,9 @@ class Mix(Primitive):
 
     def predict(self, op, xs, ctx):
         """Streams correlated along the summed axis: their second moments (`stream_moments`). Else orthogonal terms
-        (CLT): sqrt(n) w x, stated (`ORTHOGONAL_TERMS`) where both operands have derived nonzero means; correlations
-        across positions multiply. Either reading of values not derived independent factors the weights' squares from
-        the values' (`STREAM_MOMENTS`)."""
+        (CLT): sqrt(n) w x, refused where both operands have derived nonzero means (it would drop their cross term);
+        correlations across positions multiply. Either reading of values not derived independent factors the weights'
+        squares from the values' (`STREAM_MOMENTS`)."""
         (rw, pw), (rx, px) = xs
         if _streamed(op, xs):
             ctx.state(STREAM_MOMENTS)
@@ -532,7 +531,8 @@ class Mix(Primitive):
         if centred(w) and structured(x):
             ctx.state(STREAM_MOMENTS)
         if all(a is not None and a.mean for a in (w, x)):
-            ctx.state(ORTHOGONAL_TERMS)
+            raise DerivationError(f"{op.output.name}: its operands' derived nonzero means give its terms a cross term, "
+                                  "over (over - 1) (E w E x)^2, that the orthogonal reading drops")
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * abs(ctx.factor(op)), pw * px
 
     def carries_along(self, op, xs, operand):
