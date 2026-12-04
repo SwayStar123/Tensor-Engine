@@ -227,10 +227,30 @@ def _train_two_processes(root, config, seconds=90):
         pytest.fail(f"{config} on two ranks did not complete within {seconds} seconds")
 
 
-def test_a_two_rank_run_past_its_deadline_fails_naming_no_backend(tmp_path):
-    """The deadline message serves the gloo and the NCCL tests alike."""
-    with pytest.raises(pytest.fail.Exception, match=r"absent\.json on two ranks did not complete within 0 seconds"):
-        _train_two_processes(tmp_path, tmp_path / "absent.json", seconds=0)
+class _Running:
+    """A spawned rank that runs until terminated."""
+
+    def __init__(self):
+        self.alive = True
+
+    def is_alive(self):
+        return self.alive
+
+    def terminate(self):
+        self.alive = False
+
+    def join(self, timeout=None):
+        return None
+
+
+def test_a_two_rank_run_past_its_deadline_fails_naming_no_backend(tmp_path, monkeypatch):
+    """The deadline message serves the gloo and the NCCL tests alike, and both ranks are stopped."""
+    ranks = [_Running(), _Running()]
+    context = type("Context", (), {"processes": ranks, "join": lambda self, timeout=None: False})()
+    monkeypatch.setattr(torch.multiprocessing, "spawn", lambda *args, **kwargs: context)
+    with pytest.raises(pytest.fail.Exception, match=r"run\.json on two ranks did not complete within 0 seconds"):
+        _train_two_processes(tmp_path, tmp_path / "run.json", seconds=0)
+    assert not any(rank.is_alive() for rank in ranks)
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -1798,7 +1818,7 @@ def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatc
 
 
 @pytest.mark.skipif(torch.cuda.device_count() < 2, reason="the release path: two CUDA ranks")
-def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(tmp_path, monkeypatch, capsys):
+def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(tmp_path, monkeypatch):
     """The release premise path, as the DeepSeek runs train (DDP over NCCL, BF16 autocast, activation checkpointing):
     every premise site is read, and the run finishes."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
@@ -1809,8 +1829,15 @@ def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(
     [logged] = _records(tmp_path, cfg.name, "premises")
     assert not logged["unread"] and "BF16 autocast" in logged["windows"], logged
     assert (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
+@pytest.mark.skipif(not os.environ.get("RELEASE_COST_PROBE") or not torch.cuda.is_available(),
+                    reason="opt-in (RELEASE_COST_PROBE=1, a GPU): the release micro-batch, ~18.4 GiB for its logits")
+def test_the_observers_step0_cost_at_the_release_micro_batch(capsys):
+    """Prints an estimate of the observer's step-0 cost: one unwrapped micro-batch at the release size, without and
+    with the observer."""
     release = RunConfig(**{**sweep.base_config("small", "W", "deepseek", "engine", 512, 4, -10.0, 1), "name": "cost"})
-    for observe in (False, True):     # the observer's cost at the release micro-batch
+    for observe in (False, True):
         seconds, peak = _step0_cost(release, torch.device("cuda", 0), observe)
         with capsys.disabled():
             print(f"step 0, {release.micro_seqs} x {release.seq} tokens, observed={observe}: {seconds:.2f} s, "
@@ -1822,7 +1849,6 @@ def _step0_cost(cfg, device, observe):
     model as `train` runs it (unwrapped), observed and read or not, after one unobserved warm-up of the same."""
     gc.collect()
     torch.cuda.empty_cache()
-    torch.manual_seed(cfg.seed)
     model = arms.run_model(cfg)
     arms.initialize(cfg, model)
     model.to(device)

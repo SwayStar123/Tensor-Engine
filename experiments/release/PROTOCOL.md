@@ -63,9 +63,12 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
   - The observed calls must be the trace's: each call a site passes through, and each call a site is taken at, with
     the same arguments by what made them (a call's output position, a parameter, an input; a tensor at several
     positions has none).
-  - Any exposure of memory outside dispatch (a storage, an address, an array, `.data`, `__dlpack__`) leaves every site
-    unread. So does a module run on another thread, a call raising and its caller going on, or the observer's modes
-    off at a hook; a parameter is unread where a call runs under autocast with its cast cache.
+  - An exposure of memory outside dispatch through a torch function of `observed.EXPOSURES` (`untyped_storage`,
+    `storage`, `share_memory_`, `data_ptr`, `numpy`, `__array__`, `__dlpack__`, `__cuda_array_interface__`, `.data`)
+    leaves every site unread. The legacy `torch.utils.dlpack.to_dlpack` export is no torch function, so it is not
+    detected: a read-only export leaves a site readable. So does a module run on another thread, a call raising and its
+    caller going on, or the observer's modes off at a hook; a parameter is unread where a call runs under autocast
+    with its cast cache.
   - Assumed: between hooks the forward runs on the observing thread with the modes on, and no memory handed out
     before it, or through a DLPack capsule to code outside torch, is written during it. No DLPack capsule made during
     the observed forward is written to (the honest-script threat model covers it).
@@ -77,8 +80,9 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
   - FSDP2 frees and regrows storages in the forward, so a sharded forward reads nothing. Every DeepSeek release run
     (its locations rest on premises) is DDP; Llama's rest on none (`test_no_release_run_with_premise_sites_is_sharded`).
   - BF16 autocast and activation checkpointing on a GPU are read as trained, but no GPU run has exercised them here
-    (`test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast`, skipped without two GPUs; it also
-    prints the observer's step-0 cost at the release micro-batch).
+    (`test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast`, skipped without two GPUs).
+    `test_the_observers_step0_cost_at_the_release_micro_batch` (opt-in, `RELEASE_COST_PROBE=1`) prints an estimate of
+    the observer's step-0 cost: one unwrapped micro-batch at the release size (64 × 1024), without and with it.
 
 ## Stages of evidence
 
