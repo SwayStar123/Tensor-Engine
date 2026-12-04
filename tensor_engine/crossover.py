@@ -36,11 +36,11 @@ SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
     "only past their meeting, set by the base lr and init (unlocated): the change rows its forward path reaches are "
-    "crossed; a gradient, parameter or eps row behind it keeps the capped exponent, compared there near the meeting. A "
-    "term-to-cap ratio ∝ η^p n^gap reaches 1 at n_c ∝ η^(-p/gap); past it the width exponent saturates at the "
-    "cap's (the capped magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. E.g. a "
-    "fixed normed head behind a wide projection on a trained stream: its input's relative change, the ratio to its "
-    "Θ(1) cap, ∝ η √n (p = 1, gap 1/2) turns the head by a growing angle below n_c ∝ 1/η², a capped one past it. "
+    "crossed; a step, decay, gradient, parameter or eps row behind it keeps the capped exponent, compared there near "
+    "the meeting. A term-to-cap ratio ∝ η^p n^gap reaches 1 at n_c ∝ η^(-p/gap); past it the width exponent saturates "
+    "at the cap's (the capped magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. "
+    "E.g. a fixed normed head behind a wide projection on a trained stream: its input's relative change, the ratio to "
+    "its Θ(1) cap, ∝ η √n (p = 1, gap 1/2) turns the head by a growing angle below n_c ∝ 1/η², a capped one past it. "
     "That growth rests on dense feedback, the input's change at Θ(1) cosine with the gradient through the projection "
     "(stated as 'readout coherence' where read); Θ(η) coordinate motion alone does not give it (a rank-one block, "
     "repeated features).")

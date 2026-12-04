@@ -95,22 +95,28 @@ def test_no_saturation_where_the_cap_does_not_bind():
 
 
 def test_first_step_rows_crossed(traced):
-    """The change rows resting on the saturation, and the steps reading them (the gate's failing rows before), are
-    undetermined across it, none failed; each keeps its capped exponent (`Check.capped`), and its crossing the jump
-    its saturation carries (the norm's input's relative change over its cap)."""
+    """The change rows resting on the saturation are undetermined across it, each keeping its capped exponent
+    (`Check.capped`) and its crossing the jump its saturation carries (the norm's input's relative change over its
+    cap); the step and decay reading them are decided at the capped exponent and fail there (they grow as the uncapped
+    term below the meeting), the only rows that fail."""
     d = derive_for(traced.graph, ADAM)
     resting = {key for key, cs in d.crossovers.items()
                if key[0] == "delta" and any(c.claim == crossover.SATURATED for c in cs)}
     checks = _checks(traced)
     crossed = {(c.quantity, c.name): c for c in checks
                if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
-    assert resting and resting | {("step", "proj.weight"), ("decay", "proj.weight")} <= set(crossed)
+    assert resting and set(crossed) == resting
+    by_key = {(c.quantity, c.name): c for c in checks}
+    for quantity in ("step", "decay"):
+        c = by_key[quantity, "proj.weight"]
+        assert c.undetermined is None and c.engine == by_key["delta", "out.weight"].capped, c
     assert all(c.capped is not None and math.isnan(c.engine) for c in crossed.values())
     norm = crossed["delta", "norm.weight"]
     assert norm.capped == float(d.delta["norm.weight"].get("width"))
     (jump,) = {x.dropped - x.leading for x in norm.crossings if x.claim == crossover.SATURATED}
     assert jump == d.delta["proj.weight"].get("width") - d.forward["proj.weight"].get("width") - norm.capped
-    assert fired(checks, MODULE_SIZES) == []
+    assert sorted(f.split()[:2] for f in fired(checks, MODULE_SIZES)) == [["decay", "proj.weight"],
+                                                                         ["step", "proj.weight"]]
 
 
 def test_a_saturation_reaches_only_the_change_rows_on_its_forward_path(traced):

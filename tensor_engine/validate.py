@@ -59,7 +59,7 @@ from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
-from .crossover import FLOORED_DIVISOR, Crossover
+from .crossover import FLOORED_DIVISOR, SATURATED, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved
 from .graph import Dim, Graph, Op
 from .objectives import law as objective_law
@@ -2500,7 +2500,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
-        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
+        # a saturation crosses only the change rows it reaches (`crossover.SATURATED_CHANGE`)
+        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())
+                      if quantity == "delta" or c.claim != SATURATED]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
         if crossings:
