@@ -324,16 +324,16 @@ def test_a_refused_init_reading_sizes_no_row_on_its_first_gradient():
 
 
 def test_evidence_changing_no_record_reuses_the_derivations_first_step_reading():
-    """Two measurement blocks of one derivation whose runs' evidence changes no crossover record: `validate._evidenced`
-    is then the derivation itself, and both read one memoised first-step reading (3a7791f: each block evaluated a
-    fresh copy's and kept it in the shared memo)."""
+    """Two measurement blocks of one derivation whose runs' evidence changes no crossover record read one memoised
+    first-step reading (3a7791f: each block evaluated a fresh copy's and kept it in the shared memo):
+    `validate._evidenced` is then the derivation itself."""
     base = {"d_model": 16, "vocab": 32}
     graph, d = gate.judged(_floored(), ADAM, base, {}, batch=2, seq=2)
-    assert validate._evidenced(d, validate.Executed((0.0, 1.0), ADAM, True)) is d
     for block in range(2):
         validate.conformance(graph, ADAM, "width", RATIOS, base, batch=2, seq=2, seeds=2, seed_offset=2 * block,
                              derivation=d)
     assert [key[:2] for key in d.orders_memo if key[0] == "first step"] == [("first step", ADAM)]
+    assert validate._evidenced(d, validate.Executed((0.0, 1.0), ADAM, True)) is d
 
 
 def test_a_row_with_no_limit_is_mixed_alone(monkeypatch):

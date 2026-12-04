@@ -1155,8 +1155,8 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     ``derivation``: `reading`'s, or its refusal (every row undetermined with it).
 
     A row carries its ``predicted`` exponent and ``measured`` slope (the mean of per-seed slopes; ``slope``: its
-    standard error and seed count), the crossovers reaching it with the check they set (`row_law`, `slope_check`,
-    `low_side`: two-sided where none does, one-sided with its law fitted where they lower or raise it), the premises
+    standard error and seed count), the crossovers reaching it with the check they set (`row_law`, `slope_check`:
+    two-sided where none does, one-sided where they lower or raise it, their law fitted, ``low_side``), the premises
     it rests on (``stated``) and, with a derived exponent, its ``decay_bounds``. ``undetermined`` says why a row has
     no single derived exponent, is measured across a crossover of it, or has no identified law (``seed_limited``: more
     seeds can lift it): it does not pass, its slope still reported. Reported, not gated: an `UNSOUND_REPORTED` arm's
