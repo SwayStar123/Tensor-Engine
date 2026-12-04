@@ -3164,7 +3164,7 @@
    "test_a_pools_merged_gradients_leave_their_mean_open_one_sided": 4.1,
    "test_a_reduced_precision_use_records_the_operand_it_adds_eps_to": 0.1,
    "test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_incomplete": 42.1,
-   "test_an_eps_sized_on_a_saturated_gradient_is_undetermined": 3.4,
+   "test_a_training_scale_run_observes_only_the_steps_it_executes": 3.4,
    "test_a_unit_at_roundoff_is_read_again_in_float64[wide0-inf-unmeasured0]": 0.1,
    "test_a_unit_at_roundoff_is_read_again_in_float64[wide1-inf-unmeasured1]": 0.1,
    "test_a_unit_at_roundoff_is_read_again_in_float64[wide2-inf-unmeasured2]": 0.1,

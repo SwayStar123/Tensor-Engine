@@ -13,7 +13,6 @@ from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
-from tensor_engine.crossover import SATURATED
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
 from tensor_engine.dual import Dual
 from tensor_engine.errors import UnsupportedMeasurementError
@@ -539,22 +538,18 @@ def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_
     assert not _gated(checks)[0]
 
 
-def test_an_eps_sized_on_a_saturated_gradient_is_undetermined():
-    """A projection feeding a normaliser over a fixed head (tests/test_gradient_peak.py): Adam sizes its eps at the
-    training reading, whose gradient rests on the normaliser's saturation (`crossover.SATURATED`), so the damped and
-    update rows reading that eps are undetermined, crossed there, at either compared scale; the init-scale gradient row
-    and the forward and loss-side gradient rows, which read no trained change, keep their verdicts."""
+def test_a_training_scale_run_observes_only_the_steps_it_executes():
+    """A projection feeding a normaliser has a larger gradient at init than in training (tests/test_gradient_peak.py):
+    eps sized at the training reading is not observed by a fresh model's first step, whatever scale the rows compare
+    with, so the row is a lower bound ceiled at step one's reading, and it passes."""
     from tests.test_gradient_peak import normalised_projection
     base = {"vocab": 32, "d_model": 32, "k": 8}
     for scale in ("training", "init"):
         checks = conformance(normalised_projection(), ADAM, "width", ratios=(1, 2, 4, 8), base=base, batch=2, seq=4,
                              seeds=8, gradient_scale=scale)
-        rows = {(c.quantity, c.name): c for c in checks}
-        for row in (rows["damped", "W_r"], rows["update", "W_r"]):
-            assert row.undetermined is not None and validate.Unresolved.CROSSOVER in row.unresolved, row
-            assert ("ln_r", SATURATED) in {(c.tensor, c.claim) for c in row.crossings}, row.crossings
-        assert (rows["param", "W_r"].undetermined is None) == (scale == "init"), rows["param", "W_r"]
-        assert rows["forward", "ln_r"].undetermined is None and rows["grad", "unembed"].undetermined is None
+        (row,) = (c for c in _damped(checks) if c.name == "W_r")
+        assert row.bound.side == "lower" and row.incomplete and row.ceiling == pytest.approx(0.5)
+        assert row.failure(ALLOWANCE, ERROR_RATE / n_tests(checks)) is None
 
 
 def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):

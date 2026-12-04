@@ -32,13 +32,11 @@ UNIT_CROSSOVER_CONSTANT = Stated(
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
 SATURATED = "saturated change"      # `Crossover.claim` of a change read at its cap (`saturated`)
-# the claims a gradient or parameter row keeps from its closure and a gradient-sized step carries on (`solve.rests_on`):
-# a floored divisor's branch and a saturation's cap are read by the backward too
-BACKWARD = (FLOORED_DIVISOR, SATURATED)
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base lr and init (unlocated): the rows resting on it are crossed. A "
+    "only past their meeting, set by the base lr and init (unlocated): the change rows its forward path reaches are "
+    "crossed; a gradient, parameter or eps row behind it keeps the capped exponent, compared there near the meeting. A "
     "term-to-cap ratio ∝ η^p n^gap reaches 1 at n_c ∝ η^(-p/gap); past it the width exponent saturates at the "
     "cap's (the capped magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. E.g. a "
     "fixed normed head behind a wide projection on a trained stream: its input's relative change, the ratio to its "

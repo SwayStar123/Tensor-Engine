@@ -7,13 +7,11 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, crossover, derive_for, finite_width, parameterize, solve
+from tensor_engine import ADAM, crossover, derive_for, parameterize, solve
 from tensor_engine.assumptions import Assumptions, GradientScale
-from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE, Mono, swept
 from tensor_engine.frontend import trace
-from tensor_engine.primitives.route import moe_block
-from tensor_engine.validate import Check, fired, held_reading, module_conformance, powered_seeds
+from tensor_engine.validate import Check, fired, module_conformance, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
 
 RATIOS = (1.0, 4.0, 16.0, 64.0)
@@ -71,15 +69,6 @@ def _checks(traced) -> list[Check]:
     return [c for c in result["width"] if isinstance(c, Check)]
 
 
-def _saturated(crossovers: dict) -> set:
-    return {key for key, cs in crossovers.items() if any(c.claim == crossover.SATURATED for c in cs)}
-
-
-def _crossed(checks) -> set:
-    return {(c.quantity, c.name) for c in checks
-            if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
-
-
 def test_saturation_recorded_at_derived_exponents(traced):
     """The norm's change rule records the saturation: capped at its output's derived change, dropping its input's
     derived relative change."""
@@ -105,66 +94,25 @@ def test_no_saturation_where_the_cap_does_not_bind():
 
 
 def test_first_step_rows_crossed(traced):
-    """The change rows resting on the saturation, the steps reading them (the gate's failing rows before), and the eps
-    damped, eps and update rows of an eps sized at the training-scale gradient resting on it
-    (`validate.eps_sized_crossings`) are undetermined across it, none failed; the init-scale gradient row compared
-    keeps its verdict."""
-    resting = {key for key in _saturated(derive_for(traced.graph, ADAM).crossovers) if key[0] == "delta"}
+    """The change rows resting on the saturation, and the steps reading them (the gate's failing rows before), are
+    undetermined across it, none failed."""
+    resting = {key for key, cs in derive_for(traced.graph, ADAM).crossovers.items()
+               if key[0] == "delta" and any(c.claim == crossover.SATURATED for c in cs)}
     checks = _checks(traced)
-    eps = {("damped", "proj.weight"), ("eps", "proj.weight"), ("update", "proj.weight")}
-    assert resting and resting | eps | {("step", "proj.weight"), ("decay", "proj.weight")} <= _crossed(checks)
-    (gradient,) = [c for c in checks if (c.quantity, c.name) == ("param", "proj.weight")]
-    assert gradient.undetermined is None
+    crossed = {(c.quantity, c.name) for c in checks
+               if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
+    assert resting and resting | {("step", "proj.weight"), ("decay", "proj.weight")} <= crossed
     assert fired(checks, MODULE_SIZES) == []
 
 
-def test_rows_reading_a_saturated_gradient_rest_on_it(traced):
-    """At the training gradient scale a parameter row reads its uses' trained input changes; at the init scale Adam's
-    eps is sized at that training-scale row (`solve.size_eps`); and a step sized by its gradient reads its parameter
-    row (`solve.rests_on`): each carries the saturation."""
+def test_a_saturation_reaches_only_the_change_rows_on_its_forward_path(traced):
+    """The record's scope (`crossover.SATURATED_CHANGE`): the capped change and the change rows it feeds forward, at
+    either gradient scale; no gradient, parameter or forward row, and so no eps sized on one, is crossed by it."""
     for scale in GradientScale:
         d = derive_for(traced.graph, ADAM, Assumptions(gradient_scale=scale))
-        found = _saturated(d.crossovers)
-        steps = {("delta", op.output.name) for op in d.graph.ops if op.param is not None
-                 and op.param.name in d.gradient_sized and ("param", op.param.name) in found}
-        assert ("param", "out.weight") in found, (scale, found)
-        # at the init scale up.weight's own gradient rests on nothing: its step reaches the saturation through its eps
-        assert ("delta", "up.weight") in steps, (scale, found)
-        assert steps <= found, (scale, found)
-
-
-def test_training_scale_rows_crossed_in_both_sweeps(traced):
-    """Read at the training gradient scale (`module_conformance` re-reads the derivation there), with a declared P_eff
-    whose meeting starts a second sweep (`validate._past_sweep`): in both sweeps the head's parameter row and its eps
-    damping rest on the saturation (unplaced, so still crossed), while the norm's forward row and the head's gradient
-    row, which read no trained change, keep their verdicts."""
-    d = derive_for(traced.graph, ADAM)
-    placed = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
-    result = module_conformance(NormedProjection, EXAMPLE, traced, placed, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                                seeds=SEEDS, gradient_scale=GradientScale.TRAINING, past=True, axes=("width",))
-    assert result.sweeps["width"].ratios is not None
-    for checks in (result["width"], result.past["width"]["width"]):
-        checks = [c for c in checks if isinstance(c, Check)]
-        assert {("param", "out.weight"), ("damped", "out.weight")} <= _crossed(checks)
-        siblings = [c for c in checks if (c.quantity, c.name) in {("forward", "norm.weight"), ("grad", "out.weight")}]
-        assert len(siblings) == 2 and all(c.undetermined is None for c in siblings), siblings
-        assert fired(checks, MODULE_SIZES) == []
-
-
-def test_a_held_route_keeps_what_its_steps_still_rest_on():
-    """`validate.held_reading` re-reads the change rows with the selections held, which removes the route's flip term
-    and its saturation. At the training scale a step sized by its gradient still reads its free parameter row resting
-    on it, so its change row keeps it (the unembedding after the route); at the init scale nothing else rests on it,
-    and the held rows drop it."""
-    for scale in GradientScale:
-        d = derive_for(moe_block(), SGD, Assumptions(gradient_scale=scale))
-        free = _saturated(d.crossovers)
-        held = _saturated(held_reading(d).crossovers)
-        steps = {("delta", op.output.name) for op in d.graph.ops if op.param is not None
-                 and op.param.name in d.gradient_sized and ("param", op.param.name) in free}
-        assert ("delta", "unembed") in free, (scale, free)
-        assert (("delta", "unembed") in held) == (scale == GradientScale.TRAINING), (scale, held)
-        assert steps <= held, (scale, steps - held)
+        resting = {key for key, cs in d.crossovers.items() if any(c.claim == crossover.SATURATED for c in cs)}
+        assert {("delta", "norm.weight"), ("delta", "out.weight")} <= resting, (scale, resting)
+        assert {kind for kind, _ in resting} == {"delta"}, (scale, resting)
 
 
 def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
