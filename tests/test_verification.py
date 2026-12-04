@@ -409,13 +409,16 @@ def test_a_probed_gauge_whose_multiplier_reads_a_rebound_global_is_charged_in_fu
                for rule in parameterize(d, ADAM, kind()).values() for c in GAUGED if c in rule.verification)
 
 
-@pytest.mark.parametrize("kind", PROBED_GAUGES, ids=lambda k: k.name)
-def test_a_module_global_named_like_an_attribute_leaves_a_probed_gauge_probed(monkeypatch, kind):
+def test_a_module_global_named_like_an_attribute_leaves_a_probed_gauge_probed(adam_mlp, monkeypatch):
     """`PROBED_GLOBALS` records the names a multiplier loads as globals, not every name its code holds: a module
     global ``sigma`` (an attribute `UnitInit`'s multiplier reads off its result) binds nothing it reads."""
     from tensor_engine import parameterization
+    assert "sigma" in UnitInit.multiplier.__code__.co_names        # the name the old snapshot took for a global
+    d, _ = adam_mlp
+    clean = parameterize(d, ADAM, UnitInit())
     monkeypatch.setattr(parameterization, "sigma", None, raising=False)
-    assert check_probed(kind()) is kind and bind_gauge(kind()).reads == PROBED_READS[kind]
+    assert check_probed(UnitInit()) is UnitInit and bind_gauge(UnitInit()).reads == PROBED_READS[UnitInit]
+    assert parameterize(d, ADAM, UnitInit()) == clean
 
 
 def test_a_gauge_override_that_removes_itself_is_charged_as_it_rendered(adam_mlp):
@@ -501,7 +504,10 @@ def test_a_forged_gauge_binding_is_refused(adam_mlp, forge):
                    lambda: _rendered(d, ADAM, binding, None, "update", None)):
         with pytest.raises(TypeError, match="a gauge is decided by bind_gauge alone"):
             render()
-    assert _parameterize(d, ADAM, bind_gauge(MultiplierFree()), None, "update", None) == rules     # the clean case
+    minted = bind_gauge(MultiplierFree())       # the clean cases
+    assert _parameterize(d, ADAM, minted, None, "update", None) == rules
+    assert {name: rule.multiplier for name, rule in _rendered(d, ADAM, minted, None, "update", None)[1].items()} == {
+        name: rule.multiplier for name, rule in rules.items()}
 
 
 def test_export_rules_refuses_what_is_not_an_engine_optimizer(adam_mlp):

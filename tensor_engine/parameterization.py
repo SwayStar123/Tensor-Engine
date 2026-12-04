@@ -86,7 +86,8 @@ PROBED_CODES = MappingProxyType({kind: kind.multiplier.__code__ for kind in PROB
 
 
 def _global_loads(code: CodeType) -> set[str]:
-    """The names ``code`` and the code nested in it load as globals (not the attributes they read, as ``sigma``)."""
+    """The names ``code`` and its nested functions load as globals (LOAD_GLOBAL; not attributes, as ``sigma``). A
+    probed multiplier loads names no other way (a class body's LOAD_NAME would fail in `PROBED_RENDERERS`, loudly)."""
     return ({op.argval for op in dis.get_instructions(code) if op.opname == "LOAD_GLOBAL"}
             | {name for inner in code.co_consts if isinstance(inner, CodeType) for name in _global_loads(inner)})
 
@@ -618,7 +619,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, binding: GaugeBinding, traini
 def check_probed(gauge) -> type | None:
     """The probed gauge class (`PROBED_GAUGES`) ``gauge`` is an exact instance of, by identity (an ``__eq__`` can
     spoof one), with no instance state (a library gauge has none: nothing shadows its class), the default attribute
-    lookup, and its class holding the multiplier the probe ran with its code and the globals it names as imported
+    lookup, and its class holding the multiplier the probe ran with its code and the globals it loads as imported
     (`PROBED_MULTIPLIERS`, `PROBED_CODES`, `PROBED_GLOBALS`); else None. `bind_gauge` renders such a gauge by that
     function itself."""
     kind = type(gauge)
@@ -644,7 +645,7 @@ class GaugeBinding:
     multiplier: Callable[[ParamResult], Mono]
     reads: tuple[str, ...]
     unit: bool
-    token: object = field(default=None, init=False, compare=False, repr=False)     # `bind_gauge`'s; `replace` drops it
+    token: object = field(default=None, init=False, compare=False, repr=False)     # `bind_gauge`'s (`_decided`)
 
 
 def bind_gauge(gauge: Gauge) -> GaugeBinding:
@@ -664,11 +665,11 @@ def bind_gauge(gauge: Gauge) -> GaugeBinding:
     return binding
 
 
-def _decided(binding: GaugeBinding) -> GaugeBinding:
-    """``binding`` if `bind_gauge` minted it as it is (a binding a private path is handed); TypeError otherwise."""
+def _decided(binding: GaugeBinding) -> None:
+    """TypeError unless `bind_gauge` minted ``binding`` (hand-built or `replace`d is refused; the token guards against
+    mistakes, as `Irreducible`'s does, not against `object.__setattr__`)."""
     if type(binding) is not GaugeBinding or binding.token is not _BOUND:
-        raise TypeError("a gauge is decided by bind_gauge alone: pass the Gauge, not a GaugeBinding")
-    return binding
+        raise TypeError("a gauge is decided by bind_gauge alone: this binding is not one it minted")
 
 
 def _gauged(binding: GaugeBinding, stated: tuple[Stated, ...]) -> dict[str, Reads]:
