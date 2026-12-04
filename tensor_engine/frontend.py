@@ -1644,10 +1644,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `softmax.stacked_extents`
     reshaped = {a for a, deeper_record in deeper_records.items()
                 if not _causal_extents_kept((gms[0], models[0], records[0]), deeper_record, outside,
-                                            builder.causal_extents)}
+                                            builder.causal_extents, builder.g)}
     run = RUN_AXES - set(base) - set(stacks.values())     # the run's axes: a model axis of that name is checked
     builder.g.extent_axes = (frozenset(base) | declared) - reshaped | run
-    builder.g.stacked_axes = frozenset(declared - set(base) - reshaped)
+    builder.g.stacked_axes = frozenset(declared - reshaped)
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -1805,10 +1805,12 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
     return gm, _canonical(gm, model, inputs)
 
 
-def _causal_extents_kept(base: tuple, deeper: tuple, outside, extents: list[tuple]) -> bool:
-    """Whether every causal op's queries and keys (``extents``: per op, the (node name, axis) of each) execute at the
-    base build's sizes at each of their twins in the deeper build (`_stack_twins` on the (graph, model, record) of
-    each): the extents' laws are then constant along its depth. Unverified twins keep nothing."""
+def _causal_extents_kept(base: tuple, deeper: tuple, outside, extents: Mapping[str, tuple], graph: Graph) -> bool:
+    """Whether each causal op of ``graph`` executes its queries and keys (``extents``) at the base build's sizes at
+    every twin in the deeper build (`_stack_twins` on each build's (graph, model, record)): the extents' laws are then
+    constant along its depth. A causal op with no recorded extents, or unverified twins, keeps nothing."""
+    if len(extents) != sum("key_extent" in op.attrs for op in graph.ops):
+        return False
     if not extents:
         return True
     try:
@@ -1819,7 +1821,7 @@ def _causal_extents_kept(base: tuple, deeper: tuple, outside, extents: list[tupl
     for node, twin in twins.items():
         at.setdefault(twin.name, []).append(node.name)
     return all(at.get(name) and all(deeper[2][other].shape[axis] == base[2][name].shape[axis] for other in at[name])
-               for op in extents for name, axis in op)
+               for op in extents.values() for name, axis in op)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -4576,7 +4578,7 @@ class _Builder:
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
         self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible), softmax applies
-        self.causal_extents: list[tuple] = []       # each causal op's (node, axis) of its queries, then its keys
+        self.causal_extents: dict[str, tuple] = {}  # causal node -> the (node, axis) of its queries, then its keys
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
@@ -6744,7 +6746,7 @@ class _Builder:
         (``extents``, `causal_extents`)."""
         if any(k < 1 for k in key_sizes):
             raise FrontendError(f"{n.name}: causal attention needs at least one key in every build")
-        self.causal_extents.append(tuple((node.name, axis) for node, axis in extents))
+        self.causal_extents[n.name] = tuple((node.name, axis) for node, axis in extents)
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""

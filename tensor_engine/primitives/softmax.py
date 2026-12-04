@@ -473,7 +473,7 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
     extents' (`row_pairs`). Marks each with the declared stack axes it moves along (`stacked_extents`)."""
     moving = graph.scaling_axes | ({ray} if ray else set())
     blind = set() if graph.extent_axes is None else moving - graph.extent_axes
-    stacked = tuple(sorted(moving & graph.stacked_axes))
+    causal = []
     for op in graph.ops:
         if "key_extent" not in op.attrs:
             continue
@@ -481,7 +481,7 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
             raise DerivationError(f"{op.output.name}: its causal rows' counts rest on extents traced along the graph's "
                                   f"axes, and it scales along {sorted(blind)}, along which no trace established them: "
                                   "trace along them")
-        op.attrs["stacked_extents"] = stacked       # `declared_stated`
+        causal.append(op)
         declared = op.attrs.get("declared_extents", ())
         for field, held in (("keys", op.attrs["key_extent"]), ("queries", op.attrs["queries"])):
             scale = pair_scale(graph, op.inputs[0], field)
@@ -492,6 +492,9 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
         if any(op.attrs[name] != value for name, value in counts.items()):
             raise DerivationError(f"{op.output.name}: its causal rows' counts (`row_pairs`) on this ray (`Graph.along`) "
                                   f"are {counts}, not those its readers took at build")
+    stacked = tuple(sorted(moving & graph.stacked_axes))
+    for op in causal:               # after every check: a refusal leaves the graph as it was
+        op.attrs["stacked_extents"] = stacked       # `declared_stated`
 
 
 def row_pairs(mask: str, keys: Mono, queries: Mono, sink: bool) -> dict:

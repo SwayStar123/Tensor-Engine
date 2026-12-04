@@ -6,7 +6,7 @@ import contextlib
 import functools
 from dataclasses import dataclass, field
 from fractions import Fraction
-from types import MappingProxyType
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from .. import claims as claims_package
@@ -429,11 +429,30 @@ def unrecorded():
 
 
 def premises(node: Under, env) -> tuple:
-    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``; a function of the op's attributes sees
-    only their immutable values (`_frozen`), so it cannot change what the rule reads."""
+    """The assumptions ``node`` states: Python's alone, Lean reads its ``e``; a function of the op's attributes reads
+    them through `_Premised`, so it cannot change what the rule reads."""
     if not callable(node.stated):
         return node.stated
-    return node.stated(MappingProxyType({key: v for key, v in env.op.attrs.items() if _frozen(v)}))
+    return node.stated(_Premised(dict(env.op.attrs)))
+
+
+class _Premised(Mapping):
+    """An op's attributes as a premise function reads them: an immutable value (`_frozen`) as it is; reading any other
+    raises, so a premise neither reaches the op through it nor silently reads it as absent."""
+    def __init__(self, attrs: dict):
+        self._attrs = attrs
+
+    def __getitem__(self, key):
+        value = self._attrs[key]
+        if not _frozen(value):
+            raise TypeError(f"a premise read attribute {key!r}, which holds a mutable or subclassed value")
+        return value
+
+    def __iter__(self):
+        return iter(self._attrs)
+
+    def __len__(self):
+        return len(self._attrs)
 
 
 def _frozen(value) -> bool:

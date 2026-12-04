@@ -18,6 +18,7 @@ from tensor_engine.assumptions import SPREAD_ATTENTION
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.primitives.softmax import ROW_LAW, softmax
+from tensor_engine.primitives.sink_softmax import sink_softmax
 from tests.slope_null import Mean
 
 ROUTES = ("is_causal", "bool", "float", "masked_fill")
@@ -145,7 +146,6 @@ def test_the_executed_rows_lie_in_the_proved_aggregate_bands(Tq, Tk):
     `causal_sink_rows`), not the any-prefix `row_law_aggregate`; on the shipped ops at zero logits and a zero sink,
     the constant-score weights' and the sink change's mean squares per visible pair lie in (vii)'s and (viii)'s bands
     around m^-2 and min(Tq m, m^4)^-1."""
-    from tensor_engine.primitives.sink_softmax import sink_softmax
     from tensor_engine.primitives.softmax import SOFTMAX_ROW_COUNT
     assert {"causal_rows", "causal_sink_rows"} <= set(SOFTMAX_ROW_COUNT.facts)
     m, K = min(Tq, Tk), _executed_counts(Tq, Tk)
@@ -199,7 +199,6 @@ def test_the_sink_change_reads_its_own_aggregate(e_q):
     sink_count^-2 = min(Tq m, m^4)^(-1/2) within (viii)'s band, which the rule reads; reading the rows' count twice
     (m^-2, the square rows' T^-2) leaves the band."""
     from tensor_engine import rules
-    from tensor_engine.primitives.sink_softmax import sink_softmax
     from tests.test_claims_attention import _Ctx
     op = next(op for op in _shaped(Mono.of(seq=e_q), kind="sink_softmax").ops if op.kind == "sink_softmax")
     (read,) = rules.delta(op, [ONE], [None], rules.ParamScales(ONE, ONE, ONE), _Ctx())
@@ -240,7 +239,6 @@ def test_causal_counts_are_read_from_the_executed_shape():
 
 def _sink_change(scores, sink):
     """The executed causal sink rows' change per unit change of their sink logit (forward-mode, `sink_softmax`)."""
-    from tensor_engine.primitives.sink_softmax import sink_softmax
     return torch.func.jvp(lambda b: sink_softmax(scores, b, causal=True), (sink,), (torch.ones_like(sink),))[1]
 
 
@@ -276,7 +274,6 @@ def test_the_sink_gradient_reads_its_independent_parts_aggregate():
     from dataclasses import replace
     from tensor_engine import rules
     from tensor_engine.assumptions import Assumptions, BroadcastMean
-    from tensor_engine.primitives.sink_softmax import sink_softmax
     from tests.test_claims_attention import _op, _sequence_attention
     reads = {}
     for mask in ("causal", "none"):
@@ -381,6 +378,20 @@ def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, s
     assert (axis in traced.graph.extent_axes) == established
 
 
+def test_a_refused_row_check_marks_no_op():
+    """`check_rows` marks the causal ops (`stacked_extents`) only once each has passed: a stale count on the last op
+    leaves the first unmarked, as `base.retake` promises of a refusal."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.softmax import check_rows
+    graph = _traced_gpt(lambda w: 16).graph
+    first, last = [op for op in graph.ops if "key_extent" in op.attrs]
+    first.attrs.pop("stacked_extents", None)
+    last.attrs["keys"] = Mono.of(width=1)
+    with pytest.raises(DerivationError, match="counts"):
+        check_rows(graph)
+    assert "stacked_extents" not in first.attrs
+
+
 class _Block(torch.nn.Module):
     def __init__(self, width):
         super().__init__()
@@ -418,6 +429,48 @@ def test_gathered_causal_extents_are_compared_at_their_execution():
     assert traced.stacks == {"blocks": "depth"} and "depth" not in traced.graph.extent_axes
     with pytest.raises(DerivationError, match="along which no trace established them"):
         traced.graph.along({"depth": Fraction(1)})
+
+
+class _PathAttention(torch.nn.Module):
+    """A stack, then one causal attention built by ``path`` over ``tokens`` tokens."""
+    def __init__(self, width, depth, path, tokens):
+        super().__init__()
+        self.path = path
+        self.embed = torch.nn.Embedding(64, width)
+        self.blocks = torch.nn.ModuleList(_Block(width) for _ in range(depth))
+        self.qkv = torch.nn.Linear(width, 3 * width, bias=False)
+        self.mha = torch.nn.MultiheadAttention(width, 1, bias=False, batch_first=True)
+        self.sink = torch.nn.Parameter(torch.zeros(()))
+        self.head = torch.nn.Linear(width, 64, bias=False)
+        self.register_buffer("hidden", torch.ones(tokens, tokens, dtype=torch.bool).triu(1))
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        for block in self.blocks:
+            x = block(x)
+        hidden = self.hidden
+        if self.path == "mha":
+            return self.head(self.mha(x, x, x, attn_mask=hidden, is_causal=True, need_weights=False)[0])
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        if self.path == "sdpa":
+            return self.head(F.scaled_dot_product_attention(q, k, v, is_causal=True))
+        scores = q @ k.transpose(-2, -1) * q.shape[-1] ** -0.5
+        if self.path == "sink":
+            return self.head(sink_softmax(scores, self.sink, causal=True) @ v)
+        return self.head(scores.masked_fill(hidden, float("-inf")).softmax(-1) @ v)
+
+
+@pytest.mark.parametrize("path", ["sdpa", "softmax", "sink", "mha"])
+def test_every_causal_construction_records_where_its_extents_execute(path):
+    """Each way the trace builds a causal op records its queries' and keys' (node, axis): at 16 tokens the deeper
+    build keeps them and depth is established (an unrecorded op would keep nothing), at 16 per block it is not."""
+    from tensor_engine.frontend import trace
+    for tokens, established in ((lambda d: 16, True), (lambda d: 16 * d, False)):
+        traced = trace(lambda width, depth: _PathAttention(width, depth, path, tokens(depth)),
+                       lambda m: (torch.randint(0, 64, (2, len(m.hidden))),), None, {"idx": "BT"},
+                       axes={"width": (32, 64), "depth": (1, 2)})
+        assert sum("key_extent" in op.attrs for op in traced.graph.ops) == 1
+        assert ("depth" in traced.graph.extent_axes) == established
 
 
 def _with_loss(graph: Graph) -> Graph:
@@ -565,8 +618,8 @@ def test_the_sink_gradient_rests_on_the_row_law():
 def test_premises_are_selected_from_read_only_attributes():
     """A premise function (`rulelang.Under`) sees the op's attributes read-only (`semantics.premises`): one that writes
     the keys, or one that follows an attribute back to the op (a mutable one, or a string subclass carrying it), fails
-    instead of changing the count the rule reads (the view holds builtin immutable values only); flipping the
-    declared-extents flag changes what the readings state, never their answer."""
+    instead of changing the count the rule reads (`semantics._Premised` reads builtin immutable values only);
+    flipping the declared-extents flag changes what the readings state, never their answer."""
     from dataclasses import replace
     from types import SimpleNamespace
     from tensor_engine import rules
@@ -589,7 +642,7 @@ def test_premises_are_selected_from_read_only_attributes():
     named.op = op
     for owner in (SimpleNamespace(op=op), named, (named,)):
         op.attrs["owner"] = owner
-        for premise, error in ((hostile, TypeError), (reaching, KeyError)):
+        for premise, error in ((hostile, TypeError), (reaching, TypeError)):
             rule = RuleSet("t", Under(premise, Need(Attr("keys"), "keys")), NOTHING, ())
             with pytest.raises(error):
                 semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
