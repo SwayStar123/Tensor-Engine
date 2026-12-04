@@ -42,12 +42,11 @@ def derived():
 
 @cached.cache
 def declared():
-    """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
-    from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
-    the routed law's stated premises (`effective_positions.routed`): every read's input is computed, so each holds only
-    in the width limit and places no meeting (`finite_width._limit`)."""
+    """The replica's derivation with no P_eff declared (`finite_width.declare` of an empty mapping, damping 0: the sign
+    limit): the derivation places no meeting from a count it works out, so every sign read's step-one crossover is
+    unlocated (`finite_width.UNDECLARED`) and its rows undetermined."""
     _, derivation, _ = derived()
-    return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
+    return finite_width.declare(derivation, ADAM, {}, damping=0.0)
 
 
 def build_conformance(capability: str) -> bytes:

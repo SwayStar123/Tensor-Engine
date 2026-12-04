@@ -685,3 +685,13 @@ def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan()
     assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
     assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
     assert replace(above, crossover=1.0).min_ratio(tolerance) == 5e-324     # 0.5^(20000/3), rounded up
+
+
+def test_an_unknown_crossover_is_never_cleared_by_a_small_gap():
+    """Round-12 regression: an unknown meeting (None, or an undetermined step-one span (0, inf)) has no minimum ratio
+    even where its exponent gap is within the tolerance; a known one with that gap is cleared from the base."""
+    unknown = Crossover("t", "delta", "n", "c", "identity", Fraction(1, 10), Fraction(0), (), None, 1, 1.0, (), False)
+    assert unknown.min_ratio(0.15) is None
+    assert replace(unknown, span=(0.0, math.inf), regime="step one", constant=None, conservative=True).min_ratio(
+        0.15) is None
+    assert replace(unknown, crossover=4.0).min_ratio(0.15) == 0.0

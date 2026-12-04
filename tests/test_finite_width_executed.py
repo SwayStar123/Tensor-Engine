@@ -1,8 +1,8 @@
 """P300 (8)'s finite-width law of the first sign step against the executed step on the shipped path: released models at
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
 change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
-`finite_width.SignAction`), and the collision P_eff (`effective_positions.collisions`) on the lookup reads, where the
-shipped `finite_width.report` places no meeting (their inputs are computed: the width limit's). Premise: Adam at
+`finite_width.SignAction`), a check of the mathematics: the shipped `finite_width.report` places a meeting only from a
+user-declared P_eff. Premise: Adam at
 `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's first-step u = eps / RMS(g), eps
 its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on damped rows).
 
@@ -25,13 +25,11 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine import ADAM
-from tensor_engine.effective_positions import collisions, declared
-from tensor_engine.finite_width import AFTER, SignAction, report
+from tensor_engine.effective_positions import declared
+from tensor_engine.finite_width import AFTER, SignAction
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
                                         paired_slopes)
-from tests import bands
 from tests.slope_null import LEVEL, Mean
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
@@ -47,7 +45,6 @@ SOME = 2                # 32 tokens: widths 32-512 start at the meeting and end 
 FEW = 1                 # 16 tokens: widths 256-1024 are past every matrix's meeting
 PAST = (8, 16, 32)
 SEEDS = range(12)       # power: at 8 a wrong prediction (KDA b_proj, no 1/n) fell inside band + REJECT_SE se
-READS = range(64)       # kernel-read seeds: their 1/P_eff is skewed (~1 at 12 seeds), the bootstrap's minimum
 
 
 @cache
@@ -186,22 +183,6 @@ def test_the_sign_limit_check_fails_on_damped_rows():
     assert not _sign_limit({1: {0: damped}}, names)
 
 
-def test_the_collision_law_fits_the_lookup_reads_where_the_shipped_report_places_nothing(crossing):
-    """`finite_width.report` at the collision P_eff places no meeting (every read's input is computed, so the law is
-    at most the width limit's); at the CPU sizes the lookup reads' executed slope still follows it (lr(n) A(n)), a
-    check of the mathematics the engine does not apply."""
-    model, _, steps = crossing
-    p = collisions(BATCH, SEQ, vocab=VOCAB)
-    r = _release(model)
-    assert all("places no meeting at the base" in x.undetermined
-               for x in report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0))
-    names = lookup_matrices(r.traced.graph)
-    assert names and _sign_limit(steps, names)
-    for name in names:
-        gap = _gap(steps, name, lambda s: law_change(s, p))
-        assert abs(gap.value) <= _band(gap, len(names)), (name, gap)
-
-
 @pytest.mark.parametrize("wrong", ["no 1/n correction", "coherent from the base", "P_eff = uses"])
 def test_detector_rejects_wrong_predictions(crossing, wrong):
     model, names, steps = crossing
@@ -231,22 +212,3 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
         if drift.value <= REJECT_SE * drift.se:
             steep[name] = drift
     assert not steep, f"no less drift past the meeting: {steep}"
-
-
-@pytest.mark.parametrize("model", ["llama dense", "llama kda"])
-def test_block_zero_p_eff_is_the_collision_count(model):
-    """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over READS seeds, is the
-    collision count's within the bootstrap-t band of the mean (the reads are skewed), and the hard count's band
-    excludes it."""
-    release = _release(model)
-    expected = collisions(BATCH, SEQ, vocab=VOCAB).inverse
-    names = lookup_matrices(release.traced.graph)
-    assert names
-    steps = [first_steps(release, CROSSING[-1], seed, names, batch=BATCH, seq=SEQ) for seed in READS]
-    ones = np.ones(len(READS))      # the bootstrap-t of mean(read) / 1: of the mean
-    for name in names:
-        read = np.array([by[name].kernels.inverse for by in steps])
-        lo, hi = bands.ratio_bootstrap(read, ones, expected, len(names))
-        assert lo <= read.mean() <= hi, (name, lo, hi, read.mean())
-        lo, hi = bands.ratio_bootstrap(read, ones, 1 / (BATCH * SEQ), len(names))
-        assert not lo <= read.mean() <= hi, (name, lo, hi, read.mean())

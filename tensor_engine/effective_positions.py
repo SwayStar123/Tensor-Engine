@@ -1,4 +1,4 @@
-"""P_eff, the effective position count a sign-like first step reads (P300 (8)), as a declared engine input.
+"""P_eff, the effective position count a sign-like first step reads (P300 (8)), as a user-declared engine input.
 
 A sign (or eps -> 0 first-step Adam) update U = sign(G), G = sum over T uses of d_u x_u^T, on a matrix of fan-in n moves
 its in-batch output by A^2 = n <s> (1 + (2/pi)(n - 1)/P_eff), crossover fan h = pi P_eff / 2 - 1, with
@@ -9,34 +9,17 @@ traces (which is its upper bound when the cotangents are isotropic, P300 #8).
 from __future__ import annotations
 
 import math
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
-from numpy.lib.stride_tricks import sliding_window_view
-from scipy import sparse
-from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
+from .assumptions import Stated
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
 CHUNK = 192             # nodes evaluated per pass, until the tail bound falls below TAIL of the integral
 TAIL = 1e-14
 RIGHT = 690.0           # no node past it (t stays finite)
-EXACT_BUDGET = 2e9      # multiply-adds of the exact sum (one pass of CHUNK nodes) above which only the bracket is used
-WINDOW = 40.0           # binomial window (in sd, plus as many counts) of the lower bound; dropped terms only lower it
-MEAN_LEFT, MEAN_RIGHT = -12.0, 2.75     # log-m trapezoid of a shared mean M = sqrt(beta) m; (0, e^MEAN_LEFT) is one
-                                        # node's value, the normal density past e^MEAN_RIGHT is below e^-120
-TABLE_NODES = 32        # Chebyshev degree (doubled) of the Poissonized sum over a table's ids; its halving estimates
-SPREAD = 1 / 8          # relative step of the de-Poissonization's central difference in T
-POISSON_WINDOW = 10.0   # Poisson window (in sd, plus as many counts): dropped mass below 1e-20
-PAIRS = 128             # (t, m) nodes per pass of the Poissonized evaluation
-THREADS = 4             # passes run at once
-TINY = 1e-280           # a node whose largest id's factor is below it contributes nothing (the product is below it)
-DRAWS = 256             # seeded id-count draws of the successor closure's expectation over the counts
-SIGMAS = 4              # its error estimate: this many standard errors of the draws' mean
 
 SIGN_LAW = Stated(
     "Gaussian sign response",
@@ -54,7 +37,8 @@ class EffectivePositions:
     integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample, a Poissonized
     count), which decides nothing (`span`); ``bounded``: the law establishes P_eff <= the read's uses per step T
     (`finite_width` checks it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0;
-    the others' step is zero, so the action is the moving rows' law times it, its meeting theirs)."""
+    the others' step is zero, so the action is the moving rows' law times it, its meeting theirs); ``declared``: the
+    user declares it (`declared`), the only P_eff `finite_width` places a meeting from."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -62,6 +46,7 @@ class EffectivePositions:
     certified: bool = True
     bounded: bool = False
     moving: float = 1.0
+    declared: bool = False
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -88,6 +73,7 @@ class EffectivePositions:
     def value(self) -> float:
         return math.inf if self.inverse == 0 else 1 / self.inverse
 
+
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
     """A P_eff the user declares (e.g. a real-text count from a separate derivation), stated as declared: it applies to
     every read it is given for, every output row moving. P_eff >= 1 (1/P_eff <= 1 for every law, see
@@ -101,32 +87,7 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
                               (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}; every output "
                                       "row moving; P_eff <= the read's uses per step "
                                       + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
-                              bounded=bounded)
-
-
-UNCORRELATED_INPUTS = Stated(
-    "uncorrelated inputs",
-    "a read's uses' inputs are uncorrelated across its uses with equal variance (the input Gram S is the identity over "
-    "them: no shared mean, no repeated rows); repeated token ids, a shared mean or mixing across positions (attention, "
-    "a shared input-dependent router) break it and raise 1/P_eff")
-INDEPENDENT_COTANGENTS = Stated(
-    "input-independent cotangents",
-    "a read's output cotangents are independent of its inputs at the first step, as the Gaussian sign response reads "
-    "them (`SIGN_LAW`); a cotangent that depends on the input through the forward breaks it")
-
-
-def routed(positions: int, exposure: float) -> EffectivePositions:
-    """P_eff of a read over ``positions`` uses per step, each selecting its member with probability ``exposure``
-    = k / N (`ParamGeometry.routed`; 1: a dense read, every use): seen from a tested use its uses number
-    M = 1 + Binomial(positions - 1, exposure), each selected independently (`BALANCED_EXPOSURE`, stated where
-    exposure < 1), and with S = I over them (`UNCORRELATED_INPUTS`, `INDEPENDENT_COTANGENTS`) z^2 / w averages to 1 / M,
-    so 1/P_eff = E[1 / M] = (1 - (1 - q)^positions) / (positions q) exactly, 1 / positions for a dense read."""
-    if not 0 < exposure <= 1 or positions < 1:
-        raise ValueError(f"routed P_eff: needs 0 < exposure <= 1 and positions >= 1, got {positions}, {exposure}")
-    q = float(exposure)
-    selection = (BALANCED_EXPOSURE,) if q < 1 else ()
-    return EffectivePositions(-math.expm1(positions * math.log1p(-q)) / (positions * q) if q < 1 else 1 / positions,
-                              (*selection, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS, SIGN_LAW), bounded=True)
+                              bounded=bounded, declared=True)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
@@ -228,400 +189,3 @@ def _psd_root(m: np.ndarray, name: str) -> np.ndarray:
     if lam[0] < -1e-12 * max(lam[-1], 0.0):
         raise ValueError(f"{name} is not positive semidefinite")
     return (u * np.sqrt(np.clip(lam, 0.0, None))) @ u.T
-
-
-def _law(p, name: str) -> np.ndarray:
-    p = np.asarray(p, dtype=float)
-    if p.ndim != 1 or not p.size or not np.isfinite(p).all() or (p < 0).any() or abs(math.fsum(p) - 1) > 1e-9:
-        raise ValueError(f"{name} must be a probability vector (finite, nonnegative, summing to 1)")
-    return p / math.fsum(p)
-
-
-def _ids(batch: int, seq_len: int, tokens, vocab) -> tuple:
-    """(T, the ids' law, its distinct probabilities and their multiplicities, its description) of a lookup's uses."""
-    if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
-        raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
-    if (tokens is None) == (vocab is None):
-        raise ValueError("give exactly one of tokens (a unigram law) and vocab (uniform ids)")
-    if tokens is None:
-        if not isinstance(vocab, int) or vocab < 1:
-            raise ValueError(f"vocab = {vocab!r} must be a positive int")
-        return (batch * seq_len, np.full(vocab, 1 / vocab), np.array([1 / vocab]), np.array([vocab]),
-                f"token ids uniform over {vocab}")
-    p = _law(tokens, "tokens")
-    probs, counts = np.unique(p[p > 0], return_counts=True)
-    return batch * seq_len, p, probs, counts, f"token ids of a given unigram law over {p.size} ids"
-
-
-def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None,
-               targets: Sequence[float] | None = None, successors=None) -> EffectivePositions:
-    """P_eff of a read whose input is a function of its own use's token id alone (i.i.d. standard Gaussian coordinates
-    across ids, e.g. a first block reading a normalised embedding), over T = batch x seq_len uses with i.i.d. ids of
-    unigram law ``tokens`` (None: uniform over ``vocab``) and Gaussian cotangents: white plus a mean shared through the
-    law q of a cross-entropy readout's ``targets`` at init (`DataLaw.targets`; None: uniform, no shared mean). It
-    holds for a read whose input is that function at this id count and T (a premise, not checked; the engine reads it
-    at no finite width, every such input being computed, `finite_width._limit`), and establishes P_eff <= T
-    (``bounded``: 1/P_eff = (1 + a nonnegative mean) / T).
-
-    Given occupancy counts c_v, S is the id-indicator Gram and D_v = c_v M + sigma sqrt(c_v) Z_v the summed cotangent
-    of id v (M ~ N(0, beta), beta = pi2(q) - 1/V, sigma^2 = 1 - pi2(q): a uniform softmax and a Gaussian readout row
-    over V classes), so 1/P_eff = (1/T) E[sum c_v D_v^2 / Q] = (1/T)(1 + E sum_v (c_v - 1) D_v^2 / Q), Q = sum D_v^2.
-    Exact: the Laplace integral of the multinomial expectation, a coefficient extraction
-    T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative power-series products (relative accuracy kept),
-    with M by a log-m trapezoid. Without a shared mean, a bracket (always): upper the trace ratio
-    1/T + (1 - 1/T) sum p^2 (P300 #8); lower Jensen over the other ids' energy,
-    E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)].
-    Above EXACT_BUDGET the value is an uncertified estimate (`EffectivePositions.certified`): the bracket's midpoint,
-    read as the bracket, or with a shared mean `_poissonized`'s, which decides nothing. A point-mass target law
-    (sigma^2 = 0) shares the whole cotangent: D_v = c_v M, the ratio sum c^3 / sum c^2 given the counts.
-    ``successors``: targets depending on the id, by `_successor_closure` (needs ``targets``)."""
-    total, p, probs, counts, law = _ids(batch, seq_len, tokens, vocab)
-    if successors is not None:
-        return _successor_closure(batch, seq_len, p, targets, successors, law)
-    beta, white = 0.0, 1.0
-    cotangents = "cotangents independent equal-variance Gaussians across uses"
-    if targets is not None:
-        q = _law(targets, "targets")
-        beta, white = float(((q - 1 / q.size) ** 2).sum()), max(1 - float(q @ q), 0.0)
-        beta *= beta > q.size * (8 * np.finfo(float).eps * q.max()) ** 2     # uniform up to rounding: no mean
-        if beta == white == 0:
-            raise ValueError("a one-class head gives every use a zero cotangent: no row moves")
-        if beta > 0:
-            cotangents = (f"cotangents white plus a mean shared through the targets' law over {q.size} classes: "
-                          f"D_v = c_v M + sigma sqrt(c_v) Z_v, M ~ N(0, {beta:.6g}), sigma^2 = {white:.6g} (a "
-                          "cross-entropy readout at init: uniform softmax, Gaussian readout row); the residuals white "
-                          "(targets independent of the ids; uses sharing a target beyond the mean are not modelled, "
-                          "their effect not estimated)")
-        else:
-            white = 1.0     # without a mean the ratio does not read the cotangents' scale
-    collision = float(counts @ probs ** 2)
-    law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
-    read = Stated("token-collision read",
-                  "inputs a function of each use's id alone, Gaussian with independent coordinates; stated: "
-                  f"{cotangents}")
-    bracketed = beta == 0
-    if bracketed:
-        upper = (1 + (total - 1) * collision) / total
-        lower = (1 + _jensen(total, probs, counts)) / total
-    cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
-    cost *= 1 if bracketed else _mean_rule()[0].size
-    if total == 1:
-        inverse, error, method = 1.0, 0.0, "one use: 1/P_eff = 1 exactly"
-    elif cost <= EXACT_BUDGET:
-        integral, error = _exact(total, probs, counts, beta, white)
-        inverse, error = (1 + integral) / total, error / total
-        method = (f"exact: Laplace integral of the multinomial expectation, estimated error {error:.2g} on 1/P_eff "
-                  "(tail bounds plus trapezoid estimates)")
-    elif bracketed:
-        inverse, error = (lower + upper) / 2, (upper - lower) / 2
-        method = (f"approximation: the bracket's midpoint, |error| <= {error:.2g} on 1/P_eff "
-                  f"(exact evaluation exceeds its budget at T = {total})")
-    else:
-        integral, error = _poissonized(total, probs, counts, beta, white)
-        inverse, error = (1 + integral) / total, error / total
-        method = (f"approximation: Poisson(T p_v) counts de-Poissonized to first order, estimated error {error:.2g} "
-                  f"on 1/P_eff (exact evaluation exceeds its budget at T = {total}; "
-                  "`effective_positions._poissonized`); an uncertified estimate, advisory: it decides no side")
-    if bracketed:
-        method += (f"; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: upper the isotropic trace ratio, "
-                   "lower Jensen over the other ids' energy")
-    stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW, Stated("collision P_eff method", method))
-    return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if bracketed else None,
-                              total == 1 or cost <= EXACT_BUDGET, bounded=True)
-
-
-def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None
-            ) -> EffectivePositions:
-    """The cotangent-free bracket of a lookup read's 1/P_eff at init (same scope as `collisions`): for any cotangent
-    law independent of the fresh table, 1/P_eff = E[sum_u c_u a_u^2 / (T sum_u a_u^2)], a_u id u's summed cotangent,
-    lies in [1/T, E c_max / T]. E c_max is bounded above by sum_k min(1, sum_v P(c_v >= k)) over the multinomial
-    counts (a union bound, exact binomial tails); the value is the bracket, deciding no side inside it."""
-    total, p, probs, counts, law = _ids(batch, seq_len, tokens, vocab)
-
-    def tail(k):
-        """sum_v P(c_v >= k), decreasing in k."""
-        return float(counts @ bdtrc(k - 1, total, probs))
-    low, high = 1, total + 1                                             # tail(low) >= 1 > tail(high) (or high = T + 1)
-    while high - low > 1:
-        mid = (low + high) // 2
-        low, high = (mid, high) if tail(mid) >= 1 else (low, mid)
-    most, k = float(low), high
-    while k <= total:              # past the last chunk the decreasing tail sums to at most (T - k + 1) tail(k - 1)
-        chunk = np.arange(k, min(k + CHUNK, total + 1))
-        terms = counts @ bdtrc(chunk[None, :] - 1, total, probs[:, None])
-        most += math.fsum(terms)
-        k = int(chunk[-1]) + 1
-        if k <= total and (rest := (total - k + 1) * float(terms[-1])) <= TAIL * most:
-            most += rest
-            break
-    read = Stated("token-collision read",
-                  "inputs a function of each use's id alone, Gaussian with independent coordinates, at init; any "
-                  "cotangent law independent of the table")
-    method = Stated("collision P_eff ceiling",
-                    "certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = "
-                    f"[{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
-                    "(sum_u c_u a_u^2 <= c_max sum_u a_u^2 and >= sum_u a_u^2 for every cotangent; E c_max by the "
-                    "union bound on the binomial tails); the value is its midpoint, deciding no side")
-    bracket = (1 / total, min(most / total, 1.0))
-    return EffectivePositions(sum(bracket) / 2, (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = "
-                                                               f"{total} uses"), INDEPENDENT_TOKENS, SIGN_LAW, method),
-                              (bracket[1] - bracket[0]) / 2, bracket, certified=False,
-                              bounded=True)
-
-
-def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, successors, law: str) -> EffectivePositions:
-    """`collisions` with targets depending on the id: (input u, next y) pairs i.i.d. from p(u) q(y|u), q(.|u) the
-    rows of ``successors`` (sparse, ids x classes) on its nonzero rows (the head), every other id (the tail) the
-    targets' marginal minus the head's share, renormalised. Given the batch's pair counts N the ids' summed cotangents
-    are exactly D = N H g (g a Gaussian readout row, H the centring), D ~ N(0, N H N'). The closure replaces that
-    mixture over N given the id counts c by one Gaussian of its covariance Sigma(c) = C(K - 1/V)C + C(1 - beta),
-    K_uv = sum_y q(y|u) q(y|v), beta = diag K: with K - 1/V of rank one (targets independent of the ids) it is
-    `collisions`' law. E over c by DRAWS seeded multinomial draws, each exactly: the tail's ids with equal counts
-    share one coordinate (the rest are white modes), then the Laplace integral in Sigma's eigenbasis."""
-    if targets is None:
-        raise ValueError("successors need the targets' marginal law, which sets the tail's successors")
-    q = _law(targets, "targets")
-    table = sparse.csr_matrix(successors, dtype=float)
-    if table.shape != (p.size, q.size) or not np.isfinite(table.data).all() or (table.data < 0).any():
-        raise ValueError(f"successors must be a nonnegative {p.size} x {q.size} (ids x classes) table")
-    table.eliminate_zeros()
-    head = np.flatnonzero(table.getnnz(1))
-    if DRAWS * head.size ** 3 > EXACT_BUDGET:
-        raise ValueError(f"a successor table on {head.size} ids costs {DRAWS} dense eigendecompositions of that size, "
-                         f"past the evaluation budget (head at most {round((EXACT_BUDGET / DRAWS) ** (1 / 3))} ids)")
-    rows = table[head]
-    if not head.size or np.abs(np.asarray(rows.sum(1)).ravel() - 1).max() > 1e-9:
-        raise ValueError("every nonzero successor row must be a probability vector (and one must be given)")
-    tail = 1 - math.fsum(p[head])
-    residual = q - rows.T @ p[head]
-    if residual.min() < -1e-9 or (tail <= 1e-12 and np.abs(residual).max() > 1e-9):
-        raise ValueError("the successor rows put more mass on a class than the targets' marginal law")
-    r = np.clip(residual, 0, None) / tail if tail > 1e-12 else np.zeros(q.size)
-    kernel = np.zeros((head.size + 1, head.size + 1))   # K - 1/V on the head's ids and the tail's shared law
-    kernel[:-1, :-1] = (rows @ rows.T).toarray()
-    kernel[:-1, -1] = kernel[-1, :-1] = rows @ r
-    kernel[-1, -1] = r @ r
-    collision = np.diag(kernel).copy()
-    kernel -= 1 / q.size
-    total = batch * seq_len
-    is_tail = np.ones(p.size, bool)
-    is_tail[head] = False
-    rng = np.random.default_rng(0)
-    values, errors = [], []
-    for c in rng.multinomial(total, p, size=DRAWS):
-        k, n = np.unique(c[is_tail & (c > 0)], return_counts=True)
-        scale = np.concatenate([c[head], k * np.sqrt(n)]).astype(float)
-        index = np.concatenate([np.arange(head.size), np.full(k.size, head.size)])
-        weight = np.concatenate([c[head], k]).astype(float)
-        sigma = scale[:, None] * kernel[np.ix_(index, index)] * scale + np.diag(weight * (1 - collision[index]))
-        lam, u = np.linalg.eigh(sigma)
-        lam = np.concatenate([np.clip(lam, 0, None), k * (1 - collision[-1])])
-        a = np.concatenate([(u * u).T @ weight, k]) * lam
-        mult = np.concatenate([np.ones(weight.size), n - 1])
-
-        def evaluate(t):
-            q_t = 1 + 2 * t[:, None] * lam
-            base = np.exp(-0.5 * (mult * np.log(q_t)).sum(1))
-            return base * (mult * a / q_t).sum(1), c.max() * base      # tail: sum c D^2 <= c_max Q
-        value, error = _laplace(evaluate, float(mult @ a), float(mult @ lam))
-        values.append(value)
-        errors.append(error)
-    values = np.array(values)
-    error = (SIGMAS * values.std(ddof=1) / math.sqrt(DRAWS) + max(errors)) / total
-    read = Stated("token-collision read",
-                  "inputs a function of each use's id alone, Gaussian with independent coordinates; stated: "
-                  "cotangents of a cross-entropy readout at init (uniform "
-                  f"softmax, Gaussian readout row) over {q.size} classes, targets drawn per use from a successor law "
-                  f"of its id: a declared table on {head.size} ids, the other ids' (mass {tail:.6g}) the targets' "
-                  "marginal minus the table's share, pooled into one law (its per-id collision r.r is at most the "
-                  "true ids' mean, so the tail's white variance is overstated; not quantified)")
-    method = Stated("collision P_eff method",
-                    "closure (approximation): given the id counts c, the ids' summed cotangents taken Gaussian with "
-                    "covariance C(K - 1/V)C + C(1 - beta) (exact covariance; the law given c is a Gaussian mixture "
-                    "over which successors the uses drew, D ~ N(0, N H N') given the pair counts N, and its departure "
-                    f"from one Gaussian is not estimated); E over c by {DRAWS} seeded count draws, "
-                    f"each by the Laplace integral; estimated error {error:.2g} on 1/P_eff ({SIGMAS} standard errors "
-                    "of the draws plus the largest quadrature estimate) against the closure; an uncertified "
-                    "estimate, advisory: it decides no side")
-    return EffectivePositions(float(values.mean() / total),
-                              (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = {total} uses"),
-                               INDEPENDENT_TOKENS, SIGN_LAW, method),
-                              float(error), certified=False, bounded=True)
-
-
-def _exact(total: int, probs: np.ndarray, counts: np.ndarray, beta: float, white: float) -> tuple[float, float]:
-    """(E sum (c - 1) D^2 / Q, its estimated error) by `_collision_terms`'s Laplace integral, M by `_mean_rule` (its
-    halving added to the error)."""
-    pi2, pi3 = counts @ probs ** 2, counts @ probs ** 3
-    head = white * total * (total - 1) * pi2 + beta * (total * (total - 1) * ((total - 2) * pi3 + 2 * pi2))
-    scale = white * total + beta * total * (1 + (total - 1) * pi2)
-    if beta == 0:
-        return _laplace(lambda t: _collision_terms(t, total, probs, counts), head, scale)
-    (fine, coarse), (error, _) = _laplace(lambda t: _over_mean(
-        lambda tt, m: _collision_terms(tt, total, probs, counts, beta * m * m, white), t), head, scale)
-    return fine, error + abs(fine - coarse)
-
-
-def _mean_rule() -> tuple[np.ndarray, np.ndarray]:
-    """(m nodes, weights: fine row, then every other node at twice the step) of E f(m^2), m standard normal, by a
-    trapezoid in log m; (0, m_0) enters as f(m_0^2) times its probability."""
-    m = np.exp(np.arange(MEAN_LEFT, MEAN_RIGHT + STEP / 2, STEP))
-    density = 2 * np.exp(-m * m / 2) / math.sqrt(2 * math.pi)
-    fine = STEP * m * density
-    weights = np.stack([fine, np.where(np.arange(m.size) % 2 == 0, 2 * fine, 0.0)])
-    weights[:, 0] += math.erf(m[0] / math.sqrt(2))
-    return m, weights
-
-
-def _over_mean(terms, t: np.ndarray):
-    """``terms(t, m)``, vectorized along the last axis over (t, m) pairs, averaged over M (`_mean_rule`'s rows on a new
-    axis before t)."""
-    m, weights = _mean_rule()
-    out = terms(np.repeat(t, m.size), np.tile(m, t.size))
-    return tuple(np.moveaxis(x.reshape(*x.shape[:-1], t.size, m.size) @ weights.T, -1, -2) for x in out)
-
-
-def _poissonized(total: int, probs: np.ndarray, counts: np.ndarray, beta: float,
-                 white: float) -> tuple[float, float]:
-    """(E sum (c - 1) D^2 / Q, its estimated error) for counts too many to extract exactly. With independent Poisson
-    counts of mean s T p_v the Laplace integrand at each (t, m) is a product over ids: log E[e^{-tD^2}] and the ratios
-    E[(c - 1) D^2 e^{-tD^2}] / E[e^{-tD^2}], E[c e^{-tD^2}] / E[e^{-tD^2}] (the tail bound, c_max - 1 <= sum c) are
-    Poisson-window sums summed over the ids, exactly per distinct probability when they are few, else by Chebyshev
-    interpolation in log(T p) (`_table_rule`). Their expectation H(sT) over N ~ Poisson(sT) uses is de-Poissonized to
-    first order, h(T) = H(T) - T H''(T) / 2 with H'' by a central difference at s = 1 +- SPREAD. The estimated error
-    adds the quadrature's, the table rule's and the mean rule's halving and the correction's size (the remainder
-    is O(1/T) smaller)."""
-    x, rule = _table_rule(total * probs, counts)
-    scales = np.array([1 - SPREAD, 1.0, 1 + SPREAD])
-    nodes = (scales[:, None] * np.exp(x)).ravel()
-    group, k = _window(nodes, POISSON_WINDOW * np.sqrt(nodes) + POISSON_WINDOW, 0, np.inf)
-    pmf = sparse.csr_matrix((np.exp(xlogy(k, nodes[group]) - nodes[group] - gammaln(k + 1)), (group, k)))
-    k = np.arange(pmf.shape[1], dtype=float)[:, None]
-
-    def batch(t, m):
-        shared = beta * m ** 2
-        r = 1 / (1 + 2 * white * t * k)              # 1/q, q = 1 + 2t white c
-        w = k * r
-        g = np.exp(w * k * (-t * shared))
-        g *= np.sqrt(r)
-        u = shared * w
-        u += white
-        u *= w * (k - 1) * g                          # (c - 1) (white c + beta m^2 c^2 / q) / q e^{-tD^2}
-        h, u, v = ((pmf @ y).reshape(scales.size, x.size, -1) for y in (g, u, g * k))
-        h = np.maximum(h, TINY)
-        weight = np.where(h[:, None, -1] > TINY, np.exp(rule @ np.log(h)), 0.0)
-        return weight * (rule @ (u / h)), weight * (rule @ (v / h))
-
-    def terms(t, m):
-        with ThreadPoolExecutor(THREADS) as pool:
-            parts = list(pool.map(batch, *(np.array_split(y, -(-t.size // PAIRS)) for y in (t, m))))
-        return tuple(np.concatenate(y, axis=-1) for y in zip(*parts))
-
-    lam = scales[-1] * total * probs
-    head = counts @ (white * lam ** 2 + beta * (lam ** 3 + 2 * lam ** 2))
-    scale = white * total + beta * total * (1 + total * (counts @ probs ** 2))
-    integral, error = _laplace(lambda t: _over_mean(terms, t), head, scale)
-    main = integral[1, 0, 0]
-    correction = -(integral[2, 0, 0] - 2 * main + integral[0, 0, 0]) / (2 * SPREAD ** 2 * total)
-    return (main + correction, error[1, 0, 0] + abs(main - integral[1, 1, 0]) + abs(main - integral[1, 0, 1])
-            + abs(correction))
-
-
-def _table_rule(lam: np.ndarray, counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(ascending log nodes x, weights: fine row, coarse row) with sum_v counts_v F(lam_v) ~ weights @ F(e^x): the
-    distinct lam themselves (exact, rows equal) when few, else Chebyshev points of degree 2 TABLE_NODES on
-    [log min lam, log max lam] with their barycentric interpolation, the coarse row on every other point."""
-    if lam.size <= 2 * TABLE_NODES + 1:
-        return np.log(lam), np.stack([counts, counts]).astype(float)
-    low, high = math.log(lam[0]), math.log(lam[-1])
-    index = np.arange(2 * TABLE_NODES + 1)
-    x = (low + high) / 2 - (high - low) / 2 * np.cos(np.pi * index / (2 * TABLE_NODES))
-    x[[0, -1]] = low, high
-    rows = np.zeros((2, x.size))
-    for row, chosen in zip(rows, (index, index[::2])):
-        barycentric = (-1.0) ** np.arange(chosen.size)
-        barycentric[[0, -1]] /= 2
-        gap = np.log(lam)[:, None] - x[chosen]
-        hit = gap == 0
-        terms = np.where(hit.any(1, keepdims=True), hit, barycentric / np.where(hit, 1, gap))
-        row[chosen] = counts @ (terms / terms.sum(1, keepdims=True))
-    return x, rows
-
-
-def _window(mean: np.ndarray, width: np.ndarray, low: int, high: float) -> tuple[np.ndarray, np.ndarray]:
-    """(group, k): for each mean, the integers k in [max(low, mean - width), min(high, mean + width)]."""
-    start = np.maximum(low, np.floor(mean - width)).astype(np.int64)
-    sizes = np.maximum(np.minimum(high, np.ceil(mean + width)).astype(np.int64) - start + 1, 0)
-    group = np.repeat(np.arange(len(mean)), sizes)
-    return group, start[group] + np.arange(sizes.sum()) - np.repeat(np.cumsum(sizes) - sizes, sizes)
-
-
-def _psi(beta: np.ndarray) -> np.ndarray:
-    """E[Z^2 / (Z^2 + beta)]: closed form by erfcx, or for beta >= 200 its alternating series cut after a negative
-    term (a lower bound: (1 + 2u)^-3/2 is completely monotone), whose remainder is below rounding there."""
-    small = beta < 200
-    out = np.empty_like(beta)
-    b = beta[small]
-    out[small] = 1 - np.sqrt(np.pi * b / 2) * erfcx(np.sqrt(b / 2))
-    b = beta[~small]
-    term, acc = 1 / b, np.zeros_like(b)
-    for j in range(16):
-        acc += term
-        term = -term * (2 * j + 3) / b
-    out[~small] = acc
-    return out
-
-
-def _jensen(total: int, probs: np.ndarray, counts: np.ndarray) -> float:
-    """Lower bound on E sum_v c_v (c_v - 1) Z_v^2 / Q: sum_v sum_k Binom(k; T, p_v) k (k - 1) E[Z^2/(k Z^2 + T - k)],
-    over a window of k (dropped terms are positive)."""
-    mean = total * probs
-    group, k = _window(mean, WINDOW * np.sqrt(mean) + WINDOW, 2, total)
-    k = k.astype(float)
-    p = probs[group]
-    log_pmf = gammaln(total + 1) - gammaln(k + 1) - gammaln(total - k + 1) + xlogy(k, p) + xlog1py(total - k, -p)
-    return float((counts[group] * np.exp(log_pmf) * (k - 1) * _psi((total - k) / k)).sum())
-
-
-def _collision_terms(t: np.ndarray, total: int, probs: np.ndarray, counts: np.ndarray, mean=0.0,
-                     white: float = 1.0):
-    """(a(t), (T - 1) B(t)) per node, ``mean`` = beta m^2 at it (`collisions`' D_v ~ N(sqrt(mean) c_v, s_v),
-    s_v = white c_v): a = E sum_v (c_v - 1) E[D_v^2 e^{-tD_v^2}] prod_{w != v} E[e^{-tD_w^2}] and
-    B = E prod_w E[e^{-tD_w^2}], E[e^{-tD^2}] = q^-1/2 exp(-t mean c^2 / q), q = 1 + 2t s, E[D^2 e^{-tD^2}] = that
-    (s + mean c^2 / q) / q, over the multinomial counts, each the x^T coefficient of a product of per-id series
-    (Poisson(T p) weights, divided by Pois(T; T)), carried as dual numbers (B, a) so the marked id needs no
-    prefix/suffix products. (T - 1) B(t) bounds int_t^inf a: sum (c - 1) D^2 <= (T - 1) Q."""
-    k = np.arange(total + 1, dtype=float)
-    q = 1 + 2 * t[:, None] * (white * k)
-    shared = np.asarray(mean)[..., None] * k ** 2
-    g = q ** -0.5 * np.exp(-t[:, None] * shared / q)
-    f = (k - 1) * (white * k + shared / q) / q
-    prod = None
-    for p, m in zip(probs, counts):
-        b = g * np.exp(xlogy(k, total * p) - total * p - gammaln(k + 1))
-        factor = _dual_power((b, f * b), int(m))
-        prod = factor if prod is None else _dual_mul(prod, factor)
-    norm = math.exp(total * math.log(total) - total - gammaln(total + 1))
-    return prod[1][:, total] / norm, (total - 1) * prod[0][:, total] / norm
-
-
-def _convolve(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Row-wise power-series product truncated to x's length: sums of nonnegative terms, so relative accuracy holds."""
-    n = x.shape[1]
-    windows = sliding_window_view(np.concatenate([np.zeros((len(y), n - 1)), y], axis=1), n, axis=1)[:, ::-1]
-    return np.einsum("ri,ril->rl", x, windows)
-
-
-def _dual_mul(x, y):
-    return _convolve(x[0], y[0]), _convolve(x[1], y[0]) + _convolve(x[0], y[1])
-
-
-def _dual_power(x, m: int):
-    result = None
-    while m:
-        if m & 1:
-            result = x if result is None else _dual_mul(result, x)
-        m >>= 1
-        if m:
-            x = _dual_mul(x, x)
-    return result

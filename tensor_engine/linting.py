@@ -465,7 +465,7 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
             low, high = c.span
         moved = {a for b in c.base for a in b.size.axes if ratios.get(a, 1) != 1 and a != c.axis}
         read = reads.setdefault(c.tensor, (op, count, [], set()))
-        read[2].append((c, count.base * low ** rate, count.base * high ** rate))
+        read[2].append((c, *sorted(_fan_at(count.base, r, rate) for r in (low, high))))
         read[3].update(moved)
     found = []
     for op, count, meetings, moved in reads.values():
@@ -481,6 +481,14 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
             scaled = ", ".join(f"{a} {ratios.get(a, 1):g}x" for a in sorted(count.size.axes))
             found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe, moved))
     return found
+
+
+def _fan_at(base: float, ratio: float, rate) -> float:
+    """The fan-in at ``ratio`` along an axis it grows along at ``rate`` (shrinks where negative), an unknown end (0 or
+    inf) included."""
+    if 0 < ratio < math.inf:
+        return base * ratio ** rate
+    return math.inf if (ratio == 0) == (rate < 0) else 0.0
 
 
 def _finite_width_finding(param: str, count, meetings, target: float, scaled: str, sure: list[str],
@@ -516,9 +524,9 @@ def _finite_width_finding(param: str, count, meetings, target: float, scaled: st
                                       "at the base only)" if moved else ""),
         f"the derived lr exponent in {axes} holds from the meeting on; before it the step is a finite-size "
         f"departure from it{step_one}",
-        "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
-        "(`finite_width.declare`, its P_eff and damping) and pass it as derivation= to place the meeting exactly where "
-        "it reads a dense data input (elsewhere it places none)"
+        "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the read's P_eff "
+        "(`effective_positions.declared`, with the damping, through `finite_width.declare`) and pass it as derivation= "
+        "to place the meeting exactly: only a P_eff you declare places one"
         + (" (the hard count only bounds it)" if c.conservative and c.span is None else ""), c.under)
 
 

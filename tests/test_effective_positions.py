@@ -1,47 +1,17 @@
-"""effective_positions: P300 (8)'s P_eff from a declared law, checked against closed forms, an independent quadrature
-over exhaustively enumerated id assignments, its own certified bracket and a seeded Gaussian draw."""
-import itertools
+"""effective_positions: P300 (8)'s P_eff from a declared law, checked against closed forms and seeded Gaussian
+draws; only a user's declaration is marked declared."""
 import math
 
 import numpy as np
 import pytest
-from scipy.integrate import quad
 
 from tensor_engine import effective_positions as ep
-from tensor_engine.assumptions import INDEPENDENT_TOKENS
 from tests import bands
 
 
 def _two_mode(lam1, lam2):
     """E[(l1^2 X + l2^2 Y)/(l1 X + l2 Y)], X, Y iid chi^2_1: l1 + l2 - sqrt(l1 l2) (E X/(X + kY) = 1/(1 + sqrt k))."""
     return lam1 + lam2 - math.sqrt(lam1 * lam2)
-
-
-def _block_ratio(counts):
-    """E[sum c^2 Z^2 / sum c Z^2] for blocks of sizes ``counts``, by scipy's adaptive quadrature of the Laplace
-    integrand (independent of the module's trapezoid)."""
-    c = np.array([x for x in counts if x > 0], dtype=float)
-    if len(c) == 1:
-        return c[0]
-
-    def integrand(t):
-        q = 1 + 2 * t * c
-        return float((c ** 2 / q).sum() * np.prod(q ** -0.5))
-    return quad(integrand, 0, 1, epsabs=0, epsrel=1e-13, limit=200)[0] + \
-        quad(integrand, 1, np.inf, epsabs=0, epsrel=1e-13, limit=200)[0]
-
-
-def _brute(total, probs):
-    """1/P_eff by enumerating all id assignments of ``total`` uses."""
-    acc = 0.0
-    for ids in itertools.product(range(len(probs)), repeat=total):
-        weight = math.prod(probs[i] for i in ids)
-        acc += weight * _block_ratio(np.bincount(ids, minlength=len(probs)))
-    return acc / total
-
-
-def _method(result):
-    return result.stated[-1].statement
 
 
 def test_gaussian_two_uses_at_half():
@@ -64,293 +34,6 @@ def test_gaussian_general_covariance_two_modes(rho):
     j = np.diag(v.T @ root @ s @ s @ root @ v)
     expected = sum(j[i] / (lam_l[i] + math.sqrt(lam_l[0] * lam_l[1])) for i in range(2)) / 2
     assert ep.gaussian(s, gamma).inverse == pytest.approx(expected, rel=1e-12, abs=0)
-
-
-def test_collisions_three_uses_closed_form():
-    """T = 3 uniform ids: counts (3), (2, 1), (1, 1, 1) have ratios 3, 3 - sqrt 2, 1 (two-mode closed form)."""
-    for vocab in (2, 3, 7):
-        expected = (3 + _two_mode(2, 1) * 3 * (vocab - 1) + (vocab - 1) * (vocab - 2)) / vocab ** 2 / 3
-        r = ep.collisions(1, 3, vocab=vocab)
-        assert r.inverse == pytest.approx(expected, rel=1e-12, abs=0)
-        assert _method(r).startswith("exact")
-
-
-@pytest.mark.parametrize("total,probs",
-                         [(4, (0.5, 0.5)), (4, (1 / 3,) * 3), (5, (0.5, 0.3, 0.2)), (4, (0.7, 0.2, 0.1))])
-def test_collisions_exhaustive(total, probs):
-    """Exhaustive enumeration over id assignments, each conditional ratio by an independent quadrature."""
-    r = ep.collisions(1, total, list(probs))
-    assert r.inverse == pytest.approx(_brute(total, probs), rel=1e-10, abs=0)
-
-
-def test_collisions_bracket_contains_exact():
-    for batch, seq, vocab in itertools.product((1, 2, 4), (2, 3, 8, 32), (2, 16, 256, 10_000)):
-        r = ep.collisions(batch, seq, vocab=vocab)
-        assert _method(r).startswith("exact") and r.certified and r.span == (r.inverse, r.inverse)
-        lower, upper = r.bracket
-        assert r.error < 1e-7 * r.inverse
-        assert lower - r.error <= r.inverse <= upper + r.error, (batch, seq, vocab)
-        assert upper == pytest.approx(1 / (batch * seq) + (1 - 1 / (batch * seq)) / vocab, rel=1e-14, abs=0)
-    zipf = np.array([1 / (i + 1) for i in range(64)])
-    r = ep.collisions(2, 16, list(zipf / zipf.sum()))
-    assert r.bracket[0] - r.error <= r.inverse <= r.bracket[1] + r.error
-
-
-def test_collisions_diagnosis_block_zero():
-    """T = 128, V = 256: the diagnosis' 1/(1/T + sum p^2) = 85.3 is below the trace ratio's count, which bounds the
-    exact P_eff from below; the Jensen bound from above."""
-    r = ep.collisions(8, 16, vocab=256)
-    approx = 1 / (1 / 128 + 1 / 256)
-    assert approx == pytest.approx(85.33, abs=0.01)
-    assert approx < 1 / r.bracket[1] < r.value < 1 / r.bracket[0]
-    assert r.value == pytest.approx(85.97, abs=0.01)
-
-
-def test_collisions_limits_and_monotonicity():
-    assert ep.collisions(1, 1, vocab=5).inverse == 1
-    assert ep.collisions(2, 4, vocab=1).inverse == pytest.approx(1, rel=1e-12, abs=0)    # one id: rank one, P_eff = 1
-    t = 32
-    wide = ep.collisions(4, 8, vocab=10 ** 9)
-    assert wide.value == pytest.approx(t, rel=t / 10 ** 9)         # V -> inf: no collisions, P_eff -> T
-    values = [ep.collisions(b, 8, vocab=256).value for b in (1, 2, 4, 8, 16)]
-    assert all(a < b for a, b in zip(values, values[1:]))           # more uses, more effective positions
-    assert all(v < 8 * b for v, b in zip(values, (1, 2, 4, 8, 16)))  # but fewer than the uses
-    by_vocab = [ep.collisions(4, 8, vocab=v).value for v in (4, 16, 64, 256)]
-    assert all(a < b for a, b in zip(by_vocab, by_vocab[1:]))
-
-
-def test_collisions_zipf_lowers_p_eff():
-    zipf = np.array([1 / (i + 1) for i in range(64)])
-    skewed = ep.collisions(4, 16, list(zipf / zipf.sum()))
-    uniform = ep.collisions(4, 16, vocab=64)
-    assert skewed.value < uniform.value
-    assert "collision probability" in skewed.stated[1].statement
-
-
-def test_collisions_demo_shape_bracket():
-    """262,144 uses over 50,304 ids: beyond the exact budget, the bracket's midpoint, stated as an approximation."""
-    r = ep.collisions(256, 1024, vocab=50304)
-    lower, upper = r.bracket
-    assert _method(r).startswith("approximation: the bracket's midpoint") and not r.certified and r.span == r.bracket
-    assert r.inverse == (lower + upper) / 2 and r.error == (upper - lower) / 2
-    assert (upper - lower) / upper < 1e-4
-    assert 1 / upper == pytest.approx(1 / (1 / 262144 + (1 - 1 / 262144) / 50304), rel=1e-14, abs=0)
-    assert INDEPENDENT_TOKENS in r.stated and ep.SIGN_LAW in r.stated
-
-
-def _zipf(n):
-    w = 1 / np.arange(1, n + 1)
-    return w / w.sum()
-
-
-def _shared(q):
-    q = np.asarray(q)
-    return float(((q - 1 / q.size) ** 2).sum()), 1 - float(q @ q)
-
-
-def _given_counts(c, beta, white):
-    """E[sum (c - 1) D^2 / Q | c] for D ~ N(0, white diag(c) + beta c c'), the shared mean integrated in closed form
-    (rank-one determinant and Sherman-Morrison), its Laplace integral by a fine log-t trapezoid."""
-    vals, mult = np.unique(c[c > 0], return_counts=True)
-    vals = vals.astype(float)
-    t = np.exp(np.arange(-40, 25, 0.05))[:, None] / (white * c.sum() + beta * mult @ vals ** 2)
-    d = 1 + 2 * t * white * vals
-    r = 1 + 2 * t * beta * (mult * vals ** 2 / d).sum(1, keepdims=True)
-    num = (mult * (vals - 1) * (white * vals / d + beta * vals ** 2 / (d ** 2 * r))).sum(1)
-    return 0.05 * float((np.exp(-0.5 * (mult * np.log(d)).sum(1) - 0.5 * np.log(r[:, 0])) * num * t[:, 0]).sum())
-
-
-def _declared_law_mc(total, p, beta, white, draws, seed):
-    """1/P_eff of each of ``draws`` multinomial count draws, (M, Z) integrated given the counts."""
-    rng = np.random.default_rng(seed)
-    return np.array([(1 + _given_counts(rng.multinomial(total, p), beta, white)) / total for _ in range(draws)])
-
-
-def test_uniform_targets_are_collisions():
-    """Uniform targets have no shared mean: the same law, method, value and bracket as no targets."""
-    for args, kwargs in (((1, 3), {"vocab": 7}), ((1, 5), {"tokens": [0.5, 0.3, 0.2]}),
-                         ((256, 1024), {"vocab": 50304})):
-        plain = ep.collisions(*args, **kwargs)
-        uniform = ep.collisions(*args, **kwargs, targets=[1 / 8] * 8)
-        assert (uniform.inverse, uniform.error, uniform.bracket, uniform.certified, uniform.stated) == \
-               (plain.inverse, plain.error, plain.bracket, plain.certified, plain.stated)
-
-
-@pytest.mark.parametrize("total", [1024, 65536])
-def test_poissonized_without_a_mean_in_the_certified_bracket(total):
-    """The above-budget evaluation at beta = 0 against collisions' certified bracket (Zipf over 50,304 ids)."""
-    p = _zipf(50304)
-    probs, counts = np.unique(p, return_counts=True)
-    integral, error = ep._poissonized(total, probs, counts, 0.0, 1.0)
-    lower, upper = ep.collisions(1, total, list(p)).bracket
-    assert lower - error / total <= (1 + integral) / total <= upper + error / total
-
-
-@pytest.mark.parametrize("total,probs,targets", [(4, (0.5, 0.3, 0.2), (0.6, 0.3, 0.1)),
-                                                 (5, (0.7, 0.2, 0.1), (0.5, 0.5, 0.0, 0.0))])
-def test_shared_mean_exact_against_enumeration(total, probs, targets):
-    """Exact path with a shared target mean: every id assignment, each conditional by `_given_counts`."""
-    beta, white = _shared(targets)
-
-    def given(c):       # `_given_counts`' integrand by scipy's adaptive quadrature (few ids: a slow power-law tail)
-        c = c[c > 0].astype(float)
-
-        def integrand(t):
-            d = 1 + 2 * t * white * c
-            r = 1 + 2 * t * beta * (c ** 2 / d).sum()
-            moment = (c - 1) * (white * c / d + beta * c ** 2 / (d ** 2 * r))
-            return float(np.prod(d ** -0.5) / math.sqrt(r) * moment.sum())
-        return sum(quad(integrand, a, b, epsabs=0, epsrel=1e-13, limit=200)[0] for a, b in ((0, 1), (1, np.inf)))
-    expected = (1 + sum(math.prod(probs[i] for i in ids) * given(np.bincount(ids, minlength=len(probs)))
-                        for ids in itertools.product(range(len(probs)), repeat=total))) / total
-    r = ep.collisions(1, total, list(probs), targets=list(targets))
-    assert _method(r).startswith("exact") and r.bracket is None and r.certified
-    assert abs(r.inverse - expected) <= min(r.error, 1e-6 * expected)      # the stated error over-estimates it
-
-
-def test_a_point_mass_target_law_shares_the_whole_cotangent():
-    """Targets on one of two classes: no white part, D_v = c_v M, so 1/P_eff = E[sum c^3 / sum c^2] / T given the
-    multinomial counts: the exact path against every id assignment, the Poissonized one (T = 32 over Zipf(64)) against
-    200,000 count draws (their t band plus its stated error)."""
-    for total, probs in ((4, (0.5, 0.3, 0.2)), (6, (0.4, 0.3, 0.2, 0.1))):
-        expected = 0.0
-        for ids in itertools.product(range(len(probs)), repeat=total):
-            c = np.bincount(ids, minlength=len(probs)).astype(float)
-            expected += math.prod(probs[i] for i in ids) * (c ** 3).sum() / (c ** 2).sum()
-        r = ep.collisions(1, total, list(probs), targets=[1.0, 0.0])
-        assert _method(r).startswith("exact") and r.certified
-        assert abs(r.inverse - expected / total) <= min(r.error, 1e-6 * expected / total)
-    p = _zipf(64)
-    r = ep.collisions(1, 32, list(p), targets=[1.0, 0.0, 0.0])
-    assert _method(r).startswith("approximation: Poisson") and not r.certified
-    c = np.random.default_rng(2).multinomial(32, p, size=200_000).astype(float)
-    x = (c ** 3).sum(1) / (c ** 2).sum(1) / 32
-    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
-
-
-def test_shared_mean_raw_draws():
-    """The Poissonized estimate (T = 32 exceeds the exact budget with a mean) against raw draws of the declared law:
-    multinomial counts, M ~ N(0, beta), Z ~ N(0, 1); 200,000 draws, their t band plus the stated error."""
-    p, q = _zipf(64), _zipf(8)
-    beta, white = _shared(q)
-    r = ep.collisions(1, 32, list(p), targets=list(q))
-    assert _method(r).startswith("approximation: Poisson") and r.bracket is None and not r.certified and r.span is None
-    rng = np.random.default_rng(1)
-    c = rng.multinomial(32, p, size=200_000).astype(float)
-    d = c * rng.normal(size=(len(c), 1)) * math.sqrt(beta) + np.sqrt(white * c) * rng.normal(size=c.shape)
-    x = (c * d * d).sum(1) / (d * d).sum(1) / 32
-    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
-
-
-@pytest.fixture(scope="module")
-def demo_shape():
-    p = _zipf(50304)
-    return p, ep.collisions(256, 1024, list(p), targets=list(p))
-
-
-@pytest.mark.parametrize("batch,draws", [(1, 2000), (8, 1000), (256, 300)])
-def test_shared_mean_against_the_declared_law(batch, draws, demo_shape):
-    """Zipf(1) tokens over 50,304 ids, targets of the same law, T = batch x 1024: the estimate within the draws' t band
-    (plus its stated error) of the declared law's mean over multinomial count draws."""
-    p = demo_shape[0]
-    r = demo_shape[1] if batch == 256 else ep.collisions(batch, 1024, list(p), targets=list(p))
-    x = _declared_law_mc(batch * 1024, p, *_shared(p), draws, seed=batch)
-    se = x.std(ddof=1) / math.sqrt(draws)
-    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error and r.error < se     # the band is the draws'
-
-
-def test_ratio_of_expectations_misses_the_shared_mean(demo_shape):
-    """Negative control: (beta S3 + sigma^2 S2) / (beta S2 + sigma^2 T) / T, S_k the expected count power sums, is far
-    outside the estimate's error and the declared law's standard error at the demo shape."""
-    p, r = demo_shape
-    beta, white = _shared(p)
-    total = 256 * 1024
-    pi2, pi3 = p @ p, p @ p ** 2
-    s2 = total + total * (total - 1) * pi2
-    s3 = total + 3 * total * (total - 1) * pi2 + total * (total - 1) * (total - 2) * pi3
-    ratio = (beta * s3 + white * s2) / (beta * s2 + white * total) / total
-    assert abs(ratio - r.inverse) > 100 * r.error and abs(ratio - r.inverse) > 0.1 * r.inverse
-
-
-def _independent_successors(head, ids, q):
-    """A successor table whose rows on the first ``head`` ids are the targets' law ``q`` (targets independent of the
-    ids)."""
-    table = np.zeros((ids, len(q)))
-    table[:head] = q
-    return table
-
-
-@pytest.mark.parametrize("batch,seq,head", [(1, 64, 5), (2, 256, 5), (4, 1024, 16)])
-def test_independent_successors_are_collisions(batch, seq, head):
-    """Targets independent of the ids: K - 1/V is rank one, the closure is `collisions`' shared-mean law, so the two
-    agree within their stated errors (a head of 5 of 16 ids with the tail pooled, and every id in the head)."""
-    p, q = _zipf(16), _zipf(8)
-    plain = ep.collisions(batch, seq, list(p), targets=list(q))
-    closure = ep.collisions(batch, seq, list(p), targets=list(q), successors=_independent_successors(head, 16, q))
-    assert _method(closure).startswith("closure (approximation)") and not closure.certified and closure.span is None
-    assert closure.bounded
-    assert abs(closure.inverse - plain.inverse) <= closure.error + plain.error
-    assert closure.error < 0.05 * closure.inverse
-
-
-# Referee pair (`HARD_crossover_demo_2.d/estimand.py` B): P_eff over three seeds of its Monte Carlo (out/estimand_B.out)
-REFEREE_PAIR = {"shared": (5.314, 5.322, 5.314), "rotated": (6.282, 6.292, 6.310)}
-
-
-def test_successors_separate_the_referee_pair():
-    """Zipf(1.1) ids and successors over V = 64, T = 65,536: every id with the same successor law ('shared') or its own
-    rotation of it ('rotated'), the per-id collision beta_v equal in both. The closure lands within the t band of the
-    referee's three seeds plus its stated error on both members, and on their gap; the unigram law on the targets'
-    marginal reads the rotated member 10% low (5.64), outside that band, so it does not separate the pair."""
-    v = 64
-    p = 1 / np.arange(1, v + 1) ** 1.1
-    p /= p.sum()
-    laws = {"shared": np.tile(p, (v, 1)), "rotated": np.stack([np.roll(p, u) for u in range(v)])}
-    closure, unigram = {}, {}
-    band = {name: bands.mean(seeds, 3) for name, seeds in REFEREE_PAIR.items()}     # 2 members and their gap
-    for name, q in laws.items():
-        closure[name] = ep.collisions(64, 1024, list(p), targets=list(p @ q), successors=q)
-        unigram[name] = ep.collisions(64, 1024, list(p), targets=list(p @ q))
-        error = closure[name].error / closure[name].inverse ** 2          # on P_eff
-        assert abs(closure[name].value - np.mean(REFEREE_PAIR[name])) <= band[name] + error, name
-    assert unigram["shared"].value == pytest.approx(5.33, abs=0.01)
-    assert unigram["rotated"].value == pytest.approx(5.64, abs=0.01)
-    assert np.mean(REFEREE_PAIR["rotated"]) - unigram["rotated"].value > 0.6
-    assert np.mean(REFEREE_PAIR["rotated"]) - unigram["rotated"].value > band["rotated"] + \
-        unigram["rotated"].error / unigram["rotated"].inverse ** 2      # the band can fire: it rejects the unigram
-    referee_gap = np.mean(REFEREE_PAIR["rotated"]) - np.mean(REFEREE_PAIR["shared"])
-    closure_gap = closure["rotated"].value - closure["shared"].value
-    spread = math.hypot(*(np.std(seeds, ddof=1) / math.sqrt(len(seeds)) for seeds in REFEREE_PAIR.values()))
-    allowed = bands.t(2, 3) * spread + sum(r.error / r.inverse ** 2 for r in closure.values())   # Welch df >= 2
-    assert abs(closure_gap - referee_gap) <= allowed
-
-
-def test_successor_closure_raw_draws(monkeypatch):
-    """A declared table on 3 of 10 ids, the tail's successors the targets' marginal minus the table's share, T = 12:
-    the closure's value, at 65,536 count draws (stated error under 0.5%), against raw draws of its declared law
-    (multinomial counts, D ~ N(0, C(K - 1/V)C + C(1 - beta)) over all 10 ids, the tail's rows its pooled law), 200,000
-    draws, their t band plus the stated error."""
-    monkeypatch.setattr(ep, "DRAWS", 65_536)
-    rng = np.random.default_rng(3)
-    ids, classes, head = 10, 6, [0, 2, 5]
-    p = rng.dirichlet(np.ones(ids))
-    rows = rng.dirichlet(0.5 * np.ones(classes), size=len(head))
-    pooled = rng.dirichlet(np.ones(classes))
-    tail = 1 - p[head].sum()
-    targets = p[head] @ rows + tail * pooled
-    table = np.zeros((ids, classes))
-    table[head] = rows
-    r = ep.collisions(3, 4, list(p), targets=list(targets), successors=table)
-    full = np.tile(pooled, (ids, 1))
-    full[head] = rows
-    kernel = full @ full.T
-    c = rng.multinomial(12, p, size=200_000).astype(float)
-    sigma = c[:, :, None] * (kernel - 1 / classes) * c[:, None, :] + np.einsum("ni,ij->nij", c * (1 - np.diag(kernel)),
-                                                                                np.eye(ids))
-    d = np.einsum("nij,nj->ni", np.linalg.cholesky(sigma + 1e-12 * np.eye(ids)), rng.normal(size=c.shape))
-    x = (c * d * d).sum(1) / (d * d).sum(1) / 12
-    assert r.error < 0.005 * r.inverse
-    assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
 
 
 def test_from_kernels_population_matches_quadrature():
@@ -408,20 +91,6 @@ def test_declared():
     lambda: ep.declared(True, "law"),
     lambda: ep.declared(math.nan, "law"),
     lambda: ep.declared(10.0, " "),
-    lambda: ep.collisions(0, 4, vocab=8),
-    lambda: ep.collisions(2, 4),
-    lambda: ep.collisions(2, 4, [0.5, 0.5], vocab=2),
-    lambda: ep.collisions(2, 4, [0.6, 0.6]),
-    lambda: ep.collisions(2, 4, [1.5, -0.5]),
-    lambda: ep.collisions(2, 4, vocab=0),
-    lambda: ep.collisions(2, 4, vocab=8, targets=[1.0]),                    # one class: every cotangent zero
-    lambda: ep.collisions(2, 4, vocab=8, targets=[0.6, 0.6]),
-    lambda: ep.collisions(1, 4, vocab=2, successors=[[0.5, 0.5], [0.5, 0.5]]),       # no targets for the tail
-    lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[1.0, 0.0, 0.0]]),        # shape
-    lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[0.6, 0.6], [0.0, 0.0]]),  # row sum
-    lambda: ep.collisions(1, 4, vocab=2, targets=[0.5, 0.5], successors=[[0.0, 0.0], [0.0, 0.0]]),  # no row
-    lambda: ep.collisions(1, 4, vocab=2, targets=[0.9, 0.1], successors=[[0.0, 1.0], [0.0, 0.0]]),  # above marginal
-    lambda: ep.collisions(1, 4, vocab=200, targets=[0.5, 0.5], successors=np.full((200, 2), 0.5)),  # head past budget
     lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))),
     lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))),
     lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1),
@@ -439,14 +108,12 @@ def test_rejects(call):
         call()
 
 
-def test_only_the_collision_law_carries_a_use_bound():
-    """A collision P_eff establishes P_eff <= T, which a Gaussian or kernel law does not, and a declared one only as
-    declared."""
-    assert ep.collisions(2, 4, vocab=8).bounded and ep.declared(5.0, "law", bounded=True).bounded
-    shared = ep.collisions(2, 4, [0.5, 0.5, 0.0], targets=[0.7, 0.2, 0.1])
-    assert shared.bounded and 1 / 8 <= shared.inverse <= 1
-    unbounded = (ep.declared(5.0, "law"), ep.gaussian(np.eye(2)), ep.from_kernels(np.eye(2), np.eye(2)))
-    assert not any(p.bounded for p in unbounded)
+def test_only_a_users_declaration_is_declared_and_carries_a_use_bound_as_declared():
+    """`declared` marks its P_eff declared (the only one `finite_width` places a meeting from) and bounded only as
+    declared; a Gaussian or kernel law is neither."""
+    assert ep.declared(5.0, "law").declared and ep.declared(5.0, "law", bounded=True).bounded
+    computed = (ep.gaussian(np.eye(2)), ep.from_kernels(np.eye(2), np.eye(2)))
+    assert not any(p.declared or p.bounded for p in computed) and not ep.declared(5.0, "law").bounded
 
 
 def test_from_kernels_counts_still_rows():
@@ -458,50 +125,3 @@ def test_from_kernels_counts_still_rows():
     assert (moving.moving, both.moving) == (1.0, 0.5) and both.inverse == moving.inverse == pytest.approx(1.0)
 
 
-def test_the_ceiling_brackets_every_cotangent_law_at_init():
-    """`ceiling`: [1/T, E c_max / T] for any cotangent law independent of the table. E c_max is its union bound, equal
-    to the exact expectation where at most one id can pass half the uses (T = 8 over 2 ids: 4 + E|c - 4| = 5.09375);
-    the white and shared-mean collision laws lie inside, and a cotangent on the most likely id alone reads p_max, at
-    most the ceiling; the bracket decides no side inside it (not certified, its span the bracket)."""
-    r = ep.ceiling(1, 8, vocab=2)
-    assert r.bracket == (0.125, pytest.approx(5.09375 / 8, rel=1e-12))
-    assert not r.certified and r.span == r.bracket and r.bounded
-    p = 1 / np.arange(1, 65) ** 1.1
-    p /= p.sum()
-    for batch, seq in ((1, 16), (4, 64)):
-        top = ep.ceiling(batch, seq, list(p))
-        for law in (ep.collisions(batch, seq, list(p)), ep.collisions(batch, seq, list(p), targets=list(p))):
-            low, high = law.span if law.span is not None else (law.inverse - law.error, law.inverse + law.error)
-            assert top.bracket[0] <= low and high <= top.bracket[1], (batch, seq)
-        assert p.max() <= top.bracket[1]
-    assert ep.ceiling(4, 16, [1 / 64] * 64).bracket == ep.ceiling(4, 16, vocab=64).bracket
-    with pytest.raises(ValueError, match="exactly one"):
-        ep.ceiling(1, 4)
-
-
-def test_the_ceilings_tail_sum_over_many_chunks_bounds_the_drawn_maximum():
-    """At T = 4096 over 4 ids the union bound's sum runs over several CHUNKs and stops on its truncation bound: it is
-    at least the mean of 200,000 multinomial draws' c_max (less 4 standard errors) and at least T p_max (to
-    rounding)."""
-    p = np.array([0.5, 0.2, 0.2, 0.1])
-    top = ep.ceiling(1, 4096, list(p)).bracket[1] * 4096
-    drawn = np.random.default_rng(5).multinomial(4096, p, size=200_000).max(1)
-    assert top >= drawn.mean() - 4 * drawn.std() / math.sqrt(drawn.size) and top >= 4096 * p.max() * (1 - 1e-12)
-
-
-@pytest.mark.parametrize("positions, top, members", [(1, 1, 4), (3, 1, 4), (16, 2, 8), (128, 2, 4), (7, 3, 3)])
-def test_a_routed_p_eff_is_the_mean_inverse_use_count(positions, top, members):
-    """`routed`'s 1/P_eff is E[1 / M] over M = 1 + Binomial(positions - 1, top / members) (the uses a tested use's member
-    sums, `BALANCED_EXPOSURE`), summed exactly (a dense read at q = 1: 1 / positions); tokens per member, positions q, is
-    P_eff times 1 - (1 - q)^positions; its premises are stated."""
-    from math import comb
-    from tensor_engine.effective_positions import routed
-    q, n = top / members, positions - 1
-    mean_inverse = sum(comb(n, x) * q ** x * (1 - q) ** (n - x) / (1 + x) for x in range(n + 1))
-    found = routed(positions, top / members)
-    assert found.inverse == pytest.approx(mean_inverse, rel=1e-12)
-    assert positions * q == pytest.approx((1 - (1 - q) ** positions) / found.inverse, rel=1e-12)
-    from tensor_engine.assumptions import BALANCED_EXPOSURE
-    from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
-    assert {UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(found.stated)    # its premises, stated
-    assert (BALANCED_EXPOSURE in found.stated) == (q < 1)                        # independent selection, if routed

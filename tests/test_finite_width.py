@@ -1,6 +1,6 @@
 """`finite_width`: the sign step's finite-width law (P300 (8), (10), (14), (15)) and its reading of a derivation at a
-declared P_eff (`declare`, `report`): the meeting, the sides and drifts, the reads the law's premise covers, and that no
-rule moves."""
+user-declared P_eff (`declare`, `report`; none from a count it works out): the meeting, the sides and drifts, the reads
+the law covers, and that no rule moves."""
 import json
 import math
 from dataclasses import replace
@@ -14,7 +14,7 @@ from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
+from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, declared, from_kernels, gaussian
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.update_norms import Clipped, UnitRMS
@@ -114,9 +114,9 @@ def test_a_damped_first_adam_step_reads_p300_10():
 
 
 def head(base_uses=200, **counts):
-    """Two sign reads of dense graph inputs (where the sign law's premise is the data's, `finite_width._limit`): W1
-    reads x (features: width, base 32), head reads y (d: width, base 48), both into vocab (fixed 50), summed into the
-    loss, ``base_uses`` uses per step (``counts``: their scale, `Graph.linear`'s ``uses`` / ``positions``)."""
+    """Two sign reads of dense graph inputs: W1 reads x (features: width, base 32), head reads y (d: width, base 48),
+    both into vocab (fixed 50), summed into the loss, ``base_uses`` uses per step (``counts``: their scale,
+    `Graph.linear`'s ``uses`` / ``positions``)."""
     g = Graph()
     features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=48)
     vocab = g.dim("vocab", base_size=50)
@@ -342,16 +342,15 @@ def test_a_sign_read_of_unknown_fan_in_is_undetermined():
 
 
 def test_an_uncertified_estimate_decides_nothing():
-    """An estimate standing in for the law's value with no certified interval (one kernel draw, error None; the
-    Poissonized collision count, error estimated) has no span: each read's crossover is undetermined in `report`
-    (the estimate shown as advisory) and `declare` (crossed at every ratio), not exact at the estimate."""
+    """A declared estimate standing in for the law's value with no certified interval (one kernel draw, error None; an
+    estimate with its error) has no span: each read's crossover is undetermined in `report` (the estimate shown as
+    advisory) and `declare` (crossed at every ratio), not exact at the estimate."""
     rng = np.random.default_rng(3)
     x = rng.normal(size=(200, 64))
-    kernel = from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)), coordinates=64)
-    poisson = collisions(8, 16, vocab=256, targets=[0.7, 0.2, 0.1])
-    assert poisson.stated[-1].statement.startswith("approximation: Poisson") and poisson.error is not None
-    assert fw.SignAction(poisson).meeting == pytest.approx(math.pi * poisson.value / 2 - 1)    # a reading, no decision
-    for q, tensor in ((kernel, "W1"), (poisson, "head")):
+    kernel = replace(from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)), coordinates=64), declared=True)
+    estimate = EffectivePositions(0.02, (SIGN_LAW,), 0.001, certified=False, declared=True)
+    assert fw.SignAction(estimate).meeting == pytest.approx(math.pi * estimate.value / 2 - 1)    # a reading only
+    for q, tensor in ((kernel, "W1"), (estimate, "head")):
         d = derive_for(head(), ADAM)
         assert not q.certified and q.bracket is None and q.span is None
         (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == tensor)
@@ -369,7 +368,7 @@ def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
     are intervals over its ends; a fan inside the meeting's interval has no side; `declare` installs the crossover's
     interval, its upper end a bound, not exact."""
     d = derive_for(head(), ADAM)
-    p = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False)
+    p = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False, declared=True)
     low, high = (fw.SignAction(declared(x, "an end")) for x in (50.0, 100.0))
     assert [e.meeting for e in fw.SignAction(p).ends] == pytest.approx([low.meeting, high.meeting], rel=1e-12)
     with pytest.raises(ValueError, match="only to its bracket"):
@@ -392,9 +391,10 @@ def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
 def test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it():
     """P_eff <= T holds only where the input law establishes it (`EffectivePositions.bounded`): two unit-variance uses
     at correlation 0.75 with Gaussian cotangents on their difference have P_eff = 8 at T = 2 by P300 (9) (the
-    reviewer's example), read by both; a declared count above T is refused only where its law is declared bounded."""
+    reviewer's example), read by both where the user declares it; a declared count above T is refused only where its
+    law is declared bounded."""
     v = np.array([1.0, -1.0]) / math.sqrt(2)
-    p = gaussian([[1, 0.75], [0.75, 1]], np.outer(v, v))
+    p = replace(gaussian([[1, 0.75], [0.75, 1]], np.outer(v, v)), declared=True)
     assert p.value == pytest.approx(8, rel=1e-10) and not p.bounded
     d = derive_for(head(2), ADAM)
     reads = {r.param: r for r in fw.report(d, ADAM, p, "width", (1, 2), **SIGN)}
@@ -504,24 +504,20 @@ def dense():
     return release("llama dense", cpu=True)
 
 
-def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
-    """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): no sign read reads a dense graph input, so the sign
-    law's Gaussian premise is not shown at a finite width for any (`finite_width._limit`): even the collision P_eff of
-    block 0's lookup reads (exact, inside its certified bracket) places no meeting. Every step-one
-    crossover is undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's
-    crossings; no rule moves."""
+def test_the_release_dense_model_places_no_meeting_without_a_declared_p_eff():
+    """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens) with no P_eff declared: every sign read's step-one
+    crossover is undetermined (crossed at every ratio), each read recorded with why and resting on `UNDECLARED`; past
+    step one the derivation's crossings; no rule moves."""
     r = dense()
-    p = collisions(8, 16, vocab=256)
-    lower, upper = p.bracket
-    assert lower <= p.inverse <= upper and p.error < 1e-8 * p.inverse and p.value < 8 * 16
-    reads = fw.report(r.derivation, ADAM, p, "width", (1, 4, 16, 64), **SIGN)
-    assert reads and all(x.law is None and not x.widths and "places no meeting at the base" in x.undetermined
-                         and "not shown Gaussian with independent coordinates" in x.undetermined for x in reads)
-    read = fw.declare(r.derivation, ADAM, p, **SIGN)
+    reads = fw.report(r.derivation, ADAM, {}, "width", (1, 4, 16, 64), **SIGN)
+    assert reads and all(x.law is None and not x.widths and "no input law is declared" in x.undetermined
+                         for x in reads)
+    read = fw.declare(r.derivation, ADAM, {}, **SIGN)
     assert parameterize(read, ADAM) == parameterize(r.derivation, ADAM)
     laws = [c for found in read.crossovers.values() for c in found if c.span is not None]
     assert {c.tensor for c in laws} == {x.tensor for x in reads}
-    assert all(not c.exact and c.crossover is None and c.span == (0, math.inf) for c in laws)
+    assert all(not c.exact and c.crossover is None and c.span == (0, math.inf) and fw.UNDECLARED in c.under
+               for c in laws)
     assert read.crossed_along("width", (64, 128), step=1, tolerance=0.25).keys() == {
         key for key, found in read.crossovers.items() if any(c in laws for c in found)}
     assert read.crossed_along("width", (1, 4, 16), step=2, tolerance=0.25) == r.derivation.crossed_along(
@@ -531,19 +527,20 @@ def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
 
 
 def test_an_uncovered_read_does_not_refuse_the_declaration():
-    """Reads the law does not cover (computed inputs, the width limit's) are neither bound- nor crossover-checked (the
-    head's one use per step records no crossover, unrefused), only recorded."""
+    """A read given no P_eff (the head, one use per step, recording no crossover) is not checked, while the declared
+    read beside it is placed; declaring the head too is refused."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
     e = g.linear(g.input("ids", vocab), d, "embed", base_uses=128)
     h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=1))
     d_ = derive_for(g, ADAM)
-    p = declared(40.0, "a test's declared P_eff")
+    p = {"W": declared(40.0, "a test's declared P_eff")}
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
-    assert all("places no meeting at the base" in reads[t].undetermined for t in ("W", "head"))
-    (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
-    assert f"head: {reads['head'].undetermined}" in record.statement
+    assert set(reads) == {"W"} and reads["W"].undetermined is None and reads["W"].widths
+    assert any(c.tensor == "W" and c.exact for cs in fw.declare(d_, ADAM, p, **SIGN).crossovers.values() for c in cs)
+    with pytest.raises(DerivationError, match="one use per step"):
+        fw.declare(d_, ADAM, {**p, "head": declared(40.0, "a test's declared P_eff")}, **SIGN)
 
 
 def test_a_parameter_with_several_reads_is_undetermined_by_both():
@@ -569,8 +566,8 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
 
 
 def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
-    """W's first use reads a dense graph input, its second (past gelu) places no meeting: W's step still
-    sums both uses' gradients."""
+    """W's two uses (a dense graph input, a computed one past gelu) sum into its step, whose joint law is not declared:
+    neither use is placed."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     h1 = g.linear(g.input("x", d, encoding="dense"), d, "W", base_uses=128)
@@ -578,8 +575,7 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
     g.loss(g.linear(h2, g.dim("out", base_size=10), "head", base_uses=128))
     reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, declared(40.0, "a test's"), "width", (1, 4),
                                             **SIGN)}
-    assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
-    assert "its input is computed (act)" in reads["W2"].undetermined
+    assert all("2 uses" in reads[t].undetermined and not reads[t].widths for t in ("W", "W2"))
 
 
 def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
@@ -596,41 +592,41 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
     assert spans(unlocated) == {(0.0, math.inf)}
 
 
-def test_counted_reads_each_sign_reads_uses_per_step_at_its_exposure():
-    """A traced MoE (`tests.test_frontend_moe`): `counted` gives each sign read `routed` over the example's tokens per
-    step, at its member's k / N (the experts' 2 of 4) or 1 (the router and head, dense)."""
-    from tensor_engine.effective_positions import routed
-    from tests.test_frontend_moe import TOKENS, _trace
-    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
-    tokens = math.prod(TOKENS(None)[0].shape)
-    expected = {"router.weight": 1.0, "up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}
-    assert {name: law.inverse for name, law in fw.counted(d).items()} == {
-        name: routed(tokens, q).inverse for name, q in expected.items()}
-
-
 @pytest.mark.parametrize("case", ["fresh map", "scaled fresh map", "copied input"])
-def test_a_read_of_a_computed_input_is_the_width_limits(case):
-    """Round-11 regression: past any op, even a fresh normal linear map (`frontend` executes copies, casts and views
-    the graph does not show), the sign law's input premise is not shown at a finite width (`finite_width._limit`): a
-    declared P_eff places no meeting there, the read undetermined with why."""
+def test_only_a_user_declared_p_eff_places_a_meeting_and_its_rows_state_it(case):
+    """Round-12 regression: the derivation never places a meeting from a count it works out (here the Gaussian law's
+    T = 200 for 200 i.i.d. uses, which 200 copies of one row would make 1): an undeclared P_eff leaves the read
+    undetermined and resting on `UNDECLARED`, on a dense data input (A) as past any op (W, even past a fresh normal
+    map, a scaled one or a copy). The same count declared places the meeting there, its declaration stated on the
+    crossover."""
     g = Graph()
     d, ff = g.dim("d", width=1, base_size=8), g.dim("ff", width=1, base_size=8)
     x = g.input("x", d, encoding="dense")
     if case == "copied input":
-        e = g.linear(g.expand(x, (ff, d), "copied", new=(0,)), d, "A", base_uses=2, over=(d,))
+        e = g.linear(g.expand(x, (ff, d), "copied", new=(0,)), d, "A", base_uses=200, over=(d,))
     else:
-        e = g.linear(x, d, "A", base_uses=2)
+        e = g.linear(x, d, "A", base_uses=200)
     if case == "scaled fresh map":
         e = g.scale(e, Mono(), "scaled", base_factor=3.0)
-    h = g.linear(e, ff, "W", base_uses=2, over=(ff, d) if case == "copied input" else (d,))
-    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=2))
+    h = g.linear(e, ff, "W", base_uses=200, over=(ff, d) if case == "copied input" else (d,))
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=200))
     derived = derive_for(g, ADAM)
-    (read,) = (r for r in fw.report(derived, ADAM, declared(2.0, "T"), "width", (1, 2), **SIGN) if r.param == "W")
-    assert read.crossover is None and "its input is computed" in read.undetermined
-    assert "places no meeting at the base" in read.undetermined
-    first = {c for cs in fw.declare(derived, ADAM, declared(2.0, "T"), **SIGN).crossovers.values() for c in cs
-             if c.tensor == "W" and c.span is not None}
-    assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)
+    computed = gaussian(np.eye(200))
+    assert computed.value == pytest.approx(200, rel=1e-6) and not computed.declared
+    user = declared(computed.value, "the reads' 200 uses taken i.i.d. Gaussian")
+    names = ("W",) if case == "copied input" else ("A", "W")       # A reads the dense data input x
+    for positions, placed in ((computed, False), (user, True)):
+        given = dict.fromkeys(names, positions)
+        reads = {r.param: r for r in fw.report(derived, ADAM, given, "width", (1, 2), **SIGN)}
+        first = {c for cs in fw.declare(derived, ADAM, given, **SIGN).crossovers.values() for c in cs
+                 if c.tensor in names and c.span is not None}
+        assert {c.tensor for c in first} == set(names)
+        for name in names:
+            assert (reads[name].undetermined is None) == placed and (reads[name].crossover is not None) == placed
+            assert placed or "is not declared by the user" in reads[name].undetermined
+        assert all((c.crossover is not None) == placed and (fw.UNDECLARED in c.under) != placed for c in first)
+        assert not placed or all(any(s.name == "declared positions law" and "200 uses taken i.i.d." in s.statement
+                                     for s in c.under) for c in first)
 
 
 def test_a_fan_in_shrinking_along_an_axis_reads_no_crossover_there():

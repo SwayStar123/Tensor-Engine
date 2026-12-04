@@ -66,6 +66,11 @@ class StraddledCrossover(OpenBranchConstants):
     """An open envelope whose builds straddle the located crossover its branches meet at (`finite_width.branch`)."""
 
 
+class UnlocatedCrossover(OpenBranchConstants):
+    """An open lr envelope whose step-one sign-coherence crossover no user-declared P_eff locates
+    (`finite_width.branch`)."""
+
+
 class FirstStepRefused(DerivationError):
     """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""
 

@@ -641,8 +641,9 @@ before they are relied on.
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
-- A sign read's P_eff places a finite-width meeting only where the read reads a dense data input (the engine's rule,
-  `finite_width._limit`); on the release models no read's finite-width law is shown to hold. Spherical rows: J <= 1/T
+- A sign read's finite-width meeting is placed only from a P_eff the user declares (`effective_positions.declared`),
+  never from a count the derivation works out (128 copies of one row give P_eff = 1, not the use count 128); on the
+  release models no read's finite-width law is shown to hold. Spherical rows: J <= 1/T
   (P413), an exact law for rotation-invariant reads and a T = 1 onset (P415), refereed proofs, not formalised
   (findings 2026-12-04).
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three

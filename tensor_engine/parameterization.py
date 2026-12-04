@@ -602,7 +602,7 @@ def format_table(rules: dict[str, Rule]) -> str:
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
-              "declare P_eff (finite_width.declare) where it reads a dense data input; finite_width.moving decides "
+              "declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides "
               "the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
               "input decides" for r in rules.values() if is_envelope(r.lr)]

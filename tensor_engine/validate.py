@@ -55,7 +55,7 @@ from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
-                     UnsupportedMeasurementError)
+                     UnlocatedCrossover, UnsupportedMeasurementError)
 from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
@@ -240,6 +240,7 @@ class Unresolved(Enum):
     FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
     MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
     STRADDLED = "its open lr's builds straddle the located crossover its branches meet at"
+    UNLOCATED = "its open lr's step-one crossover is unlocated: no P_eff is declared for its read"
 
 
 @dataclass(frozen=True)
@@ -1085,10 +1086,12 @@ def first_step_reads_counts(optimizer, r) -> bool:
 
 
 def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: dict[tuple[str, str], float],
-                  d: Derivation, axis: str, straddled: set[tuple[str, str]]) -> Callable:
+                  d: Derivation, axis: str, straddled: set[tuple[str, str]],
+                  unlocated: set[tuple[str, str]]) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
     leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
-    unread (in ``straddled`` too where its builds straddle its located crossover, `StraddledCrossover`), and an open
+    unread (in ``straddled`` too where its builds straddle its located crossover, `StraddledCrossover`; in
+    ``unlocated`` where no declared P_eff locates it, `UnlocatedCrossover`), and an open
     lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key (`finite_width.past`)."""
     def moving(value, ratios, what: str) -> Mono:
         try:
@@ -1098,6 +1101,8 @@ def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: 
             opened.setdefault(key, f"{key[0]}'s {key[1]} is open: {error}")
             if isinstance(error, StraddledCrossover):
                 straddled.add(key)
+            if isinstance(error, UnlocatedCrossover):
+                unlocated.add(key)
             if key not in pasts and (at := finite_width.past(d, key[0], value, ratios, axis, what)) is not None:
                 pasts[key] = at
             return ONE
@@ -2946,6 +2951,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
     straddled: set[tuple[str, str]] = set()     # of those, the ones whose builds straddle its located crossover
+    unlocated: set[tuple[str, str]] = set()     # of those, the lrs whose crossover no declared P_eff locates
     branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
@@ -3016,7 +3022,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     # past the first step every row rests on every class's steps: an open coefficient is refused
                     moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
-                                            pasts, d, axis, straddled) if steps == 1 else joint)
+                                            pasts, d, axis, straddled, unlocated) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
@@ -3192,10 +3198,12 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     for key in opened:
         for row in _opened_rows(d, {key: ""}):
             blockers.setdefault(row, set()).add(key)
-    # lost to a straddle where every blocker is a straddled lr the run past its meeting resolves
+    # lost to a straddle where every blocker is a straddled lr the run past its meeting resolves; else to an unlocated
+    # crossover where a blocker is an lr no declared P_eff locates (a declaration would decide its branch)
     resolvable = straddled & pasts.keys()
-    lost = {**{row: Unresolved.STRADDLED for row in unread if row not in uncounted and blockers.get(row)
-               and blockers[row] <= resolvable},
+    lost = {**{row: Unresolved.STRADDLED if blockers[row] <= resolvable else Unresolved.UNLOCATED for row in unread
+               if row not in uncounted and blockers.get(row)
+               and (blockers[row] <= resolvable or blockers[row] & unlocated)},
             **dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)

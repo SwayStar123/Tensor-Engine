@@ -107,10 +107,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
   `report` done (findings 2026-11-23). Open:
   - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
-  - A finite-width law for reads of a computed input (every release read: crossover undetermined now, findings
-    2026-12-04), a joint input / cotangent law past a token-mixing op (`wo`, deeper blocks), and a joint
-    update law for tied / shared parameters: the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the
-    head 2.3x too high (findings 2026-11-23).
+  - A P_eff a user can declare for the release reads (none is placed from a count the derivation works out: every
+    release read's crossover undetermined now, findings 2026-12-04), a joint input / cotangent law past a token-mixing
+    op (`wo`, deeper blocks), and a joint update law for tied / shared parameters: the theory init kernels read deeper
+    blocks 1.1-1.7x, `wo` 1.3-1.5x, the head 2.3x too high (findings 2026-11-23).
     Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
     depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
     Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
@@ -270,8 +270,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
-    Every replica read's input is computed (findings 2026-12-04), so no meeting is placed: the release gate reports
-    every row lost across a step-one crossover as "coverage lost" until a finite-width law places one.
+    No P_eff is declared for the replica's reads (findings 2026-12-04), so no meeting is placed: the release gate
+    reports every row lost across a step-one crossover or to an unlocated open lr (`w_down`'s update) as "coverage
+    lost" until a declared law places one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
@@ -365,7 +366,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - No sign read's finite-width law is shown on the release models (findings 2026-12-04): the step-one change rows wait
-    on a law with its premises stated per row (the T = 1 probe and T = 2 score rows, P415).
+    on a law with its premises stated per row (the T = 1 probe and T = 2 score rows, P415). Release coord still reads
+    the raw derivation (`arms.predicted`, no P_eff declared), unchanged by #580.
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
     Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`): the open side holds every law moved

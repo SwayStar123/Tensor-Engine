@@ -318,7 +318,8 @@ def _builders(key):
 def predicted(cfg):
     """(traced, derivation) of ``cfg``'s arm on the engine's trace: the engine's derivation, or `solve.evaluate` of the
     SP / μP arm's own scales (`ordinary_scales`) under Adam's structure, on a copy of the graph (`Derivation.graph`)
-    zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed)."""
+    zero at init exactly where the arm's init is (the trace reads zeros off the model as constructed). The raw
+    derivation, no P_eff declared (`finite_width.declare`), as on master."""
     traced, derivation, _ = engine(cfg)
     if cfg.arm == "engine":
         return traced, derivation

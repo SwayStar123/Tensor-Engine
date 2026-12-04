@@ -18,7 +18,8 @@ from tensor_engine import calculus, finite_width, validate
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import declared, routed
+from tensor_engine.effective_positions import declared
+from tensor_engine.errors import UnlocatedCrossover
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
                                     TRAINING_READING, UNREAD, _cell, _merged_rows, _Shifts, coverage, identified)
@@ -718,7 +719,7 @@ def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided()
 
 class _Narrow(nn.Module):
     """A down-projection of dense data features whose fan-in, width / 2 / granularity, crosses the two axes (a read
-    whose first-step law can place a meeting, `finite_width._limit`): its lr is the envelope
+    whose declared P_eff places a meeting, `finite_width.declare`): its lr is the envelope
     min(granularity^(1/2) n^(-1/2), granularity n^-1) (the incoherent and coherent sign-update branches)."""
 
     def __init__(self, width=64, granularity=1):
@@ -877,6 +878,27 @@ def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
     assert _past_ratios((1, 3, 4), 64, at) is None and _past_ratios((4, 2, 1), 64, at) is None   # not geometric up
 
 
+@pytest.mark.parametrize("declaration", ["raw", "empty"])
+def test_an_open_lr_no_declared_p_eff_locates_loses_its_rows_coverage(declaration):
+    """Round-12 regression: with no P_eff declared (the raw derivation, or an empty declaration), the down-projection's
+    open lr has an unlocated crossover (`UnlocatedCrossover`): its update row is undetermined and marked lost
+    (`Unresolved.UNLOCATED`), and its coverage cell carries the loss, so a gate reading `Cell.lost` reports it rather
+    than passing the row as theory-open."""
+    example, traced, d, rules = _narrow()
+    given = d if declaration == "raw" else finite_width.declare(d, ADAM, {}, damping=0.0)
+    lr = rules["down.weight"].lr
+    found = finite_width._decided(given, "down.weight", lr, {"width": 2, "granularity": 1}, "width", "down.weight.lr",
+                                  None)
+    assert isinstance(found, UnlocatedCrossover), found
+    result = module_conformance(_Narrow, example, traced, given, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",), past=True)
+    assert not result.past
+    update = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "down.weight"]
+    assert update.unresolved == {validate.Unresolved.UNLOCATED} and "down.weight's lr is open" in update.undetermined
+    cell = coverage(given, rules, result, ("width",))["down.weight"]["lr"]["width"]
+    assert (validate.Unresolved.UNLOCATED, str(update)) in cell.lost, cell
+
+
 def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():
     """`finite_width.sign_branches`: the down-projection's lr is the min of its sign-coherence crossover's two branches,
     the coherent one binding as width grows, so a declared P_eff decides it and the table names the declaration. A max
@@ -939,8 +961,8 @@ def test_a_row_refuting_its_premise_fails_its_cell():
 
 class _Dense(nn.Module):
     """A dense projection from width / granularity features to width under a random readout: fed i.i.d. Gaussian
-    inputs, with the probe loss's cotangent independent of them, its first sign step meets the routed positions law's
-    premises at full exposure (P_eff its uses per step), and its lr is the sign envelope (`_Narrow`'s down-projection's)."""
+    inputs, with the probe loss's cotangent independent of them, its first sign step meets the sign law's premises at
+    P_eff its uses per step (declared), and its lr is the sign envelope (`_Narrow`'s down-projection's)."""
 
     def __init__(self, width=64, granularity=1):
         super().__init__()
@@ -957,9 +979,7 @@ def _dense(batch: int, seq: int):
     example = lambda model: (torch.randn(batch, seq, model.w.in_features),)  # noqa: E731
     traced = trace(_Dense, example, None, {"x": "BTF"}, axes={"width": (64, 128), "granularity": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    (use,) = (op.output.name for op in param_uses(d.graph, "w.weight"))
-    positions = finite_width.counted(d)[use]
-    assert positions.inverse == routed(batch * seq, 1.0).inverse        # its uses per step, a dense read's exposure
+    positions = declared(batch * seq, "the read's i.i.d. Gaussian uses: P_eff its uses per step")
     return example, traced, d, parameterize(d, ADAM), positions, finite_width.declare(d, ADAM, positions, damping=0.0)
 
 

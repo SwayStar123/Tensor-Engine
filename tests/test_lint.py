@@ -5,6 +5,7 @@ import os
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
 import dataclasses
+import math
 from fractions import Fraction
 
 import pytest
@@ -1481,7 +1482,7 @@ def test_an_omitted_axis_is_read_at_its_base():
 
 
 class WideIn(nn.Module):
-    """A readout of width dense data features: its read's first-step law can place a meeting (`finite_width._limit`)."""
+    """A readout of width dense data features: a declared P_eff places its read's meeting."""
 
     def __init__(self, width):
         super().__init__()
@@ -1503,15 +1504,34 @@ def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
     assert found[0].reason.endswith("(width 8x the base): the base and the target lie before it")      # exact: surely
 
 
-def test_a_declared_input_law_past_a_computed_input_places_no_crossover():
-    """`b.weight` reads relu(a x), not shown Gaussian at a finite width: the declared law places no meeting, so its
-    base and target only may lie before it."""
+def test_only_a_declared_p_eff_places_a_computed_inputs_crossover():
+    """`b.weight` reads relu(a x): a user-declared P_eff places its meeting (the base and target surely before it); with
+    none declared the derivation places none from its own count, so they only may lie before it."""
     traced = _mlp_trace(256)
-    declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
-                                    damping=0.0)
-    (found,) = _finite_width(traced, derivation=declared, scale={"width": 64})
-    assert found.params == ("b.weight",) and "from an undetermined fan-in" in found.reason
-    assert found.reason.endswith("the base and the target may lie before it")
+    derivation = derive_for(traced.graph, ADAM)
+    for given, ending in ((effective_positions.declared(256, "iid"), "the base and the target lie before it"),
+                          ({}, "the base and the target may lie before it")):
+        (found,) = _finite_width(traced, derivation=finite_width.declare(derivation, ADAM, given, damping=0.0),
+                                 scale={"width": 64})
+        assert found.params == ("b.weight",) and found.reason.endswith(ending), found.reason
+        assert ("from an undetermined fan-in" in found.reason) == (given == {})
+
+
+def test_an_unknown_meeting_on_a_shrinking_fan_in_is_reported_not_raised():
+    """Round-12 regression: a fan-in falling along an axis (128 x width / compression) has an undetermined step-one
+    crossover there, span (0, inf): lint reads its unknown ends before converting them to fan-ins (0 ** -1 raised), and
+    reports the base and the target as possibly before it."""
+    g = Graph()
+    d = g.dim("d", base_size=128, width=1, compression=-1)
+    h = g.linear(g.input("x", d, encoding="dense"), g.dim("ff", width=1, base_size=64), "W", base_uses=200)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=200))
+    derived = finite_width.declare(derive_for(g, ADAM), ADAM, effective_positions.declared(40.0, "a test's"),
+                                   damping=0.0)
+    assert any(c.tensor == "W" and c.axis == "compression" and c.span == (0, math.inf)
+               for cs in derived.crossovers.values() for c in cs)
+    found = linting._finite_width(g, derived, {"compression": 2})
+    assert [f.params for f in found] == [("W",)] and "from an undetermined fan-in" in found[0].reason
+    assert found[0].reason.endswith("the base and the target may lie before it"), found[0].reason
 
 
 def test_scale_on_a_graph_is_refused():
