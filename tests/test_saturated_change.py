@@ -155,12 +155,27 @@ def test_undeclared_parallel_share_leaves_reached_rows_undetermined(traced):
     free = trace(FreeProjection, EXAMPLE, (16, 32), {"x": "BF"})
     for model, build, share, optimizer, why in (
             (traced, NormedProjection, None, ADAM, "no parallel share is declared"),
-            (free, FreeProjection, Fraction(0), ADAM, "a step not linear in its gradient moves its input"),
+            (free, FreeProjection, Fraction(0), ADAM, "a step not known linear in its gradient moves its input"),
             (traced, NormedProjection, Fraction(0), SGD, "its op has no slope law")):
         checks = {(c.quantity, c.name): c for c in _checks(model, build, share, optimizer)}
         for key in ("delta", "norm.weight"), ("delta", "out.weight"), ("step", "proj.weight"):
             c = checks[key]
             assert c.unresolved == {Unresolved.CROSSOVER} and why in c.undetermined, (key, c)
+
+
+def test_a_share_is_refused_only_where_a_nonlinear_step_reaches_the_input():
+    """`crossover.nonlinearly_moved` keys on the parameters upstream of the cap's input: a nonlinear step only
+    downstream of it (the readout's) or on the cap's own gain leaves its slope; one upstream (the projection's) refuses
+    it, as does an optimizer not known (`derive` alone: `Assumptions.nonlinear_steps` None)."""
+    traced = trace(FreeProjection, EXAMPLE, (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, SGD, Assumptions(parallel_share=Fraction(0)))
+
+    def slope(nonlinear):
+        found = solve.derive(traced.graph, replace(d.assumptions, nonlinear_steps=nonlinear))
+        (cap,) = [c for c in found.crossovers["delta", "norm.weight"] if c.claim == SATURATED]
+        return cap.slope
+    assert slope(()) == slope(("out.weight", "norm.weight")) == 1
+    assert slope(("proj.weight",)) is None and slope(None) is None
 
 
 @pytest.mark.parametrize("share", [Fraction(0), Fraction(9, 10)])

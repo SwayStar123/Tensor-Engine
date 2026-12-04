@@ -119,7 +119,7 @@ class PositionReduce(Primitive):
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}; "
                              "reduced axes must be verified position axes")
         size = _reduction_size(reduced)
-        parameters = graph._upstream_trainable_parameters((x,)) if size.powers else ()
+        parameters = graph.upstream_trainable_parameters((x,)) if size.powers else ()
         if parameters:
             joined = ", ".join(parameters)
             raise DerivationError(

@@ -391,11 +391,12 @@ def unlocated(c: Crossover, d) -> str | None:
     if c.claim == SATURATED and c.slope is None:
         if d.assumptions.parallel_share is None:
             why = "no parallel share is declared for its input's step (`Assumptions.parallel_share`)"
-        elif nonlinearly_moved(next(op for op in d.graph.ops if op.output.name == c.tensor), d.assumptions):
-            why = ("a step not linear in its gradient moves its input, whose share along it no declaration bounds (a "
-                   "sign step is not transverse; `crossover.nonlinearly_moved`)")
-        else:
+        elif primitives.of(op := next(o for o in d.graph.ops if o.output.name == c.tensor)).cap_slope(
+                op, d.assumptions.parallel_share) is None:
             why = "its op has no slope law for it (`Primitive.cap_slope`: a floored divisor, a flip probability)"
+        else:
+            why = ("a step not known linear in its gradient moves its input, whose share along it no declaration "
+                   "bounds (a sign step is not transverse; `crossover.nonlinearly_moved`)")
         return f"{c}: its cap's local slope is not bounded: {why}"
     if UNDECLARED not in c.under:
         return None

@@ -634,14 +634,14 @@ def parallel_share(share: Fraction) -> Stated:
         f"Every saturating op's input u steps by v with |u . v| / (|u| |v|) <= {share}, the same share at every size, "
         f"its divisor has no floor and any gain is uniform (its init, at a first step): the direction turns by a chord "
         f"of log-slope in (0, {float(chord_slope(share)):.6g}] in the relative change (`chord_slope`). Not derived: "
-        "each example's gradient is transverse, a batch's summed step and upstream steps need not be; refused where a "
-        "step not linear in its gradient moves u (`nonlinearly_moved`)."))
+        "each example's gradient is transverse, a batch's summed step, upstream steps and weight decay (antiparallel "
+        "to u) need not be; refused where a step not linear in its gradient moves u (`nonlinearly_moved`)."))
 
 
 def nonlinearly_moved(op: Op, assumptions) -> bool:
     """Whether a step not linear in its gradient may move ``op``'s inputs (`Assumptions.nonlinear_steps`): their
     share along the input is then not bounded by a declared one (a sign step is not transverse)."""
-    moving = {o.param.name for o in Graph.upstream_ops(op.inputs) if o.param is not None and o.param.trainable}
+    moving = set(Graph.upstream_trainable_parameters(op.inputs))
     return bool(moving) and (assumptions.nonlinear_steps is None or bool(moving & set(assumptions.nonlinear_steps)))
 
 
@@ -670,7 +670,7 @@ def chord_slope(share: float | Fraction) -> Fraction:
     slope is (D + 1) / (4 D), largest at the least D, on p = -share: the supremum is the largest of 1 and the slope at
     p = -share's stationary points, the real roots t = (R - share) / s (s^2 = 1 - share^2) of
     (share (t^2 - 1) - 2 s t)^2 = t^2 (1 + t^2) with R > 0 (a squared root's spurious ones read a slope, no more),
-    rounded up past `SLOPE_GRID` (stationary, a root's float error moves it to second order)."""
+    rounded up to `SLOPE_GRID` (stationary, a root's float error moves it to second order, far below it)."""
     if not 0 <= share < 1:
         raise ValueError(f"parallel share {share}: in [0, 1) (at 1 the step may cancel its input)")
     share = float(share)
@@ -681,7 +681,7 @@ def chord_slope(share: float | Fraction) -> Fraction:
         r = share + s * t.real
         if abs(t.imag) < 1e-9 and r > 0:
             d = math.sqrt(1 - 2 * r * share + r * r)
-            best = max(best, Fraction(math.floor((d + 1 - r * share) / (2 * d * d) / SLOPE_GRID) + 2) * SLOPE_GRID)
+            best = max(best, Fraction(math.floor((d + 1 - r * share) / (2 * d * d) / SLOPE_GRID) + 1) * SLOPE_GRID)
     return best
 
 
