@@ -3,6 +3,86 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-01 — A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser
+
+Two blind derivations and an external one (Codex) agree (todo O31). The rows behind a read's normaliser see
+J Delta q, J the uses' stacked Jacobians of rank at most S - 1 each, and the query's gradient is their adjoint,
+G = J^T c. In the conditional Gaussian sign model (given the cotangents c and the action's Gram H = J J^T, the keys'
+coordinates i.i.d. Gaussian over the features) 1/P_eff = E[c^T H^2 c / (tr H c^T H c)]: P_eff >= 1 always, and
+P_eff <= rank H <= U (S - 1) where the cotangent's direction in the action's range is isotropic given the action,
+whatever the keys' correlation (across sources or uses), the sources' RMS and the weights.
+- **Equal to U (S - 1)** for uncorrelated keys of equal RMS at a zero query; lower for keys shared across uses (token
+  collisions, a per-source mean, attention), unequal RMS or a random query, down to 1 (all uses alike: S - 1).
+- **The earlier counts were of other actions.** U S and 2 / (1 - rho) are the raw logits' counts, which no row reads:
+  behind the normaliser two sources give U at every rho.
+- **The premise, stated** (`ISOTROPIC_ACTION_COTANGENTS`): E[z z^T / |z|^2 | H, z != 0] = I_r / r for the cotangent's
+  projection z on the action's range; a jointly spherical cotangent independent of the action's context suffices.
+  Equal variance at every use does not (the first two statements of it were too weak). Two executed negative controls
+  exceed the bound: a loss masked to a use of near-collinear sources (count ~80 times U (S - 1)), and two uses at
+  equal cotangent variances, the weakly acting one hit with chance 0.99 (count 59 .. 86 against 2). Not checked on
+  the user's module.
+- **Matched action only.** The law is of the action whose Jacobians' adjoint makes the gradient: one query copy read
+  by one normaliser. A depth-tied query (its gradient sums the copies: the joint rank is the copies' sum), several
+  readers (different Jacobians), a read another op reads before its normaliser and the read's own row (which keeps
+  what the normaliser drops: 80 against 32, simulated) have no law and stay undetermined.
+- **Depth.** A copy in block l mixes its own sources: P_eff <= U (S_l - 1), nothing at one source (the first block's
+  first read). The bound moves with the uses and the stack's depth, so a law records the build it was read at and a
+  verdict at another build is refused. `DELTA`'s positions (depth^0) are not this count: at fixed uses they are an
+  upper exponent for the coherence multiplier (with P_eff growing as S, the normalised action grows as t^1/2 where
+  width and sources both grow as t, the depth^0 reading as t); they neither place the meeting nor order the copies'
+  gains. The rule is unchanged.
+- **Engine.** `effective_positions.mixture` (the bracket), `Primitive.positions_law` (`DepthRead`: the sources its
+  last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (sign reads' counts at the held
+  axes, caps checked there), `EffectivePositions.built` / `Crossover.held` (builds holding another ratio read the
+  location unknown, `validate._held_located`). The meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a
+  build is after it from the upper end, never before it.
+- **Executed** (`tests/test_depth_read_coherence_executed.py`: a traced stack, the engine's first Adam step at the sign
+  limit, 16 uses of 3 sources, 40 seeds, widths 16 .. 512). On unit-RMS sources, an odd activation and distinct ids
+  the count extrapolated in 1/N is 1 / (0.03148 +- 0.00102) against the derived 32 (1 / 0.03125); 48 = U S is
+  rejected at 10 standard errors (the band is 12% of the count). With repeated ids and SiLU it is 9.3, below the upper
+  end. The coherent term exceeds the own term at every width the derivation calls after. The measured meeting, fan-in
+  27, sits inside the span (0.57 .. 49.3), below its upper end by a finite-N term (relative O(S / N), measured, its
+  coefficient not derived). On the exact premises five seed blocks read 0.0310 .. 0.0328.
+- **Kimi K3** (reduced replica, depth held at 2, 128 uses per step). The reads' upper ends are 128 (a block's first
+  read: 2 sources at its last copy) and 256 (3 sources), their meetings at most 3.13x and 6.27x the base width,
+  beside the dense reads' 6.25x: the second sweep stays 8x, 16x, 32x. Of the 140 derivation rows resting on the
+  reads' unlocated meetings 135 are placed, the loss inputs' (which every parameter's step and decay changes read)
+  among them; the 5 reads' own rows stay undetermined, so only the five queries' own-change rows still cross one
+  (59 of the 60 parameters' did). The gate's own count needs its run. Measured on the replica at its
+  own init (6 seeds; the engine's init is refused off the base depth, O25): at 8x every moving copy's A^2 / own is
+  2.8 .. 4.9 (after its meeting), its count 83 .. 183 below its upper end; at 4x `q_out`'s is 1.86 (not yet after:
+  4x is inside its span).
+
+## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
+
+Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fixed rank 16 behind the pre-norm;
+input moment falling as n^-1) has an eps crossover along width with no location (no base value through the stream).
+A location is not needed to apply a target: the build itself is the evidence. `validate.divisor_rows` reads, at the
+sizes a model executes, every row of each eps-free floored divisor with a crossover against the larger of its traced
+and executed eps (each seed's instance, refused by the frontend where its eps is not the traced one), named with that
+build, and `PastCrossover.excludes` keeps only that build on the branch, only where no location is derived (an
+init-only reading, stated: `assumptions.DIVISOR_ROWS_AT_BUILD`);
+`UserModule(scale=...)` runs the user's module at the target build for it. On the reduced K3 replica (and V4.1's) no
+rule refuses at 2x and 4x its width (the release gate's width-target test). Measured there (8 seeds, the engine's
+init, widths 64 .. 1024): the KV input's mean square 0.324 .. 0.0202, slope -1.00 (the derived order), 1.7e5 ..
+2.7e6 times eps 1.2e-7. Not taken: a location from the
+pre-norm's upper bound (gain c, premised c / sqrt 2): base values read init constants at their CLT or unit value
+while a traced module executes its own (kaiming uniform: 1/3 of the variance) and a unit gauge the CLT gain, so such
+a location sits past the executed crossover (~4.2e6x against ~2.7e6x here; todo O26 (c)).
+
+## 2026-12-01 — A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared
+
+On Kimi K3's reduced replica (8 seeds) the release gate failed no cell but lost coverage on 400 rows of 53 of its 60
+parameters; 394 (embedding, KDA, MLA, MoE and norm rows' step and decay changes) rest on the Block AttnRes
+pseudo-queries' sign-coherence crossovers, unlocated (P_eff undeclared). Counting the query's gradient terms (uses x
+sources) as its P_eff was refuted in review: the softmax's cotangents are centred over the sources (U (S - 1) terms
+for independent keys), correlated keys can raise it past the terms (2 / (1 - rho) for two), an earlier read mixes
+fewer sources and the first block's one (an exactly zero query gradient). So no P_eff is counted for it and its
+meeting stays undeclared (todo O31); what changed: the trace records the read's uses, its update's fan-in is the
+features (`DepthRead.update_fan_in`, so a declared P_eff places its meeting at (pi P_eff / 2 - 1) / N_base), and a
+claim argument read by counts of different base values is unknown (`crossover._read`), never the first match. The
+other 6 lost rows are the routed `w_out`s' own and step changes, straddling the dense meetings at 6.25x (todo O21).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

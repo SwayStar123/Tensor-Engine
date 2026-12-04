@@ -12,7 +12,13 @@ from fractions import Fraction
 
 from tests.slope_null import Mean
 
-RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41")    # `tools.formalization_map.release_rules`
+# `tools.formalization_map.release_rules`
+RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi_k3")
+
+
+def replica_group(model: str) -> str:
+    """The group of a release replica's failed width coverage cells (`tests/test_conformance_coverage_replica.py`)."""
+    return f"{model} replica width coverage"
 
 
 @dataclass(frozen=True)
@@ -632,7 +638,7 @@ MISSES: tuple[Miss, ...] = (
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
     # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
-    *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
+    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")
       for name, measured, cause in (
           ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),

@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
-from .crossover import Crossover, Rise
+from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
                               backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
@@ -560,7 +560,8 @@ class Derivation(DesiderataReport):
                       tolerance: float | None = None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
         (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
-        hold, so it bounds nothing over them."""
+        hold, so it bounds nothing over them. A law's location is its build's (`Crossover.held`): the measurement is
+        taken to hold that build (`validate._held_located` reads it unknown at another)."""
         lowest, widest = min(ratios), max(ratios)
         along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
                  for key, found in self.crossovers_along(axis, step=step).items()}
@@ -8248,9 +8249,12 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     (`parameterization.PastCrossover`)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
+    moments: dict[Tensor, tuple[BaseCount, ...]] = {}     # the upstream divisors' moments that region is read from
     for op in graph.ops:
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
+        upstream_moments = tuple(dict.fromkeys(m for t in op.inputs for m in moments.get(t, ())))
+        moments[op.output] = upstream_moments
         primitive = primitives.of(op)
         found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
         if found is None:
@@ -8267,12 +8271,15 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 eps, side = lower[1], lower[2]
                 premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
         known = side in sides
+        # its location reads its moment and, through the region, its upstream divisors' moments
+        moment_count = BaseCount("moment", f"{op.output.name}'s eps moment", moment, None)
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
                              _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds), 1,
-                             None, under, False, premise, holds=holds)
+                             None, under, False, premise, holds=holds,
+                             others=(moment_count, *upstream_moments))
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
@@ -8282,6 +8289,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if records:
             out["forward", op.output.name] = tuple(records)
             supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
+            moments[op.output] = (*upstream_moments, moment_count)
     return out
 
 

@@ -410,6 +410,10 @@ class Mono:
             _read(None, self)
         return certified.times(scale, self.power_terms(ratios))
 
+    def factor(self, ratios: Mapping[str, float | Fraction]) -> float:
+        """`value` at a build's ``ratios``, an axis they leave out at its base (1)."""
+        return self.value({axis: ratios.get(axis, 1) for axis in self.axes})
+
     def count(self, ratios: Mapping[str, float | Fraction], base: int) -> int:
         """``base`` times the factor at ``ratios`` rounded to an integer, exactly (`certified.nearest_integer`)."""
         if _SWEPT.get():

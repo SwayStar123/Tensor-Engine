@@ -81,6 +81,7 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
+    from ..effective_positions import EffectivePositions
     from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
@@ -563,6 +564,18 @@ class Primitive:
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
+
+    def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
+        """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
+        or several, which the primitive must tell apart).
+        Top: None leaves its step-one crossover undetermined (`finite_width._laws`)."""
+        counts = [c for c in self.base_counts(op, graph) if c.input == "fan_in"]
+        return counts[0] if len(counts) == 1 else None
+
+    def positions_law(self, op: Op, graph, ratios: Mapping[str, float]) -> "EffectivePositions | None":
+        """Its parameter's sign read's P_eff law at the build ``ratios`` (to the base's; `finite_width.counted`).
+        Top: None reads the use count."""
+        return None
 
     def eps_moment(self, op: Op, ins: list[Mono],
                    bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:

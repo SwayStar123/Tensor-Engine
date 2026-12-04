@@ -2290,3 +2290,33 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
+  target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
+  Kimi K3's width targets apply (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
+  its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
+  is located once declared (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and gives
+  its update's fan-in (`Primitive.update_fan_in`); a count read ambiguously is unknown (findings 2026-12-01).
+- **A depth read's P_eff is bracketed (2026-12-01).** 1 <= P_eff <= uses x (sources - 1) behind its normaliser
+  (`effective_positions.mixture`, `Primitive.positions_law`, `finite_width.counted` at the build's depth): its meeting
+  is placed, a build after it from the upper end and never before it; executed on a traced stack (findings
+  2026-12-01).
+- **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
+  `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.
+- **Eval-mode configuration checked (2026-12-02).** `_checked_mode` compares node arguments (flags included) and leaf
+  modules' attributes by value, sparing only dropout's training flag; a refused build reaches gradient checks per row.
+- **Eval-mode configuration by value (2026-12-02).** `_configuration` namespaces arguments apart from the node's target,
+  copies tensors, get_attr values and leaf parameters and buffers by their bits, and refuses any other object.
+- **Held locations from every count (2026-12-02).** A crossover records the counts its location reads besides its
+  fixed ones (`Crossover.others`); `_held_located` unlocates it when any moves along a held stack axis. The replica's
+  memory cap reads cgroup limits through the mounts in `/proc/self/mountinfo` and refuses an unread limit.
+- **Every mount's view of the cgroup (2026-12-02).** The replica's memory cap reads every mount showing the process's
+  group and takes the least limit, whatever the mount order; v1 and v2 memberships together read both.
+- **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
+  class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
+- **Hybrid cgroup fixtures (2026-12-02).** The memory cap's tests hold memory on v1 or on v2 of a hybrid host; a limit
+  only an invisible ancestor enforces is stated as unseen (an OOM, never a wrong verdict).
+- **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
+  batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
+  (class, attributes, parameter and buffer values and identity).

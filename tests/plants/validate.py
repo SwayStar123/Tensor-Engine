@@ -306,7 +306,20 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
+def _unplaced(ratios_of):
+    """`validate._unplaced` on the rows `_narrow`'s reads (declared so the default sweep crosses three meetings) are
+    crossed at the sweep ``ratios_of`` picks: the default (meetings inside it) or the second sweep `_past_sweep`
+    plans."""
+    from tests.test_conformance_coverage import _crossed, _narrow_declared
+    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    rows = _crossed(d, validate.DEFAULT_RATIOS)
+    sweep = validate._past_sweep(rows, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {}, None)
+    return validate._unplaced(_crossed(d, ratios_of(sweep)))
+
+
 PLANTS = {
+    "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
+                                              lambda: _unplaced(lambda sweep: sweep.ratios)),
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
     "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
