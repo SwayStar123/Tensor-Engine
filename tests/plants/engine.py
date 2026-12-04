@@ -617,7 +617,7 @@ def _rows_traced_along(axes: frozenset):
     """`check_rows` on square causal attention (`_shaped`) whose extents a trace established along ``axes`` only
     (`Graph.extent_axes`)."""
     graph = _shaped(Mono.of(seq=1))
-    graph.extent_axes = axes
+    graph.extent_scopes = dict.fromkeys(axes, frozenset())
     return check_rows(graph)
 
 

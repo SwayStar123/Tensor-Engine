@@ -437,10 +437,11 @@ def premises(node: Under, env) -> tuple:
 
 
 class _Premised(Mapping):
-    """An op's attributes as a premise function reads them: a fresh copy of each immutable value (`_rebuilt`), holding
-    no object of the op's; reading any other raises, so a premise neither reaches the op nor reads it as absent."""
+    """An op's attributes as a premise function reads them, under their builtin str keys (a subclassed key is left
+    out): a fresh copy of each immutable value (`_rebuilt`), holding no object of the op's; reading any other raises,
+    so a premise neither reaches the op nor reads it as absent."""
     def __init__(self, attrs: dict):
-        self._values = {key: _rebuilt(value) for key, value in attrs.items()}
+        self._values = {key: _rebuilt(value) for key, value in attrs.items() if type(key) is str}
 
     def __getitem__(self, key):
         value = self._values[key]

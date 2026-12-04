@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
+from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, structural_depth, traced_power_law
 from ..checks import Fired
 from ..claims import KEY_POSITION_NULL, SOFTMAX_DERIVATIVE, SOFTMAX_ROW_COUNT
 from ..errors import DerivationError, LimitRefusal
@@ -91,14 +91,15 @@ DECLARED_EXTENTS = Stated(
     "declared causal extents",
     "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
     "a trace's power law of the sizes its scores executed at (`frontend`), used along an axis only where every causal "
-    "call's executed weights certify it (`frontend._certified_extents`: extents and causal pattern read at builds "
-    "that differ along it) or a declared stack holds it (`stacked_extents`); a ray along any other axis refuses "
-    "(`check_rows`). A graph builder's declaration is its own law, unchecked",
+    "call's executed arguments certify it (`frontend._certified_extents`: extents and mask values read from the "
+    "calls run at builds that differ along it) or a declared stack holds it (`stacked_extents`), and stated with the "
+    "sizes executed (`scope_stated`); a ray along any other axis refuses (`check_rows`). A graph builder's "
+    "declaration is its own law, unchecked",
     consequence=("softmax_row_count",))
 
 
 def stacked_extents(axes: tuple[str, ...]) -> Stated:
-    """What a causal count's extents rest on where it moves declared stack ``axes`` (`Graph.stacked_axes`)."""
+    """What a causal count's extents rest on where it moves declared stack ``axes``."""
     return Stated("declared stack extents",
                   f"moving declared {', '.join(axes)}, a causal count's extents are the base build's: every copy "
                   "of a declared stack's block executes at the traced block's shapes, a user-declared structural fact "
@@ -106,12 +107,25 @@ def stacked_extents(axes: tuple[str, ...]) -> Stated:
                   consequence=("softmax_row_count",))
 
 
+def scope_stated(scopes: tuple) -> tuple[Stated, ...]:
+    """What a causal count's certified extents rest on beyond the probes, from the `Graph.extent_scopes` entries its
+    derivation moves: ("traced", axis, sizes) the trace's `traced_power_law` over the sizes executed, ("found", axis,
+    depth) `structural_depth` at the deeper build executed, ("declared", axis) `stacked_extents`."""
+    stated, declared = [], []
+    for kind, axis, *at in scopes:
+        if kind == "traced":
+            stated.append(traced_power_law(axis, *at))
+        elif kind == "found":
+            stated.append(structural_depth(axis, *at))
+        else:
+            declared.append(axis)
+    return (*stated, *((stacked_extents(tuple(sorted(declared))),) if declared else ()))
+
+
 def declared_stated(attrs) -> tuple[Stated, ...]:
-    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared, and `stacked_extents`
-    where its derivation moves a declared stack's axis (`check_rows`)."""
-    stacked = attrs.get("stacked_extents")
-    return (((DECLARED_EXTENTS,) if attrs.get("declared_extents") else ())
-            + ((stacked_extents(stacked),) if stacked else ()))
+    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared, and `scope_stated`
+    over the scopes its derivation moves (`check_rows`)."""
+    return ((DECLARED_EXTENTS,) if attrs.get("declared_extents") else ()) + scope_stated(attrs.get("extent_scopes", ()))
 
 
 def row_stated(attrs) -> tuple[Stated, ...]:
@@ -470,7 +484,7 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
     """Refuse a causal softmax whose counts its readers took at build are not the finished ``graph``'s: the graph
     scales (or ``ray``, `Graph.along`'s axis, moves it) along an axis no trace established its extents along
     (`Graph.extent_axes`), an extent derives to another scale (`base.pair_scale`), or its counts are not its
-    extents' (`row_pairs`). Marks each with the declared stack axes it moves along (`stacked_extents`)."""
+    extents' (`row_pairs`). Marks each with the probe scopes of the axes it moves along (`scope_stated`)."""
     moving = graph.scaling_axes | ({ray} if ray is not None else set())
     blind = set() if graph.extent_axes is None else moving - graph.extent_axes
     causal = []
@@ -493,9 +507,9 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
         if any(op.attrs[name] != value for name, value in counts.items()):
             raise DerivationError(f"{op.output.name}: its causal rows' counts (`row_pairs`) on this ray (`Graph.along`) "
                                   f"are {counts}, not those its readers took at build")
-    stacked = tuple(sorted(frozenset().union(*(graph.stacked_axes.get(a, ()) for a in moving))))
+    scopes = tuple(sorted(frozenset().union(*((graph.extent_scopes or {}).get(a, ()) for a in moving)), key=repr))
     for op in causal:               # after every check: a refusal leaves the graph as it was
-        op.attrs["stacked_extents"] = stacked       # `declared_stated`
+        op.attrs["extent_scopes"] = scopes          # `declared_stated`
 
 
 def row_pairs(mask: str, keys: Mono, queries: Mono, sink: bool) -> dict:

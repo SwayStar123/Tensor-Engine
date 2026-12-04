@@ -459,12 +459,11 @@ class Graph:
         self.step_batch = Fraction(1)
         # axes with a recorded base whose use counts no trace read (`frontend.trace`'s runtime-only ``scale_bases``)
         self.blind_axes: frozenset[str] = frozenset()
-        # the axes along which a trace certified every causal call's executed extents (`frontend._certified_extents`);
-        # None: a builder's, its own declaration along every axis
-        self.extent_axes: frozenset[str] | None = None
+        # each axis along which a trace certified every causal call's executed extents (`frontend._certified_extents`)
+        # -> the probe scopes the certificate rests on (`softmax.scope_stated`); None: a builder's graph, its own
+        # declaration along every axis
+        self.extent_scopes: dict[str, frozenset[tuple]] | None = None
         self.extent_reasons: dict[str, str] = {}    # why each other axis a trace scales along is not certified
-        # axis -> the declared stacks' axes it moves, whose extents rest on `softmax.stacked_extents`, not a build
-        self.stacked_axes: dict[str, frozenset[str]] = {}
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -732,6 +731,11 @@ class Graph:
             self.base_uses[name] = base * math.prod(sizes)
         return count
 
+    @property
+    def extent_axes(self) -> frozenset[str] | None:
+        """The axes `extent_scopes` certifies; None: a builder's graph."""
+        return None if self.extent_scopes is None else frozenset(self.extent_scopes)
+
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
@@ -753,15 +757,13 @@ class Graph:
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - replaced)
         moved = {a for a, rate in rates.items() if rate}
-        stacked = frozenset().union(*(g.stacked_axes.get(a, ()) for a in moved))
-        g.stacked_axes = {a: v for a, v in g.stacked_axes.items() if a not in replaced} | (
-            {axis: stacked} if stacked else {})
-        if g.extent_axes is not None:
-            kept = g.extent_axes - replaced
-            reasons = {g.extent_reasons.get(a, f"no trace scaled {a}") for a in moved - g.extent_axes}
+        if g.extent_scopes is not None:
+            reasons = {g.extent_reasons.get(a, f"no trace scaled {a}") for a in moved - g.extent_scopes.keys()}
             g.extent_reasons = {a: v for a, v in g.extent_reasons.items() if a not in replaced} | (
                 {axis: "; ".join(sorted(reasons))} if reasons else {})
-            g.extent_axes = kept if reasons else kept | {axis}
+            scopes = frozenset().union(*(g.extent_scopes.get(a, ()) for a in moved))
+            g.extent_scopes = {a: v for a, v in g.extent_scopes.items() if a not in replaced} | (
+                {} if reasons else {axis: scopes})
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
