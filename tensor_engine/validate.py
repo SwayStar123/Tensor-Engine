@@ -275,6 +275,9 @@ class Check:
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
     crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
+    # a crossed row's derived exponent, read at the crossings' leading (capped) terms; each jump: `Crossover.dropped`
+    # less `Crossover.leading`
+    capped: float | None = None
 
     @property
     def error(self) -> float:
@@ -2421,9 +2424,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         unmeasured = executed.unmeasured.get(name) if quantity == "damped" else None   # a damped row's units unread
 
         def undetermined(why: str, share: float = f.share, unresolved: frozenset = frozenset(),
-                         crossings: tuple = ()) -> Check:
+                         crossings: tuple = (), capped: float | None = None) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
-                         unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
+                         unmeasured=unmeasured, unresolved=unresolved, crossings=crossings, capped=capped)
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -2505,7 +2508,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
                     f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings)),
-                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings)))
+                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings),
+                capped=engine_slope(m, axis, ratios)))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(undetermined(change_unread))
