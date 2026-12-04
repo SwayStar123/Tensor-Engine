@@ -2377,58 +2377,79 @@ def test_the_inverse_steps_size_is_gated_on_both_sides_laws():
                 gaussian_sides(lookup, "a reading")
 
 
-def _tied_squares() -> tuple[dict, ...]:
-    """What a law declares of a side's coordinates that `step_constants._tied` reads as raising their squared
-    norm's variance."""
+def _declared(kurt: float, **given):
+    """A hand-declared side of unit RMS and i.i.d. coordinates: Gaussian at kurtosis 3, draws of another law else."""
+    from tensor_engine.step_constants import IID_ROWS, Stat
+    return Stat(1.0, kurt=kurt, row=GAUSSIAN_ROWS if kurt == 3.0 else IID_ROWS, **given)
+
+
+def _one_use(signals, inputs, rows: int = 16, cols: int = 16):
+    """One dense use's law on ``rows`` x ``cols`` with the given sides."""
+    from tensor_engine.step_constants import GradientLaw, StepContext, dense_columns
+    return GradientLaw(rows, dense_columns(cols, 1, inputs), 1.0, signals, 1.0, True, inputs,
+                       context=StepContext(None, 1, 1, tracked=frozenset()))
+
+
+def _uncertified() -> tuple[dict, ...]:
+    """Declarations that leave a side's squared norm without a derived law (`step_constants.norm_shape`)."""
     from tensor_engine.along import Along
     from tensor_engine.step_constants import SCALED_ROWS, PointMass
-    return ({"row_atom": PointMass(0.5, zero=True)}, {"row": SCALED_ROWS}, {"gated": True}, {"along": None},
-            {"along": Along(cov=np.ones((16, 16)))})
+    return ({}, {"gated": True}, {"row": SCALED_ROWS}, {"row": frozenset({"d"})},
+            {"row_atom": PointMass(0.5, zero=True)}, {"along": None}, {"along": Along(cov=np.ones((16, 16)))})
 
 
-TIED_SQUARES = _tied_squares()
+UNCERTIFIED = _uncertified()
+NOT_DERIVED = "whose squared norm's law is not derived"
 
 
-def test_a_rank_one_norm_at_a_kurtosis_refuses_coordinates_the_law_ties():
-    """`KURTOSIS_NORM` reads a side's squares as uncorrelated. 16 signs times one shared scale, 0 or sqrt 2 (a rows'
-    atom, kurtosis 2), have mean norm sqrt(1/2) of the RMS one, under the lower end the kurtosis gives for
-    independent coordinates ((1 + 1/16)^(-1/2)): every declared tie that raises the variance (`TIED_SQUARES`) is
-    refused, on either side and on a lookup's one live column; the same statistics without one are enclosed, and so
-    is a fixed norm (a normalised row, a latent's value), which only lowers the variance."""
-    from tensor_engine.spectral_law import moment_bounds
-    from tensor_engine.step_constants import (GradientLaw, Stat, StepContext, dense_columns, gain_bounds,
-                                              gradient_spectrum, lookup_columns)
-    scaled = {"kurt": 2.0, "abs_mean": math.sqrt(0.5)}
-    fixed = Stat(1.0, kurt=1.0)
-
-    def law(signals, inputs):
-        return GradientLaw(16, dense_columns(16, 1, inputs), 1.0, signals, 1.0, True, inputs,
-                           context=StepContext(None, 1, 1, tracked=frozenset()))
+def test_a_rank_one_norm_admits_a_side_on_its_row_law_alone():
+    """One use's norm is read on a side's row law (`norm_shape`), never on its marginal moments. x_j = Z e_j, 16
+    signs times one shared standard Gaussian, has a Gaussian's kurtosis and E|x| on every coordinate and the norm
+    4 |Z|, whose mean is sqrt(2/pi) of the RMS one: under the lower end i.i.d. Gaussian coordinates give. Without a
+    row law a side is refused at any kurtosis and whatever else is declared (`UNCERTIFIED`), on either side and on a
+    lookup's one live column."""
+    from tensor_engine.step_constants import GradientLaw, Stat, gain_bounds, gradient_spectrum, lookup_columns
+    fixed = _declared(1.0)
+    lower, upper = (end / 16 for end in gain_bounds(_one_use(fixed, _declared(3.0)), 0.5))
     rng = np.random.default_rng(0)
-    draws = 4 * math.sqrt(2) * (rng.random(200_000) < 0.5)          # ||x|| of the shared scale's draws
-    lower, upper = (end / 16 for end in gain_bounds(law(fixed, Stat(1.0, **scaled)), 0.5))
-    assert (lower, upper) == pytest.approx((moment_bounds(16.0, 0.5)[0], 1.0))
-    assert draws.mean() / 4 + bands.z() * draws.std(ddof=1) / (4 * math.sqrt(draws.size)) < lower
-    for untied in ({"row": GAUSSIAN_ROWS}, {"row": frozenset({"d"})}, {"value": np.ones(16)}):
-        assert tuple(end / 16 for end in gain_bounds(law(fixed, Stat(1.0, **scaled, **untied)), 0.5)) == (lower, upper)
-    for mark in TIED_SQUARES:
-        tie = Stat(1.0, **scaled, **mark)
-        for read in (law(fixed, tie), law(tie, fixed),
-                     GradientLaw(16, lookup_columns([1] + [0] * 15, tie), 1.0, tie, 1.0, True)):
-            with pytest.raises(FirstStepRefused, match="ties their coordinates.*KURTOSIS_NORM. contradicted"):
-                gradient_spectrum(read)
-        with pytest.raises(FirstStepRefused, match="ties their coordinates"):
-            gain_bounds(law(fixed, tie), 0.5)
+    shared = np.abs(rng.standard_normal(200_000))               # ||x|| / 4 of the shared scale's draws
+    assert shared.mean() + bands.z() * shared.std(ddof=1) / math.sqrt(shared.size) < lower < upper == 1.0
+    for marks in UNCERTIFIED:
+        for kurt in (3.0, 2.0):
+            side = Stat(1.0, kurt=kurt, **marks)
+            for read in (_one_use(fixed, side), _one_use(side, fixed),
+                         GradientLaw(16, lookup_columns([1] + [0] * 15, side), 1.0, side, 1.0, True)):
+                with pytest.raises(FirstStepRefused, match=NOT_DERIVED):
+                    gradient_spectrum(read)
+            with pytest.raises(FirstStepRefused, match=f"inputs {NOT_DERIVED}"):
+                gain_bounds(_one_use(fixed, side), 0.5)
 
 
-def _gated_signal():
-    """x (dense, growing) -> W_y -> times a per-use scalar a copied over the outputs -> a squared error, at 16 x 16."""
-    from tensor_engine.objectives import MSE
-    g = Graph()
-    d, o = g.dim("d", width=1), g.dim("o", width=1)
-    y = g.linear(g.input("x", d, encoding="dense"), o, "W_y")
-    g.loss(g.mul(g.expand(g.input("a", (), encoding="dense"), (o,), "copies", new=(0,)), y, "z"), MSE)
-    return g
+def test_a_fixed_norm_side_is_one_value_at_every_order():
+    """A row uniform on the sphere of 16 unit-RMS coordinates has squared norm 16 at every draw and coordinate
+    kurtosis 8/3: E ||x||^4 is 256, where i.i.d. coordinates of that kurtosis have 256 (1 + (8/3 - 1) / 16).
+    `FIXED_ROWS` reads the one value at orders 1 and 4; the i.i.d. law its own exact second moment. A value given
+    entry by entry ((1, 2): squared norm 5) is fixed the same way, its covariance along its axes notwithstanding."""
+    from dataclasses import replace
+    from tensor_engine.along import structured
+    from tensor_engine.latent import valued
+    from tensor_engine.step_constants import FIXED_ROWS, IID_ROWS, Stat, StepContext, gain_bounds
+    rng = np.random.default_rng(0)
+    sphere = rng.standard_normal((200_000, 16))
+    sphere *= 4 / np.linalg.norm(sphere, axis=1, keepdims=True)
+    fourth = sphere[:, 0] ** 4
+    assert abs(fourth.mean() - 8 / 3) < bands.z() * fourth.std(ddof=1) / math.sqrt(fourth.size)
+    assert (sphere ** 2).sum(axis=1) == pytest.approx(16.0)
+    fixed = _declared(1.0)
+    on_sphere = Stat(1.0, kurt=8 / 3, row=FIXED_ROWS)
+    assert gain_bounds(_one_use(fixed, on_sphere), 0.5) == pytest.approx((16.0, 16.0))
+    assert gain_bounds(_one_use(fixed, on_sphere), 2.0) == pytest.approx((256.0 ** 2, 256.0 ** 2))
+    independent = 256.0 ** 2 * (1 + (8 / 3 - 1) / 16)
+    assert gain_bounds(_one_use(fixed, replace(on_sphere, row=IID_ROWS)), 2.0) == pytest.approx((independent,) * 2)
+    value = valued(np.array([1.0, 2.0]), Stat(1.0), StepContext(None, 1, 1, tracked=frozenset()), ("d",))
+    assert value.row == frozenset({"d"}) and structured(value.along)
+    read = _one_use(fixed, replace(value, row=FIXED_ROWS), cols=2)      # as `Linear` places a row inside its side
+    assert gain_bounds(read, 0.5) == pytest.approx((4 * math.sqrt(5),) * 2)
 
 
 def _at_one_use(graph, optimizer, sizes, **given):
@@ -2438,55 +2459,129 @@ def _at_one_use(graph, optimizer, sizes, **given):
     return step_constants(model, optimizer, batch=1, seq_len=1, betas=DEFAULT_BETAS, **given)
 
 
-def test_a_signal_times_a_gate_carries_the_gates_shared_scale():
-    """The gradient of y in z = a y, a one scalar per use, is a times the loss gradient: its coordinates share a
-    (`product_stat`, `Stat.gated`), so its squared norm's variance is not its kurtosis's. Sampled, the norm's mean
-    lies under the enclosure the same statistics give without the tie; with it the rank-one norm is refused, under
-    Muon on the composed model too."""
-    from dataclasses import replace
-    from tensor_engine.step_constants import Stat, gain_bounds, gradient_spectrum
-    given = {"input_stats": {"x": Stat(1.0, kurt=1.0)}, "data": DataLaw(gaussian_target_rms=100.0)}
-    sizes = {"d": 16, "o": 16}
-    sc = _at_one_use(_gated_signal(), SGD, sizes, **given)
-    law = sc.params["W_y", 0].law
-    assert law.delta.gated and not law.x.gated and law.delta.kurt == pytest.approx(9.0)
-    with pytest.raises(FirstStepRefused, match="signals of kurtosis 9 whose law ties their coordinates"):
-        gradient_spectrum(law)
-    untied = replace(law, delta=replace(law.delta, gated=False))
-    lower = gain_bounds(untied, 0.5)[0] / gradient_spectrum(untied)[1]
+def _factor_of_scaled_rows():
+    """y = W_y x times u = W_u a, a one dense scalar on a growing axis (u = a w: rows of a shared scale), into a
+    squared error."""
+    from tensor_engine.objectives import MSE
+    g = Graph()
+    d, o, s = g.dim("d", width=1), g.dim("o", width=1), g.dim("s", width=1)
+    y = g.linear(g.input("x", d, encoding="dense"), o, "W_y")
+    g.loss(g.mul(g.linear(g.input("a", s, encoding="dense"), o, "W_u"), y, "z"), MSE)
+    return g
+
+
+def _normalised_output():
+    """x -> W_h -> RMSNorm -> a squared error."""
+    from tensor_engine.objectives import MSE
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o", width=1)
+    g.loss(g.norm(g.linear(g.input("x", d, encoding="dense"), o, "W_h"), "rms", kind="rms", gain=False), MSE)
+    return g
+
+
+def test_a_traced_signal_holds_no_row_law():
+    """No backward rule derives a signal's row law, so one use's rank-one norm is refused on every traced weight,
+    under Muon on the composed model too. Two signals whose marginal moments would pass for independent
+    coordinates', sampled. Times u = a w (the scalar a shared): the norm's mean over its RMS is under the lower end
+    its kurtosis gives. Through an RMSNorm (the row's 1 / rms(h) shared): E ||delta||^4 / (E ||delta||^2)^2 is over
+    the 1 + 2 / 16 of 16 Gaussian coordinates."""
+    from tensor_engine.spectral_law import moment_bounds
+    from tensor_engine.step_constants import gain_bounds
+    given = {"data": DataLaw(gaussian_target_rms=100.0)}
     rng = np.random.default_rng(0)
-    a, n = rng.standard_normal(400_000), 16
-    y, targets = sc.forward["W_y"][0].rms * rng.standard_normal((len(a), n)), 100.0 * rng.standard_normal((len(a), n))
-    norms = np.linalg.norm(a[:, None] * (a[:, None] * y - targets), axis=1)     # ||x|| is fixed: one magnitude
+    draws, n = 400_000, 16
+
+    def band(sample):
+        return bands.z() * sample.std(ddof=1) / math.sqrt(sample.size)
+    for graph, name, sizes in ((_factor_of_scaled_rows(), "W_y", {"d": n, "o": n, "s": 1}),
+                               (_normalised_output(), "W_h", {"d": n, "o": n})):
+        sc = _at_one_use(graph, SGD, sizes, **given)
+        assert sc.params[name, 0].law.delta.row is None
+        with pytest.raises(FirstStepRefused, match=f"signals {NOT_DERIVED}"):
+            gain_bounds(sc.params[name, 0].law, 0.5)
+        with pytest.raises(FirstStepRefused, match=f"signals {NOT_DERIVED}"):
+            _at_one_use(graph, MUON, sizes, **given)
+    sc = _at_one_use(_factor_of_scaled_rows(), SGD, {"d": n, "o": n, "s": 1}, **given)
+    u = rng.standard_normal((draws, 1)) * sc.forward["W_u"][0].rms * rng.standard_normal((draws, n))
+    y, targets = sc.forward["W_y"][0].rms * rng.standard_normal((draws, n)), 100.0 * rng.standard_normal((draws, n))
+    norms = np.linalg.norm(u * (u * y - targets), axis=1)
     norms /= math.sqrt((norms ** 2).mean())
-    assert norms.mean() + bands.z() * norms.std(ddof=1) / math.sqrt(len(norms)) < lower
-    with pytest.raises(FirstStepRefused, match="signals of kurtosis 9 whose law ties their coordinates"):
-        _at_one_use(_gated_signal(), MUON, sizes, **given)
+    kurt = sc.params["W_y", 0].law.delta.kurt
+    assert norms.mean() + band(norms) < moment_bounds(n / (kurt - 1), 0.5)[0]
+    h = np.linalg.norm(rng.standard_normal((draws, n)), axis=1, keepdims=True) * rng.standard_normal((draws, n))
+    scale = np.sqrt((h ** 2).mean(axis=1, keepdims=True))
+    unit, targets = h / scale, 100.0 * rng.standard_normal((draws, n))
+    delta = (unit - targets) / scale
+    delta -= unit * (unit * delta).mean(axis=1, keepdims=True)      # RMSNorm's backward: the radial part removed
+    squares = (delta ** 2).sum(axis=1)
+    squares /= squares.mean()
+    assert (squares ** 2).mean() - band(squares ** 2) > moment_bounds(n / 2, 2.0)[1]
 
 
-def test_inputs_of_a_fixed_norm_are_read_at_one_use():
-    """A normalised row has a fixed norm: its squares' variance is under its kurtosis's, so Muon's first step on
-    one use of a weight behind a LayerNorm is read (`KURTOSIS_NORM`), not refused as a tie."""
-    from tensor_engine.step_constants import KURTOSIS_NORM
+def _normalised_row(half: bool):
+    """tokens -> embed -> LayerNorm -> (its first half, where ``half``) -> W -> a squared error."""
+    from fractions import Fraction as F
+    from tensor_engine.objectives import MSE
     g = Graph()
     vocab, d, f = g.dim("vocab"), g.dim("d", width=1), g.dim("f", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
-    g.loss(g.linear(g.act(g.linear(h, f, "W"), "gelu", name="a"), vocab, "out"), CROSS_ENTROPY)
-    sc = _at_one_use(g, MUON, {"d": 16, "f": 16, "vocab": 16})
-    assert isinstance(sc.params["W", 0].law.x.row, frozenset) and sc.params["W", 0].gain > 0
-    assert KURTOSIS_NORM in sc.stated
+    if half:
+        h = g.slice(h, (g.dim("half", width=1),), "block", select={0: (F(0), F(1, 2))})
+    g.loss(g.linear(h, f, "W"), MSE)
+    return g
+
+
+def test_a_fixed_norm_is_a_sides_only_where_its_groups_lie_inside_it():
+    """A weight reading a whole normalised row has inputs of a fixed norm (`FIXED_ROWS`); one reading half of it
+    has not, and is refused: a fixed total says nothing of a block's. Two blocks of n coordinates at squared
+    magnitudes 1 +- a under one random sign keep the whole norm fixed, while a block's norm sqrt(n (1 +- a)) has its
+    mean under the lower end the coordinates' kurtosis 1 + a^2 gives for independent ones."""
+    from dataclasses import replace
+    from tensor_engine.spectral_law import moment_bounds
+    from tensor_engine.step_constants import FIXED_ROWS, gain_bounds
+    n, a = 8, 0.5
+    block = (math.sqrt(1 + a) + math.sqrt(1 - a)) / 2
+    assert block < moment_bounds(n / a ** 2, 0.5)[0]
+    sizes = {"d": 16, "half": 8, "f": 16, "vocab": 16}
+    signals = _declared(1.0)
+    given = {"data": DataLaw(gaussian_target_rms=1.0)}
+    whole = _at_one_use(_normalised_row(False), SGD, sizes, **given).params["W", 0].law
+    assert whole.x.row == FIXED_ROWS
+    lower, upper = gain_bounds(replace(whole, delta=signals), 0.5)
+    assert lower == pytest.approx(upper) and lower > 0
+    part = _at_one_use(_normalised_row(True), SGD, sizes, **given).params["W", 0].law
+    assert part.x.row is None
+    with pytest.raises(FirstStepRefused, match=f"inputs {NOT_DERIVED}"):
+        gain_bounds(replace(part, delta=signals), 0.5)
+
+
+def test_a_side_pooled_over_a_latents_draws_keeps_a_row_law_all_draws_share():
+    """`latent.mixed_law`: a norm fixed at each draw varies with the latent where the draws' RMS differ (the pooled
+    side has no row law, and no value), and stays fixed where they agree."""
+    from tensor_engine.latent import GROUP, mixed_law
+    from tensor_engine.step_constants import FIXED_ROWS, Stat, gradient_spectrum
+    signals = _declared(1.0)
+
+    def pooled(sizes):
+        return mixed_law([_one_use(signals, Stat(size, kurt=1.0, row=FIXED_ROWS, value=np.full(16, size)))
+                          for size in sizes])
+    same, varying = pooled([1.0] * GROUP), pooled([0.5, 1.5] * (GROUP // 2))
+    assert same.x.row == FIXED_ROWS and varying.x.row is None and same.x.value is None and varying.x.value is None
+    assert gradient_spectrum(same)[0].norms == (math.inf, math.inf)
+    with pytest.raises(FirstStepRefused, match=f"inputs {NOT_DERIVED}"):
+        gradient_spectrum(varying)
 
 
 def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
-    """One use: ||G||_F = |k| ||delta|| ||x||, each norm its own side's. Gaussian sides read chi means
-    (`GAUSSIAN_USES`), one magnitude a fixed norm, any other side a Gamma at its squared norm's mean and variance,
-    which its kurtosis fixes (`gamma_root`; `KURTOSIS_NORM`). The power step reads the same norm inside
+    """One use: ||G||_F = |k| ||delta|| ||x||, each norm its own side's (`norm_shape`). I.i.d. Gaussian coordinates
+    read chi means, one magnitude a fixed norm, i.i.d. coordinates of another law a Gamma at their squared norm's
+    exact mean and variance (`gamma_root`; `KURTOSIS_NORM`). The power step reads the same norm inside
     `gain_bounds`, whose two-moment ends hold the draws of two laws of kurtosis 6 (Laplace; a sparse one of two
     magnitudes) where the Gaussian reading is off them; a match under one coordinate's size is refused. A lookup's
-    one live column is its signals' norm alone, at their kurtosis on one use. A value above a bulk keeps its
-    Gaussian forms on any sides, under `ISOLATED_VALUE`. A row profile
-    keeps the signals' own coordinates (their form's shape at the kurtosis); a probe spectrum's eigenbasis, or several
-    uses (one row, or one use direction: fully correlated inputs), mix them: read for Gaussian sides only."""
+    one live column is its signals' norm alone. A value above a bulk keeps its Gaussian forms on any sides, under
+    `ISOLATED_VALUE`. A row profile keeps the signals' own coordinates (their form's shape at the kurtosis); a probe
+    spectrum's eigenbasis mixes them (refused on one use), as do several uses (one row, or one use direction: fully
+    correlated inputs), read for Gaussian sides only under `GAUSSIAN_USES`."""
     from tensor_engine.spectral_law import CHECKED
     from tensor_engine.step_constants import (GAUSSIAN_USES, GRADIENT_ENSEMBLE, ISOLATED_VALUE, KURTOSIS_NORM,
                                               GradientLaw, Stat, StepContext, dense_columns, gain_bounds,
@@ -2495,16 +2590,16 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
     from tensor_engine.use_kernels import Coherence, Uses
 
     def law(signals, inputs, rows=16, uses=1, coherence=None):
-        signals, x = (side if isinstance(side, Stat) else Stat(1.0, kurt=side) for side in (signals, inputs))
+        signals, x = (side if isinstance(side, Stat) else _declared(side) for side in (signals, inputs))
         return GradientLaw(rows, dense_columns(16, uses, x), 1.0, signals, float(uses), True, x, coherence=coherence,
                            context=StepContext(None, 1, 1, tracked=frozenset()))
 
     def norm(*sides, **shape):
         read = law(*sides, **shape)
         return muon_spectrum_response(read).gain / ns_iterate(5, 1.0), set(read.context.stated)
-    shaped = Stat(1.0, kurt=1.0, abs_mean=1.0, spectrum=np.ones(16))
-    for signals, inputs, stated in ((3.0, 3.0, {GAUSSIAN_USES}), (6.0, 6.0, {KURTOSIS_NORM}), (1.0, 1.0, set()),
-                                    (1.0, 6.0, {KURTOSIS_NORM}), (3.0, 6.0, {GAUSSIAN_USES, KURTOSIS_NORM}),
+    shaped = _declared(1.0, abs_mean=1.0, spectrum=np.ones(16))
+    for signals, inputs, stated in ((3.0, 3.0, set()), (6.0, 6.0, {KURTOSIS_NORM}), (1.0, 1.0, set()),
+                                    (1.0, 6.0, {KURTOSIS_NORM}), (3.0, 6.0, {KURTOSIS_NORM}),
                                     (shaped, 6.0, {KURTOSIS_NORM})):
         found, said = norm(signals, inputs)
         kurt = signals.kurt if isinstance(signals, Stat) else signals
@@ -2527,17 +2622,16 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
         norm(6.0, 3.0, rows=1)
 
     def column(kurt, uses=1):
-        signals = Stat(1.0, kurt=kurt)
+        signals = _declared(kurt)
         read = GradientLaw(16, lookup_columns([uses] + [0] * 15, signals), 1.0, signals, float(uses), True,
                            context=StepContext(None, 1, 1, tracked=frozenset()))
         return muon_spectrum_response(read).gain / ns_iterate(5, 1.0), set(read.context.stated)
-    for kurt, stated in ((3.0, GAUSSIAN_USES), (6.0, KURTOSIS_NORM)):   # a lookup's one live column: the signals alone
-        assert column(kurt) == (pytest.approx(gamma_root(16, 1.0, kurt), rel=CHECKED), {stated, GRADIENT_ENSEMBLE})
+    for kurt, stated in ((3.0, set()), (6.0, {KURTOSIS_NORM})):     # a lookup's one live column: the signals alone
+        assert column(kurt) == (pytest.approx(gamma_root(16, 1.0, kurt), rel=CHECKED), stated | {GRADIENT_ENSEMBLE})
     assert column(3.0, uses=8)[0] == pytest.approx(math.sqrt(8) * column(3.0)[0], rel=CHECKED)
     with pytest.raises(FirstStepRefused, match="of 8 uses.*Gaussian premise contradicted"):
         column(6.0, uses=8)
     one_direction = Coherence(8.0, 1.0, 1.0, inputs=Uses(np.ones((8, 8)), 0.0), signals=Uses(np.eye(8), 0.0), batch=1)
-    sloped = {"spectrum": np.linspace(0.5, 1.5, 16)}
     for mixed in ({"rows": 1, "uses": 8}, {"uses": 8, "coherence": one_direction}):
         found, said = norm(3.0, 3.0, **mixed)
         assert found > 0 and GAUSSIAN_USES in said and not said & {KURTOSIS_NORM, ISOLATED_VALUE}
@@ -2545,7 +2639,6 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
             norm(6.0, 3.0, **mixed)
         with pytest.raises(FirstStepRefused, match="not ones of constant magnitude"):
             norm(1.0, 3.0, **mixed)
-    assert ISOLATED_VALUE in norm(3.0, Stat(1.0, **sloped))[1]
     shared = Uses(0.9 * np.ones((8, 8)) + 0.1 * np.eye(8), 0.0)
     spiked = {"uses": 8, "coherence": Coherence(8.0, 1.0, 1.0, inputs=shared, signals=Uses(np.eye(8), 0.0), batch=1)}
     spectrum, _ = gradient_spectrum(law(3.0, 3.0, **spiked))    # a value above a bulk moves with the same norms
@@ -2554,18 +2647,20 @@ def test_a_rank_one_spectral_step_reads_each_sides_own_norm():
         read = law(kurt, 3.0, **spiked)
         assert gradient_spectrum(read)[0].norms == spectrum.norms
         assert ISOLATED_VALUE in read.context.stated and GAUSSIAN_USES not in read.context.stated
-    with pytest.raises(FirstStepRefused, match="probe spectrum.*Gaussian premise contradicted"):
-        norm(3.0, Stat(1.0, kurt=6.0, **sloped))
+    sloped = {"spectrum": np.linspace(0.5, 1.5, 16)}
+    for kurt in (3.0, 6.0):
+        with pytest.raises(FirstStepRefused, match="under a probe spectrum: its eigenbasis mixes them"):
+            norm(3.0, _declared(kurt, **sloped))
     profile = np.linspace(0.5, 1.5, 16)
-    found, said = norm(Stat(1.0, kurt=6.0, profile=profile), Stat(1.0, **sloped))
+    found, said = norm(_declared(6.0, profile=profile), 1.0)
     shape = profile.sum() ** 2 / (5 * (profile ** 2).sum())
     root = math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape)) / math.sqrt(shape)
-    assert found == pytest.approx(4 * root * norm(3.0, Stat(1.0, **sloped))[0] / gamma_root(16, 1.0, 3.0), rel=CHECKED)
-    assert said >= {KURTOSIS_NORM, GAUSSIAN_USES, ISOLATED_VALUE}
+    assert found == pytest.approx(4 * root * 4, rel=CHECKED) and KURTOSIS_NORM in said
     draws = np.linalg.norm(np.sqrt(profile) * rng.laplace(scale=math.sqrt(0.5), size=(200_000, 16)), axis=1)
-    form = norm(Stat(1.0, profile=profile), 1.0)[0] / 4     # the same profile's Gaussian form, the inputs fixed
+    form, said = norm(_declared(3.0, profile=profile), 1.0)     # the same profile's Gaussian form, the inputs fixed
+    assert ISOLATED_VALUE in said
     error = bands.z() * draws.std(ddof=1) / math.sqrt(draws.size)
-    assert abs(4 * root - draws.mean()) < abs(form - draws.mean()) and abs(form - draws.mean()) > error
+    assert abs(4 * root - draws.mean()) < abs(form / 4 - draws.mean()) and abs(form / 4 - draws.mean()) > error
 
 
 def test_a_scaled_constant_magnitude_signal_stays_one():

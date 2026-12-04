@@ -2299,8 +2299,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **A rank-one norm at a kurtosis refuses tied coordinates (2026-12-03, O17 b).** `KURTOSIS_NORM` read a side's
-  squares as uncorrelated whatever its law declared; a scale its coordinates share (a rows' atom, rows of a shared
-  scale, a gate) or a covariance along fixed axes (`step_constants._tied`) now refuses that side, and a signal
-  times a gated tensor carries the gate (`product_stat`). A fixed norm or a latent's value only lowers the
-  variance: read. `spectral_law.moment_bounds` is the second moment itself at p = 2.
+- **A rank-one norm is read on a side's row law alone (2026-12-04, O17 b).** One use's ||G||_F = |k| ||delta||
+  ||x|| admits a side on a certificate (`Stat.row`, `step_constants.norm_shape`): a fixed norm, i.i.d. Gaussian
+  coordinates, or i.i.d. coordinates of a declared law, each with its squared norm's variance exact. Any other side
+  is refused, whatever its marginal moments: no backward rule derives a signal's row law, so every traced weight
+  refuses at one use. `Linear` places a fixed norm inside its summed side or drops it; a side pooled over a
+  latent's draws keeps a row law only all draws share.
