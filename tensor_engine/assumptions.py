@@ -1743,7 +1743,7 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
 # the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
-# rests on (`Primitive.row_stated`), and the derivative's, its conditional reading's (`positivity.READINGS`)
+# rests on (`solve._premises_by_rule`), and the derivative's, its conditional reading's (`positivity.READINGS`)
 SPREAD_POOLING = Stated(
     "spread pooling",
     "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed. An exponent only along "

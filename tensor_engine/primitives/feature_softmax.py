@@ -49,7 +49,7 @@ class FeatureSoftmax(Primitive):
     first_step_excluded = (
         "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
         "covariance across positions are not derived")
-    assumes = row_assumes = (SPREAD_MEMBERS,)
+    assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
     def keeps_entries(self, op):

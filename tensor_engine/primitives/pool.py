@@ -100,7 +100,6 @@ class Pool(Primitive):
         return links
 
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
-    row_assumes = (SPREAD_POOLING,)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)

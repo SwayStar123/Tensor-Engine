@@ -2684,7 +2684,7 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
 def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads, the forward and change rows its uses feed
     and its gradient row (`rests_on` at the training gradient scale, a superset of the init one's reads): the charged
-    entries' readings (`InitStructure.charged`) and each op's `Primitive.row_stated`. Over-inclusive: a row read need
+    entries' readings (`InitStructure.charged`) and each op's `own_stated` (its rules are its rows). Over-inclusive: a row read need
     not move an exponent (exact: per-row premise provenance, todo O32)."""
     own: dict[tuple[str, str], tuple] = {}
     for reading, charging in structure.charged().items():
@@ -2692,7 +2692,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
             for row in _entry_rows(d, key, op):
                 own[row] = _union(own.get(row, ()), (reading,))
     for op in d.graph.ops:
-        if stated := primitives.of(op).row_stated(op):
+        if stated := primitives.of(op).own_stated(op):
             rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]
             for row in rows + ([] if op.param is None else [("param", op.param.name)]):
                 own[row] = _union(own.get(row, ()), stated)
