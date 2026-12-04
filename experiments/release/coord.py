@@ -942,7 +942,7 @@ def result_invalid(result: dict) -> list[str]:
         isinstance(look, dict) for look in looks) else []
     if kind not in KINDS:
         reasons.append(f"kind is {kind!r}, not one of {KINDS}")
-    elif not looked or looked[-1] not in ("PASS", "FAIL") or set(looked[:-1]) - {"continue"}:
+    elif not looked or looked[-1] not in ("PASS", "FAIL") or any(look != "continue" for look in looked[:-1]):
         reasons.append(f"its looks' verdicts are {looked}, not continue until a last PASS or FAIL")
     else:
         final = None if kind in NO_VERDICT else looked[-1]
@@ -951,7 +951,7 @@ def result_invalid(result: dict) -> list[str]:
         if passed is not (final == "PASS" if kind == "gate" else None):
             reasons.append(f"passed is {passed!r}, which is not what a {kind} whose verdict is {final!r} records")
     ran = result.get("conformance_failures") is not None
-    if skipped is not (not ran) or kind == "gate" and not ran:
+    if skipped is not (not ran) or (kind == "gate" and not ran):
         reasons.append(f"skip_conformance is {skipped!r} in a {kind} whose module conformance "
                        f"{'ran' if ran else 'did not run'}")
     if "PASS" in (*looked, verdict) or passed is True:

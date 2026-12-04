@@ -851,6 +851,8 @@ NO_REPLAY = {
                                        "passed is False, which is not what a selector whose verdict is None records"]),
     "an undecided last look": (FAILED, {"looks": [{"verdict": "continue"}]}, [LOOKS.format(["continue"])]),
     "no looks": ({}, {"looks": None}, [LOOKS.format([])]),
+    "an earlier look's verdict no word": ({}, {"looks": [{"verdict": ["PASS"]}, {"verdict": "PASS"}]},
+                                          [LOOKS.format([["PASS"], "PASS"])]),
     "an unchecked PASS said to be checked": (
         UNCHECKED, {"skip_conformance": False},
         ["skip_conformance is False in a check whose module conformance did not run"]),
