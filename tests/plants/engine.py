@@ -315,7 +315,17 @@ def _writes(cancelling: bool, start_trains: bool = False) -> Graph:
     return g
 
 
+def _entry_rows(role: str) -> list:
+    """`solve._entry_rows` of a linear's change entry naming operand ``role`` (its one operand is 0)."""
+    g = Graph()
+    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("out"), "W"))
+    return solve._entry_rows(derive_for(g, ADAM), ("linear", "delta", "", 0, role), g.tensors["W"].producer)
+
+
 SOLVE = {
+    # a positional operand the op lacks is a mistag, not an absent slot
+    "tensor_engine.solve:_entry_rows": Plant(lambda: _entry_rows("dx5"), lambda: _entry_rows("dx0"),
+                                             raises=ValueError),
     "tensor_engine.solve:_accumulation_checked": (
         Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
               lambda: solve._accumulation_checked(_writes(False), "stream")),
