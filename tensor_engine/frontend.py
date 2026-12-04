@@ -4353,7 +4353,7 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
 
         def local(nodes):       # op, target, literals and reads inside the block, by place (outside: checked below)
             place = {node: k for k, node in enumerate(nodes)}
-            return [(node.op, target(node), _fx_key((node.args, node.kwargs), lambda n: place.get(n, "outside")))
+            return [(node.op, target(node), _fx_key(_computed_arguments(node), lambda n: place.get(n, "outside")))
                     for node in nodes]
 
         blocks = _blocks(gm.graph.nodes, lambda n: node_block(n, outside))
@@ -4484,12 +4484,15 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
                       _fx_key({key: value for key, value in vars(child).items() if not key.startswith("_")}, None),
                       held, tuple((name, *bind(parameter))
                                   for name, parameter in child.named_parameters(remove_duplicate=False)))
-        args, kwargs = node.args, node.kwargs
-        if target is torch._assert:     # its message names the trace's proxies, not the computation
-            args = args[:1]
-            kwargs = {key: value for key, value in kwargs.items() if key != "message"}
-        result.append((node.op, target, *_marked(node, encode(args), encode(kwargs))))
+        result.append((node.op, target, *_marked(node, *map(encode, _computed_arguments(node)))))
     return tuple(result), tuple(names)
+
+
+def _computed_arguments(node: fx.Node) -> tuple:
+    """``node``'s args and kwargs, less an assert's message: it names the trace's proxies, not the computation."""
+    if node.target is not torch._assert:
+        return node.args, node.kwargs
+    return node.args[:1], {key: value for key, value in node.kwargs.items() if key != "message"}
 
 
 def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str]]) -> list:
