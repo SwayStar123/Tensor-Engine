@@ -1019,7 +1019,7 @@ def test_feature_slices_and_copies_keep_zero_weights_but_position_slices_do_not(
     first = g.slice(window, (heads,), "first_position", position_index=(1, slice(0, 1)))
     assert [of(x.producer).visible_keys(x.producer) for x in (half, copies)] == [restriction, restriction]
     assert of(first.producer).visible_keys(first.producer) == KeyRestriction(
-        None, ZERO, "reshape first_position does not keep zero weights at 0")
+        None, ZERO, "reshape first_position does not keep zero weights at 0", held=False)
 
 
 def test_an_offset_by_zero_keeps_zero_weights_and_a_nonzero_one_shifts_them():
@@ -1055,7 +1055,7 @@ def test_masked_logits_through_an_activation_are_underived():
     g, masked, _, _, _ = _window_graph()
     activated = g.act(masked, "relu")                   # relu(-inf) = 0: the masked keys would become visible
     assert of(activated.producer).visible_keys(activated.producer) == KeyRestriction(
-        None, MASKED, "act relu(masked) does not keep masked logits at -inf")
+        None, MASKED, "act relu(masked) does not keep masked logits at -inf", held=False)
 
 
 def test_zero_weights_concatenated_along_features_are_not_derived():
