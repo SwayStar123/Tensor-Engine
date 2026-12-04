@@ -24,7 +24,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`
 mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
-from ..assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
+from ..assumptions import SPREAD_POOLING_DERIVATIVE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 

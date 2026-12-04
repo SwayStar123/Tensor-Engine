@@ -105,8 +105,8 @@ def _graph(memory=None, l2=True, erase=True, beta=True):
 def test_a_named_inputs_readings_sit_on_its_rows():
     """Roles naming inputs by slot (``in_k:``, ``dx_beta``) or behind a variant (``bounded_decay: dx0``) place a
     reading on that input's gradient row, and on the change row only where each change it reads is live (the data
-    input's is not); an entry naming an absent slot is not the op's and sits on no row, while a planted mistag (an
-    operand or gradient head no op of the kind has) raises; every charged reading reaches the key projection's
+    input's is not); an entry naming an absent slot is not the op's and sits on no row, while a planted mistag (a
+    positional operand or a gradient head naming no input) raises; every charged reading reaches the key projection's
     rule."""
     from tensor_engine.claims.attainment import operand_names
     from tensor_engine.solve import _entry_rows, _init_structure
@@ -121,7 +121,7 @@ def test_a_named_inputs_readings_sit_on_its_rows():
     assert _entry_rows(d, ("delta_rule", "delta", "", 0, "dx_beta+2*gain-x_beta"), op) == [("delta", "o")]
     assert _entry_rows(d, ("act", "delta", "", 0, "bounded_decay: dx0"), decay) == [("delta", "decay")]
     assert _entry_rows(d, ("linear", "delta", "", 0, "dx0"), embed) == []
-    for direction, role in (("backward", "in_bogus: g+x_k"), ("backward", "in_k: g+x_bogus"), ("delta", "dx_k+x7")):
+    for direction, role in (("backward", "dev_k: g+x_k"), ("backward", "in_k: g+x9"), ("delta", "dx_k+x7")):
         with pytest.raises(ValueError, match="lacks"):
             _entry_rows(d, ("delta_rule", direction, "", 0, role), op)
     with pytest.raises(ValueError, match="lacks"):     # a positional operand past a slotless op's inputs

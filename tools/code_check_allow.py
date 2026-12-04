@@ -448,6 +448,8 @@ DEFECTS: tuple[Site, ...] = (
          'pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=0.001)', 1, ITER_TOL),
     Site('bare-tolerance', 'tests/test_weight_decay.py', 'test_norm_recursion_settles_at_the_claimed_radius',
          'pytest.approx(r0, rel=0.001)', 1, ITER_TOL),
+    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive', 'row_assumes: tuple[Stated, ...] = ()', 1,
+         UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.base_gain', 'return 1.0', 1, PLUMBING),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.capture_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.decided', 'return ()', 1, UNSTATED),
