@@ -224,7 +224,9 @@ PLANTS = {
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED),       # a conditional's own conditional
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, True),       # a certified limit
-         (0.5, (SIGN_LAW,), 0.1, (0.4, 0.6), False, None, False, 1.0, None, False, 1.0)]),  # a sphere below fan 2
+         (0.5, (SIGN_LAW,), 0.1, (0.4, 0.6), False, None, False, 1.0, None, False, 1.0),    # a sphere below fan 2
+         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, False, 4.0),          # a certified sphere
+         (0.5, (SIGN_LAW,), 0.1, None, False, None, False, 1.0, None, False, 4.0)]),       # a sphere with no bracket
     # faults: a P_eff for 255 ids, for a table over 2 heads W reads at each (2 uses per id), a certified one past a
     # norm (Gaussian only in the width limit); clean: 256 ids on the raw table, one use each
     "tensor_engine.effective_positions:EffectivePositions.misses": (

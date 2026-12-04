@@ -6,18 +6,19 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-04 — Every sign certificate past a non-linear map is a width limit; spherical rows (P413)
 
 The gap is not specific to ids. Two independent Gaussian rows, RMSNorm eps 0, cotangent (1, 1): covariance count 2,
-response 2 at fan 2 against the sign law's 2 + 2/pi, which puts fan 2 before its meeting (pi - 1) where the exact
-response puts it after. So a finite-width sign certificate needs the read's input conditionally Gaussian with
-independent coordinates: a graph input, or a fresh normal map not read upstream, reached through single-input
-coordinate-carrying linear maps (`effective_positions._curved`). Past a norm (Gaussian in the width limit) every law is
-the limit's; past a map not Gaussian even there (an activation, a normed dense input) the sign law is not derived.
+exact response 2 at fan 2 (no coherent term at all), the sign law's 2 + 2/pi. So a finite-width sign certificate needs
+the read's input conditionally Gaussian with coordinates independent across its fan: a graph input, or a fresh normal
+map not read upstream whose output holds the read's fan, reached only through fixed linear scalar maps
+(`effective_positions._curved`). Past anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
+weight) the law is the width limit's where `Primitive.law` makes the input Gaussian there, else not derived.
 P413 (two answers, refereed; Monte Carlo n, T in 2..128): T distinct rows uniform on the sqrt(n)-sphere, white
 cotangents: A^2 = n[1 + (2/pi)(n - 1)J] exactly (proved), J <= 1/T (proved: a Chebyshev-sum lemma), J >= (n/(n + 2))/T
 not proved (sharp as T -> inf, first order in 1/n, Monte Carlo). n = T = 2: J = 1 - 2/pi; fixed d = (1, 1): J = 0, so
 white cotangents are needed. Collisions: only J <= sum c^2 / T^2 is proved. The engine brackets distinct-id lookup
 reads through an RMSNorm over exactly their fan (`_spherical`), the lower end stated (`SPHERE_ROWS`), in the sign
-limit, from the base fan-in (or the meeting, if lower); `report` leaves drift and step open (the bracket moves with n);
-collisions past a norm stay limits. At T = 32 the first coherent fan is 52 (Gaussian 50).
+limit, from the meeting at J (every fan below it is before); it certifies the crossing only: `report`'s drift and step
+and the crossover's slope readings (`Crossover.slope`) stay open, as the bracket moves with n. Collisions past a norm
+stay limits. At T = 32 the first coherent fan is 52 (Gaussian 50).
 
 ## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
 

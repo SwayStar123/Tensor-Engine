@@ -178,8 +178,7 @@ def _lookup(op, zero: frozenset) -> tuple:
             table = producer.param
             if table is None or PARAM not in primitive.odd_slots(producer):
                 return None, f"{name} reads ids {source.name} but is not odd in a table"
-            if (table.pretrained is not None or table.name in zero or table.init_law not in (None, "normal")
-                    or not differs_at_init(producer)):
+            if not _fresh(producer, zero):
                 return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero or constant at init, "
                               "pretrained or of a traced non-normal init)")
             return producer, None
@@ -193,31 +192,38 @@ def _lookup(op, zero: frozenset) -> tuple:
     return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
 
 
+def _fresh(op, zero: frozenset) -> bool:
+    """Whether ``op``'s parameter is a fresh i.i.d. normal draw at init ``zero``: random (`differs_at_init`), not in
+    the zero set, not pretrained, no traced non-normal init."""
+    p = op.param
+    return (p is not None and p.name not in zero and p.pretrained is None and p.init_law in (None, "normal")
+            and differs_at_init(op))
+
+
 def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
-    """(the op the read ``op``'s input is not shown conditionally Gaussian with independent coordinates past, whether
-    `Primitive.law` makes it Gaussian in the width limit), or None: back from the input every op has one input and is
-    linear in it and carries its coordinates (`Primitive.linear_inputs`, `Primitive.carried`), its parameter (if any)
-    not read upstream of it, to a graph input (the sign law's stated premise) or a map linear in a fresh normal
-    parameter (`differs_at_init`, not zero, not pretrained, no traced non-normal init) not read upstream of it, starting
-    new coordinates: Gaussian given its input, independent across them. Anything else (a norm, an activation, a sum,
-    a gather, a tied weight) is past the finite-width sign law."""
-    if len(op.inputs) != 1:
+    """(the op past which the read ``op``'s input is not shown conditionally Gaussian with coordinates independent
+    across its fan, whether `Primitive.law` makes it Gaussian in the width limit), or None: back from the input every
+    op a fixed scalar function (`Primitive.scalar_function`: no parameter, table or randomness) linear in its one
+    input, to a graph input (the sign law's stated premise) or a map linear in a fresh normal parameter (`_fresh`) not
+    read upstream of it, starting new coordinates (`Primitive.carried`) whose output dims hold the read's whole fan
+    (no prefix dim sharing its rows). Anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
+    weight) is past the finite-width sign law."""
+    if len(op.inputs) != 1 or op.param is None:
         return op.output.name, False
     zero, t = zero_params(graph, init), op.inputs[0]
-    while (producer := t.producer) is not None:
-        rule, p = of(producer), producer.param
-        source = producer.inputs[0] if len(producer.inputs) == 1 else None
-        carries = source is not None and any(x is source for x in rule.carried(producer))
-        if source is None or p is not None and any(o.param is not None and o.param.name == p.name
-                                                   for o in Graph.upstream_ops(producer.inputs)):
-            break
-        if (not carries and p is not None and PARAM in rule.linear_inputs(producer) and p.name not in zero
-                and p.pretrained is None and p.init_law in (None, "normal") and differs_at_init(producer)):
+    while (producer := t.producer) is not None and len(producer.inputs) == 1:
+        rule, p, source = of(producer), producer.param, producer.inputs[0]
+        linear = rule.linear_inputs(producer)
+        if p is None and 0 in linear and rule.scalar_function(producer) is not None:
+            t = source
+            continue
+        if (PARAM in linear and _fresh(producer, zero) and set(op.param.in_dims) <= set(p.out_dims)
+                and not any(x is source for x in rule.carried(producer))
+                and not any(o.param is not None and o.param.name == p.name
+                            for o in Graph.upstream_ops(producer.inputs))):
             return None
-        if not carries or 0 not in rule.linear_inputs(producer):
-            break
-        t = source
-    else:
+        break
+    if producer is None:
         return None
     return producer.output.name, init_provenance(graph, init).law.get(op.inputs[0].name) == "gaussian"
 
@@ -266,7 +272,8 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
 SPHERE_ROWS = Stated(
     "spherical rows",
     "P413, refereed: T distinct rows uniform on the sqrt(n)-sphere, cotangents white and independent of them, sign "
-    "limit: A^2 = n[1 + (2/pi)(n - 1)J] exactly and J <= 1/T (proved); J >= (n / (n + 2)) / T is not proved, stated: "
+    "limit: A^2 = n[1 + (2/pi)(n - 1)J] and J <= 1/T (proved, on the exact sphere: a norm's floor, if any, stated "
+    "negligible); J >= (n / (n + 2)) / T is not proved, stated: "
     "sharp as T -> inf, true to first order in 1/n, Monte Carlo n, T in 2..128; fixed cotangents can break it "
     "(n = T = 2, d = (1, 1): J = 0)")
 ISOTROPIC_COTANGENTS = Stated(
@@ -487,7 +494,7 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     ids = math.prod(d.base_size for d in dims)
     sphere = _sphere(graph, op, lookup) if white and curved is not None else None
     if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
-        law = _spherical(_distinct(positions, ids), graph, op, sphere, declaration) if sphere else _limited(
+        law = _spherical(_distinct(positions, ids), sphere, declaration) if sphere else _limited(
             _distinct(positions, ids), curved)
         if (why := law.misses(graph, op, init)) is not None:
             return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
@@ -516,9 +523,9 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
 
 def _sphere(graph, op, lookup) -> tuple[Stated, ...] | None:
     """The premises under which the read ``op`` reads, at each use, its id's row of ``lookup``'s fresh normal table
-    (`_lookup`) RMS-normalised over exactly the read's fan with a known gain c (`Primitive.row_multiple`, its floor
-    off at the base: `floor_bound`): c sqrt(n) u, u uniform on the unit sphere, independent across distinct ids;
-    None: it is not."""
+    (`_lookup`) RMS-normalised over exactly the read's fan with a known gain c (`Primitive.row_multiple`): c sqrt(n) u,
+    u uniform on the unit sphere, independent across distinct ids; exactly at eps 0, else under the stated negligible
+    floor (an approximation; refused where the floor binds at the base, `floor_bound`); None: it is not."""
     norm = op.inputs[0].producer if len(op.inputs) == 1 else None
     if (norm is None or op.param is None or len(norm.inputs) != 1 or norm.inputs[0].producer is not lookup
             or not of(norm).row_multiple(norm, tuple(op.param.in_dims)) or floor_bound(norm)):
@@ -526,17 +533,12 @@ def _sphere(graph, op, lookup) -> tuple[Stated, ...] | None:
     return (*of(norm).rescaling(norm).stated.get(0, ()), SPHERE_ROWS)
 
 
-def _spherical(law: EffectivePositions, graph, op, premises: tuple[Stated, ...], declaration: Stated
-               ) -> EffectivePositions:
+def _spherical(law: EffectivePositions, premises: tuple[Stated, ...], declaration: Stated) -> EffectivePositions:
     """Distinct ids' ``law`` (1/P_eff = J = 1/T) carried to rows on the sphere (`_sphere`, ``premises``) under declared
-    white cotangents (``declaration``): J n / (n + 2) <= 1/P_eff <= J at fan-in n >= 2 (`SPHERE_ROWS`), held from n0 =
-    the base fan-in or, if lower, the meeting at J (pi / (2J) - 1: below it every fan is before the meeting under
-    either law), at least 2. No fan-in: the width limit's."""
-    fan = next((c.base for c in of(op).base_counts(op, graph) if c.input == "fan_in"), None)
-    if fan is None:
-        return _limited(law, (op.inputs[0].producer.output.name, True))
+    white cotangents (``declaration``): J n / (n + 2) <= 1/P_eff <= J at fan-in n >= 2 (`SPHERE_ROWS`), held from
+    n0 = the meeting at J, pi / (2J) - 1 (every fan below it is before the meeting under either law), at least 2."""
     j = law.inverse
-    start = max(2.0, min(float(fan), math.pi / (2 * j) - 1))
+    start = max(2.0, math.pi / (2 * j) - 1)
     low = j * start / (start + 2)
     return dataclasses.replace(law, inverse=(low + j) / 2, error=(j - low) / 2, bracket=(low, j), certified=False,
                                bounded=False, stated=(*law.stated, *premises, declaration), sphere=start)

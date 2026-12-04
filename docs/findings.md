@@ -385,10 +385,11 @@ before they are relied on.
   law (plain probability is not enough); graph structure cannot establish it (five rule rounds, each with a
   counterexample), so it is a per-read user declaration that structure can only refuse, and a limit: it gives the
   asymptotic count, no finite-width meeting. A raw lookup read of distinct ids per step, one id per use, has P_eff = T
-  for every cotangent independent of the inputs. Past a map not linear in its input every sign certificate (id laws,
-  dense brackets, declared counts) is the width limit's, except a distinct-id lookup read through an RMSNorm over its
-  fan under white cotangents: J in [(n/(n + 2))/T, 1/T] (P413; lower end stated, unproved); Gate 1a.1's open rows and
-  their missing derivations (findings 2026-12-04).
+  for every cotangent independent of the inputs. Past a norm, activation, sum, gather, dropout, gain or tied weight no
+  sign certificate (id laws, dense brackets, declared counts) holds at a finite width (a width limit, or not derived),
+  except a distinct-id lookup read through an RMSNorm over its fan under white cotangents: J in [(n/(n + 2))/T, 1/T]
+  (P413; lower end stated, unproved), the crossing only; Gate 1a.1's open rows and their missing derivations (findings
+  2026-12-04).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising

@@ -730,7 +730,8 @@ def _shrunk_coverage(shrunk: bool):
 ABOVE = {"holds": "above", "kind": "sum"}
 CROSSOVER = {
     "tensor_engine.crossover:Crossover.__post_init__": guards(lambda kw: _crossover(**kw), ({},), [
-        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},)]),
+        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},),
+        ({"slope": False},)]),                                  # an open slope off a law's step-one crossover
     "tensor_engine.crossover:Crossover.applies": guards(lambda step: _crossover().applies(step), (1,), [(0,)]),
     "tensor_engine.crossover:Crossover.min_ratio": guards(
         lambda leading: _crossover(**ABOVE, leading=Fraction(leading), dropped=Fraction(0)).min_ratio(0.1), (1,),

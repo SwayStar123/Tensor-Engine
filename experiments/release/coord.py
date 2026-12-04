@@ -889,9 +889,9 @@ def row_law(reached) -> tuple:
     "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
     is their `Reach.law` terms joined, each a power-q sum, which they must share; ``mixed``: some reach is tied or a
     gain-1 cycle (`Reach.mixed`), so the row's law is its RMS^2, gaps p (leading - dropped) / 2, read to the order its
-    widths identify (`law_drops`, `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one moving it
-    both ways, one whose coefficient is not derived (each with its `Reach.why`), both directions, or (unmixed) laws of
-    different powers leave it undetermined."""
+    widths identify (`law_drops`, `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one whose
+    count moves with the width (`Crossover.slope`), one moving it both ways, one whose coefficient is not derived (each
+    with its `Reach.why`), both directions, or (unmixed) laws of different powers leave it undetermined."""
     if not reached:
         return None, None, (), None, False
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
@@ -902,6 +902,10 @@ def row_law(reached) -> tuple:
     if both_ways:
         return (None, None, (), "crossovers give its slope no one-sided reading along width: " + "; ".join(both_ways),
                 False)
+    moving = [str(r.crossover) for r in reached if not r.crossover.slope]
+    if moving:
+        return None, None, (), ("its crossovers' counts move with the width (`Crossover.slope`), so their drops are "
+                                "not derived: " + "; ".join(moving)), False
     underived = [f"{r.crossover} ({r.why})" for r in reached if r.coefficient is None]
     if underived:
         return None, None, (), ("its coefficient on these crossovers' claims is not derived, so neither is its law: "

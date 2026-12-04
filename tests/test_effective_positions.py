@@ -681,7 +681,7 @@ def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
         read = _read(kind)
         assert _refused(kind) is None and read.span is None and read.limit and read.value == 128
     assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
-    assert _read("drawn").span == (0.0, 1.0)
+    assert _read("drawn").limit and _read("drawn").bracket == (0.0, 1.0)      # a random gain: past the sign law
 
 
 def test_refused_reads_a_gains_effective_init_and_a_random_ones_independence():

@@ -68,7 +68,8 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`)."""
+    before which are crossed (`crossed_by`); ``slope``: whether its terms' law gives the local slope near it
+    (`min_ratio`; False: a law whose count moves with the ratio certifies only the crossing)."""
     tensor: str
     quantity: str
     axis: str
@@ -86,6 +87,7 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
+    slope: bool = True
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -103,6 +105,8 @@ class Crossover:
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
                                  "undetermined), with a constant where determined, conservative unless exact")
+        if not self.slope and self.span is None:
+            raise ValueError(f"{self.tensor} {self.quantity}: only a law's step-one crossover leaves its slope open")
 
     @property
     def exact(self) -> bool:
@@ -132,14 +136,16 @@ class Crossover:
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
-        (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
-        within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
-        it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
+        (None: the crossover or its slope, `slope`, is unknown): 0 for a "below" one (it bounds the ratio from above,
+        `max_ratio`) or a gap within ``tolerance``; the crossover itself for alternatives (a max or min: past it the
+        leading term is all of it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
         gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
         if self.kind == "alternatives" or self.crossover is None:
             return self.crossover
+        if not self.slope:
+            return None
         if gap < 0:
             raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
                              "leading one has no minimum ratio")
