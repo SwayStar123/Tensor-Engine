@@ -13,7 +13,7 @@ from tests.plants import Plant
 def _unseen(wrapped: bool = False, tf32: bool = False) -> str | None:
     """Why a forward of one matmul (on a wrapper subclass; with TF32 taken as on) leaves some use unseen."""
     x = torch.randn(2, 2)
-    with mock.patch.object(observed, "_tf32", lambda device: tf32), observed._Uses() as uses:
+    with mock.patch.object(observed, "_reduced", lambda device: tf32), observed._Uses() as uses:
         (TwoTensor(x, x) if wrapped else x) @ x
     return uses.unseen()
 

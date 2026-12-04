@@ -303,15 +303,21 @@ def test_the_premises_phase_refuses_to_overwrite_an_unreadable_or_foreign_config
 
 def test_the_premises_phase_refuses_a_kept_config_its_gate_refuses(tmp_path, monkeypatch):
     """A kept premise run's file with its one-step controls changed (tokens 0) keeps its name and recipe, so it was
-    listed though its trainer refuses it: the file listed is authorized, not the config generated."""
+    listed though its trainer refuses it: the file listed is authorized, not the config generated, and every stage's
+    before any task list is written."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     (tmp_path / "data").mkdir()
-    argv = ["--variant", "small", "--stage", "smoke", "--phase", "premises"]
+    argv = ["--variant", "small", "--stage", "bench", "smoke", "--phase", "premises"]
     sweep.main(argv)
+    lists = sorted((tmp_path / "configs" / "small").glob("*.list"))
+    assert {p.name.split("-")[0] for p in lists} == {"bench", "smoke"}
+    for p in lists:
+        p.unlink()
     path = sorted((tmp_path / "configs" / "small" / "smoke").glob("*.json"))[0]
     path.write_text(json.dumps({**json.loads(path.read_text()), "tokens": 0}))
     with pytest.raises(SystemExit, match=f"{path}: .* is no one-step premise run"):
         sweep.main(argv)
+    assert not list((tmp_path / "configs" / "small").glob("*.list"))
 
 
 def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):

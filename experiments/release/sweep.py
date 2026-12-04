@@ -1427,22 +1427,19 @@ def main(argv=None):
     from . import gates    # the gate table imports this module
     calibration_path, shapes = calibration(root)
     authorize = gates.authorizer(root)
+    lists = []    # each stage's (directory, [(file, config, the config its file keeps)]), all checked before any write
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, root / "runs")
         if refusal := next(filter(None, map(authorize, configs)), None):
             sys.exit(f"no {stage} {a.phase} task list: {refusal}")
+        out = root / "configs" / a.variant / stage
+        runs = []
         for c in configs:
             calibrated = shapes is not None and c["stage"] in CALIBRATED_STAGES
             print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
-        out = root / "configs" / a.variant / stage
-        out.mkdir(parents=True, exist_ok=True)
-        groups = {}
-        for c in configs:
             path = out / f"{c['name']}.json"
-            if not path.exists():
-                path.write_text(json.dumps(c, indent=2) + "\n")
             try:    # a premise run's file: whichever run reading its evidence came first
-                kept = json.loads(path.read_text())
+                kept = json.loads(path.read_text()) if path.exists() else c
                 same = kept == c or kept["name"] == run_name(kept) == c["name"] and kept["recipe"] == recipe_id(kept)
             except (ValueError, KeyError, TypeError):
                 same = False
@@ -1450,13 +1447,20 @@ def main(argv=None):
                 raise RuntimeError(f"refusing to overwrite different config: {path}")
             if kept != c and (refusal := authorize(kept)):    # the file the task list runs, not ``c``
                 sys.exit(f"no {stage} {a.phase} task list: {path}: {refusal}")
+            runs.append((path, c, kept))
+        lists.append((stage, out, runs))
+    for stage, out, runs in lists:
+        out.mkdir(parents=True, exist_ok=True)
+        groups = {}
+        for path, c, kept in runs:
+            if not path.exists():
+                path.write_text(json.dumps(c, indent=2) + "\n")
             groups.setdefault(kept["nodes"], []).append(str(path.resolve()))
         for nodes, paths in groups.items():
             (out.parent / f"{stage}-{a.phase}-n{nodes}.list").write_text(
                 "\n".join(paths) + "\n"
             )
-        print(f"wrote {len(configs)} runs")
-
+        print(f"wrote {len(runs)} runs")
 
 if __name__ == "__main__":
     main()
