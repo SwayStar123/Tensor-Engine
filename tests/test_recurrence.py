@@ -1186,14 +1186,16 @@ def test_a_lerp_weight_over_every_axis_at_one_position_is_one_use(weight):
     assert ["w" in carriers for carriers in _use_sum_carriers(g)] == [weight != "every axis"] * 3
 
 
-@pytest.mark.parametrize("site", ["canonical", "permuted", "expanded", "stored as one", "offset rows", "detached"])
+@pytest.mark.parametrize("site", ["canonical", "permuted", "expanded", "stored as one", "offset rows", "zeroed rows",
+                                  "detached"])
 def test_one_use_is_read_from_the_executed_site(site, monkeypatch):
     """One position, d of extent 2, a weight over d: canonical, each feature reads its own stored entry, one use. Each
     other site applies a stored entry twice per example and states the premise: a (d, 1, batch) layout (as a permute
     leaves it) broadcasts the weight over the trailing batch axis; an expanded one-entry storage (the frontend's
     `ParameterMap` of ``w.expand(2)``) or a one-entry storage override (``parameter_shape``) aliases both features to
-    one entry; an offset by a (2, 1) table (rows 0 and -2) broadcasts its canonical (B, 1, d) input to (B, 2, d); a
-    gain whose run detaches its weight has a zero Jacobian, which reaches nothing and certifies nothing."""
+    one entry; an offset by a (2, 1) table (rows 0 and -2) broadcasts its canonical (B, 1, d) input to (B, 2, d), also
+    when a relu zeroes the second row (rows 0 and -1e6), whose executed operand alone hides the use; a gain whose run
+    detaches its weight has a zero Jacobian, which reaches nothing and certifies nothing."""
     from tensor_engine.buffers import BufferFamily
     from tensor_engine.frontend import ParameterMap
     from tensor_engine.primitives.gain import Gain
@@ -1202,12 +1204,15 @@ def test_one_use_is_read_from_the_executed_site(site, monkeypatch):
     a, b = (g.input(name, (d,), encoding="dense") for name in "ab")
     for t in (a, b):
         t.layout = (d, 1, "batch") if site == "permuted" else ("batch", 1, d)
-    if site == "offset rows":
-        rows = BufferFamily("two fixed rows", lambda op, ctx: torch.tensor([[0.0], [-2.0]]))
+    if site in ("offset rows", "zeroed rows"):
+        second = -2.0 if site == "offset rows" else -1e6
+        rows = BufferFamily("two fixed rows", lambda op, ctx: torch.tensor([[0.0], [second]]))
         a = g.offset(a, "shifted", buffer="rows", family=rows, physical_rank=2)
+    if site == "zeroed rows":
+        a = g.act(a, "relu", "zeroed")
     if site == "detached":
         monkeypatch.setattr(Gain, "run", lambda self, op, xs, w, ctx: xs[0] * w.detach())
-    if site in ("expanded", "offset rows", "detached"):
+    if site in ("expanded", "offset rows", "zeroed rows", "detached"):
         y = g.gain(a, "y", (d,), "w")
     else:
         y = g.lerp(a, b, "y", "w", dims=(d,))

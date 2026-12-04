@@ -59,7 +59,6 @@ from fractions import Fraction
 from typing import NamedTuple
 
 import copy
-import functools
 import itertools
 import math
 from functools import cache, cached_property, reduce, wraps
@@ -4457,7 +4456,7 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
     result: dict[str, tuple[Stated, ...]] = {}
     from .executed_uses import applied_once      # cycle: the executor imports solve
     readers = Counter(op.param.name for op in graph.ops if op.param is not None)
-    executed_once = functools.cache(lambda: rule_memo.once(("applied once", graph), graph, lambda: applied_once(graph)))
+    executed_once = cache(lambda: rule_memo.once(("applied once", graph), graph, lambda: applied_once(graph)))
     for op in graph.ops:
         if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
                 or d.grad.get(op.output.name) is None):
