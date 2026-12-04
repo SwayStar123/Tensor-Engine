@@ -383,9 +383,9 @@ class Derivation(DesiderataReport):
     # `_buffer_issues` and gradient rules' checks
     violations: tuple[Violation, ...] = ()
     # (quantity, name) -> the crossovers its exponent rests on (`_crossovers`: a closure that over-includes;
-    # `crossover_reach` keeps the rows each one moves, with its direction); a gradient row's: the floored divisors'
-    # only; a "param" row's: those, its gradient rule's own (`_param_crossovers`), and those of the other gradient
-    # scale's its eps is sized at
+    # `crossover_reach` keeps the rows each one moves, with its direction); a gradient row's: the backward claims'
+    # only (`crossover.BACKWARD`); a "param" row's: those, its gradient rule's own (`_param_crossovers`), and those of
+    # the other gradient scale's its eps is sized at
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
@@ -3658,17 +3658,13 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     sizes, regimes, _ = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
-    imported = {}
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
             if crossed := other.crossovers.get(("param", name)):     # the other reading's parameter row
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-                imported["param", name] = tuple(c for c in crossed if c.claim in crossover.BACKWARD)
-    # its backward claims carried on to the change rows of the steps sized by a gradient, as `_use_crossovers` does
-    for key, found in rests_on(d.graph, imported, d.assumptions, d.gradient_sized).items():
-        d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
+    d.crossovers = carry_backward(d.graph, d.crossovers, d.assumptions, d.gradient_sized)
     found = [name for name, size in sizes.items() if size is None]
     if not found:
         return found
@@ -4322,13 +4318,22 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
-    backward = {key: kept for key, found in d.crossovers.items()
-                if (kept := tuple(c for c in found if c.claim in crossover.BACKWARD))}
     d.gradient_sized = frozenset(name for name, p in d.graph.params.items()
                                  if p.trainable and _gradient_sized(d, optimizer, geometry, name))
-    for key, found in rests_on(d.graph, backward, d.assumptions, d.gradient_sized).items():
-        d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
+    d.crossovers = carry_backward(d.graph, d.crossovers, d.assumptions, d.gradient_sized)
     return {name: reading.stated for name, reading in readings.items()}
+
+
+def carry_backward(graph: Graph, crossovers: dict, assumptions: Assumptions, gradient_sized: Collection[str]) -> dict:
+    """``crossovers`` with their backward claims (`crossover.BACKWARD`) re-closed (`rests_on`) through the steps
+    sized by a gradient, whose change rows read their parameter's row: what a row's readings rest on, directly or
+    through another row, wherever its rows are re-read (`validate.held_reading`)."""
+    backward = {key: kept for key, found in crossovers.items()
+                if (kept := tuple(c for c in found if c.claim in crossover.BACKWARD))}
+    out = dict(crossovers)
+    for key, found in rests_on(graph, backward, assumptions, gradient_sized).items():
+        out[key] = _union(out.get(key, ()), found)
+    return out
 
 
 def step_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:

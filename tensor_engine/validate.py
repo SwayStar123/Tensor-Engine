@@ -85,7 +85,7 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
+from .solve import (EARLIEST_DEPTH, Derivation, carry_backward, EpsReading, derive_for, eps_params, evaluate_resolved,
                     executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
@@ -2199,9 +2199,11 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
+    # what still rests on a backward claim after the re-read, through the steps sized by the free parameter rows
+    crossovers = carry_backward(d.graph, changes("crossovers"), d.assumptions, d.gradient_sized)
     return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta,
                    unattained_delta=held.unattained_delta, own=held.own,
-                   streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
+                   streams=held.streams, unsound=changes("unsound"), crossovers=crossovers,
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated), reach={},
                    scales=d.scales if scales is None else scales)
@@ -2497,15 +2499,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
-        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
-                     + (own_crossed if quantity == "own" else [])
-                     + (eps_crossed[name] if quantity == "damped" else []))
+        crossings = list(dict.fromkeys([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
+                                       + (own_crossed if quantity == "own" else [])
+                                       + (eps_crossed[name] + list(eps_sized_crossings(derived, name, axis, ratios))
+                                          if quantity == "damped" else [])))
         if crossings:
-            checks.append(undetermined(
-                f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
-                + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
-                    f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings)),
-                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings)))
+            checks.append(undetermined(crossed_why(crossings, d, ratios), unresolved=frozenset({Unresolved.CROSSOVER}),
+                                       crossings=tuple(crossings)))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(undetermined(change_unread))
@@ -3652,7 +3652,8 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     """Each stepped parameter's emitted eps against ``optimizer``'s eps law (`calculus.Optimizer.eps`) read at the
     gradient this pass measured (its "param" check, compared with ``compared``'s reading: `gradient_reading`): a wrong
     emitted eps or gradient fires it, the law itself is not executed. An eps sized at a gradient scaling otherwise
-    along the axis (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
+    along the axis (`ParamResult.eps_gradient`) is only bounded by it, and one sized at a crossed gradient is
+    undetermined (`eps_sized_crossings`). Then the eps left unchecked, with why."""
     out, skipped = [], {}
     for c in checks:
         rule = rules.get(c.name)
@@ -3663,6 +3664,10 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
             continue
         if c.undetermined is not None:
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
+            continue
+        if crossings := eps_sized_crossings(d, c.name, axis, ratios):
+            out.append(Check("eps", c.name, math.nan, math.nan, undetermined=crossed_why(crossings, d, ratios),
+                             unresolved=frozenset({Unresolved.CROSSOVER}), crossings=crossings))
             continue
         r, first = d.params[c.name], compared[c.name].grad
 
@@ -3688,6 +3693,20 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
         out.append(Check("eps", c.name, engine_slope(rule.eps, axis, ratios), tracking + rate * c.error,
                          abs(rate) * c.se, c.seeds, bound, stated=c.stated, share=c.share, pooled=c.pooled))
     return out, skipped
+
+
+def eps_sized_crossings(d: Derivation, name: str, axis: str, ratios) -> tuple:
+    """The crossovers along ``axis`` over ``ratios`` that the gradient ``name``'s eps is sized at rests on: its
+    parameter row (`Derivation.crossovers`, holding the other gradient scale's reading it is sized at,
+    `solve.size_eps`). A row reading that eps (its damped and eps rows) is decided only where there are none."""
+    return d.crossed_along(axis, ratios, step=1, tolerance=SMALL_SIZES).get(("param", name), ())
+
+
+def crossed_why(crossings, d: Derivation, ratios) -> str:
+    """Why a row measured across ``crossings`` (`Check.crossings`) is undetermined."""
+    return (f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: " + "; ".join(dict.fromkeys(
+        finite_width.unlocated(c, d) or (f"{c} under {[s.name for s in c.under]}" if c.under else str(c))
+        for c in crossings)))
 
 
 def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1,

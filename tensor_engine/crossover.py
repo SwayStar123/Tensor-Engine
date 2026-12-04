@@ -38,13 +38,14 @@ BACKWARD = (FLOORED_DIVISOR, SATURATED)
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base lr and init (unlocated): the rows resting on it are crossed. A term "
-    "∝ η^p n^gap meets its cap at n_c ∝ η^(-p/gap); past it the width exponent saturates at the cap's (the capped "
-    "magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. E.g. a fixed normed head "
-    "behind a wide projection on a trained stream: its input's relative change ∝ η √n (p = 1, gap 1/2) turns the head "
-    "by a growing angle below n_c ∝ 1/η², a capped one past it. That growth rests on dense feedback, the input's "
-    "change at Θ(1) cosine with the gradient through the projection (stated as 'readout coherence' where read); Θ(η) "
-    "coordinate motion alone does not give it (a rank-one block, repeated features).")
+    "only past their meeting, set by the base lr and init (unlocated): the rows resting on it are crossed. A "
+    "term-to-cap ratio ∝ η^p n^gap reaches 1 at n_c ∝ η^(-p/gap); past it the width exponent saturates at the "
+    "cap's (the capped magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. E.g. a "
+    "fixed normed head behind a wide projection on a trained stream: its input's relative change, the ratio to its "
+    "Θ(1) cap, ∝ η √n (p = 1, gap 1/2) turns the head by a growing angle below n_c ∝ 1/η², a capped one past it. "
+    "That growth rests on dense feedback, the input's change at Θ(1) cosine with the gradient through the projection "
+    "(stated as 'readout coherence' where read); Θ(η) coordinate motion alone does not give it (a rank-one block, "
+    "repeated features).")
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
