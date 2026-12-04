@@ -35,8 +35,7 @@ from tensor_engine.graph import POSITION_INDEX, IdMap
 from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
-from tensor_engine.primitives.act import Act
-from tensor_engine.primitives.base import Moments, UnsupportedFirstStepError
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.dropout import Dropout, drop_path
 from tensor_engine.rulelang import MaxOf, Var, lean
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
@@ -479,16 +478,13 @@ def _dense_mlp():
     return _model(g, {"in": 4, "out": 3})
 
 
+def _attended_probabilities():
+    """The unit-gauge model of an attend whose values are probabilities (a NaN predicted RMS)."""
+    from tests.test_init_along import _model as init_model
+    return init_model("attended_probabilities", True)
+
+
 @cache
-def _nan_unit_constant(nan: bool):
-    """The MLP's unit-constant pass, its activations predicted NaN (``nan``; no builder graph reaches it: an activation
-    of probabilities refuses its NaN input first)."""
-    if not nan:
-        return _mlp_model().predicted_rms(4, make_unit=True)
-    with mock.patch.object(Act, "predict", lambda self, op, xs, ctx: Moments(math.nan, 0.0)):
-        return _mlp_model().predicted_rms(4, make_unit=True)
-
-
 def _tied_heads():
     from tests.test_executor import _BASE, _normed, _refusal, _tied_head
     return (_refusal(_tied_head(_normed), _BASE)[1],
@@ -514,7 +510,8 @@ TORCH_MODEL = {
               raises=DerivationError),
         Plant(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), lambda: _mlp_model().predicted_rms(4),
               raises=DerivationError),
-        Plant(lambda: _nan_unit_constant(True), lambda: _nan_unit_constant(False), raises=DerivationError)),
+        Plant(_attended_probabilities, lambda: _mlp_model().predicted_rms(4, make_unit=True),
+              raises=DerivationError)),
     "tensor_engine.torch_model:loss_fn": guards(
         lambda targets: loss_fn([torch.zeros(2, 3, 4)], targets), (torch.zeros(2, 3, dtype=torch.long),),
         [(torch.zeros(2, 4, dtype=torch.long),)]),

@@ -261,7 +261,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
   - **O20 Init moments along fixed axes.** `predict` carries `along.Along`; what no rule derives is refused or stated
-    (`tests/test_init_along.py`). DeepSeek's unit gauge stays refused ('unit gauge refusals', findings 2026-12-02) at:
+    (`tests/test_init_along.py`), but for the readings of (d) left as on master. DeepSeek's unit gauge stays refused
+    ('unit gauge refusals', findings 2026-12-02) at:
     (a) top-k `keymask`, its selector reading the scores' keys: exact where one score operand is a fresh normed
     rotation-invariant draw the selector does not read and the other is normed; no rule decides it.
     (b) `attend` over a shared K = V head: a 1-D quadrature under i.i.d. uniform keys; not derived for selected keys,
@@ -274,8 +275,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`GAUSSIAN_INPUT`, `JOINTLY_GAUSSIAN`), a route's weights (`TYPICAL_ROUTE_WEIGHTS`), a fixed group's norm
     statistic under eps (`FIXED_GROUP_AT_MEAN`) and its first-step outputs (`FIXED_GROUP_INDEPENDENT`), a mean no rule
     derives (`UNDERIVED_MEAN`), a read's factoring (`STREAM_MOMENTS`), a Sinkhorn the quadrature does not read
-    (`UNIFORM_SINKHORN`; the quadrature has no certified bound, O17). Unstated, as on master: the first step's along
-    where no rule derives one (independent where every input's is), and `Bias.first_step`'s draw read zero-mean.
+    (`UNIFORM_SINKHORN`; the quadrature has no certified bound, O17). Unstated, as on master: a `residual`'s,
+    `score_bias`'s and constant bias's sum (the means' cross term read zero), the first step's along where no rule
+    derives one (independent where every input's is), `Bias.first_step`'s draw read zero-mean. An activation of
+    probabilities (a NaN RMS) raises `ValueError`, not a refusal, as on master.
     (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
     (`rescaling.absorbed`): traced mHC modules and Kimi K3 refuse there under the unit gauge, as on master;
     `GraphModel(unit=True)` executes them.

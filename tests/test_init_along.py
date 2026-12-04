@@ -18,7 +18,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import norm, of
-from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN, Act
+from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN
 from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -268,6 +268,16 @@ def _uncentred_act() -> Graph:
     return g
 
 
+def _attended_probabilities() -> Graph:
+    """An attend whose scores and values are softmaxes of fresh maps."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    attended = g.attend(g.softmax(g.linear(x, d, "W_p"), "p"), g.softmax(g.linear(x, d, "W_q"), "q"), "attended")
+    g.loss(g.linear(attended, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _fixed_norm(kind: str, eps: float) -> Graph:
     """A norm of ``kind`` ("clamp": a clamped l2 one) with ``eps`` over the fixed n of a fresh map's entries."""
     g = Graph()
@@ -319,6 +329,7 @@ CASES = {
        for values in ("copies", "fresh")},
     "routed_single": (lambda: _routed("fresh", 1), BASE | {"k": 1}, {"width": 1.0}, {}),
     "uncentred_act": (_uncentred_act, BASE, {"width": 1.0}, {}),
+    "attended_probabilities": (_attended_probabilities, BASE, {"width": 1.0}, {}),
     **{f"unread_{kind}": (lambda kind=kind: _centred_unread(kind), BASE | {"n": 2 if kind == "paired" else 4, "one": 1},
                           {"width": 1.0}, {}) for kind in ("dropped", "paired", "shares")},
 }
@@ -517,11 +528,12 @@ def test_an_activation_of_correlated_entries_states_its_joint_gaussian_reading()
 
 def test_an_activation_of_entries_with_a_derived_nonzero_mean_reads_them_centred():
     """gelu of a sigmoid's outputs, whose nonzero mean is derived: the stated reading (`GAUSSIAN_INPUT`, centred at
-    the RMS) does not read that mean and misses the executed model."""
+    the RMS) does not read that mean and falls below the executed model (gelu is larger on the positive side)."""
     model = _model("uncentred_act", False)
     model.predicted_rms(SEQ)
     assert GAUSSIAN_INPUT in model.init_stated
-    assert ("twice", 0) in _misses("uncentred_act", False)
+    predicted, executed, _ = _misses("uncentred_act", False)[("twice", 0)]
+    assert predicted < executed
 
 
 @pytest.mark.parametrize("case", ["gated_read", "flipped_read", "linear_read", "centred_read"])
@@ -735,9 +747,9 @@ def test_a_fixed_group_s_statistic_read_at_its_mean_is_stated_where_eps_enters(k
     assert FIXED_GROUP_AT_MEAN not in growing.init_stated
 
 
-def test_a_unit_constant_of_a_nan_prediction_is_refused(monkeypatch):
-    """No builder graph reaches it (an activation of probabilities refuses its NaN input first), so the activations'
-    rule is made to predict NaN: the unit constant is refused, not left at 1."""
-    monkeypatch.setattr(Act, "predict", lambda self, op, xs, ctx: Moments(math.nan, 0.0))
-    with pytest.raises(DerivationError, match="its unit constant needs a unit-scale RMS"):
-        _model("gated_read", True)
+def test_a_unit_constant_of_a_nan_prediction_is_refused():
+    """An attend whose values are probabilities (no unit-scale RMS: NaN) has no unit constant: refused, not left at 1.
+    The mup gauge, which has no op constants, builds."""
+    with pytest.raises(DerivationError, match="attended: its unit constant needs a unit-scale RMS"):
+        _model("attended_probabilities", True)
+    assert math.isnan(_model("attended_probabilities", False).predicted_rms(SEQ)["attended"][0])

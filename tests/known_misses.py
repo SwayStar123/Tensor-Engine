@@ -669,7 +669,7 @@ MISSES += (
          "selector does not read and the keys are normed, which no rule decides) and the shared K = V attends (the "
          "selected keys' Gram and keys correlated across positions are not derived); the mHC reads and the indexer's "
          "head sums derive",
-         "todo O26 (the norms' locations) and O20 'Init moments beyond second moments along an axis'",
+         "todo O26 (the norms' locations) and O20 'Init moments along fixed axes'",
          "undetermined past crossover at width an underived ratio"),
 )
 
