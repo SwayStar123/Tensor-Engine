@@ -21,7 +21,7 @@ from typing import ClassVar, NamedTuple
 
 from scipy import integrate
 
-from . import primitives, provenance
+from . import primitives
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
@@ -33,7 +33,9 @@ from .graph import DENSE
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
-    "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
+    "conditionally Gaussian law at init (`finite_width.SignAction`), applied only to a read of a dense data input, "
+    "whose coordinates the data law is taken to make Gaussian and independent across its fan (`_limit`), at the "
+    "declared input law's certified P_eff (or "
     "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
     "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
     "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
@@ -132,10 +134,6 @@ class SignAction:
     def stated(self) -> tuple[Stated, ...]:
         return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}"))
 
-    def misses(self, graph, op, init: dict) -> str | None:
-        """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
-        return self.positions.misses(graph, op, init)
-
     @property
     def meeting(self) -> float:
         """h = V / C: the fan-in at which the two terms are equal (inf: no coherent term)."""
@@ -182,9 +180,9 @@ class Read:
     """A read's finite-width reading, a conditional prediction of step one (its ``law``'s input law and declared
     damping): the use ``tensor`` of ``param`` along ``axis``, the ``crossover`` ratios where its fan-in is the meeting,
     its ``onsets`` (fan-ins) at ``tolerance`` and each requested width, each at the ends of P_eff's interval
-    (`SignAction.ends`); ``undetermined``: why its crossover is not derived (no law where the law's premise misses it,
-    ``param`` has several uses, tied or shared, whose joint update law is not declared, or P_eff is an uncertified
-    estimate, shown as advisory)."""
+    (`SignAction.ends`); ``undetermined``: why its crossover is not derived (no law where its input is not shown
+    Gaussian at a finite width, `_limit`; ``param`` has several uses, tied or shared, whose joint update law is not
+    declared, or P_eff is an uncertified estimate, shown as advisory)."""
     param: str
     tensor: str
     axis: str
@@ -235,50 +233,46 @@ def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
     law at its declared input (``declared``: for every read, or by output name; empty: none) or carrying the hard
     crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, an input not shown Gaussian at a
-    finite width (`_limit`: the law is the width limit's), the law's premise misses it, its parameter has several uses,
-    or its P_eff is an uncertified estimate (`EffectivePositions.span` None). Refused: a name, or a single declaration,
-    no use has a law at; a P_eff above a bound its law establishes."""
+    finite width (`_limit`: the law holds only in the width limit), its parameter has several uses, or its P_eff is
+    an uncertified estimate (`EffectivePositions.span` None). Refused: a name, or a single declaration, no use has a
+    law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
-    init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
     signed = {c.tensor for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)}
     out = []
-    with provenance.memoized(init):             # the init provenance once for every read
-        for op in d.graph.ops:
-            if op.param is None or op.param.name not in d.params:
-                continue
-            given = declared.get(op.output.name) if named else declared
-            result = d.params[op.param.name]
-            transform = optimizer.transform_for(result.param, result.geometry)
-            law = None if given is None else transform.action_law(result.geometry, given, **options)
-            count = fan_in(op, d.graph)
-            if law is None or count is None:
-                if op.output.name in signed:
-                    why = ("no input law is declared for it" if given is None else
-                           f"its transform {transform.name} has no first-step law at the declared input "
-                           "(`Transform.action_law`)" if law is None else "its fan-in at the base build is unknown")
-                    out.append((op, None, count, f"crossover undetermined: {why}"))
-                continue
-            why = None
-            if (past := _limit(op)) is not None:
-                why = (f"crossover undetermined: {past}: the {law.what} {law.count:.4g} is the width limit's, with no "
-                       "finite-width bound to place a meeting at the base")
-            elif (missed := law.misses(d.graph, op, init)) is not None:
-                why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
-            elif (shared := uses[op.param.name]) > 1:
-                why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
-                       "its step sums: needs a declared joint update law across them")
-            elif law.positions.span is None:
-                error = law.positions.error
-                why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"
-                       + ("" if error is None else f", estimated error {error:.2g} on 1/P_eff")
-                       + "), with no certified interval to decide a side")
-            hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
-            if why is None and law.bounded and hard is not None and hard.base is not None and (
-                    most := law.ends[1].count) > hard.base:
-                raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {hard.base}, "
-                                      "which its input law bounds it by")
-            out.append((op, law, count, why))
+    for op in d.graph.ops:
+        if op.param is None or op.param.name not in d.params:
+            continue
+        given = declared.get(op.output.name) if named else declared
+        result = d.params[op.param.name]
+        transform = optimizer.transform_for(result.param, result.geometry)
+        law = None if given is None else transform.action_law(result.geometry, given, **options)
+        count = fan_in(op, d.graph)
+        if law is None or count is None:
+            if op.output.name in signed:
+                why = ("no input law is declared for it" if given is None else
+                       f"its transform {transform.name} has no first-step law at the declared input "
+                       "(`Transform.action_law`)" if law is None else "its fan-in at the base build is unknown")
+                out.append((op, None, count, f"crossover undetermined: {why}"))
+            continue
+        why = None
+        if (past := _limit(op)) is not None:
+            why = (f"crossover undetermined: {past}: the {law.what} {law.count:.4g} holds only in the width limit, "
+                   "with no finite-width bound to place a meeting at the base")
+        elif (shared := uses[op.param.name]) > 1:
+            why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
+                   "its step sums: needs a declared joint update law across them")
+        elif law.positions.span is None:
+            error = law.positions.error
+            why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"
+                   + ("" if error is None else f", estimated error {error:.2g} on 1/P_eff")
+                   + "), with no certified interval to decide a side")
+        hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
+        if why is None and law.bounded and hard is not None and hard.base is not None and (
+                most := law.ends[1].count) > hard.base:
+            raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {hard.base}, "
+                                  "which its input law bounds it by")
+        out.append((op, law, count, why))
     lawful = {op.output.name for op, law, *_ in out if law is not None}
     if named and (unknown := sorted(set(declared) - lawful)):
         raise DerivationError(f"declared inputs for {unknown[:3]}: no use there has a first-step law at its input "
@@ -291,11 +285,11 @@ def _laws(d, optimizer, declared, options) -> list:
 
 def _limit(op) -> str | None:
     """Why the read ``op``'s input is not shown conditionally Gaussian with coordinates independent across its fan at a
-    finite width, as `FIRST_STEP_SIGN_LAW` needs (None: a dense graph input, whose law that premise states)."""
+    finite width, as `FIRST_STEP_SIGN_LAW` needs (None: a dense data input, whose law that premise states)."""
     t = op.inputs[0] if len(op.inputs) == 1 else None
-    if t is not None and t.producer is None and t.encoding == DENSE:
+    if t is not None and t.producer is None and t.encoding == DENSE and t.origin == "data":
         return None
-    where = ("it reads several inputs" if t is None else f"its input {t.name} is a {t.encoding} graph input"
+    where = ("it reads several inputs" if t is None else f"its input {t.name} is a {t.encoding} {t.origin} input"
              if t.producer is None else f"its input is computed ({t.producer.output.name})")
     return (f"{where}, not shown Gaussian with independent coordinates at a finite width (`FIRST_STEP_SIGN_LAW`, at "
             "most in the width limit)")
@@ -535,7 +529,7 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
         return f"its branches move apart at {dict(ratios)}, which the theory leaves open"
     if any(c.span is None for c in signs):
         return ("its branches meet where the fan-in reaches the sign update's coherence crossover, pi P_eff / 2 - 1; "
-                "declare P_eff (finite_width.declare) to decide the branch")
+                "declare P_eff (finite_width.declare) to decide the branch, where the read reads a dense data input")
     counts = {fan_in(op, d.graph) for op in ops}
     rates = {None if c is None else c.size.at({axis: Fraction(1)}) for c in counts}
     if len(found) != len(signs) or len(counts) != 1 or None in rates or 0 in rates:

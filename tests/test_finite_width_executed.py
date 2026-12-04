@@ -1,10 +1,10 @@
 """P300 (8)'s finite-width law of the first sign step against the executed step on the shipped path: released models at
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
 change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
-`finite_width.SignAction`), and the shipped prediction (`effective_positions.collisions`, `finite_width.report`) on the
-reads it covers. Premise: Adam at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's
-first-step u = eps / RMS(g), eps its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on
-damped rows).
+`finite_width.SignAction`), and the collision P_eff (`effective_positions.collisions`) on the lookup reads, where the
+shipped `finite_width.report` places no meeting (their inputs are computed: the width limit's). Premise: Adam at
+`DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's first-step u = eps / RMS(g), eps
+its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on damped rows).
 
 The statistic is the per-seed paired slope gap over widths, averaged over seeds. Its null (the law exact) is measured,
 not assumed: per seed and width, NULLS `finite_width_measure.null_step` draws give the same group's executed step on
@@ -186,21 +186,19 @@ def test_the_sign_limit_check_fails_on_damped_rows():
     assert not _sign_limit({1: {0: damped}}, names)
 
 
-def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
-    """`finite_width.report` at the collision P_eff determines exactly the lookup reads; there the executed slope
-    follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
+def test_the_collision_law_fits_the_lookup_reads_where_the_shipped_report_places_nothing(crossing):
+    """`finite_width.report` at the collision P_eff places no meeting (every read's input is computed, so the law holds
+    only in the width limit); at the CPU sizes the lookup reads' executed slope still follows it (lr(n) A(n))."""
     model, _, steps = crossing
     p = collisions(BATCH, SEQ, vocab=VOCAB)
     r = _release(model)
-    reads = {x.param: x for x in report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0)
-             if x.undetermined is None}
-    assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
-    for name, read in reads.items():
-        delivered = {w.fan_in: w.step[0] for w in read.widths}
-        assert all(w.step[0] == w.step[1] for w in read.widths)
-        for predicted in (lambda s: law_change(s, p), lambda s: delivered[s.n]):
-            gap = _gap(steps, name, predicted)
-            assert abs(gap.value) <= _band(gap, 2 * len(reads)), (name, gap)
+    assert all("holds only in the width limit" in x.undetermined
+               for x in report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0))
+    names = lookup_matrices(r.traced.graph)
+    assert names and _sign_limit(steps, names)
+    for name in names:
+        gap = _gap(steps, name, lambda s: law_change(s, p))
+        assert abs(gap.value) <= _band(gap, len(names)), (name, gap)
 
 
 @pytest.mark.parametrize("wrong", ["no 1/n correction", "coherent from the base", "P_eff = uses"])

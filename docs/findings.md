@@ -378,9 +378,6 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
-- A sign read's P_eff places a finite-width meeting only where the read reads a dense graph input; on the release
-  models every read's is the width limit's, its step-one crossover undetermined. Spherical rows: J <= 1/T proved
-  (P413); an exact law for rotation-invariant reads and a T = 1 onset (P415) (findings 2026-12-04).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
@@ -644,6 +641,10 @@ before they are relied on.
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
+- A sign read's P_eff places a finite-width meeting only where the read reads a dense data input (the engine's rule,
+  `finite_width._limit`); on the release models no read's finite-width law is shown to hold. Spherical rows: J <= 1/T
+  (P413), an exact law for rotation-invariant reads and a T = 1 onset (P415), refereed proofs, not formalised
+  (findings 2026-12-04).
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
   12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
   0.4-7.2% short, neither explained nor excluded by the map-error band. No valid null for cross-condition residuals yet (findings 2026-10-22).
@@ -704,7 +705,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [No sign read's finite-width law holds on the release models; spherical rows (P413, P415)](findings_log.md#2026-12-04--no-sign-reads-finite-width-law-holds-on-the-release-models-spherical-rows-p413-p415)
+- [No sign read's finite-width law is shown on the release models; spherical rows (P413, P415)](findings_log.md#2026-12-04--no-sign-reads-finite-width-law-is-shown-on-the-release-models-spherical-rows-p413-p415)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

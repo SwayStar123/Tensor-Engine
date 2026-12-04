@@ -19,11 +19,6 @@ from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
-from .graph import ONE_HOT, Graph
-from .index_maps import position_map
-from .primitives import differs_at_init, of
-from .provenance import init_provenance, zero_params
-from .primitives.base import PARAM
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -51,31 +46,20 @@ SIGN_LAW = Stated(
 
 
 @dataclass(frozen=True)
-class IdScope:
-    """What a token-collision P_eff was computed for: a read whose input at each use is a coordinate-carrying odd map of
-    that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init (`Primitive.law`), over ``ids`` distinct ids,
-    a count fixed along every axis, at ``uses`` uses per step."""
-    ids: int
-    uses: int
-
-
-@dataclass(frozen=True)
 class EffectivePositions:
     """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
     estimate against that law's exact value (quadrature tails and step, a bracket's half-width or an approximation's
     estimate; None: not estimated); ``bracket``: certified bounds on the exact value (up to floating-point rounding)
     where computed; ``certified``: ``inverse`` is the law's own value, evaluated numerically (a quadrature of its exact
     integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample, a Poissonized
-    count), which decides nothing (`span`); ``scope``: what the law asks of a read (None: nothing, the declarer's
-    premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
-    it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
-    zero, so the action is the moving rows' law times it, its meeting theirs)."""
+    count), which decides nothing (`span`); ``bounded``: the law establishes P_eff <= the read's uses per step T
+    (`finite_width` checks it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0;
+    the others' step is zero, so the action is the moving rows' law times it, its meeting theirs)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
     bracket: tuple[float, float] | None = None
     certified: bool = True
-    scope: IdScope | None = None
     bounded: bool = False
     moving: float = 1.0
 
@@ -103,72 +87,6 @@ class EffectivePositions:
     @property
     def value(self) -> float:
         return math.inf if self.inverse == 0 else 1 / self.inverse
-
-    def misses(self, graph, op, init: dict) -> str | None:
-        """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
-        or None."""
-        if self.scope is None:
-            return None
-        lookup, why = _lookup(op, zero_params(graph, init))
-        law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
-        if why is None and law != "gaussian":
-            why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
-        elif why is None:
-            dims = lookup.inputs[0].dims
-            ids = None if any(d.base_size is None for d in dims) else math.prod(d.base_size for d in dims)
-            uses = next((c.base for c in of(op).base_counts(op, graph) if c.input == "positions"), None)
-            if grows := [d.name for d in dims if d.size.axes]:
-                why = f"its ids' count ({', '.join(grows)}) grows along an axis, so P_eff is not fixed along it"
-            elif ids is None or uses is None:
-                why = f"its {'ids' if ids is None else 'uses per step'} at the base build are unknown"
-            elif ids != self.scope.ids:
-                why = f"its lookup reads {ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
-            elif uses != self.scope.uses:
-                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
-                       "computed for: trace at, or compute it for, the run's shape")
-        return why
-
-
-def _lookup(op, zero: frozenset) -> tuple:
-    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not):
-    every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input back, each odd in its
-    one input (`Primitive.odd_slots`) and carrying its coordinates (`Primitive.carried`: a linear map starts a new
-    space, whose coordinates are correlated across the fan given its weight), not a stream and not using the read's
-    parameter, to a lookup of a one-hot graph input odd in a table that is a fresh random draw (`differs_at_init`, not
-    in the zero set ``zero``, not pretrained, no traced non-normal init: rows independent, entries i.i.d. symmetric):
-    distinct ids' inputs are centred and independent, and independent across the fan."""
-    if len(op.inputs) != 1:
-        return None, f"it reads {len(op.inputs)} inputs"
-    if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if position_map(o).rows != 1]:
-        return None, (f"{mixing[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): P_eff "
-                      "is not derived past a token-mixing op")
-    t = op.inputs[0]
-    while (producer := t.producer) is not None:
-        primitive = of(producer)
-        name = producer.output.name
-        if producer.param is not None and op.param is not None and producer.param.name == op.param.name:
-            return None, f"its input is built from its own parameter (at {name})"
-        if primitive.stream_role is not None:
-            return None, f"{name} is a residual stream's, which carries every block's writes"
-        source = producer.inputs[0] if len(producer.inputs) == 1 else None
-        if source is not None and source.producer is None and source.encoding == ONE_HOT:
-            table = producer.param
-            if table is None or PARAM not in primitive.odd_slots(producer):
-                return None, f"{name} reads ids {source.name} but is not odd in a table"
-            if (table.pretrained is not None or table.name in zero or table.init_law not in (None, "normal")
-                    or not differs_at_init(producer)):
-                return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero or constant at init, "
-                              "pretrained or of a traced non-normal init)")
-            return producer, None
-        if source is None or 0 not in primitive.odd_slots(producer):
-            return None, (f"{name} is not an odd map of one input (`Primitive.odd_slots`), so distinct ids' inputs "
-                          "need not stay centred and independent")
-        if not any(x is source for x in primitive.carried(producer)):
-            return None, (f"{name} starts a new coordinate space (`Primitive.carried`): its coordinates are "
-                          "correlated across the fan given its weight")
-        t = source
-    return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
-
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
     """A P_eff the user declares (e.g. a real-text count from a separate derivation), stated as declared: it applies to
@@ -341,8 +259,9 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     across ids, e.g. a first block reading a normalised embedding), over T = batch x seq_len uses with i.i.d. ids of
     unigram law ``tokens`` (None: uniform over ``vocab``) and Gaussian cotangents: white plus a mean shared through the
     law q of a cross-entropy readout's ``targets`` at init (`DataLaw.targets`; None: uniform, no shared mean). It
-    applies only to reads for which that holds by graph structure, at this id count and T (`IdScope`,
-    `EffectivePositions.misses`), and establishes P_eff <= T (``bounded``: 1/P_eff = (1 + a nonnegative mean) / T).
+    holds for a read whose input is that function at this id count and T (a premise, not checked: as a finite-width law
+    it holds only in the width limit past any op, `finite_width._limit`), and establishes P_eff <= T (``bounded``:
+    1/P_eff = (1 + a nonnegative mean) / T).
 
     Given occupancy counts c_v, S is the id-indicator Gram and D_v = c_v M + sigma sqrt(c_v) Z_v the summed cotangent
     of id v (M ~ N(0, beta), beta = pi2(q) - 1/V, sigma^2 = 1 - pi2(q): a uniform softmax and a Gaussian readout row
@@ -378,8 +297,8 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
     read = Stated("token-collision read",
-                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  f"Gaussian input by `Primitive.law`); stated: {cotangents}")
+                  "inputs a function of each use's id alone, Gaussian with independent coordinates; stated: "
+                  f"{cotangents}")
     bracketed = beta == 0
     if bracketed:
         upper = (1 + (total - 1) * collision) / total
@@ -408,7 +327,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
                    "lower Jensen over the other ids' energy")
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW, Stated("collision P_eff method", method))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper) if bracketed else None,
-                              total == 1 or cost <= EXACT_BUDGET, IdScope(p.size, total), bounded=True)
+                              total == 1 or cost <= EXACT_BUDGET, bounded=True)
 
 
 def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None
@@ -436,8 +355,8 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
             most += rest
             break
     read = Stated("token-collision read",
-                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the table")
+                  "inputs a function of each use's id alone, Gaussian with independent coordinates, at init; any "
+                  "cotangent law independent of the table")
     method = Stated("collision P_eff ceiling",
                     "certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = "
                     f"[{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "
@@ -446,7 +365,7 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
     bracket = (1 / total, min(most / total, 1.0))
     return EffectivePositions(sum(bracket) / 2, (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = "
                                                                f"{total} uses"), INDEPENDENT_TOKENS, SIGN_LAW, method),
-                              (bracket[1] - bracket[0]) / 2, bracket, certified=False, scope=IdScope(p.size, total),
+                              (bracket[1] - bracket[0]) / 2, bracket, certified=False,
                               bounded=True)
 
 
@@ -510,8 +429,8 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
     values = np.array(values)
     error = (SIGMAS * values.std(ddof=1) / math.sqrt(DRAWS) + max(errors)) / total
     read = Stated("token-collision read",
-                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  "Gaussian input by `Primitive.law`); stated: cotangents of a cross-entropy readout at init (uniform "
+                  "inputs a function of each use's id alone, Gaussian with independent coordinates; stated: "
+                  "cotangents of a cross-entropy readout at init (uniform "
                   f"softmax, Gaussian readout row) over {q.size} classes, targets drawn per use from a successor law "
                   f"of its id: a declared table on {head.size} ids, the other ids' (mass {tail:.6g}) the targets' "
                   "marginal minus the table's share, pooled into one law (its per-id collision r.r is at most the "
@@ -527,7 +446,7 @@ def _successor_closure(batch: int, seq_len: int, p: np.ndarray, targets, success
     return EffectivePositions(float(values.mean() / total),
                               (read, Stated("token law", f"{law}, T = {batch} x {seq_len} = {total} uses"),
                                INDEPENDENT_TOKENS, SIGN_LAW, method),
-                              float(error), certified=False, scope=IdScope(p.size, total), bounded=True)
+                              float(error), certified=False, bounded=True)
 
 
 def _exact(total: int, probs: np.ndarray, counts: np.ndarray, beta: float, white: float) -> tuple[float, float]:

@@ -5,13 +5,13 @@ from functools import cache
 
 import numpy as np
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, provenance
+from tensor_engine import ADAM, SGD, Mono, derive_for
 from tensor_engine import effective_positions as ep
 from tensor_engine import finite_width as fw
-from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, IdScope
+from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions
 from tensor_engine.errors import DerivationError
 from tests.plants import Plant, guards
-from tests.test_finite_width import SIGN, head, scoped
+from tests.test_finite_width import SIGN, head
 
 HALVES = np.full(2, 0.5)
 STILL_ROW = [[0.5, 0.5], [0.0, 0.0]]       # one id's successors given, the other's the marginal's remainder
@@ -28,24 +28,6 @@ def _derived(optimizer=ADAM, base_uses: int = 200, batch: bool = False):
     """`head` derived; ``batch``: its uses and positions grow with the batch."""
     counts = {"uses": Mono.of(batch=1), "positions": Mono.of(batch=1)} if batch else {}
     return derive_for(head(base_uses, **counts), optimizer)
-
-
-@cache
-def _scoped():
-    """`scoped`'s norm case derived, where the collision law's premise holds for W."""
-    return derive_for(scoped("norm"), ADAM)
-
-
-def _at(ids: int) -> EffectivePositions:
-    """A P_eff scoped to ``ids`` ids at the norm case's 128 uses per step."""
-    return EffectivePositions(0.01, (SIGN_LAW,), scope=IdScope(ids, 128))
-
-
-def _misses(ids: int, sign: bool = False):
-    """`misses` of a P_eff scoped to ``ids`` ids (``sign``: of its `SignAction`) for the norm case's read W."""
-    d = _scoped()
-    law = fw.SignAction(_at(ids)) if sign else _at(ids)
-    return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
 def _op(d, tensor: str = "W1"):
@@ -84,7 +66,6 @@ PLANTS = {
         EffectivePositions, (0.5, (SIGN_LAW,)),
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
-    "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
     "tensor_engine.effective_positions:_ids": guards(
         ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
     "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),
@@ -119,13 +100,13 @@ PLANTS = {
                                                         lambda: fw.SignAction(BRACKETED).ends, raises=ValueError),
     "tensor_engine.finite_width:SignAction.own": Plant(lambda: fw.SignAction(BRACKETED).own,
                                                        lambda: fw.SignAction(_p()).own, raises=ValueError),
-    "tensor_engine.finite_width:SignAction.misses": Plant(lambda: _misses(255, sign=True),
-                                                          lambda: _misses(256, sign=True)),
     "tensor_engine.finite_width:_laws": tuple(
         Plant(fault, lambda: fw._laws(_derived(), ADAM, _p(), SIGN), raises=DerivationError) for fault in (
             lambda: fw._laws(_derived(), ADAM, _p(201.0, bounded=True), SIGN),     # P_eff above its law's bound
             lambda: fw._laws(_derived(), ADAM, {"x": _p()}, SIGN),                 # a name no use with a law has
             lambda: fw._laws(_derived(SGD), SGD, _p(), {}))),                      # no use has a law
+    "tensor_engine.finite_width:_limit": Plant(lambda: fw._limit(_op(_derived(), "W1+head")),
+                                               lambda: fw._limit(_op(_derived()))),
     "tensor_engine.finite_width:_check": Plant(lambda: _checked(1), lambda: _checked(200), raises=DerivationError),
     "tensor_engine.finite_width:_unread": Plant(lambda: _unread("batch"), lambda: _unread("width")),
     "tensor_engine.finite_width:_along": Plant(lambda: _along("batch"), lambda: _along("width")),

@@ -107,8 +107,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
   `report` done (findings 2026-11-23). Open:
   - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
-  - A joint input / cotangent law past a token-mixing op (`wo`, deeper blocks: crossover undetermined now; the
-    collision count applies only where the read's input is an odd position-wise map of one token lookup), and a joint
+  - A finite-width law for reads of a computed input (every release read: crossover undetermined now, findings
+    2026-12-04), a joint input / cotangent law past a token-mixing op (`wo`, deeper blocks), and a joint
     update law for tied / shared parameters: the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the
     head 2.3x too high (findings 2026-11-23).
     Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
@@ -363,7 +363,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - No sign read's finite-width law holds on the release models (findings 2026-12-04): the step-one change rows wait
+  - No sign read's finite-width law is shown on the release models (findings 2026-12-04): the step-one change rows wait
     on a law with its premises stated per row (the T = 1 probe and T = 2 score rows, P415).
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).

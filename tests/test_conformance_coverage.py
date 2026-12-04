@@ -717,26 +717,25 @@ def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided()
 
 
 class _Narrow(nn.Module):
-    """A down-projection whose fan-in, width / 2 / granularity, crosses the two axes: its lr is the envelope
+    """A down-projection of dense data features whose fan-in, width / 2 / granularity, crosses the two axes (a read
+    whose first-step law can place a meeting, `finite_width._limit`): its lr is the envelope
     min(granularity^(1/2) n^(-1/2), granularity n^-1) (the incoherent and coherent sign-update branches)."""
 
     def __init__(self, width=64, granularity=1):
         super().__init__()
         self.embed = nn.Embedding(256, width)
         self.norm = nn.RMSNorm(width)
-        self.up = nn.Linear(width, width // 2 // granularity, bias=False)
         self.down = nn.Linear(width // 2 // granularity, width, bias=False)
         self.head = nn.Linear(width, 256, bias=False)
 
-    def forward(self, idx):
-        h = self.embed(idx)
-        return self.head(h + self.down(torch.relu(self.up(self.norm(h)))))
+    def forward(self, idx, x):
+        return self.head(self.norm(self.embed(idx) + self.down(x)))
 
 
 @cache
 def _narrow():
-    example = lambda model: (torch.randint(0, 256, (2, 32)),)  # noqa: E731
-    traced = trace(_Narrow, example, None, {"idx": "BT"}, axes={"width": (64, 128), "granularity": (1, 2)})
+    example = lambda model: (torch.randint(0, 256, (2, 32)), torch.randn(2, 32, model.down.in_features))  # noqa: E731
+    traced = trace(_Narrow, example, None, {"idx": "BT", "x": "BTF"}, axes={"width": (64, 128), "granularity": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     return example, traced, d, parameterize(d, ADAM)
 

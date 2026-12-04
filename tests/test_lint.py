@@ -1480,16 +1480,38 @@ def test_an_omitted_axis_is_read_at_its_base():
     assert _finite_width(traced, scale={"seq": 16, "width": 8}) == _finite_width(traced, scale={"width": 8})
 
 
+class WideIn(nn.Module):
+    """A readout of width dense data features: its read's first-step law can place a meeting (`finite_width._limit`)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.a(x)
+
+
 def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
-    traced = _mlp_trace(256)
+    traced = trace(WideIn, lambda model: (torch.randn(256, model.a.in_features),), widths=(8, 16), layouts={"x": "BF"})
     declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
                                     damping=0.0)
     found = _finite_width(traced, derivation=declared, scale={"width": 64})
-    assert [f.params for f in found] == [("b.weight",)]
+    assert [f.params for f in found] == [("a.weight",)]
     assert "a conditional step-one prediction" in found[0].scaling
     assert "first-step sign action law" in {a.name for a in found[0].assumes}
     assert "the hard count only bounds it" not in found[0].fix
     assert found[0].reason.endswith("(width 8x the base): the base and the target lie before it")      # exact: surely
+
+
+def test_a_declared_input_law_past_a_computed_input_places_no_crossover():
+    """`b.weight` reads relu(a x), not shown Gaussian at a finite width: the declared law places no meeting, so its
+    base and target only may lie before it."""
+    traced = _mlp_trace(256)
+    declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
+                                    damping=0.0)
+    (found,) = _finite_width(traced, derivation=declared, scale={"width": 64})
+    assert found.params == ("b.weight",) and "from an undetermined fan-in" in found.reason
+    assert found.reason.endswith("the base and the target may lie before it")
 
 
 def test_scale_on_a_graph_is_refused():

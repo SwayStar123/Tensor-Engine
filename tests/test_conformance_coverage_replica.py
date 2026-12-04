@@ -3,21 +3,18 @@ parameter (its coverage reads take ~25 min), each on the run's one width conform
 on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they
 assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
 the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why
-(`_gate`, `Cell.lost`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
-from the run past its meeting, where its derived P_eff decides the branch."""
+(`_gate`, `Cell.lost`; a planted miss shows the gate fires). No read's meeting is placed: every replica sign read's
+input is computed, so its P_eff holds only in the width limit (`finite_width._limit`) and the routed down-projections'
+lr stays open."""
 import dataclasses
-import functools
 import math
-from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, finite_width
-from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
-from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.effective_positions import declared as declared_positions
-from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
+from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DIGEST, conformance, declared, derived, digest
 from tests.known_misses import listed
@@ -26,30 +23,8 @@ pytestmark = pytest.mark.release
 PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
-# the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
-MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
-# what the dense reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and depth
-# do not establish
-PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
-            "which the replica does not establish")
-
-
-@functools.cache
-def _meetings() -> tuple[float, tuple]:
-    """The width ratio past every sign read's declared meeting (`finite_width.report`), and the ratios from it."""
-    traced, derivation, _ = derived()
-    ends = [r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
-                                                        DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
-    assert ends and all(map(math.isfinite, ends)), ends
-    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends))
-
-
-def _past_every_meeting(result) -> str:
-    """The width ratios that would sit past every sign read's meeting against the run's, for a coverage-lost reason."""
-    at, needed = _meetings()
-    measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
-    return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
-            f"{needed}, beyond {MEMORY_CAP}; {PREMISES}")
+# why a row lost across a sign crossover is not measured past it: no read's meeting is placed
+UNPLACED = "no sign read's meeting is placed: every replica read's P_eff holds only in the width limit (todo O21)"
 
 
 def _gate(name: str, cells, result) -> list[str]:
@@ -61,7 +36,7 @@ def _gate(name: str, cells, result) -> list[str]:
                 if n == name and coefficient not in cells[name]]
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
-        lost = [f"coverage lost: {check} ({kind.value}) outside the measurable widths: {_past_every_meeting(result)}"
+        lost = [f"coverage lost: {check} ({kind.value}) outside the measurable widths: {UNPLACED}"
                 for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
             problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
@@ -157,13 +132,10 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
     cells = coverage(declared(), {name: rules[name]}, result, ("width",))
     problems = _gate(name, cells, result)
     assert not problems, "\n".join(problems)
-    if name in W_DOWN:     # measured past its meeting, on the asymptotic branch its derived P_eff decides
-        reason = cells[name]["lr"]["width"].reason
-        assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
-        (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
-                     ("update", name))
-        assert update.undetermined is None and math.isfinite(update.engine), update     # a decided numerical check
-        assert {BALANCED_EXPOSURE, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(update.stated), update.stated
+    if name in W_DOWN:     # no meeting placed: its lr stays open, no run past it
+        cell = cells[name]["lr"]["width"]
+        assert cell.status is Outcome.UNDETERMINED and any(f"{name}'s lr is open" in c for c in cell.checks), cell
+        assert not result.past
 
 
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):
@@ -181,37 +153,16 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance
     assert any(p.startswith(f"unlisted miss: {target.name} ") for p in _gate(target.name, cells, result))
 
 
-def test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch():
-    """Undeclared, each routed down-projection's lr envelope is open along width, naming the P_eff declaration that
-    places its sign-coherence crossover; at a declared P_eff (`finite_width.declare`) both width builds sit on the side
-    `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
+def test_a_declared_p_eff_leaves_the_routed_down_projections_lr_branch_open():
+    """Each routed down-projection reads a computed input, so a declared P_eff places no meeting there
+    (`finite_width._limit`): `finite_width.report` gives no side, and its lr envelope stays open, declared or not."""
     _, derivation, rules = derived()
     positions = declared_positions(16.0, "a test's declared P_eff")
-    sides = {r.param: {w.side for w in r.widths}
-             for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
+    reads = {r.param: r for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
     declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)
     ratios = {"width": 2, "depth": 2, "experts": 1, "granularity": 1}     # the measured build over the traced base
     for name in W_DOWN:
-        what, lr = f"{name}.lr", rules[name].lr
-        chosen, why = finite_width.branch(derivation, name, lr, ratios, "width", what)
-        assert chosen is None and "declare P_eff (finite_width.declare)" in why
-        (side,) = sides[name]
-        chosen, why = finite_width.branch(declared_d, name, lr, ratios, "width", what)
-        ray = {"width": Fraction(1 if side == finite_width.AFTER else -1)}
-        assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why and "declared positions law" in why
-
-
-
-def test_the_derived_p_eff_puts_the_width_sweep_across_the_routed_down_projections_crossover():
-    """The routed down-projections' P_eff from the replica's own counts (`tests.coverage_replica.declared`) places
-    their sign-coherence meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures
-    past it, from the first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
-    from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios
-    traced, _, rules = derived()
-    held = {"depth": 2, "experts": 1, "granularity": 1}
-    for name in W_DOWN:
-        at = finite_width.past(declared(), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
-        assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
-        beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared(), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
-                                   f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None
+        assert not reads[name].widths and "holds only in the width limit" in reads[name].undetermined
+        for d in (derivation, declared_d, declared()):
+            assert finite_width.branch(d, name, rules[name].lr, ratios, "width", f"{name}.lr")[0] is None
+        assert finite_width.past(declared(), name, rules[name].lr, ratios, "width", f"{name}.lr") is None

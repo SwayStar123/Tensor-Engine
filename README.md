@@ -527,11 +527,10 @@ sign limit, where the action's slope is 3/4), P_eff the effective position count
 token collisions, a declared value, init kernels, a Gaussian law; for a lookup read at init, `ceiling`'s
 cotangent-free bracket [1/T, E c_max / T]). Step one's action follows the derived lr exponent
 within a tolerance from that tolerance's onset (P300 (14), `SignAction.onsets`). P_eff and h do not determine the width
-drift of the loss-optimal lr (a referee's two-group toy on its plateau has a drifting optimum). Predictions cover lookup
-reads (the collision count, only where the read's input is an odd position-wise map of one token lookup, at the id
-count and T it was computed for) and reads given a caller-supplied input law; every other sign read (no law declared
-or derived for it, mixed inputs, a parameter with several uses) and every axis along which P_eff is not fixed has an
-undetermined step-one crossover.
+drift of the loss-optimal lr (a referee's two-group toy on its plateau has a drifting optimum). Predictions cover only
+reads of a dense data input given an input law (the sign law's Gaussian premise is then the data's); every other sign
+read (a computed input, where any law holds only in the width limit, no law, a parameter with several uses) and every
+axis along which P_eff is not fixed or the fan-in does not grow has an undetermined step-one crossover.
 `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined
 (an uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is

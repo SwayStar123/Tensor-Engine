@@ -3,18 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — No sign read's finite-width law holds on the release models; spherical rows (P413, P415)
+## 2026-12-04 — No sign read's finite-width law is shown on the release models; spherical rows (P413, P415)
 
 `finite_width.counted` gave every sign read P_eff = T at a finite width. The sign law (P300 (8)) needs the read's input
-conditionally Gaussian with coordinates independent across its fan, which no release read's input is: two distinct
-Gaussian rows through RMSNorm at eps 0, fan 2, cotangent (1, 1) give A^2 = 2 (quadrature), the law at P_eff = T = 2
-gives 2 + 2/pi. Eleven rounds of structural certificates (fresh linear maps, stored entries, norm balls, views) each
-had a counterexample (copies the trace does not show, fp16 casts, shrinking axes). So a sign read's law decides a
-finite-width meeting only where it reads a dense graph input (the premise is then the data's, stated); every other
+conditionally Gaussian with coordinates independent across its fan, which no release read's input is shown to be: two
+distinct Gaussian rows through RMSNorm at eps 0, fan 2, cotangent (1, 1) give A^2 = 2 (quadrature), the law at
+P_eff = T = 2 gives 2 + 2/pi. Eleven rounds of structural certificates (fresh linear maps, stored entries, norm
+balls, views) each had a counterexample (copies the trace does not show, fp16 casts, shrinking axes). So a sign read's law decides a
+finite-width meeting only where it reads a dense data input (the premise is then the data's, stated); every other
 read's P_eff is the width limit's, its step-one crossover undetermined with why (`finite_width._limit`).
-Mathematics (refereed by independent subagents and checked by Monte Carlo, not formalised; no engine code): T distinct rows uniform on the
-sqrt(n)-sphere, cotangents d, J = 1/P_eff.
-- P413: under white cotangents A^2 = n[1 + (2/pi)(n - 1)J] and J <= 1/T (Chebyshev-sum lemma), proved;
+Mathematics (refereed proofs by independent subagents and Monte Carlo, not formalised; no engine code): T distinct
+rows uniform on the sqrt(n)-sphere, cotangents d, J = 1/P_eff.
+- P413: under white cotangents A^2 = n[1 + (2/pi)(n - 1)J] and J <= 1/T (Chebyshev-sum lemma), refereed;
   J >= (n/(n + 2))/T conjectured there. Fixed d = (1, 1) at n = T = 2 gives J = 0.
 - P415, claim 1 (exact, any n, T): for a rotation-invariant joint law of (X, d), A^2 = (1 - beta)n a_M + beta n^2 b_n,
   beta = 2/pi, a_M = E[1_M tr H]/T, b_n = E[1_M d'H^2 d / d'Hd]/T; so J = (n b_n - a_M)/(n - 1). Monte Carlo agrees in

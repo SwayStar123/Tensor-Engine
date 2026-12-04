@@ -11,7 +11,6 @@ from scipy import integrate
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import finite_width as fw
-from tensor_engine import provenance
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
@@ -352,8 +351,8 @@ def test_an_uncertified_estimate_decides_nothing():
     poisson = collisions(8, 16, vocab=256, targets=[0.7, 0.2, 0.1])
     assert poisson.stated[-1].statement.startswith("approximation: Poisson") and poisson.error is not None
     assert fw.SignAction(poisson).meeting == pytest.approx(math.pi * poisson.value / 2 - 1)    # a reading, no decision
-    for q, d, tensor in ((kernel, derive_for(head(), ADAM), "W1"), (replace(poisson, scope=None), derive_for(head(), ADAM),
-                                                                     "head")):
+    for q, tensor in ((kernel, "W1"), (poisson, "head")):
+        d = derive_for(head(), ADAM)
         assert not q.certified and q.bracket is None and q.span is None
         (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == tensor)
         assert r.law is None and not r.widths and "uncertified estimate" in r.undetermined
@@ -491,7 +490,7 @@ def test_a_declared_crossover_round_trips_the_rules_json():
     infinite = {key: tuple(replace(c, crossover=math.inf, span=(math.inf, math.inf),
                                    base=tuple(replace(b, base=math.inf) for b in c.base))
                            if c.exact else c for c in found) for key, found in d.crossovers.items()}
-    undetermined = fw.declare(derive_for(scoped("tanh"), ADAM), ADAM, collisions(8, 16, vocab=256), **SIGN)
+    undetermined = fw.declare(derive_for(head(), ADAM), ADAM, {"W1": declared(40.0, "a test's")}, **SIGN)
     assert any(c.span == (0, math.inf) for found in undetermined.crossovers.values() for c in found)
     for e in (d, bracketed, replace(d, crossovers=infinite), undetermined):
         data = json.loads(json.dumps(export_rules(e, parameterize(e, ADAM), optimizer=ADAM,
@@ -508,15 +507,15 @@ def dense():
 def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
     """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): no sign read reads a dense graph input, so the sign
     law's Gaussian premise is not shown at a finite width for any (`finite_width._limit`): even the collision P_eff of
-    block 0's lookup reads (exact, inside its certified bracket) is the width limit's. Every step-one crossover is
-    undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's crossings; no
-    rule moves."""
+    block 0's lookup reads (exact, inside its certified bracket) holds only in the width limit. Every step-one
+    crossover is undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's
+    crossings; no rule moves."""
     r = dense()
     p = collisions(8, 16, vocab=256)
     lower, upper = p.bracket
     assert lower <= p.inverse <= upper and p.error < 1e-8 * p.inverse and p.value < 8 * 16
     reads = fw.report(r.derivation, ADAM, p, "width", (1, 4, 16, 64), **SIGN)
-    assert reads and all(x.law is None and not x.widths and "is the width limit's" in x.undetermined
+    assert reads and all(x.law is None and not x.widths and "holds only in the width limit" in x.undetermined
                          and "not shown Gaussian with independent coordinates" in x.undetermined for x in reads)
     read = fw.declare(r.derivation, ADAM, p, **SIGN)
     assert parameterize(read, ADAM) == parameterize(r.derivation, ADAM)
@@ -531,86 +530,6 @@ def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
     assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
 
 
-SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
-          "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses")
-
-
-def scoped(case: str):
-    """ids (one-hot, 256) -> embed -> ``case`` -> W (width) -> head, 8 x 16 = 128 uses per step: the collision law's
-    premise holds for W after a norm, not after an activation (odd: not Gaussian, `Primitive.law`; gelu: a mean),
-    dropout (fresh masks), an added position embedding, a linear map (coordinates correlated across the fan), a lookup
-    of 4-id segments, on a dense input, from a zero-initialised, pretrained or constant (a gain's) table, an id count
-    growing or unknown, unknown uses per step, nor for a head tied to the embedding."""
-    g = Graph()
-    sizes = {"growing vocab": {"base_size": 256, "width": 1}, "gain table": {"base_size": 256, "width": 1},
-             "unknown vocab": {}}
-    vocab, d = g.dim("vocab", **sizes.get(case, {"base_size": 256})), g.dim("d", width=1, base_size=32)
-    ids = g.input("x", d, encoding="dense") if case == "dense" else g.input("ids", vocab)
-    if case == "gain table":
-        e = g.gain(ids, "embed", (vocab,))
-    else:
-        e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128, zero_init=case == "zero table")
-    if case == "pretrained table":
-        g.freeze("embed", pretrained=True)
-    if case == "linear":
-        e = g.linear(e, g.dim("up", width=1, base_size=32), "W_up", base_uses=128)
-    elif case in ("tanh", "gelu"):
-        e = g.act(e, case, "act")
-    elif case == "dropout":
-        e = g.dropout(e, name="drop")
-    elif case == "position":
-        e = g.add(e, g.linear(g.input("pos", g.dim("seq", base_size=16), encoding="position_index"), d, "pos_embed",
-                              base_uses=128), "sum")
-    elif case == "segments":
-        e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
-    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
-                 **({} if case == "unknown uses" else {"base_uses": 128}))
-    if case == "tied":
-        g.loss(g.linear(g.norm(e, "ln_f"), vocab, "head", shared="embed", parameter_transpose=True, base_uses=128))
-    else:
-        g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
-    return g
-
-
-@pytest.mark.parametrize("case", SCOPES)
-def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
-    """`EffectivePositions.misses` on synthetic graphs: each case's read is covered or missed with the reason its
-    structure gives; `report` reads each as the width limit's, its input computed (`finite_width._limit`)."""
-    d = derive_for(scoped(case), ADAM)
-    p = collisions(8, 16, vocab=256)
-    reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN)}
-    reason = {"norm": None, "tanh": "not Gaussian at init (`Primitive.law` gives 'steady')",
-              "gelu": "act is not an odd map", "dropout": "drop reads another position",
-              "position": "sum is not an odd map", "segments": "reads 4 ids, not the 256",
-              "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup",
-              "linear": "W_up starts a new coordinate space", "zero table": "not a fresh i.i.d. draw",
-              "pretrained table": "not a fresh i.i.d. draw", "gain table": "not a fresh i.i.d. draw",
-              "growing vocab": "grows along an axis", "unknown vocab": "ids at the base build are unknown",
-              "unknown uses": "uses per step at the base build are unknown"}[case]
-    tensor = "head" if case == "tied" else "W"
-    (op,) = (o for o in d.graph.ops if o.output.name == tensor)
-    missed = p.misses(d.graph, op, provenance.zero_set(d))
-    assert missed is None if reason is None else reason in missed
-    assert "is the width limit's" in reads[tensor].undetermined and reads[tensor].law is None
-
-
-def test_a_table_zeroed_by_the_derivations_init_is_undetermined():
-    """`derive`'s init override (`provenance.zero_set`) zeroes the table: the law is not read there."""
-    d = derive_for(scoped("norm"), ADAM, init={"embed": "zero"})
-    (op,) = (o for o in d.graph.ops if o.output.name == "W")
-    assert "not a fresh i.i.d. draw" in collisions(8, 16, vocab=256).misses(d.graph, op, provenance.zero_set(d))
-
-
-def test_the_collision_law_is_bound_to_its_trace_shape():
-    """A collision P_eff computed for another T or id count misses the read, with the shape to trace at."""
-    d = derive_for(scoped("norm"), ADAM)
-    (op,) = (o for o in d.graph.ops if o.output.name == "W")
-    init = provenance.zero_set(d)
-    assert "traced at 128 uses per step, not the T = 64" in collisions(4, 16, vocab=256).misses(d.graph, op, init)
-    assert "reads 256 ids, not the 255" in collisions(8, 16, vocab=255).misses(d.graph, op, init)
-    assert "traced at 128 uses per step, not the T = 256" in collisions(16, 16, vocab=256).misses(d.graph, op, init)
-
-
 def test_an_uncovered_read_does_not_refuse_the_declaration():
     """Reads the law does not cover (computed inputs, the width limit's) are neither bound- nor crossover-checked (the
     head's one use per step records no crossover, unrefused), only recorded."""
@@ -622,7 +541,7 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     d_ = derive_for(g, ADAM)
     p = declared(40.0, "a test's declared P_eff")
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
-    assert all("is the width limit's" in reads[t].undetermined for t in ("W", "head"))
+    assert all("holds only in the width limit" in reads[t].undetermined for t in ("W", "head"))
     (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
     assert f"head: {reads['head'].undetermined}" in record.statement
 
@@ -650,8 +569,8 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
 
 
 def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
-    """W's first use reads a dense graph input, its second (past gelu) is the width limit's: W's step still sums both
-    uses' gradients."""
+    """W's first use reads a dense graph input, its second (past gelu) holds only in the width limit: W's step still
+    sums both uses' gradients."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     h1 = g.linear(g.input("x", d, encoding="dense"), d, "W", base_uses=128)
@@ -708,7 +627,7 @@ def test_a_read_of_a_computed_input_is_the_width_limits(case):
     derived = derive_for(g, ADAM)
     (read,) = (r for r in fw.report(derived, ADAM, declared(2.0, "T"), "width", (1, 2), **SIGN) if r.param == "W")
     assert read.crossover is None and "its input is computed" in read.undetermined
-    assert "is the width limit's" in read.undetermined
+    assert "holds only in the width limit" in read.undetermined
     first = {c for cs in fw.declare(derived, ADAM, declared(2.0, "T"), **SIGN).crossovers.values() for c in cs
              if c.tensor == "W" and c.span is not None}
     assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)

@@ -44,14 +44,15 @@ def derived():
 def declared():
     """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
     from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
-    the routed law's stated premises (`effective_positions.routed`)."""
+    the routed law's stated premises (`effective_positions.routed`): every read's input is computed, so each holds only
+    in the width limit and places no meeting (`finite_width._limit`)."""
     _, derivation, _ = derived()
     return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
 
 
 def build_conformance(capability: str) -> bytes:
-    """The replica's width conformance at 8 seeds on its `declared` derivation, with the run past its routed
-    down-projections' meeting (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
+    """The replica's width conformance at 8 seeds on its `declared` derivation (a run past a meeting where one is
+    placed, `ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
     is keyed on."""
     from experiments.models.frontier import REPLICAS
     torch.set_num_interop_threads(1)
