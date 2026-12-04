@@ -286,9 +286,9 @@ class HyperResidual(Primitive):
         return DepthShare(stream, (write, branch), each, each_change, init, change, reading, bound)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centered gradients along the stream axis. The stream's: M (g - mean g), plus mean g through the row sums'
-        spread (unnormalised rows), a gauge part read at g's whole scale (`copies.Symmetry.leaks`). The mixing's:
-        <g_k - mean g, X_j - mean X>. The write's: the output's centered part on the branch."""
+        """Centered gradients along the stream axis. With leaks (`copies.Symmetry.leaks`) the stream's is M g whole
+        (unnormalised rows pass mean g unequally) and the mixing's <g_k, X_j - mean X>; without, their gauge-free
+        parts M (g - mean g) and <g_k - mean g, X_j - mean X>. The write's: the output's centered part on the branch."""
         from .. import copies
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -298,13 +298,11 @@ class HyperResidual(Primitive):
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
         common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
-        mixing = sym.devs[1].get(axis) if axis in sym.axes[1] else xs[1]     # off the flow: its whole scale
-        stream = [] if c is None else [rules.backward(op, xs, c, p, factor, a)[0]]
-        stream += [] if mixing is None or not sym.leaks else [grads[0] + mixing - xs[1]]
-        cen[0][axis] = mono_max(stream) if stream else None
+        cotangent = g if sym.leaks else c
+        cen[0][axis] = grads[0] if sym.leaks else None if c is None else rules.backward(op, xs, c, p, factor, a)[0]
         if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None or c is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=dev + common, noise=dev, factor=ONE))
+            cen[1][axis] = None if dev is None or cotangent is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=cotangent, count=count, mean=dev + common, noise=dev, factor=ONE))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))

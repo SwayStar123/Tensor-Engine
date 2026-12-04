@@ -247,8 +247,8 @@ class Sinkhorn(Primitive):
         """The logits' gradient on copies is the gauge-free centered part's. Gauge parts a 1^T + 1 b^T pass only
         through the sums' defects (row-shift invariance, permutation equivariance): at copy-constant logits the
         column-constant part's eps leak, the copy defect times the cotangent (`_source_constant`: eps times a K-fixed
-        constant, or contracted by `Assumptions.sinkhorn_defect_decay`; SINKHORN_COLUMN_SENSITIVITY). Upper-only, so
-        dropped without `copies.Symmetry.leaks`."""
+        constant, or contracted by `Assumptions.sinkhorn_defect_decay`; SINKHORN_COLUMN_SENSITIVITY), dropped
+        without `copies.Symmetry.leaks`."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
         scale = None if op.attrs["eps"] == 0 or not sym.leaks else numeric_scales.get((op.output.name, "eps"), ONE)

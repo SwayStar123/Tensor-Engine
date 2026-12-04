@@ -512,7 +512,7 @@ def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
         i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
                        init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
-    assert init_grads(eps=0.0) == {"W_res": Fraction(-3, 2), "S_res": Fraction(-3, 2), "W_pre": Fraction(-1)}
+    assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
     assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
                                     "W_pre": Fraction(-1)}
 

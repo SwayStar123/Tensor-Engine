@@ -2290,8 +2290,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **mHC and collapse eps along width (2026-12-04).** The mixing's eps is sized at its leak-free init floor: a
-  lower-bound pass drops the Sinkhorn's gauge leak (`copies.Symmetry.leaks`), and `hyper_residual` reads its centred
-  part bilinearly. `base_res` is L^-1 n^-3/2 and `alpha_res` L^-1 n^-2. A lower bound that reaches none sizes nothing
-  (`solve.unreached`), so `enc_collapse.fn.weight`'s eps is n^-1. Each change has a planted-fault conformance test
-  (findings 2026-12-04).
+- **mHC and collapse eps along width (2026-12-04).** The mixing keeps its eps; a gradient that is a cancellation's
+  remainder states `CANCELLATION_RESOLUTION`, and validate predicts its first update and damped row in the damped
+  regime. A lower bound reaching none sizes nothing (`solve.unreached`): `enc_collapse.fn.weight`'s eps is n^-1.
+  Planted-fault conformance tests for both (findings 2026-12-04).

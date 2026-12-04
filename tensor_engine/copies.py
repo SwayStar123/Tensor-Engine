@@ -557,9 +557,8 @@ class OpSymmetry:
 
 @dataclass(frozen=True)
 class Symmetry:
-    """Copy-axis state read by a backward pass. A centered gradient on a tensor carrying the axis on several dims varies
-    along each of them. ``leaks``: whether gauge parts passing through a primitive's sum defects are read (upper
-    readings); a pass without them is a lower bound (`solve._proven_grads`)."""
+    """Copy-axis state read by a backward pass. ``leaks``: whether gauge parts a primitive's sums or defects pass are
+    read; a pass without them reads a cancellation's gauge-free remainder (`solve._remainders`)."""
     flows: tuple[Flow, ...]
     deviations: dict
     relative: dict

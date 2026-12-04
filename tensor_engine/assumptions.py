@@ -1116,6 +1116,14 @@ EXACT_CANCELLATION = Stated(
     "(`Optimizer.gradient_linear`); a linear one moves it by ~u lr. One ignored at every step is not stepped "
     "(`LOSS_INVARIANT_PARAMETER`).")
 
+CANCELLATION_RESOLUTION = Stated(
+    "cancellation resolution",
+    "A gradient that is a cancellation's remainder R (`solve._remainders`: the gauge parts a primitive's sums cancel "
+    "left out) is computed in floats as R plus a residue ~u U, U its un-cancelled reading, so it is resolved only "
+    "above u U. Its eps is sized at U, at or above that resolution: the step on R is damped (R / eps), fading with "
+    "width, and an exactly zero R steps only its residue, damped the same. The derived update of R is not reached; "
+    "a backward that keeps the remainder (model code) would reach it.")
+
 CROSS_ENTROPY_SHIFT = Stated(
     "shift-invariant loss",
     "The loss is the cross-entropy over a loss input's one feature dim (its classes) or, for a pairwise one, over its "

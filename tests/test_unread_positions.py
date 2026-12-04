@@ -445,9 +445,10 @@ class PooledKeys(nn.Module):
 
 @pytest.mark.parametrize("planted", [False, True])
 def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(planted, monkeypatch):
-    """gain's gradient is zero or what the unplaced reads send, which its other readings bound above: eps is sized at
-    the smallest of those and stated as possibly damping (`solve.unreached`), so the executed damped row passes.
-    Planted, the unreached lower bound sizes nothing, eps falls back to the trained reading and the damped row fails."""
+    """No read of gain is placed, so its lower bound is zero and leaves its gradient unknown below its other readings:
+    eps is sized at the smallest of those, and the rendered rule states it may still damp (`solve.unreached`); the
+    executed damped row passes. Planted, the zero bound sizes nothing, eps falls back to the trained reading and the
+    damped row fails."""
     if planted:
         for module in (solve, validate):
             monkeypatch.setattr(module, "unreached", lambda reading: False)
@@ -457,7 +458,9 @@ def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(pl
     gain = derivation.params["gain"]
     assert gain.unproven and gain.proven_grad is None and EPS_DAMPED_ONSET in derivation.param_stated["gain"]
     assert (gain.eps_gradient is None) == planted
-    checks = module_conformance(PooledKeys, tokens, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    rules = parameterize(derivation, ADAM)
+    assert EPS_DAMPED_ONSET in rules["gain"].assumes
+    checks = module_conformance(PooledKeys, tokens, traced, derivation, rules, ADAM,
                                 seeds=8, allow_unobservable=True, axes=("width",),
                                 ratios={"width": (1, 2, 4, 8)})["width"]
     (damped,) = [c for c in checks if (c.quantity, c.name) == ("damped", "gain")]
