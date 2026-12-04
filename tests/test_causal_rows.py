@@ -1178,33 +1178,53 @@ def test_a_doubled_graph_executed_otherwise_fails_every_ray():
         assert "differs from the base build's beyond literals" in traced.graph.extent_reasons[axis]
 
 
-@pytest.mark.parametrize("fill", ["lowest", "-inf", "bool"])
-def test_a_finite_fill_states_the_scores_stay_below_it(fill):
+class _Filled(_BatchPadded):
+    """Causal attention called as ``form`` over keys hidden by ``fill``: SDPA's mask, a masked_fill, or
+    nn.MultiheadAttention's additive mask."""
+    def __init__(self, width, form, fill):
+        super().__init__(width, False)
+        self.form = form
+        self.mha = torch.nn.MultiheadAttention(width, 1, bias=False, batch_first=True)
+        hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
+        value = {"lowest": torch.finfo(torch.float32).min, "-inf": -math.inf}.get(fill)
+        self.register_buffer("hidden", hidden)
+        self.register_buffer("mask", ~hidden if value is None else torch.zeros(16, 16).masked_fill(hidden, value))
+        self.fill = -math.inf if value is None else value
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        if self.form == "mha":
+            return self.head(self.mha(x, x, x, attn_mask=self.mask, need_weights=False)[0])
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        if self.form == "sdpa":
+            return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask))
+        return self.head((q @ k.transpose(-2, -1)).masked_fill(self.hidden, self.fill).softmax(-1) @ v)
+
+
+@pytest.mark.parametrize("form, fill", [("sdpa", "lowest"), ("masked_fill", "lowest"), ("mha", "lowest"),
+                                        ("sdpa", "-inf"), ("masked_fill", "-inf"), ("sdpa", "bool")])
+def test_a_finite_fill_states_the_scores_stay_below_it(form, fill):
     """A causal mask hiding keys with the dtype's lowest value states `FINITE_FILL` on its row counts: an fp16 score
     of 131072 added to the fill in fp32 would beat a visible key. -inf and boolean masks state no such bound."""
     from tensor_engine.primitives.softmax import FINITE_FILL
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
-
-    def build(width):
-        model = _LowestMasked(width)
-        if fill != "lowest":
-            hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
-            model.mask = ~hidden if fill == "bool" else torch.zeros(16, 16).masked_fill(hidden, -math.inf)
-        return model
-    traced = trace(build, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    traced = trace(lambda width: _Filled(width, form, fill), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"}, check=False)
     for derivation in (derive(traced.graph), derive(traced.graph.along({"width": Fraction(1)}))):
         causal = [op for op in derivation.graph.ops if "key_extent" in op.attrs]
         assert causal and all((FINITE_FILL in of(op).stated(op)) == (fill == "lowest") for op in causal)
 
 
 def test_a_zero_rate_ray_respects_a_failed_certificate():
-    """A call whose certificate failed refuses a ray at rate 0 and the unmoved graph alike: nothing certifies it."""
+    """A call whose certificate failed refuses a ray at rate 0, which moves no axis, on the failure itself; the
+    unmoved graph, scaling along width, refuses as width is not certified."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
     traced = trace(lambda width: _BatchPadded(width, True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
                    {"idx": "BT"})
-    for derived in (lambda: traced.graph.along({"width": Fraction(0)}), lambda: derive(traced.graph)):
-        with pytest.raises(DerivationError, match="certificate failed|no trace established them"):
-            derived()
+    with pytest.raises(DerivationError, match="certificate failed, on any ray"):
+        traced.graph.along({"width": Fraction(0)})
+    with pytest.raises(DerivationError, match="along which no trace established them"):
+        derive(traced.graph)

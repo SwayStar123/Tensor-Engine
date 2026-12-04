@@ -1848,8 +1848,8 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
     (`_stack_twins`) executing the base call's; batch the model at twice the batch (``batched``, `_batch_doubled`)
     doing so; a declared stack rests on its statement; ``tokens`` is no build's input. Every scope rests on the module
     executing honest calls (`TRACED_CALLS`). A call executed unreadable, not causal or not as fitted (at any build or
-    twin), or a probe graph executed otherwise, is the certificate's failure (third): it refuses every axis, a declared
-    one included, and every ray (`Graph.extent_failure`); a model raising at twice the batch refuses batch alone."""
+    twin), or a probe graph executed otherwise, fails the certificate (returned third, `Graph.extent_failure`): every
+    axis and every ray refuses, a declared one included; a model raising at twice the batch refuses batch alone."""
     axes = set(swept) | set(deeper) | run | declared
     if len(calls) != sum("key_extent" in op.attrs for op in graph.ops):
         return {}, dict.fromkeys(axes, "a causal op records no executed call"), "a causal op records no executed call"
@@ -4799,7 +4799,7 @@ class _Builder:
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
-        self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible), softmax applies
+        self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible, a finite fill)
         self.causal_calls: dict[str, tuple] = {}    # causal node -> (how its weights read, queries, keys per build)
         self.finite_fills: set[str] = set()         # calls whose mask hides keys with a finite fill (`FINITE_FILL`)
         self.g = Graph()
