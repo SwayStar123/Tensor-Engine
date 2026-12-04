@@ -1427,7 +1427,7 @@ def main(argv=None):
     from . import gates    # the gate table imports this module
     calibration_path, shapes = calibration(root)
     authorize = gates.authorizer(root)
-    lists = []    # each stage's (directory, [(file, config, the config its file keeps)]), all checked before any write
+    lists = []    # each stage's (stage, directory, [(file, config, the config its file keeps)]), all checked first
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, root / "runs")
         if refusal := next(filter(None, map(authorize, configs)), None):

@@ -340,14 +340,20 @@ INTO = {_aten.index_put.default: "values", _aten.index_put_.default: "values", _
         _aten.masked_scatter_.default: "source", _aten.slice_scatter.default: "src",
         _aten.select_scatter.default: "src", _aten.diagonal_scatter.default: "src", _aten.masked_fill.Tensor: "value"}
 """Ops casting one operand (its name) to ``self``'s dtype, reading the rest at their own."""
+UNDECLARED = {_aten.native_batch_norm.default: ("training", {"running_mean", "running_var"})}
+"""Ops writing operands (their names) their schema does not declare, where a flag argument (its name) is set."""
 UNREAD = {_aten.zeros_like.default, _aten.ones_like.default, _aten.empty_like.default, _aten.full_like.default,
           _aten.new_zeros.default, _aten.new_ones.default, _aten.new_empty.default, _aten.new_full.default}
 """Ops reading no operand's values."""
 
 
+def _arguments(func, args, kwargs) -> dict:
+    return {**{spec.name: x for spec, x in zip(func._schema.arguments, args)}, **kwargs}
+
+
 def _declared(func, args, kwargs) -> torch.dtype | None:
     """The dtype ``func``'s ``dtype`` or ``out_dtype`` argument declares (None: none)."""
-    given = {**{spec.name: x for spec, x in zip(func._schema.arguments, args)}, **kwargs}
+    given = _arguments(func, args, kwargs)
     return next((x for name in ("dtype", "out_dtype") if isinstance(x := given.get(name), torch.dtype)), None)
 
 
@@ -383,11 +389,8 @@ def _effect(source: torch.dtype, steps: tuple):
 
 
 def _reduced(device: str) -> bool:
-    """Whether an op on ``device`` run now may compute on its fp32 operands at a lower precision inside the kernel
-    (TF32, BF16): a backend's ``fp32_precision`` other than IEEE ('none' inherits its parent's; the legacy flags set
-    them, so ``set_float32_matmul_precision('high')`` refuses CPU reads too); a device of no known backends, yes.
-    Reduced-precision accumulation inside BF16/FP16 GEMMs (``allow_*_reduced_precision_reduction``) changes no
-    operand's value, so it is not read."""
+    """Whether an op on ``device`` may compute on fp32 operands at a lower precision (TF32, BF16): a backend's
+    ``fp32_precision`` (or its parent's) not IEEE, which the legacy flags set too; a device of no known backends, yes."""
     b = torch.backends
     kernels = {"cpu": [(b.mkldnn.matmul, b.mkldnn), (b.mkldnn.conv, b.mkldnn), (b.mkldnn.rnn, b.mkldnn)],
                "cuda": [(b.cuda.matmul, b), (b.cudnn.conv, b.cudnn), (b.cudnn.rnn, b.cudnn)]}.get(device)
@@ -412,7 +415,7 @@ class _Uses(TorchDispatchMode):
         self.carried: dict[tuple, list[tuple]] = {}    # storage -> (position, copy's storage, its dtypes)
         self.whole = WeakTensorKeyDictionary()    # a whole view or copy -> (position, operand, both `_identity`s)
         self.opaque: set[str] = set()      # ops run on a tensor with no storage of its own
-        self.rounded: set[str] = set()     # ops run at a reduced fp32 precision (`_reduced`)
+        self.rounded: set[str] = set()     # ops on fp32 or complex64 run at a reduced precision (`_reduced`)
         self.paused = False
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
@@ -434,7 +437,7 @@ class _Uses(TorchDispatchMode):
                 self.allocated.setdefault(storage, []).append(self.position)
         if self.paused:
             return out
-        if any(map(_reduced, {x.device.type for _, x in operands if x.dtype == torch.float32})):
+        if any(map(_reduced, {x.device.type for _, x in operands if x.dtype in (torch.float32, torch.complex64)})):
             self.rounded.add(str(func))
         for spec, x in operands:
             self.used.setdefault(_storage(x), []).extend(
@@ -446,7 +449,9 @@ class _Uses(TorchDispatchMode):
 
     def _uses(self, func, args, kwargs, spec, x, outputs) -> list:
         """How ``func`` uses its operand ``x`` (passed as ``spec``), as `_Uses` logs it."""
-        if spec.alias_info is not None and spec.alias_info.is_write:
+        flag, written = UNDECLARED.get(func, (None, ()))
+        if (spec.alias_info is not None and spec.alias_info.is_write) or (
+                spec.name in written and _arguments(func, args, kwargs)[flag]):
             return [WRITTEN]
         if func in CHANGED and not (func == _aten.view.dtype and x.dtype.to_real() == args[1].to_real()):
             return [LOSSY]
@@ -463,7 +468,7 @@ class _Uses(TorchDispatchMode):
         if func in OWN:
             return [read + ((("cast", dtype),) if (dtype := _declared(func, args, kwargs)) else ())]
         if func in INTO:
-            self_dtype = next(y.dtype for s, y in zip(func._schema.arguments, args) if s.name == "self")
+            self_dtype = _arguments(func, args, kwargs)["self"].dtype
             return [read + ((("cast", self_dtype),) if INTO[func] == spec.name else ())]
         if func in PROMOTED or torch.Tag.pointwise in func.tags:
             cast = _promoted(x, args, kwargs, outputs)
@@ -505,33 +510,34 @@ def _passed(given, since: int) -> tuple:
     return [(leaf, _identity(leaf)) for leaf in leaves], structure, since
 
 
-def _written(uses: _Uses, storage: tuple, since: int) -> bool:
-    """Whether an op after position ``since`` wrote ``storage``."""
-    return any(p > since and use == WRITTEN for p, use in uses.used.get(storage, []))
+def _changed(uses: _Uses, storage: tuple, since: int) -> bool:
+    """Whether an op after position ``since`` wrote ``storage`` or allocated it again (freed outside dispatch)."""
+    return (any(p > since and use == WRITTEN for p, use in uses.used.get(storage, []))
+            or any(p > since for p in uses.allocated.get(storage, [])))
 
 
 def _made_of(uses: _Uses, b: torch.Tensor, a: torch.Tensor, known: tuple, since: int) -> bool:
-    """Whether ``b`` is ``a`` (as `_identity` ``known``) through a chain of whole views (`WHOLE`) and copies
-    (`COPIES`) made since, each operand alive (held weakly: a freed one is not told), each link as made (not given
-    other storage, ``.data``) and unwritten, their casts reading ``a`` at one rounding at most, not between real and
-    complex."""
-    steps = []
+    """Whether ``b`` is ``a``, as passed (`_identity` ``known``, at position ``since``), or made of it through a chain
+    of whole views (`WHOLE`) and copies (`COPIES`) made since, each of an earlier one, each operand alive (held weakly:
+    a freed one is not told), each link as made (not given other storage, ``.data``), none changed (`_changed`), their
+    casts reading ``a`` at one rounding at most, not between real and complex."""
+    steps, bound = [], math.inf
     while b is not a:
         made, operand, before, after = uses.whole.get(b, (None, None, None, None))
-        if made is None or made <= since or _identity(b) != after or _written(uses, after[0], made):
+        if made is None or not since < made < bound or _identity(b) != after or _changed(uses, after[0], made):
             return False
-        b = operand()
+        b, bound = operand(), made
         if b is None or before != (known if b is a else _identity(b)):
             return False
         steps.append(("cast", after[2]))
-    return (known[2].is_complex == (steps[0][1] if steps else known[2]).is_complex
+    return (_identity(a) == known and not _changed(uses, known[0], since)
+            and known[2].is_complex == (steps[0][1] if steps else known[2]).is_complex
             and _effect(known[2], tuple(reversed(steps))) != LOSSY)
 
 
 def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (`_passed`) element for element: alike in structure, each tensor the
-    passed object as passed or made of it (`_made_of`), no op having written it since (a write no op makes, through a
-    NumPy view, is not seen)."""
+    passed object as passed or made of it (`_made_of`; a write no op makes, through a NumPy view, is not seen)."""
     leaves, delivered = pytree.tree_flatten(given)
     if delivered != structure:
         return False
@@ -542,9 +548,7 @@ def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
             if isinstance(a, torch.Tensor) or (a is not b and a != b):
                 return False
             continue
-        if _storage(b) is None or _written(uses, known[0], since) or not _made_of(uses, b, a, known, since):
-            return False
-        if b is a and _identity(b) != known:    # given other storage in place (``.data``)
+        if _storage(b) is None or not _made_of(uses, b, a, known, since):
             return False
     return True
 

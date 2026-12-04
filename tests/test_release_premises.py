@@ -313,11 +313,13 @@ def test_the_premises_phase_refuses_a_kept_config_its_gate_refuses(tmp_path, mon
     assert {p.name.split("-")[0] for p in lists} == {"bench", "smoke"}
     for p in lists:
         p.unlink()
+    bench = sorted((tmp_path / "configs" / "small" / "bench").glob("*.json"))[0]
+    bench.unlink()
     path = sorted((tmp_path / "configs" / "small" / "smoke").glob("*.json"))[0]
     path.write_text(json.dumps({**json.loads(path.read_text()), "tokens": 0}))
     with pytest.raises(SystemExit, match=f"{path}: .* is no one-step premise run"):
         sweep.main(argv)
-    assert not list((tmp_path / "configs" / "small").glob("*.list"))
+    assert not list((tmp_path / "configs" / "small").glob("*.list")) and not bench.exists()
 
 
 def test_a_premise_run_finished_at_other_code_runs_again(tmp_path):

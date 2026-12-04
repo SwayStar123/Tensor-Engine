@@ -167,7 +167,43 @@ def _swapped(make):
     return change
 
 
+def _set_then_copied(x):
+    x.data = torch.zeros_like(x)
+    return x.clone()
+
+
+def _copied_while_set(x):
+    kept = x.data
+    x.data = torch.zeros_like(x)
+    copy = x.clone()
+    x.data = kept
+    return copy
+
+
+def _self_copied(x):
+    copy = x.clone()
+    return copy.copy_(copy)
+
+
+def _regrown(x):
+    copy = x.clone()
+    address = copy.data_ptr()
+    copy.untyped_storage().resize_(0)    # freed outside dispatch
+    held = []
+    while len(held) < 2000:    # each kept, so the next lands elsewhere
+        held.append(torch.empty_like(copy))
+        if held[-1].data_ptr() == address:
+            copy.data = held[-1]    # unwritten: only its allocation tells
+            return copy
+    raise AssertionError("no new tensor took the freed copy's address")
+
+
 _HELD = []
+
+
+def _rounded_twice(x):
+    _HELD[:] = [bf16 := x.to(torch.bfloat16), bf16.to(torch.float16)]    # each link held
+    return _HELD[1].to(torch.float32)
 
 
 def _chained(x):
@@ -185,6 +221,8 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
               "restrided_alike": lambda x: x.as_strided(x.shape, x.stride(), x.storage_offset()),
               "view_swapped": _swapped(lambda x: x.view_as(x)), "copy_swapped": _swapped(torch.clone),
               "broadcast_copy": lambda x: torch.ops.aten.copy(torch.empty(3, *x.shape), x),
+              "set_then_copied": _set_then_copied, "self_copied": _self_copied, "regrown": _regrown,
+              "copied_while_set": _copied_while_set, "rounded_twice": _rounded_twice,
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone(),
               "chained": _chained}
 
@@ -198,8 +236,10 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     view of it alike in shape and strides, or a copy of it written before or after; and a tensor given other storage
     in place (``.data``), a negated view, a cast of its bits reinterpreted; and a tensor alike in storage and layout
     that no whole view or copy made (an ``as_strided``); a whole view or copy given other storage after (``.data``),
-    and a copy broadcasting it. The tensor passed, a whole view of it (``view_as``'s, as an autograd function
-    returning its input makes, FSDP's), a whole copy of it, or a chain of them is the same operand."""
+    a copy broadcasting it, a copy of it given other storage first (or only while copied), a copy of itself, a copy
+    whose storage was freed outside dispatch and allocated again, and casts rounding it twice. The tensor passed, a
+    whole view of it (``view_as``'s, as an autograd function returning its input makes, FSDP's), a whole copy of it, or
+    a chain of them is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
     change = _DELIVERED[delivered]
@@ -900,12 +940,14 @@ def test_a_reduced_fp32_precision_is_seen_on_its_devices(monkeypatch, backend, p
 
 
 @pytest.mark.parametrize("precision", ["medium", "high"])
-def test_a_legacy_matmul_precision_is_seen_on_the_cpu(monkeypatch, precision):
+def test_a_legacy_matmul_precision_is_seen_on_the_cpu(precision):
     """``set_float32_matmul_precision`` sets oneDNN's matmul precision (BF16, TF32)."""
-    for matmul in (torch.backends.mkldnn.matmul, torch.backends.cuda.matmul):    # restored after
-        monkeypatch.setattr(matmul, "fp32_precision", matmul.fp32_precision)
+    previous = torch.get_float32_matmul_precision()
     torch.set_float32_matmul_precision(precision)
-    assert observed_module._reduced("cpu")
+    try:
+        assert observed_module._reduced("cpu")
+    finally:
+        torch.set_float32_matmul_precision(previous)
 
 
 @pytest.mark.parametrize("reduced", [False, True])
@@ -1004,7 +1046,7 @@ _TABLED = {"batch_norm": lambda h: F.batch_norm(h, _STATS, _STATS), "pad": lambd
            "legit_no_training": lambda h: torch.ops.aten._native_batch_norm_legit_no_training(
                h, None, None, _STATS, _STATS, 0.1, 1e-5),
            "dropout": lambda h: torch.native_dropout(h, 0.5, True), "complex": lambda h: torch.complex(h, h),
-           "polar": lambda h: torch.polar(h.abs(), h), "masked_fill": lambda h: _STATS.masked_fill(_STATS > 0, h[0, 0])}
+           "polar": lambda h: torch.polar(h.abs(), h)}
 
 
 class _Tabled(nn.Module):
@@ -1018,7 +1060,33 @@ class _Tabled(nn.Module):
 
 @pytest.mark.parametrize("op", _TABLED)
 def test_an_op_of_the_table_reads_its_operand(op):
-    """Reviewer's cases: ops reading or rearranging a value at its own dtype (or casting it into ``self``'s,
-    ``masked_fill``) were outside the table, so a CNN's norm input or a log-softmax was unread."""
+    """Reviewer's cases: ops reading or rearranging a value at its own dtype were outside the table, so a CNN's norm
+    input or a log-softmax was unread."""
     forward = _read(_Tabled(_TABLED[op]), torch.randn(2, 4), {"keep"})
     assert "keep" in forward.values, forward.unread
+
+
+def test_a_value_filled_into_a_narrower_tensor_is_read_at_its_dtype():
+    """``masked_fill`` casts its value into ``self``'s dtype (`INTO`)."""
+    half = _STATS.bfloat16()
+    forward = _read(_Tabled(lambda h: half.masked_fill(half > 0, h[0, 0])), torch.randn(2, 4) + 1 / 3, {"keep"})
+    assert forward.values["keep"].dtype == torch.bfloat16, forward.unread
+
+
+class _RunningStats(nn.Module):
+    """A batch norm's running mean read beside the norm updating it in training."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.bn, self.lin = nn.Identity(), nn.BatchNorm1d(4), nn.Linear(4, 4)
+
+    def forward(self, x):
+        mean = self.keep(self.bn.running_mean)
+        return self.lin(self.bn(x) + mean)
+
+
+def test_running_statistics_a_norm_updates_undeclared_are_unread():
+    """Reviewer's case: ``native_batch_norm`` writes its running statistics in training, which its schema does not
+    declare, so the mean was read as before the update."""
+    forward = _read(_RunningStats(), torch.randn(3, 4), {"keep"})
+    assert "keep" not in forward.values, forward.values
