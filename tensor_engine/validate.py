@@ -274,9 +274,9 @@ class Check:
     # its seeds pool a copy count varying along the axis (`seed_slopes`): gated at the same level, which its tails
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
-    crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
-    # a crossed row's derived exponent, read at the crossings' leading (capped) terms; each jump: `Crossover.dropped`
-    # less `Crossover.leading`
+    crossings: tuple = ()   # the crossovers a row was measured across (`Crossover`; the second sweep's)
+    # a crossed row's derived exponent, read at the crossings' leading (capped) terms (`engine` too where decided);
+    # each jump: `Crossover.dropped` less `Crossover.leading`
     capped: float | None = None
 
     @property
@@ -2500,12 +2500,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
-        # a saturation crosses only the change rows it reaches (`crossover.SATURATED_CHANGE`)
-        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())
-                      if quantity == "delta" or c.claim != SATURATED]
+        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
-        if crossings:
+        # a saturation leaves undetermined only the change rows it reaches (`crossover.SATURATED_CHANGE`); any other
+        # row keeps its record, decided at the capped exponent
+        if crossings and (quantity == "delta" or any(c.claim != SATURATED for c in crossings)):
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
@@ -2540,8 +2540,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
-                            incomplete=incomplete,
-                            unmeasured=unmeasured))
+                            incomplete=incomplete, unmeasured=unmeasured, crossings=tuple(crossings),
+                            capped=engine if crossings else None))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
