@@ -212,10 +212,12 @@ PLANTS = {
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED),       # a conditional's own conditional
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, True)]),      # a certified limit
-    # faults: a P_eff for 255 ids, for a table over 2 heads W reads at each (2 uses per id); clean: one use each
+    # faults: a P_eff for 255 ids, for a table over 2 heads W reads at each (2 uses per id), a certified one past a
+    # norm (Gaussian only in the width limit); clean: 256 ids on the raw table, one use each
     "tensor_engine.effective_positions:EffectivePositions.misses": (
-        Plant(lambda: _misses(255), lambda: _misses(256)), Plant(lambda: _per_use("heads table"),
-                                                                 lambda: _per_use("norm"))),
+        Plant(lambda: _misses(255), lambda: _misses(256)),
+        Plant(lambda: _per_use("heads table"), lambda: _per_use("raw")),
+        Plant(lambda: _per_use("norm"), lambda: _per_use("raw"))),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense

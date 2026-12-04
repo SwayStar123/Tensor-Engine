@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
+
+The sign law (P300 (8)) needs Gaussian input coordinates. A raw lookup's rows are; an RMSNorm of them is Gaussian only
+in the width limit (`Norm.law`). Two distinct rows at fan 2, RMSNorm eps 0, cotangent (1, 1): mean squared sign
+response 2 (quadrature), the law at P_eff = T = 2 gives 2 + 2/pi. So distinct ids' T, the collision count and its
+bracket certify a finite-width meeting only through maps linear in their input; past any other they are the
+asymptotic count (`effective_positions._limited`). `DataLaw.distinct` is refused through a computed id map (8 tokens
+read modulo 4 send 0 and 4 to one row).
+Gate 1a.1 (Llama design trace, distinct ids declared): SP has no low-side row; in μP and engine the stream change
+(`blocks.stream`) and the logits change (`out.weight`) stay undetermined, each held by all 8 sign reads' open step-one
+crossovers. Missing, per read class:
+- Block 0's Q / K / V: a trace whose block 0 reads the embedding alone (it reads `blocks.stream`), a distinct-id
+  sampler (or i.i.d. ids with declared token and target laws and white cotangents), a finite-width sign-response
+  bound for RMS-normalised rows (spherical, not Gaussian; the gap at the base fan bounded), and the cotangent's
+  independence of the inputs past attention (stated, not established).
+- Post-attention stream reads (block 0's W_o, W_1, W_3, W_2): the input Gram past token mixing at init, a finite-width
+  bound on 1/P_eff from it (O21 / #556), and a structural cotangent law.
+- The head: the same Gram bound past every block; its cotangent is the white closure given a declared target law.
+
 ## 2026-12-03 — Token collisions and token mixing: P_eff decides only where its premises are established or declared
 
 `finite_width.counted` read every sign read's P_eff as its use count T. Measured kernel P_eff (CPU dense Llama, 8 x 16
@@ -44,9 +63,9 @@ count's (two fixed heads, cotangents on the low-energy one: P_eff 5, meeting at 
 declared, so every Llama row's law is undetermined and no design certifies; `coord.main` refuses the gate and checks.
 A declared Gram concentration is a limit: it gives the asymptotic count T, no finite-width meeting
 (`EffectivePositions.limit`; G_n = diag(1 + 2048/n, 1) concentrates yet P_eff is 66 at fan 32, T = 2), so it cannot
-certify a gate row. A lookup read whose ids are distinct per step (`DataLaw.distinct`) has S = I given them: P_eff = T
-exactly at every width for every cotangent independent of the inputs (the CPU dense Llama's block-0 Q / K / V); i.i.d.
-ids keep the collision bracket; neither law holds when uses are not one id each (`EffectivePositions.misses`).
+certify a gate row. A raw lookup read whose ids are distinct per step (`DataLaw.distinct`) has S = I given them:
+P_eff = T for every cotangent independent of the inputs; i.i.d. ids keep the collision bracket; neither law holds when
+uses are not one id each (`EffectivePositions.misses`); past a norm each is a limit (2026-12-04).
 Gate 1a.1, every arm: block 0's Q / K / V need a distinct-id sampler (the registered one draws i.i.d.) and a design
 trace whose block 0 reads the embedding alone (it reads `blocks.stream`, carrying every block's writes); every read
 past attention, and the head, needs a finite-width P_eff bound from its own Gram (#556).
