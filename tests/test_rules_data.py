@@ -8,8 +8,8 @@ import pytest
 import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
-                           Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
+from tensor_engine import (ADAM, LION, MUON, SGD, Assignment, Assumptions, Graph, Mono, Propagation, Structure,
+                           UnitInit, Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.solve import _rederive, _shares_rederived, eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -28,7 +28,7 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
-from tensor_engine.model_zoo.models import attention_block, hdit_graph, mlp, two_stage_stack
+from tensor_engine.model_zoo.models import attention_block, hdit_graph, mlp, readout_into_stack, two_stage_stack
 from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -237,10 +237,15 @@ def _free_gain(first: Mono, second: Mono) -> Graph:
 
 
 def test_an_envelope_factor_round_trips():
-    """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is."""
+    """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is,
+    with its provenance computed (a factor-only graph's baseline reproduces it: no coefficient is no coefficient
+    differing)."""
     derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
     assert str(derivation.factors["gain"]) == "min(a, b)"
-    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8},
+                                              include_provenance=True)))
+    assert "baseline" not in data["provenance"]["requires"]
+    assert not any(knob.startswith("not computed") for knob in data["factors"]["gain"]["depends_on"])
     assert load_rules(data).factors == derivation.factors
 
 
@@ -1296,6 +1301,34 @@ def test_an_entry_without_a_value_is_charged(monkeypatch):
     _one_ablation(monkeypatch, d, "assumption:copy_common:h1")
     found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
     assert found["b_h1"]["init_std"] == ("assumption:copy_common",)
+
+
+def test_a_knob_whose_alternative_renders_no_rules_is_recorded(monkeypatch):
+    """Under SGD no stream is read at its start's change; the alternative reading one derives, but renders no rules
+    (a step growing with the gradient does not support it: a `DerivationError`): recorded under `requires`, every
+    entry resting on the knob and marking it not computed, the export not aborted."""
+    d = derive_for(readout_into_stack(final_norm=True), SGD)
+    label = "assumption:grown_starts:mid"
+    _one_ablation(monkeypatch, d, label)
+    rules = parameterize(d, SGD)
+    charges = rules_data._provenance(d, rules, SGD, MultiplierFree(), None, "update", None)
+    (why,) = charges.requires[label]
+    assert "a step growing with the gradient does not support" in why
+    assert all(charges.depends_on[n][c] == ("assumption:grown_starts",) and
+               charges.moves[n][c] == ("not computed: assumption:grown_starts",) for n in rules for c in COEFFICIENTS)
+
+
+def test_export_refuses_rules_whose_crossovers_are_not_the_rendered_ones():
+    """`Rule.past_crossover` is no part of a rule's equality: rules whose exported crossovers differ from the fresh
+    rendering's (here W_out's validity guard dropped) are refused, as a coefficient changed would be."""
+    from tests.test_norm_eps_dominance import _scaled_mlp
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+    rules = parameterize(d, ADAM)
+    export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})       # the clean case
+    stripped = {**rules, "W_out": replace(rules["W_out"], past_crossover=())}
+    assert rules["W_out"].past_crossover and stripped == rules              # equal, crossover dropped
+    with pytest.raises(ValueError, match=r"rules \['W_out'\]: their crossovers or update identity are not the"):
+        export_rules(d, stripped, optimizer=ADAM, base_sizes={"width": 32})
 
 
 def test_provenance_re_derives_under_the_derivation_s_recorded_optimizer(monkeypatch):

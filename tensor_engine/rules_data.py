@@ -539,7 +539,8 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     their derived shares derived again (`_shares_rederived`), derived as the derivation was (`derive`, or `derive_for`
     under the optimizer its solve ran under). And by knob, what its alternative could not derive: a refusal, or a
     diagnostic the derivation (or one of its pretraining runs) does not have; every entry then rests on it, and none can
-    say whether it moves. The derivation
+    say whether it moves. One lacking a diagnostic the derivation (or one of its runs) has changed what every
+    coefficient rests on: every entry depends on it. The derivation
     re-derived the same way must export as it does: where it does not, the entries that differ are not computed (with
     why), as are all where a pretraining run has runs of its own, whose baseline would not reproduce from resolved
     assumptions."""
@@ -572,7 +573,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         raise ValueError(f"the derivation re-derived renders no rules for {missing}")
     unreproduced = _moved(original, document(reference, baseline))
     why = "the derivation re-derived as the alternatives are exports otherwise"
-    if unreproduced[0] >= every[0]:
+    if unreproduced == every != (set(), set()):     # nothing an alternative could be measured against
         return not_computed("baseline", why)
     depends_on = ({name: {c: [] for c in COEFFICIENTS} for name in rules}, {name: [] for name in derivation.factors})
     moves = ({name: {c: [] for c in COEFFICIENTS} for name in rules}, {name: [] for name in derivation.factors})
@@ -584,11 +585,14 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     # the derivation's own and each pretraining run's: no alternative fails by them
     inherited = {(): set(_diagnostics(derivation)), **{key: set(_diagnostics(sub)) for key, sub in subs.items()}}
 
-    def diagnosed(ablated: Derivation) -> list[str]:
-        """``ablated``'s diagnostics and each of its runs' that the derivation's, or that run's, lacks."""
-        found = [why for why in _diagnostics(ablated) if why not in inherited[()]]
-        return found + [f"pretraining run {list(key)}: {why}" for key, sub in _pretraining_runs(ablated)
-                        for why in _diagnostics(sub) if why not in inherited.get(key, ())]
+    def diagnosed(ablated: Derivation) -> tuple[list[str], bool]:
+        """``ablated``'s diagnostics and each of its runs' that the derivation's, or that run's, lacks (its
+        alternative is then not derived cleanly); and whether it lacks one of theirs (what every coefficient rests on
+        changed, which its document need not show: a run's `NotMaximal` warning is no exported issue)."""
+        now = {(): _diagnostics(ablated), **{key: _diagnostics(sub) for key, sub in _pretraining_runs(ablated)}}
+        added = [f"pretraining run {list(key)}: {why}" if key else why for key, found in now.items() for why in found
+                 if why not in inherited.get(key, ())]
+        return added, any(why not in now.get(key, ()) for key, found in inherited.items() for why in found)
 
     def charge(found: tuple[dict, dict], label: str, reached: tuple[set, set]) -> None:
         entries, factors = found
@@ -613,14 +617,14 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         except DerivationError as error:
             failure = [f"solver failure: {error}"]
         else:
-            failure = diagnosed(ablated)
+            failure, removed = diagnosed(ablated)
         if failure:
             requires[label] = failure
             charge(depends_on, dependency, every)
             charge(moves, NOT_COMPUTED + dependency, every)
             continue
         alternative_document = document(ablated, changed)
-        charge(depends_on, dependency, _moved(original, alternative_document))
+        charge(depends_on, dependency, every if removed else _moved(original, alternative_document))
         charge(moves, dependency, _changed(original, alternative_document))
     if unreproduced != (set(), set()):
         requires["baseline"] = [NOT_COMPUTED + why]
@@ -709,6 +713,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+    # exported fields the rules' equality leaves out (compare=False): the crossovers bounding each coefficient's
+    # validity and the update's identity
+    if unguarded := sorted(name for name, rule in rules.items()
+                           if (rule.past_crossover, rule.update_identity)
+                           != (rendered[name].past_crossover, rendered[name].update_identity)):
+        raise ValueError(f"rules {unguarded}: their crossovers or update identity are not the rendered ones")
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")

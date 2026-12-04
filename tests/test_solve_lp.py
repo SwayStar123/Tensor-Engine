@@ -1344,7 +1344,7 @@ def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
     d = derive(readout_into_stack(final_norm=True))
     assert d.assumptions.grown_starts == ("mid",)
     parameterize(d, ADAM)
-    with pytest.raises(ValueError, match="a step growing with the gradient does not support"):
+    with pytest.raises(solve.DerivationError, match="a step growing with the gradient does not support"):
         parameterize(d, SGD)
 
 

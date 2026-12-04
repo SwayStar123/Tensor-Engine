@@ -14,7 +14,7 @@ from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PA
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_READS, PRODUCT_COEFFICIENTS,
-                                            Gauge, MultiplierFree, _rendered, check_probed, solve_reads)
+                                            Gauge, MultiplierFree, _rendered, bind_gauge, check_probed)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
@@ -271,14 +271,14 @@ def _solve_probe(d, gauge, training=MATCHED, unread=()) -> tuple[set, set, set]:
 @pytest.mark.parametrize("kind", PROBED_GAUGES, ids=lambda k: k.name)
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
 def test_a_coefficient_declared_solve_free_renders_the_same_off_the_solution(model, kind, training):
-    """Every probed gauge's (`PROBED_GAUGES`, `solve_reads`) and the unscheduled 1 - beta clocks' declarations,
+    """Every probed gauge's (`PROBED_GAUGES`, `bind_gauge`) and the unscheduled 1 - beta clocks' declarations,
     executed: moving every solved scale leaves each declared solve-free coefficient as rendered and moves every declared
     reader kind."""
     d, gauge = derive_for(getattr(M, model)() if model == "transformer" else M.mlp(2), ADAM), kind()
     free, wrong, readers = _solve_probe(d, gauge, training)
-    unread = {c for c in ("multiplier", "init_std") if c not in solve_reads(gauge)}
+    unread = {c for c in ("multiplier", "init_std") if c not in bind_gauge(gauge).reads}
     assert {c for _, c in free} == unread | ({"one_minus_beta1", "one_minus_beta2"} if training is None else set())
-    assert not wrong and {c for _, c in readers} == {"lr", "eps", "weight_decay", *solve_reads(gauge)}
+    assert not wrong and {c for _, c in readers} == {"lr", "eps", "weight_decay", *bind_gauge(gauge).reads}
 
 
 def test_the_probe_runs_every_gauge_whose_declaration_is_honoured():
@@ -294,7 +294,7 @@ def test_a_declaration_changed_after_import_is_ignored(monkeypatch):
     """Only the declaration the probe ran is honoured (`PROBED_READS`): a class attribute patched later, which would
     release every LP premise from the multiplier's value part, changes nothing."""
     monkeypatch.setattr(MultiplierFree, "reads_solve", ())
-    assert solve_reads(MultiplierFree()) == ("init_std",)
+    assert bind_gauge(MultiplierFree()).reads == ("init_std",)
 
 
 def test_the_solve_probe_catches_a_wrong_solve_free_declaration(monkeypatch):
@@ -322,11 +322,12 @@ def test_a_gauge_the_probe_does_not_run_is_charged_in_full(adam_mlp):
         def multiplier(self, r):
             return ONE if r.sigma is None else r.sigma + Mono.of(width=-1)
     d, _ = adam_mlp
-    assert solve_reads(Overriding()) == solve_reads(Declaring()) == GAUGED
-    assert solve_reads(MultiplierFree()) == ("init_std",)
+    assert bind_gauge(Overriding()).reads == bind_gauge(Declaring()).reads == GAUGED
+    assert bind_gauge(MultiplierFree()).reads == ("init_std",)
     overridden = MultiplierFree()
     overridden.multiplier = lambda r: r.sigma        # an instance's own multiplier
-    assert solve_reads(overridden) == GAUGED and solve_reads(SimpleNamespace(multiplier=lambda r: ONE)) == GAUGED
+    assert bind_gauge(overridden).reads == GAUGED
+    assert bind_gauge(SimpleNamespace(multiplier=lambda r: ONE)).reads == GAUGED
     lp = verification.exists(d)
     for gauge in (Overriding(), Declaring()):
         for rule in parameterize(d, ADAM, gauge).values():
@@ -338,7 +339,7 @@ def test_a_check_probed_whose_multiplier_is_replaced_on_the_class_is_charged_in_
     """The declaration is bound to the function the probe ran (`PROBED_MULTIPLIERS`), not to whatever the class holds:
     replaced there by one reading sigma, the multiplier is charged."""
     monkeypatch.setattr(MultiplierFree, "multiplier", lambda self, r: ONE if r.sigma is None else r.sigma)
-    assert solve_reads(MultiplierFree()) == GAUGED
+    assert bind_gauge(MultiplierFree()).reads == GAUGED
     d, _ = adam_mlp
     lp = verification.exists(d)
     assert all(set(lp.stated) <= set(rule.verification["multiplier"].value.stated)
@@ -381,7 +382,7 @@ def test_a_gauge_dressed_as_a_probed_one_is_charged_in_full(adam_mlp, make):
     an instance override carrying the probed function as its ``__func__``, and a class whose metaclass makes it equal
     (and hash) to `MultiplierFree`, both reading the solve, are charged, and render by their own multiplier."""
     gauge = make()
-    assert check_probed(gauge) is None and solve_reads(gauge) == GAUGED
+    assert check_probed(gauge) is None and bind_gauge(gauge).reads == GAUGED
     assert check_probed(MultiplierFree()) is MultiplierFree                 # the clean case
     d, _ = adam_mlp
     lp = verification.exists(d)
@@ -399,11 +400,30 @@ def test_a_probed_gauge_whose_multiplier_reads_a_rebound_global_is_charged_in_fu
     assert check_probed(kind()) is kind                     # the clean case
     monkeypatch.setattr(parameterization, "ONE", Mono())
     assert parameterization.ONE == ONE and parameterization.ONE is not ONE
-    assert check_probed(kind()) is None and solve_reads(kind()) == GAUGED
+    assert check_probed(kind()) is None and bind_gauge(kind()).reads == GAUGED
     d, _ = adam_mlp
     lp = verification.exists(d)
     assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
                for rule in parameterize(d, ADAM, kind()).values() for c in GAUGED if c in rule.verification)
+
+
+def test_a_gauge_override_that_removes_itself_is_charged_as_it_rendered(adam_mlp):
+    """An instance override reading the solve that deletes itself on its first call: the rendering decides the gauge
+    once (`bind_gauge`: not probed, it had instance state) and carries that decision, so every rule renders by the
+    override and every gauged coefficient is charged; nothing re-inspects the now clean instance."""
+    gauge = MultiplierFree()
+
+    def vanishing(r):
+        vars(gauge).pop("multiplier", None)
+        return ONE if r.mu is None else r.mu
+    gauge.multiplier = vanishing
+    d, _ = adam_mlp
+    rules = parameterize(d, ADAM, gauge)
+    assert not vars(gauge) and check_probed(gauge) is MultiplierFree         # clean now, probed if inspected afresh
+    assert all(rules[name].multiplier == (ONE if r.mu is None else r.mu) for name, r in d.params.items())
+    lp = verification.exists(d)
+    assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
+               for rule in rules.values() for c in GAUGED if c in rule.verification)
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

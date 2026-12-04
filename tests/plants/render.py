@@ -213,6 +213,8 @@ EXPORT_FAULTS = (
     lambda: _exported(lambda rules: _with(rules, "W_h1", contract=None)),
     lambda: _exported(lambda rules: _with(rules, "W_h1", contract=replace(rules["W_h1"].contract, update=(
         *rules["W_h1"].contract.update, "planted item")))),
+    # an update identity substituted (no part of a rule's equality)
+    lambda: _exported(lambda rules: _with(rules, "W_h1", update_identity=("planted", False))),
 )
 
 

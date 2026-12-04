@@ -384,6 +384,32 @@ def test_a_diagnostic_only_a_pretraining_run_s_alternative_has_fails_the_alterna
                for c in COEFFICIENTS)
 
 
+def test_a_diagnostic_an_alternative_removes_from_a_pretraining_run_is_charged(monkeypatch):
+    """Planted: the derivation's pretraining run carries a `NotMaximal` warning (no exported issue) that a run-only
+    knob's alternative, otherwise exporting as the derivation does, lacks: what every coefficient rests on changed, so
+    every entry depends on the knob; no value or status moved, so none moves by it, and the alternative did not fail."""
+    import copy
+    from tensor_engine import rules_data
+    from tensor_engine.assumptions import NotMaximal
+    from tensor_engine.parameterization import MultiplierFree
+    d, _, run = _sgd_pretrained_mlp()
+    label = "assumption:structures:W_in:sign"
+    _one_ablation(monkeypatch, label)
+    calls, rederive = [], rules_data._rederive
+
+    def clean(*args, **kwargs):
+        if not calls:               # the baseline's own re-derivation, then the alternative: the same, warning-free
+            calls.append(rederive(*args, **kwargs))
+        return copy.copy(calls[0])
+    monkeypatch.setattr(rules_data, "_rederive", clean)
+    run.issues.append(NotMaximal("planted", ("W_h1",), "planted fix"))
+    rules = parameterize(d, ADAM)
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert label not in charges.requires
+    assert all(charges.depends_on[name][c] == ("assumption:structures",) and charges.moves[name][c] == ()
+               for name in rules for c in COEFFICIENTS)
+
+
 def test_provenance_replays_the_inferred_grown_starts(monkeypatch):
     """SGD infers no stream read at its start's change (the caller left `grown_starts` None) and says which it does not
     read so; the baseline, re-derived from the resolved assumptions (grown_starts ()), replays that inference and its
