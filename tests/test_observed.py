@@ -9,7 +9,7 @@ from torch.testing._internal.two_tensor import TwoTensor
 
 from tensor_engine import observed as observed_module
 from tensor_engine.frontend import _symbolic_trace, canonical_graph
-from tensor_engine.observed import observation, observed
+from tensor_engine.observed import LOSSY, observation, observed
 from tensor_engine.torch_ops import sinkhorn
 
 
@@ -147,8 +147,14 @@ def _data_set(x):
 
 def _address_reused(x):
     copy = x.clone()
+    address = copy.data_ptr()
     del copy
-    return x * 2
+    held = []
+    while len(held) < 64:    # each kept, so the next lands elsewhere
+        held.append(x * 2)
+        if held[-1].data_ptr() == address:
+            return held[-1]
+    raise AssertionError("no new tensor took the freed copy's address")
 
 
 _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.flip(0),
@@ -156,7 +162,8 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
               "copied_transposed": lambda x: torch.empty_like(x).copy_(x.transpose(1, 2)),
               "written": lambda x: x.mul_(2), "written_copy": lambda x: x.mul_(2).clone(),
               "copy_written": lambda x: x.clone().mul_(2), "data_set": _data_set,
-              "negated_view": torch._neg_view, "address_reused": _address_reused,
+              "negated_view": torch._neg_view,
+              "reinterpreted": lambda x: x.view(torch.int32).to(x.dtype),
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone()}
 
 
@@ -167,7 +174,7 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     and a view uses no storage), so the norm's operand was taken under the traced node though the trace's has the
     other layout; so too a forward hook giving the caller another output, and (reviewer's cases) a copy of another
     view of it alike in shape and strides, or a copy of it written before or after; and a tensor given other storage
-    in place (``.data``), a negated view, a new tensor at a freed copy's address. The tensor passed, a view of it alike in
+    in place (``.data``), a negated view, a cast of its bits reinterpreted. The tensor passed, a view of it alike in
     layout (an autograd function's, as FSDP's) or a whole copy of it is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
@@ -256,16 +263,180 @@ class _Cast(nn.Module):
 @pytest.mark.parametrize(("source", "dtypes", "read"), [
     (torch.float32, (torch.int32,), None), (torch.float32, (torch.bool,), None),
     (torch.float32, (torch.float16, torch.bfloat16), None), (torch.bfloat16, (torch.float16,), torch.float16),
-    (torch.float32, (torch.bfloat16,), torch.bfloat16)])
+    (torch.int64, (torch.int8,), None), (torch.int64, (torch.bool,), None), (torch.int64, (torch.float32,), None),
+    (torch.complex64, (torch.float32,), None),
+    (torch.int8, (torch.int16, torch.float32), torch.int8), (torch.float32, (torch.bfloat16,), torch.bfloat16),
+    (torch.float8_e4m3fnuz, (torch.float8_e4m3fn,), torch.float8_e4m3fn),
+    (torch.float8_e5m2, (torch.float8_e5m2fnuz,), torch.float8_e5m2fnuz)])
 def test_a_cast_reads_its_operand_at_the_one_dtype_rounding_it(source, dtypes, read):
-    """Reviewer's cases: a cast to an integer or bool read its operand as passed, as did a cast to a dtype of finer
-    steps but a smaller range (BF16 to FP16 overflows past 65504), and two roundings read as the coarser one. A cast
-    rounding it to one floating dtype reads it there; any other, unread."""
-    forward = _read(_Cast(dtypes), torch.randn(1, 4).to(source), {"keep"})
+    """Reviewers' cases: a cast to an integer or bool read its operand as passed, as did an integer narrowed, an
+    integer past a float's exact range, a complex value cast real, a cast to a dtype of finer steps but a smaller range
+    (BF16 to FP16 overflows past 65504), a larger least subnormal (FP8 e4m3fnuz to e4m3fn) or no infinity (FP8 e5m2
+    to e5m2fnuz), and two roundings read as the coarser one. An exact cast keeps its operand; a cast rounding it to one
+    floating dtype reads it there; any other change leaves it unread."""
+    x = (torch.randn(1, 4) * 300).to(source) if source.is_floating_point or source.is_complex else \
+        torch.tensor([[300, -7, 2 ** 24 + 1, 5]]).clamp(torch.iinfo(source).min, torch.iinfo(source).max).to(source)
+    forward = _read(_Cast(dtypes), x, {"keep"})
     if read is None:
         assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
     else:
         assert forward.values["keep"].dtype == read, forward.unread
+
+
+def test_a_new_tensor_at_a_freed_copys_address_is_no_copy():
+    """Reviewer's case: a forward hook copied the output, freed the copy and gave the caller a new tensor the allocator
+    put at the copy's address, so it matched the copy's record. A copy's storage allocated again since is no copy."""
+    model, x = _Axes(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"norm"})
+    model.norm.register_forward_hook(lambda module, args, output: _address_reused(output))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "hooks delivered other operands" in forward.unread["norm"], forward.unread
+
+
+class _Inferred(nn.Module):
+    """A buffer made under inference mode (no version counter), passed to a leaf call."""
+
+    def __init__(self):
+        super().__init__()
+        with torch.inference_mode():
+            self.register_buffer("shift", torch.ones(4))
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(x) + self.keep(self.shift)
+
+
+def test_an_inference_tensor_passed_to_a_call_is_read():
+    """Reviewer's case: the hooks read each passed tensor's version counter, which an inference tensor lacks, so the
+    observer raised on it."""
+    forward = _read(_Inferred(), torch.randn(1, 4), {"lin"})
+    assert set(forward.values) == {"lin"}, forward.unread
+
+
+def test_a_copy_reinterpreted_as_another_dtype_is_no_copy():
+    """Reviewer's case: a forward hook gave the caller a copy of a BF16 output viewed as FP16 (same size, other
+    numbers): the copy's source dtype matched, its dtype was not checked."""
+    model, x = _Axes().to(torch.bfloat16), torch.randn(4, 4, 4, dtype=torch.bfloat16)
+    found = _found(model, x, {"norm"})
+    model.norm.register_forward_hook(lambda module, args, output: output.clone().view(torch.float16))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "hooks delivered other operands" in forward.unread["norm"], forward.unread
+
+
+class _Reinterpreted(nn.Module):
+    """The kept input's bits viewed as integers and shifted before a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin((self.keep(x).view(torch.int32) >> 1).float())
+
+
+def test_a_view_of_a_values_bits_as_another_dtype_leaves_it_unread():
+    """Reviewer's case: a view rereading a value's bits as another dtype recorded no use, so the value read as passed
+    though the forward uses other numbers."""
+    forward = _read(_Reinterpreted(), torch.randn(1, 4), {"keep"})
+    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+
+
+class _Rotated(nn.Module):
+    """A rotary embedding's form: the kept value viewed as complex pairs, rotated, viewed real again."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(8, 4)
+
+    def forward(self, x):
+        rotated = torch.view_as_complex(self.keep(x).reshape(2, 4, 2)) * torch.polar(torch.ones(4), torch.arange(4.0))
+        return self.lin(torch.view_as_real(rotated).flatten(-2))
+
+
+class _ComplexSum(nn.Module):
+    """The kept value viewed as complex pairs, summed at a narrower complex dtype."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        summed = torch.view_as_complex(self.keep(x).reshape(1, 2, 2)).cumsum(1, dtype=torch.complex64)
+        return self.lin(torch.view_as_real(summed).flatten(-2))
+
+
+def test_an_op_narrowing_a_complex_view_leaves_its_value_unread():
+    """Reviewer's case: an FP64 value viewed as complex pairs and summed at complex64 is used at FP32, but narrowing
+    was weighed on floating dtypes only, so it read as passed."""
+    forward = _read(_ComplexSum(), torch.randn(1, 4, dtype=torch.float64), {"keep"})
+    assert not forward.values and LOSSY in forward.unread["keep"], forward.unread
+
+
+class _Widened(nn.Module):
+    """The kept complex value's bits viewed as FP64 before a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(self.keep(x).view(torch.float64).float())
+
+
+def test_a_complex_view_as_another_real_dtype_leaves_it_unread():
+    """The refusing side of complex views: complex64 viewed as FP64 rereads its bits."""
+    forward = _read(_Widened(), torch.randn(1, 4, dtype=torch.complex64), {"keep"})
+    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+
+
+def test_a_view_as_complex_pairs_reads_its_value_as_passed():
+    """Reviewer's case: a view of a value as complex pairs of its own dtype, as rotary embeddings take, keeps its
+    numbers but was refused as a reinterpretation of its bits."""
+    forward = _read(_Rotated(), torch.randn(2, 8), {"keep"})
+    assert forward.values["keep"].dtype == torch.float32, forward.unread
+
+
+class _Part(nn.Module):
+    """A part of the kept complex value, rounded to FP32, before a linear."""
+
+    def __init__(self, part):
+        super().__init__()
+        self.keep, self.lin, self.part = nn.Identity(), nn.Linear(4, 4), part
+
+    def forward(self, x):
+        return self.lin(getattr(self.keep(x), self.part).float())
+
+
+@pytest.mark.parametrize("part", ["real", "imag"])
+def test_a_rounded_part_of_a_complex_value_leaves_it_unread(part):
+    """Reviewer's case: a complex FP64 value's imaginary part rounded to FP32 read as the value cast to FP32, which
+    keeps its real part."""
+    forward = _read(_Part(part), torch.randn(1, 4, dtype=torch.complex128), {"keep"})
+    assert not forward.values and "rounded a real view of it" in forward.unread["keep"], forward.unread
+
+
+class _RealPart(nn.Module):
+    """The kept value's real part before a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(self.keep(x).real)
+
+
+def test_a_hook_casting_a_real_value_complex_delivers_another_operand():
+    """Reviewer's case: a forward hook gave the caller its output cast to complex, a whole copy of another kind than the
+    traced value's, and it was taken as delivered."""
+    model, x = _RealPart(), torch.randn(1, 4)
+    found = _found(model, x, {"keep"})
+    model.keep.register_forward_hook(lambda module, args, output: output.to(torch.complex64))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "hooks delivered other operands" in forward.unread["keep"], forward.unread
 
 
 class _Ordered(nn.Module):
