@@ -271,22 +271,22 @@ class Clipped(Wrapper):
         ball = self.inner.unit_ball()
         return ball if ball is not None and ball.radius == (0.0, 0.0) and self.d >= 1 else None
 
-    def _factor(self, law, inner) -> float:
-        """min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the ``inner`` response; 1 at an RMS equal to d."""
+    def _binds(self, law, inner) -> bool:
+        """Whether the clip binds on the ``inner`` response: its RMS ||Q(G)||_F / sqrt(numel) above d, not at it."""
         rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
-        return 1.0 if rms <= self.d or math.isclose(rms, self.d) else self.d / rms
+        return rms > self.d and not math.isclose(rms, self.d)
 
     def first_step(self, law, betas):
-        """The inner first step times `_factor`."""
+        """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
         from .step_constants import StepResponse
         inner = self.inner.first_step(law, betas)
-        factor = self._factor(law, inner)
+        factor = self.d * math.sqrt(law.numel) / inner.fro if self._binds(law, inner) else 1.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
     def action_ratio(self, law, betas):
         """Of the step `first_step` reads: the inner's where the clip does not bind on it, else a step divided by
         its realised RMS (`Wrapper.action_ratio`)."""
-        if law.x is None or self._factor(law, self.inner.first_step(law, betas)) == 1.0:
+        if law.x is None or not self._binds(law, self.inner.first_step(law, betas)):
             return self.inner.action_ratio(law, betas)
         return super().action_ratio(law, betas)
 
