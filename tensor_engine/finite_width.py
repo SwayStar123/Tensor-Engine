@@ -28,7 +28,7 @@ from .crossover import SATURATED, BaseCount, Crossover, rotation_ratio
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
-from .primitives.base import SCALE
+from .primitives.base import ANY, SCALE
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -303,15 +303,15 @@ class BaseConstants:
 
 
 def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple[Crossover, ...], str | None]:
-    """``c`` (`crossover.SATURATED`) located at step one, or why not: its op reads one input by its direction alone (a
-    rescaling invariance), whose relative change is its term, made by a sign read whose certified first-step law
-    (`laws`) reads its fan-in along the axis, its own coherent step at the term's exponent (mu - sigma + k/2, k the
-    fan-in's). Its relative change's square from the own step at the base constants, (lr / std)^2 r (C f + V) of
-    `SignAction`, each term at its least end of P_eff's interval (a lower bound), grows along the axis; the cap meets it at R = 1 (`SATURATION_OWN_STEP`:
-    an upper bound), a rotation (`crossover.rotation_ratio`). Past step one it stays unlocated."""
+    """``c`` (`crossover.SATURATED`) located at step one, or why not. Its op reads one input u by its direction
+    alone (a rescaling, not every change), whose relative change is its term, made by a sign read whose certified law
+    (`laws`) reads its fan-in along the axis, its own coherent step at the term's exponent (mu - sigma + k/2). From the
+    base constants, u's own step's R^2 = (lr / std)^2 r (C f + V) (`SignAction`), each term at its least end of P_eff's
+    interval, grows along the axis; the cap meets it at R = 1, a rotation (`crossover.rotation_ratio`; an upper bound,
+    `SATURATION_OWN_STEP`; exact in the law's double-precision constants). Past step one it stays unlocated."""
     op = next(o for o in d.graph.ops if o.output.name == c.tensor)
     kinds = primitives.of(op).invariance(op, frozenset(), [frozenset()] * len(op.inputs))
-    read = [t for t, kind in zip(op.inputs, kinds) if SCALE in kind]
+    read = [t for t, kind in zip(op.inputs, kinds) if SCALE in kind and ANY not in kind]
     if len(read) != 1:
         return (c,), "its op reads no single input by its direction alone"
     u, axis, gap = read[0].name, c.axis, c.dropped - c.leading
@@ -331,11 +331,12 @@ def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple
         return (c,), f"{u}'s incoherent relative change falls along {axis}"
     if param not in base.lr or param not in base.init:
         return (c,), f"{param}'s base lr or init is undeclared"
-    ends, scale = law.ends, (base.lr[param] / base.init[param]) ** 2
-    coherent = min(scale * e.positions.moving * e.coherent * e.positions.inverse * fan_in.base for e in ends)
-    own = min(scale * e.positions.moving * e.own for e in ends)
-    terms = (BaseCount("coherent R^2", f"{u}'s own coherent step", Mono.of(**{axis: 2 * gap}), Fraction(coherent)),
-             BaseCount("incoherent R^2", f"{u}'s own incoherent step", Mono.of(**{axis: 2 * gap - k}), Fraction(own)))
+    ends, scale = law.ends, (Fraction(base.lr[param]) / Fraction(base.init[param])) ** 2
+    coherent = min(scale * Fraction(e.positions.moving) * Fraction(e.coherent) * Fraction(e.positions.inverse)
+                   * Fraction(fan_in.base) for e in ends)
+    own = min(scale * Fraction(e.positions.moving) * Fraction(e.own) for e in ends)
+    terms = (BaseCount("coherent R^2", f"{u}'s own coherent step", Mono.of(**{axis: 2 * gap}), coherent),
+             BaseCount("incoherent R^2", f"{u}'s own incoherent step", Mono.of(**{axis: 2 * gap - k}), own))
     located = replace(c, kind="rotation", base=terms, constant=Fraction(1), unit=(), conservative=True,
                       under=tuple(dict.fromkeys(c.under + law.stated + (SATURATION_OWN_STEP,))), regime="step one")
     return (replace(located, crossover=rotation_ratio(located, Fraction(1))), replace(c, regime="past step one")), None

@@ -180,10 +180,14 @@ def test_unlocated_without_base_constants_or_a_certified_law(traced):
     assert not _rotations(refused)
     assert "norm.weight: saturation unlocated: proj.weight is no sign read with a certified first-step law" in (
         record.statement)
+    d = derive_for(traced.graph, ADAM)
+    bare = finite_width.declare(d, ADAM, finite_width.counted(d), base=finite_width.BaseConstants({}, {}), damping=0.0)
+    (record,) = [s for s in bare.stated if s.name == "undetermined finite-width reads"]
+    assert not _rotations(bare) and "proj.weight's base lr or init is undeclared" in record.statement
 
 
-@pytest.mark.parametrize("lr", [1e-4, 1e-3, 0.3, 1.0])
-def test_gate_places_widths_on_the_located_side(traced, lr):
+@pytest.mark.parametrize("lr, below", [(1e-4, True), (1e-3, True), (0.3, False), (1.0, False)])
+def test_gate_places_widths_on_the_located_side(traced, lr, below):
     """Executed: below the located width (lr 1e-4, 1e-3: past ratio 64) the saturated rows are gated in the band the
     location crosses, and measure its uncapped exponent; above it (lr 0.3, 1.0: at the base already) they are
     compared two-sided at the capped one. The location bounds n* from above, so only the side above it is decided."""
@@ -194,14 +198,15 @@ def test_gate_places_widths_on_the_located_side(traced, lr):
     assert fired(checks, MODULE_SIZES) == []
     rows = [c for c in checks if (c.quantity, c.name) in {("delta", "norm.weight"), ("delta", "out.weight")}]
     assert rows and all(c.undetermined is None for c in rows)
-    if past > max(RATIOS):
+    assert (past > max(RATIOS)) if below else (past <= min(RATIOS))
+    if below:
         gap = float(rotation.dropped - rotation.leading)
         assert all((c.bound.side, c.ceiling) == (LOWER, c.engine + gap) for c in rows)
         uncapped = [replace(c, engine=float(rotation.dropped), bound=None, ceiling=None) for c in rows]
         assert fired(uncapped, MODULE_SIZES) == []
         assert all(abs(c.measured - c.engine) < abs(c.measured - float(rotation.leading)) for c in uncapped)
     else:
-        assert past <= min(RATIOS) and all(c.bound is None for c in rows)
+        assert all(c.bound is None for c in rows)
 
 
 def test_planted_misplaced_location_fails(traced, monkeypatch):
