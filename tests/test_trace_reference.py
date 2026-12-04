@@ -11,6 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, coefficient_premises, derive_for, parameterize, trace
 from tensor_engine.codegen import generate
+from tensor_engine.assumptions import SAFE_END
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
 from tensor_engine import frontend
@@ -78,15 +79,21 @@ def test_optimizer_values_are_the_base_constants_at_the_reference():
                             stock=True)
 
 
-def test_an_envelope_eps_moves_from_the_reference_where_every_branch_moves_alike():
+def test_an_envelope_eps_moves_from_the_reference_at_its_safe_end():
     """merge's eps min(inner^-1, (inner outer)^-1/2): A -> C scales both by 1/16; B -> C moves them by 1 and 1/4, so
-    the factor rests on their open constants and is refused by name."""
+    the factor rests on their open constants: it executes the smaller, carrying its interval and `SAFE_END`; strict
+    rendering refuses it by name."""
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     assert rules["merge.weight"].eps == mono_min([Mono.of(inner=-1), Mono.of(inner="-1/2", outer="-1/2")])
     assert _groups(traced, rules, C, A)["merge.weight"]["eps"] == pytest.approx(1 / 16, rel=1e-12)
+    assert "transfer" not in _groups(traced, rules, C, A)["merge.weight"]
+    group = _groups(traced, rules, C, B)["merge.weight"]
+    assert group["eps"] == pytest.approx(1 / 4, rel=1e-12)
+    assert group["transfer"]["eps"]["interval"] == pytest.approx((1 / 4, 1)) and group["transfer"]["eps"]["stated"] \
+        == SAFE_END.name and "the safe end of its interval" in group["transfer"]["eps"]["why"]
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps = .*\(0\.25 to 1\)"):
-        _groups(traced, rules, C, B)
+        _groups(traced, rules, C, B, strict=True)
 
 
 def test_hourglass_init_moves_from_the_traced_build_only_where_its_branches_agree():
@@ -167,7 +174,7 @@ def test_generate_renders_groups_from_a_reference_off_the_trace():
     assert init["W_a.weight"] == pytest.approx(traced.base_init["W_a.weight"][1] / 2, rel=1e-12)
 
 
-def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refuses():
+def test_generate_renders_reference_relative_groups_as_setup_does():
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     model = Hourglass(**C)
@@ -175,8 +182,9 @@ def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refus
                   factors=d.factors, branches=factor_branches(d), derivation=d)
     code = generate(traced, model, rules, C, 1.0, 1.0, reference=A, **common)
     assert {g["name"]: g["eps"] for g in code.groups}["merge.weight"] == pytest.approx(1 / 16, rel=1e-12)
-    with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps"):
-        generate(traced, model, rules, C, 1.0, 1.0, reference=B, **common)
+    moved = generate(traced, model, rules, C, 1.0, 1.0, reference=B, **common)    # its safe end, as setup's
+    assert {g["name"]: g["eps"] for g in moved.groups}["merge.weight"] == pytest.approx(1 / 4, rel=1e-12)
+    assert "the safe end of its interval" in moved.source()
 
 
 def test_moved_takes_the_joint_move_of_every_branch():

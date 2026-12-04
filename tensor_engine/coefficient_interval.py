@@ -1,0 +1,174 @@
+"""A step coefficient's transfer between two builds: its interval and the safe end rendered.
+
+An lr or eps that is a min / max of powers moves, between the base build and another, by a factor its branches' O(1)
+constants decide. For positive constants that factor lies between the smallest and the largest of the monomials'
+factors (the envelope is monotone and positively homogeneous), and both ends occur. Where a branch's constant rests
+on a count that a count claim's exponent reading floors (a power-1 claim whose terms add, e.g. a routed member's
+P_eff = 1 + n q), its finite-size value moves between its terms' factors: the branch then moves by its constant's
+power of each term too (`count_variants`). The safe end is the smallest factor: for an lr the stable side (a step no
+larger than the one that keeps the update Theta(1)), for an eps the undamped side (no larger than the smallest
+gradient reading it is sized at). Weight decay follows the lr rendered, so lr wd keeps its rule's exponent."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from fractions import Fraction
+from itertools import product
+
+from . import certified
+from .assumptions import SAFE_END, Stated
+from .errors import OpenBranchConstants
+from .exponents import Envelope, Mono, Scale, joint
+
+FIELDS = ("lr", "eps", "weight_decay")
+
+
+@dataclass(frozen=True)
+class Rendered:
+    """A step coefficient at a build: the monomial executed (``value``: an lr's or eps's ``low`` end, a weight decay's
+    ``high`` one, the lr's low end's decay) and the ends' monomials, ``stated`` where they differ; ``limit``: whether
+    ``value`` is the branch that holds in the limit along the move."""
+    value: Mono
+    low: Mono
+    high: Mono
+    stated: tuple[Stated, ...]
+    limit: bool
+
+    def bounds(self, ratios: Mapping[str, float | Fraction], scale: float = 1) -> tuple[float, float]:
+        return self.low.value(ratios, scale), self.high.value(ratios, scale)
+
+
+def monomials(x: Scale) -> tuple[Mono, ...]:
+    return (x,) if isinstance(x, Mono) else tuple(dict.fromkeys(m for g in x.groups for m in g))
+
+
+def _below(a: Mono, b: Mono, ratios: Mapping[str, Fraction]) -> int:
+    """The sign of ln(a's factor / b's) at ``ratios``, exactly (`certified.sign_of_log`)."""
+    return certified.sign_of_log([(ratios[axis], a.get(axis) - b.get(axis)) for axis in sorted(ratios)])
+
+
+def _extreme(monos, ratios, side: int) -> Mono:
+    """The monomial of least (``side`` -1) or greatest (+1) factor, the first of ties."""
+    best = monos[0]
+    for m in monos[1:]:
+        if _below(m, best, ratios) == side:
+            best = m
+    return best
+
+
+def _limit(x: Scale, ratios) -> Mono:
+    """The monomial ``x``'s normal form selects at the branches' own factors: the branch holding in the limit along the
+    move (max over groups of min)."""
+    if isinstance(x, Mono):
+        return x
+    return _extreme([_extreme(list(g), ratios, -1) for g in x.groups], ratios, 1)
+
+
+def _exact(x: Scale, monos, ratios, what: str) -> dict[str, Fraction]:
+    """``ratios`` as Fractions on every axis ``monos`` read (``x``: the coefficient they come from, for the refusal)."""
+    try:
+        return {axis: Fraction(ratios[axis]) for axis in sorted({a for m in monos for a in m.axes})}
+    except KeyError as error:
+        raise ValueError(f"missing scaling axis {error.args[0]!r}: {what} = {x} reads it") from None
+
+
+def interval(x: Scale, variants: tuple[Mono, ...], ratios, what: str) -> Rendered:
+    """``x`` (an lr or eps) with its ``variants`` (`count_variants`) at ``ratios``: its safe end and interval."""
+    monos = list(monomials(x) + variants)
+    exact = _exact(x, monos, ratios, what)
+    low, high = _extreme(monos, exact, -1), _extreme(monos, exact, 1)
+    if _below(low, high, exact) == 0:
+        return Rendered(low, low, high, (), True)
+    limit = _below(low, _limit(x, exact), exact) == 0
+    return Rendered(low, low, high, (SAFE_END,), limit)
+
+
+def _decay_product(wd: Scale, lr: Scale) -> Mono | None:
+    """K with wd = K / lr branch by branch (`Transform.weight_decay`: wd's exponent is a ratio less lr's), else None."""
+    ws, ls = monomials(wd), monomials(lr)
+    if len(ws) != len(ls):
+        return None
+    k = (sum(ws, Mono()) + sum(ls, Mono())) / len(ls)
+    return k if set(ws) == {k - m for m in ls} else None
+
+
+def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what: str,
+           strict: bool = False) -> Rendered:
+    """``rule``'s ``coefficient`` (`FIELDS`) at ``ratios`` to the base build: an lr or eps at its safe end
+    (`interval`, with the lr's `Rule.lr_variants`), a weight decay as its decay product over that lr. ``strict``: the
+    one branch every monomial moves by, refused (`OpenBranchConstants`) where they move apart (`exponents.joint`) or
+    where the lr's count variants move apart from it (a weight decay's too)."""
+    value = getattr(rule, coefficient)
+    if strict:
+        m = joint(value, ratios, what)
+        if coefficient != "eps" and (found := interval(rule.lr, rule.lr_variants, ratios, what)).stated:
+            raise OpenBranchConstants(f"{what} = {value}: the count its lr's constant rests on moves its factor at "
+                                      f"{dict(ratios)} within [{found.low}, {found.high}], which the theory leaves "
+                                      "open")
+        return Rendered(m, m, m, (), True)
+    if coefficient != "weight_decay":
+        return interval(value, rule.lr_variants if coefficient == "lr" else (), ratios, what)
+    k = _decay_product(value, rule.lr)
+    if k is None:
+        m = joint(value, ratios, what)
+        return Rendered(m, m, m, (), True)
+    _exact(value, monomials(value), ratios, what)
+    lr = interval(rule.lr, rule.lr_variants, ratios, what)
+    return Rendered(k - lr.value, k - lr.high, k - lr.low, lr.stated, lr.limit)
+
+
+def why(r: Rendered, what: str) -> str:
+    """What ``r`` executes, for a record: the safe end of its interval, and whether it is the limit's branch."""
+    limit = "" if r.limit else "; not the branch that holds in the limit along this move"
+    return f"{what} executed at {r.value}, the safe end of its interval [{r.low}, {r.high}]{limit}"
+
+
+def count_gaps(d, op) -> tuple[Mono, ...]:
+    """Per count claim recorded at ``op``'s output whose terms add (power 1, identity) and count ``positions``, the
+    exponent its finite-size second term sits from the term its reading keeps: dropped - leading along each axis."""
+    from .claims import CLAIMS
+    gaps: dict[str, dict[str, Fraction]] = {}
+    for cs in d.crossovers.values():
+        for c in cs:
+            claim = CLAIMS.get(c.claim)
+            if (c.tensor == op.output.name and claim is not None and claim.power == 1
+                    and claim.terms_kind == "identity" and "positions" in claim.counts):
+                gaps.setdefault(c.claim, {})[c.axis] = c.dropped - c.leading
+    return tuple(Mono.from_dict(g) for g in gaps.values())
+
+
+def count_variants(d, optimizer, name: str, lr) -> tuple[Mono, ...]:
+    """``name``'s lr branches with the count each branch's constant rests on at its other term: per use, its update
+    gain's parts (`rules.update_gains`, coherent and own) at its P_eff moved by each subset of its `count_gaps`, each
+    lr branch moved against its own part's gain (the sign pair's, `finite_width.sign_branches`; a single branch, the
+    part its whole gain is; else every part, a superset)."""
+    from . import finite_width
+    from .rules import update_gains
+    if not isinstance(lr, (Mono, Envelope)):
+        return ()
+    r = d.params[name]
+    how = optimizer.structure_for(r.param, r.geometry)
+    fi, fo, rank = r.geometry.read_fan_in, r.param.fan_out, optimizer.rank_for(r.param, r.geometry)
+    pair = finite_width.sign_branches(d, name, lr) if isinstance(lr, Envelope) else None
+    found = []
+    for op in (op for op in d.graph.ops if op.param is not None and op.param.name == name):
+        gaps = count_gaps(d, op)
+        positions = op.attrs.get("action_positions", op.attrs.get("positions")) or Mono()
+
+        def part(kind, at):
+            gains = update_gains(fi, fo, how, positions=at, rank=rank, part=kind)
+            return gains[0] if gains else None
+        for chosen in product(*((Mono(), g) for g in gaps)):
+            moved = positions + sum(chosen, Mono())
+            shifts = {kind: (None if part(kind, positions) is None else part(kind, moved) - part(kind, positions))
+                      for kind in ("coherent", "own")}
+            whole = update_gains(fi, fo, how, positions=positions, rank=rank)
+            for m in monomials(lr):
+                if pair is not None:
+                    kinds = ("coherent",) if m == pair[0] else ("own",)
+                elif isinstance(lr, Mono) and len(whole) == 1:
+                    kinds = tuple(k for k in shifts if part(k, positions) == whole[0]) or tuple(shifts)
+                else:
+                    kinds = tuple(shifts)
+                found += [m - shifts[k] for k in kinds if shifts[k] is not None and shifts[k] != Mono()]
+    return tuple(dict.fromkeys(m for m in found if m not in monomials(lr)))

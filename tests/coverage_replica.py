@@ -50,9 +50,8 @@ def declared():
 
 
 def build_conformance(capability: str) -> bytes:
-    """The replica's width conformance at 8 seeds on its `declared` derivation, with the run past its routed
-    down-projections' meeting (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
-    is keyed on."""
+    """The replica's width conformance at 8 seeds on its `declared` derivation, pickled, measured on `NUMERICS` and the
+    CPU ``capability`` its entry is keyed on."""
     from experiments.models.frontier import REPLICAS
     torch.set_num_interop_threads(1)
     found = (torch.backends.cpu.get_cpu_capability(), torch.get_num_threads(), torch.backends.mkldnn.enabled,
@@ -61,7 +60,7 @@ def build_conformance(capability: str) -> bytes:
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
     traced, _, rules = derived()
     return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, declared(), rules, ADAM,
-                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",), past=True))
+                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",)))
 
 
 def _payload():

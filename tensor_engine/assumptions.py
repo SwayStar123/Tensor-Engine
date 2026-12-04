@@ -1411,6 +1411,15 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     consequence=("adam_step_bound",),
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
+SAFE_END = Stated(
+    "safe end of a step coefficient's interval",
+    "An lr or eps whose monomials move by different factors between the base build and the build rendered is executed "
+    "at its smallest factor (`coefficient_interval`): its branches' O(1) constants, and the counts a count claim's "
+    "exponent reading floors, place the true factor inside [smallest, largest], and which end holds is not derived. "
+    "The smallest is the stable side of an lr and the undamped side of an eps (at most the smallest gradient reading "
+    "it is sized at); it can learn slower than the true factor by up to the interval's width, and it need not be the "
+    "branch that holds in the limit along the move. Weight decay follows the lr executed.")
+
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
     "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "

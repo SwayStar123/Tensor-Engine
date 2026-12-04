@@ -1074,21 +1074,21 @@ def test_a_malformed_refusal_is_rejected(refused):
         load_rules(raw)
 
 
-def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
-    """The zoo MoE's routed down-projection lr is the sign crossover's two-branch envelope: its rule
-    carries that crossover's claim, the JSON round-trips it, and `format_table` adds one declare-P_eff footnote line
-    for it (none for a parameter whose lr is one monomial)."""
-    from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-    from tensor_engine.exponents import is_envelope
+def test_an_lr_envelope_footnotes_its_safe_end_and_the_json_keeps_its_count_variants():
+    """The zoo MoE's routed down-projection lr is a two-branch envelope: `format_table` adds one footnote line saying
+    rendering returns its interval's safe end (none for a one-monomial lr), and the JSON round-trips each routed
+    member's count variants (`Rule.lr_variants`: experts^-1/2 at P_eff's other term)."""
+    from fractions import Fraction
+    from tensor_engine.exponents import Mono, is_envelope
     from tensor_engine.parameterization import format_table
     from tensor_engine.primitives.route import moe_block
     derivation = derive_for(moe_block(), ADAM)
     rules = parameterize(derivation, ADAM)
-    enveloped = {name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)}
-    assert "W_down" in enveloped and SIGN_UPDATE_COHERENCE.name in rules["W_down"].lr_crossovers
-    assert all(not rule.lr_crossovers for name, rule in rules.items() if name not in enveloped)
-    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 4, "granularity": 1})))
-    assert load_rules(raw).rules["W_down"].lr_crossovers == rules["W_down"].lr_crossovers
-    notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
-    assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
-    assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
+    enveloped = [name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)]
+    notes = [line for line in format_table(rules).splitlines() if "the safe end of its interval" in line]
+    assert enveloped == ["W_down"] and [line.split(":")[0] for line in notes] == enveloped
+    assert rules["W_up"].lr_variants == (rules["W_up"].lr + Mono.of(experts=Fraction(-1, 2)),)
+    assert rules["W_shared_up"].lr_variants == ()
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM,
+                                             base_sizes={"width": 32, "experts": 4, "granularity": 1})))
+    assert {n: r.lr_variants for n, r in load_rules(raw).rules.items()} == {n: r.lr_variants for n, r in rules.items()}

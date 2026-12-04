@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
-from copy import copy
 from dataclasses import dataclass, replace
 
 from .assumptions import GradientScale
@@ -61,7 +60,7 @@ class Cell:
     reason: str = ""                # what was measured or not, and why
     checks: tuple[str, ...] = ()    # the checks reading it (`Check.__str__`)
     regime: str = ""                # what its checks observe: the init, or the first step (trained regime unchecked)
-    lost: tuple[tuple[Unresolved, str], ...] = ()   # its rows measured but not read, by kind, either sweep's
+    lost: tuple[tuple[Unresolved, str], ...] = ()   # its rows measured but not read, by kind
 
 
 def _outcome(check, level: float) -> Outcome:
@@ -97,12 +96,6 @@ class _Shifts:
         self.d, self.rules, self.axis, self.ratios = derivation, rules, axis, ratios
         self.memo = {}
         self.unread = {}        # (parameter, coefficient) -> why a reading with it moved does not evaluate
-
-    def at(self, ratios) -> _Shifts:
-        """These shifts read over ``ratios``, sharing the memo: a reading does not depend on the ratios."""
-        other = copy(self)
-        other.ratios, other.unread = ratios, {}
-        return other
 
     def _scales(self, param: str, coefficient: str | None, direction: int):
         if coefficient is None:
@@ -201,30 +194,6 @@ def _cell(param: str, coefficient: str, keys, found: list, level: float, why: Ma
     return Cell(Outcome.UNCHECKED, "; ".join(filter(None, ("no check identifies it", notes))), checks)
 
 
-def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, opened: frozenset, level: float) \
-        -> tuple[list, list, list]:
-    """``keys``' checks from the base sweep (``base``, by key), row by row: a row only open lrs with a past ratio reach
-    (``opened``) that the run past their meetings (``past``: its checks by key and `_Shifts`, or None) decides,
-    unread or undetermined in the base sweep, read from that run; a failure there kept beside the base row. With the
-    rows read from it, and its rows measured but not read (`Check.unresolved`) beside a base row judged instead."""
-    later, beyond = past or ({}, None)
-    found, moved, lost = [], [], []
-    for k in keys:
-        mine, theirs = base.get(k), later.get(k)
-        if (theirs is not None and theirs.undetermined is None and k in opened
-                and (mine is None or mine.undetermined is not None)):
-            found.append((k, theirs, beyond))
-            moved.append(k)
-            continue
-        if mine is not None:
-            found.append((k, mine, shifts))
-        if theirs is not None and _outcome(theirs, level) is Outcome.FAILED:
-            found.append((k, theirs, beyond))
-        elif theirs is not None and theirs.unresolved:
-            lost.append(theirs)
-    return found, moved, lost
-
-
 def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
     """``cell`` with the regime its checks observe: a step coefficient's, or a gradient compared with the training
     reading, never plainly passed (`Outcome.ONSET`), saying what stays unchecked."""
@@ -254,10 +223,6 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
     shifts = {axis: _Shifts(derivation, rules, axis, result.ratios[axis]) for axis in axes
               if result is not None and axis in result}
     base = {axis: {(c.quantity, c.name): c for c in result[axis]} for axis in shifts}
-    # a row an open coefficient's base value reached may be read from the run past its meeting (`_merged_rows`)
-    past = {axis: ({(c.quantity, c.name): c for c in result.past[axis][axis]},
-                   shifts[axis].at(result.past[axis].ratios[axis])) for axis in shifts
-            if axis in result.past}
     out = {}
     for name, rule in rules.items():
         uses = [op.output.name for op in param_uses(graph, name)]
@@ -274,9 +239,8 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                 elif result is None or axis not in result:
                     cells[axis] = Cell(Outcome.REFUSED, refused)
                 else:
-                    found, moved, beside = _merged_rows(keys, base[axis], shifts[axis], past.get(axis),
-                                                        result.opened[axis], result.level)
-                    lost = tuple((kind, str(c)) for c in (*(c for _, c, _ in found), *beside)
+                    found = [(k, base[axis][k], shifts[axis]) for k in keys if k in base[axis]]
+                    lost = tuple((kind, str(c)) for _, c, _ in found
                                  for kind in sorted(c.unresolved, key=lambda k: k.name))
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **result.unchecked.get(axis, {})}
@@ -284,11 +248,8 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     training = (result.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
                     cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
-                    runs = (result, result.past[axis]) if moved else (result,)
-                    executed = [b.why for run in runs if (b := run.branches.get(axis, {}).get((name, coefficient)))]
-                    note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "
-                            f"{result.past[axis].ratios[axis]}, past its open lrs' meetings" if moved else "")
-                    cell = replace(cell, reason="; ".join(filter(None, (note, *executed, cell.reason))), lost=lost)
+                    executed = result.transfers.get(axis, {}).get((name, coefficient))
+                    cell = replace(cell, reason="; ".join(filter(None, (executed, cell.reason))), lost=lost)
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime,
                         lost)

@@ -106,10 +106,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
   `report` done (findings 2026-11-23). Open:
-  - Release replicas' open step coefficients (V4.1 routed `w_down` lr / wd; K3 router, `w_gate`, `w_in` eps, routed
-    `w_out` lr / wd, `q_out` eps): render them inside their branch interval, not refused. Phase 1 report and
-    the check of P418 in the `claude/tensor-engine-open-branches-hlwjnt` PR. Blocked on: the interval misses moves
-    along experts, where P_eff = 1 + nq drifts (known miss `route/experts/delta`, +0.27).
   - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
   - A joint input / cotangent law past a token-mixing op (`wo`, deeper blocks: crossover undetermined now; the
     collision count applies only where the read's input is an odd position-wise map of one token lookup), and a joint

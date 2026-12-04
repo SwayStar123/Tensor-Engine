@@ -8,28 +8,30 @@ from functools import cache
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine import calculus, finite_width, validate
+from tensor_engine import calculus, coefficient_interval, finite_width, validate
+from tensor_engine.assumptions import SAFE_END
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
-from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
-                                    TRAINING_READING, UNREAD, _cell, _merged_rows, _Shifts, coverage, identified)
+                                    TRAINING_READING, UNREAD, _cell, coverage, identified)
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS, format_table
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Executed, Finding,
                                     HeldSelection, _HeldObjective, _eps_checks, _gradient_signal, _node_positions,
-                                    _rows_reached, engine_slope, fired, module_conformance, n_tests, own_bounded,
-                                    own_change, param_uses)
+                                    _rows_reached, _transfer_spread, engine_slope, fired, module_conformance, n_tests,
+                                    own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
@@ -741,86 +743,107 @@ def _narrow():
     return example, traced, d, parameterize(d, ADAM)
 
 
-def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
-    """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): with no P_eff declared their
-    meeting is not placed, so conformance executes it at its base value and every row its first update reaches is
-    undetermined, naming the open coefficient and the declaration that decides it; rows its step does not reach (the
-    head's update) are still judged."""
-    example, traced, d, rules = _narrow()
-    assert is_envelope(rules["down.weight"].lr)
-    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                axes=("width",))
-    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    why = checks["update", "down.weight"].undetermined
-    assert "down.weight's lr is open" in why and "declare P_eff (finite_width.declare)" in why
-    assert checks["update", "head.weight"].undetermined is None
-    # another class's step probe steps that class alone: no executed open value reaches it
-    assert all(c.undetermined is None or "is open" not in c.undetermined or c.undetermined.startswith(f"{name}'s")
-               for (quantity, name), c in checks.items() if quantity == "step")
-    cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
-    assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open" in c for c in cell.checks)
+def _safe_end(rule, name: str, width) -> coefficient_interval.Rendered:
+    """``name``'s lr as a build at ``width`` times the base width executes it (`coefficient_interval.render`)."""
+    return coefficient_interval.render(rule, "lr", {"width": width, "granularity": 1}, f"{name}.lr")
 
 
-def test_a_declared_p_eff_decides_the_open_lr_branch():
-    """At a declared P_eff the down-projection's step-one sign-coherence crossover is placed (`finite_width.declare`):
-    both builds sit on the side `finite_width.report` reads, so its lr executes that side's branch, its update row is
-    judged, and its cell states the branch and the P_eff premise."""
+def _assert_safe_end_rows(d, result, checks) -> None:
+    """Exactly the rows a safe-end lr's first update reaches, its class's decay row aside, carry `SAFE_END`."""
+    lrs = {name for name, coefficient in result.transfers["width"] if coefficient == "lr"}
+    reached = {key for key in _rows_reached(d, dict.fromkeys(lrs, ""), False) if key[0] != "decay"}
+    assert {key for key, c in checks.items() if SAFE_END in c.stated} == reached & checks.keys()
+
+
+def test_a_safe_end_lr_reads_the_rows_its_step_reaches_against_its_interval():
+    """Along width the down-projection's lr branches move apart: it executes the safe end of its interval, its update
+    row reads against that interval (`Check.spread`, `SAFE_END`), and its decay row does not."""
     example, traced, d, rules = _narrow()
-    positions = declared(16.0, "a test's declared P_eff")
-    (read,) = (r for r in finite_width.report(d, ADAM, positions, "width", (1, 2), damping=0.0)
-               if r.param == "down.weight")
-    (side,) = {w.side for w in read.widths}
-    assert side in (finite_width.BEFORE, finite_width.AFTER)
-    declared_d = finite_width.declare(d, ADAM, positions, damping=0.0)
+    declared_d = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
     result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
-    branch = result.branches["width"][("down.weight", "lr")].why
-    chosen, _ = finite_width.branch(declared_d, "down.weight", rules["down.weight"].lr,
-                                    {"width": 2, "granularity": 1}, "width", "down.weight.lr")
-    assert f"executed as {chosen}: the builds compared sit {side}" in branch and "declared positions law" in branch
+    assert tuple(result.ratios["width"]) == RATIOS
+    far = _safe_end(rules["down.weight"], "down.weight", RATIOS[-1])
+    note = result.transfers["width"][("down.weight", "lr")]
+    assert note == coefficient_interval.why(far, "down.weight.lr") and "the safe end of its interval" in note
+    low, high = far.bounds({"width": RATIOS[-1], "granularity": 1})
+    assert far.stated == (SAFE_END,) and high > low
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    assert checks["update", "down.weight"].undetermined is None
+    update = checks["update", "down.weight"]
+    # ratios (1, 2, 4): the least-squares slope weighs the last ratio's log-width by 1 / (2 ln 2), the first's by 0
+    assert update.spread == pytest.approx((-math.log(high / low) / (2 * math.log(2)), 0.0), abs=1e-12), update
+    assert update.undetermined is None and SAFE_END in update.stated
+    assert checks["decay", "down.weight"].spread == (0.0, 0.0)
+    _assert_safe_end_rows(declared_d, result, checks)
     cell = coverage(declared_d, rules, result, ("width",))["down.weight"]["lr"]["width"]
-    assert branch in cell.reason
+    assert cell.reason.startswith(note), cell
 
 
-def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
-    """`finite_width.branch` on the narrow MLP's down-projection lr: after the meeting it executes the branch the
-    derivation's per-axis exponent reads as width grows, before it the one binding as width shrinks, a straddle
-    leaves it open as a stated crossover, and along granularity (a second, propagation-split meeting on the use) it
-    stays open."""
-    _, _, d, rules = _narrow()
-    lr = rules["down.weight"].lr
-    grow, shrink = {"width": Fraction(1)}, {"width": Fraction(-1)}
+def test_a_safe_end_lrs_spread_widens_only_the_safe_side():
+    """`_transfer_spread` on a synthetic interval of log-width log(r) / 2 at ratios (1, 2, 4): every row the lr
+    reaches but its decay row shifts by [-0.5, 0] (an eps or decay transfer shifts none), so a slope at the safe end
+    passes and one as far on the unsafe side fails."""
+    _, _, d, _ = _narrow()
+    low = Mono()
+    rendered = coefficient_interval.Rendered(low, low, Mono.of(width=Fraction(1, 2)), (SAFE_END,), True)
+    transfers = {("down.weight", c): {r: ({"width": r, "granularity": 1}, rendered) for r in RATIOS[1:]}
+                 for c in coefficient_interval.FIELDS}
+    spread = _transfer_spread(d, transfers, RATIOS, np.log(np.array(RATIOS, dtype=float)), 1)
+    assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys() - {("decay", "down.weight")}
+    assert all(s == pytest.approx((-0.5, 0.0), abs=1e-12) for s in spread.values()), spread
 
-    def branch(p_eff, axis="width"):
-        declared_d = finite_width.declare(d, ADAM, declared(p_eff, "a test's declared P_eff"), damping=0.0)
-        ratios = {"width": 1, "granularity": 1, axis: 2}
-        return finite_width.branch(declared_d, "down.weight", lr, ratios, axis, "down.weight.lr")
+    def check(error, shift=spread["update", "down.weight"]):
+        return Check("update", "down.weight", -1.0, -1.0 + error, 0.01, 8, spread=shift)
+    assert check(-0.5).failure(SMALL_SIZES, ERROR_RATE) is None
+    assert check(-0.5, (0.0, 0.0)).failure(SMALL_SIZES, ERROR_RATE) is not None
+    unsafe = check(0.5)
+    assert unsafe.error > unsafe.band(SMALL_SIZES)[1] and unsafe.failure(SMALL_SIZES, ERROR_RATE) is not None
 
+
+def test_strict_param_groups_refuse_what_the_default_renders_at_its_safe_end():
+    """By default the down-projection's group executes its lr's safe end and carries its interval; ``strict=True``
+    refuses an lr or eps whose branches move apart (`exponents.joint`)."""
+    _, traced, _, rules = _narrow()
+    scale = {"width": 4 * traced.bases["width"], "granularity": 1}
+
+    def groups(**kwargs):
+        return traced.param_groups(_Narrow(**scale), rules, scale, 1e-3, 1e-8, optimizer=ADAM,
+                                   reference=traced.bases, base_betas=DEFAULT_BETAS, **kwargs)
+    rendered = groups()
+    (down,) = (g for g in rendered if g["name"] == "down.weight")
+    far = _safe_end(rules["down.weight"], "down.weight", 4)
+    transfer = down["transfer"]["lr"]
+    assert transfer["executed"] == str(far.value) and transfer["stated"] == SAFE_END.name
+    assert transfer["interval"] == pytest.approx(far.bounds({"width": 4, "granularity": 1}, 1e-3), rel=1e-12)
+    assert down["lr"] == pytest.approx(transfer["interval"][0], rel=1e-12)
+    with pytest.raises(OpenBranchConstants) as refused:
+        groups(strict=True)
+    transferred = {f"{g['name']}.{c} = " for g in rendered for c in g.get("transfer", {})}
+    assert any(what in str(refused.value) for what in transferred), (refused.value, transferred)
+
+
+def test_a_declared_p_eff_places_the_builds_on_a_side_of_the_meeting():
+    """`finite_width.report` on the narrow MLP's down-projection: at P_eff 16 both builds sit after its sign-coherence
+    meeting, at 1000 before it, and at 30 they straddle it."""
+    _, _, d, _ = _narrow()
     sides = {p_eff: {w.side for r in finite_width.report(d, ADAM, declared(p_eff, "a test's declared P_eff"), "width",
                                                        (1, 2), damping=0.0) if r.param == "down.weight"
                      for w in r.widths} for p_eff in (16.0, 30.0, 1000.0)}
     assert sides == {16.0: {finite_width.AFTER}, 30.0: {finite_width.BEFORE, finite_width.AFTER},
                      1000.0: {finite_width.BEFORE}}
-    after, before = branch(16.0)[0], branch(1000.0)[0]
-    assert after.at(grow) == lr.at(grow) and before.at(shrink) == lr.at(shrink) and after != before
-    chosen, why = branch(30.0)
-    assert chosen is None and "straddle" in why
-    chosen, why = branch(16.0, "granularity")
-    assert chosen is None and "not one sign-coherence meeting" in why
 
 
 def test_a_module_conformance_result_pickles():
-    """A width run's result, its `CheckReading`s (read-only mappings) and open-coefficient rows included, round-trips
+    """A width run's result, its `CheckReading`s (read-only mappings) and safe-end transfers included, round-trips
     through pickle, as the replica's shared measurement (`tests.coverage_replica`) stores it."""
     import pickle
     example, traced, d, rules = _narrow()
     result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
+    assert ("down.weight", "lr") in result.transfers["width"]
     loaded = pickle.loads(pickle.dumps(result))
     assert repr(loaded) == repr(result)       # its checks hold NaN (no exponent), unequal to itself
-    assert loaded.alignment == result.alignment and loaded.branches == result.branches
+    assert loaded.alignment == result.alignment and loaded.transfers == result.transfers
 
 
 def test_a_row_across_an_undeclared_reads_crossover_names_it():
@@ -839,91 +862,21 @@ def test_a_row_across_an_undeclared_reads_crossover_names_it():
     assert named == {op.param.name for op in d.graph.ops if op.output.name in unlocated} and down not in unlocated
 
 
-def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
-    """At a declared P_eff whose meeting the down-projection's builds straddle (`finite_width.branch`), conformance
-    with ``past`` measures the axis again at ``ratios`` carried past the meeting (`finite_width.past`,
-    `validate._past_ratios`; the base sweep's rows it reaches unread as straddled, `Unresolved.STRADDLED`):
-    there its lr executes the asymptotic branch, its update row is judged, and its cell is read from that run, saying
-    so (the same cells with the two sweeps' shifts sharing their readings, `_Shifts.at`, or not); undeclared, no meeting
-    is read and no second run is made."""
-    from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios
-    example, traced, d, rules = _narrow()
-    positions = declared(30.0, "a test's declared P_eff")
-    declared_d = finite_width.declare(d, ADAM, positions, damping=0.0)
-    lr = rules["down.weight"].lr
-    at = finite_width.past(declared_d, "down.weight", lr, {"width": 1, "granularity": 1}, "width", "down.weight.lr")
-    assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]          # the default builds straddle the meeting
-    result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                axes=("width",), past=True)
-    beyond = result.past["width"]
-    assert beyond.ratios["width"] == _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-    assert beyond.ratios["width"][0] >= at > beyond.ratios["width"][0] / 2
-    assert ("update", "down.weight") in result.opened["width"]
-    straddled = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "down.weight"]
-    assert validate.Unresolved.STRADDLED in straddled.unresolved and "straddle" in straddled.undetermined, straddled
-    assert "the builds compared sit after" in beyond.branches["width"][("down.weight", "lr")].why
-    checks = {(c.quantity, c.name): c for c in beyond["width"] if isinstance(c, Check)}
-    assert checks["update", "down.weight"].undetermined is None
-    cells = coverage(declared_d, rules, result, ("width",))
-    monkeypatch.setattr(_Shifts, "at", lambda self, ratios: _Shifts(self.d, self.rules, self.axis, ratios))
-    assert coverage(declared_d, rules, result, ("width",)) == cells
-    cell = cells["down.weight"]["lr"]["width"]
-    rows, _, rest = cell.reason.partition(f" measured at width ratios {beyond.ratios['width']}")
-    assert rows.startswith("rows ") and "update down.weight" in rows and rest.startswith(", past its open lrs'")
-    assert not module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                  axes=("width",), past=True).past
-    assert _past_ratios((1, 3, 4), 64, at) is None and _past_ratios((4, 2, 1), 64, at) is None   # not geometric up
-
-
 def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():
     """`finite_width.sign_branches`: the down-projection's lr is the min of its sign-coherence crossover's two branches,
-    the coherent one binding as width grows, so a declared P_eff decides it and the table names the declaration. A max
-    of the same two power laws (the same slope gap) is refused, and the norm gain's envelope, no sign crossover's
-    branches, gets no declaration hint."""
+    the coherent one binding as width grows; a max of the same two power laws is not. The table says every lr
+    envelope renders at its interval's safe end."""
     _, _, d, rules = _narrow()
     lr = rules["down.weight"].lr
     coherent, incoherent = finite_width.sign_branches(d, "down.weight", lr)
     grow, shrink = {"width": Fraction(1)}, {"width": Fraction(-1)}
     assert lr == mono_min([coherent, incoherent])
     assert lr.at(grow) == coherent.at(grow) != incoherent.at(grow) and lr.at(shrink) == incoherent.at(shrink)
-    flipped = mono_max([coherent, incoherent])
-    assert finite_width.sign_branches(d, "down.weight", flipped) is None
-    declared_d = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
-    chosen, why = finite_width.branch(declared_d, "down.weight", flipped, {"width": 2, "granularity": 1}, "width",
-                                      "down.weight.lr")
-    assert chosen is None and "not the min of its sign-coherence crossover's two branches" in why
-    assert rules["down.weight"].lr_crossovers == (SIGN_UPDATE_COHERENCE.name,)
-    assert is_envelope(rules["norm.weight"].lr) and rules["norm.weight"].lr_crossovers == ()
+    assert finite_width.sign_branches(d, "down.weight", mono_max([coherent, incoherent])) is None
+    assert is_envelope(rules["norm.weight"].lr)
     table = format_table(rules)
-    assert "down.weight: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff" \
-        in table
-    assert "norm.weight: its lr's branch depends on the build's sizes, which no declared input decides" in table
-
-
-def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_stays():
-    """`coverage._merged_rows`: a row only open lrs reach, undetermined or unread in the base sweep and decided past
-    their meetings, is read from the past sweep; a base failure stays even on such a row, and so does a past failure
-    on a row the base sweep decided: the cell fails on both. A past row measured but not read (`Check.unresolved`)
-    beside a decided base row is returned beside it, the base row judged."""
-    def check(quantity, measured, undetermined=None, unresolved=frozenset()):
-        return Check(quantity, "w", -1.0, measured, 0.01, 8, undetermined=undetermined, unresolved=unresolved)
-    keys = [("update", "w"), ("delta", "w"), ("own", "w"), ("step", "w"), ("damped", "w")]
-    base = {keys[0]: check("update", 0.0, "w's lr is open"), keys[1]: check("delta", 0.0), keys[2]: check("own", -1.0),
-            keys[4]: check("damped", -1.0)}
-    later = {keys[0]: check("update", -1.0), keys[1]: check("delta", -1.0), keys[2]: check("own", 0.0),
-             keys[3]: check("step", 0.0, "w's lr is open"),
-             keys[4]: check("damped", math.nan, "mixed at roundoff", frozenset({validate.Unresolved.MIXED_ROUNDOFF}))}
-    here, there = object(), object()        # each row's `_Shifts`, at its sweep's ratios
-    found, moved, lost = _merged_rows(keys, base, here, (later, there), frozenset({keys[0], keys[1], keys[3]}),
-                                      ERROR_RATE)
-    assert moved == [keys[0]] and lost == [later[keys[4]]]
-    assert [(k, c, s) for k, c, s in found] == [(keys[0], later[keys[0]], there), (keys[1], base[keys[1]], here),
-                                                (keys[2], base[keys[2]], here), (keys[2], later[keys[2]], there),
-                                                (keys[4], base[keys[4]], here)]
-    cell = _cell("w", "lr", keys[:4], found[:4], ERROR_RATE, {keys[3]: "its step is unread"})
-    assert cell.status is Outcome.FAILED and str(base[keys[1]]) in cell.reason and str(later[keys[2]]) in cell.reason
-    assert _merged_rows(keys, base, here, None, frozenset(keys), ERROR_RATE) == (
-        [(k, base[k], here) for k in (*keys[:3], keys[4])], [], [])
+    assert all(f"{name}: its lr's branch depends on the build's sizes; rendering returns the safe end of its interval"
+               in table for name in ("down.weight", "norm.weight")), table
 
 
 def test_a_row_refuting_its_premise_fails_its_cell():
@@ -961,83 +914,69 @@ def _dense(batch: int, seq: int):
     return example, traced, d, parameterize(d, ADAM), positions, finite_width.declare(d, ADAM, positions, damping=0.0)
 
 
-def _dense_run(batch: int, seq: int, side: str, derivation=None):
-    """A width run of `_Dense` at ``batch`` x ``seq`` uses per step, every build on ``side`` of the meeting: its lr
-    executes that side's branch (`finite_width.sign_branches`), against which its update row is judged and passes."""
+
+def _dense_run(batch: int, seq: int, side: str):
+    """A width run of `_Dense` at ``batch`` x ``seq`` uses per step, every build on ``side`` of the meeting: whatever
+    the side, its lr executes its interval's safe end, and its update row, read against that interval, passes."""
     example, traced, d, rules, positions, declared_d = _dense(batch, seq)
-    lr = rules["w.weight"].lr
-    coherent, incoherent = finite_width.sign_branches(declared_d, "w.weight", lr)
     (read,) = (r for r in finite_width.report(d, ADAM, positions, "width", (1, 2, 4), damping=0.0)
                if r.param == "w.weight")
     assert {w.side for w in read.widths} == {side}
-    result = module_conformance(_Dense, example, traced, derivation or declared_d, rules, ADAM, seeds=3,
-                                allow_unobservable=True, axes=("width",))
-    branch = result.branches["width"][("w.weight", "lr")]
-    assert branch.side == side and branch.value == (incoherent if side == finite_width.BEFORE else coherent)
+    result = module_conformance(_Dense, example, traced, declared_d, rules, ADAM, seeds=3, allow_unobservable=True,
+                                axes=("width",))
+    note = result.transfers["width"][("w.weight", "lr")]
+    assert note == coefficient_interval.why(_safe_end(rules["w.weight"], "w.weight", max(result.ratios["width"])),
+                                            "w.weight.lr")
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
     update = checks["update", "w.weight"]
-    assert update.engine == float((branch.value + rules["w.weight"].multiplier).get("width"))
-    assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is None, update
+    assert update.spread[0] < 0 and update.undetermined is None, update
+    assert update.failure(SMALL_SIZES, result.level) is None, update
+    _assert_safe_end_rows(declared_d, result, checks)
     cell = coverage(declared_d, rules, result, ("width",))["w.weight"]["lr"]["width"]
-    assert cell.status is Outcome.ONSET and branch.why in cell.reason
-    return result, branch, checks
+    assert cell.status is Outcome.ONSET and note in cell.reason
 
 
-def test_before_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_incoherent_branch():
-    """At P_eff = 512 uses per step every build sits before the meeting: the lr executes the incoherent branch, and
-    its update row expects it and passes. Every row its predicted first update reaches carries the branch's premises,
-    even where the derivation does not state them; the readout's update row, not reached, does not."""
-    *_, declared_d = _dense(4, 128)
-    premises = tuple(dict.fromkeys(s for cs in declared_d.crossovers.values() for c in cs
-                                   if c.tensor in {op.output.name for op in param_uses(declared_d.graph, "w.weight")}
-                                   and c.span is not None for s in c.under))
-    unstated = replace(declared_d, stated=tuple(s for s in declared_d.stated if s not in premises))
-    _, branch, checks = _dense_run(4, 128, finite_width.BEFORE, unstated)
-    assert set(branch.premises) == set(premises)
-    reached = _rows_reached(declared_d, {"w.weight": ""})      # its update, and the loss-bounded step / decay rows
-    assert {key for key, c in checks.items() if set(premises) <= set(c.stated)} == reached.keys() & checks.keys()
-    assert not set(premises) & set(checks["update", "head.weight"].stated)
+def test_before_its_meeting_a_dense_reads_lr_executes_its_safe_end():
+    """At P_eff = 512 uses per step every build sits before the meeting; the declared P_eff sets no coefficient."""
+    _dense_run(4, 128, finite_width.BEFORE)
 
 
-def test_after_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_coherent_branch():
-    """At P_eff = 16 uses per step every build's fan-in sits after the meeting: the lr executes the coherent branch,
-    the update row expects it and passes."""
+def test_after_its_meeting_a_dense_reads_lr_executes_its_safe_end():
+    """At P_eff = 16 uses per step every build's fan-in sits after the meeting."""
     _dense_run(2, 8, finite_width.AFTER)
 
 
-def test_a_shifted_branched_lr_fails_its_update_row_and_lr_cell():
-    """An emitted lr envelope shifted by width^(1/2) keeps its branches' gap, so the meeting still decides a branch,
-    but the update row predicts the derivation's own branch: the shifted step it executes fails the row and its cell."""
+def test_an_lr_executed_below_its_interval_fails_its_update_row_and_lr_cell():
+    """An emitted lr envelope shifted by width^-1 executes below its derived interval by more than its width: the
+    update row, widened on that side by its spread, still fails, and so does its lr cell."""
     example, traced, _, rules, _, declared_d = _dense(2, 8)
     rule = rules["w.weight"]
-    shifted = {**rules, "w.weight": replace(rule, lr=rule.lr + Mono.of(width=Fraction(1, 2)))}
+    shifted = {**rules, "w.weight": replace(rule, lr=rule.lr - Mono.of(width=1))}
     result = module_conformance(_Dense, example, traced, declared_d, shifted, ADAM, seeds=3, allow_unobservable=True,
                                 axes=("width",))
-    branch = result.branches["width"][("w.weight", "lr")]
-    assert branch.side == finite_width.AFTER
-    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    update = checks["update", "w.weight"]
-    assert update.engine == float((branch.value - Mono.of(width=Fraction(1, 2)) + rule.multiplier).get("width"))
-    assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is not None, update
+    update = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "w.weight"]
+    assert update.undetermined is None and update.spread[0] < 0, update
+    assert update.error < update.band(SMALL_SIZES)[0] and update.failure(SMALL_SIZES, result.level) is not None, update
     cell = coverage(declared_d, shifted, result, ("width",))["w.weight"]["lr"]["width"]
     assert cell.status is Outcome.FAILED, cell
 
 
-def test_an_executed_branch_over_a_derived_power_law_is_judged_against_it(monkeypatch):
-    """The emitted lr a sign pair the meeting decides (its coherent branch executes), the derived lr a plain power law,
-    its incoherent branch: the update row predicts the derived lr, not the executed branch, and fails with its cell."""
+def test_an_lr_executed_at_its_unsafe_end_fails_its_update_row(monkeypatch):
+    """The dense read's lr executed at its interval's high end (`torch_bridge.render` patched) moves its update row
+    above the derived slope, the side its spread does not widen: the row fails."""
+    from tensor_engine import torch_bridge
     example, traced, _, rules, _, declared_d = _dense(2, 8)
-    _, incoherent = finite_width.sign_branches(declared_d, "w.weight", rules["w.weight"].lr)
-    derived = type(ADAM).lr
-    monkeypatch.setattr(type(ADAM), "lr", lambda self, r, alpha: incoherent if r.param.name == "w.weight"
-                        else derived(self, r, alpha))
+    real = torch_bridge.render
+
+    def high(rule, coefficient, *args):
+        found = real(rule, coefficient, *args)
+        return replace(found, value=found.high) if (rule.param, coefficient) == ("w.weight", "lr") else found
+    monkeypatch.setattr(torch_bridge, "render", high)
     result = module_conformance(_Dense, example, traced, declared_d, rules, ADAM, seeds=3, allow_unobservable=True,
                                 axes=("width",))
-    assert result.branches["width"][("w.weight", "lr")].side == finite_width.AFTER
     update = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "w.weight"]
-    assert update.engine == float((incoherent + rules["w.weight"].multiplier).get("width"))
-    assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is not None, update
-    assert coverage(declared_d, rules, result, ("width",))["w.weight"]["lr"]["width"].status is Outcome.FAILED
+    assert update.undetermined is None and update.spread[1] == pytest.approx(0.0, abs=1e-12), update
+    assert update.error > update.band(SMALL_SIZES)[1] and update.failure(SMALL_SIZES, result.level) is not None, update
 
 
 def test_a_modules_damped_row_dropping_different_units_at_roundoff_is_undetermined(monkeypatch):
@@ -1065,21 +1004,3 @@ def test_a_modules_damped_row_dropping_different_units_at_roundoff_is_undetermin
     assert all("its units unread at roundoff differ across the ratios or seeds (ratio 1: [1], ratio 1: [1], ratio 2: []"
                in c.undetermined and validate.Unresolved.MIXED_ROUNDOFF in c.unresolved for c in damped), damped
 
-
-def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers():
-    """At P_eff = 64 the dense read's builds straddle the meeting: its lr is open with a past ratio, its weight decay
-    (an envelope no sign crossover reads) open without one. Blockers are per coefficient: the rows only the lr reaches
-    qualify for the run past the meeting (`Executed.opened`) and are lost to the straddle (`Unresolved.STRADDLED`); its
-    decay row, which the decay blocks too, is neither."""
-    example, traced, d, rules, positions, declared_d = _dense(4, 16)
-    assert {w.side for r in finite_width.report(d, ADAM, positions, "width", (1, 2, 4), damping=0.0)
-            if r.param == "w.weight" for w in r.widths} == {finite_width.BEFORE, finite_width.AFTER}
-    assert is_envelope(rules["w.weight"].weight_decay)
-    result = module_conformance(_Dense, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                axes=("width",))
-    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    assert "w.weight's weight_decay is open" in checks["decay", "w.weight"].undetermined
-    assert ("update", "w.weight") in result.opened["width"] and ("decay", "w.weight") not in result.opened["width"]
-    # the update row's one blocker is the straddled lr; the decay row's are it and the decay, which no wider run reads
-    assert checks["update", "w.weight"].unresolved == {validate.Unresolved.STRADDLED}
-    assert checks["decay", "w.weight"].unresolved == frozenset()

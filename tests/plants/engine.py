@@ -21,7 +21,8 @@ from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_rea
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import contract, parameterize
+from tensor_engine.coefficient_interval import _exact, render
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
@@ -815,10 +816,10 @@ def _moe():
     return derive_for(moe_block(), ADAM)
 
 
-def _moving_w_down(width: int):
-    d = _moe()
-    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
-                                               "W_down.lr")
+def _strict_routed_lr(experts: int):
+    """W_up's lr rendered strictly along experts: its count variant moves apart from it past the base build."""
+    rule = parameterize(_moe(), ADAM)["W_up"]
+    return render(rule, "lr", {"width": 1, "experts": experts, "granularity": 1}, "W_up.lr", strict=True)
 
 
 def _counted_reads(exposures: tuple | None) -> dict:
@@ -841,9 +842,12 @@ def _unlocated(positions) -> str | None:
     return finite_width.unlocated(first, d)
 
 
-# W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
-FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
-                                                                         OpenBranchConstants),
+WIDE = Mono.of(width=1)
+FINITE_WIDTH = {"tensor_engine.coefficient_interval:render": guards(_strict_routed_lr, (1,), [(2,)],
+                                                                   OpenBranchConstants),
+                # fault: a ratio missing the axis the coefficient reads; clean: given
+                "tensor_engine.coefficient_interval:_exact": guards(_exact, (WIDE, (WIDE,), {"width": 2}, "w"),
+                                                                    [(WIDE, (WIDE,), {}, "w")]),
                 # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
                 "tensor_engine.finite_width:counted": guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read

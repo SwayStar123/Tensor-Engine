@@ -579,7 +579,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
-            "lr_crossovers": list(rule.lr_crossovers),
+            "lr_variants": [_mono_data(m) for m in rule.lr_variants],
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -657,12 +657,6 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, 
         raise ValueError(f"{name}.stock: torch.optim.{value} does not execute this rule (lr {lr}, eps {eps}, "
                          f"gradient-coupled L2 {coupled_l2})")
     return value
-
-
-def _load_claims(data, where: str) -> tuple[str, ...]:
-    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
-        raise ValueError(f"{where}: expected a list of claim names")
-    return tuple(data)
 
 
 def _load_refused(value, name: str) -> tuple[str, ...]:
@@ -889,7 +883,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
                                                  for i, item in enumerate(parameter["decay_readings"])),
-                            lr_crossovers=_load_claims(parameter["lr_crossovers"], f"{name}.lr_crossovers"))
+                            lr_variants=tuple(_decode_mono(m, f"{name}.lr_variants[{i}]")
+                                              for i, m in enumerate(parameter["lr_variants"])))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"
