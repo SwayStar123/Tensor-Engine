@@ -23,7 +23,7 @@ from tensor_engine import rules_data
 from tensor_engine.rules_data import (PART, PROVENANCE_METHOD, SCHEMA_VERSION, _ablations, _diagnostics, _load_stated,
                                       _stated)
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, Status
+from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, Status, bind_gauge
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -33,6 +33,8 @@ from tensor_engine.model_zoo.models import attention_block, hdit_graph, mlp, rea
 from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
+
+MULTIPLIER_FREE = bind_gauge(MultiplierFree())       # the gauge provenance renders under (`_provenance`)
 
 
 def _hand_graph(hidden=True):
@@ -1021,7 +1023,7 @@ def test_an_issue_the_derivation_already_has_fails_no_alternative(monkeypatch):
     label = "assumption:activation_alignment:independent"
     d = derive_for(two_stage_stack(), ADAM)
     derived = _one_ablation(monkeypatch, d, label)
-    charges = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, parameterize(d, ADAM), ADAM, MULTIPLIER_FREE, None, "update", None)
     found, requires = charges.depends_on, charges.requires
     (ablated,) = derived[1:]
     assert _diagnostics(ablated) and set(_diagnostics(ablated)) <= set(_diagnostics(d))     # inherited, and only that
@@ -1035,7 +1037,7 @@ def test_a_knob_changing_an_entry_s_status_is_charged_where_no_value_moves(monke
     d = derive_for(two_stage_stack(), ADAM)
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:propagation:merge:None")
-    found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
+    found = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None).depends_on
     (changed,) = (parameterize(ablated, ADAM)["merge"] for ablated in derived[1:])
     assert rules["merge"].qualified_by and not changed.qualified_by
     assert all(getattr(changed, c) == getattr(rules["merge"], c) for c in ("lr", "eps", "weight_decay"))
@@ -1049,7 +1051,7 @@ def test_a_knob_changing_only_what_coefficients_rest_on_is_charged(monkeypatch):
     d = derive(_hand_graph())
     rules = parameterize(d, ADAM)
     derived = _one_ablation(monkeypatch, d, "assumption:copy_common:in")
-    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     found, requires = charges.depends_on, charges.requires
     (changed,) = (parameterize(ablated, ADAM) for ablated in derived[1:])
     assert not requires and all(getattr(changed[n], c) == getattr(rule, c) for n, rule in rules.items()
@@ -1063,7 +1065,7 @@ def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkey
     d = derive(_hand_graph())
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, d, "assumption:structures:in:flat")
-    calls, real = [], rules_data.parameterize
+    calls, real = [], rules_data._parameterize
 
     def refusing(derivation, *args, **kwargs):
         rendered = real(derivation, *args, **kwargs)
@@ -1071,8 +1073,8 @@ def test_a_knob_changing_a_rule_s_refusals_is_charged_to_its_coefficients(monkey
         if len(calls) > 1:              # an alternative, not the baseline's own re-derivation
             rendered["out"] = replace(rendered["out"], refused=("planted",))
         return rendered
-    monkeypatch.setattr(rules_data, "parameterize", refusing)
-    found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
+    monkeypatch.setattr(rules_data, "_parameterize", refusing)
+    found = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None).depends_on
     assert all("assumption:structures" in found["out"][c] for c in COEFFICIENTS)
     assert not any(found["in"].values())
 
@@ -1099,7 +1101,7 @@ def test_a_baseline_exporting_otherwise_leaves_the_coefficients_it_differs_on_no
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, d, "assumption:copy_common:in")
     _planted_documents(monkeypatch, 2, lambda doc: doc["parameters"]["out"]["entries"]["lr"].update(level="planted"))
-    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     found, requires = charges.depends_on, charges.requires
     (why,) = found["out"]["lr"]
     assert why.startswith("not computed") and requires["baseline"] == [why] and charges.moves["out"]["lr"] == (why,)
@@ -1198,7 +1200,7 @@ def test_a_knob_changing_only_a_crossover_moves_the_entry_reading_it(monkeypatch
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, d, "assumption:copy_common:in")
     _planted_documents(monkeypatch, 3, lambda doc: change(doc["parameters"]["out"]))
-    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     assert {(n, c): labels for n, by in charges.moves.items() for c, labels in by.items() if labels} == {
         ("out", moved): ("assumption:copy_common",)}
 
@@ -1237,7 +1239,7 @@ def test_a_failed_alternative_charges_every_factor(monkeypatch):
             return rederive(*args, **kwargs)
         raise DerivationError("planted")
     monkeypatch.setattr(rules_data, "_rederive", impossible)
-    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     found, factors, requires = charges.depends_on, charges.factor_depends_on, charges.requires
     assert requires == {"assumption:copy_common:scores": ["solver failure: planted"]}
     assert factors == {"scores": ("assumption:copy_common",)}
@@ -1300,21 +1302,27 @@ def test_an_entry_without_a_value_is_charged(monkeypatch):
     rules = parameterize(d, ADAM)
     assert rules["b_h1"].init_std is None
     _one_ablation(monkeypatch, d, "assumption:copy_common:h1")
-    found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
+    found = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None).depends_on
     assert found["b_h1"]["init_std"] == ("assumption:copy_common",)
 
 
-def test_a_knob_whose_alternative_renders_no_rules_is_recorded(monkeypatch):
-    """Under SGD no stream is read at its start's change; the alternative reading one derives, but renders no rules
-    (a step growing with the gradient does not support it: a `DerivationError`): recorded under `requires`, every
-    entry resting on the knob and marking it not computed, the export not aborted."""
+@pytest.mark.parametrize("planted", [False, True], ids=["unsettled", "settled"])
+def test_a_knob_whose_alternative_renders_no_rules_is_recorded(monkeypatch, planted):
+    """Under SGD no stream is read at its start's change. The alternative reading one does not settle (the solve's
+    outcome: a solver failure); planted settled, it renders no rules (a step growing with the gradient does not
+    support it: a rendering refusal). Either is recorded under `requires`, every entry resting on the knob and marking
+    it not computed, the export not aborted."""
     d = derive_for(readout_into_stack(final_norm=True), SGD)
     label = "assumption:grown_starts:mid"
     _one_ablation(monkeypatch, d, label)
+    if planted:
+        _planted_alternative(monkeypatch, lambda ablated: setattr(
+            ablated, "assumptions", replace(ablated.assumptions, grown_starts=("mid",))))
     rules = parameterize(d, SGD)
-    charges = rules_data._provenance(d, rules, SGD, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, SGD, MULTIPLIER_FREE, None, "update", None)
     (why,) = charges.requires[label]
-    assert why.startswith("rendering refused: ") and "a step growing with the gradient does not support" in why
+    assert (why.startswith("rendering refused: ") and "a step growing with the gradient does not support" in why
+            if planted else why.startswith("solver failure: its fixed points did not settle (the onset recurrence"))
     assert all(charges.depends_on[n][c] == ("assumption:grown_starts",) and
                charges.moves[n][c] == ("not computed: assumption:grown_starts",) for n in rules for c in COEFFICIENTS)
 
@@ -1351,9 +1359,49 @@ def test_an_alternative_whose_coupled_l2_has_no_scale_is_recorded(monkeypatch):
         ablated.params = {**ablated.params, "W_h1": replace(ablated.params["W_h1"], sigma=None)}
         return ablated
     monkeypatch.setattr(rules_data, "_rederive", unscaled)
-    charges = rules_data._provenance(d, rules, optimizer, MultiplierFree(), training, "update", None)
+    charges = rules_data._provenance(d, rules, optimizer, MULTIPLIER_FREE, training, "update", None)
     assert charges.requires == {label: ["rendering refused: W_h1: gradient-coupled L2 requires a derived parameter "
                                         "scale"]}
+
+
+def _planted_alternative(monkeypatch, plant) -> None:
+    """`rules_data._rederive` with every alternative (after the baseline's own re-derivation) a copy of the baseline's
+    changed by ``plant``."""
+    calls, rederive = [], rules_data._rederive
+
+    def planted(*args, **kwargs):
+        if not calls:
+            calls.append(rederive(*args, **kwargs))
+            return calls[0]
+        ablated = copy(calls[0])
+        plant(ablated)
+        return ablated
+    monkeypatch.setattr(rules_data, "_rederive", planted)
+
+
+def test_an_alternative_that_does_not_settle_is_a_solver_failure(monkeypatch):
+    """Planted: an alternative whose fixed points did not settle: the solve's outcome, labelled a solver failure,
+    nothing rendered off it."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    label = "assumption:copy_common:in"
+    _one_ablation(monkeypatch, d, label)
+    _planted_alternative(monkeypatch, lambda ablated: setattr(ablated, "unsettled", ("planted",)))
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
+    assert charges.requires == {label: ["solver failure: its fixed points did not settle (planted)"]}
+
+
+def test_an_engine_inconsistency_in_an_alternative_is_raised(monkeypatch):
+    """Planted: an alternative whose refusal names a parameter with no rule (the engine's own inconsistency, no
+    refusal of the alternative): it is raised, not recorded under `requires`."""
+    from tensor_engine.assumptions import NotDerived
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:copy_common:in")
+    _planted_alternative(monkeypatch, lambda ablated: setattr(ablated, "issues", [
+        *ablated.issues, NotDerived("planted", ("ghost",))]))
+    with pytest.raises(RuntimeError, match="a refusal names 'ghost', which has no rule"):
+        rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
 
 
 def test_export_refuses_rules_whose_crossovers_are_not_the_rendered_ones():
@@ -1378,7 +1426,7 @@ def test_provenance_re_derives_under_the_derivation_s_recorded_optimizer(monkeyp
     seen, rederive = [], rules_data._rederive
     monkeypatch.setattr(rules_data, "_rederive", lambda derivation, assumptions, optimizer, **kwargs: seen.append(
         optimizer) or rederive(derivation, assumptions, optimizer, **kwargs))
-    rules_data._provenance(d, parameterize(d, equivalent), equivalent, MultiplierFree(), None, "update", None)
+    rules_data._provenance(d, parameterize(d, equivalent), equivalent, MULTIPLIER_FREE, None, "update", None)
     assert seen and all(optimizer is ADAM for optimizer in seen)
 
 

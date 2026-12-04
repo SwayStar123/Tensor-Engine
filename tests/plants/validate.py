@@ -20,7 +20,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.fused_reference import sdpa
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import MultiplierFree, _rendered
+from tensor_engine.parameterization import MultiplierFree, _rendered, bind_gauge
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
@@ -206,7 +206,7 @@ def _credited():
 
 def _reads(stated: bool = True):
     """What `_sgd_mlp`'s coefficients read (`parameterization._rendered`), with their rendering's assumptions or not."""
-    reads = _rendered(_sgd_mlp()[0], SGD, MultiplierFree(), None, "update", None)[2]
+    reads = _rendered(_sgd_mlp()[0], SGD, bind_gauge(MultiplierFree()), None, "update", None)[2]
     return reads if stated else {n: {c: replace(r, stated=()) for c, r in by.items()} for n, by in reads.items()}
 
 
