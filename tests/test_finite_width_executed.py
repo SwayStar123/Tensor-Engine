@@ -191,16 +191,17 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
     """Under declared white cotangents and data law (uniform tokens and targets) `finite_width.counted` derives the
-    collision P_eff for exactly the lookup reads, as the width limit past their RMSNorm (`EffectivePositions.limit`:
-    no finite-width certificate); the executed slope follows its law (lr(n) A(n)) across the widths, a regression
-    check of the limit at these widths, not a certificate."""
+    collision P_eff for exactly the lookup reads (an id law, `IdScope`), as the width limit past their RMSNorm
+    (`EffectivePositions.limit`: no finite-width certificate); the executed slope follows its law (lr(n) A(n)) across
+    the widths, a regression check of the limit at these widths, not a certificate."""
     model, _, steps = crossing
     r = _release(model)
     (ids,) = {t.name for t in r.traced.graph.tensors.values() if t.producer is None and t.encoding == ONE_HOT}
     uniform = (1 / VOCAB,) * VOCAB
     derived = counted(r.derivation, DataLaw(tokens=uniform, targets=uniform, tokens_of=ids), WHITE_COTANGENTS)
     reads = {op.param.name: derived[op.output.name] for op in r.traced.graph.ops
-             if op.param is not None and op.output.name in derived and derived[op.output.name].limit}
+             if op.param is not None and op.output.name in derived and derived[op.output.name].scope is not None}
+    assert all(law.limit for law in reads.values())
     assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
     p = collisions(BATCH, SEQ, vocab=VOCAB)
     for name, law in reads.items():
@@ -263,7 +264,8 @@ def test_block_zero_p_eff_is_the_collision_count(model):
 
 def test_reads_past_token_mixing_sit_in_their_conditional_interval_and_some_below_the_collision_count():
     """Dense Llama, held-out seeds: every normed-input read past attention gets `correlated`'s P_eff >= 1 from
-    `finite_width.counted` (cotangents undeclared), the interval up to T conditional, and its kernel 1/P_eff (averaged
+    `finite_width.counted` (cotangents undeclared) as the width limit past its norm, the interval up to T conditional,
+    and its kernel 1/P_eff (averaged
     over HELD seeds) is not below that interval's lower end 1/T (P_eff <= T, under isotropic cotangents) within the
     bootstrap-t band. Planted wrong counts: the hard count T (`routed`, uncorrelated uses) is rejected at every read,
     and the collision count at some (token mixing correlates the uses beyond repeated ids), so neither may stand in."""
@@ -273,7 +275,8 @@ def test_reads_past_token_mixing_sit_in_their_conditional_interval_and_some_belo
     derived = counted(release.derivation)
     reads = {op.param.name: derived[op.output.name] for op in graph.ops if op.param is not None and op.param.name in names}
     uses, collision = 1 / (BATCH * SEQ), collisions(BATCH, SEQ, vocab=VOCAB).inverse
-    assert names and all(r.span == (0.0, 1.0) and r.conditional.span == (uses, 1.0) for r in reads.values())
+    assert names and all(r.limit and r.bracket == (0.0, 1.0) and r.conditional.span == (uses, 1.0)
+                         for r in reads.values())
     steps = [first_steps(release, CROSSING[1], seed, names, batch=BATCH, seq=SEQ) for seed in HELD]
     ones = np.ones(len(HELD))
     below = []
