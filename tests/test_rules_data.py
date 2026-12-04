@@ -669,6 +669,24 @@ def test_a_max_of_mins_round_trips():
     assert len(rule.groups) == 2 and _decode_expression(_expression(rule), "rule") == rule
 
 
+def test_rules_derived_at_base_betas_export_their_own_dependencies():
+    """The provenance ablations re-render at the rules' base betas: Lion's sided batch / duration factors depend on
+    what its plain rules do, not on every ablation (rendered without betas each one reads no side)."""
+    derivation = derive_for(mlp(biases=False), LION)
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                             mean_noise_ratio=4)
+
+    def depends_on(rules, **options):
+        data = export_rules(derivation, rules, optimizer=LION, include_provenance=True, **options)
+        return {name: {coefficient: entry["depends_on"] for coefficient, entry in parameter["entries"].items()}
+                for name, parameter in data["parameters"].items()}
+    betas = (0.9, 0.99)
+    sided = parameterize(derivation, LION, training=training, base_betas=betas)
+    assert sided["W_h1"].lr.get("batch") == 1       # its filtered mean's drift-only lr, read at the betas
+    assert depends_on(sided, training=training, base_betas=betas, base_sizes={"width": 32, "batch": 16, "tokens": 4096}
+                      ) == depends_on(parameterize(derivation, LION), base_sizes={"width": 32})
+
+
 def test_mlp_entry_provenance():
     mlp = _hand_graph()
     mlp_derivation = derive(mlp)
