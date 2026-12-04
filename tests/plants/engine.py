@@ -13,7 +13,7 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
                            finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import BACKWARD_ALIGNMENT, EPS_DAMPED_ONSET, Checked
@@ -623,12 +623,13 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.offset:within": Plant(
         lambda: _executed(_thin_attention(keys=_tabled((1, 1, "T", 1))), 5),
         lambda: _executed(_thin_attention(keys=_tabled((1, "T", 1, 1))), 5), raises=UnsupportedMeasurementError),
-    # a buffer declared, and a table recorded, with more axes than the keys it is added to or multiplies
-    "tensor_engine.primitives.offset:table_within": (
-        Plant(lambda: _thin_attention(keys=_tabled((1,) * 5)), lambda: _thin_attention(keys=_tabled((1,) * 4)),
-              raises=DerivationError),
-        Plant(lambda: _thin_attention(keys=_multiplied((1,) * 5)),
-              lambda: _thin_attention(keys=_multiplied((1,) * 4)), raises=DerivationError)),
+    # a buffer declared, and a table recorded, with more axes than the keys it is added to or multiplies; a recorded
+    # extent of 5 on the keys' axis of one entry
+    "tensor_engine.primitives.offset:table_within": tuple(
+        Plant(lambda beyond=beyond: derive_for(_thin_attention(keys=beyond), SGD),
+              lambda within=within: derive_for(_thin_attention(keys=within), SGD), raises=DerivationError)
+        for beyond, within in ((_tabled((1,) * 5), _tabled((1,) * 4)), (_multiplied((1,) * 5), _multiplied((1,) * 4)),
+                               (_multiplied((1, 1, 5, 1)), _multiplied((1,) * 4)))),
     # a count Lean never reads that needs an attribute the reading does not
     "tensor_engine.rulelang.semantics:_python_only": Plant(
         lambda: _stated_over(Need(Attr("support"), "support")), lambda: _stated_over(ONE_), raises=RuntimeError),

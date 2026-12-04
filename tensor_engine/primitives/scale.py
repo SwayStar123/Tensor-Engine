@@ -15,7 +15,7 @@ from ..index_maps import position_map, position_wise
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, BaseValue, Dependence, InitRows,
                    OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_tail, multiplied_ceiling, passes,
                    rescaled, same_axes)
-from .offset import _constant, fixed_table_stated, table_rows, table_within, within
+from .offset import _constant, fixed_table_stated, table_rows, within
 
 
 def _multiplier(primitive, op, step):
@@ -70,7 +70,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums = Sums.NONE  # a multiplier
 
     def index_map(self, op):
-        table_within(op)        # as `Offset.index_map`
         return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
     @staticmethod

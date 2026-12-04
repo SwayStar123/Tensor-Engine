@@ -2495,9 +2495,10 @@ def key_axis(t, found: dict | None = None) -> bool | None:
     (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
     whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
     positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike). ``found``: the
-    answers so far, shared by a pass over one graph."""
+    answers so far, shared by a pass over one graph (None: the derivation scope's, `rule_memo.once`)."""
+    from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     from . import of
-    found = {} if found is None else found
+    found = rule_memo.once(("key axes",), (), dict) if found is None else found
     stack = [t]
     while stack:
         x = stack[-1]

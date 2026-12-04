@@ -11,7 +11,7 @@ from ..buffers import BufferFamily
 from ..capture import shifted
 from ..assumptions import LOADED_TABLE_ENTRIES, TABLE_WITHIN_INPUT, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
-from ..graph import Dim, Graph, Tensor, count_value
+from ..graph import Dim, Graph, Tensor, count_value, exact_count
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
@@ -35,23 +35,27 @@ def recorded_shape(op) -> tuple | None:
 
 
 def table_within(op) -> bool:
-    """Whether the graph proves the op's fixed table within its input (no more axes; each axis one entry or the
-    input's extent): a scalar, or a recorded table of one entry per axis on an input of known layout
+    """Whether the graph proves the op's fixed table within its input: a scalar, or a recorded table whose every axis
+    has one entry or its input axis's exact extent (`graph.exact_count`), on an input of known layout
     (`counts.executed_layout`). False: not proved (`TABLE_WITHIN_INPUT` is stated, and the executor refuses a table
-    beyond its input, `within`). A table recorded with more axes than its input is refused: no run could execute it
-    with the output laid out as the input, which every rule and extent reads."""
+    beyond its input, `within`). A table the graph proves beyond its input is refused (more axes, or a recorded
+    extent that is neither): no run executes it with the output laid out as the input, which every rule and extent
+    reads."""
     from ..counts import executed_layout
     shape = recorded_shape(op)
     if not shape:
         return shape is not None
-    axes = executed_layout(op.inputs[0], {})
+    axes = executed_layout(op.inputs[0])
     if axes is None:
         return False
-    if len(shape) > len(axes):
-        raise DerivationError(f"{op.kind} {op.output.name}: its fixed table has {len(shape)} axes, its input "
-                              f"{op.inputs[0].name} {len(axes)}: the output's layout and positions are read as the "
-                              "input's")
-    return all(size == 1 for size in shape)
+    extents = [exact_count(axis) for axis in axes[max(len(axes) - len(shape), 0):]]
+    if len(shape) > len(axes) or any(None not in (size, extent) and size not in (1, extent)
+                                     for size, extent in zip(shape, extents)):
+        raise DerivationError(f"{op.kind} {op.output.name}: its fixed table of shape "
+                              f"({', '.join('?' if size is None else str(size) for size in shape)}) is beyond its "
+                              f"input {op.inputs[0].name}'s axes ({', '.join(map(str, axes))}): the output's layout "
+                              "and positions are read as the input's")
+    return all(size is not None and size in (1, extent) for size, extent in zip(shape, extents))
 
 
 def fixed_table_stated(self, op, assumptions=None) -> tuple[Stated, ...]:
@@ -81,7 +85,6 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def index_map(self, op):
-        table_within(op)        # a table of more axes than its input has no position-wise map: refused
         return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod

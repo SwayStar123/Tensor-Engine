@@ -65,7 +65,7 @@ from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primit
                            solve)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
-from tensor_engine.claims.core import shifted, unlogged
+from tensor_engine.claims.core import claims_used, shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -1856,8 +1856,7 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 def test_lean_reads_the_pair_flags_python_reads():
     """Lean's op carries `whole_pairs` (a contraction's and an attend's backward rule read it) and `axes_match` (an
     attend's) at the values the Python rules read, true and false; either sent as 0 fails on such a call. The flag's
-    value only, not the arm Lean then takes: under the guard both claims give one exponent
-    (`rulelang.aligned_reading`), and Lean's `backward` answers exponents."""
+    value only; the arm Lean then takes: `test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms`."""
     graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
     reads = {"whole_pairs": ("contract", "attend"), "axes_match": ("attend",)}
 
@@ -1875,6 +1874,58 @@ def test_lean_reads_the_pair_flags_python_reads():
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
             assert {kind(m) for m in _flag_mismatches(_flag_queries(graphs))} == set(kinds), flag
+
+
+def _claim_queries(graphs, kinds) -> dict[str, frozenset]:
+    """A `backward_claims` query per answered backward call of ``kinds``' ops on ``graphs``' corpus -> the claims the
+    Python rule read (`claims_used`)."""
+    module = importlib.import_module(__name__)
+    real_call, queries = _call, {}
+
+    def call(impl, fn, *args):
+        with claims_used() as used:
+            query, expected = real_call(impl, fn, *args)
+        if fn == "backward" and args[0].kind in kinds and expected != ERROR:
+            queries[_query("backward_claims", _call_fields(fn, *args))] = frozenset(c.name for c in used)
+        return query, expected
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_call", call)
+        collect(graphs, builtin=False)
+    return queries
+
+
+def _claim_mismatches(queries: dict) -> list[tuple[str, frozenset, frozenset]]:
+    """(query, the claims Python read, those Lean's `eval` read) where they differ."""
+    lean = [frozenset(channel.removeprefix("claim:") for channel, _ in _parse_answer(answer)[2])
+            for answer in _run_lean(list(queries))]
+    return [(q, python, read) for (q, python), read in zip(queries.items(), lean) if read != python]
+
+
+@requires_lean
+def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
+    """The arm a pair flag selects, which no exponent shows (`rulelang.aligned_reading`): Lean's `eval` of a
+    contraction's and an attend's generated backward rule, its claim nodes marked (`backward_claims`), reads the
+    claims the Python rule reads, every aligned claim and its two-term one both occurring; with either flag sent as 0
+    Lean reads two-term claims where Python read aligned ones, on the kinds whose rules read that flag."""
+    graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
+    reads = {"whole_pairs": {"contract", "attend"}, "axes_match": {"attend"}}
+
+    def kind(query: str) -> str:
+        return re.search(r" kind=(\w+) ", query).group(1)
+    queries = _claim_queries(graphs, reads["whole_pairs"])
+    aligned = {name for read in queries.values() for name in read if name.endswith("_aligned")}
+    assert len(aligned) == 4 and all(any(name.removesuffix("_aligned") in read for read in queries.values())
+                                     for name in aligned)
+    assert not _claim_mismatches(queries)
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    for flag, kinds in reads.items():
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            moved = _claim_mismatches(_claim_queries(graphs, reads["whole_pairs"]))
+        assert {kind(q) for q, _, _ in moved} == kinds, flag
+        for _, python, lean in moved:
+            assert python - lean and lean - python == {name.removesuffix("_aligned") for name in python - lean}
 
 
 @requires_lean

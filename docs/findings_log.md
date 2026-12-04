@@ -54,7 +54,8 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
 - The same through an op that hands a layout on. A buffer (1, 1, T, 1) added to keys (1, T, 1, D) executed as keys
   (1, T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were
   read at the T positions each summand has. An offset's or scale's table recorded with more axes than its
-  input is refused at derive; containment is else stated (`fixed table within its input`) and a table beyond its
+  input, or an extent neither one nor its axis's exact one, is refused at derive; containment is else stated
+  (`fixed table within its input`) and a table beyond its
   input refused where it is executed (as at trace and in the limit). An op keeping several inputs' positions derives
   their extent only where they are known to lie along the same axes (`index_maps._together`: `counts.arrangement`s
   equal from the last axis back, an only position axis being the same axis at any count; scores, which their

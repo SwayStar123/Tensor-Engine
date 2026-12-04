@@ -337,9 +337,10 @@ ASSUMPTION_DISPOSITIONS = {
                             "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
                             "a small table passes); three builds do not determine its entry law",
     "fixed table within its input": "execution precondition, checked where executed — stated where the graph does "
-                                    "not prove it (a buffer's shape, a recorded table's extents, an input of no "
-                                    "known layout); more axes than a known input layout is refused at derive, any "
-                                    "other table beyond its input by the executor",
+                                    "not prove it (a buffer's extents, a recorded extent on an axis of no exact "
+                                    "extent, an input of no known layout); one the graph proves beyond a known "
+                                    "input layout (more axes, a recorded extent against an exact one) is refused "
+                                    "at derive, any other by the executor",
     "traced power laws along …": "conditional modelling assumption, checked not proved — every traced extent, scalar "
                                  "and RMS is one power law over three builds per width axis; a bend outside them is "
                                  "not seen",

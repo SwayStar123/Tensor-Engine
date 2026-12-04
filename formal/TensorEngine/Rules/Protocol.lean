@@ -16,6 +16,8 @@
      delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,
                                                   prop, prop_grown), `_`-separated; req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
+     backward_claims    xs g                   -> the same call, each claim whose exponent reading it evaluates
+                                                  (`claims.core.claims_used`) emitted on `claim:<name>`, in order
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
      update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
@@ -407,6 +409,62 @@ def answerSweep (f : Fields) : Except String String := do
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
   | none => throw "a rule failed"
 
+mutual
+/-- `e` with an `emit` on `claim:<name>` before each node that evaluates a claim's exponent reading (`claimTerms`,
+    `claimComponents`): `eval` of it records the claims `eval` of `e` reads, and returns the same terms. -/
+def markClaims : Expr → Expr
+  | .each first body => .each first (markClaims body)
+  | .sum a b => .sum (markClaims a) (markClaims b)
+  | .sub a b => .sub (markClaims a) (markClaims b)
+  | .scale c name term e => .scale c name term (markClaims e)
+  | .times e r => .times (markClaims e) r
+  | .cat a b => .cat (markClaims a) (markClaims b)
+  | .maxOf e => .maxOf (markClaims e)
+  | .prune e => .prune (markClaims e)
+  | .effectiveCount size how => .effectiveCount (markClaims size) how
+  | .saturate a b => .saturate (markClaims a) (markClaims b)
+  | .orElse a b => .orElse (markClaims a) (markClaims b)
+  | .claim c args present => .seq (.emit s!"claim:{c.name}" .unit) (.claim c (markArgs args) present)
+  | .term e i count => .term (markClaims e) i count
+  | .ite c a b => .ite (markCond c) (markClaims a) (markClaims b)
+  | .case s cases => .case s (markCases cases)
+  | .need e what => .need (markClaims e) what
+  | .letE name value body => .letE name (markClaims value) (markClaims body)
+  | .require e bound => .require (markClaims e) (markClaims bound)
+  | .regime operand gain saturates => .regime (markClaims operand) (markClaims gain) saturates
+  | .emit channel e => .emit channel (markClaims e)
+  | .deviation input axis otherwise => .deviation input axis (markClaims otherwise)
+  | .acting parts init grown decorrelates => .acting (markParts parts) init grown decorrelates
+  | .actingClaim c args init grown decorrelates =>
+    .seq (.emit s!"claim:{c.name}" .unit) (.actingClaim c (markArgs args) init grown decorrelates)
+  | .seq effect next => .seq (markClaims effect) (markClaims next)
+  | .updateGains fi fo how positions rank part =>
+    .updateGains (markClaims fi) (markClaims fo) how (markClaims positions) (markClaims rank) part
+  | .sumGains size how => .sumGains (markClaims size) how
+  | .propagationGain fi fo share part => .propagationGain (markClaims fi) (markClaims fo) (markClaims share) part
+  | e => e
+
+def markArgs : Args → Args
+  | .nil => .nil
+  | .cons name e rest => .cons name (markClaims e) (markArgs rest)
+
+def markParts : Parts → Parts
+  | .nil => .nil
+  | .cons e rest => .cons (markClaims e) (markParts rest)
+
+def markCases : Cases → Cases
+  | .nil => .nil
+  | .cons values e rest => .cons values (markClaims e) (markCases rest)
+
+def markCond : Cond → Cond
+  | .absent e => .absent (markClaims e)
+  | .le a b => .le (markClaims a) (markClaims b)
+  | .not c => .not (markCond c)
+  | .and a b => .and (markCond a) (markCond b)
+  | .or a b => .or (markCond a) (markCond b)
+  | c => c
+end
+
 def answer (fn : String) (f : Fields) : Except String String := do
   let ctx ← context f
   let a := ctx.assumptions
@@ -425,6 +483,14 @@ def answer (fn : String) (f : Fields) : Except String String := do
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
+  if fn == "backward_claims" then
+    let op ← opInfo f
+    let some rs := Gen.backwardRules op.kind | throw s!"NotImplementedError {op.kind}"
+    let marked := match rs.backward with
+      | .each e => Backward.each (markClaims e)
+      | .inputs es => Backward.inputs (es.map markClaims)
+    return runRule ({ rs with backward := marked }.runBackward op (← list f "xs") (← mono f "g") (← params f)
+      ctx.factor a)
   if fn == "param_activation" then
     let op ← opInfo f
     let xs ← list f "xs"

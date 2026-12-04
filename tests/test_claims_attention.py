@@ -1250,12 +1250,11 @@ def _executed(graph: Graph, T: int, **inputs) -> dict:
 
 @pytest.mark.parametrize("where,beyond,within", [("keys", _tabled((1, 1, "T", 1)), _tabled((1, "T", 1, 1))),
                                                  ("scores", _tabled((1, 1, 1, "T")), _tabled((1, "T", "T", 1))),
-                                                 ("keys", _multiplied((1, 1, 5, 1)), _multiplied((1, 5, 1, 1)))],
+                                                 ("keys", _multiplied((1, 1, 1, 5)), _multiplied((1, 5, 1, 1)))],
                          ids=["keys plus", "scores plus", "keys times"])
 def test_a_fixed_table_broadcast_beyond_its_input_is_refused_where_it_is_executed(where, beyond, within):
-    """An offset's or a scale's output is read with its input's layout. A table whose extents the graph does not
-    record against the input's is stated within it (`TABLE_WITHIN_INPUT`), and the executor refuses one beyond it
-    (keys (1, T, 1, D) with a table (1, 1, T, 1), scores (1, T, T, 1) with (1, 1, 1, T)); one within runs."""
+    """A table the graph does not prove within or beyond its input (`offset.table_within`) is stated within it, and
+    the executor refuses one beyond it; one within runs."""
     from tensor_engine import SGD, derive_for
     from tensor_engine.assumptions import TABLE_WITHIN_INPUT
     from tensor_engine.errors import UnsupportedMeasurementError
@@ -1268,29 +1267,55 @@ def test_a_fixed_table_broadcast_beyond_its_input_is_refused_where_it_is_execute
     assert shapes["tabled"] == shapes["W_k" if where == "keys" else "scores"] and shapes["probs"] == (1, 5, 5, 1)
 
 
-def test_a_fixed_table_of_more_axes_than_its_input_is_refused_before_any_coefficient():
-    """A table recorded with more axes than its input of known layout proves the graph invalid: no derivation (a
-    buffer's declared rank, a recorded table's; with or without an op that reads positions). Within the rank, a
-    recorded table of one entry per axis is proved within and states nothing; an input of no known layout (scores)
-    states the precondition."""
+def test_a_fixed_table_the_graph_proves_beyond_its_input_is_refused_before_any_coefficient():
+    """No derivation for a table with more axes than its input of known layout, or a recorded extent that is neither
+    one nor its input axis's exact one; a recorded table of such extents only states nothing; an extent against an
+    axis of no exact extent, or an input of no known layout (scores), states the precondition."""
     import torch
     from tensor_engine import SGD, derive_for
     from tensor_engine.assumptions import TABLE_WITHIN_INPUT
 
-    def recorded(rank: int) -> Graph:
+    def recorded(shape: tuple, **hidden) -> Graph:
         g = Graph()
-        h = g.scale(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in"), Mono(),
+        h = g.scale(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", **hidden), "W_in"), Mono(),
                     "tabled")
         g.loss(g.linear(h, g.dim("out"), "W_out"))
-        h.producer.attrs["table_value"] = torch.ones((1,) * rank).tolist()
+        h.producer.attrs["table_value"] = torch.ones(shape).tolist()
         return g
-    for build in (lambda: derive_for(recorded(4), SGD), lambda: _thin_attention(keys=_tabled((1,) * 5)),
-                  lambda: _thin_attention(keys=_multiplied((1,) * 5))):
-        with pytest.raises(DerivationError, match="tabled: its fixed table has . axes, its input W_.* [34]:"):
-            build()
-    assert TABLE_WITHIN_INPUT not in derive_for(recorded(3), SGD).stated
-    # no executed layout is derived for a pairwise tensor, so the scores' rank is not proved: stated, not refused
-    assert TABLE_WITHIN_INPUT in derive_for(_thin_attention(scores=_tabled((1,) * 5)), SGD).stated
+    for beyond in (lambda: _thin_attention(keys=_multiplied((1, 1, 5, 1))), lambda: recorded((1, 1, 5), base_size=6),
+                   lambda: recorded((1,) * 4, width=1), lambda: _thin_attention(keys=_tabled((1,) * 5)),
+                   lambda: _thin_attention(keys=_multiplied((1,) * 5))):
+        with pytest.raises(DerivationError, match="tabled: its fixed table of shape .* is beyond its input W_"):
+            derive_for(beyond(), SGD)
+    for within in (recorded((1,) * 3, width=1), recorded((1, 1, 6), base_size=6)):
+        assert TABLE_WITHIN_INPUT not in derive_for(within, SGD).stated
+    # a growing dim has no exact extent; no executed layout is derived for a pairwise tensor: stated, not refused
+    for unproved in (recorded((1, 1, 6), width=1, base_size=6), _thin_attention(scores=_tabled((1,) * 5))):
+        assert TABLE_WITHIN_INPUT in derive_for(unproved, SGD).stated
+
+
+def test_a_chain_of_fixed_tables_is_checked_in_work_linear_in_its_length(monkeypatch):
+    """Each table added to a chain on a tensor of no recorded layout (an attention's output) costs a derivation the
+    same number of `Scale.index_map` calls: the containment check does not walk the chain again per table."""
+    from tensor_engine import SGD, derive_for
+    from tensor_engine.primitives.scale import Scale
+    calls, index_map = [], Scale.index_map
+    monkeypatch.setattr(Scale, "index_map", lambda self, op: calls.append(op) or index_map(self, op))
+
+    def cost(tables: int) -> int:
+        g = Graph(seq=Mono.of(seq=1))
+        x, head = g.input("tokens", g.dim("width"), encoding="dense"), g.dim("head")
+        k = g.linear(x, head, "W_k")
+        scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores")
+        t = g.attend(g.softmax(scores, "probs", mask="none"), k, "attended")
+        for i in range(tables):
+            t = g.scale(t, Mono(), f"tabled_{i}")
+            t.producer.attrs["table_value"] = [[[1.0]]]
+        g.loss(g.linear(t, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+        calls.clear()
+        derive_for(g, SGD)
+        return len(calls)
+    assert cost(12) - cost(8) == cost(8) - cost(4) > 0
 
 
 def test_operands_merged_along_different_axes_have_no_derived_count():
@@ -1331,10 +1356,9 @@ def test_operands_merged_along_different_axes_have_no_derived_count():
 
 @pytest.mark.parametrize("key", [("batch", 1), ("batch", ("input", "memory", 1))], ids=["literal", "unrecorded"])
 def test_a_merge_of_no_derived_count_is_not_read_on_the_sequence(key):
-    """Negative control of the sequence reading. Single-key scores (1, T, 1) plus a default-layout input (1, T) are
-    (1, T, T): each summand is on the sequence, the sum is not. As the values of unmasked attention its weights
-    gradient sums the uncounted axis (executed T against the aligned reading 1); the sum's extent is not derived, so
-    the attend is not whole, reads no aligned claim and states `no local concentration`."""
+    """A merge of no derived count is not read on the sequence: as an attend's values (its executed weights gradient T
+    times the aligned reading) it is not whole, reads no aligned claim and states `no local concentration`. The
+    shapes: docs/findings_log.md."""
     import torch
     from tensor_engine.counts import axis_scale, exact_scale, on_sequence
     for T in (4, 16):
@@ -1361,8 +1385,8 @@ def test_a_merge_of_no_derived_count_is_not_read_on_the_sequence(key):
 
 def test_weights_merged_with_another_tensor_have_no_derived_pairs():
     """The weights' key and query axes are derived only where every tensor they are made of is a contraction's scores
-    (`base.pair_scale`): weights (1, T, T, 1) times a mask (1, T, T, T) are (1, T, T, T), so the attend reads no
-    aligned claim and states `no local concentration` on both gradients."""
+    (`base.pair_scale`): merged with a mask of another layout, the attend reads no aligned claim and states `no local
+    concentration` on both gradients."""
     def masked(g, weights):
         mask = g.input("mask", (), encoding="dense")
         mask.layout = ("batch", g.seq, g.seq, g.seq)
