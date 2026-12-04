@@ -496,7 +496,7 @@ class Derivation(DesiderataReport):
     # the final solve's held reads whose proof search stopped at MAX_PROOF_FORMS: held at their terms (exact, one more
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
-    reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+    reach: dict[tuple, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
@@ -566,13 +566,16 @@ class Derivation(DesiderataReport):
                  for key, found in self.crossovers_along(axis, step=step).items()}
         return {key: found for key, found in along.items() if found}
 
-    def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
-        """By forward or change row, the crossovers along ``axis`` that move its slope and how (`_reach`)."""
-        if axis not in self.reach:
+    def crossover_reach(self, axis: str,
+                        saturations: bool = False) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
+        """By forward or change row, the claims' crossovers along ``axis`` (``saturations``: the saturations', instead)
+        that move its slope and how (`_reach`)."""
+        key = (axis, saturations)
+        if key not in self.reach:
             from .provenance import zero_set     # cycle: provenance imports solve
             with _scoped(zero_set(self)):       # every probe's sweep reads the same init provenance
-                self.reach[axis] = _reach(self, axis)
-        return self.reach[axis]
+                self.reach[key] = _reach(self, axis, saturations)
+        return self.reach[key]
 
     @property
     def unresolved(self) -> list[str]:
@@ -667,6 +670,9 @@ class _Channels:
     checking = True                # whether rules' requirements are imposed (`_forward_with_trained_stream`)
     emitted: dict[str, list]
     deviations: dict
+
+    def saturated(self, x, cap) -> None:
+        """A saturation observed (`saturate`; replayed alone on a memo hit): recorded by an evaluation only."""
 
     def emit(self, channel: Channel, term) -> None:
         self.emitted[channel].append(term)
@@ -6626,6 +6632,7 @@ class _EvalContext(_Channels):
         # (quantity, output) -> the (term, cap) pairs its rule's last run saturated at the cap (`saturate`)
         self.saturations: dict[tuple[str, str], tuple] = {}
         self.saturating: list | None = None     # the running rule's
+        self.probing: tuple | None = None       # the running rule's carried probe (`_reach`), for `saturate`
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
@@ -6656,6 +6663,7 @@ class _EvalContext(_Channels):
         saturating, self.saturating = self.saturating, []
         probe = _PROBE.get()
         carried = None if probe is None else probe[0].get((op.output.name, kept_as or quantity))
+        probing, self.probing = self.probing, None if carried is None else (carried, probe[1])
         try:
             with claim_reads() as reads, shifted(None if carried is None else crossover.probe(
                     carried, op.output.name, kept_as or quantity, probe[1],
@@ -6667,7 +6675,7 @@ class _EvalContext(_Channels):
             error.op = getattr(error, "op", None) or (op.output.name, quantity)
             raise
         finally:
-            self.reading, self.saturating = outer, saturating
+            self.reading, self.saturating, self.probing = outer, saturating, probing
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `build`'s reads)."""
@@ -6689,9 +6697,22 @@ class _EvalContext(_Channels):
     def sound(self, x: Mono) -> Mono:          # evaluation reads exact scales
         return x
 
-    def saturate(self, op: Op, x: Mono, cap: Mono) -> Mono:
-        if self.saturating is not None and any(x.get(axis) > cap.get(axis) for axis in x.axes | cap.axes):
+    def saturated(self, x: Mono, cap: Mono) -> None:
+        """Recorded for the running rule where x exceeds the cap along an axis; never in a symbolic sweep (`swept`),
+        whose reads of x's axes may differ between its slices: a proof, not the derivation's rows."""
+        if self.saturating is not None and not sweeping() and any(
+                x.get(axis) > cap.get(axis) for axis in x.axes | cap.axes):
             self.saturating.append((x, cap))
+
+    def saturate(self, op: Op, x: Mono, cap: Mono) -> Mono:
+        """min(x, cap), observed (`saturated`); where a probe carries its saturation (`_reach` on the ray "t"), the cap
+        moved by the probe's share of the way to x."""
+        self.saturated(x, cap)
+        if self.probing is not None:
+            carried, share = self.probing
+            low, high = cap.get("t"), x.get("t")
+            if high > low and (crossover.SATURATED, low, high) in carried:
+                return cap + Mono.of(t=share * (high - low))
         return x.min(cap)
 
     def factor(self, op: Op) -> Mono:
@@ -8482,10 +8503,10 @@ PROBE_SWEEPS = 8
 PROBE_HOPS, MAX_PERIOD = 32, 4
 
 
-def _reach(d: Derivation, axis: str) -> dict:
+def _reach(d: Derivation, axis: str, saturations: bool = False) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
-    one, the rank reading's, a floored divisor's branch change and a saturation are no claim reading to probe: across
-    one the row is not derived, `Derivation.crossed_along`):
+    one, the rank reading's, and a floored divisor's branch change are no claim reading to probe: across one the row
+    is not derived, `Derivation.crossed_along`; a saturation's minimum is probed as a claim's value, `saturate`):
     the derivation's sweep re-run at its scales on the ray (`provenance.along_ray`: every scale an exponent of the
     one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
@@ -8497,7 +8518,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
-                               if c.axis == axis and c.holds == "above" and c.probed))
+                               if c.axis == axis and c.holds == "above" and c.probed
+                               and (c.claim == crossover.SATURATED) == saturations))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))

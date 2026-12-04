@@ -245,9 +245,9 @@ def test_reach_reads_the_direction_off_the_probes():
     coefficient is the side that does), unmoved (None), or both ways (mixed)."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1)
-    assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
-    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1, tied=True)    # a tie: lowering one branch keeps the max
+    assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1, whole=-1)
+    assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2), whole=1)
+    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1, tied=True, whole=0)    # a tie: lowering one keeps the max
     assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
     assert reach(c, 0, -step, -step, -1) == Reach(      # lowered and raised both lower it
         c, MIXED, None, "the probes disagree in direction: per unit of the claim it falls by 1 when the claim is "
@@ -313,13 +313,13 @@ def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
     up = reach(c, 0, 0, 3 * step, 0)
-    assert up == Reach(c, LOWERS, 3, tied=True) and up.mixed
+    assert up == Reach(c, LOWERS, 3, tied=True, whole=0) and up.mixed
     with pytest.raises(ValueError, match="path mix"):
         up.law()
-    assert reach(c, 0, -step, 0, -1) == Reach(c, LOWERS, 1, tied=True)      # only the lowered probe moves it
-    assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True)
+    assert reach(c, 0, -step, 0, -1) == Reach(c, LOWERS, 1, tied=True, whole=-1)      # only the lowered probe moves it
+    assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True, whole=1)
     both = reach(c, 0, -step, step, -1)
-    assert both == Reach(c, LOWERS, 1) and not both.tied and not both.mixed
+    assert both == Reach(c, LOWERS, 1, whole=-1) and not both.tied and not both.mixed
     assert not reach(c, 0, 0, 5 * step, 0, diverging=True).tied
     with pytest.raises(ValueError, match="a tie's reach"):
         Reach(c, LOWERS, None, "a test", tied=True)
@@ -332,10 +332,10 @@ def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
     assert reach(c, 0, -step, 2 * step, -1) == Reach(
-        c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim")
+        c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim", whole=-1)
     assert reach(c, 0, 2 * step, -step, 1) == Reach(
-        c, RAISES, None, "a breakpoint: the probes move it by -2 lowered and -1 raised per unit of the claim")
-    assert reach(c, 0, -2 * step, 2 * step, -1) == Reach(c, LOWERS, 2)
+        c, RAISES, None, "a breakpoint: the probes move it by -2 lowered and -1 raised per unit of the claim", whole=1)
+    assert reach(c, 0, -2 * step, 2 * step, -1) == Reach(c, LOWERS, 2, whole=-1)
 
 
 def test_a_reach_states_why_exactly_where_it_derives_no_one_sided_law():
@@ -372,9 +372,9 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
     step = PROBE * (c.leading - c.dropped)
     diverging = "the raised probe's sweep does not settle and its hops do not grow periodically, so its response " \
                 "{} gives the sign only"
-    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
-    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
-    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
+    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5), whole=0)
+    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5), whole=-1)
+    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5), whole=1)
 
 
 def test_the_reach_states_its_probe():

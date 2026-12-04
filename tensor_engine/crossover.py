@@ -35,7 +35,8 @@ SATURATED = "saturated change"      # `Crossover.claim` of a change read at its 
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base lr and init (unlocated): the rows resting on it are crossed.")
+    "only past their meeting, set by the base constants (unlocated): a row it moves (`Derivation.crossover_reach`) "
+    "lies between the capped exponent and the uncapped one before it.")
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
@@ -206,8 +207,9 @@ class Crossover:
 
     @property
     def probed(self) -> bool:
-        """A claim reading's (`probe`), not a floored divisor's branch change or a saturation."""
-        return self.claim not in (FLOORED_DIVISOR, SATURATED)
+        """A claim reading's or a saturation's (`probe`, `solve._EvalContext.saturate`), not a floored divisor's
+        branch change."""
+        return self.claim != FLOORED_DIVISOR
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -287,13 +289,15 @@ class Reach:
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
     ``tied``: only one small probe moves it, so a part not reading the claim ties with one reading it. ``cycle``: the
-    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass."""
+    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass. ``whole``: the
+    row's slope moved by the whole gap's probe (None: mixed)."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
     tied: bool = False
     cycle: bool = False
+    whole: Fraction | None = None
 
     def __post_init__(self):
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
@@ -392,7 +396,7 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
     does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor
     its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
-    not derived."""
+    not derived. A dropped term above the leading one (a saturation's) raises a row its probes move up."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
@@ -407,10 +411,11 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
            if down and up and down != up else None)
     coefficient = None if why else down or up
     tied = coefficient is not None and (down == 0) != (up == 0)
-    if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
-        return Reach(target, LOWERS, coefficient, why, tied)
-    if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
-        return Reach(target, RAISES, coefficient, why, tied)
+    below = 1 if step > 0 else -1       # the dropped term below the leading one: moving to it lowers the claim
+    if down >= 0 and up >= 0 and max(down, up) > 0 and below * (far - base) <= 0:
+        return Reach(target, LOWERS if below > 0 else RAISES, coefficient, why, tied, whole=far - base)
+    if down <= 0 and up <= 0 and min(down, up) < 0 and below * (far - base) >= 0:
+        return Reach(target, RAISES if below > 0 else LOWERS, coefficient, why, tied, whole=far - base)
     if down == up == 0:
         return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
                                           "no direction or coefficient")
@@ -620,7 +625,10 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
 
 def saturated(tensor: str, quantity: str, term, cap) -> list[Crossover]:
     """Per axis on which ``term`` grows faster than ``cap``, the crossover of a change read at ``cap`` (`SATURATED`):
-    a min of the two whose meeting is unlocated."""
+    a min of the two whose meeting is unlocated. Exact on each axis's ray; a joint-only binding (a term min(width,
+    depth) under cap 1) is not recorded, and nothing here shows the cap binds at the sizes measured. A norm's is a
+    rotation's; a route's caps a margin-based flip probability (a shift common to every score flips nothing): the
+    symbolic minimum is what they share."""
     return [Crossover(tensor, quantity, axis, SATURATED, "alternatives", cap.get(axis), term.get(axis), (), None, 1,
                       None, (), False, (SATURATED_CHANGE,))
             for axis in sorted(term.axes | cap.axes) if term.get(axis) > cap.get(axis)]

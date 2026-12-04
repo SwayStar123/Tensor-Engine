@@ -3,18 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — A norm over a fixed head reading a CLT-small input is crossed at its saturation, not failed
+## 2026-12-04 — A capped change is gated between its capped and uncapped exponents across its saturation
 
-DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` on (engine 0, measured +0.45).
-An RMSNorm over a fixed 16-wide head behind a fan_in^-1 projection reads an input of n^-1/2 that a step moves by Θ(1):
-its output change grows as n^1/2 until the relative change reaches 1, past n* = σ0² m2 / (c² η0² m1²) (c: the sign
-step's coherence; slope (1 + √(1 + ρ)) / (4 (1 + ρ)), ρ = n / n*; derived twice independently), where the norm's
-cap (`rulelang.Saturate`) holds. The cap is the right limit, so a capped change now records an unlocated crossover
-(`crossover.SATURATED`): rows on it are crossed, never failed (`tests/test_saturated_change.py`). Trained regime
-(`experiments/saturated_transient`, 4 seeds, widths 32 .. 2048), measured / predicted slope: lr 1e-2 +0.40/+0.39
-(step 1), +0.07/+0.06 (10), -0.09/-0.03 (30); lr 1e-3 +0.49/+0.49 (1), +0.31/+0.16 (30), -0.25/-0.00 (100). The
-transient lasts until the summed steps outgrow the init, t* ~ √(n*/n) ∝ 1/η0. Same cause: V4.1 `kv_norm`, `c_norm`,
-`kv_global_norm` and routes; K3 MLA `kv_norm`, LatentMoE `moe.norm` and routes.
+DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): an
+RMSNorm over a fixed 16-wide head reads a fan_in^-1 projection's n^-1/2 input, which a step moves by Θ(1), so its
+change grows as n^1/2 until the norm's cap (`rulelang.Saturate`) binds. `crossover.SATURATED` records it, probed as a
+claim (`Derivation.crossover_reach`): a forward or change row it does not move keeps its check, one it moves one way
+is gated between the capped and uncapped exponents (`tests/test_saturated_change.py`). Cap meeting: R = 1 at n* =
+σ0² m2 / (c² η0² m1²) (c: the sign step's coherence; derived twice), for a step transverse to the input (a parallel
+one changes nothing) and negligible eps (c η0 m1 ≪ √eps: the divisor's floor binds first). Exact per axis ray: misses
+a joint-only binding (min(width, depth) under 1), and does not show the cap binds in range. A route's cap bounds a
+margin-based flip probability: shared is the symbolic minimum, not a rotation. Trained: the slope relaxes as the
+summed steps outgrow the init (`experiments/saturated_transient`). Same cause: V4.1 `kv_norm`, `c_norm`,
+`kv_global_norm`, routes; K3 MLA `kv_norm`, LatentMoE `moe.norm`, routes.
 
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 

@@ -5,8 +5,10 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, crossover, derive_for, parameterize
-from tensor_engine.frontend import trace
+from tensor_engine import ADAM, crossover, derive_for, parameterize, solve
+from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.exponents import ONE, Mono, swept
+from tensor_engine.frontend import Traced, trace
 from tensor_engine.validate import Check, fired, module_conformance, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
 
@@ -38,6 +40,16 @@ class NormedFeatures(nn.Module):
         return self.out(self.norm(torch.relu(self.up(x))))
 
 
+class NormedReadout(NormedProjection):
+    """The capped readout plus a shift reading no norm: the sum's change rests on the cap, the shift's own rows not."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.shift = nn.Parameter(torch.zeros(8))
+
+    def forward(self, x):
+        return super().forward(x) + self.shift
+
+
 EXAMPLE = lambda model: (torch.randn(8, 16),)  # noqa: E731
 
 
@@ -46,10 +58,9 @@ def traced():
     return trace(NormedProjection, EXAMPLE, (16, 32), {"x": "BF"})
 
 
-def _checks(traced) -> list[Check]:
+def _checks(traced, build=NormedProjection) -> list[Check]:
     d = derive_for(traced.graph, ADAM)
-    result = module_conformance(NormedProjection, EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                                seeds=SEEDS)
+    result = module_conformance(build, EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS, seeds=SEEDS)
     return [c for c in result["width"] if isinstance(c, Check)]
 
 
@@ -68,16 +79,48 @@ def test_no_saturation_where_the_cap_does_not_bind():
     assert not [c for cs in d.crossovers.values() for c in cs if c.claim == crossover.SATURATED]
 
 
-def test_first_step_rows_crossed(traced):
-    """The change rows resting on the saturation, and the steps reading them (the gate's failing rows before), are
-    undetermined across it, none failed."""
-    resting = {key for key, cs in derive_for(traced.graph, ADAM).crossovers.items()
-               if key[0] == "delta" and any(c.claim == crossover.SATURATED for c in cs)}
-    checks = _checks(traced)
-    crossed = {(c.quantity, c.name) for c in checks
-               if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
-    assert resting and resting | {("step", "proj.weight"), ("decay", "proj.weight")} <= crossed
-    assert fired(checks, MODULE_SIZES) == []
+def test_first_step_rows_banded(traced):
+    """Measured across the saturation, the change rows it raises are gated between the capped exponent and the
+    uncapped one (its whole-gap probe's, `crossover.Reach.whole`), and the steps reading them (the gate's failing
+    rows before), upper-bounded as one class's step, widened by that gap: none undetermined, none failed."""
+    d = derive_for(traced.graph, ADAM)
+    (found,) = [c for c in d.crossovers["delta", "norm.weight"] if c.claim == crossover.SATURATED]
+    gap = float(found.dropped - found.leading)
+    checks = {(c.quantity, c.name): c for c in _checks(traced)}
+    for key in ("delta", "norm.weight"), ("delta", "out.weight"):
+        c = checks[key]
+        assert (c.undetermined, c.bound.side, c.ceiling) == (None, LOWER, c.engine + gap)
+    for key in ("step", "proj.weight"), ("decay", "proj.weight"):
+        c = checks[key]
+        assert (c.undetermined, c.bound.side, c.bound.slack) == (None, UPPER, gap)
+    assert fired(list(checks.values()), MODULE_SIZES) == []
+
+
+def test_planted_growth_past_the_saturation_band_fails(monkeypatch):
+    """Planted fault with the saturation recorded: the shift's lr grows as the width (a misrendered group). Its step's
+    class row reads the loss input, which rests on the cap: gated in the band, not dropped, it fails."""
+    traced = trace(NormedReadout, EXAMPLE, (16, 32), {"x": "BF"})
+    assert fired(_checks(traced, NormedReadout), MODULE_SIZES) == []
+    clean = Traced.param_groups
+
+    def grown(self, model, rules, scale, *args, **options):
+        groups = clean(self, model, rules, scale, *args, **options)
+        for group in groups:
+            if any(p is model.shift for p in group["params"]):
+                group["lr"] *= 32 * scale["width"] / 16
+        return groups
+    monkeypatch.setattr(Traced, "param_groups", grown)
+    failed = {tuple(line.split()[:2]) for line in fired(_checks(traced, NormedReadout), MODULE_SIZES)}
+    assert ("step", "shift") in failed, failed
+
+
+def test_a_symbolic_sweep_records_no_saturation(traced):
+    """In a symbolic sweep (`exponents.swept`) min(s, 1) of a growth axis s reduces alike on every slice; reading s's
+    axes to record it would differ between them, so a proof's saturation is never recorded."""
+    ctx = solve._EvalContext(traced.graph, solve.Assumptions(), {})
+    op = traced.graph.ops[0]
+    with ctx.rule(op, "delta"), swept({"s"}):
+        assert ctx.saturate(op, Mono.of(s=1), ONE) == ONE and ctx.saturating == []
 
 
 def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
