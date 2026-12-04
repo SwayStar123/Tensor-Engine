@@ -599,13 +599,15 @@ def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cl
 
 
 def _calibrate(root):
-    """Stage 1b's calibration of every benchmarked shape (`sweep.bench_configs`), at its least benchmarked micro-batch."""
-    shapes = {}
-    for c in sweep.bench_configs(root):
-        shapes[sweep.shape_key(c)] = min(c["micro_seqs"], shapes.get(sweep.shape_key(c), c["micro_seqs"]))
+    """Stage 1b's calibration of every benchmarked shape (`sweep.bench_configs`), at its least benchmarked micro-batch
+    (stage 1b takes the greatest that fits, the estimate; the least makes calibration change the runs)."""
+    bench, shapes = sweep.bench_configs(root), {}
+    for c in bench:
+        key = sweep.shape_key(c)
+        shapes[key] = min(c["micro_seqs"], shapes.get(key, c["micro_seqs"]))
     (root / "calibration").mkdir()
     (root / "calibration" / "micro.json").write_text(json.dumps(    # current: the benchmark runs as they are now
-        {"inputs": sweep.inputs_hash(root, [c["name"] for c in sweep.bench_configs(root)]), "shapes": shapes}))
+        {"inputs": sweep.inputs_hash(root, [c["name"] for c in bench]), "shapes": shapes}))
 
 
 def _option(call, name, default):
