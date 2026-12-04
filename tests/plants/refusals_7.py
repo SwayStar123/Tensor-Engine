@@ -24,6 +24,7 @@ from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import Dim
 from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -46,7 +47,7 @@ from tensor_engine.tp import kappa, series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
-from tests.plants import Plant, guards
+from tests.plants import Plant, calls as mock_calls, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
@@ -588,6 +589,28 @@ def _validate_crop(stop):
     return GraphModel(g, None, {}, Shape({**base_sizes, "kept": 1}, {}, {}))
 
 
+def _validate_tail(base_seq):
+    """A tail slice 2: of a growing sequence, its model built at reference length ``base_seq``."""
+    g = Graph(seq=Mono.of(width=1))
+    d = g.dim("d", base_size=2)
+    g.slice(g.input("x", d, encoding="dense"), (d,), "tail", position_index=(1, slice(2, None)))
+    return GraphModel(g, None, {}, Shape({"d": 2}, {}, {}, base_seq=base_seq))
+
+
+def _declared_tail(base):
+    """A tail slice 2: of an input whose growing length declares base extent ``base``."""
+    g = Graph(seq=Mono.of(width=1))
+    x = g.input("x", g.dim("d", base_size=2), encoding="dense")
+    x.layout = ("batch", g.dim("length", width=1, base_size=base), *x.dims)
+    return g.slice(x, x.dims, "tail", position_index=(1, slice(2, None)))
+
+
+def _base_leaf():
+    """`_base_extent`'s leaf (`count_value`'s second argument)."""
+    probe = Dim("probe", ONE, 1)
+    return mock_calls(reshape_module, "count_value", lambda: reshape_module._base_extent(probe, None))[0][0][1]
+
+
 def _expand(positions, features=2):
     g, x, base_sizes = _shape_control()
     copies = g.dim("copies", base_size=2)
@@ -659,7 +682,12 @@ RESHAPE_PLANTS = {
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError,) * 7 + (UnsupportedMeasurementError,)),
     "tensor_engine.primitives.reshape:Reshape.run.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
-    "tensor_engine.primitives.reshape:Reshape.validate_shape": guards(_validate_crop, (0.5,), [(0.25,)]),
+    "tensor_engine.primitives.reshape:Reshape.validate_shape": guards(_validate_crop, (0.5,), [(0.25,)])
+    + guards(_validate_tail, (3,), [(2,)]),
+    "tensor_engine.primitives.reshape:_effective_selection": guards(_declared_tail, (3,), [(2,)], DerivationError),
+    "tensor_engine.primitives.reshape:_base_extent.<locals>.leaf": Plant(
+        lambda: _base_leaf()(Dim("undeclared", ONE)), lambda: _base_leaf()(Dim("declared", ONE, 1)),
+        raises=reshape_module._Undeclared),
     "tensor_engine.primitives.expand:Expand.run": guards(_expand, (1,), [(0,), (1, 3)]),
     "tensor_engine.primitives.keymask:Keymask.run": guards(_keymask_run, (4,), [(2,)]),
     "tensor_engine.rulelang:RuleSet.rms_refusal": Plant(lambda: _rms_refusal(True), lambda: _rms_refusal(False),

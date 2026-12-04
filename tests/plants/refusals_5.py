@@ -26,8 +26,8 @@ from tensor_engine.capture import BETAS
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (CertificateValidationError, DerivationError, FirstStepRefused, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
-from tensor_engine.exponents import ONE, Mono, leading, mono_max, mono_min
-from tensor_engine.graph import Graph
+from tensor_engine.exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
+from tensor_engine.graph import Graph, count_value
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.newton_schulz import _quintic_record
@@ -529,11 +529,21 @@ def _concat_first_step(along, parts=lambda xs: xs):
     return concat.first_step(op, parts(xs), y, sc)
 
 
-def _concat_limit(along):
-    """`Concat.limit` of the recorded op on a key part of 3 positions and a slot of 1, (B, P, head) each."""
+def _unit_extent(op, axis, expr, actual):
+    """`Context.check_extent` at reference length 1, every ratio 1."""
+    expected = count_value(expr, lambda v: v.count({}, 1) if is_mono(v) else v.base_size)
+    if expected != actual:
+        raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
+
+
+def _concat_limit(along, slot_axes=("B", "P")):
+    """`Concat.limit` of the recorded op on a key part and a slot of one position each, (B, P, head) and
+    ``slot_axes``."""
     op = _concat_step(along)[1]
-    nodes = [Node(Series.of(torch.ones(2, n, 8)), ("B", "P", *op.output.dims), (2, n, 8)) for n in (3, 1)]
-    return Concat().limit(op, SimpleNamespace(tape=Tape(_layout())), nodes, None, "joined")
+    nodes = [Node(Series.of(torch.ones(2, 1, 8)), (*axes, *op.output.dims), (2, 1, 8))
+             for axes in (("B", "P"), slot_axes)]
+    model = SimpleNamespace(tape=Tape(_layout()), ctx=SimpleNamespace(check_extent=_unit_extent))
+    return Concat().limit(op, model, nodes, None, "joined")
 
 
 def _concat_shape(**sizes):
@@ -551,7 +561,7 @@ def _concat_geometry(case):
         parts[0].layout = ("batch", 1, d)
     elif case == "unknown_extent":
         parts[0].layout = ("batch", ("input", "a", 1), d)
-    if case in ("rank", "unrecorded", "feature_axis", "unknown_extent"):
+    if case in ("positions", "rank", "unrecorded", "feature_axis", "unknown_extent"):
         axis = 2 if case == "feature_axis" else 1
         op = graph.concat(parts, (d,), "joined", along="positions", physical_axis=axis).producer
     else:
@@ -616,8 +626,10 @@ CONCAT = {
         _count_concat, ("clean",), [("unrecorded",), ("feature_axis",)], DerivationError),
     "tensor_engine.primitives.concat:_concat_counts.<locals>.scale": guards(
         _count_concat, ("clean",), [("unknown_extent",)], DerivationError),
-    "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
-                                                          lambda: _concat_limit("positions"), raises=LimitRefusal),
+    "tensor_engine.primitives.concat:Concat.limit": tuple(
+        Plant(fault, lambda: _concat_limit("positions"), raises=LimitRefusal)
+        for fault in (lambda: _concat_limit("features"), lambda: _concat_limit("positions", ("B", "K")))),
+    "tensor_engine.primitives.concat:_position_axis": guards(_run_concat, ("positions",), [("rank",)]),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
         Plant(lambda p=parts: _concat_first_step("positions", p), lambda: _concat_first_step("positions"),
               raises=UnsupportedFirstStepError)
