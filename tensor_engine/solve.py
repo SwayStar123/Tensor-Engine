@@ -3726,7 +3726,8 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     return out
 
 
-OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # what `_for` sets per parameter
+# what `_for` sets per parameter
+OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads", "nonlinear_steps")
 
 
 def structure_mismatch(d: Derivation, optimizer) -> str | None:
@@ -4501,11 +4502,13 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
                       if p.trainable and rescaled(optimizer.records_for(p, geometry[name])[0]))
     reads = tuple((name, why) for name, p in graph.params.items()
                   if p.trainable and (why := backward_scale.weight_read(optimizer, p, geometry[name])) is not None)
+    nonlinear = tuple(name for name, p in graph.params.items()
+                      if p.trainable and not optimizer.gradient_linear(p, geometry[name]))
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
     return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
-                   grown_starts=starts, weight_reads=reads)
+                   grown_starts=starts, weight_reads=reads, nonlinear_steps=nonlinear)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -8474,7 +8477,8 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
     share = assumptions.parallel_share
-    slopes = {op.output.name: None if share is None else primitives.of(op).cap_slope(op, share) for op in graph.ops}
+    slopes = {op.output.name: None if share is None or crossover.nonlinearly_moved(op, assumptions)
+              else primitives.of(op).cap_slope(op, share) for op in graph.ops}
     own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
     for (quantity, name), reads in ctx.claim_reads.items():
         found = tuple(crossover.crossovers(name, quantity, reads, counts[name])) + tuple(

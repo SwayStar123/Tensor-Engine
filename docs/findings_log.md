@@ -5,26 +5,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-04 — A saturation's location from declared base constants is advisory
 
-With the base build's lr and init declared (`finite_width.BaseConstants.of`, `declare(base=...)`), a norm's saturation
-gets a step-one location (`_saturation`): its input u's own sign step gives R² = (lr / std)² r (C f + V)
-(`SignAction`, each term at its least end of P_eff's certified interval), met by the cap at R = 1
-(`crossover.rotation_ratio`). It bounds n* only where u's other step-one contributions add to the own step, but they
-can cancel it (two sign steps: R_own = 1, R_total = √0.9), and the chord law wants an orthogonal step, which a sign
-step is not: the location gates nothing, and the rows the cap moves stay undetermined, naming it
-(`SATURATION_OWN_STEP`). Refused with why: no base constants, a floored divisor, a gain not uniform at the base build,
-P_eff not certified, constants undeclared. Executed at the run's constants (eps 1e-12,
-`tests/test_saturated_change.py`): lr 1e-4 (n* past ratio 64) measures nearer the uncapped exponent, lr 1 (n* at the
-base) nearer the capped one.
+From the base build's lr and init (`finite_width.BaseConstants.of`, `declare(base=...)`) a norm's saturation gets a
+step-one location where its input's own sign step reaches R = 1 (`crossover.rotation_ratio`). It is advisory and gates
+nothing (`SATURATION_OWN_STEP`). The input's other contributions can cancel the own step: with two sign steps, R_own = 1
+but R_total = √0.9. The chord law also wants a transverse step, which a sign step is not.
 
 ## 2026-12-04 — A capped change is gated only where its cap's slope is bounded
 
 DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): a norm
 over a fixed 16-wide head reads an n^-1/2 input a step moves by Θ(1), so its change grows as n^1/2 until its cap binds
 (`crossover.SATURATED`). [capped, uncapped] is no band: a step against the input turns the direction faster than its
-relative change grows. The slope's supremum over parallel shares up to ρ (`crossover.chord_slope`, 1 transverse)
-bounds it, so a moved row is gated only under a declared `Assumptions.parallel_share` on an eps-free norm, its caps
-read jointly; else undetermined, as are all of V4.1's and K3's (eps > 0, routes). No share is derivable for a sign
-step. A branch no cap reaches that departs inside the band passes unseen.
+relative change grows. The slope's supremum over a share up to ρ held across sizes (`crossover.chord_slope`, 1
+transverse) bounds it, so a moved row is gated only under a declared `Assumptions.parallel_share`, on an eps-free norm
+whose input only gradient-linear steps move, its caps read jointly; else undetermined. All of V4.1's and K3's are
+(eps > 0, routes, Adam). A sign step is not transverse even at batch 1, so no share is derived for it. A branch no cap
+reaches that departs inside the band passes unseen.
 
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 
