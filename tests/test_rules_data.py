@@ -1313,9 +1313,46 @@ def test_a_knob_whose_alternative_renders_no_rules_is_recorded(monkeypatch):
     rules = parameterize(d, SGD)
     charges = rules_data._provenance(d, rules, SGD, MultiplierFree(), None, "update", None)
     (why,) = charges.requires[label]
-    assert "a step growing with the gradient does not support" in why
+    assert why.startswith("rendering refused: ") and "a step growing with the gradient does not support" in why
     assert all(charges.depends_on[n][c] == ("assumption:grown_starts",) and
                charges.moves[n][c] == ("not computed: assumption:grown_starts",) for n in rules for c in COEFFICIENTS)
+
+
+def test_an_export_decides_its_gauge_once(monkeypatch):
+    """The export binds its gauge once (`bind_gauge`) and renders the derivation and every provenance alternative
+    under that decision: the gauge's `unit` is read once in all."""
+    from tests.test_verification import _Flipping
+    d = derive(_hand_graph())
+    _one_ablation(monkeypatch, d, "assumption:copy_common:in")
+    gauge = _Flipping()
+    rules = parameterize(d, ADAM, _Flipping())
+    export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=gauge, include_provenance=True)
+    assert gauge.reads == 1
+
+
+def test_an_alternative_whose_coupled_l2_has_no_scale_is_recorded(monkeypatch):
+    """Planted: an alternative whose W_h1 has no derived scale under gradient-coupled L2: the rendering refuses it (a
+    `DerivationError`, as which parameters step and at what scale are the derivation's), recorded under `requires`
+    as a rendering refusal instead of aborting the export."""
+    from tests.test_batch_duration import ranged
+    optimizer, training = Chain(Elementwise(), gradient_coupled_l2=True), ranged(Mono.of(tokens="-1/2"))
+    d = derive_for(mlp(biases=False), optimizer)
+    rules = parameterize(d, optimizer, training=training)
+    label = next(label for label, _ in rules_data._ablations(d))
+    _one_ablation(monkeypatch, d, label)
+    calls, rederive = [], rules_data._rederive
+
+    def unscaled(*args, **kwargs):
+        if not calls:               # the baseline's own re-derivation
+            calls.append(rederive(*args, **kwargs))
+            return calls[0]
+        ablated = copy(calls[0])
+        ablated.params = {**ablated.params, "W_h1": replace(ablated.params["W_h1"], sigma=None)}
+        return ablated
+    monkeypatch.setattr(rules_data, "_rederive", unscaled)
+    charges = rules_data._provenance(d, rules, optimizer, MultiplierFree(), training, "update", None)
+    assert charges.requires == {label: ["rendering refused: W_h1: gradient-coupled L2 requires a derived parameter "
+                                        "scale"]}
 
 
 def test_export_refuses_rules_whose_crossovers_are_not_the_rendered_ones():

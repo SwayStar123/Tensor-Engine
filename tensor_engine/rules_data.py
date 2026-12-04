@@ -15,8 +15,8 @@ from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
-from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
-                               coefficient_premises, parameterize, unit_rules)
+from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, GaugeBinding, MultiplierFree, PastCrossover, Rule,
+                               Status, bind_gauge, coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
@@ -530,7 +530,7 @@ class Charges:
     requires: dict[str, list[str]]
 
 
-def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
+def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge | GaugeBinding,
                 training: TrainingScale | None, decay_radius: DecayRadius | str, run: DecayRun | None) -> Charges:
     """By rule (``rules``: ``derivation``'s rendered ones) and coefficient, and by derived factor, the knobs
     (`_ablations`, of the derivation and of each pretraining run) whose single-toggle ablation changes the exported
@@ -563,12 +563,17 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     def document(d: Derivation, rendered: Mapping[str, Rule]) -> dict:
         return _document(d, rendered, optimizer, {name: rule.contract for name, rule in rendered.items()})
 
-    def alternative(runs, assumptions) -> tuple[Derivation, dict[str, Rule]]:
-        ablated = _rederive(derivation, _shares_rederived(derivation, assumptions), derived_with, runs=runs,
-                            for_optimizer=made_for, as_given=True)
-        return ablated, parameterize(ablated, optimizer, gauge, training, decay_radius, run)
+    binding = bind_gauge(gauge)         # the caller's decision on the gauge, if it passed one, for every rendering
+
+    def rederived(runs, assumptions) -> Derivation:
+        return _rederive(derivation, _shares_rederived(derivation, assumptions), derived_with, runs=runs,
+                         for_optimizer=made_for, as_given=True)
+
+    def render(d: Derivation) -> dict[str, Rule]:
+        return parameterize(d, optimizer, binding, training, decay_radius, run)
     original = document(derivation, rules)
-    reference, baseline = alternative({}, derivation.assumptions)
+    reference = rederived({}, derivation.assumptions)
+    baseline = render(reference)
     if missing := sorted(rules.keys() - baseline.keys()):
         raise ValueError(f"the derivation re-derived renders no rules for {missing}")
     unreproduced = _moved(original, document(reference, baseline))
@@ -606,16 +611,19 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         assumptions = outer.get(label, derivation.assumptions)     # a run-only knob leaves the derivation's as it is
         runs = {key: _shares_rederived(subs[key], found[label]) for key, found in in_runs.items() if label in found}
         dependency = ":".join(label.split(":")[:2])
+        stage = "solver failure"
         try:
             with memoized(dict(init)):              # the derivation's zero set
                 resolved = resolve_assumptions(derivation.graph, assumptions)
             if resolved == derivation.assumptions and not runs:
                 continue
-            ablated, changed = alternative(runs, assumptions)
+            ablated = rederived(runs, assumptions)
+            stage = "rendering refused"
+            changed = render(ablated)
         except CertificateValidationError:
             raise
         except DerivationError as error:
-            failure = [f"solver failure: {error}"]
+            failure = [f"{stage}: {error}"]
         else:
             failure, removed = diagnosed(ablated)
         if failure:
@@ -708,7 +716,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
+    binding = bind_gauge(gauge)     # one decision on the gauge: this rendering's and every provenance alternative's
+    rendered = parameterize(derivation, optimizer, binding, training, decay_radius, run)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -726,10 +735,11 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                               if _update(rule.contract) != _update(rendered[name].contract)):
         raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "
                          "update, compared apart from the rule's value)")
-    if gauge.unit and base_dims is None:
+    unit = unit_rules(rendered)
+    if unit and base_dims is None:
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
-    gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
-    charges = (_provenance(derivation, rendered, optimizer, gauge, training, decay_radius, run)
+    gains = base_gains(derivation.source, base_dims) if unit else {}
+    charges = (_provenance(derivation, rendered, optimizer, binding, training, decay_radius, run)
                if include_provenance else None)
     # a factor's verification is failed by the misses every rule carries (`failed`)
     shared = {v.misses for rule in rules.values() for v in rule.verification.values()} or {()}
