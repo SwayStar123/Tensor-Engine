@@ -4417,14 +4417,13 @@ def _canonical(t) -> bool:
 
 
 def _one_use(op, graph: Graph, readers: int) -> bool:
-    """Whether ``op`` applies each stored entry of its parameter once per position, certified from what executes: the
-    parameter's only reader (``readers``; untied, a traced use count `Graph.base_uses` of one), used as stored (no
-    `parameter_map`: an expand or view can alias one stored entry at several used ones), every tensor of the site
-    `_canonical`, and each axis of its inputs and output linked through `Primitive.axis_links`' groups, taken
-    transitively, to a parameter axis of the same dim (an axis linked to none applies the parameter along it,
-    `Graph._parameter_uses`). Anything else, undeclared links included: not certified."""
+    """Whether ``op`` applies each stored entry of its parameter once per example, read off what executes: the only,
+    untied, untraced-repeat (`Graph.base_uses`) reader of the parameter as stored (no `parameter_map`: an expand
+    aliases entries), at one position (`_one_position`) in `_canonical` layouts, each axis of each tensor linked
+    (`Primitive.axis_links`, transitively) to its own parameter axis of the same dim. Else not certified."""
+    sites = (*op.inputs, op.output)
     if (readers != 1 or op.param.tied or graph.base_uses.get(op.output.name, 1) != 1 or "parameter_map" in op.attrs
-            or not all(map(_canonical, (*op.inputs, op.output)))):
+            or not all(map(_one_position, sites)) or not all(map(_canonical, sites))):
         return False
     try:
         groups = primitives.of(op).axis_links(op)
@@ -4435,16 +4434,19 @@ def _one_use(op, graph: Graph, readers: int) -> bool:
         merged = set(group).union(*(component.get(slot, ()) for slot in group))
         for slot in merged:
             component[slot] = merged
-    axes = [(("in", i, k), dim) for i, t in enumerate(op.inputs) for k, dim in enumerate(t.dims)]
-    return all(any(s[0] == "param" and getattr(op.param, s[1])[s[2]] == dim for s in component.get(slot, ()))
-               for slot, dim in axes + [(("out", k), dim) for k, dim in enumerate(op.output.dims)])
+
+    def stored(slot, dim) -> frozenset:              # the parameter axes of ``dim`` an axis is linked to
+        return frozenset(s for s in component.get(slot, ()) if s[0] == "param" and getattr(op.param, s[1])[s[2]] == dim)
+    tensors = [[stored(("in", i, k), dim) for k, dim in enumerate(t.dims)] for i, t in enumerate(op.inputs)]
+    tensors.append([stored(("out", k), dim) for k, dim in enumerate(op.output.dims)])
+    return all(all(axes) and len(frozenset().union(*axes)) == sum(map(len, axes)) for axes in tensors if axes)
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter whose gradient sums over more than one
-    contribution per example, or may: unless certified to be one, its uses (`_one_use`: tied uses, broadcast copies)
-    and its inputs' and output's positions (`_one_position`); a fixed count cancels as a growing one can (u and
-    -(1 - 1/n) u), so knowing it fixed is no lower bound. A growing count of its weight gradient's own (`_use_counts`:
+    contribution per example, or may: unless certified to be one (`_one_use`: tied uses, broadcast copies, several
+    positions); a fixed count cancels as a growing one can (u and -(1 - 1/n) u), so knowing it fixed is no lower
+    bound. A growing count of its weight gradient's own (`_use_counts`:
     P_eff) states it too."""
     result: dict[str, tuple[Stated, ...]] = {}
     readers = Counter(op.param.name for op in graph.ops if op.param is not None)
@@ -4452,7 +4454,7 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
         if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
                 or d.grad.get(op.output.name) is None):
             continue
-        if (not _one_use(op, graph, readers[op.param.name]) or not all(map(_one_position, (*op.inputs, op.output)))
+        if (not _one_use(op, graph, readers[op.param.name])
                 or any(_grows_per_example(c) for c in _use_counts(op, graph))):
             result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
     return result
