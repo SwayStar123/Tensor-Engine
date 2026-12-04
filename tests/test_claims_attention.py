@@ -1269,28 +1269,32 @@ def test_a_fixed_table_broadcast_beyond_its_input_is_refused_where_it_is_execute
 
 def test_a_fixed_table_the_graph_proves_beyond_its_input_is_refused_before_any_coefficient():
     """No derivation for a table with more axes than its input of known layout, or a recorded extent that is neither
-    one nor its input axis's exact one; a recorded table of such extents only states nothing; an extent against an
-    axis of no exact extent, or an input of no known layout (scores), states the precondition."""
+    one nor its input axis's exact one; a recorded table of one entry or a fixed dim's extent per axis states
+    nothing; any other extent, or an input of no known layout (scores), states the precondition."""
     import torch
     from tensor_engine import SGD, derive_for
     from tensor_engine.assumptions import TABLE_WITHIN_INPUT
 
-    def recorded(shape: tuple, **hidden) -> Graph:
+    def recorded(shape: tuple, lead: tuple = (), **hidden) -> Graph:
         g = Graph()
-        h = g.scale(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", **hidden), "W_in"), Mono(),
-                    "tabled")
+        x = g.input("x", g.dim("in"), encoding="dense")
+        x.layout = ("batch", g.seq, *lead, *x.dims)
+        h = g.scale(g.linear(x, g.dim("hidden", **hidden), "W_in"), Mono(), "tabled")
         g.loss(g.linear(h, g.dim("out"), "W_out"))
         h.producer.attrs["table_value"] = torch.ones(shape).tolist()
         return g
     for beyond in (lambda: _thin_attention(keys=_multiplied((1, 1, 5, 1))), lambda: recorded((1, 1, 5), base_size=6),
-                   lambda: recorded((1,) * 4, width=1), lambda: _thin_attention(keys=_tabled((1,) * 5)),
+                   lambda: recorded((5, 1), (4,), width=1), lambda: recorded((1,) * 4, width=1),
+                   lambda: _thin_attention(keys=_tabled((1,) * 5)),
                    lambda: _thin_attention(keys=_multiplied((1,) * 5))):
         with pytest.raises(DerivationError, match="tabled: its fixed table of shape .* is beyond its input W_"):
             derive_for(beyond(), SGD)
     for within in (recorded((1,) * 3, width=1), recorded((1, 1, 6), base_size=6)):
         assert TABLE_WITHIN_INPUT not in derive_for(within, SGD).stated
-    # a growing dim has no exact extent; no executed layout is derived for a pairwise tensor: stated, not refused
-    for unproved in (recorded((1, 1, 6), width=1, base_size=6), _thin_attention(scores=_tabled((1,) * 5))):
+    # a growing dim has no exact extent; a layout's bare number may be a size the trace saw; no executed layout is
+    # derived for a pairwise tensor: stated, not refused
+    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1),
+                     _thin_attention(scores=_tabled((1,) * 5))):
         assert TABLE_WITHIN_INPUT in derive_for(unproved, SGD).stated
 
 
@@ -1315,6 +1319,7 @@ def test_a_chain_of_fixed_tables_is_checked_in_work_linear_in_its_length(monkeyp
         calls.clear()
         derive_for(g, SGD)
         return len(calls)
+    # pins: each added table costs what the one before it did (the check re-entered per `index_map` call doubled it)
     assert cost(12) - cost(8) == cost(8) - cost(4) > 0
 
 

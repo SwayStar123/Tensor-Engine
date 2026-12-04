@@ -10,15 +10,14 @@
   growing keys withholds the contraction's and the attend's readings (its first rows are shorter than the softmax
   rule's 1 / keys), and an attend needs its weights' and values' key axes at the keys' exact derived extent. An operand
   broadcast over the other's keys, or with derived positions beyond its contracted axis (contraction or attend: a
-  gradient sums those the other operand lacks), is refused; a fixed table the graph proves beyond the tensor it is
-  added to or multiplies (more axes, a recorded extent neither one nor the axis's exact one) is refused at derive,
-  containment is else stated (`fixed table within its input`) and enforced where
-  executed, and operands not known to lie along the same axes merge to no derived extent (nor the sequence's).
-  Elsewhere the rule reads the two-term claim, as before, and states `no local concentration` wherever K_eff is one
-  or the kernel does not sum what the rule reads. The records are retaken on `Graph.along` and where a derivation
-  starts, again once a zero parameter's op is bypassed (`base.retake`: a refusal changes none). Credit only: no
-  exponent moves; the claim each arm reads is compared with Lean's evaluation of the generated rule (`rulecheck`'s
-  `backward_claims`).
+  gradient sums those the other operand lacks), is refused; a fixed table the graph proves beyond the tensor it is added
+  to or multiplies (more axes, a recorded extent neither one nor the axis's exact one) is refused at derive, containment
+  is else stated (`fixed table within its input`) and enforced where executed, and operands not known to lie along the
+  same axes merge to no derived extent (nor the sequence's). Elsewhere the rule reads the two-term claim, as before, and
+  states `no local concentration` wherever K_eff is one or the kernel does not sum what the rule reads. The records are
+  retaken on `Graph.along` and where a derivation starts, again once a zero parameter's op is bypassed (`base.retake`: a
+  refusal changes none). Credit only: no exponent moves; the claim each arm reads is compared with Lean's evaluation of
+  the generated rule (`rulecheck`'s `backward_claims`).
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

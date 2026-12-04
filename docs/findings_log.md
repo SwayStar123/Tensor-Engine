@@ -51,20 +51,19 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   gradient T^2, two-term reading T. Uniform weights (1, T, T, T) over values (1, T, 1, D): values' gradient T,
   reading 1. Any operand with derived positions beyond its contracted axis is refused, a shared later axis included
   (no extent is tracked per later axis); underived, the fallback can be low even for uniform operands.
-- The same through an op that hands a layout on. A buffer (1, 1, T, 1) added to keys (1, T, 1, D) executed as keys
-  (1, T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were
-  read at the T positions each summand has. An offset's or scale's table recorded with more axes than its
-  input, or an extent neither one nor its axis's exact one, is refused at derive; containment is else stated
-  (`fixed table within its input`) and a table beyond its
-  input refused where it is executed (as at trace and in the limit). An op keeping several inputs' positions derives
-  their extent only where they are known to lie along the same axes (`index_maps._together`: `counts.arrangement`s
-  equal from the last axis back, an only position axis being the same axis at any count; scores, which their
-  operands lay out, merge with no tensor, other scores included), else nothing, the sequence's included: single-key
-  scores (1, T, 1) plus an input (1, T) are (1, T, T), and as attention values their weights' gradient is T against
-  the aligned reading 1. A top-k key mask's output (scores with a selector) and what is computed from it lose their
-  derived extent with it (withheld; the kernel fills the scores, so deriving a pairwise layout would restore it).
-  Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs: no aligned claim, the premise
-  stated.
+- The same through an op that hands a layout on. A buffer (1, 1, T, 1) added to keys (1, T, 1, D) executed as keys (1,
+  T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were read at
+  the T positions each summand has. An offset's or scale's table recorded with more axes than its input, or an extent
+  neither one nor its axis's exact one, is refused at derive; containment is else stated (`fixed table within its
+  input`) and a table beyond its input refused where it is executed (as at trace and in the limit). An op keeping
+  several inputs' positions derives their extent only where they are known to lie along the same axes
+  (`index_maps._together`: `counts.arrangement`s equal from the last axis back, an only position axis being the same
+  axis at any count; scores, which their operands lay out, merge with no tensor, other scores included), else nothing,
+  the sequence's included: single-key scores (1, T, 1) plus an input (1, T) are (1, T, T), and as attention values their
+  weights' gradient is T against the aligned reading 1. A top-k key mask's output (scores with a selector) and what is
+  computed from it lose their derived extent with it (withheld; the kernel fills the scores, so deriving a pairwise
+  layout would restore it). Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs: no aligned
+  claim, the premise stated.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
   on the graph's own scales (`base.retake`), lost or gained, as a graph built there has them.
