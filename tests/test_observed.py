@@ -1185,8 +1185,8 @@ def test_a_value_whose_storage_moves_is_unread(mode, written):
     """Reviewer's cases: a storage resized (to another address) after the value was taken ended its log there, so a
     write after was unseen: a move is a use where the storage was; and an op making an empty tensor of it nonempty
     again was logged as allocating it, as was one setting a tensor to it, and a storage it set grown; a move on another
-    thread; and memory handed to NumPy or CUDA arrays, or replaced (``.data``). Each changes or moves it by itself; a
-value shown, listed or taken as a number is no change."""
+    thread; memory handed to NumPy, a CUDA array interface asked for, or memory replaced (``.data``). Each changes,
+    moves or may change it by itself; a value shown, listed or taken as a number is no change."""
     model, x = _Moved(None, False), torch.randn(3, 4)
     found = _found(model, x, {"keep"}, leaves=(_Mover,))
     model.mover.mode, model.mover.written = mode, written    # after the trace, which compiles some of them

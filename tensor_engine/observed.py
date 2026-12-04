@@ -10,9 +10,10 @@ kernel rounding inside (TF32, BF16: `_reduced`), a tensor with no storage of its
 two ways, a cast chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a
 chain of whole views and copies made of it (`_made_of`), or the forward's calls at a site its value passes through
 differing from the trace's (in order, with arguments, layouts and producing calls); and every value, where modules run
-on another thread or memory is handed out of dispatch (`ESCAPES`). Assumed, not seen: the forward's ops run on the
-observing thread with torch functions enabled (a plain thread's, or one under ``DisableTorchFunction``, are not seen),
-and no memory handed out before it or through ``to_dlpack``, nor a raw pointer, is written during it."""
+on another thread or memory is handed out of dispatch or replaced (`ESCAPES`). Assumed, not seen: the forward's ops
+run on the observing thread with dispatch modes enabled; with torch functions disabled its escapes and call sites are
+not seen; storages move only through `torch.UntypedStorage`'s methods; and no memory handed out before it or through
+``to_dlpack``, a raw pointer or a kernel called on one, is written during it."""
 from __future__ import annotations
 
 import functools
@@ -118,8 +119,8 @@ class _Calls(TorchFunctionMode):
         self.inside = 0
         self.node: str | None = None
         self.by = WeakTensorKeyDictionary()
-        self.escaped: set[str] = set()     # `ESCAPES` called
-        self.threads = {threading.get_ident()}    # where hooks ran
+        self.escaped: set[str] = set()
+        self.threads = {threading.get_ident()}
 
     def leaves(self, value) -> list:
         if isinstance(value, (list, tuple)):

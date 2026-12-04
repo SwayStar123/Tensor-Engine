@@ -10,15 +10,15 @@ from tensor_engine import observed
 from tests.plants import Plant
 
 
-def _unseen(wrapped: bool = False, tf32: bool = False) -> str | None:
-    """Why a forward of one matmul (on a wrapper subclass; with TF32 taken as on) leaves some use unseen."""
+def _unseen(wrapped: bool = False, reduced: bool = False) -> str | None:
+    """Why a forward of one matmul (on a wrapper subclass; at a reduced precision) leaves some use unseen."""
     x = torch.randn(2, 2)
-    with mock.patch.object(observed, "_reduced", lambda device: tf32), observed._Uses() as uses:
+    with mock.patch.object(observed, "_reduced", lambda device: reduced), observed._Uses() as uses:
         (TwoTensor(x, x) if wrapped else x) @ x
     return uses.unseen()
 
 
 PLANTS = {
     "tensor_engine.observed:_Uses.unseen": (
-        Plant(lambda: _unseen(wrapped=True), _unseen), Plant(lambda: _unseen(tf32=True), _unseen)),
+        Plant(lambda: _unseen(wrapped=True), _unseen), Plant(lambda: _unseen(reduced=True), _unseen)),
 }
