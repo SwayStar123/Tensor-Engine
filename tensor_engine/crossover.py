@@ -35,12 +35,10 @@ SATURATED = "saturated change"      # `Crossover.claim` of a change read at its 
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base constants (unlocated). Before it a row it moves "
-    "(`Derivation.crossover_reach`) is gated only where each such cap's local log-slope is bounded "
-    "(`Crossover.slope`): between the cap's exponent and it plus slope times their gap, the caps' shifts taken "
-    "jointly over that box, read through the derivation at the box's corners (the row monotone in each shift). The "
-    "band bounds the row as the derivation composes it: a branch no cap reaches that departs from its own exponent "
-    "at a finite size by less than the band passes unseen.")
+    "only past their unlocated meeting. Before it a row it moves is gated only where each cap's slope is bounded "
+    "(`Crossover.slope`): the caps' shifts, 0 to slope times gap, read jointly at their box's corners (the row "
+    "monotone in each). The band bounds a row as the derivation composes it: a branch no cap reaches that departs "
+    "inside it passes unseen.")
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
@@ -117,8 +115,8 @@ class Crossover:
                              "leading one, its cap R = 1 (constant 1, no unit), its R^2 terms known at the base and "
                              "none falling along its axis")
         if self.slope is not None and (self.claim != SATURATED or not self.slope >= 1):
-            raise ValueError(f"{self.tensor} {self.quantity}: a slope bounds a saturation's cap, at least 1 (its "
-                             "uncapped term's, at a vanishing step)")
+            raise ValueError(f"{self.tensor} {self.quantity}: a slope bounds a saturation's cap, and is at least 1 "
+                             "(a vanishing step's chord moves as its relative change)")
         if self.span is not None:
             low, high = self.span
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
@@ -646,13 +644,11 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
 def parallel_share(share: Fraction) -> Stated:
     """The premise a cap's slope rests on (`chord_slope`, `assumptions.Assumptions.parallel_share`)."""
     return Stated("parallel share", (
-        f"Every saturating op's input u is stepped by a change v with |u . v| / (|u| |v|) <= {share} at every width "
-        "measured, its divisor has no floor and any gain on its direction is uniform (its init, at a first step): the "
-        f"direction then turns by a chord whose log-slope in the relative change lies in (0, {chord_slope(share):.6g}] "
-        "(`chord_slope`; transverse: (0, 1]). Not derived. Euler's identity makes one example's gradient transverse "
-        "to u, but neither a batch's summed step nor a sign step is: sign(g) . u != 0 under u . g = 0, its share below "
-        "sqrt(1 - 1/n) over n entries and approaching it (one entry of u opposing many equal ones), so no "
-        "width-uniform bound."))
+        f"Every saturating op's input u steps by v with |u . v| / (|u| |v|) <= {share}, its divisor has no floor and "
+        f"any gain is uniform (its init, at a first step): the direction turns by a chord of log-slope in (0, "
+        f"{chord_slope(share):.6g}] in the relative change (`chord_slope`). Not derived: neither a batch's summed step "
+        "nor a sign step is transverse (sign(g) . u != 0 under u . g = 0, its share below sqrt(1 - 1/n), not "
+        "width-uniform, and u's step is a sign vector only at batch 1)."))
 
 
 def saturated(tensor: str, quantity: str, term, cap, slope: float | None = None,

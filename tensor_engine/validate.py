@@ -2517,8 +2517,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                        f"{band[2]}", unresolved=frozenset({Unresolved.CROSSOVER}),
                                        crossings=tuple(crossings)))
             continue
-        if band is not None and band[0] == band[1] == 0:
-            crossings, band = [], None      # the caps jointly leave its compared exponent where derived
+        capped = band is not None       # its premises stay stated where the caps leave it where derived
+        if capped and band[0] == band[1] == 0:
+            crossings, band = [], None
         if crossings and band is None:
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
@@ -2535,7 +2536,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"measured across where its first step's eps damps it along {axis}: {'; '.join(eps_rows)}"))
             continue
         engine = engine_slope(m, axis, ratios)
-        bound, floor, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None, None
+        bound, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None
         if bound is not None and bound.side == UNDETERMINED:
             checks.append(undetermined(f"its derived exponent's side is undetermined: {bound.why}"))
             continue
@@ -2544,15 +2545,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                  "does (a change's exponent is the largest of its contributions)")
         if quantity == "damped":
             bound, ceiling, incomplete, _ = damped_rows[name]
-        if bound is not None and bound.floor is not None:
-            floor = engine_slope(bound.floor, axis, ratios)
-            if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
-                # its attained part leads over these ratios: two-sided here, but for a raising lift
-                bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
-        if band is not None:        # after the attained part is resolved: the range moves what it left
-            bound, floor, ceiling = _banded(bound, floor, ceiling, engine, *band)
+        bound, floor, ceiling = _closed(bound, ceiling, m, axis, ratios, band)
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
-            own_stated if quantity == "own" else ()) + ((CROSSOVER_PROBE, SATURATED_CHANGE) if band else ())
+            own_stated if quantity == "own" else ()) + ((CROSSOVER_PROBE, SATURATED_CHANGE) if capped else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
@@ -2594,7 +2589,9 @@ def _saturation_range(reading: Derivation, axis: str, rows: list, reached: dict,
     bounded (`Crossover.slope`), more than `MAX_CAPS`, a sweep that does not settle; None where no saturation is
     crossed, or another crossing leaves the rows undetermined anyway. Each cap's shift runs from 0 to its slope times
     its gap, all at once (`SATURATED_CHANGE`); the range is the largest row's extremes over the box's corners, read
-    jointly (`Derivation.capped_rows`): exact where it is monotone in each shift."""
+    jointly (`Derivation.capped_rows`): exact where it is monotone in each shift, refused where the corners show it is
+    not. The caps are those whose single probes move a row (`_saturation_reach`): one moving it only jointly is
+    missed."""
     caps = list(dict.fromkeys(crossings))
     if not caps or any(c.claim != SATURATED for c in caps):
         return None
@@ -2609,13 +2606,40 @@ def _saturation_range(reading: Derivation, axis: str, rows: list, reached: dict,
                    for shares in itertools.product(*((Fraction(0), Fraction(c.slope)) for c in caps))]
     except DerivationError as error:
         return None, None, f"the saturations' box is not read: {error}"
-    tops = [max((v for k in rows if (v := corner.get(k)) is not None), default=None) for corner in corners]
-    if None in tops:
-        return None, None, "a corner of the saturations' box leaves it no change"
+    if len({frozenset(k for k in rows if corner.get(k) is not None) for corner in corners}) != 1 or all(
+            corners[0].get(k) is None for k in rows):
+        return None, None, "the corners of the saturations' box change which of its rows move"
+    tops = [max(v for k in rows if (v := corner.get(k)) is not None) for corner in corners]
     offsets = [top - tops[0] for top in tops]       # the first corner: every cap at its derived exponent
+    if not _monotone(offsets, len(caps)):
+        return None, None, "its response is not monotone in each saturation's shift over the box's corners"
     return min(offsets), max(offsets), (
         f"measured across the saturations at {sorted({c.tensor for c in caps})}, which move its slope by "
         f"{float(min(offsets)):+g} to {float(max(offsets)):+g} jointly (their slopes' box, `SATURATED_CHANGE`)")
+
+
+def _closed(bound: Bound | None, ceiling: float | None, m, axis: str, ratios, band: tuple | None) -> tuple:
+    """(bound, floor, ceiling) of a check of derived exponent ``m``: an upper bound's attained floor resolved first
+    (where it leads over ``ratios``, two-sided, but for a raising lift), then the saturations' range ``band`` applied to
+    what it left (`_banded`; None: none)."""
+    engine, floor = engine_slope(m, axis, ratios), None
+    if bound is not None and bound.floor is not None:
+        floor = engine_slope(bound.floor, axis, ratios)
+        if bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine:
+            bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
+    return (bound, floor, ceiling) if band is None else _banded(bound, floor, ceiling, engine, *band)
+
+
+def _monotone(values: list, count: int) -> bool:
+    """Whether ``values`` over the 2^``count`` corners of a box (`itertools.product` order) move one way along each
+    axis on every edge."""
+    for axis in range(count):
+        step = 2 ** (count - 1 - axis)
+        moves = {(values[i + step] > values[i]) - (values[i + step] < values[i])
+                 for i in range(len(values)) if not i & step}
+        if {1, -1} <= moves:
+            return False
+    return True
 
 
 def _banded(bound: Bound | None, floor: float | None, ceiling: float | None, engine: float, low: Fraction,

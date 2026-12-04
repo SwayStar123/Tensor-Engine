@@ -413,7 +413,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
     along = provenance.along_ray(d, {"width": 1})
-    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
+    probe = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped): -PROBE}}
     assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
     base, _ = solve._probed_rows(along, None)
     rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)

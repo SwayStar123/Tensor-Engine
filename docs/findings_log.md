@@ -18,18 +18,13 @@ base) nearer the capped one.
 
 ## 2026-12-04 — A capped change is gated only where its cap's slope is bounded
 
-DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): an
-RMSNorm over a fixed 16-wide head reads a fan_in^-1 projection's n^-1/2 input, which a step moves by Θ(1), so its
-change grows as n^1/2 until the norm's cap (`rulelang.Saturate`) binds. `crossover.SATURATED` records it; a row the
-cap does not move keeps its check. [capped, uncapped] is no band: a step of parallel share p turns the direction with
-log-slope (D + 1 + Rp) / (2D²) in its relative change R (D² = 1 + 2Rp + R²), past 1 for p < 0 (p = -0.9, R = 1:
-+0.684 per log n at R ∝ n^½). Its supremum over |p| ≤ ρ (`crossover.chord_slope`, 1 transverse) bounds the band, so a
-moved row is gated only under a declared `Assumptions.parallel_share` on an eps-free norm, the caps' shifts read
-jointly at their box's corners, else undetermined. Not derivable: a sign step's share under u·g = 0 approaches
-√(1 - 1/n). The band bounds a row as the derivation composes it: a branch no cap reaches that departs inside it passes
-unseen. A parallel step changes the direction only where it crosses zero. Same cause, all undetermined (eps > 0, or a
-route's flip probability): V4.1 `kv_norm`, `c_norm`, `kv_global_norm`, routes; K3 MLA `kv_norm`, LatentMoE
-`moe.norm`, routes.
+DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): a norm
+over a fixed 16-wide head reads an n^-1/2 input a step moves by Θ(1), so its change grows as n^1/2 until its cap binds
+(`crossover.SATURATED`). [capped, uncapped] is no band: a step against the input turns the direction faster than its
+relative change grows. The slope's supremum over parallel shares up to ρ (`crossover.chord_slope`, 1 transverse)
+bounds it, so a moved row is gated only under a declared `Assumptions.parallel_share` on an eps-free norm, its caps
+read jointly; else undetermined, as are all of V4.1's and K3's (eps > 0, routes). No share is derivable for a sign
+step. A branch no cap reaches that departs inside the band passes unseen.
 
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 
