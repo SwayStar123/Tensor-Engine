@@ -748,13 +748,14 @@ class Graph:
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
+        replaced = set(rates) | {axis}          # the ray's name: an old axis of that name is gone
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
-            g.blind_axes - set(rates))
+            g.blind_axes - replaced)
         g.stacked_axes = (frozenset({axis}) if any(rates.get(a) for a in g.stacked_axes) else frozenset()) | (
-            g.stacked_axes - set(rates))
+            g.stacked_axes - replaced)
         if g.extent_axes is not None:
             moved = {a for a, rate in rates.items() if rate}
-            kept = g.extent_axes - set(rates)
+            kept = g.extent_axes - replaced
             g.extent_axes = kept | {axis} if moved <= g.extent_axes else kept
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}

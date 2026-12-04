@@ -437,10 +437,11 @@ def premises(node: Under, env) -> tuple:
 
 
 def _frozen(value) -> bool:
-    """Whether ``value`` is immutable throughout: a scalar, a monomial, or a tuple of them."""
-    if isinstance(value, tuple):
+    """Whether ``value`` is immutable throughout: a scalar, a monomial, or a tuple of them, each of exactly that type
+    (a subclass may carry a reference out)."""
+    if type(value) is tuple:
         return all(map(_frozen, value))
-    return value is None or isinstance(value, (str, int, float, Fraction, Mono))
+    return value is None or type(value) in (str, int, bool, float, Fraction, Mono)
 
 
 @contextlib.contextmanager

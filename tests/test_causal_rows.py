@@ -324,12 +324,10 @@ def test_extents_the_graph_does_not_derive_are_read_as_declared_and_stated(lengt
 
 
 def test_extents_are_read_only_along_the_axes_their_laws_cover():
-    """A trace at a fixed length of 16 tokens with a runtime-only sequence axis (`Graph.blind_axes`): its extents' law
-    was established along the traced widths only (`Graph.extent_axes`), so a derivation along width reads it, and a ray
-    along that axis, alone (where no recorded exponent moves) or with width, or along an axis the trace never named,
-    refuses rather than read the fixed length where the square causal backward reads T^-1. The run's axes (batch,
-    tokens) move no position count and a zero rate moves nothing: those rays read it. A builder's graph declares its
-    own extents (`Graph.extent_axes` None): a ray along its sequence reads them."""
+    """A 16-token trace with a runtime-only seq (`Graph.blind_axes`) established its extents along width only
+    (`Graph.extent_axes`): a ray moving seq, heads or a never-traced axis refuses, also under width's name, rather than
+    read the square causal backward's T^-1 as constant. Batch, tokens and a zero rate move no count; a builder's graph
+    (`extent_axes` None) is its own declaration."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     graph = _traced_gpt(lambda w: 16, scale_bases={"seq": 16}).graph
@@ -337,34 +335,33 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
     assert {op.attrs["keys"] for op in along_width.graph.ops if op.kind == "softmax"} == {ONE}
     for rates in ({"batch": 1}, {"tokens": 1}, {"width": 1, "seq": 0}):
         graph.along({axis: Fraction(rate) for axis, rate in rates.items()})
-    for rates in ({"seq": 1}, {"width": 1, "seq": 1}, {"heads": 1}):
+    for rates, name in (({"seq": 1}, "t"), ({"seq": 1}, "width"), ({"width": 1, "seq": 1}, "t"), ({"heads": 1}, "t")):
         with pytest.raises(DerivationError, match="along which no trace established them"):
-            graph.along({axis: Fraction(rate) for axis, rate in rates.items()})
+            graph.along({axis: Fraction(rate) for axis, rate in rates.items()}, axis=name)
     assert _shaped(Mono.of(seq=1)).along({"seq": Fraction(1)}).extent_axes is None
 
 
-@pytest.mark.parametrize("tokens, stacks, established", [(lambda d: 16, None, True), (lambda d: 16 * d, None, False),
-                                                         (lambda d: 16, {"h": "depth"}, True)],
-                         ids=["fixed", "tokens_with_depth", "declared_stack"])
-def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, established):
-    """A GPT traced along width and depth: a found stack is built at a second depth, and its extents' law holds along
-    depth only where that build executed every site's position sizes of the base's (16 tokens at any depth); a declared
-    stack's copies execute at the base's shapes, stated by every causal op a depth derivation moves
-    (`softmax.stacked_extents`), never by a found one or a width ray. 16 tokens per block leaves it
-    unestablished and a depth ray refuses, as does a derivation over the graph's own axes, where a fixed count would
-    read the square causal backward's T^-1 as constant."""
+@pytest.mark.parametrize("tokens, stacks, axis, established",
+                         [(lambda d: 16, None, "depth", True), (lambda d: 16 * d, None, "depth", False),
+                          (lambda d: 16 * d, None, "tokens", False), (lambda d: 16, {"h": "depth"}, "depth", True)],
+                         ids=["fixed", "tokens_with_depth", "depth_named_tokens", "declared_stack"])
+def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, axis, established):
+    """A found stack's extents hold along its axis only where its deeper build executed every causal op's queries and
+    keys at the base's sizes, whatever the axis is named (a model axis named tokens is not the run's); a declared
+    stack's rest on `softmax.stacked_extents`, stated by each causal op a derivation along it moves, never by a found
+    stack or a width ray. Unestablished, the ray and a derivation over the graph's own axes refuse."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
     from tensor_engine.model_zoo.torch_models import GPT
+    example = lambda m: (torch.randint(0, 64, (2, tokens(len(m.h)))),)  # noqa: E731
     if stacks is None:
-        traced = trace(lambda width, depth: GPT(width, n_layer=depth, block_size=64),
-                       lambda m: (torch.randint(0, 64, (2, tokens(len(m.h)))),), None, {"idx": "BT"},
-                       axes={"width": (32, 64), "depth": (1, 2)})
+        traced = trace(lambda width, **depth: GPT(width, n_layer=depth[axis], block_size=64), example, None,
+                       {"idx": "BT"}, axes={"width": (32, 64), axis: (1, 2)})
     else:
-        traced = trace(lambda width: GPT(width, n_layer=1, block_size=64),
-                       lambda m: (torch.randint(0, 64, (2, tokens(len(m.h)))),), None, {"idx": "BT"},
+        traced = trace(lambda width: GPT(width, n_layer=1, block_size=64), example, None, {"idx": "BT"},
                        axes={"width": (32, 64)}, stacks=stacks)
+
     def stacked(derivation):        # every causal op's own statement, and the derivation's
         causal = [op for op in derivation.graph.ops if "key_extent" in op.attrs]
         assert causal
@@ -373,45 +370,54 @@ def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, s
 
     assert stacked(derive(traced.graph.along({"width": Fraction(1)}))) == {False}
     if established:
-        ray = traced.graph.along({"depth": Fraction(1)})
+        ray = traced.graph.along({axis: Fraction(1)})
         assert {op.attrs["keys"] for op in ray.ops if op.kind == "softmax"} == {ONE}
         assert stacked(derive(ray)) == stacked(derive(traced.graph)) == {stacks is not None}
     else:
         with pytest.raises(DerivationError, match="along which no trace established them"):
-            traced.graph.along({"depth": Fraction(1)})
+            traced.graph.along({axis: Fraction(1)})
         with pytest.raises(DerivationError, match="along which no trace established them"):
-            derive(traced.graph)        # the graph's own axes: depth among them
-    assert ("depth" in traced.graph.extent_axes) == established
+            derive(traced.graph)
+    assert (axis in traced.graph.extent_axes) == established
 
 
-class _WideBlock(torch.nn.Module):
+class _Block(torch.nn.Module):
     def __init__(self, width):
         super().__init__()
-        self.up = torch.nn.Linear(width, 2 * width, bias=False)
-        self.down = torch.nn.Linear(2 * width, width, bias=False)
+        self.mlp = torch.nn.Linear(width, width, bias=False)
 
     def forward(self, x):
-        return x + self.down(torch.relu(self.up(x)))
+        return x + self.mlp(x)
 
 
-class _WideStack(torch.nn.Module):
+class _GatheredAttention(torch.nn.Module):
+    """A stack, then square causal attention over the first 16 positions per block of a fixed 64-token input."""
     def __init__(self, width, depth):
         super().__init__()
-        self.blocks = torch.nn.ModuleList(_WideBlock(width) for _ in range(depth))
+        self.embed = torch.nn.Embedding(64, width)
+        self.blocks = torch.nn.ModuleList(_Block(width) for _ in range(depth))
+        self.qkv = torch.nn.Linear(width, 3 * width, bias=False)
+        self.head = torch.nn.Linear(width, 64, bias=False)
+        self.register_buffer("keep", torch.arange(16 * depth))
 
-    def forward(self, x):
+    def forward(self, idx):
+        x = self.embed(idx)
         for block in self.blocks:
             x = block(x)
-        return torch.relu(x)
+        q, k, v = self.qkv(x[:, self.keep, :]).chunk(3, dim=-1)
+        return self.head(F.scaled_dot_product_attention(q, k, v, is_causal=True))
 
 
-def test_a_deeper_build_is_compared_site_by_site():
-    """The deeper build names its second block's relu as the base names the narrower relu after the stack; compared
-    by site (`frontend._site`), every shape is kept and depth is established."""
+def test_gathered_causal_extents_are_compared_at_their_execution():
+    """The deeper build gathers 32 positions where the base gathers 16: the gather clears their lineage, but the causal
+    op's executed queries and keys differ, so depth is not established."""
+    from tensor_engine.errors import DerivationError
     from tensor_engine.frontend import trace
-    traced = trace(_WideStack, lambda m: (torch.randn(2, 4, m.blocks[0].up.in_features),), None, {"x": "BTF"},
-                   axes={"width": (8, 16), "depth": (1, 2)})
-    assert traced.stacks == {"blocks": "depth"} and "depth" in traced.graph.extent_axes
+    traced = trace(_GatheredAttention, lambda m: (torch.randint(0, 64, (2, 64)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)}, check=False)
+    assert traced.stacks == {"blocks": "depth"} and "depth" not in traced.graph.extent_axes
+    with pytest.raises(DerivationError, match="along which no trace established them"):
+        traced.graph.along({"depth": Fraction(1)})
 
 
 def _with_loss(graph: Graph) -> Graph:
@@ -558,9 +564,9 @@ def test_the_sink_gradient_rests_on_the_row_law():
 
 def test_premises_are_selected_from_read_only_attributes():
     """A premise function (`rulelang.Under`) sees the op's attributes read-only (`semantics.premises`): one that writes
-    the keys, or one that follows a mutable attribute back to the op, fails instead of changing the count the rule
-    reads (the view holds immutable values only); flipping the declared-extents flag changes what the readings state,
-    never their answer."""
+    the keys, or one that follows an attribute back to the op (a mutable one, or a string subclass carrying it), fails
+    instead of changing the count the rule reads (the view holds builtin immutable values only); flipping the
+    declared-extents flag changes what the readings state, never their answer."""
     from dataclasses import replace
     from types import SimpleNamespace
     from tensor_engine import rules
@@ -576,13 +582,18 @@ def test_premises_are_selected_from_read_only_attributes():
     def reaching(view):
         view["owner"].op.attrs["keys"] = Mono.of(seq=7)
         return ()
+    class Named(str):               # a string subclass carrying a reference
+        pass
     op = next(op for op in _shaped(Mono.of(seq=1)).ops if op.kind == "softmax")
-    op.attrs["owner"] = SimpleNamespace(op=op)
-    for premise, error in ((hostile, TypeError), (reaching, KeyError)):
-        rule = RuleSet("t", Under(premise, Need(Attr("keys"), "keys")), NOTHING, ())
-        with pytest.raises(error):
-            semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
-        assert op.attrs["keys"] == Mono.of(seq=1)
+    named = Named("owner")
+    named.op = op
+    for owner in (SimpleNamespace(op=op), named, (named,)):
+        op.attrs["owner"] = owner
+        for premise, error in ((hostile, TypeError), (reaching, KeyError)):
+            rule = RuleSet("t", Under(premise, Need(Attr("keys"), "keys")), NOTHING, ())
+            with pytest.raises(error):
+                semantics.forward(rule, op, [ONE], None, SimpleNamespace(assumptions=Assumptions()))
+            assert op.attrs["keys"] == Mono.of(seq=1)
     del op.attrs["owner"]
     for kind in ("softmax", "sink_softmax"):
         op = next(op for op in _shaped(Mono.of(seq=1), kind=kind).ops if op.kind == kind)

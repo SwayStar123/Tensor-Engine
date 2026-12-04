@@ -91,9 +91,9 @@ DECLARED_EXTENTS = Stated(
     "declared causal extents",
     "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
     "a trace's power law of the sizes its scores executed at (`frontend`), fitted along its swept axes and constant "
-    "along a declared stack (`stacked_extents`) or a found one whose deeper build executed every site's "
-    "position sizes unchanged; a ray along any other axis refuses (`check_rows`). A graph builder's declaration is "
-    "its own law, unchecked",
+    "along a declared stack (`stacked_extents`) or a found one whose deeper build executed every causal op's queries "
+    "and keys at the base's sizes; a ray along any other axis refuses (`check_rows`). A graph builder's declaration "
+    "is its own law, unchecked",
     consequence=("softmax_row_count",))
 
 
