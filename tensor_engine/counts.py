@@ -212,8 +212,10 @@ def proved_axes(t, keyed: dict) -> tuple[tuple, bool] | None:
     shortens or removes one), the trailing feature dims. None where no layout is known."""
     from .index_maps import position_map
     layout = executed_layout(t, keyed)
-    if layout is None or layout_of(t) is None:
-        return None if layout is None else (layout, True)
+    if layout is None:
+        return None
+    if layout_of(t) is None:
+        return layout, True
     at = t
     while at.physical_layout is None:
         if not position_map(at.producer).keeps:
