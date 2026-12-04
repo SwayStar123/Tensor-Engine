@@ -8477,13 +8477,14 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
     share = assumptions.parallel_share
-    slopes = {op.output.name: None if share is None or crossover.nonlinearly_moved(op, assumptions)
-              else primitives.of(op).cap_slope(op, share) for op in graph.ops}
+    slopes = {op.output.name: slope for op in graph.ops
+              if share is not None and (slope := primitives.of(op).cap_slope(op, share)) is not None
+              and not crossover.nonlinearly_moved(op, assumptions)}
     own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
     for (quantity, name), reads in ctx.claim_reads.items():
         found = tuple(crossover.crossovers(name, quantity, reads, counts[name])) + tuple(
             c for term, cap in ctx.saturations.get((quantity, name), ()) for c in crossover.saturated(
-                name, quantity, term, cap, slopes[name], share))
+                name, quantity, term, cap, slopes.get(name), share))
         if found:
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
