@@ -35,8 +35,12 @@ SATURATED = "saturated change"      # `Crossover.claim` of a change read at its 
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base constants (unlocated): a row it moves (`Derivation.crossover_reach`) "
-    "lies between the capped exponent and the uncapped one before it.")
+    "only past their meeting, set by the base constants (unlocated). Before it a row it moves "
+    "(`Derivation.crossover_reach`) is gated only where each such cap's local log-slope is bounded "
+    "(`Crossover.slope`): between the cap's exponent and it plus slope times their gap, the caps' shifts taken "
+    "jointly over that box, read through the derivation at the box's corners (the row monotone in each shift). The "
+    "band bounds the row as the derivation composes it: a branch no cap reaches that departs from its own exponent "
+    "at a finite size by less than the band passes unseen.")
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
@@ -75,7 +79,8 @@ class Crossover:
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
-    or of base 1; `located_by`)."""
+    or of base 1; `located_by`); ``slope``: a saturation's bound on its capped change's local log-slope, a multiple of
+    its gap above ``leading`` (`chord_slope`; None: not bounded)."""
     tensor: str
     quantity: str
     axis: str
@@ -94,6 +99,7 @@ class Crossover:
     regime: str = "any"
     span: tuple[float, float] | None = None
     others: tuple[BaseCount, ...] = ()
+    slope: float | None = None
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -102,6 +108,9 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.slope is not None and (self.claim != SATURATED or not self.slope >= 1):
+            raise ValueError(f"{self.tensor} {self.quantity}: a slope bounds a saturation's cap, at least 1 (its "
+                             "uncapped term's, at a vanishing step)")
         if self.span is not None:
             low, high = self.span
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
@@ -289,15 +298,13 @@ class Reach:
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
     ``tied``: only one small probe moves it, so a part not reading the claim ties with one reading it. ``cycle``: the
-    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass. ``whole``: the
-    row's slope moved by the whole gap's probe (None: mixed)."""
+    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
     tied: bool = False
     cycle: bool = False
-    whole: Fraction | None = None
 
     def __post_init__(self):
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
@@ -365,20 +372,20 @@ def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | No
     return float(k @ steps.min(axis=1)), float(k @ steps.max(axis=1))
 
 
-def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
-          axis: str = "t") -> Callable:
+def probe(carried: dict, tensor: str, quantity: str, counts: tuple[BaseCount, ...], axis: str = "t") -> Callable:
     """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in
-    ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
-    `provenance.along_ray`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
-    value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
-    of it. ``counts``: the rule's primitive's base counts."""
+    ``carried`` ((claim, leading, dropped) exponents, each with its share) along ``axis`` (the ray they are evaluated
+    on, `provenance.along_ray`): a share > 0 caps every term at the top rate minus that share of the gap (the claim's
+    value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by minus it.
+    ``counts``: the rule's primitive's base counts."""
     ray = {axis: Fraction(1)}
 
     def shifted(claim, inputs, terms):
         kinds = {(c.claim, c.leading, c.dropped)
-                 for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried
+                 for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried.keys()
         if not kinds:
             return terms
+        (share,) = {carried[k] for k in kinds}
         rates = [term.at(ray) for term in terms]
         top = max(rates)
         gap = min(leading - dropped for _, leading, dropped in kinds)
@@ -413,9 +420,9 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     tied = coefficient is not None and (down == 0) != (up == 0)
     below = 1 if step > 0 else -1       # the dropped term below the leading one: moving to it lowers the claim
     if down >= 0 and up >= 0 and max(down, up) > 0 and below * (far - base) <= 0:
-        return Reach(target, LOWERS if below > 0 else RAISES, coefficient, why, tied, whole=far - base)
+        return Reach(target, LOWERS if below > 0 else RAISES, coefficient, why, tied)
     if down <= 0 and up <= 0 and min(down, up) < 0 and below * (far - base) >= 0:
-        return Reach(target, RAISES if below > 0 else LOWERS, coefficient, why, tied, whole=far - base)
+        return Reach(target, RAISES if below > 0 else LOWERS, coefficient, why, tied)
     if down == up == 0:
         return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
                                           "no direction or coefficient")
@@ -623,15 +630,52 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
     return list(dict.fromkeys(out))
 
 
-def saturated(tensor: str, quantity: str, term, cap) -> list[Crossover]:
+def parallel_share(share: Fraction) -> Stated:
+    """The premise a cap's slope rests on (`chord_slope`, `assumptions.Assumptions.parallel_share`)."""
+    return Stated("parallel share", (
+        f"Every saturating op's input u is stepped by a change v with |u . v| / (|u| |v|) <= {share} at every width "
+        "measured, its divisor has no floor and any gain on its direction is uniform (its init, at a first step): the "
+        f"direction then turns by a chord whose log-slope in the relative change lies in (0, {chord_slope(share):.6g}] "
+        "(`chord_slope`; transverse: (0, 1]). Not derived. Euler's identity makes one example's gradient transverse "
+        "to u, but neither a batch's summed step nor a sign step is: sign(g) . u != 0 under u . g = 0, its share below "
+        "sqrt(1 - 1/n) over n entries and approaching it (one entry of u opposing many equal ones), so no "
+        "width-uniform bound."))
+
+
+def saturated(tensor: str, quantity: str, term, cap, slope: float | None = None,
+              share: Fraction | None = None) -> list[Crossover]:
     """Per axis on which ``term`` grows faster than ``cap``, the crossover of a change read at ``cap`` (`SATURATED`):
-    a min of the two whose meeting is unlocated. Exact on each axis's ray; a joint-only binding (a term min(width,
+    a min of the two whose meeting is unlocated, its cap's ``slope`` (`Crossover.slope`) resting on the parallel
+    ``share`` its op bounds it at. Exact on each axis's ray; a joint-only binding (a term min(width,
     depth) under cap 1) is not recorded, and nothing here shows the cap binds at the sizes measured. A norm's is a
     rotation's; a route's caps a margin-based flip probability (a shift common to every score flips nothing): the
     symbolic minimum is what they share."""
+    under = (SATURATED_CHANGE,) + (() if slope is None else (parallel_share(share),))
     return [Crossover(tensor, quantity, axis, SATURATED, "alternatives", cap.get(axis), term.get(axis), (), None, 1,
-                      None, (), False, (SATURATED_CHANGE,))
+                      None, (), False, under, slope=slope)
             for axis in sorted(term.axes | cap.axes) if term.get(axis) > cap.get(axis)]
+
+
+def chord_slope(share: float | Fraction) -> float:
+    """The supremum over R > 0 and |p| <= ``share`` < 1 of d log|dy| / d log R, dy the change of the direction u / |u|
+    (|u| = 1) under a step R v (|v| = 1, u . v = p): |dy|^2 = 2 (1 - (1 + R p) / D), D = sqrt(1 + 2 R p + R^2), whose
+    log-slope (D + 1 + R p) / (2 D^2) is positive and falls to 0 as R grows; transverse (p = 0) at most 1, its value as
+    R -> 0. Its p-derivative has the sign of R^2 - 1 - D, so a maximum inside p's range lies on D = R^2 - 1, where the
+    slope is (D + 1) / (4 D), largest at the least D, on p = -share: the supremum is the largest of 1 and the slope at
+    p = -share's stationary points, the real roots t = (R - share) / s (s^2 = 1 - share^2) of
+    (share (t^2 - 1) - 2 s t)^2 = t^2 (1 + t^2) with R > 0 (a squared root's spurious ones read a slope, no more)."""
+    if not 0 <= share < 1:
+        raise ValueError(f"parallel share {share}: in [0, 1) (at 1 the step may cancel its input)")
+    share = float(share)
+    s = math.sqrt(1 - share * share)
+    side = np.poly1d([share, -2 * s, -share])
+    best = 1.0
+    for t in (side * side - np.poly1d([1, 0, 1, 0, 0])).roots:
+        r = share + s * t.real
+        if abs(t.imag) < 1e-9 and r > 0:
+            d = math.sqrt(1 - 2 * r * share + r * r)
+            best = max(best, (d + 1 - r * share) / (2 * d * d))
+    return best
 
 
 def _end(c, high: bool) -> Fraction:

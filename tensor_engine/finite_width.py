@@ -24,7 +24,7 @@ from scipy import integrate
 from . import primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
-from .crossover import BaseCount, Crossover
+from .crossover import SATURATED, BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
@@ -387,7 +387,12 @@ def counted(d) -> dict[str, EffectivePositions]:
 
 def unlocated(c: Crossover, d) -> str | None:
     """Why a row measured across ``c`` has no exponent, where ``c`` is a read's step-one crossover that no declared
-    P_eff locates (`UNDECLARED`); else None."""
+    P_eff locates (`UNDECLARED`), or a saturation whose cap's slope is not bounded (`Crossover.slope`); else None."""
+    if c.claim == SATURATED and c.slope is None:
+        return (f"{c}: its cap's local slope is not bounded: " + (
+            "no parallel share is declared for its input's step (`Assumptions.parallel_share`)"
+            if d.assumptions.parallel_share is None
+            else "its op has no slope law for it (`Primitive.cap_slope`: a floored divisor, a flip probability)"))
     if UNDECLARED not in c.under:
         return None
     (param,) = {op.param.name for op in d.graph.ops if op.output.name == c.tensor and op.param is not None}

@@ -496,7 +496,7 @@ class Derivation(DesiderataReport):
     # the final solve's held reads whose proof search stopped at MAX_PROOF_FORMS: held at their terms (exact, one more
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
-    reach: dict[tuple, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`
+    reach: dict[tuple, dict] = field(default_factory=dict, repr=False, compare=False)    # kept probe sweeps
     exchanges: tuple[Exchange, ...] = ()    # the final solve's exchanges fixed at their midpoint (`_order_choices`)
     # the `exchange.Certificate`s showing an exchange's midpoint trains as each order's maximal point (not stated)
     exchange_certificates: tuple[ExchangeCertificate, ...] = ()
@@ -575,6 +575,15 @@ class Derivation(DesiderataReport):
             from .provenance import zero_set     # cycle: provenance imports solve
             with _scoped(zero_set(self)):       # every probe's sweep reads the same init provenance
                 self.reach[key] = _reach(self, axis, saturations)
+        return self.reach[key]
+
+    def capped_rows(self, axis: str, shares: Mapping[crossover.Crossover, Fraction]) -> dict[tuple[str, str], Fraction]:
+        """`_capped_rows`, kept by its shares."""
+        key = (axis, frozenset(shares.items()))
+        if key not in self.reach:
+            from .provenance import zero_set     # cycle: provenance imports solve
+            with _scoped(zero_set(self)):
+                self.reach[key] = _capped_rows(self, axis, shares)
         return self.reach[key]
 
     @property
@@ -6632,7 +6641,7 @@ class _EvalContext(_Channels):
         # (quantity, output) -> the (term, cap) pairs its rule's last run saturated at the cap (`saturate`)
         self.saturations: dict[tuple[str, str], tuple] = {}
         self.saturating: list | None = None     # the running rule's
-        self.probing: tuple | None = None       # the running rule's carried probe (`_reach`), for `saturate`
+        self.probing: dict | None = None       # the running rule's carried probe (`_PROBE`), for `saturate`
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
@@ -6662,12 +6671,11 @@ class _EvalContext(_Channels):
         outer, self.reading = self.reading, (op.output.name, quantity)
         saturating, self.saturating = self.saturating, []
         probe = _PROBE.get()
-        carried = None if probe is None else probe[0].get((op.output.name, kept_as or quantity))
-        probing, self.probing = self.probing, None if carried is None else (carried, probe[1])
+        carried = None if probe is None else probe.get((op.output.name, kept_as or quantity))
+        probing, self.probing = self.probing, carried
         try:
             with claim_reads() as reads, shifted(None if carried is None else crossover.probe(
-                    carried, op.output.name, kept_as or quantity, probe[1],
-                    primitives.of(op).base_counts(op, self.graph))):
+                    carried, op.output.name, kept_as or quantity, primitives.of(op).base_counts(op, self.graph))):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             self.saturations[kept_as or quantity, op.output.name] = tuple(dict.fromkeys(self.saturating))
@@ -6705,13 +6713,12 @@ class _EvalContext(_Channels):
             self.saturating.append((x, cap))
 
     def saturate(self, op: Op, x: Mono, cap: Mono) -> Mono:
-        """min(x, cap), observed (`saturated`); where a probe carries its saturation (`_reach` on the ray "t"), the cap
-        moved by the probe's share of the way to x."""
+        """min(x, cap), observed (`saturated`); where a probe carries its saturation (`_PROBE` on the ray "t"), the cap
+        moved by its share of the way to x."""
         self.saturated(x, cap)
         if self.probing is not None:
-            carried, share = self.probing
             low, high = cap.get("t"), x.get("t")
-            if high > low and (crossover.SATURATED, low, high) in carried:
+            if high > low and (share := self.probing.get((crossover.SATURATED, low, high))) is not None:
                 return cap + Mono.of(t=share * (high - low))
         return x.min(cap)
 
@@ -8453,7 +8460,8 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
     """By (quantity, name) the crossovers (`crossover.crossovers` of each rule's claim readings, with its primitive's
-    `base_counts`, `crossover.saturated` of its saturations, and `_eps_crossovers`) its exponent rests on: `rests_on`'s
+    `base_counts`, `crossover.saturated` of its saturations with its cap's slope at the declared parallel share,
+    `Primitive.cap_slope`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s
     closure, which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there:
     `_reach` is precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules'
     readings are not recorded, so a gradient or parameter row holds only the floored divisors' (their backward reads
@@ -8465,11 +8473,13 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     if missing:
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
+    share = assumptions.parallel_share
+    slopes = {op.output.name: None if share is None else primitives.of(op).cap_slope(op, share) for op in graph.ops}
     own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
     for (quantity, name), reads in ctx.claim_reads.items():
         found = tuple(crossover.crossovers(name, quantity, reads, counts[name])) + tuple(
             c for term, cap in ctx.saturations.get((quantity, name), ()) for c in crossover.saturated(
-                name, quantity, term, cap))
+                name, quantity, term, cap, slopes[name], share))
         if found:
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
@@ -8495,7 +8505,8 @@ def _param_crossovers(graph: Graph, ctx: _EvalContext) -> dict:
 
 
 # the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
-_PROBE: ContextVar[tuple[dict, Fraction] | None] = ContextVar("crossover_probe", default=None)
+# by (tensor, quantity) each carried crossover's (claim, leading, dropped) and the share of its gap it is moved by
+_PROBE: ContextVar[dict | None] = ContextVar("crossover_probe", default=None)
 # the most rounds and sweeps a probe's sweep runs: real models settle in 2 (`MAX_STREAM_ITERATIONS`); a raised claim
 # on a cycle of gain 1 never settles (`_hop_rates`)
 PROBE_SWEEPS = 8
@@ -8543,11 +8554,11 @@ def _reach(d: Derivation, axis: str, saturations: bool = False) -> dict:
     out, start = {}, None
     for c in found:
         grown = set()
-        carried = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}
+        site, kind = (c.tensor, c.quantity), (c.claim, c.leading, c.dropped)
         probes, failed = [], []
         for share, side in ((crossover.PROBE, "lowered"), (-crossover.PROBE, "raised"), (Fraction(1), "whole-gap")):
             try:
-                rows, settled = _probed_rows(along, (carried, share), PROBE_SWEEPS)
+                rows, settled = _probed_rows(along, {site: {kind: share}}, PROBE_SWEEPS)
             except DerivationError as error:
                 rows, settled = None, False
                 failed.append(f"its {side} probe's sweep fails ({error})")
@@ -8559,7 +8570,7 @@ def _reach(d: Derivation, axis: str, saturations: bool = False) -> dict:
         if diverging:
             start = start or _fixed_point(along)
             try:
-                hopped = _hop_rates(along, start, (carried, -crossover.PROBE))
+                hopped = _hop_rates(along, start, {site: {kind: -crossover.PROBE}})
             except DerivationError as error:
                 hopped = None
                 failed.append(f"its raised probe's hops fail ({error})")
@@ -8604,7 +8615,7 @@ def _hop(along, state: tuple, like):
     return streams, deviations, ctx, _rows(fwd, change)
 
 
-def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, set] | None:
+def _hop_rates(along, start: tuple, probe: dict) -> tuple[dict, set] | None:
     """A raised probe whose sweep does not settle, hopped `PROBE_HOPS` times from the fixed point ``start``
     (`_fixed_point`; `crossover.CYCLE_RATE`): `_periodic_rates`, None where none is periodic."""
     streams, deviations, ctx, base = start
@@ -8649,7 +8660,23 @@ def _rows(fwd: dict, change: dict) -> dict:
     return rows
 
 
-def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None = None):
+def _capped_rows(d: Derivation, axis: str, shares: Mapping[crossover.Crossover, Fraction]) -> dict:
+    """By forward or change row its slope along ``axis`` (None: no change; `_probed_rows`) with each saturation in
+    ``shares`` read at its cap moved by its share of the gap to its uncapped term (`_EvalContext.saturate`); refused
+    where the derivation or this sweep does not settle within `PROBE_SWEEPS`."""
+    if not d.settled:
+        raise DerivationError("the derivation's own sweep does not settle, so no cap moves it")
+    probe = {}
+    for c, share in shares.items():
+        probe.setdefault((c.tensor, c.quantity), {})[c.claim, c.leading, c.dropped] = share
+    rows, settled = _probed_rows(along_ray(d, {axis: Fraction(1)}), probe, PROBE_SWEEPS)
+    if not settled:
+        raise DerivationError(f"its sweep with the caps moved by {sorted(map(str, shares.values()))} of their gaps "
+                              f"does not settle within {PROBE_SWEEPS} sweeps")
+    return rows
+
+
+def _probed_rows(along, probe: dict | None, sweeps: int | None = None):
     """({(forward or delta, tensor): slope, None: no change}, whether it settled within ``sweeps``) of the sweep of a
     derivation on its ray (``along``, `provenance.along_ray`) under ``probe`` (`_PROBE`). Each sweep has its own rule
     memo, even inside another scope: the probe changes the rules' readings, and one memo kept across the probes

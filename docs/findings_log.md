@@ -3,19 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — A capped change is gated between its capped and uncapped exponents across its saturation
+## 2026-12-04 — A capped change is gated only where its cap's slope is bounded
 
 DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): an
 RMSNorm over a fixed 16-wide head reads a fan_in^-1 projection's n^-1/2 input, which a step moves by Θ(1), so its
-change grows as n^1/2 until the norm's cap (`rulelang.Saturate`) binds. `crossover.SATURATED` records it, probed as a
-claim (`Derivation.crossover_reach`): a forward or change row it does not move keeps its check, one it moves one way
-is gated between the capped and uncapped exponents (`tests/test_saturated_change.py`). Cap meeting: R = 1 at n* =
-σ0² m2 / (c² η0² m1²) (c: the sign step's coherence; derived twice), for a step transverse to the input (a parallel
-one changes nothing) and negligible eps (c η0 m1 ≪ √eps: the divisor's floor binds first). Exact per axis ray: misses
-a joint-only binding (min(width, depth) under 1), and does not show the cap binds in range. A route's cap bounds a
-margin-based flip probability: shared is the symbolic minimum, not a rotation. Trained: the slope relaxes as the
-summed steps outgrow the init (`experiments/saturated_transient`). Same cause: V4.1 `kv_norm`, `c_norm`,
-`kv_global_norm`, routes; K3 MLA `kv_norm`, LatentMoE `moe.norm`, routes.
+change grows as n^1/2 until the norm's cap (`rulelang.Saturate`) binds. `crossover.SATURATED` records it; a row the
+cap does not move keeps its check. [capped, uncapped] is no band: a step of parallel share p turns the direction with
+log-slope (D + 1 + Rp) / (2D²) in its relative change R (D² = 1 + 2Rp + R²), past 1 for p < 0 (p = -0.9, R = 1:
++0.684 per log n at R ∝ n^½). Its supremum over |p| ≤ ρ (`crossover.chord_slope`, 1 transverse) bounds the band, so a
+moved row is gated only under a declared `Assumptions.parallel_share` on an eps-free norm, the caps' shifts read
+jointly at their box's corners, else undetermined. Not derivable: a sign step's share under u·g = 0 approaches
+√(1 - 1/n). The band bounds a row as the derivation composes it: a branch no cap reaches that departs inside it passes
+unseen. A parallel step changes the direction only where it crosses zero. Same cause, all undetermined (eps > 0, or a
+route's flip probability): V4.1 `kv_norm`, `c_norm`, `kv_global_norm`, routes; K3 MLA `kv_norm`, LatentMoE
+`moe.norm`, routes.
 
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 
