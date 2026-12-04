@@ -288,7 +288,7 @@ def test_independent_successors_are_collisions(batch, seq, head):
     plain = ep.collisions(batch, seq, list(p), targets=list(q))
     closure = ep.collisions(batch, seq, list(p), targets=list(q), successors=_independent_successors(head, 16, q))
     assert _method(closure).startswith("closure (approximation)") and not closure.certified and closure.span is None
-    assert closure.scope == plain.scope and closure.bounded
+    assert closure.bounded
     assert abs(closure.inverse - plain.inverse) <= closure.error + plain.error
     assert closure.error < 0.05 * closure.inverse
 
@@ -351,7 +351,6 @@ def test_successor_closure_raw_draws(monkeypatch):
     x = (c * d * d).sum(1) / (d * d).sum(1) / 12
     assert r.error < 0.005 * r.inverse
     assert abs(r.inverse - x.mean()) < bands.mean(x) + r.error
-    assert r.scope == ep.IdScope(ids, 12)
 
 
 def test_from_kernels_population_matches_quadrature():
@@ -440,17 +439,12 @@ def test_rejects(call):
         call()
 
 
-def test_only_the_collision_law_carries_a_scope_and_a_use_bound():
-    """A declared or kernel P_eff applies wherever it is given; a collision P_eff is scoped to its id count and T
-    (`IdScope`; graph-level reads: `tests/test_finite_width.py`) and establishes P_eff <= T, which a Gaussian or kernel
-    law does not, and a declared one only as declared."""
-    assert ep.declared(50.0, "a test's declared P_eff").misses(None, None, {}) is None
-    assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None, {}) is None
-    assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
-    assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)
+def test_only_the_collision_law_carries_a_use_bound():
+    """A collision P_eff establishes P_eff <= T, which a Gaussian or kernel law does not, and a declared one only as
+    declared."""
     assert ep.collisions(2, 4, vocab=8).bounded and ep.declared(5.0, "law", bounded=True).bounded
     shared = ep.collisions(2, 4, [0.5, 0.5, 0.0], targets=[0.7, 0.2, 0.1])
-    assert shared.scope == ep.IdScope(3, 8) and shared.bounded and 1 / 8 <= shared.inverse <= 1
+    assert shared.bounded and 1 / 8 <= shared.inverse <= 1
     unbounded = (ep.declared(5.0, "law"), ep.gaussian(np.eye(2)), ep.from_kernels(np.eye(2), np.eye(2)))
     assert not any(p.bounded for p in unbounded)
 
@@ -471,7 +465,7 @@ def test_the_ceiling_brackets_every_cotangent_law_at_init():
     most the ceiling; the bracket decides no side inside it (not certified, its span the bracket)."""
     r = ep.ceiling(1, 8, vocab=2)
     assert r.bracket == (0.125, pytest.approx(5.09375 / 8, rel=1e-12))
-    assert not r.certified and r.span == r.bracket and r.scope == ep.IdScope(2, 8) and r.bounded
+    assert not r.certified and r.span == r.bracket and r.bounded
     p = 1 / np.arange(1, 65) ** 1.1
     p /= p.sum()
     for batch, seq in ((1, 16), (4, 64)):
