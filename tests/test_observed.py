@@ -2,6 +2,7 @@
 import functools
 import math
 import os
+import threading
 
 import pytest
 import torch
@@ -1131,21 +1132,30 @@ def test_running_statistics_a_norm_updates_undeclared_are_unread():
     assert "keep" not in forward.values, forward.values
 
 
+def _on_a_thread(h):
+    thread = threading.Thread(target=lambda: h.untyped_storage().resize_(h.untyped_storage().nbytes() + 4096))
+    thread.start()
+    thread.join()
+
+
+_MOVES = {"resize": lambda h: h.untyped_storage().resize_(h.untyped_storage().nbytes() + 4096),
+          "share": torch.Tensor.share_memory_, "share_filename": lambda h: h.untyped_storage()._share_filename_cpu_(),
+          "dispatched": lambda h: h.resize_(h.numel() + 1024), "regrown": lambda h: h.resize_(0).resize_(3, 4),
+          "empty_view": lambda h: h[:0].resize_(3, 4).mul_(1), "storage_fill": lambda h: h.untyped_storage().fill_(0),
+          "strided_empty": lambda h: h[:0].as_strided((3, 4), (4, 1)).mul_(1), "thread": _on_a_thread}
+
+
 class _Mover(nn.Module):
-    """Moves its operand's storage (``mode``) then, ``written``, doubles it in place."""
+    """Moves its operand's storage or reaches it otherwise (``mode``, `_MOVES`) then, ``written``, doubles it in
+    place."""
 
     def __init__(self, mode, written):
         super().__init__()
         self.mode, self.written = mode, written
 
     def forward(self, h):
-        storage = h.untyped_storage()
-        if self.mode == "resize":
-            storage.resize_(storage.nbytes() + 4096)
-        elif self.mode == "share":
-            h.share_memory_()
-        elif self.mode == "dispatched":
-            h.resize_(h.numel() + 1024)
+        if self.mode is not None:
+            _MOVES[self.mode](h)
         if self.written:
             h.mul_(2)
         return h * 1
@@ -1160,11 +1170,11 @@ class _Moved(nn.Module):
         return self.mover(self.keep(x))
 
 
-@pytest.mark.parametrize("mode, written", [
-    (None, False), (None, True), ("resize", True), ("share", True), ("dispatched", True)])
+@pytest.mark.parametrize("mode, written", [(None, False), (None, True), *((mode, True) for mode in _MOVES)])
 def test_a_value_whose_storage_moves_is_unread(mode, written):
-    """Reviewer's case: a storage resized (to another address) after the value was taken ended its log there, so a
-    write after was unseen: a move is a use where the storage was."""
+    """Reviewer's cases: a storage resized (to another address) after the value was taken ended its log there, so a
+    write after was unseen: a move is a use where the storage was; and an op making an empty tensor of it nonempty
+    again was logged as allocating it, as was one setting a tensor to it; and a move on another thread."""
     forward = _read(_Moved(mode, written), torch.randn(3, 4), {"keep"}, leaves=(_Mover,))
     assert ("keep" in forward.values) == (mode is None and not written), forward.unread
 

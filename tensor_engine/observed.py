@@ -9,7 +9,8 @@ a known dtype (`OWN`, `PROMOTED`, pointwise ops, `INTO`). Anything else leaves i
 kernel rounding inside (TF32, BF16: `_reduced`), a tensor with no storage of its own, a value written in place or read
 two ways, a cast chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a
 chain of whole views and copies made of it (`_made_of`), or the forward's calls at a site its value passes through
-differing from the trace's (in order, with arguments, layouts and producing calls)."""
+differing from the trace's (in order, with arguments, layouts and producing calls). The forward runs on the observing
+thread: another thread's ops are not seen."""
 from __future__ import annotations
 
 import functools
@@ -401,12 +402,11 @@ def _reduced(device: str) -> bool:
 
 
 MOVED = "moved to other storage"
-MOVES = {name: getattr(torch.UntypedStorage, name) for name in ("resize_", "share_memory_")}
-"""Storage methods moving its elements outside dispatch (to another address or memory), as torch defines them."""
-
-
-def _moving(storage, uses, name, *args):
-    return uses.moved(name, storage, *args)
+MOVES = {name: getattr(torch.UntypedStorage, name) for name in (
+    "resize_", "share_memory_", "_share_fd_cpu_", "_share_filename_cpu_", "_share_cuda_", "_resize_with_addr_",
+    "_swap_data_ptr_", "_set_from_file", "_set_cdata")}
+"""Storage methods moving their elements outside dispatch (to another address or memory), as torch defines them
+(called on `torch.UntypedStorage`: its C base cannot be patched, so a call on the base itself is not seen)."""
 
 
 class _Uses(TorchDispatchMode):
@@ -431,22 +431,23 @@ class _Uses(TorchDispatchMode):
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         kwargs = kwargs or {}
         named = {spec.name: spec for spec in func._schema.arguments}
-        operands = [(spec, x) for spec, given in [*zip(func._schema.arguments, args),
-                                                  *((named[k], x) for k, x in kwargs.items())]
-                    for x in (given if isinstance(given, (list, tuple)) else (given,))
-                    if isinstance(x, torch.Tensor) and x.numel()]
-        before = [_storage(x) for _, x in operands]
+        passed = [(spec, x) for spec, given in [*zip(func._schema.arguments, args),
+                                                *((named[k], x) for k, x in kwargs.items())]
+                  for x in (given if isinstance(given, (list, tuple)) else (given,))]
+        tensors = [(spec, x) for spec, x in passed if isinstance(x, torch.Tensor)]
+        before = [(_storage(x), x.numel()) for _, x in tensors]
         out = func(*args, **kwargs)
         self.position += 1
         outputs = [r for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor) and r.numel()]
-        if any(_storage(x) is None for x in (*(x for _, x in operands), *outputs)) or None in before:
+        if any(_storage(x) is None for x in (*(x for _, x in tensors), *outputs)) or any(s is None for s, _ in before):
             self.opaque.add(str(func))
             return out
-        for (_, x), storage in zip(operands, before):
+        for (_, x), (storage, _) in zip(tensors, before):
             if _storage(x) != storage:    # its storage moved (``resize_``, ``set_``)
                 self.used.setdefault(storage, []).append((self.position, MOVED))
-        operands = [(spec, x) for spec, x in operands if x.numel()]
-        storages = set(before)
+        operands = [(spec, x) for (spec, x), (_, n) in zip(tensors, before) if n or x.numel()]
+        storages = {s for s, _ in before} | {(x.device, x.data_ptr()) for _, x in passed    # empty ones too
+                                             if isinstance(x, torch.UntypedStorage)}
         for r in outputs:
             if (storage := _storage(r)) not in storages:
                 self.allocated.setdefault(storage, []).append(self.position)
@@ -706,7 +707,7 @@ def observed(found: Observation) -> Iterator[Forward]:
         for g, name, fn in patched:
             g[name] = wrappers[fn]
         for name in MOVES:
-            setattr(torch.UntypedStorage, name, functools.partialmethod(_moving, uses, name))
+            setattr(torch.UntypedStorage, name, lambda storage, *args, name=name: uses.moved(name, storage, *args))
         with uses, made:
             yield forward
     finally:
