@@ -32,7 +32,7 @@ def _read(d) -> None:
 
 
 def _evaluated():
-    """The head's derivation evaluated again at its scales, holding no `reads` (`DesiderataReport.structure`)."""
+    """The head's derivation evaluated again at its scales, holding no `reads` (`DesiderataReport.read_set`)."""
     d = derive_for(head(), ADAM)
     return solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
 

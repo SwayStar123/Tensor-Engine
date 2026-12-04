@@ -360,7 +360,7 @@ class Memo:
     orders: dict = field(default_factory=dict)     # `onset.orders` and the readings (`readings`, `validate`, `bounds`)
     reach: dict[str, dict] = field(default_factory=dict)    # `Derivation.crossover_reach`, by axis
     rows: object | None = None      # `measurable.rows`
-    structure: tuple | None = None      # `DesiderataReport.structure`, where the derivation holds no reads
+    read_set: tuple | None = None       # `DesiderataReport.read_set`, where the derivation holds no reads
     uniqueness: object | None = None    # `DesiderataReport.uniqueness`
 
     def __reduce__(self):
@@ -487,7 +487,7 @@ class Derivation(DesiderataReport):
     contract: Mapping[str, Contract] | None = field(default=None, repr=False, compare=False)
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and the outputs
     # of ops whose bounds are not attained (no desideratum applies); None on an evaluation `evaluate` did not return
-    # (`structure` reads them off the graph)
+    # (`read_set` reads them off the graph)
     reads: tuple[Read, ...] | None = None
     exempt: tuple[str, ...] | None = None
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
@@ -655,7 +655,7 @@ class Derivation(DesiderataReport):
         """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
         enforced on them and their non-laziness rests on that bound alone."""
         lazy, learning = self.lazy(), {t.name for t in self._learning()}
-        return [name for name in self.structure().exempt if name not in lazy and self.delta[name] is not None
+        return [name for name in self.read_set().exempt if name not in lazy and self.delta[name] is not None
                 and name in learning]
 
     def uncancelled_non_lazy(self) -> list[str]:
@@ -668,7 +668,7 @@ class Derivation(DesiderataReport):
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
         an unattained part."""
-        lazy, exempt = self.lazy(), self.structure().exempt
+        lazy, exempt = self.lazy(), self.read_set().exempt
         return [t.name for t in self._learning()
                 if self.delta[t.name] is not None and t.name not in lazy and t.name not in exempt
                 and self.unattained_delta.get(t.name) is not None]
@@ -1482,7 +1482,7 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
 
 def _uncancelled_reads(d: Derivation) -> list[Read]:
     """The reads met through an attained change whose unattained part is not `unattained_below` it."""
-    return [read for read in d.structure().reads
+    return [read for read in d.read_set().reads
             if not read.parameter and not read.ratio and read.change is not None and read.tensor in d.unattained_delta
             and (scale := read.attained_scale(d)) is not None and ONE.le(scale)     # else open (`regimes`)
             and not (read.forward is not None and ONE.le(d.forward[read.tensor] + read.gain))
@@ -1541,7 +1541,7 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
     covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
     regimes = d.regimes()
-    read = [r for r in d.structure().reads if r.enforced]
+    read = [r for r in d.read_set().reads if r.enforced]
     named = [f"{r.tensor} (read by {r.op})" for r in read]
     # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
     silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
@@ -6765,7 +6765,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors, unsettled)
         else:
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
-    derivation.reads, derivation.exempt = derivation.structure()
+    derivation.reads, derivation.exempt = derivation.read_set()
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
