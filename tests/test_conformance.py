@@ -2388,7 +2388,8 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
 
     monkeypatch.setattr(validate.HeldSelection, "mask", spy)
     with _deriving(_shared_derivation(case, "adam", "experts")):
-        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+        # step 3: at the safe-end lr (experts^-1/2 at ratios 2, 4) no selection moves across step 2's update
+        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 3})
     assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
     moved = False
     for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):

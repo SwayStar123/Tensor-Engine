@@ -449,6 +449,13 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
+    "safe end of a step coefficient's interval": (
+        "conditional transfer choice, not derived — an lr or eps whose branches' constants (or counted P_eff) are "
+        "open executes its interval's smallest factor; the interval is exact for positive constants, which end holds "
+        "is not"),
+    "builds placed by a declared P_eff": (
+        "conditional on the user's declaration — places a measurement at the branch the declared P_eff selects, "
+        "never a coefficient"),
     "rare threshold straddles": (
         "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus "
         "2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in "
