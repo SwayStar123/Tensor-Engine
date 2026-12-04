@@ -36,7 +36,6 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 import dataclasses
-import functools
 import math
 import sys
 from collections.abc import Callable, Iterator
@@ -797,17 +796,21 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
+        from ..finite_width import counted
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(56)),
                   ("gradient_scale", "init"))
         # 56 seeds: sized for the experts' damped rows under Muon, which at P k / N = 16 the tail bound leaves
-        # undetermined (`SelectionTail`; tests/test_routing.py measures them at 512 positions per step)
+        # undetermined (`SelectionTail`; tests/test_routing.py measures them at 512 positions per step). Along width:
+        # 16 positions per step, every sign read's builds after its sign-coherence meeting at the P_eff their own
+        # counts declare, which places the down-projection's safe-end lr's rows there (`finite_width.placed`); at 32
+        # the router's would straddle it (along the experts, 32 keeps the members selected past ratio 4)
+        width = (("seq", 8), ("declared", counted))
 
         def graph():
             return moe_block("sqrt_softplus", shared_act="softplus")
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
-                               optimizers=("adam", "muon"), kwargs=kwargs,
-                               deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
+                               optimizers=("adam", "muon"), kwargs=kwargs, by_axis=(("width", width),))
 
 
 
@@ -1257,22 +1260,15 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # base sizes: ``topk`` is the number of selected experts (it grows along ``granularity``, as the experts do while each
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
-# measured deviations (findings) of the MoE block's conformance, Adam and Muon, along width and experts, at batch 2 x
-# seq 16, by name; the cases (`Route.conformance_case`, `FeatureSoftmax.conformance_case`) state where each is seen. The
-# granularity axis is measured by tests/test_routing.py.
+# measured deviations (findings) of the MoE block's conformance, Adam and Muon, along the experts at batch 2 x seq 16,
+# by name; the case (`FeatureSoftmax.conformance_case`) states where each is seen. The granularity axis is measured by
+# tests/test_routing.py.
 ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
                "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
                "at the held-out size")
 # the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
 # and at the gate's, rounded up to a tenth
 ROUTER_RANK_CAP = 0.3
-
-
-def moe_deviations(graph, kwargs: dict):
-    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
-    from ..calculus import ADAM
-    from .depth_read import final_gain_mean
-    return tuple(final_gain_mean(graph, ADAM, kwargs))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,

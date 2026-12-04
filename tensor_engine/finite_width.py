@@ -492,3 +492,30 @@ def sign_branches(d, name: str, value: Scale) -> tuple[Mono, Mono] | None:
     (size,) = sizes
     pairs = {_sign_pair(value, {"fan_in": size, **{b.input: b.size for b in c.base}}) for c in signs}
     return pairs.pop() if len(pairs) == 1 else None
+
+
+def placed(d, name: str, value: Scale, axis: str, at: Sequence[float]) -> tuple[Mono, tuple[Stated, ...]] | None:
+    """(the branch, what it rests on): the branch of ``name``'s lr ``value``, a min of two, that holds at step one at
+    every ``axis`` ratio in ``at``, where its uses' only crossovers along ``axis`` there are sign-coherence ones a
+    declared P_eff locates (`declare`, `Crossover.span`): after it the branch binding as the fan-in grows, before it
+    the other; else None (undeclared, undetermined, straddled, or another crossover). Where a measurement sits only: it
+    never sets a coefficient."""
+    outputs = {op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name}
+    found = [c for cs in d.crossovers.values() for c in cs if c.tensor in outputs and c.axis == axis and c.applies(1)]
+    rates = {None if (count := _fan_in(op, d.graph)) is None else count.size.at({axis: Fraction(1)})
+             for op in d.graph.ops if op.output.name in outputs}
+    branches = value.groups[0] if is_envelope(value) and len(value.groups) == 1 else ()
+    if (len(branches) != 2 or not found or len(rates) != 1 or None in rates or 0 in rates
+            or any(c.claim != SIGN_UPDATE_COHERENCE.name or c.span is None or not 0 < c.span[0] <= c.span[1] < math.inf
+                   for c in found)):
+        return None
+    (rate,) = rates
+    binding, other = sorted(branches, key=lambda m: m.get(axis) * (1 if rate > 0 else -1))
+    if binding.get(axis) == other.get(axis):
+        return None
+    low, high = min(c.span[0] for c in found), max(c.span[1] for c in found)
+    sides = {AFTER if (r >= high if rate > 0 else r <= low) else BEFORE if (r < low if rate > 0 else r > high)
+             else UNDETERMINED_SIDE for r in at}
+    if len(sides) != 1 or UNDETERMINED_SIDE in sides:
+        return None
+    return binding if sides == {AFTER} else other, tuple(dict.fromkeys(s for c in found for s in c.under))

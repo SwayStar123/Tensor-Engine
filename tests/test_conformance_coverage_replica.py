@@ -12,7 +12,7 @@ import math
 import pytest
 
 from tensor_engine import ADAM, finite_width, parameterize
-from tensor_engine.assumptions import SAFE_END
+from tensor_engine.assumptions import PLACED, SAFE_END
 from tensor_engine.coefficient_interval import render
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
@@ -151,11 +151,14 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
     cells = coverage(declared(), {name: rules[name]}, result, ("width",))
     problems = _gate(name, cells, result)
     assert not problems, "\n".join(problems)
-    if name in W_DOWN:     # its lr executes the safe end of its interval, which its update row reads against
+    if name in W_DOWN:     # its lr executes the safe end of its interval; its update row reads at the branch the
+        # declared P_eff places its builds at (`finite_width.placed`), else against that interval
         reason = cells[name]["lr"]["width"].reason
         assert "the safe end of its interval" in reason, reason
         (update,) = (c for c in result["width"] if isinstance(c, Check) and (c.quantity, c.name) == ("update", name))
-        assert SAFE_END in update.stated and update.spread[0] < 0, update
+        placed = finite_width.placed(declared(), name, rules[name].lr, "width", result.ratios["width"])
+        mark = SAFE_END if placed is None else PLACED
+        assert mark in update.stated and (placed is not None or update.spread[0] < 0), update
 
 
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):

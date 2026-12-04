@@ -57,12 +57,13 @@ def _extreme(monos, ratios, side: int) -> Mono:
     return best
 
 
-def _limit(x: Scale, ratios) -> Mono:
-    """The monomial ``x``'s normal form selects at the branches' own factors: the branch holding in the limit along the
-    move (max over groups of min)."""
+def limit(x: Scale, ratios) -> Mono:
+    """The monomial ``x``'s normal form selects at the branches' own factors at ``ratios``: the branch holding in the
+    limit along the move (max over groups of min)."""
     if isinstance(x, Mono):
         return x
-    return _extreme([_extreme(list(g), ratios, -1) for g in x.groups], ratios, 1)
+    exact = {axis: Fraction(value) for axis, value in ratios.items()}
+    return _extreme([_extreme(list(g), exact, -1) for g in x.groups], exact, 1)
 
 
 def _exact(x: Scale, monos, ratios, what: str) -> dict[str, Fraction]:
@@ -80,8 +81,8 @@ def interval(x: Scale, variants: tuple[Mono, ...], ratios, what: str) -> Rendere
     low, high = _extreme(monos, exact, -1), _extreme(monos, exact, 1)
     if _below(low, high, exact) == 0:
         return Rendered(low, low, high, (), True)
-    limit = _below(low, _limit(x, exact), exact) == 0
-    return Rendered(low, low, high, (SAFE_END,), limit)
+    limit_held = _below(low, limit(x, exact), exact) == 0
+    return Rendered(low, low, high, (SAFE_END,), limit_held)
 
 
 def _decay_product(wd: Scale, lr: Scale) -> Mono | None:
@@ -121,8 +122,8 @@ def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what:
 
 def why(r: Rendered, what: str) -> str:
     """What ``r`` executes, for a record: the safe end of its interval, and whether it is the limit's branch."""
-    limit = "" if r.limit else "; not the branch that holds in the limit along this move"
-    return f"{what} executed at {r.value}, the safe end of its interval [{r.low}, {r.high}]{limit}"
+    past = "" if r.limit else "; not the branch that holds in the limit along this move"
+    return f"{what} executed at {r.value}, the safe end of its interval [{r.low}, {r.high}]{past}"
 
 
 def count_gaps(d, op) -> tuple[Mono, ...]:
@@ -146,12 +147,12 @@ def _translation(derived: Scale, lr: Scale) -> Mono | None:
     return offset if len(ds) == len(ls) and {m + offset for m in ds} == set(ls) else None
 
 
-def count_variants(d, optimizer, name: str, rule) -> tuple[Mono, ...]:
+def count_variants(d, optimizer, name: str, rule, branch: Mono | None = None) -> tuple[Mono, ...]:
     """``rule``'s lr branches with the count each branch's constant rests on at its other term: per use, its update
     gain's parts (`rules.update_gains`, coherent and own) at its P_eff moved by each subset of its `count_gaps`, each
     lr branch moved against its own part's gain: the sign pair's (`finite_width.sign_branches` on the derivation's lr,
     `Optimizer.lr`, carried through the rule's schedule factor); a single branch, the part its whole gain is; else
-    every part, a superset whose safe end may lie below the tight one."""
+    every part, a superset whose safe end may lie below the tight one. ``branch``: that lr branch's variants only."""
     from . import finite_width
     from .rules import update_gains
     lr = rule.lr
@@ -178,7 +179,7 @@ def count_variants(d, optimizer, name: str, rule) -> tuple[Mono, ...]:
             moved = positions + sum(chosen, Mono())
             shifts = {kind: (None if part(kind, positions) is None else part(kind, moved) - part(kind, positions))
                       for kind in ("coherent", "own")}
-            for m in monomials(lr):
+            for m in (m for m in monomials(lr) if branch in (None, m)):
                 if pair is not None:
                     kinds = ("coherent",) if m == pair[0] else ("own",)
                 elif isinstance(lr, Mono) and len(whole) == 1:

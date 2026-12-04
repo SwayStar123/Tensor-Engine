@@ -46,15 +46,15 @@ from scipy import stats
 
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DECAY_STEP_STATIONARITY, DENSE_GRADIENT_SUPPORT,
-                          EXACT_CANCELLATION, FIRST_STEP_ALIGNMENT, SAFE_END, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
-                          Stated, Structure)
+                          EXACT_CANCELLATION, FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, PLACED, SAFE_END,
+                          SMALL_POLAR_RETRACTION, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw,
+                          GradientScale, SpectralProbe, Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .coefficient_interval import FIELDS, render, why as transfer_why
+from .coefficient_interval import FIELDS, count_variants, limit, render, why as transfer_why
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_mono, joint, mono_max, mono_min
@@ -545,7 +545,7 @@ class ConformanceCase:
     holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
     derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
     derivation, which `functools.cache` keeps) and its known engine misses (``misses``). ``kwargs`` go to
-    `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...), ``by_axis`` a run's own."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
@@ -553,11 +553,16 @@ class ConformanceCase:
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
     misses: tuple[Miss, ...] = ()
+    by_axis: tuple = ()                             # ((axis, ((key, value), ...)), ...): a run's own `kwargs`
+
+    def kwargs_for(self, axis: str) -> dict:
+        """The `conformance` arguments of the run along ``axis``: ``kwargs`` with its ``by_axis`` entries."""
+        return {**dict(self.kwargs), **dict(dict(self.by_axis).get(axis, ()))}
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
-        kwargs = dict(self.kwargs)
+        kwargs = self.kwargs_for(axis)
         step = kwargs.get("step", 1)
         if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
                 step, kwargs.get("positions", ONE), axis))):
@@ -1124,25 +1129,46 @@ def _executed_rules(rules: Mapping[str, Rule], ratios, at: float, opened: dict[t
     return out
 
 
-def _transfer_spread(d: Derivation, transfers: Mapping[tuple[str, str], Mapping], ratios: Sequence[float],
-                     x: np.ndarray, steps: int) -> dict[tuple[str, str], tuple[float, float]]:
-    """Per row a safe-end lr reaches (`_rows_reached`; past step 1, as predicted), its slope's shift range: the lr
-    executed sits below the derived one by a log-factor in [-a_i, 0] at each build (``ratios``, fitted at ``x``; a_i
-    its interval's log width there, `_executed_rules`), and a row moves by at most that log-factor (an update is at most
-    linear in its lr, a change's max over contributions no more), so a least-squares slope (weights w_i) shifts within
-    [-sum_{w>0} w a, -sum_{w<0} w a]; past step 1 at leading order (`SAFE_END`). A safe-end eps leaves its rows
-    determined (the undamped side), and a decay keeps lr wd: neither shifts a row."""
+def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimizer, axis: str,
+                     transfers: Mapping[tuple[str, str], Mapping], ratios: Sequence[float], x: np.ndarray,
+                     steps: int) -> dict[tuple[str, str], tuple[float, float, tuple[Stated, ...]]]:
+    """Per row a safe-end lr reaches (`_rows_reached`; past step 1, as predicted), its slope's shift range and what it
+    rests on. At each build (``ratios``, fitted at ``x``) the lr executed sits below the one that holds by a log-factor
+    in [lo_i, hi_i], and a row moves by at most that log-factor (an update is at most linear in its lr, a change's max
+    over contributions no more), so a least-squares slope (weights w_i) shifts within [sum w lo|hi, sum w hi|lo] (the
+    end by the weight's sign); past step 1 at leading order. [lo_i, hi_i] is [-a_i, 0], a_i its interval's log width
+    (`SAFE_END`), unless at step 1 a declared P_eff places every build on one side of its sign-coherence crossover
+    (`finite_width.placed`): then the log-factors to that branch, its count variants and the limit's branch (the rows'
+    exponents are derived at the limit's lr; an update row reads the lr alone), `PLACED` with the declaration's. A
+    safe-end eps leaves its rows determined (the undamped side), and a decay keeps lr wd: neither shifts a row."""
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    widths: dict[tuple[str, str], np.ndarray] = {}
+    shifts: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, tuple[Stated, ...]]] = {}
     for (name, coefficient), found in transfers.items():
         if coefficient != "lr":
             continue
-        a = np.array([math.log(high / low) for low, high in (found[r][1].bounds(found[r][0]) if r in found else (1, 1)
-                                                             for r in ratios)])
+        rule = rules[name]
+        place = finite_width.placed(d, name, rule.lr, axis, ratios) if steps == 1 else None
+        held = None if place is None else (place[0], *count_variants(d, optimizer, name, rule, place[0]))
+        ends = []
+        for r in ratios:
+            at, rendered = found.get(r, (None, None))
+            if rendered is None:
+                ends.append((0.0, 0.0))
+                continue
+            # placed: the branch that holds there and its count variants, or the limit's, which the rows derive at
+            values = [float(m.value(at)) for m in (*held, limit(rule.lr, at))] if held else ()
+            low, high = (min(values), max(values)) if values else rendered.bounds(at)
+            executed = float(rendered.value.value(at))
+            ends.append((math.log(executed / high), math.log(executed / low)))
+        lo, hi = map(np.array, zip(*ends))
+        stated = (SAFE_END,) if place is None else (PLACED, *place[1])
         for row in _rows_reached(d, {name: ""}, steps > 1):
             if row[0] != "decay":
-                widths[row] = np.maximum(widths.get(row, 0.0), a)
-    return {row: (-float(weights.clip(min=0) @ a), float(-weights.clip(max=0) @ a)) for row, a in widths.items()}
+                was = shifts.get(row, (lo, hi, ()))
+                shifts[row] = np.minimum(was[0], lo), np.maximum(was[1], hi), tuple(dict.fromkeys(was[2] + stated))
+    up, down = weights.clip(min=0), weights.clip(max=0)
+    return {row: (float(up @ lo + down @ hi), float(up @ hi + down @ lo), stated)
+            for row, (lo, hi, stated) in shifts.items()}
 
 
 def _transfer_notes(transfers: Mapping[tuple[str, str], Mapping]) -> Mapping[tuple[str, str], str]:
@@ -1306,7 +1332,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None,
             step: int | tuple[int, ...] = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
-            nulls: NullCheck | Mapping[int, NullCheck | None] | None = None
+            nulls: NullCheck | Mapping[int, NullCheck | None] | None = None,
+            declared: Callable[[Derivation], Mapping] | None = None
             ) -> tuple[Derivation, dict, dict, Executed] | dict[int, tuple[Derivation, dict, dict, Executed]]:
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`), or {step: that} for a
@@ -1332,7 +1359,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix inputs at every
     size and seed; mismatched or uncountable executed uses raise. ``nulls``: an earlier measurement's null check
     (`Executed.nulls`) at these arguments but its seeds ({step: one} with a tuple ``step``), whose float64 re-measure
-    stands for this one's if it left out the same blocks (`NullCheck.seeds` states its coverage)."""
+    stands for this one's if it left out the same blocks (`NullCheck.seeds` states its coverage). ``declared``: the
+    P_eff a test declares for its own builds' sign reads, from the derivation (e.g. `finite_width.counted`), declared
+    at the sign limit (`finite_width.declare`, damping 0): it places a safe-end lr's builds on a side of its crossover
+    (`_transfer_spread`), never a coefficient."""
     one_step = not isinstance(step, tuple)
     steps = (step,) if one_step else step
     if not steps or any(isinstance(s, bool) or not isinstance(s, int) or s < 1 for s in steps) \
@@ -1366,6 +1396,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if derivation is None:
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
+    if declared is not None and derivation is None:
+        d = finite_width.declare(d, optimizer, declared(d), damping=0.0)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = {s: optimizer if first_step_rows(s, positions, axis) else None for s in steps}
 
@@ -1591,7 +1623,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             MappingProxyType(unread[s]), _alignment_by_ratio(alignment[s], ratios), row_keyed=frozenset(keyed[s]),
             lost=MappingProxyType(dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)),
             transfers=_transfer_notes(transfers),
-            spread=MappingProxyType(_transfer_spread(d, transfers, ratios, x, s)),
+            spread=MappingProxyType(_transfer_spread(d, rules, optimizer, axis, transfers, ratios, x, s)),
             optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
             probed=stepped, probed_first=first[s], earliest=earliest[s],
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
@@ -1904,8 +1936,9 @@ class Executed:
     probed_first: Optimizer | None = None
     # (class, coefficient) -> how its step coefficient executed at its interval's safe end (`coefficient_interval.why`)
     transfers: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
-    # per row a safe-end lr reaches, its slope's shift range (`_transfer_spread`, `Check.spread`)
-    spread: Mapping[tuple[str, str], tuple[float, float]] = field(default_factory=lambda: MappingProxyType({}))
+    # per row a safe-end lr reaches, its slope's shift range and what it rests on (`_transfer_spread`, `Check.spread`)
+    spread: Mapping[tuple[str, str], tuple[float, float, tuple[Stated, ...]]] = field(
+        default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
     lost: Mapping[tuple[str, str], Unresolved] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -2500,9 +2533,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
     checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
-    # a row a safe-end lr reached reads against its interval, with that statement (`_transfer_spread`)
-    return [replace(c, spread=spread, stated=tuple(dict.fromkeys(c.stated + (SAFE_END,))))
-            if isinstance(c, Check) and (spread := executed.spread.get((c.quantity, c.name))) else c
+    # a row a safe-end lr reached reads against its shift, with what that rests on (`_transfer_spread`)
+    return [replace(c, spread=found[:2], stated=tuple(dict.fromkeys(c.stated + found[2])))
+            if isinstance(c, Check) and (found := executed.spread.get((c.quantity, c.name))) else c
             for c in checks]
 
 
@@ -3247,7 +3280,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
                           transfers=_transfer_notes(transfers),
-                          spread=MappingProxyType(_transfer_spread(d, transfers, ratios, x, steps)),
+                          spread=MappingProxyType(_transfer_spread(d, rules, optimizer, axis, transfers, ratios, x,
+                                                                   steps)),
                           lost=MappingProxyType(dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF))),
             unchecked, signal, unverified), residues
 

@@ -10,7 +10,10 @@ lr also rests on P_eff = 1 + n q, whose tokens per expert move within [1/e, 1] a
 branch (lr ∝ P_eff^1/2) moves within [e^-1/2, 1], yet it rendered 1. lr and eps now render at the smallest factor
 (`coefficient_interval`, count variants in `Rule.lr_variants`); a step-stationary decay follows the lr; groups carry
 the interval and `SAFE_END`; `strict=True` refuses. Validation reads lr-reached rows against the interval
-(`Check.spread`). The declared-branch path is deleted: a declared count places gate crossovers only. Known miss
+(`Check.spread`), or, where a declared P_eff places every build on one side of the sign meeting, at that branch
+(`finite_width.placed`, stating the declaration): a count sets no coefficient. That interval is as wide as a half-power
+fault, so the route case's width run declares its builds' counts at 16 positions per step (each read past its meeting)
+to keep its `delta` +1/2 fault caught; its experts runs miss it, as on master. Known miss
 `route/experts/delta` (Adam +0.27) is explained: executed at e^-1/2 it measures -0.22, inside [-0.5, 0]. For `q_out`
 eps (a max) the safe end is not the width limit's branch.
 

@@ -1422,6 +1422,13 @@ SAFE_END = Stated(
     "Validation reads the rows such an lr reaches against its interval: exact at the first step (an update is at most "
     "linear in its lr), leading order past it.")
 
+PLACED = Stated(
+    "builds placed by a declared P_eff",
+    "At step 1 a declared P_eff (`finite_width.declare`) places every build of a measurement on one side of its "
+    "parameter's sign-coherence crossover (`finite_width.placed`): the rows its safe-end lr reaches read at the branch "
+    "that holds there (or the limit's, which the rows' exponents derive at), not across its interval. It places a "
+    "measurement only, never a coefficient, and rests on the declaration's statements.")
+
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
     "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "
