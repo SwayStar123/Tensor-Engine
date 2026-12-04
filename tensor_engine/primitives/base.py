@@ -653,8 +653,8 @@ class Primitive:
         return ()
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
-        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
-        a change also reaches it another way (a repeated block's feedback)."""
+        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises (read only where it states
+        some): the op's inputs, unless a change also reaches it another way (a repeated block's feedback)."""
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,

@@ -104,8 +104,9 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exa
 from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
-from .counts import absolute, layout_lead, position_counts
+from .counts import absolute, is_batch_axis, layout_lead, position_counts
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
+from .lipschitz import layout_of
 from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -4129,8 +4130,10 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
     upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a
     refusal names the parameters it concerns)."""
     for op in d.graph.ops:
+        if not (premises := primitives.of(op).upstream_stated(op, d, optimizer)):
+            continue
         names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
-        for premise in primitives.of(op).upstream_stated(op, d, optimizer):
+        for premise in premises:
             if isinstance(premise, NotDerived):
                 d.issues.append(premise)
                 continue
@@ -4406,11 +4409,23 @@ def _one_position(t) -> bool:
     return entries is not None and all(isinstance(e, int) and not isinstance(e, bool) and e == 1 for e in entries[1:])
 
 
+def _canonical(t) -> bool:
+    """Whether ``t`` executes in its canonical layout (`layout_of`): the example axis first and its dims trailing in
+    order, where the executor's broadcasting aligns a parameter with them (a permute moves them off it)."""
+    layout = layout_of(t)
+    return layout is not None and is_batch_axis(layout[0]) and tuple(layout[len(layout) - len(t.dims):]) == t.dims
+
+
 def _one_use(op, graph: Graph, readers: int) -> bool:
-    """Whether ``op`` is its parameter's only use (``readers``: the ops reading it) and copies it nowhere: each input axis
-    is linked, through `Primitive.axis_links`' groups, to a parameter axis (an axis linked to none applies the
-    parameter along it, a fixed or growing count alike, `Graph._parameter_uses`), and a traced use count
-    (`Graph.base_uses`), where recorded, is one. Undeclared links: not certified."""
+    """Whether ``op`` applies each stored entry of its parameter once per position, certified from what executes: the
+    parameter's only reader (``readers``; untied, a traced use count `Graph.base_uses` of one), used as stored (no
+    `parameter_map`: an expand or view can alias one stored entry at several used ones), every tensor of the site
+    `_canonical`, and each axis of its inputs and output linked through `Primitive.axis_links`' groups, taken
+    transitively, to a parameter axis of the same dim (an axis linked to none applies the parameter along it,
+    `Graph._parameter_uses`). Anything else, undeclared links included: not certified."""
+    if (readers != 1 or op.param.tied or graph.base_uses.get(op.output.name, 1) != 1 or "parameter_map" in op.attrs
+            or not all(map(_canonical, (*op.inputs, op.output)))):
+        return False
     try:
         groups = primitives.of(op).axis_links(op)
     except DerivationError:
@@ -4420,9 +4435,9 @@ def _one_use(op, graph: Graph, readers: int) -> bool:
         merged = set(group).union(*(component.get(slot, ()) for slot in group))
         for slot in merged:
             component[slot] = merged
-    return (readers == 1 and graph.base_uses.get(op.output.name, 1) == 1
-            and all(any(s[0] == "param" for s in component.get(("in", i, k), ()))
-                    for i, t in enumerate(op.inputs) for k in range(len(t.dims))))
+    axes = [(("in", i, k), dim) for i, t in enumerate(op.inputs) for k, dim in enumerate(t.dims)]
+    return all(any(s[0] == "param" and getattr(op.param, s[1])[s[2]] == dim for s in component.get(slot, ()))
+               for slot, dim in axes + [(("out", k), dim) for k, dim in enumerate(op.output.dims)])
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:

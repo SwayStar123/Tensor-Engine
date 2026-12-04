@@ -1,6 +1,7 @@
 """Executed shape counts, scatter bounds and whole-tensor RMS guards."""
 import itertools
 import math
+from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
@@ -372,10 +373,11 @@ def test_slice_emptiness_below_its_settled_extent_matches_every_extent():
         index = slice(start, stop, step)
         settled = 1 + abs(start or 0) + abs(stop or 0)
         assert _empty_below(index, settled) == any(not range(n)[index] for n in range(1, settled)), index
-    graph = Graph(seq=Mono.of(width=1))
-    d = graph.dim("d", base_size=3)
-    far = graph.slice(graph.input("x", d, encoding="dense"), (d,), "far", position_index=(1, slice(None, 10**9)))
-    assert not effective_selection(far.producer).may_empty
+    for stop in (10**9, np.int64(2**63 - 1)):      # an np.int64 bound read as a Python int: no overflow
+        graph = Graph(seq=Mono.of(width=1))
+        d = graph.dim("d", base_size=3)
+        far = graph.slice(graph.input("x", d, encoding="dense"), (d,), "far", position_index=(1, slice(None, stop)))
+        assert not effective_selection(far.producer).may_empty
 
 
 def _trained_slice(index, base) -> Graph:
@@ -416,12 +418,24 @@ def test_rounded_feature_crop_at_the_reference_build_has_no_rms_rule():
     x = graph.input("x", source, encoding="dense")
     op = graph.slice(x, (target,), "cropped", select={0: (0, 0.5)}).producer
     shape = Shape({"source": 1, "target": 1}, {"width": 1}, {})
-    with pytest.raises(ValueError, match="feature crop selects no entries"):
-        GraphModel(graph, None, {}, shape)
-    model = GraphModel(graph, None, {}, Shape(shape.base, {"width": 2}, {}))
+    for ratio in (2, 1):         # ratio 2 keeps an entry, but the reference build's crop is empty
+        with pytest.raises(ValueError, match="feature crop selects no entries at the reference's extent 1"):
+            GraphModel(graph, None, {}, Shape(shape.base, {"width": ratio}, {}))
+    model = GraphModel(graph, None, {}, Shape({"source": 2, "target": 1}, {"width": 2}, {}))
     with pytest.raises(ValueError, match="cropped feature extents differ from the build"):
-        model.execute(op, [torch.ones(1, 1, 1)], 0)
+        model.execute(op, [torch.ones(1, 1, 2)], 0)
     _assert_selection_rms_undetermined(graph, op)
+
+
+def test_a_feature_crop_empty_only_at_the_reference_build_is_refused_at_every_ratio():
+    """[1/3, 2/3) of a width-scaled dim whose bases (2, then 1) only the Shape gives: ratio 2 keeps two entries, the
+    target's extent, but at ratio 1 both ends round to 1; the build is refused at either ratio."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("source", width=1), encoding="dense")
+    graph.slice(x, (graph.dim("target", width=1),), "cropped", select={0: (Fraction(1, 3), Fraction(2, 3))})
+    for ratio in (2, 1):
+        with pytest.raises(ValueError, match="feature crop selects no entries at the reference's extent 2"):
+            GraphModel(graph, None, {}, Shape({"source": 2, "target": 1}, {"width": ratio}, {}))
 
 
 @pytest.mark.parametrize("stop", [1, 2])

@@ -1186,6 +1186,28 @@ def test_a_lerp_weight_over_every_axis_at_one_position_is_one_use(weight):
     assert ["w" in carriers for carriers in _use_sum_carriers(g)] == [weight != "every axis"] * 3
 
 
+@pytest.mark.parametrize("site", ["canonical", "permuted", "expanded"])
+def test_one_use_is_read_from_the_executed_site(site):
+    """One position, d of extent 2, a weight over d: canonical, each feature reads its own stored entry, one use. A
+    (d, 1, batch) layout (as a permute leaves it) broadcasts the weight over the trailing batch axis, and an expanded
+    one-entry storage (the frontend's `ParameterMap` of ``w.expand(2)``) aliases both features to one entry: both apply
+    a stored entry twice per example and state the premise."""
+    from tensor_engine.frontend import ParameterMap
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", base_size=2)
+    a, b = (g.input(name, (d,), encoding="dense") for name in "ab")
+    for t in (a, b):
+        t.layout = (d, 1, "batch") if site == "permuted" else ("batch", 1, d)
+    if site == "expanded":
+        y = g.gain(a, "y", (d,), "w")
+        y.producer.attrs.update(parameter_map=ParameterMap(0.0, 1.0, lambda w: w.expand(2), (1,), False, (1,), (None,)),
+                                parameter_shape=(1,))
+    else:
+        y = g.lerp(a, b, "y", "w", dims=(d,))
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    assert ["w" in carriers for carriers in _use_sum_carriers(g)] == [site != "canonical"] * 3
+
+
 def _use_sum_carriers(g) -> list[set]:
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION

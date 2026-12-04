@@ -358,7 +358,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def premise_reach(self, op, graph):
         # the selection's backward reaches the parameters upstream, its value every coefficient downstream
-        return tuple(graph.downstream_tensors([op.output])) if self.upstream_stated(op, None, None) else ()
+        return tuple(graph.downstream_tensors([op.output]))
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
@@ -672,8 +672,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 dim = op.inputs[0].dims[k]
                 size = ctx.size(dim)
                 ctx.check_extent(op, f"cropped feature axis {k}", dim, size)
-                if _crop_count(size, lo, hi) <= 0:
-                    raise ValueError(f"{op.output.name}: feature crop selects no entries")
+                for build, extent in (("reference", ctx.base_size(dim)), ("build", size)):
+                    if _crop_count(extent, lo, hi) <= 0:
+                        raise ValueError(f"{op.output.name}: feature crop selects no entries at the {build}'s extent "
+                                         f"{extent}")
             axis, index = _selected(op)
             layout = op.inputs[0].physical_layout
             if ctx.guard_shape_counts and isinstance(index, slice) and layout is not None and _is_integer(axis):
@@ -938,6 +940,7 @@ def _empty_below(index: slice, settled: int) -> bool:
     """Whether ``index`` keeps no entries at some extent n < ``settled``: the clamped bounds' gap is linear in n
     between the breaks where n passes |start| or |stop|, so its least is at a break or an end."""
     ends = (abs(index.start or 0), abs(index.stop or 0))
+    # Python ints: the gap changes slope only where n passes |start| or |stop|, so a break, its neighbours or an end
     candidates = {1, settled - 1} | {end + delta for end in ends for delta in (-1, 0, 1)}
     return any(not range(n)[index] for n in candidates if 1 <= n < settled)
 
@@ -965,6 +968,7 @@ def _slice_extent(extent, index: slice) -> tuple | None:
     start, stop, step = index.start, index.stop, index.step
     if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
         return None
+    start, stop, step = (None if i is None else int(i) for i in (start, stop, step))     # np.int64 bounds overflow
     return ("slice", extent, start or None, stop, step)
 
 
@@ -975,6 +979,7 @@ def _selected_size(index, source: Mono, exact: int | None, extent):
     if isinstance(index, slice):
         if (count := _slice_extent(extent, index)) is None:
             return None
+        index = slice(*count[2:])                  # its bounds as Python ints
         if exact is not None:
             count = len(range(exact)[index])
             return (ONE, False, count, False) if count else None
