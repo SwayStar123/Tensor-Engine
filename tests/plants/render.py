@@ -78,7 +78,8 @@ def _clocked(rule_change: dict | None = None, **change):
     graph, rule = _ranged(HORIZON)
     rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
-            "optimizer": HORIZON, "graph": graph, "base_sizes": {"batch": 16, "tokens": 16384}} | change
+            "optimizer": HORIZON, "graph": graph, "base_sizes": {"batch": 16, "tokens": 16384},
+            "sizes": {"batch": 32, "tokens": 16384}} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
 
@@ -99,11 +100,11 @@ def _sided(base_betas: tuple[float, float] = (0.9, 0.99), batch: float = 2):
     graph, rule = _compared()
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                         {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=LION, graph=graph,
-                        base_betas=base_betas, base_sizes=SIDED_BASE)
+                        base_betas=base_betas, base_sizes=SIDED_BASE, sizes=SIDED_BASE | {"batch": 16 * batch})
 
 
-def _outside(batch: float = 2, base_sizes=SIDED_BASE):
-    return outside_checked(_compared()[1], base_sizes, {"batch": batch, "tokens": 1})
+def _outside(base_sizes=SIDED_BASE, sizes=SIDED_BASE | {"batch": 32}):
+    return outside_checked(_compared()[1], base_sizes, sizes)
 
 
 def _coupled(base_weight_decay: float):
@@ -111,7 +112,7 @@ def _coupled(base_weight_decay: float):
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                         {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=COUPLED, graph=graph,
                         base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99),
-                        base_sizes={"batch": 16, "tokens": 4096})
+                        base_sizes=SIDED_BASE, sizes={"batch": 32, "tokens": 8192})
 
 
 # a param_groups fault: (rule change, call change, what it raises)
@@ -122,9 +123,11 @@ GROUP_FAULTS = {
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
-    "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 0.25}}, DerivationError),
+    "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 0.25},
+                                     "sizes": {"batch": 64, "tokens": 4096}}, DerivationError),
     "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
-    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
+    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1},
+                                       "sizes": {"batch": 64, "tokens": 16384}}, DerivationError),
 }
 
 
@@ -276,9 +279,10 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
     "tensor_engine.torch_bridge:outside_checked": (
-        Plant(fault=lambda: _outside(8), clean=_outside),
-        Plant(fault=lambda: _outside(base_sizes={"batch": 128, "tokens": 4096}), clean=_outside),
-        Plant(fault=lambda: _outside(base_sizes={"tokens": 4096}), clean=_outside)),
+        Plant(fault=lambda: _outside(sizes={"batch": 128, "tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside({"batch": 128, "tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside({"tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside(sizes={"batch": 32}), clean=_outside)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (

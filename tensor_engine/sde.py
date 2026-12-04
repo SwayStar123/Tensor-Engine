@@ -533,13 +533,15 @@ class TrainingScale:
         """The noise each moment's A is compared with: the run's (a) and one step's (b)."""
         return tuple(SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=axis)[0] for axis in (tokens, batch))
 
-    def checked_ranges(self, *, batch: Mono = B, tokens: Mono = D) -> tuple[tuple[str, float, float], ...]:
-        """The stated ranges its sides are compared over (`_dominant`): those of the axes a stated A/sigma moves
-        along (either moment's); none where the transferred run's side is asserted."""
+    def checked_ranges(self, *, batch: Mono = B, tokens: Mono = D,
+                       require_first: bool = True) -> tuple[tuple[str, float, float], ...]:
+        """The stated ranges the sides `moments` requires are compared over (`_dominant`): those of the axes a stated
+        A/sigma moves along against the step's noise and, with ``require_first``, the run's; none where the transferred
+        run's side is asserted."""
         if self.mean_noise_ratio is None or self.transfer_asserted:
             return ()
-        moved = {axis for noise in self._noises(batch, tokens)
-                 for axis, power in (self.mean_gradient - noise).powers if power}
+        noises = self._noises(batch, tokens)[0 if require_first else 1:]
+        moved = {axis for noise in noises for axis, power in (self.mean_gradient - noise).powers if power}
         return tuple(stated for stated in self.axis_ranges if stated[0] in moved)
 
     def moments(self, *, batch: Mono = B, tokens: Mono = D,
@@ -1034,8 +1036,8 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     """(mean-dominated, premise, lift S1 / sqrt(S2), refusal) of a fixed filter's first moment, its mean S1 A against
     its noise sqrt(S2) sigma B^-1/2. The side is the noise's where the caller asserts it; the per-step side ``b``
     where the lift cannot move it (a dominant mean and S1 >= sqrt(S2), or the noise and S1 <= sqrt(S2)); else decided
-    exactly (`_filter_sums`) at the corners of stated ranges sweeping an axis the ratio moves on; else None, which
-    refuses a readout that reads it (``reads_side``). A DC gain that is not positive refuses every readout."""
+    exactly (`_filter_sums`) at the corners of the stated ranges; else None, which refuses a readout that reads it
+    (``reads_side``). A DC gain that is not positive refuses every readout."""
     asserted = "the caller asserts A/sigma below it on the base and transferred runs (`TrainingScale.noise_dominated`)"
     per_step_mean = b is not None and b != step_noise
     sums = _filter_sums(data, betas)
@@ -1086,13 +1088,11 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     else:
         side, error = scale._dominant("filtered first moment", step_noise, factors)
         mean = None if error else side == scale.mean_gradient
-        decided = (f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at the corners of the stated "
-                   "ranges only (an axis with a one-point range is held there: no transfer along it is checked); "
-                   "a build outside them is refused at render (`torch_bridge.param_groups`)")
-        if not error and not any(low < high and moves.get(axis) for axis, low, high in scale.axis_ranges):
-            mean, error = None, ("filtered first moment: its side is checked at one point only (every range its "
-                                 "A/sigma moves along is one point); state the ranges the transfer covers "
-                                 "(`axis_ranges`) or assert the noise side (`TrainingScale.noise_dominated`, no ratio)")
+        over = ("the one point of the stated ranges; the transferred run's side is asserted (`transfer_asserted`)"
+                if scale.transfer_asserted else
+                "the corners of the stated ranges only (a range of one point is that build alone); a build outside "
+                "them is refused at render (`torch_bridge.param_groups`)")
+        decided = f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at {over}"
     return mean, Stated(FILTERED_DOMINANCE, f"{threshold}; {decided}."), lift, error if reads_side else None
 
 
@@ -1127,9 +1127,9 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     if grade.first or grade.second:
         return (), f"transform {name}: its readout of grade {grade} is not bounded (degree 0)"
     if data.transform.spectral and data.rank_capped:
-        return (), (f"transform {name}: its spectral step's cap binds its counted gradient rank (any cap where no "
-                    "geometry is read), and its readout's susceptibility certificate reads Gaussian innovations "
-                    "nondegenerate over the entries")
+        return (), (f"transform {name}: its spectral step's cap binds its counted gradient rank, along an axis or at "
+                    "the base build (any cap where the base counts are not read), and its readout's susceptibility "
+                    "certificate reads Gaussian innovations nondegenerate over the entries")
     spectral = (SPECTRAL_MEAN_INSIDE_NOISE,) if data.transform.spectral else ()
     monotonicity = data.monotonicity
     ball = None
@@ -1217,8 +1217,9 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
 
 def base_betas_record(betas: tuple[float, float]) -> Decided:
     """A schedule derived at base ``betas`` (`parameter_schedules`), which `torch_bridge.param_groups` requires its
-    base betas to match."""
-    return Decided(BASE_BETAS_READ.name, Decision.DERIVED, f"derived at base betas {betas[0]}, {betas[1]}")
+    base betas to equal as numbers (0 and 0.0 alike)."""
+    first, second = (float(beta) for beta in betas)      # boundary: float — equal numbers print alike
+    return Decided(BASE_BETAS_READ.name, Decision.DERIVED, f"derived at base betas {first}, {second}")
 
 
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
@@ -1288,8 +1289,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                                   ("displacement", scale.displacement))})
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
-    a, b, dominance, moment_error = scale.moments(
-        batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
+    require_first = memory is not MemoryClass.FIXED       # a fixed clock reads its filtered first moment's side
+    a, b, dominance, moment_error = scale.moments(batch=batch, tokens=tokens, require_first=require_first)
     # off the family no derived response holds (the docstring), so that is the reason over any dominance or joint-scaling
     # one; a declared response is the user's own, and the user's explicit undetermined statements below win
     off_family = not declared_response and not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon)
@@ -1646,7 +1647,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              step_diffusion=step_diffusion,
                              assumes=tuple(assumptions), decided=tuple(decided),
-                             checked_ranges=scale.checked_ranges(batch=batch, tokens=tokens),
+                             checked_ranges=scale.checked_ranges(batch=batch, tokens=tokens,
+                                                                 require_first=require_first),
                              response_source=response_source, corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"

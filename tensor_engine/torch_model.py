@@ -613,18 +613,19 @@ class GraphModel(torch.nn.Module):
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
                  base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
-                 stock: bool = False, base_sizes: Mapping[str, float] | None = None) -> list[dict]:
+                 stock: bool = False, base_sizes: Mapping[str, float] | None = None,
+                 sizes: Mapping[str, float] | None = None) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``), for
     `torch_optim.EngineOptimizer` with an engine ``optimizer`` descriptor or a torch.optim class (``stock``). Every
     coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
     sizes past a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it) or outside
-    the ranges a side was compared over (``base_sizes``, as it reads them)."""
+    the ranges a side was compared over (``base_sizes`` and ``sizes``, as it reads them)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock,
-                               base_sizes=base_sizes)
+                               base_sizes=base_sizes, sizes=sizes)
 
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,

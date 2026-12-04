@@ -485,7 +485,7 @@ class TransformRuleData:
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
     invariant_descent: InvariantDescent | None = None    # its step's map's (`Transform.invariant_descent`)
-    rank_capped: bool = False    # its cap binds its counted gradient rank (any cap where no geometry was read)
+    rank_capped: bool = False    # its cap leaves its counted rank below its read fans (`cap_binds`)
 
     def __post_init__(self):
         if self.damping is not None:
@@ -2075,11 +2075,20 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
 
 
 def cap_binds(transform: Transform, geometry: ParamGeometry | None) -> bool:
-    """Whether ``transform``'s cap (a declared rank, or the counted one a rank "auto" resolved to) is below its read
-    fans on some ray: any cap where ``geometry`` is not given."""
+    """Whether ``transform``'s cap (a declared rank, or the counted one a rank "auto" resolved to) leaves its counted
+    rank below its read fans, on some ray or at the base build (`read_rank`'s counts): any cap where ``geometry`` or
+    its base counts (`counts_declared`) are not given or not read."""
     if transform.cap is None:
         return False
-    return geometry is None or not geometry.read_fan_in.min(geometry.fan_out).le(_cap_size(transform.cap))
+    if geometry is None or not counts_declared(geometry):
+        return True
+    try:
+        counted = read_rank(geometry, None)
+    except DerivationError:
+        return True
+    fans = geometry.read_fan_in.min(geometry.fan_out)
+    return (not fans.le(_cap_size(transform.cap)) or not fans.le(counted.size)
+            or counted.base < min(geometry.base_read_fan_in, geometry.base_fan_out))
 
 
 def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bool = False) -> None:

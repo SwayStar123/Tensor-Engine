@@ -442,7 +442,7 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
-                run: DecayRun | None) -> tuple[dict, dict]:
+                run: DecayRun | None, base_betas: tuple[float, float] | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -469,7 +469,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run, base_betas=base_betas)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -528,7 +528,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius, run)
+            derivation, rules, optimizer, gauge, training, decay_radius, run, base_betas)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}

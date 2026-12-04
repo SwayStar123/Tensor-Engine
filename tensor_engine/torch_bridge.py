@@ -27,17 +27,17 @@ from .roles import stream_sides
 from .errors import DerivationError, UnsupportedMeasurementError
 
 
-def outside_checked(rule: Rule, base_sizes: Mapping[str, float], ratios: Mapping[str, float]) -> str | None:
-    """Why a build at ``ratios`` to a base build of sizes ``base_sizes`` is not one ``rule``'s sides were compared at
-    (`Rule.checked_ranges`): a size not given, or the base build or the build outside a range."""
+def outside_checked(rule: Rule, base_sizes: Mapping[str, float], sizes: Mapping[str, float]) -> str | None:
+    """Why a build of sizes ``sizes`` from a base build of sizes ``base_sizes`` is not one ``rule``'s sides were
+    compared at (`Rule.checked_ranges`): a size not given, or the base build or the build outside a range. The sizes
+    are compared as given: no ratio is multiplied back."""
     for axis, low, high in rule.checked_ranges:
         compared = f"its side was compared over {axis} in [{low:g}, {high:g}] only"
-        if axis not in base_sizes or axis not in ratios:
-            return f"{compared}, and the base build's {axis} (`base_sizes`) or the build's ratio to it is not given"
-        base = Fraction(base_sizes[axis])
-        for what, size in (("base build", base), ("build", base * Fraction(ratios[axis]))):
-            if not low <= size <= high:
-                return f"{compared}, and the {what}'s {axis} is {size}"
+        for what, given, built in (("base build", "base_sizes", base_sizes), ("build", "sizes", sizes)):
+            if axis not in built:
+                return f"{compared}, and the {what}'s {axis} (`{given}`) is not given"
+            if not low <= built[axis] <= high:
+                return f"{compared}, and the {what}'s {axis} is {built[axis]}"
     return None
 
 
@@ -51,7 +51,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
                  branch_reference: Mapping[str, float] | None = None, stock: bool = False,
-                 base_sizes: Mapping[str, float] | None = None) -> list[dict]:
+                 base_sizes: Mapping[str, float] | None = None,
+                 sizes: Mapping[str, float] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
@@ -83,9 +84,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
-    ``branch_reference``: the base values' build over it (default: the base build itself). ``base_sizes``: the
-    sizes the base values hold at, in the units of the `TrainingScale.axis_ranges` a rule's side was compared over
-    (`Rule.checked_ranges`): the base build and the build at ``ratios`` must both lie in them.
+    ``branch_reference``: the base values' build over it (default: the base build itself). ``base_sizes``, ``sizes``:
+    the sizes the base values hold at and those of the build ``ratios`` describes, in the units of the
+    `TrainingScale.axis_ranges` a rule's side was compared over (`Rule.checked_ranges`): both must lie in them.
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
@@ -141,7 +142,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         read_at = base_betas_record(tuple(base_betas))
         if other := [o for o in rule.decided if o.name == read_at.name and o != read_at]:
             raise ValueError(f"{name}: its rule was {other[0].reason}, not at the groups' base_betas {base_betas}")
-        if (why := outside_checked(rule, base_sizes or {}, ratios)) is not None:
+        if (why := outside_checked(rule, base_sizes or {}, sizes or {})) is not None:
             raise DerivationError(f"{name}: {why}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:

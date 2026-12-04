@@ -137,13 +137,11 @@ class Quadratic:
         monomial; ``base_relative``: the reading the docs leave open (ranges over the base, the base point's ratio)."""
         mean = self.curvature_scaling + self.offset_scaling        # the mean gradient H (x - x*)
         unit = base if base_relative else Condition(1, 1)
-        def point(c):
-            return {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
-
-        ranges = tuple((axis, min(point(c)[axis] for c in conditions), max(point(c)[axis] for c in conditions))
+        points = [sizes(c, unit) for c in conditions]
+        ranges = tuple((axis, min(point[axis] for point in points), max(point[axis] for point in points))
                        for axis in ("batch", "tokens"))
         return TrainingScale(mean, displacement=self.offset_scaling, axis_ranges=ranges,
-                             mean_noise_ratio=self.ratio / mean.value(point(base)),
+                             mean_noise_ratio=self.ratio / mean.value(sizes(base, unit)),
                              innovations=Innovations.GAUSSIAN if self.law == "gaussian" else None)
 
 
@@ -152,8 +150,13 @@ def warm_steps(quad: Quadratic, betas) -> int:
     return math.ceil(WARM_MEMORIES / (1 - max(betas))) if quad.warm else 0
 
 
+def sizes(condition: Condition, unit: Condition) -> dict[str, float]:
+    """``condition``'s batch and tokens in units of ``unit``: what `Quadratic.training`'s ranges are stated in."""
+    return {"batch": condition.batch / unit.batch, "tokens": condition.tokens / unit.tokens}
+
+
 def ratios(condition: Condition, base: Condition) -> dict[str, float]:
-    return {"width": 1.0, "batch": condition.batch / base.batch, "tokens": condition.tokens / base.tokens}
+    return {"width": 1.0, **sizes(condition, base)}
 
 
 @dataclass(frozen=True)
@@ -192,7 +195,7 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
                                               ratios(condition, base), {}))
     unit = base if base_relative else Condition(1, 1)
     groups = param_groups(model, 1.0, base_eps, optimizer=chain, base_betas=betas,
-                          base_sizes={"batch": base.batch / unit.batch, "tokens": base.tokens / unit.tokens})
+                          base_sizes=sizes(base, unit), sizes=sizes(condition, unit))
     group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
     for quantity, extra in (mutant or {}).items():
         group = _scaled(group, quantity, extra.value(ratios(condition, base)))

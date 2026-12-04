@@ -7,13 +7,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 A fixed filter's readout sees R = sum_k h_k g_(t-k): mean S1 A, noise sqrt(S2) sigma_B (Muon's Nesterov filter at
 0.95: S1 = 20, S2 = 12.16, lift 5.74, so mean-dominated above A/sigma = 0.174). Master compared per step and refused
-both sides for Muon. A side is emitted only where decided (`sde._filtered_side`): exactly at the corners of stated
-ranges sweeping an axis the ratio moves on; the per-step side where the lift cannot move it (nonnegative taps give S1
->= sqrt(S2)); or the caller's assertion (`noise_dominated()`). Else it is refused: a side checked at one point, and a
-filter reading betas (Lion) without them (`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`).
-The ranges a side was compared over are absolute sizes, kept on the rule and enforced at render (base size x ratio,
-`torch_bridge.outside_checked`, every optimizer; ranges of one point render that build only). `noise_dominated` with a
-ratio checks the base and asserts the transfer (`transfer_asserted`): no range.
+both sides for Muon. A side is emitted only where decided (`sde._filtered_side`): exactly at the corners of the
+stated ranges; the per-step side where the lift cannot move it (nonnegative taps give S1 >= sqrt(S2)); or the
+caller's assertion (`noise_dominated()`). Else it is refused, as is a filter reading betas (Lion) without them
+(`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`). The ranges of the comparisons a rule
+uses are absolute sizes, kept on it and enforced at render on the build's own sizes (`torch_bridge.outside_checked`,
+every optimizer), so a side compared at one point renders that build only. `noise_dominated` with a ratio checks the
+base and asserts the transfer (`transfer_asserted`): no range.
 - **Noise side.** A step that is a function of R alone, equivariant under an absolutely irreducible orthogonal group
   and positive along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian
   innovations (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided
@@ -24,7 +24,8 @@ ratio checks the base and asserts the transfer (`transfer_asserted`): no range.
   the entrywise threshold's order only at full rank with comparable singular values. Above it the spike saturates
   (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated on
   both spectral certificates, not decided: the mean's rank is not read.
-- **Rank-deficient noise is refused.** A transform whose cap binds its read fans (any cap without a geometry) has no
+- **Rank-deficient noise is refused.** A transform whose counted rank is below its read fans, along an axis or at
+  the base build (any cap whose base counts are not read), has no
   Gaussian law nondegenerate over the entries: under rank-8 noise at 128x128 a sub-threshold spike responds at 21x /
   23x chi through the shipped quintic / polar (it meets no noise outside the noise's span). Both certificates refuse
   it (`sde._readout_certificate`); the mean side reads no noise law and stays.

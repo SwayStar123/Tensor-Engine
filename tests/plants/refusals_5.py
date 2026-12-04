@@ -238,7 +238,7 @@ def _hand():
 def _provenance(extra=()):
     d, rules = _hand()
     return rules_data._provenance(d, rules | {name: rules["in"] for name in extra}, ADAM, MultiplierFree(), None,
-                                  DecayRadius.UPDATE, None)
+                                  DecayRadius.UPDATE, None, None)
 
 
 def _invalid_certificate(*args, **kwargs):

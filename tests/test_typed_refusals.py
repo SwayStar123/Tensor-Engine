@@ -350,7 +350,7 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
         param_groups({"W_h1": nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                      {"width": 1, "batch": 200, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
                      base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0,
-                     base_sizes={"batch": 16, "tokens": 4096})
+                     base_sizes={"batch": 16, "tokens": 4096}, sizes={"batch": 3200, "tokens": 12288})
 
 
 def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):

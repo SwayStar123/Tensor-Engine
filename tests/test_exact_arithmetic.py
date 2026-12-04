@@ -336,7 +336,7 @@ def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.floa
     model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": 32, "out": 8},
                                               {"width": width, "tokens": 1, "batch": 1}, {})).to(dtype)
     groups = param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_weight_decay=weight_decay, base_betas=BETAS,
-                          base_sizes={"batch": 16, "tokens": 4096})
+                          base_sizes={"batch": 16, "tokens": 4096}, sizes={"batch": 16, "tokens": 4096})
     (W,) = [p for name, p in model.named_parameters() if name.split(".")[-1].split("__")[0] == "first"]
     (group,) = [g for g in groups if g["params"][0] is W]
     before = W.detach().clone()

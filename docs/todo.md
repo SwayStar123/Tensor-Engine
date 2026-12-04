@@ -214,8 +214,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - a spectral readout's side: a mean of rank r << min(m, n) leaves the noise spectrum at A_f / sigma_f =
       sqrt(r) (m n)^-1/4, below the entrywise threshold the engine compares (stated; executed control). Derive it
       from the counted gradient rank and the shape;
-    - a spectral step's capped rank: refused on the noise side where the cap binds the read fans (rank-deficient
-      noise, findings 2026-12-01; any cap where `schedule` gets no geometry). Derive that regime's rule;
+    - a spectral step's capped rank: refused on the noise side where the counted rank is below the read fans,
+      along an axis or at the base (rank-deficient noise, findings 2026-12-01; any cap whose base counts are not
+      read). Derive that regime's rule, and state a declared cap's full rank where the counts are not declared;
     - the crossover (no single power between the sides) and a margin on the side (drift efficiency moves 1.35x over
       filtered ratios 1 .. 8);
     - the mean side's optimum is a cusp: its slope is a listed miss (`tests/known_misses.py`; at fixed tokens 0.08 /
