@@ -313,7 +313,7 @@ unembed        vocab x d_model         1           n^-1                        n
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 70, act_bounded_forward 70, act_lipschitz 70, adam_damping 70, adam_step_bound 70, equicorrelated_sum 70, gain_param_gradient 70, linear_backward_random 70, linear_init_forward 70, linear_lookup_rows 70, mul_backward 70, mul_delta 70, propagation_split 70, rms_norm_backward 70, route_flip 70, route_forward 70, route_normalizer 70, route_weight_change 70, route_weights_split 70, routed_effective_positions 70, sign_update_coherence 70, sparse_aligned_sum 70, weight_decay_equilibrium 70
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
@@ -334,7 +334,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                    lr                                                                                   eps                               wd                                                                                   1-beta1  1-beta2
@@ -354,7 +354,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                    lr                                                               eps                               wd                                                 1-beta1  1-beta2
@@ -374,7 +374,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param          shape                   multiplier                  init std  lr                                  eps                                         wd                                  1-beta1  1-beta2
@@ -394,7 +394,7 @@ unembed        vocab x d_model         n^-1                        1         1  
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                                                                  1-beta1  1-beta2
@@ -414,7 +414,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                                                                  1-beta1  1-beta2
@@ -434,7 +434,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                  init std  lr                                              eps                                   wd                                  1-beta1  1-beta2
@@ -454,7 +454,7 @@ unembed        vocab x d_model         n^-1                        1         B D
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 === moe / muon / default
   param embed: sigma=1 mu=1 grad=max(min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1), n^-1) struct=flat
@@ -1048,7 +1048,7 @@ unembed        vocab x d_model         1           n^-1                        n
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 62, act_bounded_forward 62, act_lipschitz 62, adam_damping 62, adam_step_bound 62, equicorrelated_sum 62, gain_param_gradient 62, linear_backward_random 62, linear_init_forward 62, linear_lookup_rows 62, mul_backward 62, mul_delta 62, propagation_split 62, rms_norm_backward 62, route_flip 62, route_forward 62, route_normalizer 62, route_weight_change 62, route_weights_split 62, routed_effective_positions 62, sign_update_coherence 62, sparse_aligned_sum 62, weight_decay_equilibrium 62
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
@@ -1069,7 +1069,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                    lr                                                                                   eps                               wd                1-beta1  1-beta2
@@ -1089,7 +1089,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                    lr                                                               eps                               wd  1-beta1  1-beta2
@@ -1109,7 +1109,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param          shape                   multiplier                  init std  lr                                  eps                                         wd  1-beta1  1-beta2
@@ -1129,7 +1129,7 @@ unembed        vocab x d_model         n^-1                        1         1  
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                1-beta1  1-beta2
@@ -1149,7 +1149,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                1-beta1  1-beta2
@@ -1169,7 +1169,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                  init std  lr                                              eps                                   wd  1-beta1  1-beta2
@@ -1189,7 +1189,7 @@ unembed        vocab x d_model         n^-1                        1         B D
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 === moe / sgd / init_grads
   param embed: sigma=1 mu=1 grad=n^(-1/2) struct=aligned
@@ -1497,7 +1497,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    n
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 70, act_bounded_forward 70, act_lipschitz 70, adam_damping 70, adam_step_bound 70, equicorrelated_sum 70, gain_param_gradient 70, linear_backward_random 70, linear_init_forward 70, linear_lookup_rows 70, mul_backward 70, mul_delta 70, rms_norm_backward 70, route_flip 70, route_forward 70, route_normalizer 70, route_weight_change 70, route_weights_split 70, routed_effective_positions 70, sign_update_coherence 70, sparse_aligned_sum 70, weight_decay_equilibrium 70
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
@@ -1517,7 +1517,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                    lr                                                                                   eps                                   wd                                                                                   1-beta1  1-beta2
@@ -1536,7 +1536,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                    lr                                                               eps                                   wd                                                 1-beta1  1-beta2
@@ -1555,7 +1555,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param          shape                   multiplier                  init std  lr                                  eps                                     wd                                  1-beta1  1-beta2
@@ -1574,7 +1574,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         n^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                               wd                                                                  1-beta1  1-beta2
@@ -1593,7 +1593,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                               wd                                                                  1-beta1  1-beta2
@@ -1612,7 +1612,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                  init std  lr                                              eps                               wd                                  1-beta1  1-beta2
@@ -1631,7 +1631,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B D
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 === moe / muon / init_grads
   param embed: sigma=1 mu=1 grad=n^(-1/2) struct=flat
@@ -2208,7 +2208,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    n
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 62, act_bounded_forward 62, act_lipschitz 62, adam_damping 62, adam_step_bound 62, equicorrelated_sum 62, gain_param_gradient 62, linear_backward_random 62, linear_init_forward 62, linear_lookup_rows 62, mul_backward 62, mul_delta 62, rms_norm_backward 62, route_flip 62, route_forward 62, route_normalizer 62, route_weight_change 62, route_weights_split 62, routed_effective_positions 62, sign_update_coherence 62, sparse_aligned_sum 62, weight_decay_equilibrium 62
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
@@ -2228,7 +2228,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                    lr                                                                                   eps                                   wd                1-beta1  1-beta2
@@ -2247,7 +2247,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                    lr                                                               eps                                   wd  1-beta1  1-beta2
@@ -2266,7 +2266,7 @@ unembed        vocab x d_model         1           n^(-1/2)                    B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param          shape                   multiplier                  init std  lr                                  eps                                     wd  1-beta1  1-beta2
@@ -2285,7 +2285,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         n^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                               wd                1-beta1  1-beta2
@@ -2304,7 +2304,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                               wd                1-beta1  1-beta2
@@ -2323,7 +2323,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                  init std  lr                                              eps                               wd  1-beta1  1-beta2
@@ -2342,7 +2342,7 @@ unembed        vocab x d_model         n^(-1/2)                    1         B D
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 === moe / sgd / indep_act_beta_half
   param embed: sigma=1 mu=1 grad=n^-1 struct=aligned
@@ -2659,7 +2659,7 @@ unembed        vocab x d_model         1           n^-1                        n
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 70, act_bounded_forward 70, act_lipschitz 70, adam_damping 70, adam_step_bound 70, equicorrelated_sum 70, gain_param_gradient 70, linear_backward_random 70, linear_init_forward 70, linear_lookup_rows 70, mul_backward 70, mul_delta 70, propagation_split 70, rms_norm_backward 70, route_flip 70, route_forward 70, route_normalizer 70, route_weight_change 70, route_weights_split 70, routed_effective_positions 70, sign_update_coherence 70, sparse_aligned_sum 70, weight_decay_equilibrium 70
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
@@ -2680,7 +2680,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                    lr                                                                                   eps                               wd                                                                                   1-beta1  1-beta2
@@ -2700,7 +2700,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                    lr                                                               eps                               wd                                                 1-beta1  1-beta2
@@ -2720,7 +2720,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param          shape                   multiplier                  init std  lr                                  eps                                         wd                                  1-beta1  1-beta2
@@ -2740,7 +2740,7 @@ unembed        vocab x d_model         n^-1                        1         1  
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                                                                  1-beta1  1-beta2
@@ -2760,7 +2760,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                                                                  1-beta1  1-beta2
@@ -2780,7 +2780,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                  init std  lr                                              eps                                   wd                                  1-beta1  1-beta2
@@ -2800,7 +2800,7 @@ unembed        vocab x d_model         n^-1                        1         B D
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
 === moe / muon / indep_act_beta_half
   param embed: sigma=1 mu=1 grad=max(min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1), n^-1) struct=flat
@@ -3394,7 +3394,7 @@ unembed        vocab x d_model         1           n^-1                        n
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_backward 62, act_bounded_forward 62, act_lipschitz 62, adam_damping 62, adam_step_bound 62, equicorrelated_sum 62, gain_param_gradient 62, linear_backward_random 62, linear_init_forward 62, linear_lookup_rows 62, mul_backward 62, mul_delta 62, propagation_split 62, rms_norm_backward 62, route_flip 62, route_forward 62, route_normalizer 62, route_weight_change 62, route_weights_split 62, routed_effective_positions 62, sign_update_coherence 62, sparse_aligned_sum 62, weight_decay_equilibrium 62
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
@@ -3415,7 +3415,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                    lr                                                                                   eps                               wd                1-beta1  1-beta2
@@ -3435,7 +3435,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                    lr                                                               eps                               wd  1-beta1  1-beta2
@@ -3455,7 +3455,7 @@ unembed        vocab x d_model         1           n^-1                        B
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
 param          shape                   multiplier                  init std  lr                                  eps                                         wd  1-beta1  1-beta2
@@ -3475,7 +3475,7 @@ unembed        vocab x d_model         n^-1                        1         1  
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                1-beta1  1-beta2
@@ -3495,7 +3495,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                  init std  lr                                                                  eps                                   wd                1-beta1  1-beta2
@@ -3515,7 +3515,7 @@ unembed        vocab x d_model         n^-1                        1         B^(
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                  init std  lr                                              eps                                   wd  1-beta1  1-beta2
@@ -3535,5 +3535,5 @@ unembed        vocab x d_model         n^-1                        1         B D
 ^ W_gate: eps undetermined where W_gate's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_up: eps undetermined where W_up's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
 ^ W_down: eps undetermined where W_down's selection counts move, unlocated (its counts' base values are not recorded; c = P k / N = unknown, P = unknown, N = 4 at the base build)
-W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds
+W_down: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its P_eff (effective_positions.declared, finite_width.declare); finite_width.moving decides the branch for given builds
 verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
