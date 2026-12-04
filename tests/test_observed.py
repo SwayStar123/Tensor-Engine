@@ -9,7 +9,7 @@ from torch.testing._internal.two_tensor import TwoTensor
 
 from tensor_engine import observed as observed_module
 from tensor_engine.frontend import _symbolic_trace, canonical_graph
-from tensor_engine.observed import observation, observed
+from tensor_engine.observed import LOSSY, observation, observed
 from tensor_engine.torch_ops import sinkhorn
 
 
@@ -371,7 +371,7 @@ def test_an_op_narrowing_a_complex_view_leaves_its_value_unread():
     """Reviewer's case: an FP64 value viewed as complex pairs and summed at complex64 is used at FP32, but narrowing
     was weighed on floating dtypes only, so it read as passed."""
     forward = _read(_ComplexSum(), torch.randn(1, 4, dtype=torch.float64), {"keep"})
-    assert not forward.values and "used it as" in forward.unread["keep"], forward.unread
+    assert not forward.values and LOSSY in forward.unread["keep"], forward.unread
 
 
 class _Widened(nn.Module):
@@ -396,6 +396,47 @@ def test_a_view_as_complex_pairs_reads_its_value_as_passed():
     numbers but was refused as a reinterpretation of its bits."""
     forward = _read(_Rotated(), torch.randn(2, 8), {"keep"})
     assert forward.values["keep"].dtype == torch.float32, forward.unread
+
+
+class _Part(nn.Module):
+    """A part of the kept complex value, rounded to FP32, before a linear."""
+
+    def __init__(self, part):
+        super().__init__()
+        self.keep, self.lin, self.part = nn.Identity(), nn.Linear(4, 4), part
+
+    def forward(self, x):
+        return self.lin(getattr(self.keep(x), self.part).float())
+
+
+@pytest.mark.parametrize("part", ["real", "imag"])
+def test_a_rounded_part_of_a_complex_value_leaves_it_unread(part):
+    """Reviewer's case: a complex FP64 value's imaginary part rounded to FP32 read as the value cast to FP32, which
+    keeps its real part."""
+    forward = _read(_Part(part), torch.randn(1, 4, dtype=torch.complex128), {"keep"})
+    assert not forward.values and "used it as ['torch.float32']" in forward.unread["keep"], forward.unread
+
+
+class _RealPart(nn.Module):
+    """The kept value's real part before a linear."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+
+    def forward(self, x):
+        return self.lin(self.keep(x).real)
+
+
+def test_a_hook_casting_a_real_value_complex_delivers_another_operand():
+    """Reviewer's case: a forward hook gave the caller its output cast to complex, a whole copy of another kind than the
+    traced value's, and it was taken as delivered."""
+    model, x = _RealPart(), torch.randn(1, 4)
+    found = _found(model, x, {"keep"})
+    model.keep.register_forward_hook(lambda module, args, output: output.to(torch.complex64))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "hooks delivered other operands" in forward.unread["keep"], forward.unread
 
 
 class _Ordered(nn.Module):
