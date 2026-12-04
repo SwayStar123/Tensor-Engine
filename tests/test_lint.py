@@ -1480,16 +1480,17 @@ def test_an_omitted_axis_is_read_at_its_base():
     assert _finite_width(traced, scale={"seq": 16, "width": 8}) == _finite_width(traced, scale={"width": 8})
 
 
-def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
+def test_a_declared_input_law_past_an_activation_leaves_the_crossover_undetermined():
+    """`b.weight` reads relu(a x), not Gaussian at init even in the width limit: a declared P_eff places nothing
+    (`effective_positions._curved`), the finding saying so."""
     traced = _mlp_trace(256)
     declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
                                     damping=0.0)
     found = _finite_width(traced, derivation=declared, scale={"width": 64})
     assert [f.params for f in found] == [("b.weight",)]
-    assert "a conditional step-one prediction" in found[0].scaling
-    assert "first-step sign action law" in {a.name for a in found[0].assumes}
-    assert "the hard count only bounds it" not in found[0].fix
-    assert found[0].reason.endswith("(width 8x the base): the base and the target lie before it")      # exact: surely
+    assert {a.name for a in found[0].assumes} == {"undetermined finite-width reads"}
+    assert "not Gaussian at init" in found[0].assumes[0].statement
+    assert found[0].reason.endswith("(width 8x the base): the base and the target may lie before it")
 
 
 def test_scale_on_a_graph_is_refused():
