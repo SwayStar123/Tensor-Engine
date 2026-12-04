@@ -9,11 +9,14 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, validate
-from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, DECAY_EQUILIBRIUM, DataLaw, Decided,
-                                       Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated,
-                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
+from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                                       DECAY_EQUILIBRIUM, DataLaw, Decided, Decision, Irreducible, NotMaximal,
+                                       RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                       VALUES_GRADIENT_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
+from tensor_engine.model_zoo.models import transformer
+from tensor_engine.solve import upstream_params
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
@@ -742,10 +745,10 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
 def test_a_backward_reading_charges_only_the_parameters_upstream_of_its_own_input():
     """attend's probability-gradient row reaches q and k, its values row v (`attainment.key_inputs`): neither charges
     the other branch's weights."""
-    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    from tensor_engine.model_zoo.models import transformer
-    d = derive(transformer(n_layers=1))
-    charged = {p: {n for n, s in d.param_stated.items() if p in s}
-               for p in (COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)}
-    assert charged[COEFFICIENT_GRADIENT_INDEPENDENCE] == {"W_q0", "W_k0", "embed", "ln_attn0"}
-    assert charged[VALUES_GRADIENT_INDEPENDENCE] == {"W_v0", "embed", "ln_attn0"}
+    g = transformer(n_layers=1)
+    d = derive(g)
+    (attend,) = (op for op in g.ops if op.kind == "attend")
+    for premise, i in ((COEFFICIENT_GRADIENT_INDEPENDENCE, 0), (VALUES_GRADIENT_INDEPENDENCE, 1)):
+        upstream = upstream_params([attend.inputs[i]])
+        assert {name for name, stated in d.param_stated.items() if premise in stated} == upstream
+        assert upstream_params([attend.inputs[1 - i]]) - upstream     # the other branch's weights are left out

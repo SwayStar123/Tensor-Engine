@@ -179,7 +179,7 @@ def key_inputs(op: Op, key: Key) -> frozenset[int]:
     slot = None if key.role is None else _in_slot(key.role[len(role_prefix(op)):])
     names = input_names(op)
     if slot not in names or primitives.of(op).rule_set.exchangeable:
-        return frozenset(range(max(1, len(op.inputs))))
+        return frozenset(range(len(op.inputs)))
     return frozenset({names.index(slot)})
 
 

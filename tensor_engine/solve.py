@@ -59,6 +59,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 import copy
+import functools
 import itertools
 import math
 from functools import cache, cached_property, reduce, wraps
@@ -4419,12 +4420,12 @@ def _canonical(t) -> bool:
     return layout is not None and is_batch_axis(layout[0]) and tuple(layout[len(layout) - len(t.dims):]) == t.dims
 
 
-def _one_use(op, graph: Graph, readers: int) -> bool:
+def _one_use(op, graph: Graph, readers: int, executed_once: Callable[[], frozenset[str]]) -> bool:
     """Whether ``op`` applies each stored entry of its parameter once per example, read off what executes: the only,
     untied, untraced-repeat (`Graph.base_uses`) reader of the parameter as stored (no `parameter_map`: an expand
     aliases entries), at one position (`_one_position`) in `_canonical` layouts, each axis of each tensor linked
-    (`Primitive.axis_links`, transitively) to its own parameter axis of the same dim. Else not certified."""
-    from .executed_uses import applied_once      # cycle: the executor imports solve
+    (`Primitive.axis_links`, transitively) to its own parameter axis of the same dim, and so executed
+    (``executed_once``: `executed_uses.applied_once`). Else not certified."""
     sites = (*op.inputs, op.output)
     if (readers != 1 or op.param.tied or graph.base_uses.get(op.output.name, 1) != 1 or "parameter_map" in op.attrs
             or not all(map(_one_position, sites)) or not all(map(_canonical, sites))):
@@ -4444,7 +4445,7 @@ def _one_use(op, graph: Graph, readers: int) -> bool:
     tensors = [[stored(("in", i, k), dim) for k, dim in enumerate(t.dims)] for i, t in enumerate(op.inputs)]
     tensors.append([stored(("out", k), dim) for k, dim in enumerate(op.output.dims)])
     return (all(all(axes) and len(frozenset().union(*axes)) == sum(map(len, axes)) for axes in tensors if axes)
-            and op.param.name in rule_memo.once(("applied once", graph), graph, lambda: applied_once(graph)))
+            and op.param.name in executed_once())
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
@@ -4454,12 +4455,14 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
     bound. A growing count of its weight gradient's own (`_use_counts`:
     P_eff) states it too."""
     result: dict[str, tuple[Stated, ...]] = {}
+    from .executed_uses import applied_once      # cycle: the executor imports solve
     readers = Counter(op.param.name for op in graph.ops if op.param is not None)
+    executed_once = functools.cache(lambda: rule_memo.once(("applied once", graph), graph, lambda: applied_once(graph)))
     for op in graph.ops:
         if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
                 or d.grad.get(op.output.name) is None):
             continue
-        if (not _one_use(op, graph, readers[op.param.name])
+        if (not _one_use(op, graph, readers[op.param.name], executed_once)
                 or any(_grows_per_example(c) for c in _use_counts(op, graph))):
             result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
     return result
