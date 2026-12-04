@@ -8,7 +8,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
+from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, validate
 from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, DECAY_EQUILIBRIUM, DataLaw, Decided,
                                        Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
@@ -737,3 +737,15 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     monkeypatch.setattr(validate, "floor_branch", broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed()
+
+
+def test_a_backward_reading_charges_only_the_parameters_upstream_of_its_own_input():
+    """attend's probability-gradient row reaches q and k, its values row v (`attainment.key_inputs`): neither charges
+    the other branch's weights."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
+    from tensor_engine.model_zoo.models import transformer
+    d = derive(transformer(n_layers=1))
+    charged = {p: {n for n, s in d.param_stated.items() if p in s}
+               for p in (COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)}
+    assert charged[COEFFICIENT_GRADIENT_INDEPENDENCE] == {"W_q0", "W_k0", "embed", "ln_attn0"}
+    assert charged[VALUES_GRADIENT_INDEPENDENCE] == {"W_v0", "embed", "ln_attn0"}

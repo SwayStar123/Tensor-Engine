@@ -81,7 +81,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
-                                operand_names, sym)
+                                Key, key_inputs, operand_names, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -2638,11 +2638,14 @@ def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[
 
 def _reading_params(graph: Graph, sites) -> set[str]:
     """The parameters whose coefficients read an attained row at its (key, op) sites: a backward row's result reaches
-    the parameters upstream of the op's inputs; a forward or delta row's value, those upstream of anything computed
-    from its output (a branch joined downstream reads it too)."""
+    the parameters upstream of the input its role names (`attainment.key_inputs`); a forward or
+    delta row's value, those upstream of anything computed from its output (a branch joined downstream reads it too)."""
     names: set[str] = set()
     for key, op in sites:
-        names |= upstream_params(list(op.inputs) if key[1] == "backward" else graph.downstream_tensors([op.output]))
+        if key[1] == "backward":
+            names |= upstream_params([op.inputs[i] for i in key_inputs(op, Key(*key))])
+        else:
+            names |= upstream_params(graph.downstream_tensors([op.output]))
     return names
 
 
@@ -4421,6 +4424,7 @@ def _one_use(op, graph: Graph, readers: int) -> bool:
     untied, untraced-repeat (`Graph.base_uses`) reader of the parameter as stored (no `parameter_map`: an expand
     aliases entries), at one position (`_one_position`) in `_canonical` layouts, each axis of each tensor linked
     (`Primitive.axis_links`, transitively) to its own parameter axis of the same dim. Else not certified."""
+    from .executed_uses import applied_once      # cycle: the executor imports solve
     sites = (*op.inputs, op.output)
     if (readers != 1 or op.param.tied or graph.base_uses.get(op.output.name, 1) != 1 or "parameter_map" in op.attrs
             or not all(map(_one_position, sites)) or not all(map(_canonical, sites))):
@@ -4439,7 +4443,8 @@ def _one_use(op, graph: Graph, readers: int) -> bool:
         return frozenset(s for s in component.get(slot, ()) if s[0] == "param" and getattr(op.param, s[1])[s[2]] == dim)
     tensors = [[stored(("in", i, k), dim) for k, dim in enumerate(t.dims)] for i, t in enumerate(op.inputs)]
     tensors.append([stored(("out", k), dim) for k, dim in enumerate(op.output.dims)])
-    return all(all(axes) and len(frozenset().union(*axes)) == sum(map(len, axes)) for axes in tensors if axes)
+    return (all(all(axes) and len(frozenset().union(*axes)) == sum(map(len, axes)) for axes in tensors if axes)
+            and op.param.name in rule_memo.once(("applied once", graph), graph, lambda: applied_once(graph)))
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:

@@ -173,6 +173,16 @@ def _in_slot(role: str) -> str | None:
     return None if match is None else match[1]
 
 
+def key_inputs(op: Op, key: Key) -> frozenset[int]:
+    """The inputs a backward key's result flows to: the one its role's ``in<name>: `` slot names; every one for a role
+    naming none of op's (an absent optional slot) or exchangeable inputs (every input's slot is role input 0)."""
+    slot = None if key.role is None else _in_slot(key.role[len(role_prefix(op)):])
+    names = input_names(op)
+    if slot not in names or primitives.of(op).rule_set.exchangeable:
+        return frozenset(range(max(1, len(op.inputs))))
+    return frozenset({names.index(slot)})
+
+
 def _names_operands(op: Op, role: str) -> bool:
     """Whether a role (its prefix stripped) names only op's inputs (its slot) and operands (its symbols): a row of
     another configuration (an absent slot) names one op lacks."""
@@ -222,16 +232,11 @@ class Unattained:
         direction."""
         found: set[int] = set()
         every = frozenset(range(max(1, len(op.inputs))))
-        names = input_names(op)
         for claim in dict.fromkeys(used):        # (a claim's hash reads all its terms)
             if claim.unattained:
                 found |= primitives.of(op).unattained_inputs(op, claim, self.graph, self.structure().zero)
             for key in self.upper(claim, op, direction):
-                # exchangeable inputs: every input's slot is role input 0
-                if direction != "backward" or key.role is None or primitives.of(op).rule_set.exchangeable:
-                    found |= every
-                else:
-                    found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
+                found |= key_inputs(op, key) if direction == "backward" else every
         return frozenset(found)
 
     def terms(self, claim, op: Op, direction: str) -> frozenset[int]:

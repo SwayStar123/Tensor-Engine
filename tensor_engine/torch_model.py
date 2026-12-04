@@ -583,8 +583,12 @@ class GraphModel(torch.nn.Module):
         return [values[t] for t in self.graph.loss_inputs], recorded
 
     def used_parameter(self, op: Op, layer: int):
-        """The op's parameter at ``layer`` as the op uses it: multiplier x stored, then any parameter map."""
-        w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+        """The op's parameter at ``layer`` as the op uses it (`use`)."""
+        return self.use(op, self.params[self._key(op, layer)])
+
+    def use(self, op: Op, stored: torch.Tensor):
+        """A stored value of the op's parameter as the op uses it: multiplier x stored, then any parameter map."""
+        w = stored * self.use_multiplier(op)
         if op.attrs.get("parameter_detached"):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w

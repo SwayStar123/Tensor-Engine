@@ -938,9 +938,9 @@ class _Undeclared(Exception):
 
 def _empty_below(index: slice, settled: int) -> bool:
     """Whether ``index`` keeps no entries at some extent n < ``settled``: the clamped bounds' gap is linear in n
-    between the breaks where n passes |start| or |stop|, so its least is at a break or an end."""
+    between the breaks where n passes |start| or |stop|, so its least is at a break or an end (int bounds,
+    `_slice_extent` casts them)."""
     ends = (abs(index.start or 0), abs(index.stop or 0))
-    # the gap changes slope only where n passes |start| or |stop|: complete for int bounds (`_slice_extent` casts)
     candidates = {1, settled - 1} | {end + delta for end in ends for delta in (-1, 0, 1)}
     return any(not range(n)[index] for n in candidates if 1 <= n < settled)
 
