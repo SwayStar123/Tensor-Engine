@@ -269,7 +269,8 @@ def _laws(d, optimizer, declared, options) -> list:
                        "its step sums: needs a declared joint update law across them")
             elif law.positions.limit:
                 limit = law.positions.bracket
-                held = f"{law.count:.4g}" if limit is None else f"in [{1 / limit[1]:.4g}, {1 / limit[0]:.4g}]"
+                held = f"{law.count:.4g}" if limit is None else (
+                    f"in [{1 / limit[1]:.4g}, {math.inf if limit[0] == 0 else 1 / limit[0]:.4g}]")
                 why = (f"crossover undetermined: the {law.what} is {held}, the asymptotic count along the ray, with no "
                        "finite-width bound to place a meeting at the base")
             elif law.positions.span is None:

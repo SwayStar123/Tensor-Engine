@@ -61,12 +61,12 @@ def _per_use(case: str):
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
-def _normed(constant: float):
-    """A layer norm's op (its ones gain) times the fixed ``constant``, on dense features (not derived: at 0 every read
-    after it has a zero gradient, `onset.DegenerateInit`)."""
+def _normed(constant: float, eps: float = 1e-5):
+    """A layer norm's op (its ones gain, floor ``eps``) times the fixed ``constant``, on dense features (not derived: at
+    0 every read after it has a zero gradient, `onset.DegenerateInit`)."""
     g = Graph()
     return g.norm(g.input("x", g.dim("d", width=1, base_size=32), encoding="dense"), "ln", kind="layer",
-                  constant_gain=constant).producer
+                  constant_gain=constant, eps=eps).producer
 
 
 def _op(d, tensor: str = "W1"):
@@ -242,7 +242,9 @@ PLANTS = {
                      (lambda: _op(_dense("twice"), "again"), lambda: _op(_dense("scalar"), "scaled")))) + (
         Plant(lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset({"ln"})),       # its gain set to zero
               lambda: ep._rescales(_op(_dense("layernorm"), "ln"), frozenset())),
-        Plant(lambda: ep._rescales(_normed(0.0), frozenset()), lambda: ep._rescales(_normed(1.0), frozenset()))),
+        Plant(lambda: ep._rescales(_normed(0.0), frozenset()), lambda: ep._rescales(_normed(1.0), frozenset())),
+        Plant(lambda: ep._rescales(_normed(0.0, eps=0.0), frozenset()),          # unfloored: 0 wherever finite
+              lambda: ep._rescales(_normed(1.0, eps=0.0), frozenset()))),
     # fault: fresh randomness (dropout) downstream of W; clean: nothing between W and the head
     "tensor_engine.effective_positions:_downstream": Plant(lambda: _downstream(True), lambda: _downstream(False)),
     # faults: a token law over 128 ids for a lookup of 256, a declared cotangent law the engine has no closure for,

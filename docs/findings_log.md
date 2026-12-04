@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-04 — Every sign certificate past a non-linear map is a width limit
+
+The gap is not specific to ids. Two independent dense Gaussian rows, RMSNorm eps 0, cotangent (1, 1): covariance
+count 2, response 2 at fan 2, the sign law's 2 + 2/pi. The Gaussian formula puts that build before the meeting at
+pi - 1, the exact response after it at pi - 2. So `misses` refuses every certified law (declared counts included) and
+`of_read` limits every bracket where a map not linear in its input (`Primitive.linear_inputs`) lies between the read
+and its Gaussian sources (`effective_positions._curved`: a graph input, or a fresh normal map starting new
+coordinates). Undetermined until a finite-width response bound (P413). Gate 1a.1 rows unchanged (below).
+
 ## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
 
 The sign law (P300 (8)) needs Gaussian input coordinates. A raw lookup's rows are; an RMSNorm of them is Gaussian only

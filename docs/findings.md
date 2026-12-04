@@ -385,8 +385,9 @@ before they are relied on.
   law (plain probability is not enough); graph structure cannot establish it (five rule rounds, each with a
   counterexample), so it is a per-read user declaration that structure can only refuse, and a limit: it gives the
   asymptotic count, no finite-width meeting. A raw lookup read of distinct ids per step, one id per use, has P_eff = T
-  for every cotangent independent of the inputs; past a norm it, like the collision count, is a limit; Gate 1a.1's
-  open rows and their missing derivations (findings 2026-12-04).
+  for every cotangent independent of the inputs. Past a map not linear in its input every sign certificate (id laws,
+  dense brackets, declared counts) is the width limit's; Gate 1a.1's open rows and their missing derivations
+  (findings 2026-12-04).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
@@ -710,6 +711,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Every sign certificate past a non-linear map is a width limit](findings_log.md#2026-12-04--every-sign-certificate-past-a-non-linear-map-is-a-width-limit)
 - [Id laws past a norm are width limits; Gate 1a.1's open rows](findings_log.md#2026-12-04--id-laws-past-a-norm-are-width-limits-gate-1a1s-open-rows)
 - [Token collisions and token mixing: P_eff decides only where its premises are established or declared](findings_log.md#2026-12-03--token-collisions-and-token-mixing-p_eff-decides-only-where-its-premises-are-established-or-declared)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)

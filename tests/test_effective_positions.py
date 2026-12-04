@@ -445,11 +445,17 @@ def test_rejects(call):
 
 
 def test_only_the_collision_law_carries_a_scope_and_a_use_bound():
-    """A declared or kernel P_eff applies wherever it is given; a collision P_eff is scoped to its id count and T
-    (`IdScope`; graph-level reads: `tests/test_finite_width.py`) and establishes P_eff <= T, which a Gaussian or kernel
-    law does not, and a declared one only as declared."""
-    assert ep.declared(50.0, "a test's declared P_eff").misses(None, None, {}) is None
-    assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None, {}) is None
+    """A declared or kernel P_eff applies wherever the read's input is Gaussian at a finite width (`_curved`: on a raw
+    table, not past a norm); a collision P_eff is scoped to its id count and T (`IdScope`; graph-level reads:
+    `tests/test_finite_width.py`) and establishes P_eff <= T, which a Gaussian or kernel law does not, and a declared
+    one only as declared."""
+    from tensor_engine import ADAM, derive_for
+    from tests.plants.refusals_13 import _op
+    from tests.test_finite_width import scoped
+    raw, normed = (derive_for(scoped(case), ADAM) for case in ("raw", "norm"))
+    for law in (ep.declared(50.0, "a test's declared P_eff"), ep.from_kernels(np.eye(4), np.ones((4, 2)))):
+        assert law.misses(raw.graph, _op(raw, "W"), {}) is None
+        assert "Gaussian only in the width limit past ln" in law.misses(normed.graph, _op(normed, "W"), {})
     assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
     assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)
     assert ep.collisions(2, 4, vocab=8).bounded and ep.declared(5.0, "law", bounded=True).bounded
@@ -531,7 +537,7 @@ def test_correlated_certifies_the_routed_upper_end_only_under_declared_isotropic
     assert found.span == (low, 1.0) and not found.certified and found.bounded and found.conditional is None
     assert found.inverse == pytest.approx((low + 1) / 2, rel=1e-15) and found.error == pytest.approx((1 - low) / 2)
     assert {ISOTROPIC_COTANGENTS, declaration} <= set(found.stated)
-    assert free.span == (0.0, 1.0) and not free.bounded and ISOTROPIC_COTANGENTS not in free.stated
+    assert free.bracket == (0.0, 1.0) and not free.bounded and ISOTROPIC_COTANGENTS not in free.stated
     assert free.conditional.span == found.span and "a test's contradiction" in free.stated[0].statement
     for law in (found, free):
         assert "a test's reason" in law.stated[0].statement and (BALANCED_EXPOSURE in law.stated) == (exposure < 1)
@@ -597,7 +603,7 @@ def test_a_dense_reads_routed_count_decides_only_at_its_declared_gram_concentrat
     gains = [ep.gaussian(np.diag([a * a, b * b])).inverse for a in (1.0, 2.0) for b in (1.0, 2.0)]
     assert np.mean(gains) == pytest.approx(11 / 20, rel=1e-9)
     for undeclared in (finite_width.counted(_dense(None))["W"], _read(None, concentrated=False)):
-        assert undeclared.span == (0.0, 1.0) and not undeclared.bounded
+        assert undeclared.bracket == (0.0, 1.0) and not undeclared.bounded
         assert undeclared.conditional.span == (1 / 128, 1.0) and ep.GRAM_CONCENTRATION not in undeclared.stated
         assert "Gram concentration not declared" in next(
             s for s in undeclared.stated if s.name == "correlated uses").statement
@@ -638,7 +644,7 @@ def test_refused_catches_a_declared_concentration_through_a_per_position_gain_or
                       ("expand", "copied spreads an input"), ("mix", "mixed does not carry every input's")):
         assert why in _refused(kind), kind
         read = _read(kind)
-        assert read.span == (0.0, 1.0) and "its declared Gram concentration refused by structure" in next(
+        assert read.bracket == (0.0, 1.0) and "its declared Gram concentration refused by structure" in next(
             s for s in read.stated if s.name == "correlated uses").statement, kind
 
 
@@ -648,7 +654,7 @@ def test_refused_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
     of width into heads (bijective; read whole or per head, broadcast on heads) and a gain over width copied across
     heads growing with width copy nothing that stays few along an axis: a declared concentration gives T, a limit."""
     for kind in ("heads", "shrink"):
-        assert "copied spreads an input" in _refused(kind) and _read(kind).span == (0.0, 1.0)
+        assert "copied spreads an input" in _refused(kind) and _read(kind).bracket == (0.0, 1.0)
     for kind in ("regroup", "split", "spread"):
         assert _refused(kind) is None and _read(kind).limit and _read(kind).value == 128
     assert _refused("split_heads") is None and _read("split_heads").limit and _read("split_heads").value == 512
@@ -662,7 +668,7 @@ def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
     assert "joined assembles hh from 2 inputs side by side" in _refused("rescaled")
     assert "tabled is entrywise but no fixed scalar function" in _refused("tabled_heads")
     for kind in ("rescaled", "tabled_heads"):
-        assert _read(kind).span == (0.0, 1.0)
+        assert _read(kind).bracket == (0.0, 1.0)
     assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
 
 
@@ -674,7 +680,7 @@ def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
         read = _read(kind)
         assert _refused(kind) is None and read.span is None and read.limit and read.value == 128
     assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
-    assert _read("drawn").span == (0.0, 1.0)
+    assert _read("drawn").bracket == (0.0, 1.0)
 
 
 def test_refused_reads_a_gains_effective_init_and_a_random_ones_independence():
@@ -686,6 +692,15 @@ def test_refused_reads_a_gains_effective_init_and_a_random_ones_independence():
     assert ep.refused(d.graph, _op(d, "W"), {"ln": "zero"}).startswith("ln reads the parameter ln, not shown")
     assert ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d)) is None
     assert _refused("twice").startswith("again reads the parameter scaled, not shown a nonzero uniform gain")
+
+
+def test_a_zero_fixed_gain_is_no_uniform_gain_floored_or_not():
+    """A layer norm times the fixed constant 0 is 0 wherever finite (0 / 0 only where its unfloored divisor is 0):
+    refused as a gain at eps 0 as at a floor (`Primitive.zero_where_finite`); the constant 1 passes."""
+    from tests.plants.refusals_13 import _normed
+    for eps in (0.0, 1e-5):
+        assert "not shown a nonzero uniform gain" in ep._rescales(_normed(0.0, eps=eps), frozenset())
+        assert ep._rescales(_normed(1.0, eps=eps), frozenset()) is None
 
 
 def test_a_declared_gram_concentration_is_the_asymptotic_count_and_places_no_finite_width_meeting():
@@ -724,7 +739,7 @@ def test_refused_catches_duplicated_uses_across_a_fixed_axis():
     (`lineage.repeated_along`), the read deciding P_eff >= 1 only."""
     assert "its uses along h read one entry of x at several of them" in _refused("duplicated")
     assert ep.gaussian(np.kron(np.eye(2), np.ones((2, 2)))).value == pytest.approx(2, rel=1e-9)
-    assert _read("duplicated").span == (0.0, 1.0)
+    assert _read("duplicated").bracket == (0.0, 1.0)
 
 
 def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():
@@ -744,7 +759,8 @@ def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():
     assert (0.5 * 1 / 1 + 0.5 * 4 / 2) / (0.5 * 1 + 0.5 * 4) == pytest.approx(3 / 5)
     assert 1 / (3 / 5) > 1 / ep.routed(2, 0.5).inverse     # P_eff 5/3 above the cap 4/3
     member = read(0.5, ep.WHITE_COTANGENTS)
-    assert member.span == (0.0, 1.0) and member.conditional.span == (ep.routed(2, 0.5).inverse, 1.0)
+    assert member.bracket == (0.0, 1.0) and member.conditional.span == (ep.routed(2, 0.5).inverse, 1.0)
     assert "mean energy across their count open" in member.stated[0].statement
-    assert read(0.5, ep.ISOTROPIC_COTANGENTS).span == (ep.routed(2, 0.5).inverse, 1.0)
-    assert read(1.0, ep.WHITE_COTANGENTS).span == (0.5, 1.0)
+    capped = read(0.5, ep.ISOTROPIC_COTANGENTS)                        # W reads past gelu: a width-limit cap
+    assert capped.limit and capped.bracket == (ep.routed(2, 0.5).inverse, 1.0)
+    assert read(1.0, ep.WHITE_COTANGENTS).bracket == (0.5, 1.0)

@@ -506,7 +506,8 @@ def test_the_release_dense_model_places_no_collision_meeting_at_a_finite_width()
     """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): block 0's Q / K / V read their lookup through an
     RMSNorm, so a certified collision P_eff covers them only as the width limit; every other sign read follows a
     token-mixing op. Every read's step-one crossover is undetermined (crossed at every ratio), each recorded with why;
-    past step one the derivation's crossings; no rule moves; a per-read declared P_eff places that read alone."""
+    past step one the derivation's crossings; no rule moves; a per-read declared P_eff past a non-linear map (every
+    read here) places nothing (`effective_positions._curved`)."""
     from tests.finite_width_measure import lookup_matrices
     r = dense()
     graph = r.traced.graph
@@ -534,8 +535,7 @@ def test_the_release_dense_model_places_no_collision_meeting_at_a_finite_width()
     deep = next(x.tensor for x in reads if params[x.tensor] not in lookups)
     by_read = fw.declare(r.derivation, ADAM, {deep: declared(60.0, "a test's per-read P_eff")}, **SIGN)
     by_span = {c for found in by_read.crossovers.values() for c in found if c.span is not None}
-    assert {c.tensor for c in by_span if c.exact} == {deep}
-    assert {c.tensor for c in by_span if not c.exact} == {c.tensor for c in laws} - {deep}     # not named: undetermined
+    assert not any(c.exact for c in by_span) and {c.tensor for c in by_span} == {c.tensor for c in laws}
 
 
 SCOPES = ("raw", "norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
@@ -655,7 +655,7 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
     g = Graph()
     features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
     h = g.linear(g.input("x", features, encoding="dense"), d, "W_in", base_uses=200)
-    h = g.linear(g.act(g.linear(h, d, "A", base_uses=200), "tanh", "t"), d, "B", shared="A", base_uses=200)
+    h = g.linear(g.linear(h, d, "A", base_uses=200), d, "B", shared="A", base_uses=200)
     g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=200))
     d = derive_for(g, ADAM)
     p = declared(40.0, "a test's declared P_eff")
@@ -707,7 +707,8 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
     `conditional`. The experts (2 of 4) and the head, whose inputs read the ids through a route, get P_eff >= 1 only,
     the interval up to `routed`'s count deciding under declared isotropy: isotropic cotangents, or, for the head (every
     use: a fixed count), white ones at a declared uniform target law; the routed experts' cap also needs their energy
-    independent of their count, which white cotangents leave open."""
+    independent of their count, which white cotangents leave open. Past a non-linear map (down, head) the bound holds
+    only in the width limit (`effective_positions._curved`)."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling, routed
     from tests.test_frontend_moe import TOKENS, _trace
@@ -731,11 +732,14 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
             for name, law in found.items():
                 assert not law.certified and law.stated[0].name == "correlated uses", name
                 white = cotangents is WHITE_COTANGENTS and data is full and name == "head.weight"
-                if cotangents is ISOTROPIC_COTANGENTS or white:
+                if (cotangents is ISOTROPIC_COTANGENTS or white) and name == "up":
                     assert law.span == (upper[name], 1.0) and law.bounded and law.conditional is None
                     assert ISOTROPIC_COTANGENTS in law.stated
+                elif cotangents is ISOTROPIC_COTANGENTS or white:            # past the expert's activation
+                    assert law.limit and law.span is None and law.bracket == (upper[name], 1.0)
+                    assert ISOTROPIC_COTANGENTS in law.stated
                 else:
-                    assert law.span == (0.0, 1.0) and not law.bounded and law.conditional.span == (upper[name], 1.0)
+                    assert law.bracket == (0.0, 1.0) and not law.bounded and law.conditional.span == (upper[name], 1.0)
 
 
 def test_counted_reads_the_declared_token_law():
@@ -839,6 +843,34 @@ def test_an_id_law_past_a_norm_is_the_width_limits_count():
     assert "is 128, the asymptotic count along the ray" in whys["W"]
 
 
+def test_a_dense_read_past_a_norm_places_no_meeting_at_a_finite_width():
+    """Two independent dense Gaussian rows through an RMSNorm (eps 0) at fan 2, cotangent (1, 1): their covariance
+    count is 2 but the response is 2, the sign law's 2 + 2/pi only as the width limit (quadratures:
+    `test_an_id_law_past_a_norm_is_the_width_limits_count`). So past a norm a dense read's bracket is a limit and a
+    declared count decides nothing; on the raw input both hold at every width."""
+    from tests.plants.refusals_13 import _dense, _op
+    normed, raw = derive_for(scoped("dense"), ADAM), _dense(None)
+    read = fw.counted(normed)["W"]
+    assert read.limit and read.span is None and read.bracket == (0.0, 1.0)
+    assert not fw.counted(raw)["W"].limit
+    given = {"W": declared(2.0, "T")}
+    assert "Gaussian only in the width limit past ln" in given["W"].misses(normed.graph, _op(normed, "W"), {})
+    assert given["W"].misses(raw.graph, _op(raw, "W"), {}) is None
+    whys = {op.output.name: why for op, _, _, why in fw._laws(normed, ADAM, given, {"damping": 0.0})}
+    assert "Gaussian only in the width limit past ln" in whys["W"]
+    whys = {op.output.name: why for op, _, _, why in fw._laws(normed, ADAM, fw.counted(normed), {"damping": 0.0})}
+    assert "in [1, inf], the asymptotic count along the ray" in whys["W"]
+
+
+def test_a_limit_bracket_reaching_zero_renders_an_infinite_count():
+    """A width-limit bracket (0, 1) on 1/P_eff is the count interval [1, inf]: formatted, not a division by zero."""
+    from tests.plants.refusals_13 import _dense
+    d = _dense(None)
+    law = replace(declared(2.0, "T"), certified=False, limit=True, bracket=(0.0, 1.0))
+    whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, {"W": law}, {"damping": 0.0})}
+    assert "in [1, inf], the asymptotic count along the ray" in whys["W"]
+
+
 def test_distinct_ids_through_a_computed_id_map_are_refused():
     """8 tokens read modulo 4 (`graph.IdMap`): distinct tokens 0 and 4 read one row, so `DataLaw.distinct` there is
     refused by `counted` and by `validate.draw_inputs`."""
@@ -858,7 +890,7 @@ def test_an_id_law_needs_one_id_per_use():
     d = derive_for(scoped("heads table"), ADAM)
     for data in (DataLaw(tokens_of="ids", distinct=True), DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids")):
         read = fw.counted(d, data)["W"]
-        assert read.span == (0.0, 1.0) and "not one id per use" in read.stated[0].statement
+        assert read.bracket == (0.0, 1.0) and "not one id per use" in read.stated[0].statement
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     e = g.linear(g.input("ids", g.dim("vocab", base_size=64)), d, "embed", base_uses=128)
@@ -920,7 +952,7 @@ def test_a_member_whose_share_moves_along_the_ray_is_routed_at_a_full_base_expos
     with pytest.raises(DerivationError, match="declared on a routed member"):
         fw.counted(d, DataLaw(concentrated=("up_two",)))
     found = fw.counted(d, DataLaw(targets=(1 / 64,) * 64), cotangents=WHITE_COTANGENTS)
-    assert found["up_two"].span == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in (
+    assert found["up_two"].bracket == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in (
         found["up_two"].stated[0].statement)
     assert found["router_two"].span == (1 / 128, 1.0)
 
@@ -931,7 +963,7 @@ def test_a_tied_weights_reads_each_take_their_own_share_and_their_joint_step_is_
     undetermined, the tied weight's step summing both reads' gradients."""
     d = _routes(tied=True)
     found = fw.counted(d)
-    assert found["up_all"].span == (1 / 128, 1.0) and found["up_two"].span == (0.0, 1.0)
+    assert found["up_all"].span == (1 / 128, 1.0) and found["up_two"].bracket == (0.0, 1.0)
     whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, found, {"damping": 0.0})
             if op.param.name == "W_up"}
     assert set(whys) == {"up_all", "up_two"} and all("W_up has 2 uses (tied or shared)" in w for w in whys.values())

@@ -1123,6 +1123,11 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    def zero_where_finite(self, op: Op) -> bool:
+        """Is the output zero wherever it is finite, whatever the inputs (a fixed factor 0)? `forward_zero` without the
+        divisor's proof, which only decides the 0 / 0 entries. Default: no."""
+        return False
+
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
