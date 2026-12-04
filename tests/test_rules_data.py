@@ -8,8 +8,8 @@ import pytest
 import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
-                           Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
+from tensor_engine import (ADAM, LION, MUON, SGD, Assignment, Assumptions, Graph, Mono, Propagation, Structure,
+                           UnitInit, Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.solve import _rederive, _shares_rederived, eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -29,7 +29,7 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
-from tensor_engine.model_zoo.models import attention_block, hdit_graph, mlp, two_stage_stack
+from tensor_engine.model_zoo.models import attention_block, hdit_graph, mlp, readout_into_stack, two_stage_stack
 from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -238,10 +238,15 @@ def _free_gain(first: Mono, second: Mono) -> Graph:
 
 
 def test_an_envelope_factor_round_trips():
-    """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is."""
+    """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is,
+    with its provenance computed (a factor-only graph's baseline reproduces it: no coefficient is no coefficient
+    differing)."""
     derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
     assert str(derivation.factors["gain"]) == "min(a, b)"
-    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8},
+                                              include_provenance=True)))
+    assert "baseline" not in data["provenance"]["requires"]
+    assert not any(knob.startswith("not computed") for knob in data["factors"]["gain"]["depends_on"])
     assert load_rules(data).factors == derivation.factors
 
 
@@ -1139,6 +1144,11 @@ def test_what_each_change_of_the_exported_document_charges():
     assert moved(lambda doc: doc["factors"].update(planted=doc["factors"]["scores"])) == everything
 
 
+PAST_EPS = {"fields": ["eps"], "tensor": "planted", "axis": "width", "side": "past", "at": 2.0,
+            "branch": "eps-free", "limit": None, "orders": {}, "premise": [], "tail": None, "text": "planted"}
+READING = {"reading": "planted", "holds": [], "weight_decay": {"undetermined": "planted"}}
+
+
 def test_what_each_change_of_the_exported_document_moves():
     """`rules_data._changed`: an entry's own value or status (`VALUE_FIELDS`), its rule's status or refusals
     (`BLOCK_STATUS`: every entry of the rule), a qualified entry's premises, a factor's expression or premises, or the
@@ -1164,6 +1174,33 @@ def test_what_each_change_of_the_exported_document_moves():
     assert changed(lambda doc: doc["factors"]["scores"].update(level="planted")) == (set(), set())
     assert changed(lambda doc: doc["parameters"].pop("W_q")) == every_w_q
     assert changed(lambda doc: doc["factors"].pop("scores")) == (set(), {"scores"})
+    # the crossovers and decay readings an entry reads: each naming its fields, past ones naming none every entry's
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(past_crossover=[PAST_EPS])) == ({("W_q", "eps")}, set())
+    unnamed = {**PAST_EPS, "fields": []}
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(past_crossover=[unnamed])) == every_w_q
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(lr_crossovers=["planted"])) == ({("W_q", "lr")}, set())
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(decay_readings=[READING])) == (
+        {("W_q", "weight_decay")}, set())
+    assert changed(lambda doc: doc["parameters"]["W_q"].update(decay_reading="planted")) == (
+        {("W_q", "weight_decay")}, set())
+
+
+@pytest.mark.parametrize("change, moved", [
+    (lambda block: block.update(lr_crossovers=["planted"]), "lr"),
+    (lambda block: block.update(past_crossover=[PAST_EPS]), "eps"),
+    (lambda block: block.update(decay_readings=[READING]), "weight_decay"),
+    (lambda block: block.update(decay_readings=[{**READING, "holds": [{"planted": "crossover"}]}]), "weight_decay")],
+    ids=["lr_crossovers", "past_crossover", "decay_readings", "decay_reading_holds"])
+def test_a_knob_changing_only_a_crossover_moves_the_entry_reading_it(monkeypatch, change, moved):
+    """Planted: `copy_common:in`'s alternative (which moves no value) exports `out` with one crossover or decay reading
+    changed: the entry reading it moves by the knob, no other does."""
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    _one_ablation(monkeypatch, d, "assumption:copy_common:in")
+    _planted_documents(monkeypatch, 3, lambda doc: change(doc["parameters"]["out"]))
+    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    assert {(n, c): labels for n, by in charges.moves.items() for c, labels in by.items() if labels} == {
+        ("out", moved): ("assumption:copy_common",)}
 
 
 def test_a_qualified_entry_s_premises_moving_moves_it():
@@ -1217,29 +1254,42 @@ def _attention_export():
                                               base_sizes={"width": 32, "seq": 8, "heads": 2})))
 
 
-@pytest.mark.parametrize("where", ["parameter", "factor"])
-@pytest.mark.parametrize("key, value, match", [
-    ("depends_on", "assumption:copy_common", "depends_on: expected a list of nonempty strings"),
-    ("depends_on", [1], "depends_on: expected a list of nonempty strings"),
-    ("moves", [""], "moves: expected a list of nonempty strings"),
-    ("moves", ["assumption:copy_common"], r"moves: \['assumption:copy_common'\] are not in its depends_on"),
-    ("moves", ["not computed: assumption:copy_common"], "are not in its depends_on"),
-    ("requires", {}, r"\['not computed: assumption:copy_common'\] name no knob or reason of the provenance's requires"),
-    ("requires", {"assumption:structures:W_q:sign": ["why"]}, "name no knob or reason")])
-def test_load_rules_refuses_charges_not_lists_of_names_or_moves_not_depended_on(where, key, value, match):
-    """``depends_on`` and ``moves`` are lists of names, each knob it moves by one it depends on, and each knob not
-    computed one whose alternative `requires` says why."""
+KNOB, UNKNOWN = "assumption:copy_common", "not computed: assumption:copy_common"
+
+
+def _owned(where: str) -> tuple[dict, dict]:
+    """attention_block's export as if its `copy_common` alternative were not derived (`requires`): every entry and
+    factor depends on the knob and marks it not computed, the owner (W_q's lr or the factor) also moving by it."""
     data = deepcopy(_attention_export())
-    owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
-    owner["depends_on"] = ["assumption:copy_common"]
-    owner["moves"] = ["assumption:copy_common", "not computed: assumption:copy_common"]
     data["provenance"]["requires"] = {"assumption:copy_common:scores": ["solver failure: planted"]}
-    load_rules(deepcopy(data))      # the clean case: a knob it moves by, one not computed, both depended on
-    if key == "requires":
-        data["provenance"]["requires"] = value
-    else:
-        owner["depends_on"] = []
-        owner[key] = value
+    for entry in [*(e for p in data["parameters"].values() for e in p["entries"].values()), *data["factors"].values()]:
+        entry.update(depends_on=[KNOB], moves=[UNKNOWN])
+    owner = data["parameters"]["W_q"]["entries"]["lr"] if where == "parameter" else data["factors"]["scores"]
+    owner["moves"] = [KNOB, UNKNOWN]
+    return data, owner
+
+
+@pytest.mark.parametrize("where", ["parameter", "factor"])
+@pytest.mark.parametrize("change, match", [
+    (lambda data, owner: owner.update(depends_on=KNOB), "depends_on: expected a list of nonempty strings"),
+    (lambda data, owner: owner.update(depends_on=[1]), "depends_on: expected a list of nonempty strings"),
+    (lambda data, owner: owner.update(moves=[""]), "moves: expected a list of nonempty strings"),
+    (lambda data, owner: owner.update(depends_on=[], moves=[KNOB]), r"moves: \['assumption:copy_common'\] are not in"),
+    (lambda data, owner: owner.update(depends_on=[], moves=[UNKNOWN]), "are not in its depends_on"),
+    (lambda data, owner: data["provenance"].update(requires={}),
+     r"\['not computed: assumption:copy_common'\] name no knob or reason of the provenance's requires"),
+    (lambda data, owner: data["provenance"].update(requires={"assumption:structures:W_q:sign": ["why"]}),
+     "name no knob or reason"),
+    (lambda data, owner: owner.update(moves=[KNOB]),
+     r"moves: the knobs \['assumption:copy_common'\] whose alternatives are not derived are not marked not computed")],
+    ids=["depends_on_str", "depends_on_int", "moves_empty", "moves_undepended", "unknown_undepended",
+         "requires_empty", "requires_other", "marker_dropped"])
+def test_load_rules_refuses_charges_not_lists_of_names_or_moves_not_depended_on(where, change, match):
+    """``depends_on`` and ``moves`` are lists of names, each knob it moves by one it depends on, each knob not computed
+    one whose alternative `requires` says why, and each such knob marked not computed in every entry and factor."""
+    data, owner = _owned(where)
+    load_rules(deepcopy(data))      # the clean case: a knob it moves by and marks not computed, depended on
+    change(data, owner)
     with pytest.raises(ValueError, match=match):
         load_rules(data)
 
@@ -1252,6 +1302,34 @@ def test_an_entry_without_a_value_is_charged(monkeypatch):
     _one_ablation(monkeypatch, d, "assumption:copy_common:h1")
     found = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None).depends_on
     assert found["b_h1"]["init_std"] == ("assumption:copy_common",)
+
+
+def test_a_knob_whose_alternative_renders_no_rules_is_recorded(monkeypatch):
+    """Under SGD no stream is read at its start's change; the alternative reading one derives, but renders no rules
+    (a step growing with the gradient does not support it: a `DerivationError`): recorded under `requires`, every
+    entry resting on the knob and marking it not computed, the export not aborted."""
+    d = derive_for(readout_into_stack(final_norm=True), SGD)
+    label = "assumption:grown_starts:mid"
+    _one_ablation(monkeypatch, d, label)
+    rules = parameterize(d, SGD)
+    charges = rules_data._provenance(d, rules, SGD, MultiplierFree(), None, "update", None)
+    (why,) = charges.requires[label]
+    assert "a step growing with the gradient does not support" in why
+    assert all(charges.depends_on[n][c] == ("assumption:grown_starts",) and
+               charges.moves[n][c] == ("not computed: assumption:grown_starts",) for n in rules for c in COEFFICIENTS)
+
+
+def test_export_refuses_rules_whose_crossovers_are_not_the_rendered_ones():
+    """`Rule.past_crossover` is no part of a rule's equality: rules whose exported crossovers differ from the fresh
+    rendering's (here W_out's validity guard dropped) are refused, as a coefficient changed would be."""
+    from tests.test_norm_eps_dominance import _scaled_mlp
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+    rules = parameterize(d, ADAM)
+    export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})       # the clean case
+    stripped = {**rules, "W_out": replace(rules["W_out"], past_crossover=())}
+    assert rules["W_out"].past_crossover and stripped == rules              # equal, crossover dropped
+    with pytest.raises(ValueError, match=r"rules \['W_out'\]: their crossovers or update identity are not the"):
+        export_rules(d, stripped, optimizer=ADAM, base_sizes={"width": 32})
 
 
 def test_provenance_re_derives_under_the_derivation_s_recorded_optimizer(monkeypatch):

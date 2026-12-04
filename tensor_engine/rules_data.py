@@ -509,8 +509,9 @@ PROVENANCE_METHOD = ("single-toggle ablation of the whole exported document. dep
                      "changes anything exported that reaches the entry (sound and conservative: every LP premise "
                      "sits on every coefficient, so nearly every knob is charged everywhere); moves: those whose "
                      "alternative changes the entry's value or status (its own, its rule's status and refusals, its "
-                     "qualifying premises; exact). A knob whose alternative is not derived is listed as the plain knob "
-                     "in every depends_on and as `not computed: <knob>` in every moves")
+                     "qualifying premises, the crossovers and decay readings it reads; exact). A knob whose "
+                     "alternative is not derived is listed as the plain knob in every depends_on and as "
+                     "`not computed: <knob>` in every moves")
 NOT_COMPUTED = "not computed: "
 # an entry's value and status: its own, its qualifying premises' kinds, and its rule's status and refusals
 # (`BLOCK_STATUS`, with the rule's premises where the entry is qualified); a factor's, its expression and premises
@@ -538,7 +539,8 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     their derived shares derived again (`_shares_rederived`), derived as the derivation was (`derive`, or `derive_for`
     under the optimizer its solve ran under). And by knob, what its alternative could not derive: a refusal, or a
     diagnostic the derivation (or one of its pretraining runs) does not have; every entry then rests on it, and none can
-    say whether it moves. The derivation
+    say whether it moves. One lacking a diagnostic the derivation (or one of its runs) has changed what every
+    coefficient rests on: every entry depends on it. The derivation
     re-derived the same way must export as it does: where it does not, the entries that differ are not computed (with
     why), as are all where a pretraining run has runs of its own, whose baseline would not reproduce from resolved
     assumptions."""
@@ -571,7 +573,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         raise ValueError(f"the derivation re-derived renders no rules for {missing}")
     unreproduced = _moved(original, document(reference, baseline))
     why = "the derivation re-derived as the alternatives are exports otherwise"
-    if unreproduced[0] >= every[0]:
+    if unreproduced == every != (set(), set()):     # nothing an alternative could be measured against
         return not_computed("baseline", why)
     depends_on = ({name: {c: [] for c in COEFFICIENTS} for name in rules}, {name: [] for name in derivation.factors})
     moves = ({name: {c: [] for c in COEFFICIENTS} for name in rules}, {name: [] for name in derivation.factors})
@@ -583,11 +585,14 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     # the derivation's own and each pretraining run's: no alternative fails by them
     inherited = {(): set(_diagnostics(derivation)), **{key: set(_diagnostics(sub)) for key, sub in subs.items()}}
 
-    def diagnosed(ablated: Derivation) -> list[str]:
-        """``ablated``'s diagnostics and each of its runs' that the derivation's, or that run's, lacks."""
-        found = [why for why in _diagnostics(ablated) if why not in inherited[()]]
-        return found + [f"pretraining run {list(key)}: {why}" for key, sub in _pretraining_runs(ablated)
-                        for why in _diagnostics(sub) if why not in inherited.get(key, ())]
+    def diagnosed(ablated: Derivation) -> tuple[list[str], bool]:
+        """``ablated``'s diagnostics and each of its runs' that the derivation's, or that run's, lacks (its
+        alternative is then not derived cleanly); and whether it lacks one of theirs (what every coefficient rests on
+        changed, which its document need not show: a run's `NotMaximal` warning is no exported issue)."""
+        now = {(): _diagnostics(ablated), **{key: _diagnostics(sub) for key, sub in _pretraining_runs(ablated)}}
+        added = [f"pretraining run {list(key)}: {why}" if key else why for key, found in now.items() for why in found
+                 if why not in inherited.get(key, ())]
+        return added, any(why not in now.get(key, ()) for key, found in inherited.items() for why in found)
 
     def charge(found: tuple[dict, dict], label: str, reached: tuple[set, set]) -> None:
         entries, factors = found
@@ -612,14 +617,14 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         except DerivationError as error:
             failure = [f"solver failure: {error}"]
         else:
-            failure = diagnosed(ablated)
+            failure, removed = diagnosed(ablated)
         if failure:
             requires[label] = failure
             charge(depends_on, dependency, every)
             charge(moves, NOT_COMPUTED + dependency, every)
             continue
         alternative_document = document(ablated, changed)
-        charge(depends_on, dependency, _moved(original, alternative_document))
+        charge(depends_on, dependency, every if removed else _moved(original, alternative_document))
         charge(moves, dependency, _changed(original, alternative_document))
     if unreproduced != (set(), set()):
         requires["baseline"] = [NOT_COMPUTED + why]
@@ -655,14 +660,20 @@ def _moved(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
 
 
 def _changed(old: dict, new: dict) -> tuple[set[tuple[str, str]], set[str]]:
-    """The entries of ``old`` (`_document`) whose value or status (`VALUE_FIELDS`, `BLOCK_STATUS`) ``new`` exports
-    otherwise, absent included, as (the parameters' coefficients, the factors)."""
+    """The entries of ``old`` (`_document`) whose value or status (`VALUE_FIELDS`, `BLOCK_STATUS`, the crossovers it
+    reads) ``new`` exports otherwise, absent included, as (the parameters' coefficients, the factors)."""
     def value(block: Mapping | None, coefficient: str) -> tuple | None:
         if block is None:
             return None
         entry = block["entries"][coefficient]
+        # the crossovers past which it is undetermined (each naming its fields; one naming none, every entry's), its
+        # lr's branch crossovers, its decay's readings with where each holds
+        past = [c for c in block["past_crossover"]
+                if coefficient in c["fields"] or not set(c["fields"]) & set(COEFFICIENTS)]
         return (*(entry.get(key) for key in VALUE_FIELDS), *(block[key] for key in BLOCK_STATUS),
-                block["premises"] if "premises" in entry else None)
+                block["premises"] if "premises" in entry else None, past,
+                block["lr_crossovers"] if coefficient == "lr" else None,
+                (block["decay_reading"], block["decay_readings"]) if coefficient == "weight_decay" else None)
 
     def factor_value(factor: Mapping | None) -> tuple | None:
         return None if factor is None else (factor["expression"], factor["premises"])
@@ -702,6 +713,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+    # exported fields the rules' equality leaves out (compare=False): the crossovers bounding each coefficient's
+    # validity and the update's identity
+    if unguarded := sorted(name for name, rule in rules.items()
+                           if (rule.past_crossover, rule.update_identity)
+                           != (rendered[name].past_crossover, rendered[name].update_identity)):
+        raise ValueError(f"rules {unguarded}: their crossovers or update identity are not the rendered ones")
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
@@ -833,7 +850,10 @@ def _load_charges(entry: Mapping, requires: Mapping[str, Sequence[str]],
                   where: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """An entry's or a factor's provenance (`Charges`), its ``depends_on`` and ``moves``: lists of nonempty strings,
     each knob that moves it one it depends on (or marked not computed for one), and each ``not computed: X`` accounted
-    for by ``requires``: X a knob of one of its labels, or the item one of its reasons."""
+    for by ``requires``: X a knob of one of its labels, or the item one of its reasons. Conversely each knob whose
+    alternative is not derived (a label of ``requires`` whose reasons are not themselves not computed) is marked not
+    computed in its ``moves``, as `_provenance` charges every entry and factor, unless the entry itself is not
+    computed (its ``moves`` one of those reasons)."""
     found = []
     for key in ("depends_on", "moves"):
         value = entry.get(key)
@@ -848,6 +868,12 @@ def _load_charges(entry: Mapping, requires: Mapping[str, Sequence[str]],
     if unrequired := [k for k in (*depends_on, *moves) if k.startswith(NOT_COMPUTED)
                       and k.removeprefix(NOT_COMPUTED) not in knobs and k not in reasons]:
         raise ValueError(f"{where}: {unrequired} name no knob or reason of the provenance's requires")
+    failed = {":".join(label.split(":")[:2]) for label, whys in requires.items()
+              if not any(why.startswith(NOT_COMPUTED) for why in whys)}
+    marked = {k.removeprefix(NOT_COMPUTED) for k in moves if k.startswith(NOT_COMPUTED)}
+    if not reasons & set(moves) and (unmarked := sorted(failed - marked)):
+        raise ValueError(f"{where}.moves: the knobs {unmarked} whose alternatives are not derived are not marked "
+                         "not computed")
     return depends_on, moves
 
 

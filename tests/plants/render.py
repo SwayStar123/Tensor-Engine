@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
-from tensor_engine import solve
+from tensor_engine import parameterization, solve
 from tensor_engine.assumptions import Decided, Decision
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
@@ -52,6 +52,12 @@ def _stateful() -> MultiplierFree:
 def _probed_with(attribute: str, value):
     """`check_probed` of a `MultiplierFree` whose class has ``attribute`` set to ``value`` (restored after)."""
     with mock.patch.object(MultiplierFree, attribute, value):
+        return check_probed(MultiplierFree())
+
+
+def _probed_with_one():
+    """`check_probed` of a `MultiplierFree` whose multiplier's global `ONE` is rebound to an equal value (restored)."""
+    with mock.patch.object(parameterization, "ONE", Mono()):
         return check_probed(MultiplierFree())
 
 
@@ -207,6 +213,8 @@ EXPORT_FAULTS = (
     lambda: _exported(lambda rules: _with(rules, "W_h1", contract=None)),
     lambda: _exported(lambda rules: _with(rules, "W_h1", contract=replace(rules["W_h1"].contract, update=(
         *rules["W_h1"].contract.update, "planted item")))),
+    # an update identity substituted (no part of a rule's equality)
+    lambda: _exported(lambda rules: _with(rules, "W_h1", update_identity=("planted", False))),
 )
 
 
@@ -319,7 +327,8 @@ PLANTS = {
               silent=lambda found: found is MultiplierFree)
         for fault in (lambda: check_probed(_Subclassed()), lambda: check_probed(_stateful()),
                       lambda: _probed_with("__getattribute__", lambda self, name: object.__getattribute__(self, name)),
-                      lambda: _probed_with("multiplier", lambda self, r: Mono.of(width=-1)), _probed_with_code)),
+                      lambda: _probed_with("multiplier", lambda self, r: Mono.of(width=-1)), _probed_with_code,
+                      _probed_with_one)),
     "tensor_engine.parameterization:refusal": Plant(
         fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
         clean=lambda: refusal(_adam()[0], ADAM)),

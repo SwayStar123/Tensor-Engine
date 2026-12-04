@@ -89,7 +89,7 @@ class Reads:
     """What one rendered coefficient's value reads beyond the derivation's existence (`parameterization._rendered`).
     A scheduled 1 - beta clock reads its exposure over `Derivation.trained_uses`, which the solve's gradient-scale
     reading selects: it reads the solve."""
-    solve: bool = True                  # the LP's solution (a `ParamResult`'s scales, its uses; `solve_reads`)
+    solve: bool = True                  # the LP's solution (a `ParamResult`'s scales, its uses; `GaugeBinding.reads`)
     rendering: bool = True              # a rendering computation (the optimizer calculus, the schedule)
     stated: tuple[Stated, ...] = ()     # the assumptions only its rendering states
     # its value as a form over the LP's variables (each (variable, coefficient)), else why it has none

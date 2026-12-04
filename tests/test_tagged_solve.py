@@ -591,10 +591,39 @@ def test_a_gauge_without_a_form_known_by_construction_keeps_the_solve():
         rule = parameterize(d, ADAM, gauge)["W_out"]
         for c in ("multiplier", "init_std"):
             assert rule.verification[c].value.narrowed == (
-                f"whole solve: the {type(gauge).__name__} gauge's multiplier is not a library gauge's, so it has no "
-                "form known by construction",), (gauge, c)
+                "whole solve: the gauge's multiplier is not a library gauge's, so it has no form known by "
+                "construction",), (gauge, c)
             assert COHERENCE in rule.verification[c].value.stated
         assert parameterize(low, ADAM, gauge)["W_out"].multiplier != rule.multiplier
+
+
+def self_deleting(target: Fraction) -> MultiplierFree:
+    """A MultiplierFree whose instance override renders `jumps` and deletes itself once it has rendered W_out: from
+    then on the gauge is the library's again."""
+    gauge = MultiplierFree()
+
+    def multiplier(r):
+        if r.param.name == "W_out":
+            del gauge.multiplier
+        return jumps(r, target)
+    gauge.multiplier = multiplier
+    return gauge
+
+
+def test_a_gauge_override_gone_after_rendering_keeps_the_solve():
+    """Regression: the forms are confirmed with the gauge the coefficients were rendered by, decided once: an override
+    that renders W_out's multiplier and then deletes itself leaves a library gauge behind, whose probed form would
+    release init_std's sign premises, though the override's multiplier moves in W_out's low-end world."""
+    target = at_low_end()
+    d = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    rule = parameterize(d, ADAM, self_deleting(target))["W_out"]
+    for c in ("multiplier", "init_std"):
+        value = rule.verification[c].value
+        assert value.narrowed[:1] and value.narrowed[0].startswith("whole solve: "), (c, value.narrowed)
+        assert COHERENCE in value.stated, c
+    with world({"W_out": Fraction(-1, 2)}):
+        low = derive_for(frozen_first(), ADAM, NO_DESIDERATA)
+    assert parameterize(low, ADAM, self_deleting(target))["W_out"].multiplier != rule.multiplier
 
 
 @dataclass(frozen=True)
