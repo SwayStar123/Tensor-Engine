@@ -2499,10 +2499,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
+        sized = list(eps_sized_crossings(derived, name, axis, ratios, step)) if quantity == "damped" else []
         crossings = list(dict.fromkeys([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                                        + (own_crossed if quantity == "own" else [])
-                                       + (eps_crossed[name] + list(eps_sized_crossings(derived, name, axis, ratios, step))
-                                          if quantity == "damped" else [])))
+                                       + (eps_crossed[name] + sized if quantity == "damped" else [])))
         if crossings:
             checks.append(undetermined(crossed_why(crossings, d, ratios), unresolved=frozenset({Unresolved.CROSSOVER}),
                                        crossings=tuple(crossings)))
