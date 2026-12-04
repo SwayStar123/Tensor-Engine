@@ -591,7 +591,7 @@ def _coord_json(arch: str, **changes) -> dict:
     """A coord JSON of ``arch``'s registered gate on a GPU from a committed checkout, passing."""
     return {**_coord_result(drop=False), "arch": arch, "commit": "abc", "edits": NO_EDITS, "kind": "gate",
             "device": "cuda", "schedule": coord.look_schedule(*coord.LOOKS[arch]), "widths": list(coord.WIDTHS[arch]),
-            **changes}
+            "verdict": "PASS", "looks": [{"verdict": "PASS"}], "skip_conformance": False, **changes}
 
 
 def _coord_dir(missing: bool = False, **changes) -> Path:
@@ -619,6 +619,8 @@ COORD_FAULTS = {"uncommitted": {"commit": None}, "edited": {"edits": "a diff"}, 
                 "no gated map": {"gated": None}, "a gated arm missing": {"gated": {"sp": ["t"], "mup": ["t"]}},
                 "gated names no strings": {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": [["t"]]}},
                 "a PASS gating nothing for an arm": {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": []}},
+                "no final verdict": {"verdict": None}, "an undecided last look": {"looks": [{"verdict": "continue"}]},
+                "module conformance not run": {"skip_conformance": True, "conformance_failures": None},
                 "an extra statement": {"arms_stated": {**{arm: [] for arm in coord.ARMS}, "extra": 7}},
                 "a statement of no gated arm": {"arms_stated": {**{arm: [] for arm in coord.ARMS}, "extra": []}}}
 

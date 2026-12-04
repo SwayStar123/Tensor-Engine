@@ -33,7 +33,9 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
         # Allow the tests' own widths and seeds.
         patch.setattr(coord.design, "refusal", lambda *refused, **options: None)
         patch.setattr("sys.argv", ["coord", *args])
-        return coord.main(), out
+        code = coord.main()
+        assert coord.result_invalid(json.loads(out.read_text(encoding="utf-8"))) == []      # written or replayed
+        return code, out
 
 
 def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, skip_conformance=False, **patches):

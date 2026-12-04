@@ -1935,7 +1935,8 @@ def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
     measured sizes."""
     refuted = {op.output.name for op, sources in premised_locations(d).items()
                if not {o.output.name for o in sources} <= executed.above_eps}
-    unknown = _relocated(d, lambda c: replace(c, crossover=None) if c.tensor in refuted and c.premised else c)
+    unknown = _relocated(d, lambda c: replace(c, crossover=None)
+                         if c.tensor in refuted and c.premised and c.crossover is not None else c)
     return _held_over(unknown, executed.on_branch)
 
 

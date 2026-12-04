@@ -1522,6 +1522,21 @@ def test_an_upper_bound_places_a_location_only_under_its_checked_premise(input_f
     assert bool(crossed) is not above and all("q forward" in checks[key].undetermined for key in crossed)
 
 
+def test_refuting_evidence_on_a_location_already_unknown_reuses_the_derivation():
+    """q's premised location refuted by the runs (h's rows not above eps): `validate._evidenced` reads it unknown, a
+    copy; with the location already unknown (planted, as where its upstream interval is) no record changes and it is
+    the derivation itself (8379513: None replaced by None built a fresh derivation per measurement block)."""
+    from tensor_engine import validate
+    d = derive_for(_premised(1.0), ADAM)
+    refuting = validate.Executed((0.0, 1.0), ADAM, True)
+
+    def premised(of) -> list:
+        return [c.crossover for found in of.crossovers.values() for c in found if c.premised]
+    read = validate._evidenced(d, refuting)
+    assert read is not d and None not in premised(d) and set(premised(read)) == {None}
+    assert validate._evidenced(read, refuting) is read
+
+
 def _gelu_feed(base_factor: float) -> Graph:
     """x -> W_in -> GELU (no base value derived) -> W_mid -> a multiplier width^-1 (``base_factor`` at the base) -> RMS
     norm (eps 1e-6) -> W_out: the norm's crossover location is unknown."""

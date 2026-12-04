@@ -89,6 +89,8 @@ ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
+NO_VERDICT = ("selector", "diagnostic")     # the run kinds that decide nothing
+KINDS = (*NO_VERDICT, "gate", "check")
 
 
 def selector_seeds(widths) -> range:
@@ -916,10 +918,12 @@ def arms_stated(stated: dict) -> str:
 
 
 def result_invalid(result: dict) -> list[str]:
-    """Why a published result's ``gated`` and ``arms_stated`` are not what `main` writes (empty when valid): each maps
-    every arm of `ARMS` (``arms_stated``: and every gated arm) to a list of names, ``arms_stated`` none that is not
-    gated, and a PASS gates a tensor of every arm (`decide` fails an arm gating none). One reason per defect: a field
-    that is no map gives that reason alone."""
+    """Why a published result is not one `main` writes (empty when valid). ``gated`` and ``arms_stated`` each map every
+    arm of `ARMS` (``arms_stated``: and every gated arm) to a list of names, ``arms_stated`` none that is not gated; a
+    field that is no map gives that reason alone. Its looks continue until a last PASS or FAIL, which is its
+    ``verdict`` (none for a `NO_VERDICT` kind); ``passed`` says a gate's is PASS; ``skip_conformance`` says its module
+    conformance did not run (a gate's did); and nothing claiming a PASS, a look included, has an arm gating no tensor
+    (`decide` fails one). One reason per defect."""
     fields = {field: result.get(field) for field in ("gated", "arms_stated")}
     maps = {field: value for field, value in fields.items() if isinstance(value, dict)}
     reasons = [f"{field} is {value!r}, not a map from each arm to its list of names"
@@ -932,7 +936,25 @@ def result_invalid(result: dict) -> list[str]:
     reasons += [f"{field}[{arm!r}] is {names!r}, not a list of names" for field, mapping in maps.items()
                 for arm, names in mapping.items()
                 if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
-    if result.get("verdict") == "PASS" or result.get("passed") is True:
+    kind, verdict, passed, skipped, looks = (result.get(field) for field in (
+        "kind", "verdict", "passed", "skip_conformance", "looks"))
+    looked = [look.get("verdict") for look in looks] if isinstance(looks, list) and all(
+        isinstance(look, dict) for look in looks) else []
+    if kind not in KINDS:
+        reasons.append(f"kind is {kind!r}, not one of {KINDS}")
+    elif not looked or looked[-1] not in ("PASS", "FAIL") or set(looked[:-1]) - {"continue"}:
+        reasons.append(f"its looks' verdicts are {looked}, not continue until a last PASS or FAIL")
+    else:
+        final = None if kind in NO_VERDICT else looked[-1]
+        if verdict != final:
+            reasons.append(f"verdict is {verdict!r}, not {final!r} (a {kind}'s last look's, or none)")
+        if passed is not (final == "PASS" if kind == "gate" else None):
+            reasons.append(f"passed is {passed!r}, which is not what a {kind} whose verdict is {final!r} records")
+    ran = result.get("conformance_failures") is not None
+    if skipped is not (not ran) or kind == "gate" and not ran:
+        reasons.append(f"skip_conformance is {skipped!r} in a {kind} whose module conformance "
+                       f"{'ran' if ran else 'did not run'}")
+    if "PASS" in (*looked, verdict) or passed is True:
         reasons += [f"gated[{arm!r}] is empty in a PASS" for arm, names in maps.get("gated", {}).items() if names == []]
     return reasons
 
@@ -1615,7 +1637,7 @@ def main() -> int:
                             "conformance_failures": failures, "conformance_underpowered": underpowered})
         if verdict != "continue":
             break
-    if kind in ("selector", "diagnostic"):
+    if kind in NO_VERDICT:
         print(f"{tag}{kind}: no verdict (seeds {seeds.start}..{seeds.stop - 1})")
     elif args.skip_conformance:
         print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the rows alone: {verdict} at look "
@@ -1623,7 +1645,7 @@ def main() -> int:
     else:
         print(f"{kind}: {verdict} at look {look}, seeds 1..{n}, widths {widths}, {args.steps} steps"
               + arms_stated(stated) + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
-    final = None if kind in ("selector", "diagnostic") else verdict
+    final = None if kind in NO_VERDICT else verdict
     output.parent.mkdir(parents=True, exist_ok=True)
     _publish(
         output,
