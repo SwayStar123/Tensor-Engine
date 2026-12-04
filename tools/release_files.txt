@@ -206,6 +206,7 @@ experiments/release/dryrun.py
 experiments/release/gates.py
 experiments/release/gpt2_reference.py
 experiments/release/pack.py
+experiments/release/premises.py
 experiments/release/preprocess.py
 experiments/release/seeds.py
 experiments/release/slurm/advance.sh
@@ -3510,6 +3511,7 @@ tensor_engine/newton_schulz.py
 tensor_engine/nondegeneracy.py
 tensor_engine/norm_ball.py
 tensor_engine/objectives.py
+tensor_engine/observed.py
 tensor_engine/onset.py
 tensor_engine/overdrive.py
 tensor_engine/overlap.py
@@ -3732,6 +3734,7 @@ tests/plants/floors.py
 tests/plants/forward_check.py
 tests/plants/frontend.py
 tests/plants/objectives.py
+tests/plants/observed.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
 tests/plants/refusals_10.py
@@ -4184,6 +4187,7 @@ tests/test_normalized_stream_transport.py
 tests/test_null_blocks.py
 tests/test_numeric_constants.py
 tests/test_objectives.py
+tests/test_observed.py
 tests/test_onset_step_breakit.py
 tests/test_op_order.py
 tests/test_optimizer_references.py
@@ -4254,6 +4258,7 @@ tests/test_release_ladder.py
 tests/test_release_memory.py
 tests/test_release_paired.py
 tests/test_release_preflight.py
+tests/test_release_premises.py
 tests/test_release_preprocess.py
 tests/test_release_seeds.py
 tests/test_release_slurm.py

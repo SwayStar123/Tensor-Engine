@@ -1,4 +1,5 @@
 import copy
+import gc
 import json
 import math
 import os
@@ -6,6 +7,7 @@ import re
 from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
+from contextlib import nullcontext
 from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
@@ -19,6 +21,7 @@ import numpy as np
 import pytest
 import torch
 import torch.distributed.checkpoint
+from torch.distributed._composable import checkpoint
 from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
 from torch.nn.utils import parametrize
@@ -43,6 +46,7 @@ from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import PREMISE_CHECKS, NotMaximal
 from tensor_engine.errors import DerivationError
+from tensor_engine.observed import observed
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
@@ -219,7 +223,34 @@ def _train_two_processes(root, config, seconds=90):
     if any(process.is_alive() for process in context.processes):
         for process in context.processes:
             process.terminate()
-        pytest.fail(f"{config} on CPU/gloo did not complete within {seconds} seconds")
+            process.join()
+        pytest.fail(f"{config} on two ranks did not complete within {seconds} seconds")
+
+
+class _Running:
+    """A spawned rank that runs until terminated."""
+
+    def __init__(self):
+        self.alive = True
+
+    def is_alive(self):
+        return self.alive
+
+    def terminate(self):
+        self.alive = False
+
+    def join(self, timeout=None):
+        return None
+
+
+def test_a_two_rank_run_past_its_deadline_fails_naming_no_backend(tmp_path, monkeypatch):
+    """The deadline message serves the gloo and the NCCL tests alike, and both ranks are stopped."""
+    ranks = [_Running(), _Running()]
+    context = type("Context", (), {"processes": ranks, "join": lambda self, timeout=None: False})()
+    monkeypatch.setattr(torch.multiprocessing, "spawn", lambda *args, **kwargs: context)
+    with pytest.raises(pytest.fail.Exception, match=r"run\.json on two ranks did not complete within 0 seconds"):
+        _train_two_processes(tmp_path, tmp_path / "run.json", seconds=0)
+    assert not any(rank.is_alive() for rank in ranks)
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -1786,22 +1817,92 @@ def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatc
     assert (tmp_path / "runs" / cfg.name / "final.json").exists() != unread
 
 
+@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="the release path: two CUDA ranks")
+def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(tmp_path, monkeypatch):
+    """The release premise path, as the DeepSeek runs train (DDP over NCCL, BF16 autocast, activation checkpointing):
+    every premise site is read, and the run finishes."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-cuda", "deepseek", stage=sweep.PREMISE, ranks_per_node=2,
+                             act_ckpt=True, tokens=8 * 128)
+    _train_two_processes(tmp_path, path, seconds=900)
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    assert not logged["unread"] and "BF16 autocast" in logged["windows"], logged
+    assert (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
+@pytest.mark.skipif(not os.environ.get("RELEASE_COST_PROBE") or not torch.cuda.is_available(),
+                    reason="opt-in (RELEASE_COST_PROBE=1, a GPU): the release micro-batch, ~18.4 GiB for its logits")
+def test_the_observers_step0_cost_at_the_release_micro_batch(capsys):
+    """Prints an estimate of the observer's step-0 cost: one unwrapped micro-batch at the release size, without and
+    with the observer."""
+    release = RunConfig(**{**sweep.base_config("small", "W", "deepseek", "engine", 512, 4, -10.0, 1), "name": "cost"})
+    for observe in (False, True):
+        seconds, peak = _step0_cost(release, torch.device("cuda", 0), observe)
+        with capsys.disabled():
+            print(f"step 0, {release.micro_seqs} x {release.seq} tokens, observed={observe}: {seconds:.2f} s, "
+                  f"peak {peak / 2**30:.2f} GiB allocated")
+
+
+def _step0_cost(cfg, device, observe):
+    """(seconds, CUDA peak bytes allocated) of one step-0 micro-batch's forward, loss and backward of a fresh ``cfg``
+    model as `train` runs it (unwrapped), observed and read or not, after one unobserved warm-up of the same."""
+    gc.collect()
+    torch.cuda.empty_cache()
+    model = arms.run_model(cfg)
+    arms.initialize(cfg, model)
+    model.to(device)
+    inputs, targets = (torch.randint(cfg.vocab, (cfg.micro_seqs, cfg.seq), device=device) for _ in range(2))
+    reader = premises.reader(cfg, model, device, inputs) if observe else None
+    if cfg.act_ckpt:
+        for block in model.blocks if cfg.arch == "llama" else [*model.enc, *model.dec]:
+            checkpoint(block)
+
+    def step(read):
+        with arms.autocast(device), observed(reader.found) if read else nullcontext() as forward:
+            logits = model(inputs)
+            loss, terms = train.training_loss(model, logits, targets)
+            loss = loss + sum(terms, logits.new_zeros(()))
+        loss.backward()
+        if read:
+            reader.read(forward)
+        model.zero_grad(set_to_none=True)
+
+    step(False)
+    torch.cuda.synchronize(device)
+    torch.cuda.reset_peak_memory_stats(device)
+    start = time.perf_counter()
+    step(observe)
+    torch.cuda.synchronize(device)
+    return time.perf_counter() - start, torch.cuda.max_memory_allocated(device)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
-def test_a_two_rank_fsdp_premise_run_reads_its_premises(tmp_path, monkeypatch):
-    """FSDP2 shards the parameters as DTensors, and an op on one in the forward leaves every value unread (`observed`).
-    A premise run on two gloo ranks of the trainer's own FSDP wrapping reads and holds every premise its locations rest
-    on."""
+def test_a_two_rank_fsdp_premise_run_fails_loudly(tmp_path, monkeypatch):
+    """FSDP2 delivers operands through ``view_as`` by its hooks and frees and regrows its parameters' storages in the
+    forward (``untyped_storage``, `observed.EXPOSURES`), so the observer reads no value: a premise run on two gloo ranks
+    of the trainer's own FSDP wrapping fails loudly, its record saying why."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(tmp_path, "deepseek-fsdp", "deepseek", stage=sweep.PREMISE, parallel="fsdp",
                              ranks_per_node=2, tokens=8 * 128)
-    _, _, rules = arms.engine(cfg)
-    sites = {s for rule in rules.values() for p in rule.past_crossover if p.tail is None for s in p.premise}
-    _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
+    with pytest.raises(torch.multiprocessing.ProcessRaisedException, match="the premise run read no value"):
+        _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
     [logged] = _records(tmp_path, cfg.name, "premises")
-    record = json.loads((tmp_path / "runs" / cfg.name / premises.RECORD).read_text())
-    assert sites and sites <= set(logged["confirmed"]), record["readings"]
-    assert "on each of 2 ranks" in logged["windows"] and "fsdp" in logged["windows"]
+    assert logged["unread"] and all("hooks delivered other operands" in why or "exposed memory" in why
+                                    for why in logged["unread"].values()), logged["unread"]
+    assert not (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
+def test_no_release_run_with_premise_sites_is_sharded(tmp_path):
+    """Premises are read on unsharded forwards alone (FSDP2's exposes storage: above): every release run of DeepSeek,
+    whose locations rest on premises, is replicated (DDP), and Llama's rest on none."""
+    for variant in sweep.PROTOCOL["variants"]:
+        for stage in ("W", "L", "P", "T", "XT"):
+            for width, depth in sweep._shape(stage, "deepseek", variant):
+                config = sweep.base_config(variant, stage, "deepseek", "engine", width, depth, -8, 0)
+                assert config["parallel"] == "ddp", (variant, stage, width, depth)
+    assert not arms.premised(arms.engine(_tiny_config(tmp_path, "llama-sites", "llama")[0])[1])
 
 
 @pytest.mark.parametrize("seed", [7, 8])
