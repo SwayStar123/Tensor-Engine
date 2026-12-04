@@ -511,8 +511,8 @@ class _Picked(nn.Module):
 
 @pytest.mark.parametrize("other", [False, True])
 def test_a_call_taking_another_input_than_the_traces_leaves_its_value_unread(other):
-    """Inputs (and parameters) are bound to their traced slots: no maker told them apart, so the rectifier of the
-    other input of the same layout matched the trace's."""
+    """Inputs (and parameters) are bound to their traced slots, so the rectifier of another input of the same layout
+    is not the trace's."""
     model, x, y = _Picked(), torch.randn(2, 4), torch.randn(2, 4)
     found = _found(model, (x, y), {"keep"})
     model.other = other
@@ -522,6 +522,106 @@ def test_a_call_taking_another_input_than_the_traces_leaves_its_value_unread(oth
         assert not forward.values and "are not the trace's" in forward.unread["keep"], forward.unread
     else:
         assert "keep" in forward.values, forward.unread
+
+
+class _Pair(nn.Module):
+    def forward(self, x):
+        return x * 1, x * 2
+
+
+class _Picked2(nn.Module):
+    """A softmax of the first of two outputs, or (``other``) of the second: of a chunk, or of a leaf call."""
+
+    def __init__(self, leaf):
+        super().__init__()
+        self.norm, self.pair, self.leaf, self.other = _Norm(), _Pair(), leaf, False
+
+    def forward(self, x):
+        a, b = self.pair(x) if self.leaf else (x * 1).chunk(2, -1)
+        return self.norm(b if self.other else a)
+
+
+@pytest.mark.parametrize("leaf", [False, True])
+@pytest.mark.parametrize("other", [False, True])
+def test_a_call_taking_another_output_of_the_same_call_leaves_its_value_unread(leaf, other):
+    model, x = _Picked2(leaf), torch.randn(3, 4)
+    found = _found(model, x, {"getitem"}, ("pair",) if leaf else ())
+    model.other = other
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if other:
+        assert not forward.values and "another tensor than the trace's" in forward.unread["getitem"], forward.unread
+    else:
+        assert "getitem" in forward.values, forward.unread
+
+
+class _Failing(nn.Module):
+    fail = False
+
+    def forward(self, x):
+        if self.fail:
+            raise ValueError
+        return x * 3
+
+
+class _Caught(nn.Module):
+    """A softmax of a leaf's output, or (when it raises, caught) of the input; ``function``: of an engine function's
+    (`sinkhorn`), or, raising on a vector, of the input."""
+
+    def __init__(self, function):
+        super().__init__()
+        self.norm, self.failing, self.function = _Norm(), _Failing(), function
+
+    def forward(self, x):
+        try:
+            y = sinkhorn(x[0] if self.failing.fail else x, 5, 1e-6) if self.function else self.failing(x)
+        except (ValueError, IndexError):
+            y = x * 1
+        return self.norm(y)
+
+
+@pytest.mark.parametrize("function", [False, True])
+@pytest.mark.parametrize("fail", [False, True])
+def test_a_call_raising_inside_the_forward_leaves_every_value_unread(function, fail):
+    model, x = _Caught(function), torch.randn(4, 4)
+    taken = "sinkhorn" if function else "failing"
+    found = _found(model, x, {taken}, () if function else ("failing",))
+    model.failing.fail = fail
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if fail:
+        assert not forward.values and "raised inside the forward" in forward.unread[taken], forward.unread
+    else:
+        assert taken in forward.values, forward.unread
+
+
+class _Cached(nn.Module):
+    """A parameter a linear reads, then taken (autocast off) and read by a second linear, or (``doubled``) by a
+    multiply."""
+
+    def __init__(self, doubled):
+        super().__init__()
+        self.w, self.keep, self.doubled = nn.Parameter(torch.randn(4, 4)), nn.Identity(), doubled
+
+    def forward(self, x):
+        first = nn.functional.linear(x, self.w).sum()
+        with torch.autocast("cpu", enabled=False):      # off where taken, the cast cached all the same
+            kept = self.keep(self.w)
+        return first + (kept * 2 if self.doubled else nn.functional.linear(x, kept)).sum()
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_a_parameter_taken_under_autocast_with_its_cast_cache_is_unread(cached):
+    """Autocast casts a parameter once and caches the cast, so the second linear reads the cast with no cast
+    dispatched; without the cache, a multiply (no autocast op) reads the parameter itself."""
+    model, x = _Cached(doubled=not cached), torch.randn(2, 4)
+    found = _found(model, x, {"keep"}, ("keep",))
+    with torch.autocast("cpu", dtype=torch.bfloat16, cache_enabled=cached), observed(found) as forward:
+        model(x)
+    if cached:
+        assert not forward.values and "under autocast" in forward.unread["keep"], forward.unread
+    else:
+        assert torch.equal(forward.values["keep"], model.w), forward.unread
 
 
 class _Constant(nn.Module):
@@ -575,6 +675,30 @@ def test_a_modules_other_executor_is_checked_by_its_calls_alone_where_declared(d
     with torch.no_grad(), observed(found) as forward:
         model(x)
     assert ("transpose" in forward.values) == declared, forward.unread
+
+
+class _Paired(nn.Module):
+    """A softmax of the second output of an executor (``pair``), or (``other``) of its first."""
+
+    def __init__(self):
+        super().__init__()
+        self.norm, self.pair, self.other = _Norm(), _Pair(), False
+
+    def forward(self, x):
+        a, b = self.pair(x)
+        return self.norm(a if self.other else b)
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_a_value_made_by_an_executor_giving_several_outputs_is_unread(other):
+    """The trace does not tell which output of an executor's a node is, so its value is not told from the others'."""
+    model, x = _Paired(), torch.randn(3, 4)
+    raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=("norm",))
+    found = observation(model, raw, {"mul_1"}, (x,), ("pair",))
+    model.other = other
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert not forward.values and "another tensor than the trace's" in forward.unread["mul_1"], forward.unread
 
 
 class _Uncompared(nn.Module):
@@ -658,7 +782,7 @@ def test_a_wrapper_subclass_taken_is_unread():
     found = _found(model, x, {"x"})
     with torch.no_grad(), observed(found) as forward:
         model(TwoTensor(x, x))
-    assert not forward.values and "with no storage of its own" in forward.unread["x"], forward.unread
+    assert not forward.values and "no storage of their own" in forward.unread["x"], forward.unread
 
 
 _EXPOSED = {"storage_write": lambda h: h.untyped_storage().__setitem__(0, 0), "numpy": torch.Tensor.numpy,

@@ -441,7 +441,7 @@ def main(path):
         if int(os.environ.get("RANK", "0")) == 0:
             _prune(run, json.loads((run / "final.json").read_text()))
         return 0
-    # no TF32: fp32 matmuls in IEEE arithmetic, as the CPU checks run them
+    # no TF32: fp32 matmuls round as on the CPU checks
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
     if cfg.deterministic:
