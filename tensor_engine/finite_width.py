@@ -496,10 +496,10 @@ def sign_branches(d, name: str, value: Scale) -> tuple[Mono, Mono] | None:
 
 def placed(d, name: str, value: Scale, axis: str, at: Sequence[float]) -> tuple[Mono, tuple[Stated, ...]] | None:
     """(the branch, what it rests on): the branch of ``name``'s lr ``value``, a min of two, that holds at step one at
-    every ``axis`` ratio in ``at``, where its uses' only crossovers along ``axis`` there are sign-coherence ones a
-    declared P_eff locates (`declare`, `Crossover.span`): after it the branch binding as the fan-in grows, before it
-    the other; else None (undeclared, undetermined, straddled, or another crossover). Where a measurement sits only: it
-    never sets a coefficient."""
+    every ``axis`` ratio in ``at`` and at the base, where its uses' only crossovers along ``axis`` there are
+    sign-coherence ones a declared P_eff locates (`declare`, `Crossover.span`): after it the coherent branch (binding
+    as the fan-in grows), before it the other; else None (undeclared, undetermined, straddled, or another crossover).
+    It places a measurement only, never a coefficient."""
     outputs = {op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name}
     found = [c for cs in d.crossovers.values() for c in cs if c.tensor in outputs and c.axis == axis and c.applies(1)]
     rates = {None if (count := _fan_in(op, d.graph)) is None else count.size.at({axis: Fraction(1)})
@@ -515,7 +515,7 @@ def placed(d, name: str, value: Scale, axis: str, at: Sequence[float]) -> tuple[
         return None
     low, high = min(c.span[0] for c in found), max(c.span[1] for c in found)
     sides = {AFTER if (r >= high if rate > 0 else r <= low) else BEFORE if (r < low if rate > 0 else r > high)
-             else UNDETERMINED_SIDE for r in at}
+             else UNDETERMINED_SIDE for r in (1, *at)}
     if len(sides) != 1 or UNDETERMINED_SIDE in sides:
         return None
     return binding if sides == {AFTER} else other, tuple(dict.fromkeys(s for c in found for s in c.under))

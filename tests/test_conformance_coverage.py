@@ -791,6 +791,11 @@ def test_a_declared_p_eff_places_the_rows_a_safe_end_lr_reaches_at_its_branch():
     branch, premises = finite_width.placed(declared_d, "down.weight", rules["down.weight"].lr, "width", RATIOS)
     assert branch == _safe_end(rules["down.weight"], "down.weight", RATIOS[-1]).value
     assert finite_width.placed(d, "down.weight", rules["down.weight"].lr, "width", RATIOS) is None
+    # before the meeting the other branch; builds straddling it (P_eff 30, `test_a_declared_p_eff_places_...`) none
+    sides = {p_eff: finite_width.placed(finite_width.declare(d, ADAM, declared(p_eff, "a test's declared P_eff"),
+                                                             damping=0.0), "down.weight", rules["down.weight"].lr,
+                                        "width", (1, 2)) for p_eff in (30.0, 1000.0)}
+    assert sides[30.0] is None and sides[1000.0][0] != branch and sides[1000.0][0] in rules["down.weight"].lr.groups[0]
     result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}

@@ -1266,8 +1266,8 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
                "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
                "at the held-out size")
-# the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
-# and at the gate's, rounded up to a tenth
+# its cap (`validate.Deviation`: a tripwire): each size at held-out seeds (1000+), and at the gate's, rounded up to a
+# tenth
 ROUTER_RANK_CAP = 0.3
 
 
