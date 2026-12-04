@@ -1578,6 +1578,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
     traced_carried, carried, traced_links, numeric_depths, reshaped = {}, {}, {}, {}, set()
+    base_shapes = _site_shapes(gms[0], records[0], block_of)
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
             inputs = example(built[a])
@@ -1587,8 +1588,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             numeric_depths.setdefault(key, {})[a] = exponent
         traced_carried |= stream_positions(gm.graph.nodes, block_of)
         traced_links |= links(entries(gm, block_of))
-        deeper_record = _canonical(gm, built[a], inputs)
-        if _shapes_changed(records[0], deeper_record):
+        if _shapes_changed(base_shapes, _site_shapes(gm, _canonical(gm, built[a], inputs), block_of)):
             reshaped.add(a)
         carried |= stream_positions(gm.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
@@ -1643,7 +1643,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                              f"{sorted(builder.batch_extents)}")
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
     builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
-    builder.g.extent_axes = frozenset(base) - set(stacks.values()) | (set(deeper) - reshaped) | RUN_AXES
+    declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # copies at the base's shapes
+    builder.g.extent_axes = (frozenset(base) | declared) - reshaped | RUN_AXES
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -1801,11 +1802,23 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
     return gm, _canonical(gm, model, inputs)
 
 
-def _shapes_changed(base: Mapping[str, Any], deeper: Mapping[str, Any]) -> bool:
-    """Whether a value both builds' records (`_canonical`) name has another shape in the deeper one: the extents' laws
-    are then not constant along its depth."""
-    return any(isinstance(value, torch.Tensor) and isinstance(deeper.get(name), torch.Tensor)
-               and deeper[name].shape != value.shape for name, value in base.items())
+def _site_shapes(gm: fx.GraphModule, record: Mapping[str, Any], block_of: Callable) -> dict[tuple, set]:
+    """The shapes ``record`` (`_canonical`) holds per site of ``gm``, keyed as `_numeric_sites` keys a call: (its stack
+    or None, its target, its place among those in its block), which the blocks of one stack share."""
+    sites, seen = {}, Counter()
+    for node in gm.graph.nodes:
+        if isinstance(value := record.get(node.name), torch.Tensor):
+            block = block_of(node)
+            seen[block, node.target] += 1
+            key = (None if block is None else block[0], node.target, seen[block, node.target])
+            sites.setdefault(key, set()).add(tuple(value.shape))
+    return sites
+
+
+def _shapes_changed(base: Mapping[tuple, set], deeper: Mapping[tuple, set]) -> bool:
+    """Whether a site both builds hold (`_site_shapes`) has other shapes in the deeper one: the extents' laws are then
+    not constant along its depth."""
+    return any(deeper.get(key, shapes) != shapes for key, shapes in base.items())
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:

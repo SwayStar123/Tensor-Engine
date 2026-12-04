@@ -344,13 +344,14 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
 
 
 @pytest.mark.parametrize("tokens, stacks, established", [(lambda d: 16, None, True), (lambda d: 16 * d, None, False),
-                                                         (lambda d: 16, {"h": "depth"}, False)],
+                                                         (lambda d: 16, {"h": "depth"}, True)],
                          ids=["fixed", "tokens_with_depth", "declared_stack"])
 def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, established):
     """A GPT traced along width and depth: a found stack is built at a second depth, and its extents' law holds along
-    depth only where that build executed every shape of the base's (16 tokens at any depth); 16 tokens per block, or a
-    declared stack (never built deeper), leave it unestablished and a depth ray refuses, as does a derivation over the
-    graph's own axes, where a fixed count would read the square causal backward's T^-1 as constant."""
+    depth only where that build executed every site's shapes of the base's (16 tokens at any depth); a declared stack's
+    copies execute at the base's shapes. 16 tokens per block leaves it unestablished and a depth ray refuses, as does a
+    derivation over the graph's own axes, where a fixed count would read the square causal backward's T^-1 as
+    constant."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
@@ -373,6 +374,36 @@ def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, s
         with pytest.raises(DerivationError, match="along which no trace established them"):
             derive(traced.graph)        # the graph's own axes: depth among them
     assert ("depth" in traced.graph.extent_axes) == established
+
+
+class _WideBlock(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up = torch.nn.Linear(width, 2 * width, bias=False)
+        self.down = torch.nn.Linear(2 * width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.down(torch.relu(self.up(x)))
+
+
+class _WideStack(torch.nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.blocks = torch.nn.ModuleList(_WideBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return torch.relu(x)
+
+
+def test_a_deeper_build_is_compared_site_by_site():
+    """The deeper build's second block takes the node name the base gives the relu after the stack (a narrower one):
+    its sites (stack, call, place in block) keep every shape, so the extents' law holds along depth."""
+    from tensor_engine.frontend import trace
+    traced = trace(_WideStack, lambda m: (torch.randn(2, 4, m.blocks[0].up.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    assert traced.stacks == {"blocks": "depth"} and "depth" in traced.graph.extent_axes
 
 
 def _with_loss(graph: Graph) -> Graph:
