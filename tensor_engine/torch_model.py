@@ -237,7 +237,7 @@ class GraphModel(torch.nn.Module):
         return self._runtime_shapes[name][axis]
 
     def _sign_symmetric(self, t: Tensor) -> bool:
-        return measurable.analyse(self.graph, self.derivation_init).sign_symmetric(t)
+        return self._facts.sign_symmetric(t)
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]
@@ -272,6 +272,11 @@ class GraphModel(torch.nn.Module):
         for c in correlated_operands(self.graph, self.derivation_init)[0]:
             out.setdefault(c.op, []).append(c)
         return out
+
+    @cached_property
+    def _facts(self) -> measurable.Facts:
+        """The graph's measurable facts at init (`measurable.analyse`): which tensors' laws are sign-symmetric."""
+        return measurable.analyse(self.graph, self.derivation_init)
 
     @cached_property
     def scalar_maps(self) -> dict[str, ScalarMap]:
@@ -366,8 +371,12 @@ class GraphModel(torch.nn.Module):
                 y = Moments(*scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                             self.op_scale.get((o, layer if o in self.in_block else 0), 1.0)))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
-                self.op_scale[(op, layer)] = 1.0 / y[0]
+            if make_unit and (of(op).unit_constant or row is not None) and not fixed:
+                if math.isnan(y[0]):
+                    raise DerivationError(f"{op.output.name}: its unit constant needs a unit-scale RMS, which its "
+                                          "input does not have (a NaN predicted RMS: probabilities)")
+                if y[0] > 0:
+                    self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
             y = y.scaled(factor)
