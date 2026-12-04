@@ -10,11 +10,9 @@ orthogonal reading over n copies under near-constant gates. On `multi_stream` an
 tensor's predicted mean square is within the sampling band of 192 executed inits under both gauges; with the
 covariance dropped the check fails at the reads.
 
-DeepSeek-V4.1 (reduced replica): its 8 reads carry. With the 2 top-k keymasks read by their rule and the 2 shared
-K = V attends at their executed mean square, 277 tensors are within band of 48 inits. Simulations of the stated laws
-(numpy, not shipped ops): selected scores keep their moments where queries are a fresh normed draw and keys are normed
-(E[s² | selected] 0.99999 ± 0.0008; unnormed keys, norm-reading selector: 2.630 against 2.527 ± 0.003); the K = V
-attend is 7 / 17 / 34 % above `attend_out` at 8 / 16 / 32 keys, and no function of (RMS, ρ) for correlated keys.
+DeepSeek-V4.1 (reduced replica): its reads carry. With the top-k keymasks read by their rule and the shared K = V
+attends at their executed mean square, every other tensor but the probabilities is within band of 48 inits. What the
+activations, routes and floored fixed-size norm groups read is stated, not derived (todo O20).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

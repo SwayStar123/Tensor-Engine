@@ -1,8 +1,7 @@
 # Done
 - **Init moments along fixed axes (O20, 2026-12-02).** `Primitive.predict` returns `Moments` with `along.Along`; a
-  read of copied or mixed streams is carried where its rule derives it (`Primitive.carries_along`). What no rule
-  derives stays underived: its use is refused or stated, and the statements reach `SetupPlan.stated`. The unit gauge
-  derives the mHC stacks (`tests/test_init_along.py`).
+  read of copied or mixed streams is carried where its rule derives it. What no rule derives is refused or stated
+  (`SetupPlan.stated`). The unit gauge derives the mHC stacks.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

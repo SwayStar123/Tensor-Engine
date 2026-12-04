@@ -260,33 +260,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
-  - **O20 Init moments beyond second moments along an axis.** `predict` carries `along.Along` (done); DeepSeek's unit
-    gauge stays refused (`tests/known_misses.py`, 'unit gauge refusals'; findings 2026-12-02) at:
+  - **O20 Init moments along fixed axes.** `predict` carries `along.Along`; what no rule derives is refused or stated
+    (`tests/test_init_along.py`). DeepSeek's unit gauge stays refused ('unit gauge refusals', findings 2026-12-02) at:
     (a) top-k `keymask`, its selector reading the scores' keys: exact where one score operand is a fresh normed
-    rotation-invariant draw the selector does not read and the other is normed; no rule decides it (an isotropy carry
-    through norms and RoPE, the draw absent from the selector's atoms).
-    (b) `attend` over a shared K = V head: E|y|²/d = E Σ p² + (1/d) E Σ_{j≠j'} p_j p_j' z_j z_j' under i.i.d. uniform
-    keys (1-D quadrature); not derived for selected keys, keys correlated across positions, a finite fan-in.
-    (c) No along is derived (a read needing it is refused) through: a softmax, an RMS norm over a fixed group, a
-    dropout, a fixed axis reshaped out of a growing one, a linear use along a carried fixed axis of uncentred inputs or
-    reusing a fixed-fan-in draw, a route over growing members with fixed feature axes. Refused: a LayerNorm of
-    independent entries whose spread about their mean the mean ratio's rounding does not resolve (x + 1e9, and an
-    exact constant), or of correlated entries in groups of a fixed axis (the covariance form of
-    `centred_mean_square` is no claim yet). Stated readings: a hyper-residual of such operands, a Sinkhorn of
-    correlated logits or past 26 x 26, a sum with a summand of underived mean. Unstated, as on master: a mix of
-    independent entries with nonzero means on both sides (orthogonal); a `residual`'s, a `score_bias`'s and a
-    constant bias's sum (the means' cross term read zero: these derive no along, so a LayerNorm of a residual stream
-    reads an underived mean as zero against its eps); a norm's statistic over a fixed-size group read at its mean
-    (Jensen: 0.8 % at 64 entries with eps equal to it); the first step's along where no rule derives one (a
-    `feature_softmax` or `concat` over a fixed axis, an RMS norm over a fixed group, a kernel, a known or reused
-    matrix): independent wherever every input's are, where `predict`'s consumers refuse.
-    (d) An activation reads its input Gaussian: stated for entries correlated along fixed axes (`GAUSSIAN_ENTRIES`),
-    not for its marginal. Straight after a read of copies (a scale mixture: one weight sum per position) or a
-    LayerNorm over a fixed group (bounded entries) it misses: tanh after four linear gates predicts 0.635 against
-    0.459 executed, after a LayerNorm over 4 entries 0.394 against 0.457 (as on master).
+    rotation-invariant draw the selector does not read and the other is normed; no rule decides it.
+    (b) `attend` over a shared K = V head: a 1-D quadrature under i.i.d. uniform keys; not derived for selected keys,
+    keys correlated across positions, a finite fan-in.
+    (c) No along (a read needing it refuses) through: a softmax, an RMS norm over a fixed group, a dropout, positions
+    folded into a fixed axis, a linear use along a carried fixed axis of uncentred inputs or reusing a fixed-fan-in
+    draw, a route over growing members with fixed feature axes, a `residual`'s, `score_bias`'s or constant bias's sum,
+    a LayerNorm of entries correlated within its group (`centred_mean_square`'s covariance form is no claim yet).
+    (d) Stated, not derived: an activation's Gaussian input (`GAUSSIAN_INPUT`, `JOINTLY_GAUSSIAN`), a route's weights
+    (`TYPICAL_ROUTE_WEIGHTS`), a fixed group's norm statistic under eps (`FIXED_GROUP_AT_MEAN`) and its first-step
+    outputs (`FIXED_GROUP_INDEPENDENT`), a mean no rule derives (`UNDERIVED_MEAN`), a read's factoring
+    (`STREAM_MOMENTS`), a Sinkhorn the quadrature does not read (`UNIFORM_SINKHORN`; the quadrature has no certified
+    bound, O17). Unstated, as on master: the first step's along where no rule derives one (independent where every
+    input's is), and `Bias.first_step`'s draw read zero-mean.
     (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
-    (`rescaling.absorbed`, `norm eps negligible`): traced mHC modules (the read's constant) and Kimi K3 (silu's) refuse
-    there under the unit gauge, as on master; `GraphModel(unit=True)` executes them.
+    (`rescaling.absorbed`): traced mHC modules and Kimi K3 refuse there under the unit gauge, as on master;
+    `GraphModel(unit=True)` executes them.
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
