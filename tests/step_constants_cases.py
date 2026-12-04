@@ -1512,10 +1512,10 @@ def test_an_excluded_primitive_raises_with_its_reason():
         assert p.first_step_excluded in str(error.value)
 
 
-def _law(uses=8, rows=16, cols=16):
+def _law(uses=8, rows=16, cols=16, row=None):
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
-    x = Stat(1.0)
-    return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1), float(uses), True, x)
+    x = Stat(1.0, row=row)
+    return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1, row=row), float(uses), True, x)
 
 
 def _flat_ensemble(law):
@@ -1703,12 +1703,12 @@ def test_the_gradient_ensemble_is_stated_exactly_where_a_transform_reads_it(tran
 
 @pytest.mark.parametrize("uses", [1, 8])
 def test_a_spectral_read_states_the_gradient_ensemble_at_any_uses(uses):
-    """Muon's first step reads the ensemble on one use too: its tau is 1 exactly, its size E ||G||_F the Gaussian
-    norms' (`test_fully_coherent_uses_keep_the_gradient_rank_one`)."""
+    """Muon's first step reads the ensemble on one use too: its tau is 1 exactly, its size E ||G||_F the norms' of
+    sides declared Gaussian rows (`test_fully_coherent_uses_keep_the_gradient_rank_one`)."""
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import GRADIENT_ENSEMBLE, StepContext
     sc = StepContext(None, 1, 1, tracked=frozenset())
-    Orthogonal().first_step(dataclasses.replace(_law(uses), context=sc), DEFAULT_BETAS)
+    Orthogonal().first_step(dataclasses.replace(_law(uses, row=GAUSSIAN_ROWS), context=sc), DEFAULT_BETAS)
     assert GRADIENT_ENSEMBLE in sc.stated
 
 
@@ -2226,9 +2226,14 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
 @pytest.mark.parametrize("init_law", ["gaussian", "orthogonal", "uniform"])
 def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law):
     """Also under orthogonal and uniform init, where the constants state it (the gains read no Jacobian anisotropy;
-    that is `tests/test_init_law.py`'s)."""
+    that is `tests/test_init_law.py`'s). Muon on one use reads each side's norm, which a traced signal's law does not
+    give: refused, by the reason."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
+    if optimizer is MUON and batch == 1:
+        with pytest.raises(FirstStepRefused, match=NOT_DERIVED):
+            predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
+        return
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=25, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
@@ -3810,9 +3815,14 @@ def test_spectral_transforms_first_steps_match_the_measured_step(name, transform
 @pytest.mark.parametrize("batch", [1, 8])
 def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
     """Claim `muon_rank_cap` brackets ||NS(G)||_F for any gradient: the engine's modelled step size and the measured one both lie
-    inside it (the bracket is a theorem about the executed op, the model a guess about the gradient's spectrum)."""
+    inside it (the bracket is a theorem about the executed op, the model a guess about the gradient's spectrum). On
+    one use both read each side's norm, which a traced signal's law does not give: refused, by the reason."""
     from tensor_engine.step_constants import muon_rank_cap_range
     graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    if batch == 1:
+        with pytest.raises(FirstStepRefused, match=NOT_DERIVED):
+            predict(graph, MUON, base, {"width": 1.0}, batch, 1)
+        return
     sc = predict(graph, MUON, base, {"width": 1.0}, batch, 1)
     ms = measure(graph, MUON, base, {"width": 1.0}, batch, 1, seeds=3)
     for key, p in sc.params.items():
