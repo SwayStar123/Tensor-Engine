@@ -1462,5 +1462,6 @@ def main(argv=None):
             )
         print(f"wrote {len(runs)} runs")
 
+
 if __name__ == "__main__":
     main()

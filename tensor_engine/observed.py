@@ -7,9 +7,9 @@ construction. Each step is the very object passed on, or an op call of the table
 made each tensor: an exact copy or view (`COPIES`, `VIEWS`, an aten op's schema alias), one declared cast, or a read at
 a known dtype (`OWN`, `PROMOTED`, pointwise ops, `INTO`). Anything else leaves it unread: an op outside the table, a
 kernel rounding inside (TF32, BF16: `_reduced`), a tensor with no storage of its own, a value written in place or read
-two ways, a cast chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a chain of whole
-views and copies made of it (`_made_of`), or the forward's calls at a site its value passes through differing from the
-trace's (in order, with arguments, layouts and producing calls)."""
+two ways, a cast chain changing it more than once (`_effect`), a hook delivering anything but its caller's object or a
+chain of whole views and copies made of it (`_made_of`), or the forward's calls at a site its value passes through
+differing from the trace's (in order, with arguments, layouts and producing calls)."""
 from __future__ import annotations
 
 import functools
@@ -95,18 +95,11 @@ class Observation:
     executors: Collection[str]          # modules whose forward runs other code than the trace's
 
 
-CASTS = {torch.Tensor.to, torch.Tensor.type, torch.Tensor.type_as, torch.Tensor.float, torch.Tensor.double,
-         torch.Tensor.half, torch.Tensor.bfloat16}
-"""Torch functions giving their first operand's values at a dtype: that operand itself where it has it already (a
-trace's), a cast otherwise (autocast's)."""
-
-
 class _Calls(TorchFunctionMode):
     """Within it, each torch function or method the code calls outside an observed call or another's hook
     (``inside``: how many are running), by its node of the trace being run (``node``), else its call site, in order:
     the function and its arguments flattened (sequences, mappings, slices opened), each tensor as its shape, strides
-    and the call made it (a logged call by key and index, an observed call by its point, `mark`; None: neither; an
-    operand a call returns keeps its own, and a cast of it, `CASTS`, takes it)."""
+    and the call made it (a logged call by key and index, an observed call by its point, `mark`; None: neither)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -134,11 +127,9 @@ class _Calls(TorchFunctionMode):
         if leaves is not None:
             calls = self.made.setdefault(key := self.node or _calling_site(), [])
             calls.append((func, leaves))
-            passed = {id(a) for a in pytree.tree_leaves((args, kwargs)) if isinstance(a, torch.Tensor)}
-            maker = self.by.get(args[0]) if func in CASTS else (key, len(calls) - 1)
             for r in pytree.tree_leaves(out):
-                if isinstance(r, torch.Tensor) and id(r) not in passed and maker is not None:
-                    self.by[r] = maker
+                if isinstance(r, torch.Tensor):
+                    self.by[r] = (key, len(calls) - 1)
         return out
 
     def mark(self, out, point) -> None:
@@ -150,8 +141,7 @@ class _Calls(TorchFunctionMode):
 
 def _at_sites(made: dict, site_of) -> dict[tuple, list]:
     """``made`` (`_Calls.made`) per call site (``site_of`` a key's; keys of one site in their order), each tensor by
-    the call made it: an observed call's point, a logged call's site and index there (None: neither, or a call at a
-    site ``site_of`` gives None)."""
+    the call made it: an observed call's point, a logged call's site and index there (None: neither)."""
     offsets, found = {}, {}
     for key, calls in made.items():
         offsets[key] = (site := site_of(key), len(found.setdefault(site, [])))
@@ -337,7 +327,7 @@ OWN = {_aten.mm.default, _aten.bmm.default, _aten.addmm.default, _aten.baddbmm.d
        _aten.nonzero.default, _aten.gather.default, _aten.index_select.default, _aten.index.Tensor,
        _aten.embedding.default, _aten.scatter.value, _aten._local_scalar_dense.default, _aten.native_batch_norm.default,
        _aten._native_batch_norm_legit.default, _aten._native_batch_norm_legit.no_stats,
-       _aten._native_batch_norm_legit_no_training.default, _aten.nll_loss_forward.default, _aten.logsumexp.default,
+       _aten._native_batch_norm_legit_no_training.default, _aten.nll_loss_forward.default,
        _aten.constant_pad_nd.default, _aten.flip.default, _aten.roll.default, _aten.repeat.default, _aten.tril.default,
        _aten.triu.default, _aten.native_dropout.default, _aten.polar.default, _aten.complex.default}
 """Ops reading each operand at its own dtype, or at the one their ``dtype`` argument declares."""
@@ -395,7 +385,9 @@ def _effect(source: torch.dtype, steps: tuple):
 def _reduced(device: str) -> bool:
     """Whether an op on ``device`` run now may compute on its fp32 operands at a lower precision inside the kernel
     (TF32, BF16): a backend's ``fp32_precision`` other than IEEE ('none' inherits its parent's; the legacy flags set
-    them); a device of no known backends, yes."""
+    them, so ``set_float32_matmul_precision('high')`` refuses CPU reads too); a device of no known backends, yes.
+    Reduced-precision accumulation inside BF16/FP16 GEMMs (``allow_*_reduced_precision_reduction``) changes no
+    operand's value, so it is not read."""
     b = torch.backends
     kernels = {"cpu": [(b.mkldnn.matmul, b.mkldnn), (b.mkldnn.conv, b.mkldnn), (b.mkldnn.rnn, b.mkldnn)],
                "cuda": [(b.cuda.matmul, b), (b.cudnn.conv, b.cudnn), (b.cudnn.rnn, b.cudnn)]}.get(device)
@@ -442,7 +434,7 @@ class _Uses(TorchDispatchMode):
                 self.allocated.setdefault(storage, []).append(self.position)
         if self.paused:
             return out
-        if any(x.dtype == torch.float32 and _reduced(x.device.type) for _, x in operands):
+        if any(map(_reduced, {x.device.type for _, x in operands if x.dtype == torch.float32})):
             self.rounded.add(str(func))
         for spec, x in operands:
             self.used.setdefault(_storage(x), []).extend(
@@ -520,8 +512,9 @@ def _written(uses: _Uses, storage: tuple, since: int) -> bool:
 
 def _made_of(uses: _Uses, b: torch.Tensor, a: torch.Tensor, known: tuple, since: int) -> bool:
     """Whether ``b`` is ``a`` (as `_identity` ``known``) through a chain of whole views (`WHOLE`) and copies
-    (`COPIES`) made since, each operand alive (held weakly: a freed one is not told) and each link as made (not given other storage, ``.data``), unwritten, and their casts reading
-    ``a`` at one rounding at most, not between real and complex."""
+    (`COPIES`) made since, each operand alive (held weakly: a freed one is not told), each link as made (not given
+    other storage, ``.data``) and unwritten, their casts reading ``a`` at one rounding at most, not between real and
+    complex."""
     steps = []
     while b is not a:
         made, operand, before, after = uses.whole.get(b, (None, None, None, None))
@@ -689,7 +682,7 @@ def observed(found: Observation) -> Iterator[Forward]:
             for name, _ in at:
                 forward.unread.setdefault(name, f"{name}: the forward made {calls[key]} calls of {_named(key)}, the "
                                                 f"trace {found.counts[key]}")
-    eager = _at_sites(made.made, lambda site: site if site in found.made else None)    # as the trace's constants
+    eager = _at_sites(made.made, lambda site: site)
     for name, sites in found.passes.items():
         for site in sorted(sites):
             if eager.get(site, []) != found.made[site]:

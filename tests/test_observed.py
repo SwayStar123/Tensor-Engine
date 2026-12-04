@@ -899,14 +899,13 @@ def test_a_reduced_fp32_precision_is_seen_on_its_devices(monkeypatch, backend, p
     assert observed_module._reduced(device) == reduced
 
 
-def test_a_legacy_matmul_precision_is_seen_on_the_cpu():
-    """``set_float32_matmul_precision('medium')`` sets oneDNN's matmul to BF16."""
-    torch.set_float32_matmul_precision("medium")
-    try:
-        assert observed_module._reduced("cpu")
-    finally:
-        torch.set_float32_matmul_precision("highest")
-    assert not observed_module._reduced("cpu")
+@pytest.mark.parametrize("precision", ["medium", "high"])
+def test_a_legacy_matmul_precision_is_seen_on_the_cpu(monkeypatch, precision):
+    """``set_float32_matmul_precision`` sets oneDNN's matmul precision (BF16, TF32)."""
+    for matmul in (torch.backends.mkldnn.matmul, torch.backends.cuda.matmul):    # restored after
+        monkeypatch.setattr(matmul, "fp32_precision", matmul.fp32_precision)
+    torch.set_float32_matmul_precision(precision)
+    assert observed_module._reduced("cpu")
 
 
 @pytest.mark.parametrize("reduced", [False, True])
@@ -942,51 +941,69 @@ def test_an_integer_promoted_to_a_narrow_float_is_read_at_it(dtype, value, read)
         assert "changed past one floating rounding" in forward.unread["keep"], forward.values
 
 
-class _Constant(nn.Module):
-    """A constant made in the forward on one line and used on the next: the trace holds it as a constant."""
+class _Uncompared(nn.Module):
+    """``extra``: the eager forward doubles ``x`` on a line the trace makes no call at."""
 
     def __init__(self):
         super().__init__()
-        self.keep, self.lin = nn.Identity(), nn.Linear(4, 4)
+        self.lin, self.extra = nn.Linear(4, 4), False
 
     def forward(self, x):
-        mask = torch.tril(torch.ones(4, 4))
-        h = x @ mask
-        return self.lin(self.keep(h))
+        if self.extra:
+            x = x * 2
+        return self.lin(x + 1)
 
 
-def test_a_constant_made_in_the_forward_is_no_call_of_the_trace():
-    """Reviewer's case: the eager forward's factory call was the constant's maker, the trace's none."""
-    forward = _read(_Constant(), torch.randn(2, 4), {"keep"})
-    assert "keep" in forward.values, forward.unread
-
-
-class _Recast(nn.Module):
-    """A value cast to FP32 and back: the trace's cast returns its operand, autocast's a copy."""
+class _InPlace(nn.Module):
+    """``extra``: the eager forward doubles a value in place, the call returning its operand."""
 
     def __init__(self):
         super().__init__()
-        self.lin, self.keep, self.out = nn.Linear(4, 4), nn.Identity(), nn.Linear(4, 4)
+        self.lin, self.extra = nn.Linear(4, 4), False
 
     def forward(self, x):
-        q = self.lin(x)
-        y = (q.float() * 2).type_as(q)
-        return self.out(self.keep(y))
+        h = x * 1
+        if self.extra:
+            h.mul_(2)
+        return self.lin(h + 1)
 
 
-@pytest.mark.parametrize("autocast", [False, True])
-def test_a_cast_keeps_its_operands_maker(autocast):
-    """Reviewer's case: a call returning its operand relabelled it in the trace and not under autocast, so the
-    calls' lineage differed: an operand returned keeps its maker, and a cast takes it."""
-    forward = _read(_Recast(), torch.randn(2, 4), {"keep"}, autocast=autocast)
-    assert "keep" in forward.values, forward.unread
+class _CastChain(nn.Module):
+    """``extra``: the eager forward casts the value to FP32 straight, skipping the trace's BF16 rounding."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin, self.extra = nn.Linear(4, 4), False
+
+    def forward(self, x):
+        h = x * 1
+        rounded = h.to(torch.bfloat16)
+        return self.lin((h if self.extra else rounded).to(torch.float32) + 1)
+
+
+@pytest.mark.parametrize("model", [_Uncompared, _InPlace, _CastChain])
+@pytest.mark.parametrize("extra", [False, True])
+def test_a_call_only_the_forward_makes_leaves_its_value_unread(model, extra):
+    """Reviewer's cases, false reads once a constant's maker, an operand a call returns, or a cast kept another
+    call's lineage: a call the trace does not make, before the value's own, changes the lineage it is read by."""
+    model, x = model(), torch.randn(2, 4)
+    found = _found(model, x, {"add"})
+    model.extra = extra
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    assert ("add" in forward.values) != extra, forward.unread
 
 
 _STATS, _TARGET = torch.ones(4), torch.tensor([1, 3])
+_LEGIT = torch.ops.aten._native_batch_norm_legit
 _TABLED = {"batch_norm": lambda h: F.batch_norm(h, _STATS, _STATS), "pad": lambda h: F.pad(h, (1, 1)),
            "flip": lambda h: h.flip(0), "roll": lambda h: h.roll(1, 0), "repeat": lambda h: h.repeat(2, 1),
-           "tril": torch.tril, "logsumexp": lambda h: h.logsumexp(-1), "nll_loss": lambda h: F.nll_loss(h, _TARGET),
-           "dropout": lambda h: F.dropout(h, 0.5, training=True), "complex": lambda h: torch.complex(h, h),
+           "tril": torch.tril, "nll_loss": lambda h: F.nll_loss(h, _TARGET),
+           "legit": lambda h: _LEGIT(h, None, None, torch.zeros(4), torch.ones(4), True, 0.1, 1e-5),
+           "legit_no_stats": lambda h: _LEGIT.no_stats(h, None, None, True, 0.1, 1e-5),
+           "legit_no_training": lambda h: torch.ops.aten._native_batch_norm_legit_no_training(
+               h, None, None, _STATS, _STATS, 0.1, 1e-5),
+           "dropout": lambda h: torch.native_dropout(h, 0.5, True), "complex": lambda h: torch.complex(h, h),
            "polar": lambda h: torch.polar(h.abs(), h), "masked_fill": lambda h: _STATS.masked_fill(_STATS > 0, h[0, 0])}
 
 
