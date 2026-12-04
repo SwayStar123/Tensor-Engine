@@ -804,8 +804,8 @@ class _Called(torch.nn.Module):
                                                          need_weights=False)[0],
             "mha hint over its causal mask": lambda: self.mha(x, x, x, attn_mask=hidden, is_causal=True,
                                                               need_weights=False)[0],
-            "mha hint over a diagonal with weights": lambda: self.mha(x, x, x, attn_mask=~self.diagonal, is_causal=True,
-                                                          average_attn_weights=False)[0],
+            "mha hint over a diagonal with weights": lambda: self.mha(x, x, x, attn_mask=~self.diagonal,
+                                                                      is_causal=True, average_attn_weights=False)[0],
             "mha 3-d mask": lambda: self.mha(x, x, x, attn_mask=hidden.expand(2, 16, 16), need_weights=False)[0],
             "mha eval": lambda: self.mha(x, x, x, attn_mask=hidden, is_causal=True, need_weights=False)[0],
             "fill -inf": lambda: scores.masked_fill(hidden, -math.inf).softmax(-1),
@@ -1058,27 +1058,38 @@ def test_a_ray_beyond_the_probes_states_their_scope():
 
 
 class _Rewritten(_BatchPadded):
-    """Causal SDPA over a registered mask that an embedding pre-hook rewrites in place to a diagonal at batch 4."""
-    def __init__(self, width):
+    """Attention called as ``form`` over a registered causal mask that an embedding pre-hook rewrites in place to a
+    diagonal at batch 4."""
+    def __init__(self, width, form):
         super().__init__(width, False)
+        self.form = form
         self.register_buffer("visible", torch.ones(16, 16, dtype=torch.bool).tril())
+        self.register_buffer("hidden", ~self.visible)
 
         def hook(module, args):
             if args[0].shape[0] == 4:
                 self.visible.copy_(torch.eye(16, dtype=torch.bool))
+                self.hidden.copy_(~self.visible)
         self.embed.register_forward_pre_hook(hook)
 
     def forward(self, idx):
         q, k, v = self.qkv(self.embed(idx)).chunk(3, dim=-1)
-        return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible))
+        if self.form == "sdpa":
+            return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible))
+        scores = q @ k.transpose(-2, -1)
+        masked = scores.masked_fill(self.hidden, -math.inf) if self.form == "masked_fill" else torch.where(
+            self.visible, scores, -math.inf)
+        return self.head(masked.softmax(-1) @ v)
 
 
-def test_a_mask_is_read_as_the_call_ran():
-    """The diagonal SDPA executed at batch 4 refuses every ray, though the run's state restore puts the triangle back
+@pytest.mark.parametrize("form", ["sdpa", "masked_fill", "where"])
+def test_a_mask_is_read_as_the_call_ran(form):
+    """The diagonal mask executed at batch 4 refuses every ray, though the run's state restore puts the triangle back
     in the buffer the record holds."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.frontend import trace
-    traced = trace(_Rewritten, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}, check=False)
+    traced = trace(lambda width: _Rewritten(width, form), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"}, check=False)
     for axis in ("batch", "width"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
@@ -1095,6 +1106,25 @@ class _LowestMasked(_BatchPadded):
     def forward(self, idx):
         q, k, v = self.qkv(self.embed(idx)).chunk(3, dim=-1)
         return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask))
+
+
+@pytest.mark.parametrize("entries, refusal", [("+inf above", "must contain only 0 and -inf"),
+                                              ("nan above", "must contain only 0 and -inf"),
+                                              ("half visible", "finite additive attention bias")])
+def test_an_additive_mask_beyond_the_hidden_rule_is_refused(entries, refusal):
+    """The builder reads an additive mask only as 0 where visible and `_hidden` elsewhere."""
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
+    hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
+
+    def build(width):
+        model = _LowestMasked(width)
+        model.mask.copy_({"+inf above": torch.zeros(16, 16).masked_fill(hidden, math.inf),
+                          "nan above": torch.zeros(16, 16).masked_fill(hidden, math.nan),
+                          "half visible": model.mask.masked_fill(~hidden, 0.5)}[entries])
+        return model
+    with pytest.raises(FrontendError, match=refusal):
+        trace(build, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}, check=False)
 
 
 def test_a_lowest_value_mask_lowers_as_causal():
