@@ -651,8 +651,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     except (solve.DerivationError, KeyError) as error:
         return [f"does not evaluate: {error}"]
     problems = []
-    derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
-    pinned = [r.tensor for r in derivation.reads] + [t.name for t in graph.loss_inputs]
+    pinned = [r.tensor for r in derivation.structure()[0]] + [t.name for t in graph.loss_inputs]
     for name in dict.fromkeys(pinned):
         for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
                                     ("grad", base.grad, alt.grad)):

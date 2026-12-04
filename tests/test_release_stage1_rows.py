@@ -64,9 +64,10 @@ def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(
     assert _criteria("sp", sp)[key]["reported"] is True and coord.UNSOUND_REPORTED == ("sp",)
     row = _criteria("mup", mup)[key]
     assert row["undetermined"] and row["reported"] is False and row["passed"] is False
-    sp = replace(sp, delta={k: v for k, v in sp.delta.items() if k != key[1]},
-                 unsound={k: v for k, v in sp.unsound.items() if k != key})
-    row = _criteria("sp", sp)[key]
+    bare = replace(sp, delta={k: v for k, v in sp.delta.items() if k != key[1]},
+                   unsound={k: v for k, v in sp.unsound.items() if k != key})
+    bare.memo.reach.update(sp.memo.reach)       # its rows are no sweep's: the reach stays sp's
+    row = _criteria("sp", bare)[key]
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["reported"] is False
 
 
@@ -118,8 +119,9 @@ FOURTH_ORDER = "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4"    # a ti
 
 def _reached(derivation, key, *reaches):
     """A copy with ``key`` reached along width by ``reaches`` alone."""
-    width = {**derivation.crossover_reach("width"), key: reaches}
-    return replace(derivation, reach={**derivation.reach, "width": width})
+    out = replace(derivation)
+    out.memo.reach["width"] = {**derivation.crossover_reach("width"), key: reaches}
+    return out
 
 
 def test_coord_compares_a_row_its_crossovers_raise_one_sided_below(_derivation):
@@ -502,7 +504,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     (first, *_) = derivation.crossovers[("delta", "out.weight")]
     # A crossover from a rank reading.
     below = replace(first, quantity="delta", holds="below", kind="alternatives", crossover=crossover)
-    derivation = replace(derivation, crossovers={**derivation.crossovers, key: (below,)}, reach={})
+    derivation = replace(derivation, crossovers={**derivation.crossovers, key: (below,)})
     row = _slope_criteria("mup", derivation, key, -0.5)
     assert row["local_min_widths"] == []
     assert row["local_max_widths"] == [None if crossover is None else crossover * 128]

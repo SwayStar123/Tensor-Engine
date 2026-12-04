@@ -281,7 +281,7 @@ def test_a_shallow_copy_starts_its_own_memo():
     sized = solve.eps_sized_for(d, ADAM)
     reading = validate.compared_reading(sized, first_pass=False)
     assert reading is sized and all(r.eps_gradient is not None for r in reading.params.values())
-    assert solve._with_issues(d, []).orders_memo == {} != d.orders_memo
+    assert solve._with_issues(d, []).memo.orders == {} != d.memo.orders
 
 
 def _held(edited, held):

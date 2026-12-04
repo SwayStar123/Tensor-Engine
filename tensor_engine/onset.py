@@ -969,7 +969,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and
     the nested-share premise of those below 1. The
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
-    memoised on the derivation (`Derivation.orders_memo`)."""
+    memoised on the derivation (`Memo.orders`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
     if peak is None:
@@ -979,7 +979,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
                 if derivation.assumptions.gradient_scale is not GradientScale.TRAINING
                 or all(r.grad_peak is not None for r in linear.values()) else peak_gradients(derivation, optimizer))
     sized = tuple(sorted(peak.items()))
-    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
+    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.memo.orders
     if key not in memo:
         free = None
         if damping:     # the undamped recurrence, as memoised if read already (not memoised here)

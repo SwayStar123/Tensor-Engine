@@ -400,7 +400,6 @@ def _eps_at_training(d):
     """``d`` with each eps sized at its training-scale gradient, not the smallest reading of its run."""
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
-    out.orders_memo = {}
     return out
 
 

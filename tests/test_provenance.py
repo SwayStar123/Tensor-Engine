@@ -929,7 +929,7 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         return change, tensor_grad, grads, read
 
     monkeypatch.setattr(module, "state", deficient_state)
-    derivation.orders_memo.clear()      # derive read the real recurrence
+    derivation.memo.orders.clear()      # derive read the real recurrence
     result = module.orders(derivation, SGD, damping=False)
 
     assert result.first("update", "W_h1") is None
@@ -1206,7 +1206,7 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
         return change, tensor_grad, grads, read
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
-    d.orders_memo.clear()       # derive read the real recurrence
+    d.memo.orders.clear()       # derive read the real recurrence
     out = onset_module.orders(d, SGD, damping=False)
     assert not out.converged and out.fixed_point() is None
     assert all(out.first("update", p) is None for p in training)

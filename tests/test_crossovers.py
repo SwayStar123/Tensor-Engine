@@ -1,6 +1,7 @@
 """`Derivation.crossovers`: where a dropped claim term outweighs the leading one below a width a base size sets (per op),
 and the crossovers each forward and change row rests on (the closure behind `Derivation.unsound`); which rows each one
 moves and how (`Derivation.crossover_reach`)."""
+import copy
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -404,6 +405,19 @@ def test_the_reach_states_its_probe():
     assert CROSSOVER_PROBE in d.stated
 
 
+COPIES = {"copy.copy": copy.copy, "replace": replace, "deepcopy": copy.deepcopy}
+
+
+@pytest.mark.parametrize("copy_of", COPIES.values(), ids=COPIES)
+def test_a_copy_s_reach_leaves_the_original_to_state_its_own_probe(copy_of):
+    """The reach read on a copy first: the original still probes, and states `CROSSOVER_PROBE` (7a4ea21: it read the
+    copy's reach off the memo they shared, under `copy.copy` and `replace`, and stated nothing)."""
+    d = derive_for(head(), ADAM)
+    twin = copy_of(d)
+    assert twin.crossover_reach("width") and CROSSOVER_PROBE in twin.stated and CROSSOVER_PROBE not in d.stated
+    assert d.crossover_reach("width") == twin.crossover_reach("width") and CROSSOVER_PROBE in d.stated
+
+
 ZETA = "zero[w]"    # a zero-init parameter's axis (`onset.init_reading`)
 LIMIT = frozenset({ZETA})
 # fan-in n along the ray, uses fixed, z falling as the parameter vanishes
@@ -794,9 +808,9 @@ def test_hops_whose_map_is_not_extractable_keep_the_trail_s_reading_sampled(monk
     assert hopped.why.startswith(cause)
 
 
-def _hopped_head(monkeypatch, step):
-    """The head's width reach, each raised probe derived to diverge (`_planted_raise`) and hopped from x = y = t^0 by
-    ``step`` (`_stub_hop`), x added to the head's change and y to W1's."""
+def _hopping_head(monkeypatch, step):
+    """The head's derivation, each raised probe of its width reach derived to diverge (`_planted_raise`) and hopped
+    from x = y = t^0 by ``step`` (`_stub_hop`), x added to the head's change and y to W1's."""
     _planted_raise(monkeypatch, solve.DIVERGES)
     real, real_hop, stub, base = solve._fixed_point, solve._hop, _stub_hop(step), {}
 
@@ -813,7 +827,12 @@ def _hopped_head(monkeypatch, step):
                                           ("delta", "W1"): base["delta", "W1"] + rows["delta", "y"]}
     monkeypatch.setattr(solve, "_fixed_point", fixed_point)
     monkeypatch.setattr(solve, "_hop", hop)
-    d = derive_for(head(), ADAM)
+    return derive_for(head(), ADAM)
+
+
+def _hopped_head(monkeypatch, step):
+    """(`_hopping_head`, its width reach)."""
+    d = _hopping_head(monkeypatch, step)
     return d, d.crossover_reach("width")
 
 
@@ -840,6 +859,17 @@ def test_the_reach_reads_hops_certified_sampled_or_not_at_all(monkeypatch, step)
 def _grown_and_raised_flat(x, y):
     """The review's trail: x grows by t a hop (through a type test: not extractable), y jumps to t and stays."""
     return x + T if is_mono(x) else x, T
+
+
+@pytest.mark.parametrize("copy_of", COPIES.values(), ids=COPIES)
+def test_a_copy_s_sampled_reach_leaves_the_original_to_state_its_own_sample(monkeypatch, copy_of):
+    """As above for hops read sampled (`_type_tested`): the original states `CYCLE_PERSISTS` too (7a4ea21: dropped)."""
+    d = _hopping_head(monkeypatch, _type_tested)
+    twin = copy_of(d)
+    twin.crossover_reach("width")
+    assert CYCLE_PERSISTS in twin.stated and CYCLE_PERSISTS not in d.stated
+    d.crossover_reach("width")
+    assert CYCLE_PERSISTS in d.stated
 
 
 def test_a_sampled_reading_marks_a_settled_row_s_reach_sampled_too(monkeypatch):

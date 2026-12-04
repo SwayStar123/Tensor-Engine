@@ -2109,7 +2109,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
                 reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    # its reach is read afresh (``reach={}``): ``d``'s reach statements are not its own
+    # its reach is read afresh (a copy's `Memo`): ``d``'s reach statements are not its own
     dropped = set(free.stated) - set(held.stated) | set(REACH_STATED)
 
     def changes(field: str, same: Callable = lambda x: x) -> dict:
@@ -2128,7 +2128,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    unattained_delta=held.unattained_delta, own=held.own, streams=held.streams,
                    unsound=changes("unsound"), crossovers=changes("crossovers", lambda c: c.probed),
                    stated=tuple(s for s in d.stated if s not in dropped)
-                   + tuple(s for s in held.stated if s not in d.stated), reach={}, scales=held.scales,
+                   + tuple(s for s in held.stated if s not in d.stated), scales=held.scales,
                    reach_on=((d.reach_on or (d,))[0], held))
 
 
@@ -2147,10 +2147,10 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
     key = ("first step", optimizer, damping)
-    if key not in d.orders_memo:
+    if key not in d.memo.orders:
         scales = first_updates(d, optimizer, damping)
-        d.orders_memo[key] = scales, held_reading(d, scales)
-    return d.orders_memo[key]
+        d.memo.orders[key] = scales, held_reading(d, scales)
+    return d.memo.orders[key]
 
 
 def forward_reading(d: Derivation, first_pass: bool) -> Derivation:
@@ -2173,7 +2173,7 @@ def init_or_refused(d: Derivation, gradient_scale) -> Derivation:
                        tensor_layers={t: (refused,) * len(found) for t, found in d.tensor_layers.items()},
                        params={p: replace(r, grad=refused, layer_grads=(refused,) * len(r.layer_grads))
                                for p, r in d.params.items()},
-                       crossovers={}, unsound={}, stated=(), reach={}, reach_on=None)
+                       crossovers={}, unsound={}, stated=(), reach_on=None)
 
 
 def compared_reading(d: Derivation, optimizer=None, *, first_pass: bool) -> Derivation:
@@ -2181,7 +2181,7 @@ def compared_reading(d: Derivation, optimizer=None, *, first_pass: bool) -> Deri
     updates under ``optimizer`` (`first_step_reading`, else `held_reading`); its forward rows, their crossovers and
     unsoundness `forward_reading`'s. Each part's reach is probed on its own sweep (`Derivation.reach_on`)."""
     key = ("compared", optimizer, first_pass)
-    if key not in d.orders_memo:
+    if key not in d.memo.orders:
         reading = held_reading(d) if optimizer is None else first_step_reading(d, optimizer)[1]
         if (forward := forward_reading(d, first_pass)) is not d:
             def rows(field: str) -> dict:
@@ -2190,9 +2190,9 @@ def compared_reading(d: Derivation, optimizer=None, *, first_pass: bool) -> Deri
             stated = tuple(s for s in reading.stated if s not in REACH_STATED)     # its reach is read afresh
             reading = replace(reading, forward=forward.forward, crossovers=rows("crossovers"), unsound=rows("unsound"),
                               stated=stated + tuple(s for s in forward.stated if s not in stated + REACH_STATED),
-                              reach={}, reach_on=(forward, (reading.reach_on or (None, reading))[1]))
-        d.orders_memo[key] = reading
-    return d.orders_memo[key]
+                              reach_on=(forward, (reading.reach_on or (None, reading))[1]))
+        d.memo.orders[key] = reading
+    return d.memo.orders[key]
 
 
 def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[tuple[str, str], str]:

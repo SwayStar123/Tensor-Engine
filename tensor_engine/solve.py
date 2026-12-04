@@ -352,6 +352,21 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
+@dataclass(eq=False)
+class Memo:
+    """What readers memoise on one derivation (`Derivation.memo`). No copy of the derivation carries it over, since no
+    key reads every field a copy may change: `Derivation.__copy__`, `dataclasses.replace` (no init argument), a deep
+    copy or a pickle (`__reduce__`)."""
+    orders: dict = field(default_factory=dict)     # `onset.orders` and the readings (`readings`, `validate`, `bounds`)
+    reach: dict[str, dict] = field(default_factory=dict)    # `Derivation.crossover_reach`, by axis
+    rows: object | None = None      # `measurable.rows`
+    structure: tuple | None = None      # `DesiderataReport.structure`
+    uniqueness: object | None = None    # `DesiderataReport.uniqueness`
+
+    def __reduce__(self):
+        return type(self), ()
+
+
 @dataclass
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
@@ -425,7 +440,6 @@ class Derivation(DesiderataReport):
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
-    row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
     # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
     gradient_sized: frozenset[str] = frozenset()
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
@@ -465,18 +479,16 @@ class Derivation(DesiderataReport):
     # the axes on which its zero-init parameters' grown parts vanish (`onset.init_reading`): its rows are the limit as
     # they grow, which its probes read too (`_reach`)
     limit_axes: frozenset[str] = frozenset()
-    # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`, `__copy__`) starts
-    # its own, since the keys do not read every field a copy may change
-    orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    memo: Memo = field(default_factory=Memo, init=False, repr=False, compare=False)     # every copy starts its own
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
     # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:
     # derived without an optimizer's update reads
     contract: Mapping[str, Contract] | None = field(default=None, repr=False, compare=False)
-    # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
-    # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
+    # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and the outputs
+    # of ops whose bounds are not attained (no desideratum applies); None where built by `evaluate` (`structure`)
     reads: tuple[Read, ...] | None = None
-    exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
+    exempt: tuple[str, ...] | None = None
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
@@ -488,10 +500,11 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
+    # the requirements beyond stability the final solve enforced where the order violated one (`desiderata`): built
+    # by the solve's closure (which keeps what it built), or given built where no closure can be kept (a pickle)
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
-    uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
     unsettled: tuple[str, ...] = ()     # why fixed points were not reached (each also an issue); empty: settled
@@ -500,7 +513,6 @@ class Derivation(DesiderataReport):
     # the final solve's held reads whose proof search stopped at MAX_PROOF_FORMS: held at their terms (exact, one more
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
-    reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
     # (the derivation its forward rows come from, the evaluation its change rows come from) where they are not its own
     # (`validate.held_reading`, `validate.compared_reading`): each row's reach is probed on its own one's sweep
     # (`_reach`)
@@ -514,9 +526,9 @@ class Derivation(DesiderataReport):
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
 
     def __copy__(self):
-        """A shallow copy with its own `orders_memo`, as `dataclasses.replace` gives: no copy shares one."""
+        """A shallow copy with its own `Memo`."""
         out = object.__new__(type(self))
-        vars(out).update(vars(self), orders_memo={})
+        vars(out).update(vars(self), memo=Memo())
         return out
 
     @property
@@ -582,11 +594,11 @@ class Derivation(DesiderataReport):
 
     def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
         """By forward or change row, the crossovers along ``axis`` that move its slope and how (`_reach`)."""
-        if axis not in self.reach:
+        if axis not in self.memo.reach:
             from .provenance import zero_set     # cycle: provenance imports solve
             with _scoped(zero_set(self)):       # every probe's sweep reads the same init provenance
-                self.reach[axis] = _reach(self, axis)
-        return self.reach[axis]
+                self.memo.reach[axis] = _reach(self, axis)
+        return self.memo.reach[axis]
 
     @property
     def unresolved(self) -> list[str]:
@@ -642,7 +654,7 @@ class Derivation(DesiderataReport):
         """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
         enforced on them and their non-laziness rests on that bound alone."""
         lazy, learning = self.lazy(), {t.name for t in self._learning()}
-        return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
+        return [name for name in self.structure()[1] if name not in lazy and self.delta[name] is not None
                 and name in learning]
 
     def uncancelled_non_lazy(self) -> list[str]:
@@ -655,10 +667,9 @@ class Derivation(DesiderataReport):
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
         an unattained part."""
-        self._structure()
-        lazy = self.lazy()
+        lazy, exempt = self.lazy(), self.structure()[1]
         return [t.name for t in self._learning()
-                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt
+                if self.delta[t.name] is not None and t.name not in lazy and t.name not in exempt
                 and self.unattained_delta.get(t.name) is not None]
 
     def _attained_non_lazy(self, name: str) -> bool:
@@ -1470,7 +1481,7 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
 
 def _uncancelled_reads(d: Derivation) -> list[Read]:
     """The reads met through an attained change whose unattained part is not `unattained_below` it."""
-    return [read for read in d.reads
+    return [read for read in d.structure()[0]
             if not read.parameter and not read.ratio and read.change is not None and read.tensor in d.unattained_delta
             and (scale := read.attained_scale(d)) is not None and ONE.le(scale)     # else open (`regimes`)
             and not (read.forward is not None and ONE.le(d.forward[read.tensor] + read.gain))
@@ -1529,7 +1540,7 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
     covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
     regimes = d.regimes()
-    read = [r for r in d.reads if r.enforced]
+    read = [r for r in d.structure()[0] if r.enforced]
     named = [f"{r.tensor} (read by {r.op})" for r in read]
     # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
     silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
@@ -7103,7 +7114,7 @@ def _implied_at_most(implied: Propagation, shares: Propagation) -> bool:
 
 
 def _with_issues(derivation, issues: list[str]):
-    """A shallow copy of ``derivation`` with ``issues`` added (a fresh list and memo, `Derivation.__copy__`; every
+    """A shallow copy of ``derivation`` with ``issues`` added (a fresh list and `Memo`, `Derivation.__copy__`; every
     other field shared): the one an evaluation memo holds stays without them."""
     out = copy.copy(derivation)
     out.issues = derivation.issues + issues

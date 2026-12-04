@@ -520,7 +520,6 @@ def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
     assert not _cited_from_the_fixed_point(d, ahead, kwargs)
     forced = copy.copy(d)
     forced.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
-    forced.orders_memo = {}
     ahead = orders(forced, optimizer)
     assert ahead.rests_on_alignment("update", "read_out30")
     cited = _cited_from_the_fixed_point(forced, ahead, kwargs)
@@ -601,7 +600,7 @@ def test_orders_are_memoised_on_what_they_read():
     d = derive_for(mlp(), SGD)
     ahead = orders(d, SGD)
     assert orders(d, SGD) is ahead and orders(d, SGD, damping=False) is ahead     # SGD damps nothing: one recurrence
-    assert {id(out) for _, out in d.orders_memo.values()} == {id(ahead)}
+    assert {id(out) for _, out in d.memo.orders.values()} == {id(ahead)}
     assert orders(d, SGD, peak={}) is not ahead                 # sized otherwise: read anew
     moved = replace(d, scales={**d.scales})
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
@@ -873,7 +872,6 @@ def _parallel_block(eps_at_training: bool):
     if eps_at_training:
         d = copy.copy(d)
         d.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
-        d.orders_memo = {}
     return d
 
 

@@ -141,8 +141,8 @@ def test_a_step_one_reading_whose_forward_rows_are_not_its_evaluations_probes_it
     # which moves no forward row there, so it reaches none; not mixed); test_fuzz_gate's routed write reaches one
     claim = changes["delta", "head.weight"][0].crossover
     key = ("forward", "head.weight")
-    other = replace(first, crossovers={**first.crossovers, key: (claim,)}, reach={})
-    parent = replace(derivation, crossovers={**derivation.crossovers, key: (claim,)}, reach={})
+    other = replace(first, crossovers={**first.crossovers, key: (claim,)})
+    parent = replace(derivation, crossovers={**derivation.crossovers, key: (claim,)})
     assert key not in other.crossover_reach("width") and key not in parent.crossover_reach("width")
 
 

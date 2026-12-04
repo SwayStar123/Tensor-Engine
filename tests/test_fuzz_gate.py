@@ -333,7 +333,7 @@ def test_evidence_changing_no_record_reuses_the_derivations_first_step_reading()
     for block in range(2):
         validate.conformance(graph, ADAM, "width", RATIOS, base, batch=2, seq=2, seeds=2, seed_offset=2 * block,
                              derivation=d)
-    assert [key[:2] for key in d.orders_memo if key[0] == "first step"] == [("first step", ADAM)]
+    assert [key[:2] for key in d.memo.orders if key[0] == "first step"] == [("first step", ADAM)]
     assert validate._evidenced(d, validate.Executed((0.0, 1.0), ADAM, True)) is d
 
 
@@ -348,8 +348,8 @@ def test_a_row_with_no_limit_is_mixed_alone(monkeypatch):
     rows = solve._row_scales
     monkeypatch.setattr(solve, "_row_scales", lambda fwd, change: {
         k: v + rise if k == key and v is not None else v for k, v in rows(fwd, change).items()})
-    reached = dataclasses.replace(init, delta={**init.delta, "write": init.delta["write"] + rise},
-                                  reach={}).crossover_reach("width")
+    reached = dataclasses.replace(init, delta={**init.delta, "write": init.delta["write"] + rise}
+                                  ).crossover_reach("width")
     assert init.limit_axes == {"zero[down]"} and reached[key]
     assert all((r.direction, r.why) == (crossover.MIXED, NO_LIMIT_WHY) for r in reached[key])
     assert {k: v for k, v in reached.items() if k != key} == {k: v for k, v in unpatched.items() if k != key}
@@ -382,7 +382,7 @@ def test_a_readings_rows_are_probed_under_the_crossovers_they_list(rows, listed)
     mine, theirs = (next(key for key, found in reached.items() if key[0] == part and found) for part in (rows, listed))
     twin, own = (dataclasses.replace(reached[key][0].crossover, crossover=2 * reached[key][0].crossover.crossover)
                  for key in (mine, theirs))
-    planted = dataclasses.replace(reading, reach={}, crossovers={
+    planted = dataclasses.replace(reading, crossovers={
         **reading.crossovers, theirs: reading.crossovers[theirs] + (twin, own)}).crossover_reach("width")
     assert {key: found for key, found in planted.items() if key[0] == rows} == {
         key: found for key, found in reached.items() if key[0] == rows}
@@ -396,7 +396,7 @@ def test_a_readings_forward_reach_does_not_rest_on_its_rows_lists():
     reading = validate.held_reading(d)
     reached = reading.crossover_reach("width")
     listed = {r.crossover for r in reached[WRITE]}
-    unlisted = dataclasses.replace(reading, reach={}, crossovers={
+    unlisted = dataclasses.replace(reading, crossovers={
         key: found if key[0] != "forward" else tuple(c for c in found if c not in listed)
         for key, found in reading.crossovers.items()})
     assert listed and unlisted.crossover_reach("width")[WRITE] == reached[WRITE]
