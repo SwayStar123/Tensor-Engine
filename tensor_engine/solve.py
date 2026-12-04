@@ -465,8 +465,8 @@ class Derivation(DesiderataReport):
     # the axes on which its zero-init parameters' grown parts vanish (`onset.init_reading`): its rows are the limit as
     # they grow, which its probes read too (`_reach`)
     limit_axes: frozenset[str] = frozenset()
-    # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`) starts its own, since
-    # the keys do not read every field a copy may change
+    # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`, `__copy__`) starts
+    # its own, since the keys do not read every field a copy may change
     orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
@@ -512,6 +512,12 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
+
+    def __copy__(self):
+        """A shallow copy with its own `orders_memo`, as `dataclasses.replace` gives: no copy shares one."""
+        out = object.__new__(type(self))
+        vars(out).update(vars(self), orders_memo={})
+        return out
 
     @property
     def settled(self) -> bool:
@@ -7097,8 +7103,8 @@ def _implied_at_most(implied: Propagation, shares: Propagation) -> bool:
 
 
 def _with_issues(derivation, issues: list[str]):
-    """A shallow copy of ``derivation`` with ``issues`` added (a fresh list; every other field shared): the one an
-    evaluation memo holds stays without them."""
+    """A shallow copy of ``derivation`` with ``issues`` added (a fresh list and memo, `Derivation.__copy__`; every
+    other field shared): the one an evaluation memo holds stays without them."""
     out = copy.copy(derivation)
     out.issues = derivation.issues + issues
     return out

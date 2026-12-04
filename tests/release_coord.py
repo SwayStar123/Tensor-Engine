@@ -22,20 +22,36 @@ def _coord_args(**changes):
     return argparse.Namespace(**{**values, **changes})
 
 
-def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
-    """coord.main on llama (CPU) with ``patches`` on coord and the ``seeding`` flags; (exit code, output path)."""
-    out = tmp_path / "coord.json"
-    args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu",
-            *seeding]
+def _main(out, args, **patches):
+    """coord.main with ``args`` and ``patches`` on coord, its looks registered unless one says otherwise; (exit code,
+    the output path ``out``), the output a result `main` writes."""
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in {"LOOKS_PENDING": (), **patches}.items():    # looks registered unless a test says otherwise
+        for name, value in {"LOOKS_PENDING": (), **patches}.items():
             patch.setattr(coord, name, value)
         # Allow the tests' own widths and seeds.
         patch.setattr(coord.design, "refusal", lambda *refused, **options: None)
-        patch.setattr("sys.argv", ["coord", *args])
+        patch.setattr("sys.argv", ["coord", *args, "--out", str(out)])
         code = coord.main()
         assert coord.result_invalid(json.loads(out.read_text(encoding="utf-8"))) == []      # written or replayed
         return code, out
+
+
+def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
+    """coord.main on llama (CPU) with ``patches`` on coord and the ``seeding`` flags; (exit code, output path)."""
+    return _main(tmp_path / "coord.json",
+                 ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--device", "cpu", *seeding], **patches)
+
+
+def _replay(out, result, asked=None, **patches) -> int:
+    """coord.main's exit code with ``result`` at its output ``out``, asked for the run ``asked`` records (default:
+    ``result`` itself) on that run's code."""
+    ran = result if asked is None else asked
+    out.write_text(json.dumps(result))
+    seeding = {"selector": ["--selector"], "diagnostic": ["--seeds", str(ran["schedule"][0])]}
+    args = ["--arch", ran["arch"], "--widths", ",".join(map(str, ran["widths"])), "--steps", str(ran["steps"]),
+            "--device", ran["device"], *seeding.get(ran["kind"], ["--gate"]),
+            *["--skip-conformance"] * ran["skip_conformance"]]
+    return _main(out, args, git_commit=lambda: ran["commit"], git_edits=lambda: ran["edits"], **patches)[0]
 
 
 def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, skip_conformance=False, **patches):

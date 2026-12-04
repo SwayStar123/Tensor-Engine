@@ -1439,6 +1439,21 @@ def load_checkpoint(path, run, parser) -> tuple[dict, dict]:
     return samples, {entry["look"]: entry for entry in entries if isinstance(entry, dict)}
 
 
+def replayed(path, run, parser) -> int:
+    """The exit code (`_exit_code`) of the published result ``path`` as ``run``'s own. Refused if `main` could not have
+    written it (`result_invalid`) or it is another run's, by what `load_checkpoint` refuses a checkpoint: its kind,
+    configuration, schedule and code."""
+    published = json.loads(path.read_text())
+    if invalid := result_invalid(published):
+        parser.error(f"{path} is not a complete result ({'; '.join(invalid)}); remove it to rerun")
+    if None in (run["commit"], run["edits"]):
+        parser.error(f"{path}: git cannot tell this run's code, so the result may come from other code; remove it")
+    if other := {field: published.get(field) for field, value in run.items() if published.get(field) != value}:
+        parser.error(f"{path} is the result of a run with {other}, not this run's "
+                     f"{({field: run[field] for field in other})}: remove it to rerun")
+    return _exit_code(published["verdict"], published["skip_conformance"])
+
+
 def _append(path, entry) -> None:
     """Append ``entry`` as one JSON line to the checkpoint ``path``, durably."""
     with path.open("a") as file:
@@ -1541,19 +1556,10 @@ def main() -> int:
     )
     args = parser.parse_args()
     output = Path(args.out)
-    if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
-        published = json.loads(output.read_text())
-        if invalid := result_invalid(published):
-            parser.error(f"{output} is not a complete result ({'; '.join(invalid)}); remove it to rerun")
-        return _exit_code(published["verdict"], published["skip_conformance"])
     widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
     if args.gate and args.arch in LOOKS_PENDING:
         parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
                      "selector pilot)")
-    derived = design.trace_arms(args, args.arch, widths)
-    # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
-    if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
-        parser.error(f"the measurement design is refused: {reason}")
     kind = ("selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
             else "check")
@@ -1576,11 +1582,17 @@ def main() -> int:
     if not args.skip_conformance and looks[0] < 2:
         parser.error(f"module_conformance needs a standard error, so at least two seeds: --seeds {args.seeds}")
     first = selector.start if args.selector else 1 if args.gate else DIAGNOSTIC_FIRST_SEED
+    run = {"arch": args.arch, "widths": widths, "steps": args.steps, "first_seed": first, "schedule": looks,
+           "kind": kind, "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
+           "edits": git_edits()}
+    if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
+        return replayed(output, run, parser)
+    derived = design.trace_arms(args, args.arch, widths)
+    # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
+    if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
+        parser.error(f"the measurement design is refused: {reason}")
     checkpoint = output.with_name(output.name + ".partial.jsonl")
-    identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "first_seed": first, "looks": looks,
-                "kind": kind, "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
-                "edits": git_edits()}
-    done, recorded = load_checkpoint(checkpoint, identity, parser)
+    done, recorded = load_checkpoint(checkpoint, run, parser)
     # an arm's issues are reported (a refused evaluation's: its reasons)
     prepared = {arm: (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS) else
                       [str(issue) for issue in derivation.issues], positions)
@@ -1651,14 +1663,7 @@ def main() -> int:
         output,
         json.dumps(
             {
-                "arch": args.arch,
-                "widths": widths,
-                "steps": args.steps,
-                "kind": kind,
-                "device": args.device,
-                "commit": identity["commit"],
-                "edits": identity["edits"],
-                "schedule": looks,
+                **run,
                 "looks": evaluations,
                 "seeds": list(seeds),
                 "gated": gated,
@@ -1670,7 +1675,6 @@ def main() -> int:
                 "conformance_seeds": None if args.skip_conformance else n,
                 "conformance_failures": failures,
                 "conformance_underpowered": underpowered,
-                "skip_conformance": args.skip_conformance,
                 "verdict": final,
                 "passed": final == "PASS" if kind == "gate" else None,
             },

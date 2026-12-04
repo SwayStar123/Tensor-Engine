@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 from scipy import integrate
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize, validate
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, derive, derive_for, export_rules, load_rules, parameterize,
+                           solve, validate)
 from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
@@ -270,6 +271,17 @@ def test_a_first_step_reading_is_memoised_per_copy():
     regimes = {r for found in _sign_regimes(validate.first_step_reading(declared_d, ADAM)[1].crossovers).values()
                for r in found}
     assert regimes == {"step one", "past step one"}
+
+
+def test_a_shallow_copy_starts_its_own_memo():
+    """`copy.copy` of a derivation (`solve.eps_sized_for`, `solve._with_issues`) shares no memoised reading: an
+    eps-sized copy's compared reading carries its eps (721ee7a: it was the unsized original's, memoised before)."""
+    d = derive(head())
+    assert validate.compared_reading(d, first_pass=False) is d      # nothing re-selects: the derivation itself
+    sized = solve.eps_sized_for(d, ADAM)
+    reading = validate.compared_reading(sized, first_pass=False)
+    assert reading is sized and all(r.eps_gradient is not None for r in reading.params.values())
+    assert solve._with_issues(d, []).orders_memo == {} != d.orders_memo
 
 
 def _held(edited, held):

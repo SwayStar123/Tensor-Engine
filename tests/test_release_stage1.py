@@ -433,15 +433,8 @@ def test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused(tmp_pat
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
-    criteria = coord.criteria
-
-    def without_engine_delta(arm, derivation, widths, rms, steps):    # every row it keeps passes
-        return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
-                for row in criteria(arm, derivation, widths, rms, steps)
-                if (arm, row["quantity"]) != ("engine", "delta")]
-
-    code, result = _run_coord(tmp_path, "128,256", 1, gate=True, LOOKS={"llama": (3, 3)}, criteria=without_engine_delta,
-                              engine_conformance=lambda cfg, **options: _CHECKS)
+    code, result = _run_coord(tmp_path, "128,256", 1, gate=True, LOOKS={"llama": (3, 3)},
+                              criteria=_without_engine_delta, engine_conformance=lambda cfg, **options: _CHECKS)
     assert result["criteria"] and all(row["passed"] for row in result["criteria"])
     assert result["verdict"] == "FAIL" and code == 1
     assert "engine delta blocks.stream: missing" in result["looks"][0]["reasons"]
@@ -453,6 +446,12 @@ _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 def _all_pass(arm, derivation, widths, rms, steps):
     return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
             for row in _CRITERIA(arm, derivation, widths, rms, steps)]
+
+
+def _without_engine_delta(arm, derivation, widths, rms, steps):
+    """`_all_pass` less the engine's change rows, which a look then misses."""
+    return [row for row in _all_pass(arm, derivation, widths, rms, steps)
+            if (arm, row["quantity"]) != ("engine", "delta")]
 
 
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
@@ -961,7 +960,7 @@ def test_coord_refuses_a_checkpoint_of_another_run(tmp_path, capsys):
     with pytest.raises(SystemExit):
         _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "3", *seeding])
     err = capsys.readouterr().err
-    assert "'looks': [2]" in err and "'looks': [3]" in err
+    assert "'schedule': [2]" in err and "'schedule': [3]" in err
 
 
 def test_coord_refuses_to_resume_a_gate_under_another_schedule(tmp_path, capsys):
@@ -980,15 +979,29 @@ def test_coord_refuses_to_resume_a_gate_under_another_schedule(tmp_path, capsys)
     with pytest.raises(SystemExit):
         _invoke_coord(tmp_path, "128,256", 1, seeding, LOOKS={"llama": (2, 4)})
     err = capsys.readouterr().err
-    assert "'looks': [2, 3]" in err and "'looks': [2, 3, 4]" in err
+    assert "'schedule': [2, 3]" in err and "'schedule': [2, 3, 4]" in err
 
 
 def test_coord_never_looks_again_at_an_existing_output(tmp_path):
-    """A published output is final: rerunning the gate, under any schedule, measures nothing, keeps it and returns its
-    exit code (1: a check without module_conformance, `coord._exit_code`)."""
-    first, out = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 2)},
-                           **_ALL_PASS)
+    """A published output is final: asked again, its run measures nothing, keeps it and returns its exit code (1: a
+    check without module_conformance, `coord._exit_code`)."""
+    gate = ["128,256", 1, ["--gate", "--skip-conformance"]]
+    first, out = _invoke_coord(tmp_path, *gate, LOOKS={"llama": (2, 2)}, **_ALL_PASS)
     published = out.read_text()
-    code, _ = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 3)},
-                            ARMS=("engine",), measure=_unreachable, predicted=_unreachable)
+    code, _ = _invoke_coord(tmp_path, *gate, LOOKS={"llama": (2, 2)}, ARMS=("engine",), measure=_unreachable,
+                            predicted=_unreachable)
     assert code == first == 1 and out.read_text() == published
+
+
+def test_coord_refuses_its_selectors_output_for_the_gate(tmp_path, capsys):
+    """A selector's output, its last look a FAIL, reused as the gate's ``--out``: refused as another run's and kept
+    (721ee7a: the gate exited 0, the selector's exit code)."""
+    run = dict(ARMS=("engine",), criteria=_without_engine_delta)
+    selected, out = _invoke_coord(tmp_path, "128,256", 1, ["--selector", "--skip-conformance"], **run)
+    published = out.read_text()
+    assert selected == 0 and json.loads(published)["looks"][-1]["verdict"] == "FAIL"
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 2)},
+                      measure=_unreachable, **run)
+    assert exit_info.value.code == 2 and out.read_text() == published
+    assert "'kind': 'selector'}, not this run's {'first_seed': 1, " in capsys.readouterr().err
