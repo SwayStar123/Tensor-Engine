@@ -18,7 +18,7 @@ from tensor_engine import calculus, finite_width, validate
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import declared
+from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, declared
 from tensor_engine.errors import UnlocatedCrossover
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
@@ -878,14 +878,16 @@ def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
     assert _past_ratios((1, 3, 4), 64, at) is None and _past_ratios((4, 2, 1), 64, at) is None   # not geometric up
 
 
-@pytest.mark.parametrize("declaration", ["raw", "empty"])
+@pytest.mark.parametrize("declaration", ["raw", "empty", "uncertified"])
 def test_an_open_lr_no_declared_p_eff_locates_loses_its_rows_coverage(declaration):
-    """Round-12 regression: with no P_eff declared (the raw derivation, or an empty declaration), the down-projection's
-    open lr has an unlocated crossover (`UnlocatedCrossover`): its update row is undetermined and marked lost
-    (`Unresolved.UNLOCATED`), and its coverage cell carries the loss, so a gate reading `Cell.lost` reports it rather
-    than passing the row as theory-open."""
+    """Round-12 regression: with no P_eff declared (the raw derivation, or an empty declaration), or one declared that
+    decides nothing (an uncertified estimate), the down-projection's open lr has an unlocated crossover
+    (`UnlocatedCrossover`): its update row is undetermined and marked lost (`Unresolved.UNLOCATED`), and its coverage
+    cell carries the loss, so a gate reading `Cell.lost` reports it rather than passing the row as theory-open."""
     example, traced, d, rules = _narrow()
-    given = d if declaration == "raw" else finite_width.declare(d, ADAM, {}, damping=0.0)
+    estimate = EffectivePositions(1 / 16, (SIGN_LAW,), 0.01, certified=False, declared=True)
+    given = d if declaration == "raw" else finite_width.declare(
+        d, ADAM, {} if declaration == "empty" else estimate, damping=0.0)
     lr = rules["down.weight"].lr
     found = finite_width._decided(given, "down.weight", lr, {"width": 2, "granularity": 1}, "width", "down.weight.lr",
                                   None)

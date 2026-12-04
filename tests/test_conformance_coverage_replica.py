@@ -24,6 +24,7 @@ LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 # why a row lost across a first step's crossover, or to an open lr's, is not measured past it
 UNPLACED = "no sign read's meeting is placed: no P_eff is declared for the replica's reads (todo O21)"
+UNPLACED_KINDS = {Unresolved.FIRST_STEP_CROSSOVER, Unresolved.UNLOCATED}
 
 
 def _gate(name: str, cells) -> list[str]:
@@ -36,7 +37,7 @@ def _gate(name: str, cells) -> list[str]:
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
         lost = [f"coverage lost: {check} ({kind.value})"
-                + (f": {UNPLACED}" if kind in (Unresolved.FIRST_STEP_CROSSOVER, Unresolved.UNLOCATED) else "")
+                + (f": {UNPLACED}" if kind in UNPLACED_KINDS else "")
                 for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
             problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]

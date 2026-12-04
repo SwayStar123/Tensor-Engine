@@ -444,8 +444,7 @@ class Graph:
         sums over per step, grows (default: fixed). It dilutes directions shared through the
         gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
         It is a declared growth: `sde` batch scaling refuses positions grown with B. P_eff itself need not be a
-        power of B: a target mean shared across uses makes it fall with B toward that mean's limit
-        (`effective_positions.collisions`).
+        power of B: a target mean shared across uses makes it fall with B toward that mean's limit.
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
         self.ops: list[Op] = []

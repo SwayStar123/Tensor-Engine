@@ -34,8 +34,8 @@ class EffectivePositions:
     estimate against that law's exact value (quadrature tails and step, a bracket's half-width or an approximation's
     estimate; None: not estimated); ``bracket``: certified bounds on the exact value (up to floating-point rounding)
     where computed; ``certified``: ``inverse`` is the law's own value, evaluated numerically (a quadrature of its exact
-    integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample, a Poissonized
-    count), which decides nothing (`span`); ``bounded``: the law establishes P_eff <= the read's uses per step T
+    integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample), which decides
+    nothing (`span`); ``bounded``: the law establishes P_eff <= the read's uses per step T
     (`finite_width` checks it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0;
     the others' step is zero, so the action is the moving rows' law times it, its meeting theirs); ``declared``: the
     user declares it (`declared`), the only P_eff `finite_width` places a meeting from."""
@@ -91,7 +91,8 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
-    """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
+    """Advisory, like `gaussian`: it places no meeting until its value is declared (`declared(p.value, law)`).
+    1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
     ``gram`` (T x T, x x^T / n) and cotangent rows ``cotangents`` (T x m; a row with d'Sd = 0 has a zero gradient and
     does not move: `EffectivePositions.moving`, as P300 normalises by all m rows). ``coordinates``: ``gram`` is the
     sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
@@ -149,9 +150,9 @@ def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
 
 
 def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
-    """P300 (9): 1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt, L = Gamma^1/2 S Gamma^1/2,
-    J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and cotangent covariance Gamma
-    (None: identity)."""
+    """Advisory (`from_kernels`). P300 (9): 1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt,
+    L = Gamma^1/2 S Gamma^1/2, J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and
+    cotangent covariance Gamma (None: identity)."""
     s = np.asarray(gram, dtype=float)
     t_uses = s.shape[0]
     gamma = np.eye(t_uses) if cotangent_covariance is None else np.asarray(cotangent_covariance, dtype=float)

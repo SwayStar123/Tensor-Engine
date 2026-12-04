@@ -242,12 +242,6 @@ ASSUMPTION_DISPOSITIONS = {
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
                               "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
                               "them unbounded in the worst case at b1^2 >= b2",
-    "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
-                                    "independent of its inputs at the first step, as the Gaussian sign response "
-                                    "(`effective_positions.SIGN_LAW`) reads them",
-    "uncorrelated inputs": "conditional modelling assumption, not proved — a read's uses' inputs are uncorrelated with "
-                           "equal variance (input Gram the identity), so P_eff counts its uses; repeated ids, a shared "
-                           "mean or mixing across positions break it",
     "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
                         "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
                         "are undetermined",
@@ -983,25 +977,11 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and "
                       "Gaussian cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error "
                       "estimate, not a bound"),
-    "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
-                  "are not derivable from the graph"),
-    "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
-                             "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
-                             "`Primitive.law`); the cotangents' law (white, a shared target mean, a successor "
-                             "closure, or any law independent of the table for the ceiling) is stated; other reads "
-                             "undetermined"),
     "declared damping": ("user declaration — the first-step damping u = eps / sqrt(Var G) a sign read's law is read "
                          "at"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
                                         "(`finite_width.declare`), each with why; their step-one crossover is "
                                         "undetermined"),
-    "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
-                               "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
-                               "in the docstring (trace-ratio upper, Jensen lower), or an uncertified estimate "
-                               "(Poissonized counts, the successor closure) deciding nothing; not in Lean"),
-    "collision P_eff ceiling": ("numerical bound, stated — a lookup read's cotangent-free bracket [1/T, E c_max / T] "
-                                "at init (`effective_positions.ceiling`), E c_max by a union bound on exact binomial "
-                                "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "

@@ -240,7 +240,7 @@ class Unresolved(Enum):
     FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
     MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
     STRADDLED = "its open lr's builds straddle the located crossover its branches meet at"
-    UNLOCATED = "its open lr's step-one crossover is unlocated: no P_eff is declared for its read"
+    UNLOCATED = "its open lr's step-one crossover is unlocated: no P_eff declared for its read places it"
 
 
 @dataclass(frozen=True)
@@ -3199,7 +3199,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
         for row in _opened_rows(d, {key: ""}):
             blockers.setdefault(row, set()).add(key)
     # lost to a straddle where every blocker is a straddled lr the run past its meeting resolves; else to an unlocated
-    # crossover where a blocker is an lr no declared P_eff locates (a declaration would decide its branch)
+    # crossover where any blocker is an lr no declared P_eff locates, even beside a theory-open one
     resolvable = straddled & pasts.keys()
     lost = {**{row: Unresolved.STRADDLED if blockers[row] <= resolvable else Unresolved.UNLOCATED for row in unread
                if row not in uncounted and blockers.get(row)

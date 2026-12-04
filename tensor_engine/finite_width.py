@@ -512,8 +512,9 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
         return OpenBranchConstants(f"it is not the min of its sign-coherence crossover's two branches along {axis}, "
                                    "the coherent one binding as the fan-in grows")
     low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
-    if math.isinf(high):
-        return UnlocatedCrossover(f"its step-one crossover along {axis} is undetermined at the declared input")
+    if math.isinf(high):     # declared, but deciding nothing (uncertified, unbounded, tied): still unlocated
+        return UnlocatedCrossover(f"its step-one crossover along {axis} is undetermined at the declared P_eff: "
+                                  + "; ".join(dict.fromkeys(c.crossover or "" for c in signs if c.crossover)))
 
     def fan(at: float | None) -> float:     # the fan-in over the base's, ``axis`` at ``at`` (None: ``ratios``')
         return math.prod((float(ratios[a]) if a != axis or at is None else at) ** float(count.size.at({a: Fraction(1)}))
