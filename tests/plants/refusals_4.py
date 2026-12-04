@@ -788,7 +788,16 @@ def _carried(forward=None):
         return live.liveness(model, inputs=inputs)
 
 
+def _taped(narrow=False, without=None):
+    """`liveness.taped` of the executed MLP; ``narrow``: inputs one feature wide, which it does not execute at;
+    ``without``: a parameter whose rule is dropped, which the executor refuses."""
+    model, inputs = _executed_mlp(without)
+    return live.taped(model, inputs={k: v[..., :1] for k, v in inputs.items()} if narrow else inputs)
+
+
 LIVENESS = {
+    "tensor_engine.liveness:taped": (Plant(lambda: _taped(narrow=True), _taped, raises=live.Unexecuted),
+                                     Plant(lambda: _taped(without="W_h1"), _taped, raises=DerivationError)),
     "tensor_engine.liveness:liveness": (
         *(Plant(lambda f=f: _live(**f), _live, raises=raises)
           for f, raises in (({"without": "W_h1"}, DerivationError), ({"narrow": True}, live.Unexecuted),
