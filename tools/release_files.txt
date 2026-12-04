@@ -233,6 +233,8 @@ experiments/reporting.py
 experiments/route_flips.py
 experiments/routed_rstar.py
 experiments/router_gradient_alignment.py
+experiments/saturated_head_turn.py
+experiments/saturated_transient.py
 experiments/sde_post_filter.py
 experiments/seeded_escape_curved.py
 experiments/seeded_escape_shipped.py
@@ -4302,6 +4304,7 @@ tests/test_rulecheck_differential_model.py
 tests/test_rulelang.py
 tests/test_rules_data.py
 tests/test_runtime_certificates.py
+tests/test_saturated_change.py
 tests/test_scalar_temperature.py
 tests/test_scale.py
 tests/test_scan.py
