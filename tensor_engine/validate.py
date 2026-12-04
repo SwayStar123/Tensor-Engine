@@ -59,7 +59,7 @@ from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
-from .crossover import FLOORED_DIVISOR, Crossover
+from .crossover import CROSSOVER_PROBE, FLOORED_DIVISOR, MIXED, RAISES, SATURATED, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved
 from .graph import Dim, Graph, Op
 from .objectives import law as objective_law
@@ -2356,7 +2356,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
     def read(optimizer, through: int) -> tuple:
         """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
-        `first_step_eps_crossed`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
+        `first_step_eps_crossed`, the saturations' reaches, `_saturation_reach`): step 1's under ``optimizer``, else
+        ``d``'s, measured through step ``through``."""
         reading, why, eps_damped = d, None, {}
         if optimizer is not None:
             try:
@@ -2364,18 +2365,22 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
             except UNSOLVED as error:
                 why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
-        return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
-                {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
-                 if k[0] == "delta"}, why, eps_damped)
+        crossings, reaches = _saturation_reach(reading, axis, {
+            k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
+            if k[0] == "delta"})
+        return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"}, crossings, why,
+                eps_damped, reaches)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
     readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
     changes = readings[False][0]
     sources = ((first, ("forward",)), (grads, ("grad", "param")))
     unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = {key: found for source, kinds in ((first, ("forward",)), (grads, ("grad", "param")))
-               for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
-               if key[0] in kinds}
+    crossed, forward_reaches = _saturation_reach(first, axis, {
+        key: found for key, found in first.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
+        if key[0] == "forward"})
+    crossed |= {key: found for key, found in grads.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
+                if key[0] in ("grad", "param")}
     one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     # the damped rows measured, those the caller left out, and those left unread for differing units at roundoff
@@ -2483,7 +2488,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
-        _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
+        _, delta_unsound, delta_crossed, change_unread, eps_damped, reaches = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "
                                        f"bounds nothing: {violated}"))
@@ -2502,7 +2507,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
-        if crossings:
+        band = None if quantity in ("own", "damped") else _saturation_band(     # their rows are not their prediction
+            crossings, [(forward_reaches | reaches).get(k, ()) for k in rows])
+        if crossings and band is None:
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
@@ -2527,13 +2534,22 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                  "does (a change's exponent is the largest of its contributions)")
         if quantity == "damped":
             bound, ceiling, incomplete, _ = damped_rows[name]
+        if band is not None:        # between the capped exponent and the uncapped one: a closed side moved by it
+            side, edge, why = band
+            if bound is None:
+                bound = Bound(side, why, CROSSOVER_PROBE)
+                floor, ceiling = (engine + edge, None) if side == UPPER else (None, engine + edge)
+            elif bound.side != side:
+                bound = replace(bound, why=f"{bound.why}; {why}", slack=bound.slack + abs(edge))
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
                 # its attained part leads over these ratios: two-sided here, but for a raising lift
                 bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
+            elif band is not None and band[1] < 0:
+                floor += band[1]        # the attained part read capped: lowered with the row
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
-            own_stated if quantity == "own" else ())
+            own_stated if quantity == "own" else ()) + ((CROSSOVER_PROBE,) if band is not None else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
@@ -2547,6 +2563,41 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
             for c in checks]
+
+
+def _saturation_reach(reading: Derivation, axis: str, crossed: dict) -> tuple[dict, dict]:
+    """(``crossed`` without each saturation whose probe leaves its row's slope as derived, by row the reaches of those
+    that move it): a cap that cannot change a row's prediction relaxes none of its checks (`Derivation.crossover_reach`
+    of the saturations, probed only where one is crossed)."""
+    if not any(c.claim == SATURATED for found in crossed.values() for c in found):
+        return crossed, {}
+    reach = reading.crossover_reach(axis, saturations=True)
+    kept, reached = {}, {}
+    for key, found in crossed.items():
+        by = {r.crossover: r for r in reach.get(key, ()) if r.crossover.claim == SATURATED}
+        if rest := tuple(c for c in found if c.claim != SATURATED or c in by):
+            kept[key] = rest
+        if moved := tuple(by[c] for c in rest if c in by):
+            reached[key] = moved
+    return kept, reached
+
+
+def _saturation_band(crossings: list, reaches: list[tuple]) -> tuple[str, float, str] | None:
+    """(the side the derived exponent bounds, the far edge's offset from it, why) where every crossing is a saturation
+    moving each of the check's rows (``reaches``: by row, `crossover.Reach`) the same way: across them the slope lies
+    between the capped exponent and the uncapped one, each row moved by the sum of its whole-gap probes (a path through
+    several caps; `CROSSOVER_PROBE`), the edge the farthest row's; else None (none crossed, or no band)."""
+    crossings = list(dict.fromkeys(crossings))
+    moved = [r for row in reaches for r in row if r.crossover in crossings]
+    if not crossings or any(all(r.crossover != c for r in moved) for c in crossings):
+        return None
+    if len({r.direction for r in moved}) != 1 or moved[0].direction == MIXED:
+        return None
+    raises = moved[0].direction == RAISES
+    edge = float((max if raises else min)(sum(r.whole for r in row if r.crossover in crossings) for row in reaches))
+    why = (f"measured across the saturations {sorted({c.tensor for c in crossings})}, which {moved[0].direction} its "
+           f"slope by at most {edge:+g} (their uncapped terms)")
+    return (LOWER if raises else UPPER), edge, why
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change

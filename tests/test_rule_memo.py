@@ -472,12 +472,12 @@ def test_entries_share_equal_terms_but_not_equal_envelopes_printed_differently()
 
 
 def context_use_fixture():
-    """A rule call that saturates one scale, reads the context's soundness of one, and reports a regime; counts its runs
-    and the regimes and saturations that reach the context."""
+    """A rule call that saturates one scale, reads the context's soundness of one, and reports a regime; counts its
+    runs, the regimes and saturations that reach the context, and the minima it computes."""
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1))
     op = graph.scale(x, None, "s").producer
-    calls, regimes, saturations = [], [], []
+    calls, regimes, saturations, minima = [], [], [], []
 
     def compute(op, xs, change, live, frozen, ctx):
         calls.append(1)
@@ -487,20 +487,22 @@ def context_use_fixture():
         return {c: [ctx.saturate(op, ONE, L), ctx.sound(ONE)] for c in CHANGE_CHANNELS}
 
     def saturate(op, x, cap):
+        minima.append((x, cap))
         saturations.append((x, cap))
         return x.min(cap)
 
     def call(sound):
         ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
-                              saturate=saturate, sound=lambda x: sound, regime=lambda *args: regimes.append(args))
+                              saturate=saturate, saturated=lambda x, cap: saturations.append((x, cap)),
+                              sound=lambda x: sound, regime=lambda *args: regimes.append(args))
         change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
         return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
 
-    return calls, regimes, saturations, call
+    return calls, regimes, saturations, minima, call
 
 
 def test_an_entry_is_not_replayed_where_the_context_sounds_differently():
-    calls, _, _, call = context_use_fixture()
+    calls, _, _, _, call = context_use_fixture()
     with rule_memo.scope():
         first = call(MONO)
         assert call(MONO) == first and len(calls) == 1
@@ -509,17 +511,19 @@ def test_an_entry_is_not_replayed_where_the_context_sounds_differently():
 
 
 def test_a_saturation_reaches_the_context_on_a_run_or_a_hit_not_on_a_missed_entry():
-    """Pure of its arguments, a saturation is replayed as an effect, never re-read to check an entry."""
-    calls, _, saturations, call = context_use_fixture()
+    """Pure of its arguments, a saturation is replayed as an effect, never re-read to check an entry; a hit replays its
+    observation alone, never its minimum (whose search steps the hit's logs already charge)."""
+    calls, _, saturations, minima, call = context_use_fixture()
     with rule_memo.scope():
         call(MONO)
         call(MONO)
         call(ONE)
     assert len(calls) == 2 and saturations == [(ONE, L)] * 3 * len(CHANGE_CHANNELS)    # a run, its hit, a miss run
+    assert minima == [(ONE, L)] * 2 * len(CHANGE_CHANNELS)      # the two runs only
 
 
 def test_a_recorded_regime_reaches_the_context_on_replay():
-    calls, regimes, _, call = context_use_fixture()
+    calls, regimes, _, _, call = context_use_fixture()
     with rule_memo.scope():
         call(MONO)
         call(MONO)

@@ -10,7 +10,11 @@ by the derived forward (f) and change (c) exponents of the head input,
     change_t(r) = rms(rn(u_0 r^f + (A_{t-1} + D_t) r^c) - rn(u_0 r^f + A_{t-1} r^c)),
 
 so the slope falls from the uncapped exponent to the capped one as A outgrows u_0 r^f (the trained steps' width-flat
-A and D carry the first step's derived exponent: a premise the measured slopes test).
+A and D carry the first step's derived exponent: a premise the measured slopes test). 4 seeds, widths 32 .. 2048,
+measured / predicted slope by step:
+
+    lr 1e-2: +0.40/+0.39 (1), +0.07/+0.06 (10), -0.09/-0.03 (30)
+    lr 1e-3: +0.49/+0.49 (1), +0.31/+0.16 (30), -0.25/-0.00 (100)
 """
 from __future__ import annotations
 
@@ -44,15 +48,16 @@ def _run(traced, d, rules, width: int, seed: int, lr: float, steps: int, betas, 
         64, 16, generator=data)
     teacher = torch.randn(16, 8, generator=data)
     head = []
-    for _ in range(steps + 1):
+    for t in range(steps + 1):
+        if t:
+            if fresh:
+                x = torch.randn(64, 16, generator=data)
+                y = (x @ teacher).argmax(-1)
+            opt.zero_grad()
+            F.cross_entropy(model(x), y).backward()
+            opt.step()
         with torch.no_grad():
             head.append(model.proj(torch.relu(model.up(probe))).double())
-        if fresh:
-            x = torch.randn(64, 16, generator=data)
-            y = (x @ teacher).argmax(-1)
-        opt.zero_grad()
-        F.cross_entropy(model(x), y).backward()
-        opt.step()
     return head
 
 

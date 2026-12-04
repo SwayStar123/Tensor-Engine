@@ -176,8 +176,8 @@ class _View:
     def deviation(self, t, axis):
         return self._read("deviation", t, axis)
 
-    def saturate(self, op, x, cap):     # pure of its arguments: replayed on a hit (its saturation recorded), never read
-        self.effects.append(("saturate", (op, x, cap)))
+    def saturate(self, op, x, cap):     # pure of its arguments: its observation replayed on a hit, never read
+        self.effects.append(("saturated", (x, cap)))
         return self.ctx.saturate(op, x, cap)
 
     def sound(self, x):
