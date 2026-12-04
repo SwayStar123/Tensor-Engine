@@ -121,7 +121,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The damping u derived from the rule's eps (declared now; damped Adam has no default).
   - The Identity / SGD meeting, after P300 items 1-2.
   - The demo registers its drift.
-  - A tighter collision bracket for heavily skewed laws at large T.
+  - (Collision law, advisory: no read uses it at a finite width, findings 2026-12-04.) A tighter collision bracket
+    for heavily skewed laws at large T.
   - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
     sequences, larger below ~16.
 - **R7 Depth-transfer demo, d6 vs CompleteP, at the end and only if d6 holds (owner, 2026-11-29).** Base hps tuned
@@ -269,8 +270,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
-    Every replica read's P_eff is the width limit's (findings 2026-12-04), so no meeting is placed: the release gate
-    fails on each listed cell, "coverage lost", until a finite-width law places one.
+    Every replica read's input is computed (findings 2026-12-04), so no meeting is placed: the release gate reports
+    every row lost across a step-one crossover as "coverage lost" until a finite-width law places one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

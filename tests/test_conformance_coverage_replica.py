@@ -4,7 +4,7 @@ on the derivation with every sign read's P_eff declared (`tests.coverage_replica
 assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
 the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why
 (`_gate`, `Cell.lost`; a planted miss shows the gate fires). No read's meeting is placed: every replica sign read's
-input is computed, so its P_eff holds only in the width limit (`finite_width._limit`) and the routed down-projections'
+input is computed, so its P_eff places no meeting (`finite_width._limit`) and the routed down-projections'
 lr stays open."""
 import dataclasses
 import math
@@ -23,8 +23,8 @@ pytestmark = pytest.mark.release
 PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
-# why a row lost across a sign crossover is not measured past it: no read's meeting is placed
-UNPLACED = "no sign read's meeting is placed: every replica read's P_eff holds only in the width limit (todo O21)"
+# why a row lost across a first step's crossover is not measured past it
+UNPLACED = "no sign read's meeting is placed: every replica read's input is computed (todo O21)"
 
 
 def _gate(name: str, cells, result) -> list[str]:
@@ -36,8 +36,8 @@ def _gate(name: str, cells, result) -> list[str]:
                 if n == name and coefficient not in cells[name]]
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
-        lost = [f"coverage lost: {check} ({kind.value}) outside the measurable widths: {UNPLACED}"
-                for kind, check in cell.lost]
+        lost = [f"coverage lost: {check} ({kind.value})"
+                + (f": {UNPLACED}" if kind is Unresolved.FIRST_STEP_CROSSOVER else "") for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
             problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
         else:
@@ -162,7 +162,7 @@ def test_a_declared_p_eff_leaves_the_routed_down_projections_lr_branch_open():
     declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)
     ratios = {"width": 2, "depth": 2, "experts": 1, "granularity": 1}     # the measured build over the traced base
     for name in W_DOWN:
-        assert not reads[name].widths and "holds only in the width limit" in reads[name].undetermined
+        assert not reads[name].widths and "places no meeting at the base" in reads[name].undetermined
         for d in (derivation, declared_d, declared()):
             assert finite_width.branch(d, name, rules[name].lr, ratios, "width", f"{name}.lr")[0] is None
         assert finite_width.past(declared(), name, rules[name].lr, ratios, "width", f"{name}.lr") is None

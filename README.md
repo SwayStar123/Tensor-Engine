@@ -525,11 +525,12 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the
 sign limit, where the action's slope is 3/4), P_eff the effective position count it reads (`effective_positions`:
 token collisions, a declared value, init kernels, a Gaussian law; for a lookup read at init, `ceiling`'s
-cotangent-free bracket [1/T, E c_max / T]). Step one's action follows the derived lr exponent
+cotangent-free bracket [1/T, E c_max / T]; the collision laws place no meeting, every lookup read's input being
+computed). Step one's action follows the derived lr exponent
 within a tolerance from that tolerance's onset (P300 (14), `SignAction.onsets`). P_eff and h do not determine the width
 drift of the loss-optimal lr (a referee's two-group toy on its plateau has a drifting optimum). Predictions cover only
 reads of a dense data input given an input law (the sign law's Gaussian premise is then the data's); every other sign
-read (a computed input, where any law holds only in the width limit, no law, a parameter with several uses) and every
+read (a computed input, where a law is at most the width limit's, no law, a parameter with several uses) and every
 axis along which P_eff is not fixed or the fan-in does not grow has an undetermined step-one crossover.
 `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined

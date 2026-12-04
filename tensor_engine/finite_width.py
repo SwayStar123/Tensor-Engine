@@ -233,7 +233,7 @@ def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
     law at its declared input (``declared``: for every read, or by output name; empty: none) or carrying the hard
     crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, an input not shown Gaussian at a
-    finite width (`_limit`: the law holds only in the width limit), its parameter has several uses, or its P_eff is
+    finite width (`_limit`: at most a width-limit law), its parameter has several uses, or its P_eff is
     an uncertified estimate (`EffectivePositions.span` None). Refused: a name, or a single declaration, no use has a
     law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
@@ -257,8 +257,7 @@ def _laws(d, optimizer, declared, options) -> list:
             continue
         why = None
         if (past := _limit(op)) is not None:
-            why = (f"crossover undetermined: {past}: the {law.what} {law.count:.4g} holds only in the width limit, "
-                   "with no finite-width bound to place a meeting at the base")
+            why = (f"crossover undetermined: {past}; the {law.what} {law.count:.4g} places no meeting at the base")
         elif (shared := uses[op.param.name]) > 1:
             why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
                    "its step sums: needs a declared joint update law across them")
@@ -291,8 +290,8 @@ def _limit(op) -> str | None:
         return None
     where = ("it reads several inputs" if t is None else f"its input {t.name} is a {t.encoding} {t.origin} input"
              if t.producer is None else f"its input is computed ({t.producer.output.name})")
-    return (f"{where}, not shown Gaussian with independent coordinates at a finite width (`FIRST_STEP_SIGN_LAW`, at "
-            "most in the width limit)")
+    return (f"{where}, not shown Gaussian with independent coordinates at a finite width (`FIRST_STEP_SIGN_LAW`; at "
+            "most a width-limit law)")
 
 
 def _hard(c: Crossover, law) -> bool:
@@ -409,10 +408,10 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     """``d`` with each declared read's crossover read at step one by its transform's first-step law at the declared
     input (`_declared`; ``options``: the law's other declared inputs, e.g. ``damping``): `Derivation.crossed_along`
     then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`),
-    or along an axis it does not read (`_along`: P_eff not fixed there), has an undetermined step-one crossover,
-    crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard
-    count's crossover stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose fan-in
-    grows along an axis with no crossover to read there (`_check`)."""
+    or along an axis it does not read (`_along`: P_eff not fixed there or the fan-in not growing), has an undetermined
+    step-one crossover, crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past
+    step one the hard count's crossover stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered
+    read whose fan-in grows along an axis with no crossover to read there (`_check`)."""
     laws, missed = {}, {}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
         if why is None:
@@ -532,11 +531,11 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
                 "declare P_eff (finite_width.declare) to decide the branch, where the read reads a dense data input")
     counts = {fan_in(op, d.graph) for op in ops}
     rates = {None if c is None else c.size.at({axis: Fraction(1)}) for c in counts}
-    if len(found) != len(signs) or len(counts) != 1 or None in rates or 0 in rates:
-        return f"its uses' crossovers along {axis} are not one sign-coherence meeting on one fan-in"
+    if len(found) != len(signs) or len(counts) != 1 or any(r is None or r <= 0 for r in rates):
+        return f"its uses' crossovers along {axis} are not one sign-coherence meeting on one fan-in growing along it"
     (rate,), (count,) = rates, counts
     pair = sign_branches(d, name, value)
-    gap = None if pair is None else (pair[1] - pair[0]).at({axis: Fraction(1 if rate > 0 else -1)})
+    gap = None if pair is None else (pair[1] - pair[0]).at({axis: Fraction(1)})
     if gap is None or gap <= 0 or {c.leading - c.dropped for c in signs} != {gap}:
         return (f"it is not the min of its sign-coherence crossover's two branches along {axis}, the coherent one "
                 "binding as the fan-in grows")
@@ -547,7 +546,7 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
     def fan(at: float | None) -> float:     # the fan-in over the base's, ``axis`` at ``at`` (None: ``ratios``')
         return math.prod((float(ratios[a]) if a != axis or at is None else at) ** float(count.size.at({a: Fraction(1)}))
                          for a in count.size.axes)
-    return tuple(sorted((low ** float(rate), high ** float(rate)))), float(rate), fan, signs, pair
+    return (low ** float(rate), high ** float(rate)), float(rate), fan, signs, pair
 
 
 def _decided(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str,
@@ -585,9 +584,9 @@ def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, w
 def past(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str) -> float | None:
     """The smallest ``axis`` ratio (the others at ``ratios``') from which ``name``'s fan-in is past its open lr's
     step-one sign-coherence meeting (`branch`), where builds all decide the asymptotic branch; None where no meeting is
-    read or the fan-in shrinks along ``axis``."""
+    read."""
     found = _meeting(d, name, value, ratios, axis, what)
-    if isinstance(found, str) or found[1] < 0:
+    if isinstance(found, str):
         return None
     meeting, rate, fan, *_ = found
     return (meeting[1] / fan(1.0)) ** (1 / rate)

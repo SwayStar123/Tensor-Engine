@@ -507,7 +507,7 @@ def dense():
 def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
     """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): no sign read reads a dense graph input, so the sign
     law's Gaussian premise is not shown at a finite width for any (`finite_width._limit`): even the collision P_eff of
-    block 0's lookup reads (exact, inside its certified bracket) holds only in the width limit. Every step-one
+    block 0's lookup reads (exact, inside its certified bracket) places no meeting. Every step-one
     crossover is undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's
     crossings; no rule moves."""
     r = dense()
@@ -515,7 +515,7 @@ def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
     lower, upper = p.bracket
     assert lower <= p.inverse <= upper and p.error < 1e-8 * p.inverse and p.value < 8 * 16
     reads = fw.report(r.derivation, ADAM, p, "width", (1, 4, 16, 64), **SIGN)
-    assert reads and all(x.law is None and not x.widths and "holds only in the width limit" in x.undetermined
+    assert reads and all(x.law is None and not x.widths and "places no meeting at the base" in x.undetermined
                          and "not shown Gaussian with independent coordinates" in x.undetermined for x in reads)
     read = fw.declare(r.derivation, ADAM, p, **SIGN)
     assert parameterize(read, ADAM) == parameterize(r.derivation, ADAM)
@@ -541,7 +541,7 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     d_ = derive_for(g, ADAM)
     p = declared(40.0, "a test's declared P_eff")
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
-    assert all("holds only in the width limit" in reads[t].undetermined for t in ("W", "head"))
+    assert all("places no meeting at the base" in reads[t].undetermined for t in ("W", "head"))
     (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
     assert f"head: {reads['head'].undetermined}" in record.statement
 
@@ -569,7 +569,7 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
 
 
 def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
-    """W's first use reads a dense graph input, its second (past gelu) holds only in the width limit: W's step still
+    """W's first use reads a dense graph input, its second (past gelu) places no meeting: W's step still
     sums both uses' gradients."""
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
@@ -627,7 +627,7 @@ def test_a_read_of_a_computed_input_is_the_width_limits(case):
     derived = derive_for(g, ADAM)
     (read,) = (r for r in fw.report(derived, ADAM, declared(2.0, "T"), "width", (1, 2), **SIGN) if r.param == "W")
     assert read.crossover is None and "its input is computed" in read.undetermined
-    assert "holds only in the width limit" in read.undetermined
+    assert "places no meeting at the base" in read.undetermined
     first = {c for cs in fw.declare(derived, ADAM, declared(2.0, "T"), **SIGN).crossovers.values() for c in cs
              if c.tensor == "W" and c.span is not None}
     assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)

@@ -518,7 +518,7 @@ def _finite_width_finding(param: str, count, meetings, target: float, scaled: st
         f"departure from it{step_one}",
         "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
         "(`finite_width.declare`, its P_eff and damping) and pass it as derivation= to place the meeting exactly where "
-        "it reads a dense graph input (elsewhere its law is the width limit's)"
+        "it reads a dense data input (elsewhere it places none)"
         + (" (the hard count only bounds it)" if c.conservative and c.span is None else ""), c.under)
 
 

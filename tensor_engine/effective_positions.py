@@ -259,9 +259,9 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     across ids, e.g. a first block reading a normalised embedding), over T = batch x seq_len uses with i.i.d. ids of
     unigram law ``tokens`` (None: uniform over ``vocab``) and Gaussian cotangents: white plus a mean shared through the
     law q of a cross-entropy readout's ``targets`` at init (`DataLaw.targets`; None: uniform, no shared mean). It
-    holds for a read whose input is that function at this id count and T (a premise, not checked: as a finite-width law
-    it holds only in the width limit past any op, `finite_width._limit`), and establishes P_eff <= T (``bounded``:
-    1/P_eff = (1 + a nonnegative mean) / T).
+    holds for a read whose input is that function at this id count and T (a premise, not checked; the engine reads it
+    at no finite width, every such input being computed, `finite_width._limit`), and establishes P_eff <= T
+    (``bounded``: 1/P_eff = (1 + a nonnegative mean) / T).
 
     Given occupancy counts c_v, S is the id-indicator Gram and D_v = c_v M + sigma sqrt(c_v) Z_v the summed cotangent
     of id v (M ~ N(0, beta), beta = pi2(q) - 1/V, sigma^2 = 1 - pi2(q): a uniform softmax and a Gaussian readout row

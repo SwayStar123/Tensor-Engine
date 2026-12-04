@@ -5,7 +5,7 @@ from functools import cache
 
 import numpy as np
 
-from tensor_engine import ADAM, SGD, Mono, derive_for
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine import effective_positions as ep
 from tensor_engine import finite_width as fw
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions
@@ -28,6 +28,14 @@ def _derived(optimizer=ADAM, base_uses: int = 200, batch: bool = False):
     """`head` derived; ``batch``: its uses and positions grow with the batch."""
     counts = {"uses": Mono.of(batch=1), "positions": Mono.of(batch=1)} if batch else {}
     return derive_for(head(base_uses, **counts), optimizer)
+
+
+def _computed():
+    """A sign read W of A x, x dense data: its input computed."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    g.loss(g.linear(g.linear(g.input("x", d, encoding="dense"), d, "A"), g.dim("out", base_size=4), "W"))
+    return next(op for op in g.ops if op.output.name == "W")
 
 
 def _op(d, tensor: str = "W1"):
@@ -105,8 +113,7 @@ PLANTS = {
             lambda: fw._laws(_derived(), ADAM, _p(201.0, bounded=True), SIGN),     # P_eff above its law's bound
             lambda: fw._laws(_derived(), ADAM, {"x": _p()}, SIGN),                 # a name no use with a law has
             lambda: fw._laws(_derived(SGD), SGD, _p(), {}))),                      # no use has a law
-    "tensor_engine.finite_width:_limit": Plant(lambda: fw._limit(_op(_derived(), "W1+head")),
-                                               lambda: fw._limit(_op(_derived()))),
+    "tensor_engine.finite_width:_limit": Plant(lambda: fw._limit(_computed()), lambda: fw._limit(_op(_derived()))),
     "tensor_engine.finite_width:_check": Plant(lambda: _checked(1), lambda: _checked(200), raises=DerivationError),
     "tensor_engine.finite_width:_unread": Plant(lambda: _unread("batch"), lambda: _unread("width")),
     "tensor_engine.finite_width:_along": Plant(lambda: _along("batch"), lambda: _along("width")),

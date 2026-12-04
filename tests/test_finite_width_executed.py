@@ -187,12 +187,13 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 
 def test_the_collision_law_fits_the_lookup_reads_where_the_shipped_report_places_nothing(crossing):
-    """`finite_width.report` at the collision P_eff places no meeting (every read's input is computed, so the law holds
-    only in the width limit); at the CPU sizes the lookup reads' executed slope still follows it (lr(n) A(n))."""
+    """`finite_width.report` at the collision P_eff places no meeting (every read's input is computed, so
+    the law is at most the width limit's); at the CPU sizes the lookup reads' executed slope still follows it (lr(n) A(n)), a check
+    of the mathematics the engine does not apply."""
     model, _, steps = crossing
     p = collisions(BATCH, SEQ, vocab=VOCAB)
     r = _release(model)
-    assert all("holds only in the width limit" in x.undetermined
+    assert all("places no meeting at the base" in x.undetermined
                for x in report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0))
     names = lookup_matrices(r.traced.graph)
     assert names and _sign_limit(steps, names)

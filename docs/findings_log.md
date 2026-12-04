@@ -9,9 +9,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 conditionally Gaussian with coordinates independent across its fan, which no release read's input is shown to be: two
 distinct Gaussian rows through RMSNorm at eps 0, fan 2, cotangent (1, 1) give A^2 = 2 (quadrature), the law at
 P_eff = T = 2 gives 2 + 2/pi. Eleven rounds of structural certificates (fresh linear maps, stored entries, norm
-balls, views) each had a counterexample (copies the trace does not show, fp16 casts, shrinking axes). So a sign read's law decides a
-finite-width meeting only where it reads a dense data input (the premise is then the data's, stated); every other
-read's P_eff is the width limit's, its step-one crossover undetermined with why (`finite_width._limit`).
+balls, views) each had a counterexample (copies the trace does not show, fp16 casts, shrinking axes). So a sign
+read's law decides a finite-width meeting only where it reads a dense data input (the premise is then the data's,
+stated); every other read's step-one crossover is undetermined with why (`finite_width._limit`), its law at most the
+width limit's. The collision laws (`collisions`, `ceiling`) stay as mathematics: no read uses them at a finite width.
 Mathematics (refereed proofs by independent subagents and Monte Carlo, not formalised; no engine code): T distinct
 rows uniform on the sqrt(n)-sphere, cotangents d, J = 1/P_eff.
 - P413: under white cotangents A^2 = n[1 + (2/pi)(n - 1)J] and J <= 1/T (Chebyshev-sum lemma), refereed;
