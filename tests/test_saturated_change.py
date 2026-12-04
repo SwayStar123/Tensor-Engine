@@ -178,7 +178,6 @@ def test_unlocated_without_base_constants_or_a_certified_law(traced):
         "norm.weight: saturation unlocated: ", "")
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("lr", [1e-4, 1e-3, 0.3, 1.0])
 def test_gate_places_widths_on_the_located_side(traced, lr):
     """Executed: below the located width (lr 1e-4, 1e-3: past ratio 64) the saturated rows are gated in the band the
@@ -201,7 +200,6 @@ def test_gate_places_widths_on_the_located_side(traced, lr):
         assert past <= min(RATIOS) and all(c.bound is None for c in rows)
 
 
-@pytest.mark.slow
 def test_planted_misplaced_location_fails(traced, monkeypatch):
     """Planted fault: a location at the base build (the cap reached at every width) compares the rows measured below
     it at the capped exponent, and the gate fails them."""
