@@ -6623,6 +6623,9 @@ class _EvalContext(_Channels):
         self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
+        # (quantity, output) -> the (term, cap) pairs its rule's last run saturated at the cap (`saturate`)
+        self.saturations: dict[tuple[str, str], tuple] = {}
+        self.saturating: list | None = None     # the running rule's
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
@@ -6650,6 +6653,7 @@ class _EvalContext(_Channels):
         """Attribute the requirements failing meanwhile to op's ``quantity`` rule, and keep its claim readings
         (`claim_reads`) under ``kept_as`` (default: ``quantity``)."""
         outer, self.reading = self.reading, (op.output.name, quantity)
+        saturating, self.saturating = self.saturating, []
         probe = _PROBE.get()
         carried = None if probe is None else probe[0].get((op.output.name, kept_as or quantity))
         try:
@@ -6658,11 +6662,12 @@ class _EvalContext(_Channels):
                     primitives.of(op).base_counts(op, self.graph))):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
+            self.saturations[kept_as or quantity, op.output.name] = tuple(dict.fromkeys(self.saturating))
         except NotUniform as error:     # the innermost rule names the read whose answer differs between slices
             error.op = getattr(error, "op", None) or (op.output.name, quantity)
             raise
         finally:
-            self.reading = outer
+            self.reading, self.saturating = outer, saturating
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `build`'s reads)."""
@@ -6685,6 +6690,8 @@ class _EvalContext(_Channels):
         return x
 
     def saturate(self, op: Op, x: Mono, cap: Mono) -> Mono:
+        if self.saturating is not None and any(x.get(axis) > cap.get(axis) for axis in x.axes | cap.axes):
+            self.saturating.append((x, cap))
         return x.min(cap)
 
     def factor(self, op: Op) -> Mono:
@@ -8425,12 +8432,12 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
     """By (quantity, name) the crossovers (`crossover.crossovers` of each rule's claim readings, with its primitive's
-    `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure, which over-includes (a rule's
-    crossovers reach every row reading it, whether or not they move it there: `_reach` is precise). A copy deviation
-    run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not recorded, so a gradient or
-    parameter row holds only the floored divisors' (their backward reads the same branch; a parameter gradient rule's
-    own readings are added by `_param_crossovers`); a step sized by its gradient carries them on to its change row
-    (`_use_crossovers`).
+    `base_counts`, `crossover.saturated` of its saturations, and `_eps_crossovers`) its exponent rests on: `rests_on`'s
+    closure, which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there:
+    `_reach` is precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules'
+    readings are not recorded, so a gradient or parameter row holds only the floored divisors' (their backward reads
+    the same branch; a parameter gradient rule's own readings are added by `_param_crossovers`); a step sized by its
+    gradient carries them on to its change row (`_use_crossovers`).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
@@ -8439,7 +8446,10 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
     own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
     for (quantity, name), reads in ctx.claim_reads.items():
-        if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
+        found = tuple(crossover.crossovers(name, quantity, reads, counts[name])) + tuple(
+            c for term, cap in ctx.saturations.get((quantity, name), ()) for c in crossover.saturated(
+                name, quantity, term, cap))
+        if found:
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
     out = {}
@@ -8474,8 +8484,8 @@ PROBE_HOPS, MAX_PERIOD = 32, 4
 
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
-    one, the rank reading's, and a floored divisor's branch change are no claim reading to probe: across one the row is
-    not derived, `Derivation.crossed_along`):
+    one, the rank reading's, a floored divisor's branch change and a saturation are no claim reading to probe: across
+    one the row is not derived, `Derivation.crossed_along`):
     the derivation's sweep re-run at its scales on the ray (`provenance.along_ray`: every scale an exponent of the
     one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
@@ -8487,7 +8497,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
-                               if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
+                               if c.axis == axis and c.holds == "above" and c.probed))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))

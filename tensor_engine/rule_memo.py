@@ -146,8 +146,8 @@ def param_key(p):
 
 
 class _View:
-    """The context a recorded rule call sees: records the values it reads (multipliers, copy deviations, saturations,
-    soundness) and the effects it has (issues, regimes; in order); using anything else of the context makes the call
+    """The context a recorded rule call sees: records the values it reads (multipliers, copy deviations, soundness)
+    and the effects it has (issues, regimes, saturations; in order); using anything else of the context makes the call
     unrecordable."""
     __slots__ = ("ctx", "assumptions", "deviation_axis", "channel", "emitted", "reads", "effects", "complete")
 
@@ -176,8 +176,9 @@ class _View:
     def deviation(self, t, axis):
         return self._read("deviation", t, axis)
 
-    def saturate(self, op, x, cap):
-        return self._read("saturate", op, x, cap)
+    def saturate(self, op, x, cap):     # pure of its arguments: replayed on a hit (its saturation recorded), never read
+        self.effects.append(("saturate", (op, x, cap)))
+        return self.ctx.saturate(op, x, cap)
 
     def sound(self, x):
         return self._read("sound", x)

@@ -1,0 +1,88 @@
+"""A change read at its cap (`crossover.SATURATED`): a norm over a fixed-size head reading growing features through a
+fan_in^-1 projection. The norm input is CLT-small at init and moved by Theta(1), so its relative change grows as
+width^1/2 until it meets the norm's full rotation at a base-constant-set width; the first step is measured below it."""
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, crossover, derive_for, parameterize
+from tensor_engine.frontend import trace
+from tensor_engine.validate import Check, fired, module_conformance, powered_seeds
+from tests.test_module_conformance import MODULE_SIZES
+
+RATIOS = (1.0, 4.0, 16.0, 64.0)
+SEEDS = powered_seeds(9)
+
+
+class NormedProjection(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.proj = nn.Linear(width, 16, bias=False)
+        self.norm = nn.RMSNorm(16)
+        self.out = nn.Linear(16, 8, bias=False)
+
+    def forward(self, x):
+        return self.out(self.norm(self.proj(torch.relu(self.up(x)))))
+
+
+class NormedFeatures(nn.Module):
+    """A norm over the growing features: its input Theta(1), moved by Theta(1), so its cap never binds."""
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.out(self.norm(torch.relu(self.up(x))))
+
+
+EXAMPLE = lambda model: (torch.randn(8, 16),)  # noqa: E731
+
+
+@pytest.fixture(scope="module")
+def traced():
+    return trace(NormedProjection, EXAMPLE, (16, 32), {"x": "BF"})
+
+
+def _checks(traced) -> list[Check]:
+    d = derive_for(traced.graph, ADAM)
+    result = module_conformance(NormedProjection, EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+                                seeds=SEEDS)
+    return [c for c in result["width"] if isinstance(c, Check)]
+
+
+def test_saturation_recorded_at_derived_exponents(traced):
+    """The norm's change rule records the saturation: capped at its output's derived change, dropping its input's
+    derived relative change."""
+    d = derive_for(traced.graph, ADAM)
+    (found,) = [c for c in d.crossovers["delta", "norm.weight"] if c.claim == crossover.SATURATED]
+    relative = d.delta["proj.weight"].get("width") - d.forward["proj.weight"].get("width")
+    assert (found.tensor, found.axis, found.leading, found.dropped, found.crossover) == (
+        "norm.weight", "width", d.delta["norm.weight"].get("width"), relative, None)
+
+
+def test_no_saturation_where_the_cap_does_not_bind():
+    d = derive_for(trace(NormedFeatures, EXAMPLE, (16, 32), {"x": "BF"}).graph, ADAM)
+    assert not [c for cs in d.crossovers.values() for c in cs if c.claim == crossover.SATURATED]
+
+
+def test_first_step_rows_crossed(traced):
+    """The change rows resting on the saturation, and the steps reading them (the gate's failing rows before), are
+    undetermined across it, none failed."""
+    resting = {key for key, cs in derive_for(traced.graph, ADAM).crossovers.items()
+               if key[0] == "delta" and any(c.claim == crossover.SATURATED for c in cs)}
+    checks = _checks(traced)
+    crossed = {(c.quantity, c.name) for c in checks
+               if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
+    assert resting and resting | {("step", "proj.weight"), ("decay", "proj.weight")} <= crossed
+    assert fired(checks, MODULE_SIZES) == []
+
+
+def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
+    """Planted fault: without the saturation's record the measured pre-crossover growth fails the asymptotic rows
+    (`derive_for` is not cached across calls, so the patch reaches the derivation)."""
+    monkeypatch.setattr(crossover, "saturated", lambda *args: [])
+    failed = fired(_checks(traced), MODULE_SIZES)
+    assert any(line.split()[:2] == ["step", "proj.weight"] for line in failed), failed

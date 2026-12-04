@@ -472,12 +472,12 @@ def test_entries_share_equal_terms_but_not_equal_envelopes_printed_differently()
 
 
 def context_use_fixture():
-    """A rule call that reads the context's saturation and soundness of one scale, and reports a regime; counts its runs
-    and the regimes that reach the context."""
+    """A rule call that saturates one scale, reads the context's soundness of one, and reports a regime; counts its runs
+    and the regimes and saturations that reach the context."""
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1))
     op = graph.scale(x, None, "s").producer
-    calls, regimes = [], []
+    calls, regimes, saturations = [], [], []
 
     def compute(op, xs, change, live, frozen, ctx):
         calls.append(1)
@@ -486,32 +486,43 @@ def context_use_fixture():
         ctx.regime(0, "gate", True, ONE)
         return {c: [ctx.saturate(op, ONE, L), ctx.sound(ONE)] for c in CHANGE_CHANNELS}
 
-    def call(saturate, sound):
+    def saturate(op, x, cap):
+        saturations.append((x, cap))
+        return x.min(cap)
+
+    def call(sound):
         ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
-                              saturate=lambda op, x, cap: saturate, sound=lambda x: sound,
-                              regime=lambda *args: regimes.append(args))
+                              saturate=saturate, sound=lambda x: sound, regime=lambda *args: regimes.append(args))
         change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
         return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
 
-    return calls, regimes, call
+    return calls, regimes, saturations, call
 
 
-@pytest.mark.parametrize("changed", ["saturate", "sound"])
-def test_an_entry_is_not_replayed_where_the_context_saturates_or_sounds_differently(changed):
-    calls, _, call = context_use_fixture()
-    reads = {"saturate": MONO, "sound": MONO}
+def test_an_entry_is_not_replayed_where_the_context_sounds_differently():
+    calls, _, _, call = context_use_fixture()
     with rule_memo.scope():
-        first = call(**reads)
-        assert call(**reads) == first and len(calls) == 1
-        other = call(**{**reads, changed: ONE})
+        first = call(MONO)
+        assert call(MONO) == first and len(calls) == 1
+        other = call(ONE)
         assert len(calls) == 2 and other != first
 
 
-def test_a_recorded_regime_reaches_the_context_on_replay():
-    calls, regimes, call = context_use_fixture()
+def test_a_saturation_reaches_the_context_on_a_run_or_a_hit_not_on_a_missed_entry():
+    """Pure of its arguments, a saturation is replayed as an effect, never re-read to check an entry."""
+    calls, _, saturations, call = context_use_fixture()
     with rule_memo.scope():
-        call(MONO, MONO)
-        call(MONO, MONO)
+        call(MONO)
+        call(MONO)
+        call(ONE)
+    assert len(calls) == 2 and saturations == [(ONE, L)] * 3 * len(CHANGE_CHANNELS)    # a run, its hit, a miss run
+
+
+def test_a_recorded_regime_reaches_the_context_on_replay():
+    calls, regimes, _, call = context_use_fixture()
+    with rule_memo.scope():
+        call(MONO)
+        call(MONO)
     assert len(calls) == 1 and regimes == [(0, "gate", True, ONE)] * 2
 
 

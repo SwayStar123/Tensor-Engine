@@ -701,6 +701,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Locate the saturated-change crossover** (`crossover.SATURATED`, findings 2026-12-04): n* from the declared
+  base lr and init (the base build's relative change against its cap, as floored divisors are located), so a sweep
+  past it reads the capped rows; until then the V4.1 / K3 rows resting on one stay coverage lost.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
