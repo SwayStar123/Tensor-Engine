@@ -702,6 +702,15 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Own rows: the per-row budget's basis](findings_log.md#2026-12-02--own-rows-the-per-row-budgets-basis)
+- [A Sinkhorn premise is checked on the stream values it places, not its logits alone](findings_log.md#2026-12-02--a-sinkhorn-premise-is-checked-on-the-stream-values-it-places-not-its-logits-alone)
+- [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
+- [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)
+- [An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound](findings_log.md#2026-12-01--an-executed-sinkhorn-mhc-stream-keeps-half-its-starts-mean-square-under-a-checked-logit-bound)
+- [A gate whose row slice the loss ignores at a block's copies changes by propagation alone there](findings_log.md#2026-12-01--a-gate-whose-row-slice-the-loss-ignores-at-a-blocks-copies-changes-by-propagation-alone-there)
+- [A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained](findings_log.md#2026-12-01--a-scalar-gate-on-a-width-readout-steps-at-n0-the-first-step-reads-the-readout-at-init-not-trained)
+- [PR #501's base_res and enc_collapse rows: doubly centred mixing cotangents, and float32 rounding](findings_log.md#2026-12-01--pr-501s-base_res-and-enc_collapse-rows-doubly-centred-mixing-cotangents-and-float32-rounding)
+- [An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values](findings_log.md#2026-12-01--an-mhc-stream-keeps-its-means-moment-only-under-an-exactly-doubly-stochastic-mixing-gated-reads-get-base-values)
+- [The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open](findings_log.md#2026-12-01--the-replicas-mhc-gate-misses-split-alpha0-sets-alpha_posts-crossover-alphas-own-lr-is-open)
 - [A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser](findings_log.md#2026-12-01--a-depth-reads-p_eff-lies-between-1-and-uses-x-sources---1-behind-its-normaliser)
 - [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
 - [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)

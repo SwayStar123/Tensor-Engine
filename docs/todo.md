@@ -269,10 +269,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
-    n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
-    mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
-    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+  - **O21 The replica's lr misses along width (findings 2026-12-01).** alpha_post's lr n^0 is right under stated
+    premises (fixed horizon, m trained to Theta(1) without cancellation, alpha's cumulative movement Theta(t lr), its
+    steps sign-coherent): a 30-step run keeps the shipped cumulative alpha and u width-flat, lr x width^1/2 grows them
+    +0.47 .. +0.58 and +0.24 .. +0.43. Open:
+    (a) the first-step check compares a gate use's step-one change with trained-scale exponents; compare it term by
+    term with step-one exponents (m_0 dalpha at -1/2; its fault lr x width^-1/2) and register the cumulative
+    multi-step check (fault lr x width^1/2); (b) PR #501's base_res and enc_collapse rows: derive the mixing logits'
+    gradient from the doubly centred cotangent <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured base_res
+    -1.35 .. -1.64, fn.weight -0.97 .. -1.04, against the engine's width-flat L^-1), the copy spreads at the gates'
+    init spread (n^-1/2); three MoE rows' float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed
+    cotangent's) is a precision floor;
+    (c) the decoder router's cell moved to O30's lead (cbc162bd); (d) alpha_pre's cells: undiagnosed.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
@@ -304,17 +312,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer
     row (`solve.earliest_layer`, O24) is read at its own; derive the floored divisors' branch there too.
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
-    streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
-    and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
-    HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
-    lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived, so its
-    width targets refuse without the target build's own evidence (`validate.divisor_rows`); (b) a norm's lower side from
-    an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
-    1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
-    1 + 2 / n), which retires `upstream floored rows above eps`; (c) base values read init constants at their CLT or
-    unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its own and a unit gauge the CLT gain: make
-    `GraphModel` and the base values read one recorded init per parameter before placing locations from them
-    (findings 2026-12-01).
+    streams and sums with a centred write, gated reads (`Mix.base_value`), an mHC stream under an exactly doubly
+    stochastic mixing or a checked logit bound for the executed Sinkhorn, started from copies or another premised
+    stream's output (`stream.spread_bounded`), and the compressor pool under a checked logit scale
+    (claims.POOLED_BASE_LOWER); every DeepSeek-V4.1 norm is located given its premises (findings 2026-12-02). A release run
+    reads them on its own first forwards at init, each value as the forward uses it (every op reading its storage or
+    a copy of it; step 0's windows, wrapper, autocast, executors), and refuses its first step without them; a base
+    value's premise also needs the base build's run and the reference build's (same source;
+    `experiments/release/premises.py`), registered as the sweep's `premises` phase (`sweep.premise_runs`), launched
+    before the runs needing them: no premise is shown past those windows or init.
+    Open: (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E
+    m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
+    retires `upstream floored rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at
+    execution without `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on
+    #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
+    values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
+    own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
+    placing locations from them (findings 2026-12-01).
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
     constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks

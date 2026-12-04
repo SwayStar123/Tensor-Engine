@@ -101,6 +101,21 @@ times a margin of 4.
   has no basis of its own: those locks guard short critical sections, and no hold time was measured.
 - **Open:** a user model whose correct own row takes longer fails with a timeout. `module_conformance`, `conformance`
   and `compare` take `own_row_budget=` to declare another budget.
+## 2026-12-02 — A Sinkhorn premise is checked on the stream values it places, not its logits alone
+
+Codex on #549: the chained bound assumes an upstream write's centring at init; a run whose logits lie within H*
+can still collapse the second stream's copy mean (the planted run: logits unchanged, the stream 1e3 below its
+premised value). `validate.sinkhorn_logit_range` now also reads each premise-introducing stream tensor's executed RMS
+(and its copy mean's) against its premised value (`_premised_values`); a Sinkhorn holds only where both do.
+
+## 2026-12-02 — A pool's premise is checked on its executed output, not its inputs' RMS
+
+Codex on #548: slots (1, 1), (1, -1), value row (0, 1), logit row (1, 0) give values +1, -1 at equal logits; both
+inputs keep their RMS floors, the pooled output is 0. claims.POOLED_BASE_LOWER bounds a population moment over the
+maps' Gaussian draws, which no sampled input statistic certifies for the executed weights. `validate.pool_output_floor`
+reads the executed RMS of the tensor introducing the premise against its premised value (`_premised_values`). A
+location clipped to an upstream premised end now records those premises on its crossover (`solve._eps_crossovers`),
+so its JSON export carries them (conservatively: every location over an upstream premised base names them).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
@@ -141,6 +156,173 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+
+## 2026-12-02 — DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output
+
+- **Pool (`Pool.base_value`, claims.POOLED_BASE_LOWER).** Values and logits fresh Gaussian maps of one input:
+  E out^2 >= (s_v / s_z) (E (rho N - log n)_+)^2 / n at the logits' RMS rho over the slots each output pools from its
+  block (Cauchy-Schwarz on the logit row's projection, Gibbs' S >= z_k - log n, Jensen). It holds for zero-mean blocks
+  (alternating h, -h; rank-one zero-sum rows) executed through the shipped op, but grows with rho and is not linear in
+  the logit map's constant (nn.Linear's default 1/sqrt 3 would overstate it 2.6x at n = 2): it is read in its
+  constant-free form V f(Z_0) / (Z_0 n) at half the values' and logits' base RMS, premised on the executed ones keeping
+  that over the pooled slots (`validate.pool_logit_scale`; margins ~2 at unit constants). Logits of another input break
+  it (output 0 executed): refused.
+- **A stream started from another's output.** STREAM_MEAN_RETENTION's block lemma passes on E S <= n (n - 1)
+  E||mean||^2, so exact copies are only its base case: the output of a stream whose every update keeps a premised share
+  holds it (`stream.spread_bounded`). A start outside it (an exactly doubly stochastic stream with a copy-centred write)
+  executes a spread ratio of 798 against 12, and gets no base. #531's `chained` control is now a positive test.
+- **Premises.** A location clipped to an upstream divisor's end rests on that divisor's premises too; a Sinkhorn under
+  several premises is checked against the tightest; measured runs read a location on a premise they do not read
+  (Sinkhorn, pool) as underived, held over where its divisor stayed on its branch.
+- **Effect.** c_norm, kv_global_norm and dec.0 kv_norm are located at ~46.6x the base width (kv_global and dec at
+  c_norm's end), enc.0 kv_norm at 4.2e6x; with every premise confirmed no rule refuses at x8, x16, x32. The release
+  harness confirms none, so `build` still refuses a width target there.
+
+## 2026-12-01 — An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound
+
+Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which the executed Sinkhorn leaves inexact.
+- **Row sums (claims.SINKHORN_ROW_DEFECT).** |Z| <= H: softmax + eps cross ratios <= exp(4 H), so Birkhoff's contraction
+  (cited, not formalised) is q = tanh(H); each step's + eps moves its scaling by at most log(1 + eps / m),
+  m = 1 / (4 exp(8 H)); D_0 <= 4 H q. Row sums lie within delta of 1.
+- **Retention (claims.STREAM_MEAN_RETENTION).** M^T = (alpha / n) J + N, ||P M^T P|| <= tau; ||r - r_bar 1|| <=
+  sqrt(n) delta; E S <= K E||mean||^2 is invariant and a block keeps rho of E||mean||^2. At phi = delta x / (1 - delta),
+  theta = e / (tau x) (proved in Lean): rho = (1 - delta - delta x)^2 where tau + e / x <= that root, x = sqrt(K / n),
+  K = n (n - 1) for every mixing so blocks compose. The invariant needs exact copies at the start and every update of
+  the stream a premised share (a per-copy residual write or a tanh write under exact mixing breaks it).
+- **Premise.** H* = the largest H with prod rho^L >= 1/2 over the base blocks, at most the edge of the invariant's
+  condition (0.545 at n = 4, eps 1e-6, 20 iterations, L <= 100; 0.32 at L = 1000); the stream's base is sqrt(1/2) its
+  start's, `PREMISED` (`Base.premises`), placing crossovers only. It is about the base build's base value, so
+  `validate.sinkhorn_logit_range` confirms it on the base build only. Premised readings propagate through any base
+  rule (`premised_base`); the derivation goldens are unchanged.
+- **DeepSeek-V4.1.** The encoder's kv norm is located (2^22 x width, under the Sinkhorn and floor-rows premises). The
+  global-kv norm's own location (2^22) is cut to unknown by c_norm's (its compressor pool has no base rule); the
+  decoder's stream starts from the encoder's output, not exact copies, so its norms get no base. Executed |Z|
+  0.004-0.024 against H* 0.545.
+## 2026-12-01 — A gate whose row slice the loss ignores at a block's copies changes by propagation alone there
+
+Todo O21 (DeepSeek-V4.1's enc.0.attn alpha_pre lr cell). In the first block the streams are exact copies, so the read
+gate's rows of the fused coefficient projection hc.fn get an identically zero gradient (the normalised read's
+<g, x> vanishes), as its alpha_pre and base_pre do (`onset.null_blocks`). Those rows take no step there (Adam, sign,
+polar and preconditioned steps map a zero row to a zero step at step one; decay and whole-matrix manifolds do not), so
+the gate chain's change at block 0 is the input's change through the rows' init weights (n^-1/2), not the typical
+layer's (measured -0.47 there, own-step share 0.00).
+- `onset.null_changes` derives it per row slice (`parts.row_slices`: slices reading each row exactly once): a block
+  tensor whose every block parameter's own step is null at a block, given whether a parameter's zero rows take no
+  step; depth-tied and outside-used parameters step on every block's gradient and never count.
+- Conformance (`_module_measure`) pools those change rows over the live blocks and checks each row slice they rest on
+  to cancel in float64 at the null block (`_cancellations`).
+- The replica's chain (getitem_2, mul, base_pre, sigmoid, add_1, mix) reads block 1, where the plant (alpha's lr x
+  width^1/2) moves the gate's change -0.44 -> -0.06; block 0 is blind to it (-0.47 -> -0.41). The cell stays a miss:
+  block 1 carries alpha_post's alpha0 crossover.
+## 2026-12-01 — A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained
+
+Todo O21, alpha_post. General: u = alpha m, m = W x a readout from width n (W init n^-1 so m_0 ~ n^-1/2, lr n^-1 so
+W's step moves m by Theta(1)), alpha a scalar (Adam). Maximality is over the trajectory, not step one.
+- **Derivation.** In training m_t = W_0 x_t + (W_t - W_0) x_t, both Theta(1) (W_0 dx: the hidden change returns
+  through the readout aligned with it; dW x: W's maximal step). Under coherent Adam steps alpha_t - alpha_0 ~ t lr, so
+  u_t = alpha_t m_t stays Theta(1) only for lr <= n^0: n^0 is alpha's largest stable lr, and at m's trained scale its
+  step moves u by Theta(1) (maximal). At step one m is at its init n^-1/2, so alpha's own step moves u by n^-1/2: a
+  first-step reading, as muP's zero-init readout's. lr n^1/2 is no abc image: alpha ~ n^1/2 after a step makes
+  alpha W_0 an SP readout (alpha_t W_0 dx ~ n^1/2); the image raises alpha's init and lowers W's init and lr together.
+- **Discriminating measurement** (`experiments/mhc_gate_terms.py --steps 30`, one batch (learnable), 4 seeds, widths
+  x1..8, the 8 post gates; open lr envelopes executed by the script's `W_DOWN_MEETING` intervention, clean and planted
+  alike; run before the script read each gate's own lr, alpha_pre's, equal to alpha_post's: every alpha is lr 1e-3
+  n^0): sign coherence from the cumulative |alpha_T - alpha_0| / (T lr) = 0.83 .. 1.06 (seed means, every width; the
+  last step's |dalpha| / lr, 0.91 .. 1.24, shows only that Adam is undamped); m grown to RMS 1.0 .. 1.3, slopes -0.04 ..
+  -0.20 (init: 0.6, -0.5). Shipped: alpha_T - alpha_0 slope -0.03 .. +0.08, RMS(u_T) -0.18 .. 0.00. Planted alpha
+  lr x width^1/2: +0.47 .. +0.58 and +0.24 .. +0.43 (u grows with width).
+- **Scope.** alpha_post's lr n^0 is right under the premises above: a fixed horizon, m trained to Theta(1) without
+  cancellation, alpha's cumulative movement Theta(t lr) (sign-coherent steps; with cancellation alpha could take a
+  larger lr, and the conclusion does not cover that). Nothing here bears on alpha_pre, the router or the base_res rows.
+- **The first-step check misreads.** Its alpha_post cells (-0.36 .. -0.43 against 0) compare the use's step-one
+  change with the trained-scale exponent: m_0 dalpha is -1/2 there (measured -0.51), and the total crosses with
+  alpha0 dm at a ratio alpha0 = 0.01 sets. The plant lr x width^1/2 improves step one, so it is the multi-step
+  check's fault; a step-one term-wise check's is lr x width^-1/2. Earlier evidence: a 200-step memorised batch
+  (dalpha 2e-5 .. 2e-4 of lr 1e-3: no longer coherent) and fresh random batches (no signal: m stays at init; that
+  run split its last step on the previous step's batch) discriminate nothing.
+
+## 2026-12-01 — PR #501's base_res and enc_collapse rows: doubly centred mixing cotangents, and float32 rounding
+
+PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_collapse.fn.weight eps), todo O21(b).
+`experiments/mhc_mixing_gradient.py` (engine init and rules, one backward, 3 seeds, widths x1..8; slopes mean ± SE):
+- **Spreads.** The streams' spread from copies D_j = X_j - mean X and the output gradient's spread across targets dg_k
+  fall like n^-1/2 relative to X and g (D/X -0.44 .. -0.55, dg/g -0.47 .. -0.55; block 0's D is exactly 0), at alpha0
+  = 0.01 and 1 alike (alpha0 sets their size, not their slope).
+- **Mixing logits, executed.** The matrix cotangent G_t = dL/dM_t splits into its doubly centred part cc_t = <dg_k, D_j>
+  and a part constant along rows or columns; pulled back through each token's own Sinkhorn Jacobian (autograd) the
+  latter vanishes (float64, init logits, one seed x1: at most 3e-22 per entry against cotangents 3e-4 .. 6e-4; the
+  output's row and column sums are fixed to that precision there; not shown for trained logits). Run in float64
+  (`--float64`, 3 seeds x1..8) base_res's gradient is J^T cc alone (cos 1.00, rest 2.4e-19 .. 3.8e-19), slopes -1.41 ..
+  -1.65; in float32 J^T cc reads -1.35 .. -1.57 at alpha0 = 0.01, -1.36 .. -1.64 at alpha0 = 1. Summing cc over tokens
+  first gives the same slopes (within 0.06): at init the per-token Jacobian is near 1/n on the centred part.
+- **float32.** cc_t's size relative to G_t is about the product of the two relative spreads, (D/X)(dg/g) with D/X 2.5e-4
+  .. 7.5e-4 and dg/g 3.8e-4 .. 2.4e-3 at alpha0 = 0.01: near float32's resolution (not measured directly). The probe
+  forms G in float64 from the executed values and splits the executed gradient minus J^T cc exactly into the row /
+  column constant part's pull-back, the executed float32 cotangent's rounding (its value minus G) pulled back, and the
+  float32 pull-back's own rounding (3 seeds x1..8). At alpha0 = 0.01 the remainder is the cotangent's rounding (equal to
+  it within 0.2% of the executed gradient); the pull-back's own rounding is at most 1.3e-3 and the constant part at most
+  7e-10 of the gradient. Its share at the base: enc.1.attn, dec.0.attn, dec.1.attn, dec.1.moe 5.0 .. 8.3%; enc.0.moe,
+  enc.1.moe, dec.0.moe 26 .. 48%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46), enc.0.moe -1.05 (-1.55), enc.1.moe
+  -0.83 (-1.35). At alpha0 = 1 the remainder is at most 1.2e-3 and every row reads J^T cc. #501's dec.0.moe row (-0.83)
+  pooled dec.0 (own -0.49 ± 0.07, 8 seeds x1..4) with dec.1 (-0.85, 5x the amplitude).
+- **Collapse read.** enc_collapse's and the final collapse's fn.weight gradients come from <g_y, D_k> (the share from
+  <g_y, mean X> is 1e-3 at the base, slope -1.15 .. -1.6): -1.04 ± 0.04 / -0.98 ± 0.06 (alpha0 = 1: -0.99, -0.97),
+  measured, not derived.
+- The engine reads both gradients L^-1 (width-flat): it reads the mixing's gradient over one spread
+  (`HyperResidual.copy_backward`) and the stream's spread at the generic size. Deriving cc's exponent and the
+  collapse's from the spreads (n^-1/2 each, the gates' logits' init spread) is todo O21(b); the float32 share is a
+  precision floor, not an exponent.
+
+## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
+
+Todo O26a. DeepSeek-V4.1's kv / c / global-kv norms stay unlocated: the derivation below needs a mixing no executed
+Sinkhorn is.
+- **Stream (`HyperResidual.keeps_stream_moment`).** Engine coordinates Y_k = sum_j M_jk X_j + s c_k b. With every row
+  and column sum of M one, mean(Y) = mean(X) + s c_bar b; at init b is odd in a fresh draw X, M and c are not computed
+  from (`centred_write`, which now takes every tensor a write must be centred against, and sums of centred terms), so
+  E ms(mean Y) = E ms(mean X) + s^2 E[c_bar^2 ms(b)], and Jensen gives ms(vec Y) >= ms(mean Y): from a copy start
+  (`Base.mean_over`) the stream is at least the start's. The executed Sinkhorn is not doubly stochastic: with eps > 0
+  every final column sum (over sources) is below one at any iteration count, and the row sums the mean reads are
+  inexact (individual ones can exceed one); the forward rule bounds only eps L's exponent. So the rule applies only
+  where the mixing's producer declares exactness (`MixingBound.doubly_stochastic`), which none does: derived for no
+  executed model yet.
+- **Read (`Mix.base_value`).** y = sum_k a_k X_k with E[a_k | X] = c for every k (`conditional_mean`): E[y | X] =
+  c n mean X, so RMS(y) >= |c| n RMS(mean X), exact (conditional Jensen). An odd fresh read through a known gain and a
+  zero-initialised bias is symmetric given X; sigmoid(z) + sigmoid(-z) = 1 (`Activation.reflection`) gives c = 1/2.
+- **Provenance.** `mean_over` is kept only through maps applied alike to every copy (not a map's own dims, not a
+  drawn gain's); a parameter read through a value-changing map or pretrained is no zero, odd or linear source.
+- A floored norm after an input bounded below only is at most its gain.
+- Reviews: the theory review made the read exact; the #524 review (Codex, agy) refuted the stream's mean
+  preservation for the executed Sinkhorn, the pool's bounds and the target-build premise check, all removed.
+## 2026-12-01 — The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open
+
+Todo O21. `experiments/mhc_gate_terms.py` splits each gate use u = alpha m's one-step change exactly, du = alpha0 dm +
+m dalpha + dalpha dm, and dm into fn's own step on the gate's rows and the input's change (engine rules, Adam, base lr
+1e-3; 4 seeds, widths x1, 2, 4, 8; slopes over x1..8, mean ± SE). Rules: fn init / lr n^-1, so m ~ n^-1/2 (measured
+-0.49 .. -0.51); alpha lr n^0, so |dalpha| = lr.
+- **alpha_post (4 cells):** m dalpha (-0.51 ± 0.02) is 1.1 .. 1.8x alpha0 dm at the base at alpha0 = 0.01 (totals
+  -0.36 .. -0.41); at alpha0 = 1 the use is alpha0 dm alone (-0.20 .. -0.30: fn's own step, still short of its
+  coherent asymptote). Planted fault, every alpha's lr x width^1/2: totals -0.04 .. -0.12, m dalpha -0.01 .. -0.02.
+  The row reads alpha's lr, and the plant lands nearer the derived 0 than the rule does: alpha's own maximal lr
+  would be n^1/2 (its own change m dalpha is n^-1/2 at lr n^0). Whether stability caps it at n^0 (alpha grows
+  against fn's maximal step) is not derived here: a coefficient may be wrong.
+- **alpha_pre, enc.0.attn:** fn's own step on the pre rows is null (2e-7 against dm 5.6e-4, both alpha0): the first
+  block's streams are exact copies. dm is the input's change, n^-1/2 (-0.48). A derivation over-statement:
+  `onset.first_block_null` finds whole parameters, not a parameter's rows.
+- **alpha_pre, enc.0.moe / dec.0.moe:** both terms comparable (m dalpha 3.3e-4 against alpha0 dm 0.85e-4 / 3.6e-4),
+  totals -0.39 / -0.40; dalpha is 0.57 .. 0.61 of lr (alpha_pre's own step part-damped). Not separated further.
+- **Router (dec.0.moe):** at alpha0 = 0.01, total -0.29 ± 0.04 (own -0.23 ± 0.01, input -0.30 ± 0.04; 4 seeds,
+  x1..8, seed-mean slopes; the script's line prints the slope of seed means, -0.30 / -0.23 / -0.31), not the
+  listed -0.43 (conformance's reading): not reproduced, not diagnosed. Re-measured (`mhc_gate_terms.py --seeds 8
+  --ratios 1 2 4`, every router): dec.0 -0.33 ± 0.08, dec.1 -0.34 ± 0.05 (own -0.26 / -0.23, input -0.34 / -0.35),
+  enc.0 -0.30, enc.1 -0.28; the same to two digits with the routed W_down on its coherent branch at every ratio
+  (`--meeting 0`), so that branch's jump is not the cause. Still against derived 0, still undiagnosed.
+- **PR #501's misses:** dec.0.attn.hc.base_res and enc_collapse.fn.weight step with grad / eps 3.7e-3, 7.3e-3 (RMS
+  against the group's eps), update slopes -0.90, -2.04 (#501: -0.92; damped -0.97, -1.00): their steps are
+  eps-dominated, their gradients falling faster than the engine reads them (-1.41, -1.05). dec.0.moe.hc.base_res
+  (grad / eps 4.7e-4, update -0.17) does not reproduce #501's -0.83. Superseded by the entry "PR #501's base_res and
+  enc_collapse rows" above (why the gradients fall faster; dec.0.moe pooled with dec.1).
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

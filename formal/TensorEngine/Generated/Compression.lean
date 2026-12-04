@@ -68,6 +68,12 @@ def convex_mean_plus_noise_scaling : Prop :=
     (N ^ μ) ^ 2 + (N ^ σ) ^ 2 / N ^ k
       = (N ^ ((1 : ℝ) * μ)) ^ 2 + (N ^ ((1 : ℝ) * σ + ((-1 : ℝ) / 2) * k)) ^ 2
 
+/-- Gibbs: for softmax weights w = softmax(z) over n slots, S = sum_j w_j z_j >= z_k - log n for every slot k (Jensen for exp: exp(sum_j w_j (z_k - z_j)) <= sum_j w_j exp(z_k - z_j) <= n); the pool's lower base value reads it as E S_+ >= E (z_k - log n)_+.
+    Used by: the pool primitive's base value (`Pool.base_value`): a lower bound on its output's RMS at init. -/
+def pooled_base_lower_identity : Prop :=
+  ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+    z k - Real.log n ≤ ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j
+
 /-- A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)), p_sink = exp(b) / (sum_j exp(s_j) + exp(b)): the key weights sum to 1 - p_sink with p_sink in (0, 1] (so an attention output sum_k p_k v_k is at most (1 - p_sink) max |v_k|: it can shrink to 0); the derivative of p_k in b is -p_k p_sink; the derivative in the scores is p_k (v_k - sum_j p_j v_j) for the weighted sum of any v (the block softmax derivative over the n keys and the sink slot, whose weight is discarded); at constant scores and b equal to them every weight is 1/(n + 1); scores and sink within a range 2M of each other give every key weight in [e^{-2M}/(n+1), e^{2M}/(n+1)]. Exponent reading with n = N^keys and a bounded sink logit: each weight (and p_sink) is N^-keys (spread attention; a dominant sink, p_sink -> 1, is the regime the rule does not cover).
     Used by: the sink_softmax primitive: forward (each key weight ~ 1/keys), the weights' change from the sink logit (-p_k p_sink db) and the sink's parameter gradient (-p_sink times a weighted mean).
     Read by (generated): primitives.sink_softmax.SinkSoftmax.rule_set.forward, primitives.sink_softmax.SinkSoftmax.rule_set.delta, primitives.sink_softmax.SinkSoftmax.rule_set.param_activation. -/

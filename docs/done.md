@@ -2290,6 +2290,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
+  rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
+  keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
+- **O26a, executed Sinkhorn (2026-12-01).** A copy-started mHC stream keeps sqrt(1/2) of its start's RMS under every
+  logit within a derived H* (claims.SINKHORN_ROW_DEFECT, STREAM_MEAN_RETENTION; `validate.sinkhorn_logit_range`);
+  `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
+- **Per-row first-block null (2026-12-01).** `onset.null_changes`: a gate chain whose row slice the loss ignores at a
+  block's copies is pooled over its live blocks, its slice checked to cancel (findings 2026-12-01).
+- **O26a, DeepSeek-V4.1's norms located (2026-12-02).** The compressor pool's lower base under a checked logit scale
+  (claims.POOLED_BASE_LOWER), a premised mHC stream started from another's output (`stream.spread_bounded`), upstream
+  premises inherited by clipped locations, unread premises read as underived by measured runs (findings 2026-12-02).
 - **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
   target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
   Kimi K3's width targets apply (findings 2026-12-01).

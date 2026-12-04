@@ -16,7 +16,7 @@ from functools import cache
 import numpy as np
 
 from . import certified
-from .assumptions import Stated
+from .assumptions import PREMISE_CHECKS, Stated
 from .errors import DerivationError
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
@@ -200,8 +200,8 @@ class Crossover:
 
     @property
     def premised(self) -> bool:
-        """Whether its location rests on `assumptions.floor_rows_above_eps` (upstream floored rows above eps)."""
-        return any(s.check == "upstream_floor_rows" for s in self.under)
+        """Whether its location rests on premised base values (`assumptions.lower_premise`)."""
+        return any(s.check in PREMISE_CHECKS for s in self.under)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
