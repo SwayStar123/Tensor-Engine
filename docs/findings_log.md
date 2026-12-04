@@ -30,7 +30,9 @@ recorded after build had left the counts at Θ(1)). The sink gradient's coherent
 law; every sink reading logs `sink logit range`. Round 4: extents are read along an axis only where the trace built
 along it (`Graph.extent_axes`: swept axes, a declared stack, a found stack whose deeper build executed every site's
 position sizes unchanged, batch and tokens); any other ray refuses, including one along a runtime-only axis alone (no
-recorded exponent moves) and a depth ray at 16 tokens per block.
+recorded exponent moves) and a depth ray at 16 tokens per block. A declared stack's axis rests on a user-declared
+structural fact, stated by every causal op a derivation moves along it (`softmax.stacked_extents`); a found stack's is
+executed.
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors

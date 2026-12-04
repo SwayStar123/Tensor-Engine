@@ -586,9 +586,8 @@ def structural_depth(axis: str, witness: float | None = None) -> Stated:
     checked = (f"The block repeated executes the {axis}={witness:g} build; deeper ones are assumed to repeat it alike."
                if witness is not None else "No deeper build was executed against the block repeated.")
     return Stated(f"structural depth {axis}",
-                  f"{axis} is read from the stack structure (one block per stack, repeated with identical operations "
-                  "at its shapes: the extents its causal rows count stay the base's), not as a power law over builds: "
-                  "a dependence on it is not seen by the derivation. Setup on a "
+                  f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
+                  "not as a power law over builds: a dependence on it is not seen by the derivation. Setup on a "
                   "target refuses one that changes a block's FX operations, or a value the trace reads in every "
                   "build, from the traced block's (`Traced.check_forward`). "
                   f"{checked}")

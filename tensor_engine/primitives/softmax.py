@@ -91,15 +91,27 @@ DECLARED_EXTENTS = Stated(
     "declared causal extents",
     "a causal mask's key or query extent the graph's index maps do not carry (`base.pair_scale`) is the declared one: "
     "a trace's power law of the sizes its scores executed at (`frontend`), fitted along its swept axes and constant "
-    "along a declared stack (`assumptions.structural_depth`) or a found one whose deeper build executed every site's "
+    "along a declared stack (`stacked_extents`) or a found one whose deeper build executed every site's "
     "position sizes unchanged; a ray along any other axis refuses (`check_rows`). A graph builder's declaration is "
     "its own law, unchecked",
     consequence=("softmax_row_count",))
 
 
+def stacked_extents(axes: tuple[str, ...]) -> Stated:
+    """What a causal count's extents rest on along declared stack ``axes`` (`Graph.stacked_axes`)."""
+    return Stated("declared stack extents",
+                  f"along {', '.join(axes)} a causal count's extents are the base build's: every copy of a declared "
+                  "stack's block executes at the traced block's shapes, a user-declared structural fact "
+                  "(`assumptions.structural_depth`); a found stack's deeper build executes this instead",
+                  consequence=("softmax_row_count",))
+
+
 def declared_stated(attrs) -> tuple[Stated, ...]:
-    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared."""
-    return (DECLARED_EXTENTS,) if attrs.get("declared_extents") else ()
+    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared, and `stacked_extents`
+    where its derivation moves a declared stack's axis (`check_rows`)."""
+    stacked = attrs.get("stacked_extents")
+    return (((DECLARED_EXTENTS,) if attrs.get("declared_extents") else ())
+            + ((stacked_extents(stacked),) if stacked else ()))
 
 
 def row_stated(attrs) -> tuple[Stated, ...]:
@@ -458,9 +470,10 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
     """Refuse a causal softmax whose counts its readers took at build are not the finished ``graph``'s: the graph
     scales (or ``ray``, `Graph.along`'s axis, moves it) along an axis no trace established its extents along
     (`Graph.extent_axes`), an extent derives to another scale (`base.pair_scale`), or its counts are not its
-    extents' (`row_pairs`)."""
+    extents' (`row_pairs`). Marks each with the declared stack axes it moves along (`stacked_extents`)."""
     moving = graph.scaling_axes | ({ray} if ray else set())
     blind = set() if graph.extent_axes is None else moving - graph.extent_axes
+    stacked = tuple(sorted(moving & graph.stacked_axes))
     for op in graph.ops:
         if "key_extent" not in op.attrs:
             continue
@@ -468,6 +481,7 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
             raise DerivationError(f"{op.output.name}: its causal rows' counts rest on extents traced along the graph's "
                                   f"axes, and it scales along {sorted(blind)}, along which no trace established them: "
                                   "trace along them")
+        op.attrs["stacked_extents"] = stacked       # `declared_stated`
         declared = op.attrs.get("declared_extents", ())
         for field, held in (("keys", op.attrs["key_extent"]), ("queries", op.attrs["queries"])):
             scale = pair_scale(graph, op.inputs[0], field)

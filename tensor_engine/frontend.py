@@ -1642,9 +1642,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                              f"{sorted(builder.batch_extents)}")
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
     builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
-    declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `assumptions.structural_depth`
+    declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `softmax.stacked_extents`
     reshaped = {a for a, sites in deeper_sites.items() if _positions_changed(base_sites, sites, builder.values)}
     builder.g.extent_axes = (frozenset(base) | declared) - reshaped | RUN_AXES
+    builder.g.stacked_axes = frozenset(declared - set(base) - reshaped)
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])

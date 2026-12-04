@@ -462,6 +462,8 @@ class Graph:
         # the axes along which a trace established the position extents' laws (`frontend.trace`); None: a builder's,
         # its own declaration along every axis
         self.extent_axes: frozenset[str] | None = None
+        # those of them a declared stack holds the extents along, not a build (`softmax.stacked_extents`)
+        self.stacked_axes: frozenset[str] = frozenset()
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -748,6 +750,8 @@ class Graph:
         g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - set(rates))
+        g.stacked_axes = (frozenset({axis}) if any(rates.get(a) for a in g.stacked_axes) else frozenset()) | (
+            g.stacked_axes - set(rates))
         if g.extent_axes is not None:
             moved = {a for a, rate in rates.items() if rate}
             kept = g.extent_axes - set(rates)

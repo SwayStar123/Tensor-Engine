@@ -349,7 +349,8 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
 def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, established):
     """A GPT traced along width and depth: a found stack is built at a second depth, and its extents' law holds along
     depth only where that build executed every site's position sizes of the base's (16 tokens at any depth); a declared
-    stack's copies execute at the base's shapes (`assumptions.structural_depth`). 16 tokens per block leaves it
+    stack's copies execute at the base's shapes, stated by every causal op a depth derivation moves
+    (`softmax.stacked_extents`), never by a found one or a width ray. 16 tokens per block leaves it
     unestablished and a depth ray refuses, as does a derivation over the graph's own axes, where a fixed count would
     read the square causal backward's T^-1 as constant."""
     from tensor_engine.errors import DerivationError
@@ -364,10 +365,17 @@ def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, s
         traced = trace(lambda width: GPT(width, n_layer=1, block_size=64),
                        lambda m: (torch.randint(0, 64, (2, tokens(len(m.h)))),), None, {"idx": "BT"},
                        axes={"width": (32, 64)}, stacks=stacks)
-    traced.graph.along({"width": Fraction(1)})
+    def stacked(derivation):        # every causal op's own statement, and the derivation's
+        causal = [op for op in derivation.graph.ops if "key_extent" in op.attrs]
+        assert causal
+        stated = [{s.name for s in of(op).stated(op)} for op in causal] + [{s.name for s in derivation.stated}]
+        return {"declared stack extents" in names for names in stated}
+
+    assert stacked(derive(traced.graph.along({"width": Fraction(1)}))) == {False}
     if established:
         ray = traced.graph.along({"depth": Fraction(1)})
         assert {op.attrs["keys"] for op in ray.ops if op.kind == "softmax"} == {ONE}
+        assert stacked(derive(ray)) == stacked(derive(traced.graph)) == {stacks is not None}
     else:
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({"depth": Fraction(1)})
