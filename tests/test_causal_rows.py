@@ -786,6 +786,7 @@ class _Called(torch.nn.Module):
         self.register_buffer("diagonal", torch.eye(16, dtype=torch.bool))
         self.register_buffer("soft", torch.zeros(16, 16).masked_fill(~self.visible, -1000.0))
         self.lowest = torch.finfo(torch.float32).min
+        self.register_buffer("hard", torch.zeros(16, 16).masked_fill(~self.visible, self.lowest))
 
     def forward(self, q):
         hidden, x, scores = ~self.visible, q[:, 0], q @ q.transpose(-2, -1)
@@ -796,6 +797,7 @@ class _Called(torch.nn.Module):
             "mask keyword": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.visible, dropout_p=0.5),
             "diagonal keyword": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.diagonal),
             "finite fill": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.soft),
+            "lowest fill": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.hard),
             "mha hint over a diagonal": lambda: self.mha(x, x, x, attn_mask=~self.diagonal, is_causal=True,
                                                          need_weights=False)[0],
             "mha weights read the mask": lambda: self.mha(x, x, x, attn_mask=~self.diagonal, is_causal=True,
@@ -814,7 +816,7 @@ class _Called(torch.nn.Module):
 
 
 CALLED = {"positional dropout": True, "keyword operands": True, "gqa": True, "mask keyword": True,
-          "diagonal keyword": False, "finite fill": False, "mha hint over a diagonal": True,
+          "diagonal keyword": False, "finite fill": False, "lowest fill": True, "mha hint over a diagonal": True,
           "mha weights read the mask": False, "mha 3-d mask": True, "mha eval": True, "fill -inf": True,
           "fill lowest": True, "fill -1e9": None, "where visible": True, "where hidden": True, "sink": True,
           "sink unmasked": False}

@@ -1959,14 +1959,15 @@ def _score_mask_parts(node) -> tuple | None:
 
 def _causal_mask(mask, queries: int, keys: int, true_means_visible: bool) -> bool:
     """Whether a mask's values hide exactly the keys after each query (SDPA's top-left alignment) at every leading
-    index: a boolean one by its values, a float one (added to the scores) -inf there and finite elsewhere."""
+    index: a boolean one by its values, a float one (added to the scores) -inf or the dtype's lowest value there (exp
+    underflows to exactly 0, as `score_mask` reads it) and finite elsewhere."""
     if not isinstance(mask, torch.Tensor) or mask.ndim < 2 or mask.shape[-2] not in (1, queries) \
             or mask.shape[-1] not in (1, keys):
         return False
     if mask.dtype == torch.bool:
         visible = mask if true_means_visible else ~mask
     elif mask.is_floating_point() and bool((torch.isfinite(mask) | torch.isneginf(mask)).all()):
-        visible = torch.isfinite(mask)
+        visible = torch.isfinite(mask) & (mask != torch.finfo(mask.dtype).min)
     else:
         return False
     visible = visible.expand(*visible.shape[:-2], queries, keys).reshape(-1, queries, keys)
