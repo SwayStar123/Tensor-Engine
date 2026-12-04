@@ -197,9 +197,9 @@ PLANTS = {
               lambda: Rotated(rank="one", spread=HALF)._unmodelled("one"))),
     "tensor_engine.liveness:executed.<locals>.axes": guards(
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
-    "tensor_engine.parameterization:parameterize": guards(lambda optimizer: parameterize(_mlp_derived(), optimizer),
-                                                          (ADAM,), [("adam",)], raises=TypeError),
-    "tensor_engine.parameterization:_parameterize": guards(_named, (None,), [(NO_RULE,)], RuntimeError),
+    "tensor_engine.parameterization:_parameterize": (
+        guards(_named, (None,), [(NO_RULE,)], RuntimeError)
+        + guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
     "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
                                                                   [("x", "scores"), ("scores", "x")], ValueError),
     "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 2, 5),), [
