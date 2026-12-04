@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-04 — A saturation is located from declared base constants, an upper bound on n*
+
+With the base lr and init declared (`finite_width.BaseConstants`, `declare(base=...)`), a norm's saturation gets a
+step-one location (`_saturation`): its input u's own sign step gives R^2 = (lr / std)^2 r (C f + V) (`SignAction`, each
+term at its least end of P_eff's certified interval), met by the cap at R = 1 (`crossover.rotation_ratio`); past it at
+slope tolerance (`rotation_relative`, chord law of a step orthogonal to u) rows are compared at the capped exponent,
+below it they stay in the band. The upstream change through the init weights moves u down its own gradient, so the
+own step bounds n* from above (`SATURATION_OWN_STEP`): only the side above is decided. Refused with why: no direction
+read, exponents disagreeing, P_eff not certified (#580's post-norm reads), constants undeclared. Executed
+(`tests/test_saturated_change.py`, widths 16 .. 1024): lr 1e-4 and 1e-3 (n* 1.7e6 and 1.7e4x) measure +0.42 (band
+[0, +½]), lr 0.3 and 1.0 (n* at the base) ~0, compared and passing; a misplaced location fails. Release replicas at
+the gate's constants (lr 1e-3, traced init): V4.1 `kv_norm` (enc, dec) and `kv_global_norm`, K3 MLA `kv_norm` at n*
+1.6-1.7e4x the base width (past at slope 0.25: 2.5-2.7e4x), so ratios 1 .. 32 sit below it and are gated in the band;
+V4.1 `c_norm` (its producer a pool, no sign read), K3 `moe.norm` (behind a route) and every route stay unlocated.
+Trained lag (lr 1e-3, `experiments/saturated_transient`): the step's own D and summed A acquire negative width
+exponents (-0.17 / -0.14 at step 10, -0.80 / -0.47 at 100) independent of beta2 (0.5, 0.95, 0.999): not Adam memory but
+the trained direction losing the first step's width-flatness; underived.
+
 ## 2026-12-04 — A capped change is gated between its capped and uncapped exponents across its saturation
 
 DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): an
