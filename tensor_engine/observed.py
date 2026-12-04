@@ -390,7 +390,7 @@ def _effect(source: torch.dtype, steps: tuple):
 
 def _reduced(device: str) -> bool:
     """Whether an op on ``device`` may compute on fp32 operands at a lower precision (TF32, BF16): a backend's
-    ``fp32_precision`` (or its parent's) not IEEE, which the legacy flags set too; a device of no known backends, yes."""
+    ``fp32_precision`` (or its parent's) not IEEE, as the legacy flags set it too; a device of no known backends."""
     b = torch.backends
     kernels = {"cpu": [(b.mkldnn.matmul, b.mkldnn), (b.mkldnn.conv, b.mkldnn), (b.mkldnn.rnn, b.mkldnn)],
                "cuda": [(b.cuda.matmul, b), (b.cudnn.conv, b.cudnn), (b.cudnn.rnn, b.cudnn)]}.get(device)
@@ -398,6 +398,9 @@ def _reduced(device: str) -> bool:
         return True
     return any(next((p for p in (k.fp32_precision, parent.fp32_precision, b.fp32_precision) if p != "none"), "ieee")
                != "ieee" for k, parent in kernels)
+
+
+_resize = torch.UntypedStorage.resize_
 
 
 class _Uses(TorchDispatchMode):
@@ -475,12 +478,22 @@ class _Uses(TorchDispatchMode):
             return [cast if isinstance(cast, str) else read + cast]
         return [f"read by {func}, an op of no known semantics"]
 
+    def resized(self, storage: torch.UntypedStorage, size: int) -> torch.UntypedStorage:
+        """``storage`` resized to ``size`` bytes outside dispatch: its elements, at either address, allocated again."""
+        before = (storage.device, storage.data_ptr())
+        _resize(storage, size)
+        self.position += 1
+        for key in {before, (storage.device, storage.data_ptr())}:
+            self.allocated.setdefault(key, []).append(self.position)
+        return storage
+
     def unseen(self) -> str | None:
         """Why some use in the forward is not seen (None: every one is)."""
         if self.opaque:
             return f"ops ran on tensors with no storage of their own (a wrapper subclass): {sorted(self.opaque)}"
         if self.rounded:
-            return f"ops ran at a reduced fp32 precision inside their kernels (TF32, BF16): {sorted(self.rounded)}"
+            return (f"ops ran at a reduced precision on fp32 or complex64 operands inside their kernels (TF32, BF16): "
+                    f"{sorted(self.rounded)}")
         return None
 
     def of(self, storage: tuple, at: int, since: int | None = None) -> set:
@@ -511,8 +524,9 @@ def _passed(given, since: int) -> tuple:
 
 
 def _changed(uses: _Uses, storage: tuple, since: int) -> bool:
-    """Whether an op after position ``since`` wrote ``storage`` or allocated it again (freed outside dispatch)."""
-    return (any(p > since and use == WRITTEN for p, use in uses.used.get(storage, []))
+    """Whether, after position ``since``, an op wrote ``storage`` or used it otherwise than as the table knows (an op
+    of no known semantics may write it), or it was allocated again (resized, or freed outside dispatch)."""
+    return (any(p > since and isinstance(use, str) for p, use in uses.used.get(storage, []))
             or any(p > since for p in uses.allocated.get(storage, [])))
 
 
@@ -674,9 +688,11 @@ def observed(found: Observation) -> Iterator[Forward]:
     try:
         for g, name, fn in patched:
             g[name] = wrappers[fn]
+        torch.UntypedStorage.resize_ = lambda storage, size: uses.resized(storage, size)
         with uses, made:
             yield forward
     finally:
+        torch.UntypedStorage.resize_ = _resize
         for g, name, fn in patched:
             g[name] = fn
         for handle in handles:

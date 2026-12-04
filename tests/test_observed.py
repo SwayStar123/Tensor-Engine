@@ -180,6 +180,26 @@ def _copied_while_set(x):
     return copy
 
 
+def _resized(x, copied=True):
+    made = x.clone() if copied else x
+    storage = made.untyped_storage()
+    size = storage.nbytes()
+    storage.resize_(0)    # FSDP's free and regrow, outside dispatch
+    storage.resize_(size)
+    return made
+
+
+_ZAPPING = torch.library.Library("tensor_engine_zap", "DEF")
+_ZAPPING.define("zap(Tensor x) -> ()")    # writes ``x``, its schema not declaring it
+_ZAPPING.impl("zap", lambda x: (x.zero_(), None)[1], "CompositeExplicitAutograd")
+
+
+def _zapped(x):
+    copy = x.clone()
+    torch.ops.tensor_engine_zap.zap(copy)
+    return copy
+
+
 def _self_copied(x):
     copy = x.clone()
     return copy.copy_(copy)
@@ -222,7 +242,8 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
               "view_swapped": _swapped(lambda x: x.view_as(x)), "copy_swapped": _swapped(torch.clone),
               "broadcast_copy": lambda x: torch.ops.aten.copy(torch.empty(3, *x.shape), x),
               "set_then_copied": _set_then_copied, "self_copied": _self_copied, "regrown": _regrown,
-              "copied_while_set": _copied_while_set, "rounded_twice": _rounded_twice,
+              "copied_while_set": _copied_while_set, "rounded_twice": _rounded_twice, "resized": _resized,
+              "resized_passed": lambda x: _resized(x, copied=False), "zapped": _zapped,
               "same": lambda x: x.view_as(x), "copied": lambda x: x.clone(),
               "chained": _chained}
 
@@ -237,7 +258,8 @@ def test_a_hook_delivering_another_operand_than_its_callers_leaves_every_value_u
     in place (``.data``), a negated view, a cast of its bits reinterpreted; and a tensor alike in storage and layout
     that no whole view or copy made (an ``as_strided``); a whole view or copy given other storage after (``.data``),
     a copy broadcasting it, a copy of it given other storage first (or only while copied), a copy of itself, a copy
-    whose storage was freed outside dispatch and allocated again, and casts rounding it twice. The tensor passed, a
+    whose storage was freed outside dispatch and allocated again or resized (FSDP's free and regrow), or itself
+    resized, a copy an op of no known semantics wrote, and casts rounding it twice. The tensor passed, a
     whole view of it (``view_as``'s, as an autograd function returning its input makes, FSDP's), a whole copy of it, or
     a chain of them is the same operand."""
     model, x = _Axes(), torch.randn(4, 4, 4)
@@ -955,7 +977,24 @@ def test_an_op_run_at_a_reduced_precision_leaves_every_value_unread(monkeypatch,
     """The flags as `_reduced` reads them at each op: one op rounding refuses every value."""
     monkeypatch.setattr(observed_module, "_reduced", lambda device: reduced)
     forward = _read(_Mixed(), torch.randn(3, 4), {"lin", "unflatten"})
-    assert (not forward.values and "reduced fp32 precision" in forward.unread["lin"]) == reduced, forward.unread
+    assert (not forward.values and "reduced precision" in forward.unread["lin"]) == reduced, forward.unread
+
+
+class _ComplexProduct(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.keep = nn.Identity()
+
+    def forward(self, x):
+        return self.keep(x) @ x
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_a_complex64_op_at_a_reduced_precision_leaves_its_value_unread(monkeypatch, reduced):
+    """Reviewer's case: TF32 rounds complex64 matmuls too."""
+    monkeypatch.setattr(observed_module, "_reduced", lambda device: reduced)
+    forward = _read(_ComplexProduct(), torch.randn(4, 4, dtype=torch.complex64), {"keep"})
+    assert ("keep" in forward.values) != reduced, forward.unread
 
 
 _HALF = torch.ones(1, 4, dtype=torch.bfloat16)
@@ -1070,7 +1109,7 @@ def test_a_value_filled_into_a_narrower_tensor_is_read_at_its_dtype():
     """``masked_fill`` casts its value into ``self``'s dtype (`INTO`)."""
     half = _STATS.bfloat16()
     forward = _read(_Tabled(lambda h: half.masked_fill(half > 0, h[0, 0])), torch.randn(2, 4) + 1 / 3, {"keep"})
-    assert forward.values["keep"].dtype == torch.bfloat16, forward.unread
+    assert getattr(forward.values.get("keep"), "dtype", None) == torch.bfloat16, forward.unread
 
 
 class _RunningStats(nn.Module):
