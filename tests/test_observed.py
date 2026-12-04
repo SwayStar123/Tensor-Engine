@@ -1,13 +1,11 @@
 """`tensor_engine.observed`: what an eager forward gives the nodes of its module's trace, as the forward uses them."""
 import os
-import sys
 import threading
 
 import pytest
 import torch
 from torch import nn
 from torch.testing._internal.two_tensor import TwoTensor
-from torch.utils.dlpack import to_dlpack
 from torch.utils._python_dispatch import _disable_current_modes
 
 from tensor_engine import observed as observed_module
@@ -648,6 +646,7 @@ def _batch_norm_into(h):     # its schema declares no write into its running mea
 
 
 _WRITERS = {"set": _added_through(lambda h: torch.empty(0).set_(h)),
+            "dlpack": _added_through(lambda h: torch.from_dlpack(torch.utils.dlpack.to_dlpack(h))),
             "unannotated": _batch_norm_into}
 
 
@@ -765,39 +764,6 @@ def test_a_table_op_loading_no_element_of_its_operand_reads_nothing(use):
         assert "keep" in forward.values, forward.unread
     else:
         assert not forward.values and "load" in forward.unread["keep"], forward.unread
-
-
-_CAPSULES = {"utils": torch.utils.dlpack.to_dlpack, "torch": lambda c: torch.to_dlpack(c),
-             "imported": lambda c: to_dlpack(c), "method": lambda c: c.__dlpack__(),
-             "versioned": lambda c: c.__dlpack__(max_version=(1, 0))}
-
-
-class _Capsuled(nn.Module):
-    """The kept value cast (a table cast), the cast written through a DLPack round trip of ``capsule``, then doubled."""
-
-    def __init__(self):
-        super().__init__()
-        self.keep, self.capsule = nn.Identity(), None
-
-    def forward(self, x):
-        cast = self.keep(x * 1).to(torch.float64)
-        if self.capsule is not None:
-            torch.from_dlpack(_CAPSULES[self.capsule](cast)).add_(1)
-        return cast * 2
-
-
-@pytest.mark.parametrize("capsule", [None, *_CAPSULES])
-def test_a_dlpack_capsule_made_in_the_forward_leaves_every_value_unread(capsule):
-    model, x = _Capsuled(), torch.randn(2, 4)
-    found = _found(model, x, {"keep"}, ("keep",))
-    model.capsule, tools = capsule, [sys.monitoring.get_tool(i) for i in range(6)]
-    with torch.no_grad(), observed(found) as forward:
-        model(x)
-    if capsule is None:
-        assert "keep" in forward.values, forward.unread
-    else:
-        assert not forward.values and "dlpack" in forward.unread["keep"], forward.unread
-    assert [sys.monitoring.get_tool(i) for i in range(6)] == tools     # the watch released
 
 
 class _Passed(nn.Module):

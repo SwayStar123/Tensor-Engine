@@ -58,16 +58,17 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
   - A site is read only if an op of the observer's table reads it, and its value reaches each op computing on it as
     the very object taken, or through the views and one cast of the table. Every such op must be in the table, and
     nothing may be written since: its version counter unmoved, and no op touching its memory changing it with the
-    counter unmoved (an alias by `set_`, a write its schema omits). Hooks must deliver the very objects passed.
+    counter unmoved (an alias by `set_` or DLPack, a write its schema omits). Hooks must deliver the very objects
+    passed.
   - The observed calls must be the trace's: each call a site passes through, and each call a site is taken at, with
     the same arguments by what made them (a call's output position, a parameter, an input; a tensor at several
     positions has none).
-  - Any exposure of memory outside dispatch (a storage, an address, an array, `.data`, a DLPack capsule Python code
-    makes) leaves every site unread. So does a module run on another thread, a call raising and its caller going on,
-    or the observer's modes off at a hook; a parameter is unread where a call runs under autocast with its cast cache.
+  - Any exposure of memory outside dispatch (a storage, an address, an array, `.data`, `__dlpack__`) leaves every site
+    unread. So does a module run on another thread, a call raising and its caller going on, or the observer's modes
+    off at a hook; a parameter is unread where a call runs under autocast with its cast cache.
   - Assumed: between hooks the forward runs on the observing thread with the modes on, and no memory handed out
-    before it, or through a DLPack capsule C code makes (an extension, a `functools.partial` or `map` of the export),
-    is written during it.
+    before it, or through a DLPack capsule to code outside torch, is written during it. No DLPack capsule made during
+    the observed forward is written to (the honest-script threat model covers it).
   - Not told: a write queued on another CUDA stream and synchronised after the byte comparison.
   - Not told: a Python branch making other calls than the trace's with the same shapes and makers, or argument lists
     that flatten the same. The frontend's graph-equals-model premise covers it: the trace ran the same forward.

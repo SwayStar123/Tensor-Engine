@@ -3,8 +3,7 @@ node (a leaf module's, by hooks; an engine function's, patched where autowrap pa
 first consumer. A node is read only as the contract in ``experiments/release/PROTOCOL.md`` ("Premise reads") states:
 an op of the table (`READS`) reads it, through the very object taken or the table's views and one cast (`VIEWS`,
 `CASTS`), unwritten (version counters); the forward's observed calls are the trace's, arguments included; and nothing
-the observer cannot see happens (`EXPOSURES`, DLPack capsules, threads, raised calls, modes off, autocast's cast
-cache)."""
+the observer cannot see happens (`EXPOSURES`, threads, raised calls, modes off, autocast's cast cache)."""
 from __future__ import annotations
 
 import functools
@@ -95,6 +94,7 @@ class Observation:
 EXPOSURES = {torch.Tensor.untyped_storage: "untyped_storage", torch.Tensor.storage: "storage",
              torch.Tensor.share_memory_: "share_memory_",
              torch.Tensor.data_ptr: "data_ptr", torch.Tensor.numpy: "numpy", torch.Tensor.__array__: "__array__",
+             torch.Tensor.__dlpack__: "__dlpack__",
              torch.Tensor.__cuda_array_interface__.__get__: "__cuda_array_interface__",
              torch.Tensor.data.__get__: ".data", torch.Tensor.data.__set__: ".data ="}
 """Torch functions handing a tensor's memory to code outside dispatch (a storage, an address, an array, an alias whose
@@ -570,32 +570,6 @@ class Forward:
             self.values[name] = value if effect is None else value.to(effect)
 
 
-_CAPSULES = {id(f): f.__name__ for f in (torch._C._to_dlpack, torch._C._to_dlpack_versioned)}
-"""The builtins making a DLPack capsule (`Tensor.__dlpack__` included), by id (a callable may be unhashable): no torch
-function sees them, so their calls from Python code are watched (`_capsules`); C calling them (an extension, a
-``functools.partial`` or ``map`` of one) is not seen."""
-
-
-@contextmanager
-def _capsules(exposed: set) -> Iterator[None]:
-    """Adds to ``exposed`` each `_CAPSULES` builtin Python code calls, in any thread, however it is bound."""
-    tool = 3     # unassigned by sys.monitoring (debugger, coverage, profiler, optimizer: 0-2, 5); taken, it raises
-    sys.monitoring.use_tool_id(tool, "tensor_engine.observed")
-
-    def called(code, offset, fn, arg):
-        if id(fn) in _CAPSULES:
-            exposed.add(_CAPSULES[id(fn)])
-
-    try:
-        sys.monitoring.register_callback(tool, sys.monitoring.events.CALL, called)
-        sys.monitoring.set_events(tool, sys.monitoring.events.CALL)
-        yield
-    finally:
-        sys.monitoring.set_events(tool, 0)
-        sys.monitoring.register_callback(tool, sys.monitoring.events.CALL, None)
-        sys.monitoring.free_tool_id(tool)
-
-
 def _global_hooks() -> bool:
     return bool(torch.nn.modules.module._global_forward_pre_hooks or torch.nn.modules.module._global_forward_hooks)
 
@@ -737,7 +711,7 @@ def _observe(found: Observation) -> Iterator[Forward]:
                         module.register_forward_hook(functools.partial(after, path), with_kwargs=True)]
         for g, name, fn in patched:
             g[name] = wrappers[fn]
-        with uses, made, _capsules(made.exposed):
+        with uses, made:
             yield forward
     finally:
         for g, name, fn in patched:

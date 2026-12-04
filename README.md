@@ -25,7 +25,7 @@ open, such as the O(1) base lr, is reported as undetermined. Experiments only va
 ## Install
 
 ```bash
-pip install -e ".[torch]"       # from a clone; Python >= 3.12. Without [torch]: the IR, the solver, the rules
+pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
 ```
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
