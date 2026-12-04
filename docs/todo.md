@@ -285,7 +285,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     -1.35 .. -1.64, fn.weight -0.97 .. -1.04, against the engine's width-flat L^-1), the copy spreads at the gates'
     init spread (n^-1/2); three MoE rows' float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed
     cotangent's) is a precision floor;
-    (c) the decoder router's cell moved to O30's lead (cbc162bd); (d) alpha_pre's cells: undiagnosed.
+    (c) the decoder router's n^-0.43 is its own step before its sign meeting plus W0 dx (n^-1/2, no lr in it): no
+    refutation, but the own step misses the declared P_eff by 2.6-8.9 SE (findings 2026-12-02). Next: land the reading
+    that floors such a row at its dropped term where its own row is decided and two-sided (branch
+    `claude/softmax-router-width-slope-bi8zak-floor`): it derives the hand-listed `HEAD_CHANGE` deviations, so those
+    listings and the tests pinning the rows two-sided go with it. Open: W0 dx's base amplitude, so its crossover (~12x
+    the base for dec.0, a rough extrapolation); the router's P_eff (a lookup's token-collision count, 85.6 against the
+    declared 128, fits post hoc but is not established after attention; task b7785f41); dec.0's own reading is
+    `Unsettled`; (d) alpha_pre's cells: undiagnosed.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
