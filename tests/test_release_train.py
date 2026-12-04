@@ -1788,8 +1788,8 @@ def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatc
 
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
 def test_a_two_rank_fsdp_premise_run_fails_loudly(tmp_path, monkeypatch):
-    """FSDP2 frees and regrows its parameters' storages in the forward (``untyped_storage``), memory outside dispatch
-    that may be written unseen, so the observer reads no value (`observed.EXPOSURES`): a premise run on two gloo ranks
+    """FSDP2 delivers operands through ``view_as`` by its hooks and frees and regrows its parameters' storages in the
+    forward (``untyped_storage``, `observed.EXPOSURES`), so the observer reads no value: a premise run on two gloo ranks
     of the trainer's own FSDP wrapping fails loudly, its record saying why."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
@@ -1798,7 +1798,8 @@ def test_a_two_rank_fsdp_premise_run_fails_loudly(tmp_path, monkeypatch):
     with pytest.raises(torch.multiprocessing.ProcessRaisedException, match="the premise run read no value"):
         _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
     [logged] = _records(tmp_path, cfg.name, "premises")
-    assert logged["unread"] and all("exposed memory" in why for why in logged["unread"].values()), logged["unread"]
+    assert logged["unread"] and all("hooks delivered other operands" in why or "exposed memory" in why
+                                    for why in logged["unread"].values()), logged["unread"]
     assert not (tmp_path / "runs" / cfg.name / "final.json").exists()
 
 

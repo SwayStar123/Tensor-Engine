@@ -32,3 +32,5 @@ PLANTS = {
     "tensor_engine.observed:observed": Plant(lambda: _opened(True), lambda: _opened(False), raises=RuntimeError),
     "tensor_engine.observed:_Uses.unseen": Plant(lambda: _unseen(wrapped=True), _unseen),
 }
+
+NOT_CHECKS = {"tensor_engine.observed:_executor": "the outermost executor making a node's call, or None"}
