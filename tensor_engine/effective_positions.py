@@ -29,7 +29,7 @@ from . import lineage
 from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
 from .exponents import ONE
 from .param_geometry import Share
-from .primitives.base import PARAM, sign_symmetric_draw, unknown_value
+from .primitives.base import PARAM, floor_bound, sign_symmetric_draw, unknown_value
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -74,7 +74,8 @@ class EffectivePositions:
     ``bounded``: P_eff <= the read's uses per step T; ``moving``: the share of output rows with a nonzero gradient
     (d'Sd > 0); ``conditional``: the law under undeclared premises, reported only (this one decides); ``limit``: the
     value (or bracket) holds only as the read's limit along the ray, certifying no finite-width meeting
-    (`finite_width._laws`)."""
+    (`finite_width._laws`); ``sphere``: the read's rows are on the sqrt(n)-sphere (`_sphere`), the bracket holding
+    at fan-ins from this one up, in the sign limit (damping 0) only."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -85,6 +86,7 @@ class EffectivePositions:
     moving: float = 1.0
     conditional: EffectivePositions | None = None
     limit: bool = False
+    sphere: float | None = None
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -104,6 +106,8 @@ class EffectivePositions:
             raise ValueError("a conditional law is the one under its premises: it has no conditional of its own")
         if self.limit and (self.certified or self.bounded):
             raise ValueError("a limit law certifies no value or bound at a finite width")
+        if self.sphere is not None and (self.sphere < 2 or self.certified or self.bracket is None or self.limit):
+            raise ValueError("a spherical-row law is a bracket from a fan-in of at least 2, not a value or a limit")
 
     @property
     def span(self) -> tuple[float, float] | None:
@@ -119,13 +123,11 @@ class EffectivePositions:
         """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
         or None."""
         zero = zero_params(graph, init)
-        curved = None if self.limit else _curved(op, zero)
-        past = None if curved is None else (
-            f"its input is Gaussian only in the width limit past {curved}, not linear in its input "
-            "(`Primitive.linear_inputs`): the sign law holds there only as a limit (`EffectivePositions.limit`)")
+        lookup, why = _lookup(op, zero)
+        on_sphere = self.sphere is not None and lookup is not None and _sphere(graph, op, lookup) is not None
+        past = None if on_sphere else _past(_curved(graph, op, init), self.limit)
         if self.scope is None:
             return past
-        lookup, why = _lookup(op, zero)
         law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
@@ -157,7 +159,7 @@ def _lookup(op, zero: frozenset) -> tuple:
     (`Primitive.odd_slots`), carrying its coordinates (`Primitive.carried`), not a stream, not using the read's
     parameter; to a lookup odd in a fresh random table (`differs_at_init`, not in the zero set ``zero``, not
     pretrained, no traced non-normal init). Distinct ids' inputs are then centred and independent across ids; Gaussian
-    with independent coordinates only where every map is linear in its input (`_curved`)."""
+    with independent coordinates only where `_curved` finds no map in between."""
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
     if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if position_map(o).rows != 1]:
@@ -191,34 +193,33 @@ def _lookup(op, zero: frozenset) -> tuple:
     return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
 
 
-def _curved(op, zero: frozenset) -> str | None:
-    """The first map on a path from the read ``op``'s input back to its Gaussian sources that is not linear in the
-    input walked (`Primitive.linear_inputs`; several inputs: only a sum, `flip_sum`; a gather copies), or None. Sources:
-    a graph input (the sign law's stated premise) or a map linear in a fresh normal parameter starting new coordinates
-    (`Primitive.carried`), Gaussian with independent coordinates given its input. Past a curved map the input is
-    Gaussian only in the width limit (`Primitive.law`), so the sign law certifies nothing at a finite width."""
-    from .primitives.dependence import Gather       # cycle: dependence's rules read base's
-    stack, seen = list(op.inputs), set()
-    while stack:
-        t = stack.pop()
-        producer = t.producer
-        if producer is None or id(t) in seen:
-            continue
-        seen.add(id(t))
-        rule, name = of(producer), producer.output.name
-        linear = rule.linear_inputs(producer)
-        p = producer.param
-        if (p is not None and PARAM in linear and p.name not in zero and p.pretrained is None
-                and p.init_law in (None, "normal") and differs_at_init(producer)
-                and not any(x is y for x in producer.inputs for y in rule.carried(producer))):
-            continue
-        if isinstance(rule, Gather):
-            stack.extend(producer.inputs)
-            continue
-        if (len(producer.inputs) > 1 and not rule.flip_sum) or not set(range(len(producer.inputs))) <= set(linear):
-            return name
-        stack.extend(producer.inputs)
-    return None
+def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
+    """(the op the read ``op``'s input is not shown conditionally Gaussian with independent coordinates past, whether
+    `Primitive.law` makes it Gaussian in the width limit), or None: back from the input every op has one input and is
+    linear in it and carries its coordinates (`Primitive.linear_inputs`, `Primitive.carried`), its parameter (if any)
+    not read upstream of it, to a graph input (the sign law's stated premise) or a map linear in a fresh normal
+    parameter (`differs_at_init`, not zero, not pretrained, no traced non-normal init) not read upstream of it, starting
+    new coordinates: Gaussian given its input, independent across them. Anything else (a norm, an activation, a sum,
+    a gather, a tied weight) is past the finite-width sign law."""
+    if len(op.inputs) != 1:
+        return op.output.name, False
+    zero, t = zero_params(graph, init), op.inputs[0]
+    while (producer := t.producer) is not None:
+        rule, p = of(producer), producer.param
+        source = producer.inputs[0] if len(producer.inputs) == 1 else None
+        carries = source is not None and any(x is source for x in rule.carried(producer))
+        if source is None or p is not None and any(o.param is not None and o.param.name == p.name
+                                                   for o in Graph.upstream_ops(producer.inputs)):
+            break
+        if (not carries and p is not None and PARAM in rule.linear_inputs(producer) and p.name not in zero
+                and p.pretrained is None and p.init_law in (None, "normal") and differs_at_init(producer)):
+            return None
+        if not carries or 0 not in rule.linear_inputs(producer):
+            break
+        t = source
+    else:
+        return None
+    return producer.output.name, init_provenance(graph, init).law.get(op.inputs[0].name) == "gaussian"
 
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
@@ -262,6 +263,12 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
                               (*selection, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS, SIGN_LAW), bounded=True)
 
 
+SPHERE_ROWS = Stated(
+    "spherical rows",
+    "P413 (unrefereed answers, checked by an independent referee and Monte Carlo over n, T in 2..128): rows uniform on "
+    "the sqrt(n)-sphere, white cotangents independent of them: A^2 = n[1 + (2/pi)(n - 1)J] exactly, the Gaussian "
+    "rows' J_G bracketing J in [J_G n / (n + 2), J_G] at fan-in n >= 2 (distinct ids: J_G = 1/T; collisions: their "
+    "count); derived in the sign limit only")
 ISOTROPIC_COTANGENTS = Stated(
     "isotropic cotangents",
     "a read's output cotangents are rotation-invariant across its uses and independent of its inputs, so for every "
@@ -439,7 +446,7 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
                               "law, whose shared cotangent mean contradicts them")
     downstream = _downstream(graph, op)
     zero = zero_params(graph, init)
-    curved = _curved(op, zero)
+    curved = _curved(graph, op, init)
     declaration = None if cotangents is None else Stated(
         "declared cotangent law", f"declared by the user, not established by structure: {cotangents.name}")
     # white cotangents at a uniform target law are isotropic; the routed cap also needs the uses' mean energy
@@ -478,8 +485,10 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         return _limited(correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown",
                                    against, isotropic), curved)
     ids = math.prod(d.base_size for d in dims)
+    sphere = _sphere(graph, op, lookup) if white and curved is not None else None
     if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
-        law = _limited(_distinct(positions, ids), curved)
+        law = _spherical(_distinct(positions, ids), graph, op, sphere, declaration) if sphere else _limited(
+            _distinct(positions, ids), curved)
         if (why := law.misses(graph, op, init)) is not None:
             return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
         return _noted(law, downstream)
@@ -487,12 +496,14 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
     if tokens is not None and len(tokens) != ids:
         raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(tokens)} entries for the {ids} ids of "
                               f"{lookup.output.name}")
-    law = _limited(_collision_law(positions, ids, tokens, targets), curved)
+    law = _collision_law(positions, ids, tokens, targets)
+    exact = cotangents is WHITE_COTANGENTS and tokens is not None and targets is not None
+    law = _spherical(law, graph, op, sphere, declaration) if sphere and exact else _limited(law, curved)
     if (why := law.misses(graph, op, init)) is not None:
         return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
     law = _noted(law, downstream)
-    if cotangents is WHITE_COTANGENTS and tokens is not None and targets is not None:
-        return dataclasses.replace(law, stated=(*law.stated, declaration))
+    if exact:
+        return law if law.sphere else dataclasses.replace(law, stated=(*law.stated, declaration))
     holds = _noted(_limited(_ceiling(positions, ids, tokens) if tokens is not None else _law_free(positions, ids),
                             curved), downstream)
     missing = ", ".join(filter(None, ("`WHITE_COTANGENTS`" if cotangents is not WHITE_COTANGENTS else None,
@@ -505,14 +516,53 @@ def of_read(graph, op, init: dict, positions: int, share: Share | None, data: Da
         conditional=law)
 
 
-def _limited(law: EffectivePositions, curved: str | None) -> EffectivePositions:
-    """``law`` as the asymptotic count where the read's input is Gaussian only in the width limit, past ``curved`` (a
-    map not linear in its input, `_lookup`): no value or bound certified at a finite width; an uncertified law's
-    bracket kept as the limit's."""
+def _sphere(graph, op, lookup) -> tuple[Stated, ...] | None:
+    """The premises under which the read ``op`` reads, at each use, its id's row of ``lookup``'s fresh normal table
+    (`_lookup`) RMS-normalised over exactly the read's fan with a known gain c (`Primitive.row_multiple`, its floor
+    off at the base: `floor_bound`): c sqrt(n) u, u uniform on the unit sphere, independent across distinct ids;
+    None: it is not."""
+    norm = op.inputs[0].producer if len(op.inputs) == 1 else None
+    if (norm is None or op.param is None or len(norm.inputs) != 1 or norm.inputs[0].producer is not lookup
+            or not of(norm).row_multiple(norm, tuple(op.param.in_dims)) or floor_bound(norm)):
+        return None
+    return (*of(norm).rescaling(norm).stated.get(0, ()), SPHERE_ROWS)
+
+
+def _spherical(law: EffectivePositions, graph, op, premises: tuple[Stated, ...], declaration: Stated
+               ) -> EffectivePositions:
+    """The Gaussian rows' ``law`` (1/P_eff in [a, J], `span`) carried to rows on the sphere (`_sphere`, ``premises``)
+    under declared white cotangents (``declaration``): a n / (n + 2) <= 1/P_eff <= J at fan-in n >= 2 (P413), held
+    from n0 = the base fan-in or, if lower, the meeting at J (pi / (2J) - 1: below it every fan is before the meeting
+    under either law), at least 2. No span or fan-in: the width limit's."""
+    fan = next((c.base for c in of(op).base_counts(op, graph) if c.input == "fan_in"), None)
+    if fan is None or law.span is None:
+        return _limited(law, (op.inputs[0].producer.output.name, True))
+    a, j = law.span
+    start = max(2.0, min(float(fan), math.inf if j == 0 else math.pi / (2 * j) - 1))
+    low = a * start / (start + 2)
+    return dataclasses.replace(law, inverse=(low + j) / 2, error=(j - low) / 2, bracket=(low, j), certified=False,
+                               bounded=False, stated=(*law.stated, *premises, declaration), sphere=start)
+
+
+def _past(curved: tuple[str, bool] | None, limit: bool) -> str | None:
+    """Why the finite-width sign law misses a read past ``curved`` (`_curved`): its input not Gaussian even in the width
+    limit, or (a ``limit`` law aside) Gaussian only there; None: not past one."""
+    if curved is None:
+        return None
+    where, gaussian = curved
+    if not gaussian:
+        return (f"its input past {where} is not Gaussian at init, even in the width limit (`Primitive.law`): the sign "
+                "law (P300 (8)) is not derived there")
+    return None if limit else (f"its input is Gaussian only in the width limit past {where} (`_curved`): undetermined "
+                               "until a finite-width sign-response bound there")
+
+
+def _limited(law: EffectivePositions, curved: tuple[str, bool] | None) -> EffectivePositions:
+    """``law`` where the read's input is past ``curved`` (`_curved`): the width limit's count, no value or bound
+    certified at a finite width; an uncertified law's bracket kept as the limit's."""
     return law if curved is None else dataclasses.replace(law, stated=(*law.stated, Stated(
-        "width-limit input", f"its input is Gaussian only in the width limit past {curved} (`Primitive.law`), not "
-        "linear in its input: the law is the width limit's, certifying nothing at a finite width")),
-        certified=False, bounded=False, bracket=None if law.certified else law.bracket, limit=True)
+        "width-limit input", _past(curved, False))), certified=False, bounded=False,
+        bracket=None if law.certified else law.bracket, limit=True)
 
 
 def _shared(targets) -> float:

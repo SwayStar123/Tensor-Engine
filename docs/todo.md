@@ -377,9 +377,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     SP has none): the stream and logits changes. Needs: for block 0's Q / K / V a trace reading the embedding alone,
     a distinct-id sampler and a finite-width sign-response bound for RMS-normalised rows; for every later read and
     the head a finite-width P_eff bound from the Gram past token mixing (O21 / #556) and a cotangent law (findings
-    2026-12-04). Every sign certificate past a map not linear in its input (a norm, an activation) is the width
-    limit's, dense brackets and declared counts included; the finite-width response bound is P413
-    (`results/pro_prompts/P413`).
+    2026-12-04). Every sign certificate past a map not linear in its input is the width limit's; P413
+    (`results/pro_prompts/P413_*`) certifies RMS-normalised lookup rows under white cotangents
+    (`effective_positions._spherical`). Open: the trace (block 0 reading the embedding through its norm), the
+    distinct-id sampler and a white-cotangent declaration the gate can stand on (attention makes Q / K / V's
+    cotangents depend on the inputs); a Lean statement of the P413 bracket (optional).
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any
     seed; a row passes only with its decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks.
     → PROTOCOL change log 2026-11-11 (design). Two decay bounds per row (`coord.decay_contrast`, Lean

@@ -3,14 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — Every sign certificate past a non-linear map is a width limit
+## 2026-12-04 — Every sign certificate past a non-linear map is a width limit; spherical rows (P413)
 
-The gap is not specific to ids. Two independent dense Gaussian rows, RMSNorm eps 0, cotangent (1, 1): covariance
-count 2, response 2 at fan 2, the sign law's 2 + 2/pi. The Gaussian formula puts that build before the meeting at
-pi - 1, the exact response after it at pi - 2. So `misses` refuses every certified law (declared counts included) and
-`of_read` limits every bracket where a map not linear in its input (`Primitive.linear_inputs`) lies between the read
-and its Gaussian sources (`effective_positions._curved`: a graph input, or a fresh normal map starting new
-coordinates). Undetermined until a finite-width response bound (P413). Gate 1a.1 rows unchanged (below).
+The gap is not specific to ids. Two independent Gaussian rows, RMSNorm eps 0, cotangent (1, 1): covariance count 2,
+response 2 at fan 2 against the sign law's 2 + 2/pi, which puts fan 2 before its meeting (pi - 1) where the exact
+response puts it after. So a finite-width sign certificate needs the read's input conditionally Gaussian with
+independent coordinates: a graph input, or a fresh normal map not read upstream, reached through single-input
+coordinate-carrying linear maps (`effective_positions._curved`). Past a norm (Gaussian in the width limit) every law is
+the limit's; past a map not Gaussian even there (an activation, a normed dense input) the sign law is not derived.
+P413 (two answers; refereed, Monte Carlo n, T in 2..128): rows uniform on the sqrt(n)-sphere, white cotangents:
+A^2 = n[1 + (2/pi)(n - 1)J] exactly, J in [J_G n/(n + 2), J_G] at n >= 2 (J_G = 1/T distinct; the collision count).
+Fixed cotangents can leave it (n = T = 2, d = (1, 1): J = 0), so it needs white cotangents. The engine certifies that
+bracket for a lookup read through an RMSNorm over exactly its fan (`_spherical`), in the sign limit, from the base
+fan-in (or the meeting, if lower); `report` leaves its drift and step open (the bracket moves with n).
 
 ## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
 

@@ -104,7 +104,7 @@ class SignAction:
             raise ValueError("P_eff is an uncertified estimate or a width limit, with no certified interval: it "
                              "decides nothing")
         low, high = self.positions.span
-        return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True))
+        return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True, sphere=None))
                      for x in (high, low))
 
     @property
@@ -263,14 +263,17 @@ def _laws(d, optimizer, declared, options) -> list:
                 continue
             why = None
             if (missed := law.misses(d.graph, op, init)) is not None:
-                why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
+                why = f"crossover undetermined: {missed}"
             elif (shared := uses[op.param.name]) > 1:
                 why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
                        "its step sums: needs a declared joint update law across them")
+            elif law.positions.sphere is not None and law.damping != 0:
+                why = (f"crossover undetermined: its spherical rows' bracket is derived in the sign limit only, not at "
+                       f"damping {law.damping:g} (`effective_positions.SPHERE_ROWS`)")
             elif law.positions.limit:
                 limit = law.positions.bracket
                 held = f"{law.count:.4g}" if limit is None else (
-                    f"in [{1 / limit[1]:.4g}, {math.inf if limit[0] == 0 else 1 / limit[0]:.4g}]")
+                    f"in [{_count(limit[1]):.4g}, {_count(limit[0]):.4g}]")
                 why = (f"crossover undetermined: the {law.what} is {held}, the asymptotic count along the ray, with no "
                        "finite-width bound to place a meeting at the base")
             elif law.positions.span is None:
@@ -292,6 +295,11 @@ def _laws(d, optimizer, declared, options) -> list:
         raise DerivationError(f"declared {type(declared).__name__}: no use has a first-step law at it "
                               "(`Transform.action_law`) and a fan-in")
     return out
+
+
+def _count(inverse: float) -> float:
+    """The count 1 / ``inverse`` (inf at 0)."""
+    return math.inf if inverse == 0 else 1 / inverse
 
 
 def _hard(c: Crossover, law) -> bool:
@@ -481,6 +489,9 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
         rate = 0.0 if fan_in is None else float(fan_in.size.at(ray))
         if why is None and hard and not any(_readable(c, law, fan_in) for c in hard):
             why = "; ".join(sorted({_along(c, law, fan_in) for c in hard}))
+        if why is None and law.positions.sphere is not None:
+            why = ("its spherical rows' bracket moves with the fan-in: the drift and step at a width are not derived "
+                   "(`declare` reads its crossover)")
         if why is not None:
             if hard or rate:
                 out.append(Read(op.param.name, op.output.name, axis, base, undetermined=why))

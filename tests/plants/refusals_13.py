@@ -61,6 +61,18 @@ def _per_use(case: str):
     return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
+def _declared_at(case: str):
+    """`misses` of a declared (unscoped) P_eff at W in `scoped`'s ``case``."""
+    d = derive_for(scoped(case), ADAM)
+    return ep.declared(2.0, "T").misses(d.graph, _op(d, "W"), provenance.zero_set(d))
+
+
+def _past_at(case: str, limit: bool):
+    """`_past` at W in `scoped`'s ``case`` for a ``limit`` law or not."""
+    d = derive_for(scoped(case), ADAM)
+    return ep._past(ep._curved(d.graph, _op(d, "W"), provenance.zero_set(d)), limit)
+
+
 def _normed(constant: float, eps: float = 1e-5):
     """A layer norm's op (its ones gain, floor ``eps``) times the fixed ``constant``, on dense features (not derived: at
     0 every read after it has a zero gradient, `onset.DegenerateInit`)."""
@@ -211,13 +223,21 @@ PLANTS = {
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0),
          (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, CONDITIONED),       # a conditional's own conditional
-         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, True)]),      # a certified limit
+         (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 1.0, None, True),       # a certified limit
+         (0.5, (SIGN_LAW,), 0.1, (0.4, 0.6), False, None, False, 1.0, None, False, 1.0)]),  # a sphere below fan 2
     # faults: a P_eff for 255 ids, for a table over 2 heads W reads at each (2 uses per id), a certified one past a
     # norm (Gaussian only in the width limit); clean: 256 ids on the raw table, one use each
     "tensor_engine.effective_positions:EffectivePositions.misses": (
         Plant(lambda: _misses(255), lambda: _misses(256)),
         Plant(lambda: _per_use("heads table"), lambda: _per_use("raw")),
-        Plant(lambda: _per_use("norm"), lambda: _per_use("raw"))),
+        Plant(lambda: _per_use("norm"), lambda: _per_use("raw")),
+        Plant(lambda: _declared_at("norm"), lambda: _declared_at("raw")),           # unscoped: past a norm
+        Plant(lambda: _declared_at("dense"), lambda: _declared_at("raw"))),          # past a norm of dense data
+    # faults: past a norm (Gaussian in the width limit, a limit law then passing), of dense data (not Gaussian even
+    # there); clean: on the raw table
+    "tensor_engine.effective_positions:_past": (
+        Plant(lambda: _past_at("norm", False), lambda: _past_at("raw", False)),
+        Plant(lambda: _past_at("dense", True), lambda: _past_at("norm", True))),
     # faults: a read of gelu (a mean every use shares) of dense data, of a lookup's ids, of dense data times a position
     # embedding's row, a fixed per-position table, a dense per-position scalar copied across its coordinates, a gain
     # on a heads axis copied across a width axis or over width / heads copied across heads, a mix weighting dense

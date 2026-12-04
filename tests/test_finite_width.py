@@ -517,7 +517,7 @@ def test_the_release_dense_model_places_no_collision_meeting_at_a_finite_width()
     lookups = set(lookup_matrices(graph))
     assert len(lookups) == 3
     assert all(x.law is None and not x.widths and str(x).endswith(x.undetermined) and x.undetermined.startswith(
-        "crossover undetermined: needs a declared joint input/cotangent law") for x in reads)
+        "crossover undetermined: ") for x in reads)
     assert {params[x.tensor] for x in reads if "Gaussian only in the width limit past" in x.undetermined} == lookups
     assert all("token-mixing" in x.undetermined for x in reads if params[x.tensor] not in lookups)
     read = fw.declare(r.derivation, ADAM, p, **SIGN)
@@ -651,7 +651,8 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
 
 def test_a_parameter_with_several_reads_is_undetermined_by_both():
     """A matrix used twice (shared): its step sums both uses' gradients, whose joint law is not declared, so neither
-    use's step-one crossover, side nor drift is derived (`report`), nor installed (`declare`)."""
+    use's step-one crossover, side nor drift is derived (`report`), nor installed (`declare`). The head reads A (A h):
+    not Gaussian given A h at a finite width (`effective_positions._curved`), undetermined too."""
     g = Graph()
     features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
     h = g.linear(g.input("x", features, encoding="dense"), d, "W_in", base_uses=200)
@@ -665,8 +666,9 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
         assert reads[tensor].law is None and reads[tensor].crossover is None and not reads[tensor].widths
     assert reads["W_in"].undetermined is None and reads["W_in"].widths
     laws = {c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found if c.span is not None}
-    assert {c.tensor for c in laws if c.exact} == {"W_in", "head"}
-    assert {c.tensor for c in laws if c.crossover is None} == {"A", "B"}
+    assert {c.tensor for c in laws if c.exact} == {"W_in"}
+    assert {c.tensor for c in laws if c.crossover is None} == {"A", "B", "head"}
+    assert "Gaussian only in the width limit past B" in reads["head"].undetermined
 
 
 def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
@@ -739,7 +741,8 @@ def test_counted_derives_each_reads_p_eff_from_its_structure():
                     assert law.limit and law.span is None and law.bracket == (upper[name], 1.0)
                     assert ISOTROPIC_COTANGENTS in law.stated
                 else:
-                    assert law.bracket == (0.0, 1.0) and not law.bounded and law.conditional.span == (upper[name], 1.0)
+                    assert law.limit is (name != "up") and law.bracket == (0.0, 1.0) and not law.bounded
+                    assert law.conditional.span == (upper[name], 1.0)
 
 
 def test_counted_reads_the_declared_token_law():
@@ -843,23 +846,22 @@ def test_an_id_law_past_a_norm_is_the_width_limits_count():
     assert "is 128, the asymptotic count along the ray" in whys["W"]
 
 
-def test_a_dense_read_past_a_norm_places_no_meeting_at_a_finite_width():
-    """Two independent dense Gaussian rows through an RMSNorm (eps 0) at fan 2, cotangent (1, 1): their covariance
-    count is 2 but the response is 2, the sign law's 2 + 2/pi only as the width limit (quadratures:
-    `test_an_id_law_past_a_norm_is_the_width_limits_count`). So past a norm a dense read's bracket is a limit and a
-    declared count decides nothing; on the raw input both hold at every width."""
+def test_a_declared_or_dense_law_past_a_norm_places_no_meeting_at_a_finite_width():
+    """Two independent Gaussian rows through an RMSNorm (eps 0) at fan 2, cotangent (1, 1): covariance count 2, response
+    2, the sign law's 2 + 2/pi only as the width limit (quadratures: `test_an_id_law_past_a_norm_is_the_width_limits_
+    count`). So past a norm a declared count decides nothing: past a normed lookup (Gaussian in the limit) it is the
+    limit's, past a normed dense input (not Gaussian even there, `Primitive.law`) the sign law is not derived; the dense
+    read's bracket is a limit. On the raw input both hold at every width."""
     from tests.plants.refusals_13 import _dense, _op
-    normed, raw = derive_for(scoped("dense"), ADAM), _dense(None)
-    read = fw.counted(normed)["W"]
+    lookup, dense, raw = derive_for(scoped("norm"), ADAM), derive_for(scoped("dense"), ADAM), _dense(None)
+    read = fw.counted(dense)["W"]
     assert read.limit and read.span is None and read.bracket == (0.0, 1.0)
-    assert not fw.counted(raw)["W"].limit
+    assert not fw.counted(raw)["W"].limit and fw.counted(raw)["W"].span == (0.0, 1.0)
     given = {"W": declared(2.0, "T")}
-    assert "Gaussian only in the width limit past ln" in given["W"].misses(normed.graph, _op(normed, "W"), {})
+    for d, why in ((lookup, "Gaussian only in the width limit past ln"), (dense, "past ln is not Gaussian at init")):
+        assert why in given["W"].misses(d.graph, _op(d, "W"), {})
+        assert why in {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, given, {"damping": 0.0})}["W"]
     assert given["W"].misses(raw.graph, _op(raw, "W"), {}) is None
-    whys = {op.output.name: why for op, _, _, why in fw._laws(normed, ADAM, given, {"damping": 0.0})}
-    assert "Gaussian only in the width limit past ln" in whys["W"]
-    whys = {op.output.name: why for op, _, _, why in fw._laws(normed, ADAM, fw.counted(normed), {"damping": 0.0})}
-    assert "in [1, inf], the asymptotic count along the ray" in whys["W"]
 
 
 def test_a_limit_bracket_reaching_zero_renders_an_infinite_count():
@@ -869,6 +871,76 @@ def test_a_limit_bracket_reaching_zero_renders_an_infinite_count():
     law = replace(declared(2.0, "T"), certified=False, limit=True, bracket=(0.0, 1.0))
     whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, {"W": law}, {"damping": 0.0})}
     assert "in [1, inf], the asymptotic count along the ray" in whys["W"]
+
+
+def _sphere_read(fan: int, uses: int):
+    """ids (4 x ``uses``) -> embed (fan ``fan``) -> RMSNorm (eps 0) -> W -> head, ``uses`` uses per step, derived."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=4 * uses), g.dim("d", width=1, base_size=fan)
+    h = g.norm(g.linear(g.input("ids", vocab), d, "embed", base_uses=uses), "ln", eps=0.0)
+    h = g.linear(h, g.dim("ff", width=1, base_size=4), "W", base_uses=uses)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=uses))
+    return derive_for(g, ADAM)
+
+
+def _sphere_inverse(fan: int, uses: int, draws: int, seed: int) -> tuple[float, float]:
+    """Monte Carlo (mean, standard error) of 1/P_eff = J for ``uses`` rows uniform on the sqrt(fan)-sphere and white
+    cotangents, by A^2 = n[1 + (2/pi)(n - 1)J] over uses (SIGN_LAW's form)."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((draws, uses, fan))
+    x *= np.sqrt(fan) / np.linalg.norm(x, axis=-1, keepdims=True)
+    s = np.sign(np.einsum("mt,mtn->mn", rng.standard_normal((draws, uses)), x))
+    response = (np.einsum("mn,mtn->mt", s, x) ** 2).mean(1)
+    scale = fan * 2 / np.pi * (fan - 1)
+    return (response.mean() - fan) / scale, response.std() / np.sqrt(draws) / scale
+
+
+def _outside(bracket: tuple[float, float], fan: int, uses: int) -> bool:
+    """Whether the Monte Carlo J (`_sphere_inverse`) lies more than 5 standard errors outside ``bracket``."""
+    mean, error = _sphere_inverse(fan, uses, 200_000, seed=0)
+    return mean < bracket[0] - 5 * error or mean > bracket[1] + 5 * error
+
+
+def test_spherical_rows_bracket_the_sign_response_at_fan_two():
+    """Two distinct rows RMS-normalised at fan 2 (on the circle of radius sqrt 2), white cotangents: J = 2 E a^2 - 1, a
+    the first row's cosine to the gradient (P413's identity; quadrature over the cotangent's and the rows' angles),
+    J T = 0.7268 (A^2 = 2.4627), inside the engine's bracket [n/(n + 2), 1]/T = [0.25, 0.5]; the fixed cotangent
+    (1, 1) gives J = 0 (A^2 = 2), outside it, so the bracket needs white cotangents; Gaussian rows give 2 + 2/pi."""
+    from tensor_engine.assumptions import DataLaw
+    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    angle = (np.arange(1000) + 0.5) * 2 * np.pi / 1000
+    phi, theta = angle[:, None], angle[None, :]
+    cosine = (np.cos(phi) + np.sin(phi) * np.cos(theta)) ** 2 / (1 + np.sin(2 * phi) * np.cos(theta))
+    white = 2 * cosine.mean() - 1
+    fixed = 2 * (np.cos(theta / 2) ** 2).mean() - 1
+    assert white * 2 == pytest.approx(0.72676, abs=1e-4) and fixed == pytest.approx(0.0, abs=1e-9)
+    law = fw.counted(_sphere_read(2, 2), DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10),
+                     WHITE_COTANGENTS)["W"]
+    assert law.sphere == 2 and law.span == (0.25, 0.5) and not law.limit and not law.bounded
+    assert law.span[0] < white < law.span[1] and fixed < law.span[0]
+    ends = sorted(fw.SignAction(e.positions).action_sq(2.0) for e in fw.SignAction(law).ends)
+    assert ends[0] < 2 * (1 + 2 / np.pi * white) < ends[1]
+    assert fw.SignAction(declared(2.0, "T")).action_sq(2.0) == pytest.approx(2 + 2 / np.pi)
+
+
+def test_the_spherical_bracket_holds_where_a_wrong_one_is_caught():
+    """At fan 4, T = 4 the Monte Carlo J (rows on the sphere, white cotangents) lies in the engine's bracket; the
+    planted bracket [1/T, (1 + 2/n)/T] (P_eff's bracket misread as J's) is caught by the same check. The bracket holds
+    from the fan-in the read is at (n0 = 4) and decides at damping 0 only; `report` leaves its drift and step open."""
+    from tensor_engine.assumptions import DataLaw
+    from tensor_engine.effective_positions import WHITE_COTANGENTS
+    d = _sphere_read(4, 4)
+    data = DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10)
+    law = fw.counted(d, data, WHITE_COTANGENTS)["W"]
+    assert law.sphere == 4 and law.span == pytest.approx((4 / 6 / 4, 1 / 4))
+    assert not _outside(law.span, 4, 4) and _outside((1 / 4, 1.5 / 4), 4, 4)
+    whys = {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, {"W": law}, {"damping": 0.1})}
+    assert "derived in the sign limit only" in whys["W"]
+    assert {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, {"W": law}, {"damping": 0.0})}["W"] is None
+    assert "moves with the fan-in" in {r.tensor: r for r in fw.report(d, ADAM, {"W": law}, "width", (1, 2),
+                                                                       damping=0.0)}["W"].undetermined
+    limit = fw.counted(d, data)["W"]                    # no white cotangents declared: the width limit's
+    assert limit.limit and limit.sphere is None
 
 
 def test_distinct_ids_through_a_computed_id_map_are_refused():
@@ -890,7 +962,7 @@ def test_an_id_law_needs_one_id_per_use():
     d = derive_for(scoped("heads table"), ADAM)
     for data in (DataLaw(tokens_of="ids", distinct=True), DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids")):
         read = fw.counted(d, data)["W"]
-        assert read.bracket == (0.0, 1.0) and "not one id per use" in read.stated[0].statement
+        assert read.limit and read.bracket == (0.0, 1.0) and "not one id per use" in read.stated[0].statement
     g = Graph()
     d = g.dim("d", width=1, base_size=32)
     e = g.linear(g.input("ids", g.dim("vocab", base_size=64)), d, "embed", base_uses=128)
@@ -952,7 +1024,7 @@ def test_a_member_whose_share_moves_along_the_ray_is_routed_at_a_full_base_expos
     with pytest.raises(DerivationError, match="declared on a routed member"):
         fw.counted(d, DataLaw(concentrated=("up_two",)))
     found = fw.counted(d, DataLaw(targets=(1 / 64,) * 64), cotangents=WHITE_COTANGENTS)
-    assert found["up_two"].bracket == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in (
+    assert found["up_two"].span == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in (
         found["up_two"].stated[0].statement)
     assert found["router_two"].span == (1 / 128, 1.0)
 
@@ -963,7 +1035,7 @@ def test_a_tied_weights_reads_each_take_their_own_share_and_their_joint_step_is_
     undetermined, the tied weight's step summing both reads' gradients."""
     d = _routes(tied=True)
     found = fw.counted(d)
-    assert found["up_all"].span == (1 / 128, 1.0) and found["up_two"].bracket == (0.0, 1.0)
+    assert found["up_all"].span == (1 / 128, 1.0) and found["up_two"].span == (0.0, 1.0)
     whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, found, {"damping": 0.0})
             if op.param.name == "W_up"}
     assert set(whys) == {"up_all", "up_two"} and all("W_up has 2 uses (tied or shared)" in w for w in whys.values())
