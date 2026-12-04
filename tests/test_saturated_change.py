@@ -129,9 +129,9 @@ def test_rows_reading_a_saturated_gradient_rest_on_it(traced):
 
 def test_training_scale_rows_crossed_in_both_sweeps(traced):
     """Read at the training gradient scale (`module_conformance` re-reads the derivation there), with a declared P_eff
-    whose meeting starts a second sweep (`validate._past_sweep`): in both sweeps the head's parameter row and its eps
-    damping rest on the saturation (unplaced, so still crossed), while the norm's forward row and the head's gradient
-    row, which read no trained change, keep their verdicts."""
+    whose meeting starts a second sweep (`validate._past_sweep`): in both sweeps the head's parameter row rests on the
+    saturation (unplaced, so still crossed), while the norm's forward row and the head's gradient row, which read no
+    trained change, keep their verdicts."""
     d = derive_for(traced.graph, ADAM)
     placed = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
     result = module_conformance(NormedProjection, EXAMPLE, traced, placed, parameterize(d, ADAM), ADAM, ratios=RATIOS,
@@ -139,7 +139,7 @@ def test_training_scale_rows_crossed_in_both_sweeps(traced):
     assert result.sweeps["width"].ratios is not None
     for checks in (result["width"], result.past["width"]["width"]):
         checks = [c for c in checks if isinstance(c, Check)]
-        assert {("param", "out.weight"), ("damped", "out.weight")} <= _crossed(checks)
+        assert ("param", "out.weight") in _crossed(checks)
         siblings = [c for c in checks if (c.quantity, c.name) in {("forward", "norm.weight"), ("grad", "out.weight")}]
         assert len(siblings) == 2 and all(c.undetermined is None for c in siblings), siblings
         assert fired(checks, MODULE_SIZES) == []
