@@ -954,8 +954,8 @@ def test_the_spherical_crossing_at_32_uses_is_fan_52_and_leaves_the_slope_open()
     from tensor_engine.effective_positions import WHITE_COTANGENTS
     d = _sphere_read(32, 32)
     law = fw.counted(d, DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10), WHITE_COTANGENTS)["W"]
-    (c,) = (c for found in fw.declare(d, ADAM, {"W": law}, damping=0.0).crossovers.values() for c in found
-            if c.tensor == "W" and c.span is not None and c.axis == "width")
+    (c,) = {c for found in fw.declare(d, ADAM, {"W": law}, damping=0.0).crossovers.values() for c in found
+            if c.tensor == "W" and c.span is not None and c.axis == "width"}       # one crossover, reached by two rows
     low, high = (32 * r for r in c.span)
     assert low == pytest.approx(16 * np.pi - 1, rel=1e-9) and 51 < high < 52 and not c.slope
     assert c.min_ratio(0.1) is None and c.crossed_by(1.0, 4.0, tolerance=0.1)
