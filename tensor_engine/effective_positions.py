@@ -196,10 +196,12 @@ def _lookup(op, zero: frozenset) -> tuple:
 def _fresh(op, zero: frozenset) -> bool:
     """Whether ``op`` reads its parameter's stored entries as a fresh i.i.d. normal draw at init ``zero``: random
     (`differs_at_init`), not in the zero set, not pretrained, no traced non-normal init, no norm ball (the executed
-    lookup clips its rows, `Graph.limit_columns`) and no parameter map (a view may repeat stored entries)."""
-    p = op.param
+    lookup clips its rows, `Graph.limit_columns`), a parameter view (`frontend.ParameterMap`) only a value-preserving
+    permutation of its storage axes (each entry read once)."""
+    p, view = op.param, op.attrs.get("parameter_map")
     return (p is not None and p.name not in zero and p.pretrained is None and p.init_law in (None, "normal")
-            and p.ball is None and "parameter_map" not in op.attrs and differs_at_init(op))
+            and p.ball is None and differs_at_init(op) and (view is None or not view.value_changing and sorted(
+                view.axes, key=lambda a: -1 if a is None else a) == list(range(len(view.storage_shape)))))
 
 
 def _own_coordinates(op, source) -> bool:

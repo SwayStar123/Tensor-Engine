@@ -1005,12 +1005,14 @@ def test_the_spherical_bracket_needs_an_rms_norm_of_the_lookup_at_eps_0_and_a_un
     assert law.limit and not law.sphere
 
 
-@pytest.mark.parametrize("case", ["copied axis", "norm ball"])
+@pytest.mark.parametrize("case", ["copied axis", "norm ball", "repeated view"])
 def test_a_declared_law_needs_each_fan_coordinate_its_own_stored_entry(case):
     """A one-hot row copied along d and read by A over the vocabulary (output (d, d)), W contracting both: d copies of
-    one Gaussian vector; a lookup whose executed rows are clipped into a norm ball (`Graph.limit_columns`): neither
-    is a fresh Gaussian with independent coordinates across W's fan, so a declared P_eff places no meeting
-    (`effective_positions._curved`)."""
+    one Gaussian vector; a lookup whose executed rows are clipped into a norm ball (`Graph.limit_columns`); a
+    parameter view broadcasting one stored axis (`frontend.ParameterMap`, axes (None, 0)): none is a fresh Gaussian
+    with independent coordinates across W's fan, so a declared P_eff places no meeting (`effective_positions._curved`;
+    a transposing view, as the traced release embedding's, is read)."""
+    from tensor_engine.frontend import ParameterMap
     from tensor_engine.norm_ball import NormBall
     g = Graph()
     vocab, d = g.dim("vocab", base_size=4), g.dim("d", width=1, base_size=2)
@@ -1020,7 +1022,11 @@ def test_a_declared_law_needs_each_fan_coordinate_its_own_stored_entry(case):
         over = (d, d)
     else:
         e = g.linear(ids, d, "A", base_uses=2)
-        g.limit_columns(e, NormBall(1.0))
+        if case == "norm ball":
+            g.limit_columns(e, NormBall(1.0))
+        else:
+            e.producer.attrs["parameter_map"] = ParameterMap(0.0, 1.0, lambda w: w, storage_shape=(vocab,),
+                                                             axes=(None, 0))
         over = (d,)
     h = g.linear(e, g.dim("ff", width=1, base_size=4), "W", base_uses=2, over=over)
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=2))
