@@ -269,7 +269,7 @@ def _uncentred_act() -> Graph:
 
 
 def _attended_probabilities() -> Graph:
-    """An attend whose scores and values are softmaxes of fresh maps."""
+    """An attend whose probabilities and values are softmaxes of fresh maps."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)

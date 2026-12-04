@@ -2336,7 +2336,7 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
     op = output.producer
-    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
+    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8, state=lambda assumption: None)
     assert Norm().predict(op, [Moments(2.0, 0.0)], context)[0] == 3.0
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
@@ -2352,7 +2352,7 @@ def test_constant_and_learned_norm_gains_multiply_in_prediction():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
-                              numel=lambda dims: 8)
+                              numel=lambda dims: 8, state=lambda assumption: None)
     assert Norm().predict(output.producer, [Moments(1.0, 0.0)], context)[0] == 6.0
 
 
@@ -2443,7 +2443,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, state=lambda assumption: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
