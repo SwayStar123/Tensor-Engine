@@ -23,7 +23,7 @@ PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 # why a row lost across a first step's crossover, or to an open lr's, is not measured past it
-UNPLACED = "no sign read's meeting is placed: no P_eff is declared for the replica's reads (todo O21)"
+UNPLACED = "no sign read's meeting is placed: no declared P_eff places one (todo O21)"
 UNPLACED_KINDS = {Unresolved.FIRST_STEP_CROSSOVER, Unresolved.UNLOCATED}
 
 

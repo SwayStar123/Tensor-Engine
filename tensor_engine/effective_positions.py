@@ -91,7 +91,7 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
-    """Advisory, like `gaussian`: it places no meeting until its value is declared (`declared(p.value, law)`).
+    """Advisory: places no meeting until its value is declared (`declared(p.value, law)`).
     1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
     ``gram`` (T x T, x x^T / n) and cotangent rows ``cotangents`` (T x m; a row with d'Sd = 0 has a zero gradient and
     does not move: `EffectivePositions.moving`, as P300 normalises by all m rows). ``coordinates``: ``gram`` is the
@@ -150,9 +150,10 @@ def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
 
 
 def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
-    """Advisory (`from_kernels`). P300 (9): 1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt,
-    L = Gamma^1/2 S Gamma^1/2, J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and
-    cotangent covariance Gamma (None: identity)."""
+    """Advisory: places no meeting until its value is declared (`declared(p.value, law)`). P300 (9):
+    1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt, L = Gamma^1/2 S Gamma^1/2,
+    J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and cotangent covariance Gamma
+    (None: identity)."""
     s = np.asarray(gram, dtype=float)
     t_uses = s.shape[0]
     gamma = np.eye(t_uses) if cotangent_covariance is None else np.asarray(cotangent_covariance, dtype=float)

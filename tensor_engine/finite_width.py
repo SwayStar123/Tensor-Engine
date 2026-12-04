@@ -41,6 +41,7 @@ FIRST_STEP_SIGN_LAW = Stated(
     "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
+UNDETERMINED_READS = "undetermined finite-width reads"     # the record naming each undetermined read and why
 UNDECLARED = Stated("P_eff undeclared", "the user declares no P_eff for the read (`effective_positions.declared`, "
                     "`declare`): its step-one sign-coherence crossover is unlocated, so the rows resting on its update "
                     "are undetermined")
@@ -391,7 +392,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
         f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor]))))
-    record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
+    record = Stated(UNDETERMINED_READS, "the declared input's law does not cover these reads, whose "
                     "step-one crossover is undetermined: " + "; ".join(whys))
 
     def read(c):
@@ -512,9 +513,9 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
         return OpenBranchConstants(f"it is not the min of its sign-coherence crossover's two branches along {axis}, "
                                    "the coherent one binding as the fan-in grows")
     low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
-    if math.isinf(high):     # declared, but deciding nothing (uncertified, unbounded, tied): still unlocated
-        return UnlocatedCrossover(f"its step-one crossover along {axis} is undetermined at the declared P_eff: "
-                                  + "; ".join(dict.fromkeys(c.crossover or "" for c in signs if c.crossover)))
+    if math.isinf(high):     # no P_eff given for the read, or one that decides nothing (uncertified, tied)
+        return UnlocatedCrossover(f"its step-one crossover along {axis} is undetermined: " + "; ".join(dict.fromkeys(
+            s.statement for c in signs for s in c.under if s.name == UNDETERMINED_READS)))
 
     def fan(at: float | None) -> float:     # the fan-in over the base's, ``axis`` at ``at`` (None: ``ratios``')
         return math.prod((float(ratios[a]) if a != axis or at is None else at) ** float(count.size.at({a: Fraction(1)}))

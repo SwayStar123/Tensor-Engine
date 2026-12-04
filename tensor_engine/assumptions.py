@@ -1841,7 +1841,7 @@ PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff's declared growth) is not grown with the tokens per step B: grown "
     "with B the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds); P_eff's own B-dependence need not be a power "
-    "(a target mean shared across uses makes it fall with B toward that mean's limit)")
+    "(findings 2026-11-24: a target mean shared across uses makes it fall with B toward that mean's limit)")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(

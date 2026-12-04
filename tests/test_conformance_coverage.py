@@ -893,6 +893,8 @@ def test_an_open_lr_no_declared_p_eff_locates_loses_its_rows_coverage(declaratio
     found = finite_width._decided(given, "down.weight", lr, {"width": 2, "granularity": 1}, "width", "down.weight.lr",
                                   None)
     assert isinstance(found, UnlocatedCrossover), found
+    assert {"raw": "declare its P_eff", "empty": "no input law is declared for it",
+            "uncertified": "uncertified estimate"}[declaration] in str(found), found
     result = module_conformance(_Narrow, example, traced, given, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",), past=True)
     assert not result.past
@@ -922,8 +924,8 @@ def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():
     assert rules["down.weight"].lr_crossovers == (SIGN_UPDATE_COHERENCE.name,)
     assert is_envelope(rules["norm.weight"].lr) and rules["norm.weight"].lr_crossovers == ()
     table = format_table(rules)
-    assert "down.weight: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff" \
-        in table
+    assert "down.weight: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare its " \
+           "P_eff" in table
     assert "norm.weight: its lr's branch depends on the build's sizes, which no declared input decides" in table
 
 
