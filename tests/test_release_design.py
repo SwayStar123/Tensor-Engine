@@ -77,7 +77,8 @@ def test_no_llama_design_certifies_while_its_sign_reads_step_one_law_is_undeterm
 def test_a_gram_concentration_declared_through_the_design_is_refused_by_structure_on_every_llama_read(registered):
     """`--concentrated` declares the dense reads' Gram concentration (`design.declared`), which `trace_arms` carries to
     each sign read's step-one law; on Llama structure refuses it on every read in every arm (their inputs' shared mean
-    undecided, `effective_positions.refused`), so every row stays undetermined until #556 derives P_eff."""
+    undecided, `effective_positions.refused`) and each read's input is past a norm or activation
+    (`effective_positions._curved`), so every row stays undetermined until #556 derives P_eff."""
     from tensor_engine import finite_width
     held = registered["sp"][1]
     dense = tuple(name for name, law in finite_width.counted(held).items()
@@ -92,8 +93,8 @@ def test_a_gram_concentration_declared_through_the_design_is_refused_by_structur
                    for name in dense), arm
     derived = design.trace_arms(ARGS, "llama", WIDTHS, data=data)
     for arm, derivation, _ in design._derivations(derived):
-        assert any("its declared Gram concentration refused by structure" in s.statement
-                   for s in derivation.stated), arm
+        (record,) = (s for s in derivation.stated if s.name == "undetermined finite-width reads")
+        assert all(f"{name}: crossover undetermined: its input" in record.statement for name in dense), arm
     records = design.certificate(derived, WIDTHS, coord.STEPS)
     assert records and all(r["reasons"][0].startswith("law undetermined: a step-one crossover's interval has no "
                                                       "upper end") for r in records)
@@ -102,8 +103,9 @@ def test_a_gram_concentration_declared_through_the_design_is_refused_by_structur
 def test_the_design_traces_block_zero_qkv_read_the_shared_stream_so_distinct_ids_do_not_reach_them(registered):
     """Block 0's Q / K / V in every arm's design trace: with i.i.d. ids (the registered sampler) or distinct ones
     (`DataLaw.distinct`), P_eff >= 1 only, as they read `blocks.stream`, which carries every block's writes, not a
-    lookup of the ids (`effective_positions._lookup`): Gate 1a.1 needs both a distinct-id sampler and a trace whose
-    block 0 reads the embedding alone before their T is derived."""
+    lookup of the ids (`effective_positions._lookup`), and past its norm only as the width limit: Gate 1a.1 needs a
+    distinct-id sampler, a trace whose block 0 reads the embedding through its norm and declared white cotangents
+    before their bracket (`effective_positions._spherical`) applies."""
     from tensor_engine import finite_width
     from tensor_engine.assumptions import DataLaw
     laws = (DataLaw(tokens=(1 / 64,) * 64, tokens_of="tok_ids"), DataLaw(tokens_of="tok_ids", distinct=True))
@@ -111,7 +113,7 @@ def test_the_design_traces_block_zero_qkv_read_the_shared_stream_so_distinct_ids
         for law in laws:
             found = finite_width.counted(held, law)
             for name in (f"blocks.0.mixer.w{k}.weight" for k in "qkv"):
-                assert found[name].span == (0.0, 1.0), (arm, name)
+                assert found[name].limit and found[name].bracket == (0.0, 1.0), (arm, name)     # past its norm
                 assert "no collision law: blocks.stream is a residual stream's" in found[name].stated[0].statement
 
 
