@@ -1,8 +1,7 @@
 """`tensor_engine.observed`: what an eager forward gives the nodes of its module's trace, as the forward uses them."""
 import os
-import threading
-
 import sys
+import threading
 
 import pytest
 import torch
@@ -791,14 +790,14 @@ class _Capsuled(nn.Module):
 def test_a_dlpack_capsule_made_in_the_forward_leaves_every_value_unread(capsule):
     model, x = _Capsuled(), torch.randn(2, 4)
     found = _found(model, x, {"keep"}, ("keep",))
-    model.capsule = capsule
+    model.capsule, tools = capsule, [sys.monitoring.get_tool(i) for i in range(6)]
     with torch.no_grad(), observed(found) as forward:
         model(x)
     if capsule is None:
         assert "keep" in forward.values, forward.unread
     else:
         assert not forward.values and "dlpack" in forward.unread["keep"], forward.unread
-    assert all(sys.monitoring.get_tool(i) is None for i in range(6))     # the watch released
+    assert [sys.monitoring.get_tool(i) for i in range(6)] == tools     # the watch released
 
 
 class _Passed(nn.Module):

@@ -66,10 +66,11 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
     makes) leaves every site unread. So does a module run on another thread, a call raising and its caller going on,
     or the observer's modes off at a hook; a parameter is unread where a call runs under autocast with its cast cache.
   - Assumed: between hooks the forward runs on the observing thread with the modes on, and no memory handed out
-    before it, or through a DLPack capsule C code makes, is written during it. Not told: a write queued on another
-    CUDA stream and synchronised after the comparison; a Python branch taking another path than the trace's with the
-    same shapes and makers, argument lists that flatten the same included (the frontend's graph-equals-model premise
-    covers it).
+    before it, or through a DLPack capsule C code makes (an extension, a `functools.partial` or `map` of the export),
+    is written during it.
+  - Not told: a write queued on another CUDA stream and synchronised after the byte comparison.
+  - Not told: a Python branch making other calls than the trace's with the same shapes and makers, or argument lists
+    that flatten the same. The frontend's graph-equals-model premise covers it: the trace ran the same forward.
   - The observation covers the initial forward only: activation checkpointing recomputes the forward in the backward,
     after the observer closes (`train.py`, the step-0 loop), unobserved.
   - FSDP2 frees and regrows storages in the forward, so a sharded forward reads nothing. Every DeepSeek release run

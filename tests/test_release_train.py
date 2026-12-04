@@ -1,4 +1,5 @@
 import copy
+import gc
 import json
 import math
 import os
@@ -6,6 +7,7 @@ import re
 from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
+from contextlib import nullcontext
 from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
@@ -19,6 +21,7 @@ import numpy as np
 import pytest
 import torch
 import torch.distributed.checkpoint
+from torch.distributed._composable import checkpoint
 from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
 from torch.nn.utils import parametrize
@@ -43,6 +46,7 @@ from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import PREMISE_CHECKS, NotMaximal
 from tensor_engine.errors import DerivationError
+from tensor_engine.observed import observed
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
@@ -219,6 +223,7 @@ def _train_two_processes(root, config, seconds=90):
     if any(process.is_alive() for process in context.processes):
         for process in context.processes:
             process.terminate()
+            process.join()
         pytest.fail(f"{config} on two ranks did not complete within {seconds} seconds")
 
 
@@ -1808,19 +1813,15 @@ def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(
     for observe in (False, True):     # the observer's cost at the release micro-batch
         seconds, peak = _step0_cost(release, torch.device("cuda", 0), observe)
         with capsys.disabled():
-                print(f"step 0, {release.micro_seqs} x {release.seq} tokens, observed={observe}: {seconds:.2f} s, "
+            print(f"step 0, {release.micro_seqs} x {release.seq} tokens, observed={observe}: {seconds:.2f} s, "
                   f"peak {peak / 2**30:.2f} GiB allocated")
 
 
 def _step0_cost(cfg, device, observe):
-    """(seconds, peak bytes: CUDA's allocated, else the process's peak RSS) of one step-0 micro-batch's forward, loss
-    and backward of a fresh ``cfg`` model as `train` runs it (unwrapped), observed and read or not, after one unobserved
-    warm-up of the same."""
-    from contextlib import nullcontext
-    import resource
-    from torch.distributed._composable import checkpoint
-    from tensor_engine.observed import observed
-
+    """(seconds, CUDA peak bytes allocated) of one step-0 micro-batch's forward, loss and backward of a fresh ``cfg``
+    model as `train` runs it (unwrapped), observed and read or not, after one unobserved warm-up of the same."""
+    gc.collect()
+    torch.cuda.empty_cache()
     torch.manual_seed(cfg.seed)
     model = arms.run_model(cfg)
     arms.initialize(cfg, model)
@@ -1842,15 +1843,12 @@ def _step0_cost(cfg, device, observe):
         model.zero_grad(set_to_none=True)
 
     step(False)
-    if device.type == "cuda":
-        torch.cuda.synchronize(device)
-        torch.cuda.reset_peak_memory_stats(device)
+    torch.cuda.synchronize(device)
+    torch.cuda.reset_peak_memory_stats(device)
     start = time.perf_counter()
     step(observe)
-    if device.type == "cuda":
-        torch.cuda.synchronize(device)
-        return time.perf_counter() - start, torch.cuda.max_memory_allocated(device)
-    return time.perf_counter() - start, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    torch.cuda.synchronize(device)
+    return time.perf_counter() - start, torch.cuda.max_memory_allocated(device)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")

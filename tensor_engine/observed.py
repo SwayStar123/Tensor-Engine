@@ -3,7 +3,8 @@ node (a leaf module's, by hooks; an engine function's, patched where autowrap pa
 first consumer. A node is read only as the contract in ``experiments/release/PROTOCOL.md`` ("Premise reads") states:
 an op of the table (`READS`) reads it, through the very object taken or the table's views and one cast (`VIEWS`,
 `CASTS`), unwritten (version counters); the forward's observed calls are the trace's, arguments included; and nothing
-the observer cannot see happens (`EXPOSURES`, DLPack capsules, threads, raised calls, modes off, autocast's cast cache)."""
+the observer cannot see happens (`EXPOSURES`, DLPack capsules, threads, raised calls, modes off, autocast's cast
+cache)."""
 from __future__ import annotations
 
 import functools
@@ -391,7 +392,7 @@ before the copy lands)."""
 READS = {_aten._softmax.default: False, _aten.mul.Tensor: True, _aten.pow.Tensor_Scalar: True}
 """Ops computing on each operand at its own dtype (False) or at their promoted dtype (True), in IEEE arithmetic
 whatever the backend's precision settings (none is a matmul or convolution, which TF32 and BF16 kernels round). Each
-loads every element of its operands into a nonempty result, but a power of 0 (`_Uses._use`)."""
+loads every element of its operands, but an op giving no element or a power of 0 loads none (`_Uses._use`)."""
 TABLE = VIEWS | CASTS | READS.keys()     # functional overloads: none writes an operand
 
 
@@ -571,21 +572,26 @@ class Forward:
 
 _CAPSULES = {id(f): f.__name__ for f in (torch._C._to_dlpack, torch._C._to_dlpack_versioned)}
 """The builtins making a DLPack capsule (`Tensor.__dlpack__` included), by id (a callable may be unhashable): no torch
-function sees them, so their calls are watched (`_capsules`)."""
+function sees them, so their calls from Python code are watched (`_capsules`); C calling them (an extension, a
+``functools.partial`` or ``map`` of one) is not seen."""
 
 
 @contextmanager
 def _capsules(exposed: set) -> Iterator[None]:
     """Adds to ``exposed`` each `_CAPSULES` builtin Python code calls, in any thread, however it is bound."""
-    tool = next((i for i in range(6) if sys.monitoring.get_tool(i) is None), None)
-    if tool is None:
-        raise RuntimeError("no free sys.monitoring tool id to watch for DLPack capsules")
+    for tool in (3, 4):     # the ids sys.monitoring leaves unassigned (debugger, coverage, profiler, optimizer: 0-2, 5)
+        try:
+            sys.monitoring.use_tool_id(tool, "tensor_engine.observed")
+            break
+        except ValueError:
+            continue
+    else:
+        raise RuntimeError("sys.monitoring tool ids 3 and 4 are taken: no watch for DLPack capsules")
 
     def called(code, offset, fn, arg):
         if id(fn) in _CAPSULES:
             exposed.add(_CAPSULES[id(fn)])
 
-    sys.monitoring.use_tool_id(tool, "tensor_engine.observed")
     try:
         sys.monitoring.register_callback(tool, sys.monitoring.events.CALL, called)
         sys.monitoring.set_events(tool, sys.monitoring.events.CALL)
