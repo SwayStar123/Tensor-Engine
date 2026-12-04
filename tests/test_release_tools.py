@@ -903,7 +903,8 @@ def test_coord_refuses_a_selectors_result_at_the_gates_output(tmp_path, capsys):
     assert "'kind': 'selector'}, not this run's {'first_seed': 1, " in capsys.readouterr().err
 
 
-CHECK = {"kind": "check", "passed": None, "steps": 1}    # of the registered widths, on a GPU: a check by its steps alone
+# of the registered widths, on a GPU: a check by its steps alone
+CHECK = {"kind": "check", "passed": None, "steps": 1}
 ANOTHER_RUN = {"model": {"arch": "deepseek"}, "widths": {"widths": [128, 256]}, "steps": {"steps": 2},
                "device": {"device": "cpu"}, "module conformance": {"skip_conformance": True},
                "commit": {"commit": "1" * 40}, "edits": {"edits": "a diff"}}
