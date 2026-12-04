@@ -58,7 +58,9 @@ NOT_CHECKS = {
                                                   "case returns"
     for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
-                                                                         "unconditionally, so no clean case returns"}
+                                                                         "unconditionally, so no clean case returns",
+    "tensor_engine.sde:TrainingScale.checked_ranges": "the stated ranges a side was compared over; "
+                                                      "`torch_bridge.outside_checked` decides"}
 
 H = sde.H
 
@@ -144,7 +146,8 @@ SDE = {
         ({"stationary_response": "bogus"},), ({"axis_ranges": (("batch", 0, 1),)},), ({"duration_exponent": 0.5},),
         ({"mean_noise_ratio": 0},), ({"rho3": -1.0, "innovations": None},), ({"eps_bias": -1.0, "innovations": None},),
         ({"rho3": 1.0},), ({"noise_asserted": True, "mean_noise_ratio": 0.5},),
-        ({"noise_asserted": True, "regime_change": True},), ({"transfer_asserted": True},)]),
+        ({"noise_asserted": True, "regime_change": True},), ({"transfer_asserted": True},),
+        ({"transfer_asserted": True, "mean_noise_ratio": 0.5, "axis_ranges": (("batch", 1, 2),)},)]),
     "tensor_engine.sde:TrainingScale.noise_dominated": guards(
         lambda ratio: TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=ratio), (0.5,),
         [(1,), (2.0,)]),

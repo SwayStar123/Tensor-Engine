@@ -1092,7 +1092,7 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
         if not error and not any(low < high and moves.get(axis) for axis, low, high in scale.axis_ranges):
             mean, error = None, ("filtered first moment: its side is checked at one point only (every range its "
                                  "A/sigma moves along is one point); state the ranges the transfer covers "
-                                 "(`axis_ranges`) or assert the noise side (`TrainingScale.noise_dominated`)")
+                                 "(`axis_ranges`) or assert the noise side (`TrainingScale.noise_dominated`, no ratio)")
     return mean, Stated(FILTERED_DOMINANCE, f"{threshold}; {decided}."), lift, error if reads_side else None
 
 

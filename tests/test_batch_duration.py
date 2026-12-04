@@ -2024,9 +2024,10 @@ UNASSERTED = TrainingScale.noise_dominated(duration_exponent=None)
 
 
 def at_ratio(x, duration_exponent=None, axis="tokens"):
-    """`noise_dominated` at a stated base A/sigma, compared (not asserted) over a sweep of ``axis`` (`swept`): tokens
-    for a ratio below the filter's threshold, batch for one above it."""
-    return swept(TrainingScale.noise_dominated(duration_exponent=duration_exponent, mean_noise_ratio=x), axis)
+    """`noise_dominated` at a stated base A/sigma with the transfer compared (``transfer_asserted`` off) over a sweep
+    of ``axis`` (`swept`): tokens for a ratio below the filter's threshold, batch for one above it."""
+    based = TrainingScale.noise_dominated(duration_exponent=duration_exponent, mean_noise_ratio=x)
+    return swept(replace(based, transfer_asserted=False), axis)
 
 
 REGIME_CASES = [(Orthogonal(), None), (Orthogonal(orthogonaliser="exact_polar"), None),
@@ -2102,7 +2103,7 @@ def test_a_side_checked_at_one_point_states_no_transfer():
     assert point.lr == point.update == Undetermined(
         "transform muon: filtered first moment: its side is checked at one point only (every range its A/sigma moves "
         "along is one point); state the ranges the transfer covers (`axis_ranges`) or assert the noise side "
-        "(`TrainingScale.noise_dominated`)")
+        "(`TrainingScale.noise_dominated`, no ratio)")
 
     def ranged_to(batch, tokens, ratio, gamma=MATCHED):
         return schedule(muon, TrainingScale(weak, axis_ranges=(("batch", 1, batch), ("tokens", 1, tokens)),
@@ -2193,10 +2194,10 @@ def test_lion_at_beta2_zero_reads_its_two_taps():
 
 
 def test_a_stated_ratio_below_one_is_compared_and_an_asserted_one_cannot_be_stated():
-    """`noise_dominated` takes a base A/sigma below 1 (compared, not asserted); a ratio of 1 or more is no noise
-    dominance, and `noise_asserted` with a ratio would assert and state at once."""
+    """`noise_dominated` takes a base A/sigma below 1 (compared at the base, the transfer's side asserted); a ratio
+    of 1 or more is no noise dominance, and `noise_asserted` with a ratio would assert and state at once."""
     stated = TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=0.99)
-    assert not stated.noise_asserted and stated.mean_noise_ratio == 0.99
+    assert not stated.noise_asserted and stated.transfer_asserted and stated.mean_noise_ratio == 0.99
     assert TrainingScale.noise_dominated(duration_exponent=None).noise_asserted
     for ratio in (1, 2.5):
         with pytest.raises(ValueError, match="mean_noise_ratio must be below 1"):

@@ -498,9 +498,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
                  include_provenance: bool = False, base_dims: Mapping[str, int] | None = None,
                  base_betas: tuple[float, float] | None = None) -> dict:
-    """Rules must match the rendering options (``base_betas``: `parameterize`'s). Provenance re-derives each alternative; O(1) constants are omitted, but
-    a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
-    its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
+    """Rules must match the rendering options (``base_betas``: `parameterize`'s). Provenance re-derives each
+    alternative; O(1) constants are omitted, but a unit gauge's base gains (`base_gains`, at the base build's dim sizes
+    ``base_dims``, which it requires) are kept; its op constants, which read a sequence length, are not
+    (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}

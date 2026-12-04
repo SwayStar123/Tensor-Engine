@@ -20,7 +20,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
-from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_bridge import outside_checked, param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
@@ -83,15 +83,27 @@ def _clocked(rule_change: dict | None = None, **change):
                         **call)
 
 
-def _sided(base_betas: tuple[float, float] = (0.9, 0.99), batch: float = 2):
-    """Groups of W_h1 under Lion, its rule derived at base betas (0.9, 0.99) with its side compared over batch in
-    [16, 64], rendered at ``base_betas`` and ``batch`` times the base build's 16."""
+SIDED_BASE = {"batch": 16, "tokens": 4096}
+
+
+@functools.cache
+def _compared():
+    """An MLP and its W_h1 rule under Lion at base betas (0.9, 0.99), its side compared over batch in [16, 64]."""
     graph = mlp(biases=False)
     training = replace(ranged(Mono.of(tokens="-1/2")), mean_noise_ratio=0.5)
-    rule = parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]
+    return graph, parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]
+
+
+def _sided(base_betas: tuple[float, float] = (0.9, 0.99), batch: float = 2):
+    """Groups of `_compared`'s rule, rendered at ``base_betas`` and ``batch`` times the base build's 16."""
+    graph, rule = _compared()
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                         {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=LION, graph=graph,
-                        base_betas=base_betas, base_sizes={"batch": 16, "tokens": 4096})
+                        base_betas=base_betas, base_sizes=SIDED_BASE)
+
+
+def _outside(batch: float = 2, base_sizes=SIDED_BASE):
+    return outside_checked(_compared()[1], base_sizes, {"batch": batch, "tokens": 1})
 
 
 def _coupled(base_weight_decay: float):
@@ -263,6 +275,10 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
+    "tensor_engine.torch_bridge:outside_checked": (
+        Plant(fault=lambda: _outside(8), clean=_outside),
+        Plant(fault=lambda: _outside(base_sizes={"batch": 128, "tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside(base_sizes={"tokens": 4096}), clean=_outside)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (

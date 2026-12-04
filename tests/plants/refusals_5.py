@@ -265,7 +265,8 @@ RULES_DATA = {
         rules_data._validate_base_sizes, ({"width": 8}, {"width"}), (({}, {"width"}), ({"width": -8}, {"width"}))),
     "tensor_engine.rules_data:_load_checked_ranges": guards(
         rules_data._load_checked_ranges, ([["batch", 1, 2]], "c"),
-        (({}, "c"), ([["batch", True, 2]], "c"), ([["batch", 2, 1]], "c"))),
+        (({}, "c"), ([["batch", True, 2]], "c"), ([["batch", 2, 1]], "c"), ([["batch", 1]], "c"),
+         ([["batch", 0, 1]], "c"))),
     "tensor_engine.rules_data:_load_decided": guards(
         rules_data._load_decided, ({"name": "n", "outcome": "derived", "reason": "r"}, "d"),
         (({"name": "n", "outcome": "derived"}, "d"),)),
