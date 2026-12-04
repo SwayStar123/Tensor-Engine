@@ -107,12 +107,13 @@ def test_first_step_rows_crossed(traced):
 
 def test_a_saturation_reaches_only_the_change_rows_on_its_forward_path(traced):
     """The record's scope (`crossover.SATURATED_CHANGE`): the capped change and the change rows it feeds forward, at
-    either gradient scale; no gradient, parameter or forward row, and so no eps sized on one, is crossed by it."""
+    either gradient scale; neither the change rows upstream of it nor any gradient, parameter or forward row."""
     for scale in GradientScale:
         d = derive_for(traced.graph, ADAM, Assumptions(gradient_scale=scale))
         resting = {key for key, cs in d.crossovers.items() if any(c.claim == crossover.SATURATED for c in cs)}
         assert {("delta", "norm.weight"), ("delta", "out.weight")} <= resting, (scale, resting)
         assert {kind for kind, _ in resting} == {"delta"}, (scale, resting)
+        assert not {("delta", "up.weight"), ("delta", "proj.weight")} & resting, (scale, resting)
 
 
 def test_planted_unrecorded_saturation_fails(traced, monkeypatch):

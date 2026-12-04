@@ -701,11 +701,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Decide the rows across a saturation** (`crossover.SATURATED`, findings 2026-12-04): the V4.1 / K3 rows resting
-  on one stay undetermined. Proposed (design pending): read step one in the linear regime, where d(change)/d(lr) at
-  lr -> 0 has no cap, against the uncapped exponent.
-- **Transfer through the first ~100 steps across a saturation** is open: below n_c ∝ 1/η² the first turn grows as
-  √n, past it it is Θ(1) at any base lr (P417). Neither derivation settles it; an empirical question.
+- **Transfer through the first ~100 steps across a saturation** is open: below n_c ∝ 1/η² a fixed normed head's first
+  turn grows as √n, past it its width exponent saturates (its magnitude may still depend on η; P417). Neither
+  derivation settles it; an empirical question.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate

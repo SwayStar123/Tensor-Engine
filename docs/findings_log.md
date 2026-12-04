@@ -10,9 +10,9 @@ An RMSNorm over a fixed 16-wide head behind a fan_in^-1 projection reads an inpu
 its output change grows as n^1/2 until the relative change reaches 1, past n* = σ0² m2 / (c² η0² m1²) (c: the sign
 step's coherence; slope (1 + √(1 + ρ)) / (4 (1 + ρ)), ρ = n / n*; research results derived twice independently,
 not located by the engine), where the norm's cap (`rulelang.Saturate`) holds. The cap is the right limit, so a capped
-change now records an unlocated crossover (`crossover.SATURATED`): rows on it are crossed, never failed
-(`tests/test_saturated_change.py`). Trained regime
-(`experiments/saturated_transient`, 4 seeds, widths 32 .. 2048), measured / predicted slope: lr 1e-2 +0.40/+0.39
+change now records an unlocated crossover (`crossover.SATURATED`): the change rows its forward path reaches are
+crossed, never failed (`tests/test_saturated_change.py`); a gradient or eps row behind it is compared at the capped
+exponent. Trained regime (`experiments/saturated_transient`, 4 seeds, widths 32 .. 2048), measured / predicted slope: lr 1e-2 +0.40/+0.39
 (step 1), +0.07/+0.06 (10), -0.09/-0.03 (30); lr 1e-3 +0.49/+0.49 (1), +0.31/+0.16 (30), -0.25/-0.00 (100). The
 transient lasts until the summed steps outgrow the init, t* ~ √(n*/n) ∝ 1/η0. Same cause: V4.1 `kv_norm`, `c_norm`,
 `kv_global_norm` and routes; K3 MLA `kv_norm`, LatentMoE `moe.norm` and routes.
