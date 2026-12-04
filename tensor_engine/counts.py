@@ -194,21 +194,22 @@ def layout_lead(t) -> tuple | None:
 
 def executed_layout(t, keyed: dict) -> tuple | None:
     """``t``'s executed axes: its layout (`lipschitz.layout_of`), the default (batch, positions, *dims) where it
-    records none. None where they are not known: a default layout that has or may have a key axis (`base.key_axis`,
-    its memo ``keyed``): a contraction's operands lay its scores out."""
+    records none. None where they are not known: a layout that does not place every feature dim (`layout_lead`: an
+    input's, handed on by a producer that changes them), or a default one that has or may have a key axis
+    (`base.key_axis`, its memo ``keyed``): a contraction's operands lay its scores out."""
     from .primitives.base import key_axis
     layout = layout_of(t)
     if layout is not None:
-        return tuple(layout)
+        return None if layout_lead(t) is None else tuple(layout)
     return ("batch", None, *t.dims) if key_axis(t, keyed) is False else None
 
 
 def arrangement(t, keyed: dict) -> tuple | None:
     """``t``'s `executed_layout`, for telling whether tensors lie along the same axes: the example axis, an only
     position axis (the same axis at any count) and each run of feature dims (a kernel's own to read) as
-    placeholders. None where it is not known or does not place every feature dim."""
+    placeholders. None where it is not known."""
     layout = executed_layout(t, keyed)
-    if layout is None or layout_of(t) is not None and layout_lead(t) is None:
+    if layout is None:
         return None
     axes, positions, features = [], [], list(t.dims)
     for entry in layout:

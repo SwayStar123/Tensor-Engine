@@ -1291,9 +1291,18 @@ def test_a_fixed_table_the_graph_proves_beyond_its_input_is_refused_before_any_c
             derive_for(beyond(), SGD)
     for within in (recorded((1,) * 3, width=1), recorded((1, 1, 6), base_size=6)):
         assert TABLE_WITHIN_INPUT not in derive_for(within, SGD).stated
-    # a growing dim has no exact extent; a layout's bare number may be a size the trace saw; no executed layout is
-    # derived for a pairwise tensor: stated, not refused
-    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1),
+    def joined() -> Graph:
+        """A table of the joined extent on a feature concat, whose handed-on layout places its parts' dim."""
+        g = Graph()
+        x, half = g.input("x", g.dim("in"), encoding="dense"), g.dim("half", base_size=4)
+        both = g.concat([g.linear(x, half, "W_a"), g.linear(x, half, "W_b")], (g.dim("both", base_size=8),), "both")
+        h = g.scale(both, Mono(), "tabled")
+        g.loss(g.linear(h, g.dim("out"), "W_out"))
+        h.producer.attrs["table_value"] = torch.ones(1, 1, 8).tolist()
+        return g
+    # a growing dim has no exact extent; a layout's bare number may be a size the trace saw; a layout that does not
+    # place the tensor's own dims, and a pairwise tensor's, are not known: stated, not refused
+    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1), joined(),
                      _thin_attention(scores=_tabled((1,) * 5))):
         assert TABLE_WITHIN_INPUT in derive_for(unproved, SGD).stated
 
