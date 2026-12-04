@@ -2650,7 +2650,7 @@ def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
     """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys, its role read as `attainment.symbols`
     names operands: its forward row; its change row where each change it reads (``dx<name>``, ``mu``) is live; the
     gradient of the input its backward role names (``in<name>:``; every input's without one); its parameter's row.
-    None for an entry naming an absent optional slot (`attainment.input_names`): it is not a term of op's rules. Any
+    Empty for an entry naming an absent optional slot (`attainment.input_names`): it is not a term of op's rules. Any
     other name op lacks raises; a slot name op lacks reads as absent (no kind declares its slots)."""
     direction, out, names = key[1], op.output.name, operand_names(op)
     role = key[4].removeprefix(role_prefix(op))
@@ -2669,7 +2669,8 @@ def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
         return [] if op.param is None else [("param", op.param.name)]
     if direction == "backward":
         return [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
-    assert direction == "delta", key
+    if direction != "delta":
+        raise ValueError(f"entry {key}: no direction {direction!r}")
     return [("delta", out)] if all(_change_live(d, op, names, token) for token in tokens) else []
 
 

@@ -325,8 +325,8 @@ def _entry_rows(role: str, direction: str = "delta") -> list:
 SOLVE = {
     # a positional operand the op lacks is a mistag, not an absent slot; an entry's direction is one of the four
     "tensor_engine.solve:_entry_rows": (
-        Plant(lambda: _entry_rows("dx5"), lambda: _entry_rows("dx0"), raises=ValueError),
-        Plant(lambda: _entry_rows("dx0", "sideways"), lambda: _entry_rows("dx0"), raises=AssertionError)),
+        Plant(lambda: _entry_rows("x5", "forward"), lambda: _entry_rows("x0", "forward"), raises=ValueError),
+        Plant(lambda: _entry_rows("x0", "sideways"), lambda: _entry_rows("x0", "forward"), raises=ValueError)),
     "tensor_engine.solve:_accumulation_checked": (
         Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
               lambda: solve._accumulation_checked(_writes(False), "stream")),

@@ -1115,6 +1115,23 @@ def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation
         assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
 
 
+@pytest.mark.parametrize("reused", [False, True])
+def test_an_ops_readings_are_exported_upstream_unless_discharged_at_the_use(reused):
+    """A linear's `VANISHING_Z_DOT` / `RANDOM_FORWARD_INDEPENDENCE` are discharged at a use whose weight is an
+    independent draw (`measurable.independent_of_weight`): no rule carries them. Reusing that weight on its own output
+    leaves them stated, on every rule reading the second use's rows, the embedding upstream of it included."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln"), d, "W")
+    h = g.linear(h, d, "W2", **({"shared": "W"} if reused else {}))
+    g.loss(g.linear(h, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("embed", "W", "W_out"):
+        for premise in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE):
+            assert (premise in found[name].assumes) is reused, (name, premise.name)
+
+
 def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():
     """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
     premise its change charges."""

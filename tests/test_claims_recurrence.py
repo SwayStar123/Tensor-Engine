@@ -135,6 +135,25 @@ def test_a_named_inputs_readings_sit_on_its_rows():
     assert charged and set(charged) <= set(parameterize(d, ADAM)["W_k"].assumes)
 
 
+def test_every_slot_a_table_role_names_is_one_a_full_op_has():
+    """A slot name in a positivity role (``x_k``, ``dx_beta``, ``dev_k``, ``in_k:``) is one the kind's op with every
+    optional slot present has (`attainment.input_names`): `solve._entry_rows` reads any other slot name as absent, so
+    a misspelt one would sit on no row."""
+    import re
+    from tensor_engine.claims import positivity
+    from tensor_engine.claims.attainment import input_names
+    mixed = Graph()
+    n = mixed.dim("n", width=1)
+    mix = mixed.mix(mixed.input("w", (n,), encoding="dense"), mixed.input("x", (n, mixed.dim("m", width=1)),
+                                                                          encoding="dense"), n, "y").producer
+    full = {"delta_rule": next(o for o in _graph().ops if o.kind == "delta_rule"), "mix": mix}
+    named = {(key[0], name) for key in {*positivity.ATTAINS, *positivity.READINGS}
+             for name in re.findall(r"(?<![A-Za-z])(?:dx|dev|x|in)(_[a-z]+)", key[4])}
+    assert {kind for kind, _ in named} == set(full), named
+    for kind, name in named:
+        assert name in input_names(full[kind]), (kind, name)
+
+
 class _Ctx:
     assumptions = Assumptions()
     channel = "shared"

@@ -208,6 +208,7 @@ SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
               "overlap, fixed sequence": ({"base_size": 1}, True, Mono(), False, None, False),
               "overlap, fixed output count": ({"base_size": 1}, True, Mono.of(seq=1), True, None, False),
               "one slot": ({"base_size": 1}, False, Mono(), False, None, False),
+              "shrinking block": ({"width": -1, "base_size": 8}, False, Mono(), False, None, False),
               "untraced": ({}, False, Mono(), False, None, False)}
 
 
@@ -244,14 +245,14 @@ def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
 
 @pytest.mark.parametrize("case", SLOT_CASES)
 def test_the_pools_spread_premises_are_exported_on_the_rules_reading_its_rows(case):
-    """The weight bound (`SPREAD_POOLING`) is in `Rule.assumes` of every stepped rule reading the pool's rows, W_out's
-    included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
+    """The weight bound (`SPREAD_POOLING`) and the pool's other premise (`PRODUCT_CHANGE_MOMENTS`) are in `Rule.assumes`
+    of every stepped rule reading the pool's rows, W_out's included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
     each, W_out's through its training-scale gradient reading the pooled change."""
-    from tensor_engine.assumptions import SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
     block, overlap, seq, compressed, read, several = SLOT_CASES[case]
     found = parameterize(derive_for(_pool_graph(block, overlap, seq, compressed, read)[0], ADAM), ADAM)
     for name in ("W_h", "W_v", "W_out"):
-        assert SPREAD_POOLING in found[name].assumes, name
+        assert {SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS} <= set(found[name].assumes), name
     for name in ("W_h", "W_v", "W_z", "W_out"):
         assert (SPREAD_POOLING_DERIVATIVE in found[name].assumes) is (several or compressed), name
 
