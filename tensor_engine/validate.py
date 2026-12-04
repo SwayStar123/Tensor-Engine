@@ -2601,7 +2601,7 @@ def _saturation_range(reading: Derivation, axis: str, rows: list, reached: dict,
         return None, None, f"{len(caps)} saturations cross it, past the {MAX_CAPS} whose box's corners are read"
     try:
         corners = [reading.capped_rows(axis, dict(zip(caps, shares)))
-                   for shares in itertools.product(*((Fraction(0), Fraction(c.slope)) for c in caps))]
+                   for shares in itertools.product(*((Fraction(0), c.slope) for c in caps))]
     except DerivationError as error:
         return None, None, f"the saturations' box is not read: {error}"
     if len({frozenset(k for k in rows if corner.get(k) is not None) for corner in corners}) != 1 or all(

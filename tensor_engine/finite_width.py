@@ -24,7 +24,7 @@ from scipy import integrate
 from . import primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
-from .crossover import SATURATED, BaseCount, Crossover
+from .crossover import SATURATED, BaseCount, Crossover, nonlinearly_moved
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
@@ -389,10 +389,14 @@ def unlocated(c: Crossover, d) -> str | None:
     """Why a row measured across ``c`` has no exponent, where ``c`` is a read's step-one crossover that no declared
     P_eff locates (`UNDECLARED`), or a saturation whose cap's slope is not bounded (`Crossover.slope`); else None."""
     if c.claim == SATURATED and c.slope is None:
-        return (f"{c}: its cap's local slope is not bounded: " + (
-            "no parallel share is declared for its input's step (`Assumptions.parallel_share`)"
-            if d.assumptions.parallel_share is None
-            else "its op has no slope law for it (`Primitive.cap_slope`: a floored divisor, a flip probability)"))
+        if d.assumptions.parallel_share is None:
+            why = "no parallel share is declared for its input's step (`Assumptions.parallel_share`)"
+        elif nonlinearly_moved(next(op for op in d.graph.ops if op.output.name == c.tensor), d.assumptions):
+            why = ("a step not linear in its gradient moves its input, whose share along it no declaration bounds (a "
+                   "sign step is not transverse; `crossover.nonlinearly_moved`)")
+        else:
+            why = "its op has no slope law for it (`Primitive.cap_slope`: a floored divisor, a flip probability)"
+        return f"{c}: its cap's local slope is not bounded: {why}"
     if UNDECLARED not in c.under:
         return None
     (param,) = {op.param.name for op in d.graph.ops if op.output.name == c.tensor and op.param is not None}

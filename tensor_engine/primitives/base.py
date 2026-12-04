@@ -570,7 +570,7 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
 
-    def cap_slope(self, op: Op, share: float) -> float | None:
+    def cap_slope(self, op: Op, share: Fraction) -> Fraction | None:
         """The supremum of its capped change's local log-slope above the cap's exponent, a multiple of its uncapped
         term's gap (`crossover.Crossover.slope`), where its input's step has a parallel share at most ``share``
         (`Assumptions.parallel_share`). None: not bounded.

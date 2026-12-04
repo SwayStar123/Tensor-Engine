@@ -8,10 +8,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): a norm
 over a fixed 16-wide head reads an n^-1/2 input a step moves by Θ(1), so its change grows as n^1/2 until its cap binds
 (`crossover.SATURATED`). [capped, uncapped] is no band: a step against the input turns the direction faster than its
-relative change grows. The slope's supremum over parallel shares up to ρ (`crossover.chord_slope`, 1 transverse)
-bounds it, so a moved row is gated only under a declared `Assumptions.parallel_share` on an eps-free norm, its caps
-read jointly; else undetermined, as are all of V4.1's and K3's (eps > 0, routes). No share is derivable for a sign
-step. A branch no cap reaches that departs inside the band passes unseen.
+relative change grows. The slope's supremum over a share up to ρ held across sizes (`crossover.chord_slope`, 1
+transverse) bounds it, so a moved row is gated only under a declared `Assumptions.parallel_share`, on an eps-free norm
+whose input only gradient-linear steps move, its caps read jointly; else undetermined. All of V4.1's and K3's are
+(eps > 0, routes, Adam). A sign step is not transverse even at batch 1, so no share is derived for it. A branch no cap
+reaches that departs inside the band passes unseen.
 
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 

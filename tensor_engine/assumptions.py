@@ -2478,10 +2478,14 @@ class Assumptions:
     steps: the run's optimizer steps T, a fact of the user's run (the traced example is its step's batch and positions,
         `trace`): a Gaussian source's vector queries through T + 1 snapshots, which the trained backward scale's
         certificate counts (`backward_scale`). None: not stated, so no source is certified by its query count.
-    parallel_share: a bound in [0, 1) on the share along its input of every saturating op's input step (`crossover.
-        parallel_share`), which bounds its cap's local slope (`crossover.chord_slope`): a validator's band across the
-        saturation (`validate._saturation_range`). None (default): not declared, so a row a cap moves is
-        undetermined. A stated premise, not derived; no exponent reads it.
+    parallel_share: a bound in [0, 1) on the share along its input of every saturating op's input step, the same at
+        every size (`crossover.parallel_share`), which bounds its cap's local slope (`crossover.chord_slope`): a
+        validator's band across the saturation (`validate._saturation_range`). None (default): not declared, so a row
+        a cap moves is undetermined. A stated premise, not derived; no exponent reads it; refused for an input a step
+        not linear in its gradient moves (`nonlinear_steps`).
+    nonlinear_steps: the trained parameters whose step is not linear in their gradient (`Optimizer.gradient_linear`:
+        Adam's, a sign step, an orthogonalised one), set by `solve.derive_for`; None: not known (`derive` without an
+        optimizer), read as all.
     weight_reads: (parameter, why its executed step reads the weight other than through products) for the trained
         parameters whose optimizer does (a retraction, a trust ratio, L2 coupled into a nonlinear step), set by
         `solve.derive_for` from the optimizer (`backward_scale.weight_read`). None (a bare `derive`): not known for any.
@@ -2516,6 +2520,7 @@ class Assumptions:
     route_margin_exponent: Fraction = field(default=Fraction(1), metadata=UNNAMED)
     steps: int | None = field(default=None, metadata=UNNAMED)
     weight_reads: tuple[tuple[str, str], ...] | None = field(default=None, metadata={"names": "param"})
+    nonlinear_steps: tuple[str, ...] | None = field(default=None, metadata={"names": "param"})
     parallel_share: Fraction | None = field(default=None, metadata=UNNAMED)
 
     def __post_init__(self):

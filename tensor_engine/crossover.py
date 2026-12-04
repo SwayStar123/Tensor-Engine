@@ -19,7 +19,7 @@ from . import certified
 from .assumptions import PREMISE_CHECKS, Stated
 from .errors import DerivationError
 from .exponents import Mono
-from .graph import Dim, Op, Tensor
+from .graph import Dim, Graph, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
 UNIT_CROSSOVER_CONSTANT = Stated(
@@ -97,7 +97,7 @@ class Crossover:
     regime: str = "any"
     span: tuple[float, float] | None = None
     others: tuple[BaseCount, ...] = ()
-    slope: float | None = None
+    slope: Fraction | None = None
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -631,14 +631,21 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
 def parallel_share(share: Fraction) -> Stated:
     """The premise a cap's slope rests on (`chord_slope`, `assumptions.Assumptions.parallel_share`)."""
     return Stated("parallel share", (
-        f"Every saturating op's input u steps by v with |u . v| / (|u| |v|) <= {share}, its divisor has no floor and "
-        f"any gain is uniform (its init, at a first step): the direction turns by a chord of log-slope in (0, "
-        f"{chord_slope(share):.6g}] in the relative change (`chord_slope`). Not derived: neither a batch's summed step "
-        "nor a sign step is transverse (sign(g) . u != 0 under u . g = 0, its share below sqrt(1 - 1/n), not "
-        "width-uniform, and u's step is a sign vector only at batch 1)."))
+        f"Every saturating op's input u steps by v with |u . v| / (|u| |v|) <= {share}, the same share at every size, "
+        f"its divisor has no floor and any gain is uniform (its init, at a first step): the direction turns by a chord "
+        f"of log-slope in (0, {float(chord_slope(share)):.6g}] in the relative change (`chord_slope`). Not derived: "
+        "each example's gradient is transverse, a batch's summed step and upstream steps need not be; refused where a "
+        "step not linear in its gradient moves u (`nonlinearly_moved`)."))
 
 
-def saturated(tensor: str, quantity: str, term, cap, slope: float | None = None,
+def nonlinearly_moved(op: Op, assumptions) -> bool:
+    """Whether a step not linear in its gradient may move ``op``'s inputs (`Assumptions.nonlinear_steps`): their
+    share along the input is then not bounded by a declared one (a sign step is not transverse)."""
+    moving = {o.param.name for o in Graph.upstream_ops(op.inputs) if o.param is not None and o.param.trainable}
+    return bool(moving) and (assumptions.nonlinear_steps is None or bool(moving & set(assumptions.nonlinear_steps)))
+
+
+def saturated(tensor: str, quantity: str, term, cap, slope: Fraction | None = None,
               share: Fraction | None = None) -> list[Crossover]:
     """Per axis on which ``term`` grows faster than ``cap``, the crossover of a change read at ``cap`` (`SATURATED`):
     a min of the two whose meeting is unlocated, its cap's ``slope`` (`Crossover.slope`) resting on the parallel
@@ -652,25 +659,29 @@ def saturated(tensor: str, quantity: str, term, cap, slope: float | None = None,
             for axis in sorted(term.axes | cap.axes) if term.get(axis) > cap.get(axis)]
 
 
-def chord_slope(share: float | Fraction) -> float:
+SLOPE_GRID = Fraction(1, 10**9)     # `chord_slope`'s outward rounding
+
+
+def chord_slope(share: float | Fraction) -> Fraction:
     """The supremum over R > 0 and |p| <= ``share`` < 1 of d log|dy| / d log R, dy the change of the direction u / |u|
     (|u| = 1) under a step R v (|v| = 1, u . v = p): |dy|^2 = 2 (1 - (1 + R p) / D), D = sqrt(1 + 2 R p + R^2), whose
     log-slope (D + 1 + R p) / (2 D^2) is positive and falls to 0 as R grows; transverse (p = 0) at most 1, its value as
     R -> 0. Its p-derivative has the sign of R^2 - 1 - D, so a maximum inside p's range lies on D = R^2 - 1, where the
     slope is (D + 1) / (4 D), largest at the least D, on p = -share: the supremum is the largest of 1 and the slope at
     p = -share's stationary points, the real roots t = (R - share) / s (s^2 = 1 - share^2) of
-    (share (t^2 - 1) - 2 s t)^2 = t^2 (1 + t^2) with R > 0 (a squared root's spurious ones read a slope, no more)."""
+    (share (t^2 - 1) - 2 s t)^2 = t^2 (1 + t^2) with R > 0 (a squared root's spurious ones read a slope, no more),
+    rounded up past `SLOPE_GRID` (stationary, a root's float error moves it to second order)."""
     if not 0 <= share < 1:
         raise ValueError(f"parallel share {share}: in [0, 1) (at 1 the step may cancel its input)")
     share = float(share)
     s = math.sqrt(1 - share * share)
     side = np.poly1d([share, -2 * s, -share])
-    best = 1.0
+    best = Fraction(1)
     for t in (side * side - np.poly1d([1, 0, 1, 0, 0])).roots:
         r = share + s * t.real
         if abs(t.imag) < 1e-9 and r > 0:
             d = math.sqrt(1 - 2 * r * share + r * r)
-            best = max(best, (d + 1 - r * share) / (2 * d * d))
+            best = max(best, Fraction(math.floor((d + 1 - r * share) / (2 * d * d) / SLOPE_GRID) + 2) * SLOPE_GRID)
     return best
 
 
