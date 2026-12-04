@@ -418,7 +418,7 @@ def test_depth_tied_score_table_is_one_parameter_read_by_every_block(optimizer):
 
 
 @pytest.mark.parametrize("kind", ["bias", "offset", "scale", "reshape", "gather", "expand", "concat",
-                                  "concat_queries"])
+                                  "concat_queries", "concat_batch"])
 def test_masked_score_maps_values_and_vjp(kind):
     from tensor_engine.primitives import of
     from tensor_engine.tp.program import LimitModel
@@ -442,7 +442,7 @@ def test_masked_score_maps_values_and_vjp(kind):
     elif kind == "expand":
         output = g.expand(x, (g.dim("copies"), feature), "mapped", new=(0,))
     else:       # joined along the keys, or along the queries (the limit joins the axis the finite run does)
-        axis = {"concat": None, "concat_queries": 1}[kind]
+        axis = {"concat": None, "concat_queries": 1, "concat_batch": 0}[kind]
         output = g.concat([x, x], x.dims, "mapped", along="positions", physical_axis=axis)
     g.loss(output)
     d = derive_for(g, SGD)
@@ -457,6 +457,8 @@ def test_masked_score_maps_values_and_vjp(kind):
     node = Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x", mask)
     inputs = [node] * len(op.inputs)
     mapped = of(op).limit(op, model, inputs, 0, "mapped")
+    if kind.startswith("concat"):         # the output-axis check `LimitModel` applies to a recorded layout
+        assert output.physical_layout is not None and model.act_axes(output) == mapped.axes
     finite_x = values.clone().requires_grad_()
     w = None if op.param is None else model.param(op, 0).value.coef(0).detach().requires_grad_()
     if kind == "scale":

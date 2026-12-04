@@ -4407,12 +4407,18 @@ def _one_position(t) -> bool:
 
 
 def _one_use(op, graph: Graph, readers: int) -> bool:
-    """Whether ``op`` is its parameter's only use (``readers``: the ops reading it) and copies it nowhere: every output
-    dim is one of the parameter's own (a broadcast's copies are fixed or growing counts alike, `Graph._parameter_uses`),
-    and a traced use count (`Graph.base_uses`), where recorded, is one."""
-    p = op.param
-    own = {*p.out_dims, *p.in_dims, *p.group_dims}
-    return readers == 1 and set(op.output.dims) <= own and graph.base_uses.get(op.output.name, 1) == 1
+    """Whether ``op`` is its parameter's only use (``readers``: the ops reading it) and copies it nowhere: each input axis
+    shares a group with a parameter axis (`Primitive.axis_links`; an axis linked to none applies the parameter along
+    it, a fixed or growing count alike, `Graph._parameter_uses`), and a traced use count (`Graph.base_uses`), where
+    recorded, is one. Undeclared links: not certified."""
+    from .primitives import of
+    try:
+        groups = of(op).axis_links(op)
+    except DerivationError:
+        return False
+    indexed = {slot for group in groups if any(s[0] == "param" for s in group) for slot in group}
+    return (readers == 1 and graph.base_uses.get(op.output.name, 1) == 1
+            and all(("in", i, k) in indexed for i, t in enumerate(op.inputs) for k in range(len(t.dims))))
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:

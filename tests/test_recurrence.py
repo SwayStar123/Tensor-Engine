@@ -1149,20 +1149,27 @@ def test_use_sum_noncancellation_is_not_stated_at_one_certified_position():
     assert _use_sum_carriers(_use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (1,)))) == [set()] * 3
 
 
-@pytest.mark.parametrize("uses", ["tied", "fixed copies"])
+@pytest.mark.parametrize("uses", ["tied", "fixed copies", "repeated feature"])
 def test_use_sum_noncancellation_is_stated_at_a_fixed_use_count_above_one(uses):
-    """At one position, a weight used twice (tied) or broadcast over two fixed heads still sums two contributions per
-    example, which can cancel (u and -u / 2): its fixed count is the same `Mono` as one, so only its structure
-    certifies it, and the premise is stated."""
+    """At one position, a weight used twice (tied) or applied along a fixed axis (two heads, or the other copy of its
+    own input dim) still sums two contributions per example, which can cancel (u and -u / 2): its fixed count is the
+    same `Mono` as one, so only its axis links certify one use, and the premise is stated."""
     if uses == "tied":
         g, x = _use_graph((("d", {"width": 1}),), lambda g: (1,))
         h = g.linear(x, x.dims[0], "W_in")
         g.loss(g.linear(g.linear(h, x.dims[0], "W_in2", shared="W_in"), g.dim("out"), "W_out"), CROSS_ENTROPY)
         expected = {"W_in"}
-    else:
+    elif uses == "fixed copies":
         g, x = _use_graph((("heads", {"base_size": 2}), ("d", {"width": 1})), lambda g: (1,))
         _use_mlp(g, x, over=x.dims[-1:])
         expected = {"W_in"}      # W_out contracts the heads
+    else:                        # features (d, d): W_in reads the last d, applied along the first (a dim of its own)
+        g = Graph(seq=Mono.of(seq=1))
+        d = g.dim("d", base_size=2)
+        x = g.input("x", (d, d), encoding="dense")
+        x.layout = ("batch", 1, d, d)
+        _use_mlp(g, x, over=(d,))
+        expected = {"W_in"}
     assert _use_sum_carriers(g) == [expected] * 3
 
 

@@ -457,15 +457,17 @@ class Context:
         if actual != expected:
             raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
 
-    def declared_extent(self, op, axis, expr) -> int | None:
-        """``expr`` at this shape where every count it reads is declared; else None."""
+    def declared_extent(self, op, axis, expr, reference: bool = False) -> int | None:
+        """``expr`` at this shape (``reference``: at the reference build, every ratio 1) where every count it reads is
+        declared; else None."""
         try:
-            return self._declared_extent(op, axis, expr)
+            return self._declared_extent(op, axis, expr, reference)
         except _Undeclared:
             return None
 
-    def _declared_extent(self, op, axis, expr) -> int:
-        """Evaluate a build count. Bare growing axes use a unit reference when none was supplied."""
+    def _declared_extent(self, op, axis, expr, reference: bool = False) -> int:
+        """Evaluate a build count (``reference``: at the reference build). Bare growing axes use a unit reference when
+        none was supplied."""
         graph = op.graph
 
         def check_base(base):
@@ -474,13 +476,13 @@ class Context:
 
         def scaled(scale, base):
             check_base(base)
-            ratios = {axis: self.ratios.get(axis, 1) for axis in scale.axes}
+            ratios = {axis: 1 if reference else self.ratios.get(axis, 1) for axis in scale.axes}
             return scale.count(ratios, 1 if base is None else base)
 
         def leaf(value):
             if isinstance(value, Dim):
                 check_base(self.base_size(value))
-                return self.size(value)
+                return self.base_size(value) if reference else self.size(value)
             if value == "batch" and (self.base_batch is not None or graph.batch.axes & self.ratios.keys()):
                 return scaled(graph.batch, self.base_batch)
             if value is None:
@@ -491,8 +493,8 @@ class Context:
                 base, scale = self.position_extents[value[1:]]
                 check_base(base)
                 if scale is not None:
-                    return self.position_count(value)
-                if all(ratio == 1 for ratio in self.ratios.values()):
+                    return base if reference else self.position_count(value)
+                if reference or all(ratio == 1 for ratio in self.ratios.values()):
                     return base
             raise _Undeclared(f"{op.output.name}: {axis} has no declared reference extent")
 

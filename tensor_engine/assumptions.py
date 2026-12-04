@@ -1548,15 +1548,13 @@ TESTED_USE_NONCANCELLATION = Stated(
 # Stated per parameter by `solve._use_sum_stated`.
 USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "use-sum noncancellation beyond the sample",
-    "A parameter's gradient averaged over its uses per example, a count not certified to be one (positions, "
-    "broadcast copies), fixed or growing, has a coherent part that keeps a fixed fraction of one use's, at the base "
-    "build, along the scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one "
-    "use's, so the uses' sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over "
-    "T uses is a mean of 2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
-    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The mean loss's share "
-    "of the uses' positions (`solve.mean_shares`) scales that coherent part, so it rests on this too. The Z-dot parts "
-    "of summed random backward products: `summed backward noncancellation`. A fixed count is no lower bound: uses "
-    "u and -(1 - 1/n) u average to u / (2n).")
+    "A parameter's gradient averaged over its uses per example (positions, broadcast copies, tied uses), any count not "
+    "certified to be one, fixed or growing (uses u and -(1 - 1/n) u average to u / (2n)), keeps a fixed fraction of "
+    "one use's coherent part (c of `TESTED_USE_NONCANCELLATION`'s split) at the base build, along the scaling axes "
+    "and in training: `rules.param_activation` reads the mean's coherent part as one use's. A premise on the mean, "
+    "not on a nonzero sum. A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. "
+    "The mean loss's share of the uses' positions (`solve.mean_shares`) rests on it too; summed random backward "
+    "products' Z-dot parts: `summed backward noncancellation`.")
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "

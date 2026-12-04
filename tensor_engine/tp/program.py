@@ -54,6 +54,7 @@ import torch.nn.functional as F
 from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import Stated, buffer_law
+from ..counts import is_batch_axis
 from ..crossover import FLOORED_DIVISOR
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
@@ -941,16 +942,16 @@ class LimitModel:
             layout = tensor_or_dims.physical_layout
             if layout is not None:
                 layout = expanded(layout)
-                canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
+                canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and is_batch_axis(layout[0])
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
                     return ("B", "P", *tensor_or_dims.dims)
                 # a pairwise tensor's (batch, queries, keys, *dims), its keys at their own positions (a rectangle's
                 # pooled ones too): the tape's queries and keys
-                if (len(layout) == 3 + len(tensor_or_dims.dims) and layout[0] == "batch"
+                if (len(layout) == 3 + len(tensor_or_dims.dims) and is_batch_axis(layout[0])
                         and laid_out_pairwise(tensor_or_dims) and layout[3:] == tensor_or_dims.dims):
                     return ("B", "P", "K", *tensor_or_dims.dims)
-                return tuple("B" if axis == "batch" else axis if isinstance(axis, Dim) else ("P", index)
+                return tuple("B" if is_batch_axis(axis) else axis if isinstance(axis, Dim) else ("P", index)
                              for index, axis in enumerate(layout))
             dims = tensor_or_dims.dims
         else:

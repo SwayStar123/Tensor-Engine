@@ -1,4 +1,5 @@
 """Executed shape counts, scatter bounds and whole-tensor RMS guards."""
+import itertools
 import math
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ from tensor_engine.counts import Positions, position_counts
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives import of
-from tensor_engine.primitives.reshape import effective_selection
+from tensor_engine.primitives.reshape import _empty_below, effective_selection
 from tensor_engine.primitives.base import visible_keys
 from tensor_engine.rulelang.lean import dispatch
 from tensor_engine.torch_ops import indexed_bias
@@ -340,9 +341,12 @@ def test_a_position_slice_empty_only_at_small_extents_derives_and_the_executor_r
             model = GraphModel(graph, None, {}, shape)
             assert model.execute(op, [torch.ones(1, n, 3)], 0).shape == (1, len(range(n)[index]), 3)
             continue
-        with pytest.raises(ValueError, match="keeps no entries at the build's extent"):
+        with pytest.raises(ValueError, match=f"keeps no entries at the reference's extent {n}"):
             GraphModel(graph, None, {}, shape)
-    with pytest.raises(ValueError, match="keeps no entries at the build's extent 1"):   # none given: the unit one
+        scaled = Shape({"d": 3}, {"width": 4}, {}, base_seq=n)     # its build's extent 4n keeps entries
+        with pytest.raises(ValueError, match=f"keeps no entries at the reference's extent {n}"):
+            GraphModel(graph, None, {}, scaled)
+    with pytest.raises(ValueError, match="keeps no entries at the reference's extent 1"):   # none given: the unit one
         GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}))
     selection = effective_selection(op)
     assert selection is not None and selection.input == selection.output == Mono.of(width=1) + d.size
@@ -358,6 +362,20 @@ def test_a_position_slice_empty_only_at_small_extents_derives_and_the_executor_r
     e = empty.dim("d", base_size=3)
     never = empty.slice(empty.input("x", e, encoding="dense"), (e,), "never", position_index=(1, slice(3, 2))).producer
     _assert_selection_rms_undetermined(empty, never)
+
+
+def test_slice_emptiness_below_its_settled_extent_matches_every_extent():
+    """`_empty_below` reads only the breaks where n passes |start| or |stop|: it agrees with every extent below the
+    settled one, and a far stop (`[:10**9]`, an entry kept at every extent) costs no scan."""
+    values = [None, *range(-6, 7)]
+    for start, stop, step in itertools.product(values, values, (None, 1, 2, 3, -1, -2)):
+        index = slice(start, stop, step)
+        settled = 1 + abs(start or 0) + abs(stop or 0)
+        assert _empty_below(index, settled) == any(not range(n)[index] for n in range(1, settled)), index
+    graph = Graph(seq=Mono.of(width=1))
+    d = graph.dim("d", base_size=3)
+    far = graph.slice(graph.input("x", d, encoding="dense"), (d,), "far", position_index=(1, slice(None, 10**9)))
+    assert not effective_selection(far.producer).may_empty
 
 
 def _trained_slice(index, base) -> Graph:
