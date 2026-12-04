@@ -512,7 +512,7 @@ FRONTEND = {
     "reject_runtime_masks": (ATTENTION, [
         _net(_attend(lambda m, x: x[:, None, :, :1] > 0), _projections)]),
     "require_supported_causal_rows": (CAUSAL_ATTENTION, [functools.partial(
-        _corrupt, "require_supported_causal_rows", lambda builder, n, queries, keys: (n, queries, (0,) * len(keys)),
+        _corrupt, "require_supported_causal_rows", lambda builder, n, keys, extents: (n, (0,) * len(keys), extents),
         CAUSAL_ATTENTION)]),
     "multihead_attention": (_mha(), [
         _mha(lambda m, x: m.mha(x, key=x, value=x, need_weights=False)[0]),
