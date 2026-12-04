@@ -343,6 +343,13 @@ NORMALIZER_EPS = Stated(
     "up to eps / S, which the exponents do not see",
     consequence=("route_normalizer",))
 
+TYPICAL_ROUTE_WEIGHTS = Stated(
+    "route weights at a typical value",
+    "a route's init moments read each selected weight at a typical value: normalised 1 / k (s / (k s + eps) with eps, "
+    "s the scores' RMS), unnormalised the scores' RMS. Normalised eps-free weights sum to 1, so E sum w^2 >= 1 / k: a "
+    "lower bound, exact for one member or equal selected scores; the top k's mean square differs from all scores' "
+    "(larger for positive scores), so an unnormalised reading has no derived direction")
+
 SELECTION_BIAS = Stated(
     "selection bias",
     "a route selecting on s + b (b a balancing bias without gradient, a buffer loaded from each target) reads its flip "
@@ -714,9 +721,11 @@ class Route(Primitive):
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
         k = executed_k(op, ctx)
-        # spread weights: normalised ~1/k each (uniform: the stated assumption; s / (k s + eps) over an eps),
-        # unnormalised ~ the scores' RMS
+        # spread weights: normalised ~1/k each (s / (k s + eps) over an eps), unnormalised ~ the scores' RMS
+        # (`TYPICAL_ROUTE_WEIGHTS`)
         eps = op.attrs["eps"]
+        if not (op.attrs["normalize"] and k == 1 and not eps):      # one normalised weight is 1
+            ctx.state(TYPICAL_ROUTE_WEIGHTS)
         weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
         y = executed_scale(op, ctx) * weights * v, rho
         # zero-mean values keep a zero mean under weights independent of them (a dependent pair: `dependence`), and
