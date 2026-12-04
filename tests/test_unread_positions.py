@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, solve, trace, validate
+from tensor_engine import ADAM, derive_for, parameterize, solve, trace
 from tensor_engine.assumptions import EPS_DAMPED_ONSET
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
 from tensor_engine.primitives.keymask import keymask
@@ -446,12 +446,11 @@ class PooledKeys(nn.Module):
 @pytest.mark.parametrize("planted", [False, True])
 def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(planted, monkeypatch):
     """No read of gain is placed, so its lower bound is zero and leaves its gradient unknown below its other readings:
-    eps is sized at the smallest of those, and the rendered rule states it may still damp (`solve.unreached`); the
+    eps is sized at the smallest of those, and the rendered rule states it may still damp (`solve.bounds_nothing`); the
     executed damped row passes. Planted, the zero bound sizes nothing, eps falls back to the trained reading and the
     damped row fails."""
     if planted:
-        for module in (solve, validate):
-            monkeypatch.setattr(module, "unreached", lambda reading: False)
+        monkeypatch.setattr(solve, "bounds_nothing", lambda reading: False)
     tokens = lambda m: (torch.randint(0, 64, (2, 8)),)       # noqa: E731
     traced = trace(PooledKeys, tokens, None, {"idx": "BT"}, axes={"width": (32, 64)})
     derivation = derive_for(traced.graph, ADAM)

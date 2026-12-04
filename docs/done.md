@@ -2292,5 +2292,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **mHC and collapse eps along width (2026-12-04).** The mixing keeps its eps; a gradient that is a cancellation's
   remainder states `CANCELLATION_RESOLUTION`, and validate predicts its first update and damped row in the damped
-  regime. A lower bound reaching none sizes nothing (`solve.unreached`): `enc_collapse.fn.weight`'s eps is n^-1.
+  regime. A lower bound reaching none sizes nothing (`solve.bounds_nothing`): `enc_collapse.fn.weight`'s eps is n^-1.
   Planted-fault conformance tests for both (findings 2026-12-04).

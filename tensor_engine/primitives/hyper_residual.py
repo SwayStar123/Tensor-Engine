@@ -298,8 +298,10 @@ class HyperResidual(Primitive):
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
         common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
-        cotangent = g if sym.leaks else c
-        cen[0][axis] = grads[0] if sym.leaks else None if c is None else rules.backward(op, xs, c, p, factor, a)[0]
+        if sym.leaks:
+            cotangent, cen[0][axis] = g, grads[0]
+        else:
+            cotangent, cen[0][axis] = c, None if c is None else rules.backward(op, xs, c, p, factor, a)[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None or cotangent is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=cotangent, count=count, mean=dev + common, noise=dev, factor=ONE))

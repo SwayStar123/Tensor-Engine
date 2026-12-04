@@ -311,7 +311,7 @@ class ParamResult:
     # bound its eps reads (None: none placed)
     unproven: bool = False
     proven_grad: Mono | Envelope | None = None
-    # where its gradient is a cancellation's remainder (`_remainders`), its gauge-free part (None: exactly zero)
+    # where its gradient moves in a pass reading no gauge leak (`_remainders`), its gradient there (None: exactly zero)
     cancels: bool = False
     remainder: Mono | Envelope | None = None
     # where its stream blocks' layers read it differently, the representative layer's gradient, then each differing
@@ -3637,7 +3637,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         r = d.params[name]
         # a lower bound reaching none (no read placed) bounds nothing: the gradient is unknown below the other
         # readings (`size_eps` states it may still damp)
-        readings = [reading.gradient for reading in found[name] if not unreached(reading)]
+        readings = [reading.gradient for reading in found[name] if not bounds_nothing(reading)]
         size = r.eps_gradient or r.grad
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
@@ -3657,7 +3657,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     return sizes, ReadRegimes(regimes), found
 
 
-def unreached(reading: EpsReading) -> bool:
+def bounds_nothing(reading: EpsReading) -> bool:
     """A lower bound (`_proven_grads`) of zero: no read placed, so it sizes nothing."""
     return reading.proven and reading.gradient is None
 
@@ -3687,13 +3687,13 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
-            if _below_resolution(size, [at.params[name] for at in (d, other)
-                                        if isinstance(at, Derivation) and name in at.params]):
+            if any(below_resolution(size, at.params[name]) for at in (d, other)
+                   if isinstance(at, Derivation) and name in at.params):
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (CANCELLATION_RESOLUTION,)))
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-    found = [name for name, size in sizes.items() if size is None or any(map(unreached, read[2][name]))]
+    found = [name for name, size in sizes.items() if size is None or any(map(bounds_nothing, read[2][name]))]
     if not found:
         return found
     from .onset import orders     # cycle: onset imports solve
@@ -3708,9 +3708,10 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         for step in (*run.grad, *run.lower.grad))]
 
 
-def _below_resolution(eps: Mono | Envelope, results: list[ParamResult]) -> bool:
-    """Whether some reading of a cancellation's remainder (`ParamResult.remainder`) lies below ``eps`` somewhere."""
-    return any(r.cancels and (r.remainder is None or not eps.le(r.remainder)) for r in results)
+def below_resolution(eps: Mono | Envelope, r: ParamResult) -> bool:
+    """Whether ``r``'s gradient is a cancellation's remainder (`ParamResult.remainder`) that the gradient ``eps`` is
+    sized at is not at or below on every ray (`CANCELLATION_RESOLUTION`)."""
+    return r.cancels and (r.remainder is None or not eps.le(r.remainder))
 
 
 def _at_other_scale(d: Derivation) -> Derivation | DerivationError:

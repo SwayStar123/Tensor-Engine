@@ -80,8 +80,8 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, ParamResult, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, ParamResult, below_resolution, derive_for, eps_params,
+                    evaluate_resolved, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2166,9 +2166,17 @@ def _reading_label(reading: EpsReading) -> str:
 
 
 def cancelled(d: Derivation, grads: Derivation, name: str) -> ParamResult | None:
-    """``name``'s result whose gradient is a cancellation's remainder (`ParamResult.remainder`), at the gradient scale
-    compared, else ``d``'s; None where neither reads one."""
-    return next((at.params[name] for at in (grads, d) if name in at.params and at.params[name].cancels), None)
+    """Where ``name`` states `CANCELLATION_RESOLUTION`, its result whose remainder its eps sits above
+    (`solve.below_resolution`): at the gradient scale compared, else ``d``'s; None where it does not state it."""
+    if CANCELLATION_RESOLUTION not in d.param_stated.get(name, ()):
+        return None
+    sized = d.params[name].eps_gradient or d.params[name].grad
+    found = next((at.params[name] for at in (grads, d) if name in at.params
+                  and below_resolution(sized, at.params[name])), None)
+    if found is None:
+        raise ValueError(f"{name} states {CANCELLATION_RESOLUTION.name}, but no gradient scale compared reads its "
+                         "remainder below its eps")
+    return found
 
 
 def damped_bounds(d: Derivation, grads: Derivation, optimizer, rules, names, executed: Executed, axis,
@@ -2188,7 +2196,7 @@ def damped_bounds(d: Derivation, grads: Derivation, optimizer, rules, names, exe
 
         def at(gradient) -> float:
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rules[name].multiplier), axis, ratios)
-        if CANCELLATION_RESOLUTION in d.param_stated.get(name, ()) and (c := cancelled(d, grads, name)) is not None:
+        if (c := cancelled(d, grads, name)) is not None:
             floor = None if c.remainder is None else optimizer.eps(replace(r, eps_gradient=c.remainder),
                                                                    rules[name].multiplier)
             found[name] = (Bound(UPPER, f"eps sits at or above the resolution of its cancelled gradient, whose "
@@ -2417,7 +2425,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             checks.append(undetermined(f"not derived for this run: {'; '.join(off)}"))
             continue
         if (quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER
-                and getattr(damped_rows[name][0], "stated", None) is not CANCELLATION_RESOLUTION):
+                and (damped_rows[name][0] is None or damped_rows[name][0].stated is not CANCELLATION_RESOLUTION)):
             reasons = unattained_reasons(grads, name)
             checks.append(undetermined(
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
@@ -3552,28 +3560,28 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
         eps, ceiling = optimizer.eps(r, alpha), None
-        resolved = (cancelled(d, grads, name) if CANCELLATION_RESOLUTION in d.param_stated.get(name, ()) else None)
+        damping = optimizer.below_damping_degree(r.param, r.geometry)
+        resolved = cancelled(d, grads, name) if damping is not None else None
         if resolved is not None and not isinstance(u, Undetermined):
             if rate:
                 why.append("its step reads its gradient, measured here as a cancellation's remainder, not as the "
                            "gradient its param row compares")
-            # below its eps the step is damped (`calculus.Optimizer.below_damping_degree`): at the residue ~u g1 its
-            # gradient's rounding leaves, and at the remainder; the step lies between them
-            damping, sized = optimizer.below_damping_degree(r.param, r.geometry), r.eps_gradient or r.grad
             side = None if executed_lr is None else executed_lr.side
-
-            def damped(g):
-                return first_update(d, name, optimizer, alpha, g.max(sized), side) + (g - g.max(sized)) * damping
-            residue = damped(g1)
-            if resolved.remainder is None:
+            # the step at the residue ~u g1 its gradient's rounding leaves, and at the remainder: it lies between them
+            residue, at_remainder = (None if g is None else _damped_update(d, name, optimizer, alpha, g, side, damping)
+                                     for g in (g1, resolved.remainder))
+            if isinstance(residue, Undetermined) or isinstance(at_remainder, Undetermined):
+                why.append(f"its damped first step is {residue if isinstance(residue, Undetermined) else at_remainder}")
+            elif at_remainder is None:
                 u, bound = residue, Bound(UPPER, "its gradient cancels exactly: the step is its rounding residue's, "
                                                  "damped by eps", CANCELLATION_RESOLUTION)
             else:
-                u, ceiling = damped(resolved.remainder), engine_slope(residue, axis, ratios)
+                u, ceiling = at_remainder, engine_slope(residue, axis, ratios)
                 bound = Bound(LOWER, f"eps damps its gradient's remainder {resolved.remainder}; its rounding residue "
                                      f"~u {g1} lifts the step", CANCELLATION_RESOLUTION)
-        elif is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
-                               > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
+        if resolved is None and is_mono(eps) and (
+                engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
+                > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
             bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the step "
                                  "falls below its undamped size")
         # each retraction bounds the displacement pointwise, at every ratio; its slope bound, like the convex one's, rests
@@ -3609,6 +3617,13 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                          stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling))
     return out
+
+
+def _damped_update(d: Derivation, name: str, optimizer, alpha, gradient, side, damping) -> Mono | Undetermined:
+    """`first_update` at ``gradient``, damped below the gradient its eps is sized at (`onset._step_order`)."""
+    sized = d.params[name].eps_gradient or d.params[name].grad
+    step = first_update(d, name, optimizer, alpha, gradient.max(sized), side)
+    return step if isinstance(step, Undetermined) else step + (gradient - gradient.max(sized)) * damping
 
 
 def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float, ...] | None:

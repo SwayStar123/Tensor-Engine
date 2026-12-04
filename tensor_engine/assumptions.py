@@ -1118,11 +1118,10 @@ EXACT_CANCELLATION = Stated(
 
 CANCELLATION_RESOLUTION = Stated(
     "cancellation resolution",
-    "A gradient that is a cancellation's remainder R (`solve._remainders`: the gauge parts a primitive's sums cancel "
-    "left out) is computed in floats as R plus a residue ~u U, U its un-cancelled reading, so it is resolved only "
-    "above u U. Its eps is sized at U, at or above that resolution: the step on R is damped (R / eps), fading with "
-    "width, and an exactly zero R steps only its residue, damped the same. The derived update of R is not reached; "
-    "a backward that keeps the remainder (model code) would reach it.")
+    "A gradient that is a cancellation's remainder R (`solve._remainders`) is computed in floats as R plus a residue "
+    "~u U (U its un-cancelled reading), and its eps sits above R: the step on R is damped, fading with width, between "
+    "R's and the residue's (an exactly zero R steps its residue alone). The gauge leaks R leaves out (a sum's defect) "
+    "are read as no larger than the residue. A backward that keeps R (model code) would reach its derived update.")
 
 CROSS_ENTROPY_SHIFT = Stated(
     "shift-invariant loss",

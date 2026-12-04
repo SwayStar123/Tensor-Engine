@@ -20,8 +20,7 @@ import torch.nn.functional as F
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules,
-                           validate)
+from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules, solve
 from tensor_engine.assumptions import CANCELLATION_RESOLUTION
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
@@ -878,18 +877,18 @@ def _leak_free(monkeypatch):
 @pytest.mark.parametrize("plant, name, low", [(None, None, None),
                                               ("unresolved", ASYMMETRIC, True), ("below resolution", COPIES, False)])
 def test_a_cancelled_mixing_gradient_steps_damped_at_eps_above_its_resolution(plant, name, low, monkeypatch):
-    """A mixing's gradient is the remainder R ~ n^-3/2 of a cancellation of U ~ n^-1/2 gauge parts, so floats resolve
-    it only above u U. Its eps sits at U (`CANCELLATION_RESOLUTION`, on the rendered rule) and the first update is
-    predicted damped, between R / eps and the residue's. Planted: without that prediction the asymmetric mixing's
-    update falls below it; with eps sized at R the exact copies' residue (R = 0 there) steps far above it."""
+    """A mixing's gradient is the remainder R ~ n^-3/2 of a cancellation of U ~ n^-1/2 gauge parts, resolved in floats
+    only above u U. Its eps sits at U (`CANCELLATION_RESOLUTION`, on the rendered rule) and the first update is
+    predicted damped, between R's and the residue's. Planted: unstated, the asymmetric mixing's update falls below the
+    undamped prediction; with eps sized at R, the exact copies' residue (R = 0 there) steps far above it."""
     if plant == "unresolved":
-        monkeypatch.setattr(validate, "cancelled", lambda d, grads, name: None)
+        monkeypatch.setattr(solve, "below_resolution", lambda eps, r: False)
     elif plant == "below resolution":
         _leak_free(monkeypatch)
     traced = traced_mhc()
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    assert all((CANCELLATION_RESOLUTION in rules[n].assumes) == (plant != "below resolution")
+    assert all((CANCELLATION_RESOLUTION in rules[n].assumes) == (plant is None)
                for n in (ASYMMETRIC, COPIES))
     checks = module_conformance(lambda width, depth: MHC(width, depth), TOKENS, traced, derivation, rules, ADAM,
                                 seeds=8, allow_unobservable=True, axes=("width",),
