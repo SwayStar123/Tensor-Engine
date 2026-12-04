@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from typing import NamedTuple
 
 from .bound_types import Lowered
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
@@ -128,6 +129,12 @@ class Desideratum:
         return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
 
 
+class Structure(NamedTuple):
+    """`DesiderataReport.structure`: a derivation's `reads` and `exempt`."""
+    reads: tuple
+    exempt: tuple
+
+
 class DesiderataReport:
     """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_builder`,
     `desiderata_built`, `memo` are declared there): what the derivation says about the desiderata."""
@@ -162,7 +169,7 @@ class DesiderataReport:
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
         """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
         result = {}
-        for read in self.structure()[0]:
+        for read in self.structure().reads:
             ray = _vanishing_ray(read.scale(self))
             attained = read.attained_scale(self)
             result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
@@ -173,7 +180,7 @@ class DesiderataReport:
 
     def _nondegenerate_violations(self) -> dict[Read, Mono]:
         """Enforced reads lacking an attained Theta(1) alternative."""
-        return {read: scale for read in self.structure()[0] if read.enforced
+        return {read: scale for read in self.structure().reads if read.enforced
                 and (scale := read.attained_scale(self)) is not None and _vanishing_ray(scale) is not None}
 
     def degenerate(self) -> dict[Read, Mono]:
@@ -196,16 +203,16 @@ class DesiderataReport:
                 f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"
                 for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
 
-    def structure(self) -> tuple:
-        """(`reads`, `exempt`): the solve's, or where the derivation was built by `evaluate` read off the graph, once
-        (`Memo.structure`)."""
+    def structure(self) -> Structure:
+        """Its `reads` and `exempt`, or where it holds none (an evaluation `solve.evaluate` did not return) those read
+        off the graph, once (`Memo.structure`)."""
         if self.reads is not None and self.exempt is not None:
-            return self.reads, self.exempt
+            return Structure(self.reads, self.exempt)
         if self.memo.structure is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
             built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
-            self.memo.structure = built.reads, built.exempt
+            self.memo.structure = Structure(built.reads, built.exempt)
         return self.memo.structure
 
     def unmet(self) -> dict[str, dict]:
@@ -214,7 +221,7 @@ class DesiderataReport:
         ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
-        exempt = self.structure()[1]
+        exempt = self.structure().exempt
         found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}

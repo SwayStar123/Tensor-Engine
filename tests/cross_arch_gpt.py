@@ -38,7 +38,7 @@ def build_gpt_setup(latent: bool) -> bytes:
     graph = _gpt(1, latent=latent)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    # Materialize the local builder's result: a closure does not pickle (nor does a derivation's memo: `solve.Memo`).
+    # Materialize the local builder's result: a closure does not pickle (the memo pickles empty: `solve.Memo`).
     derivation = replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None)
     return pickle.dumps((graph, derivation, rules))
 

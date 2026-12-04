@@ -66,7 +66,7 @@ def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(
     assert row["undetermined"] and row["reported"] is False and row["passed"] is False
     bare = replace(sp, delta={k: v for k, v in sp.delta.items() if k != key[1]},
                    unsound={k: v for k, v in sp.unsound.items() if k != key})
-    bare.memo.reach.update(sp.memo.reach)       # its rows are no sweep's: the reach stays sp's
+    bare.memo.reach.update(sp.memo.reach)       # its rows are no sweep's (a probe refuses them): sp's reach
     row = _criteria("sp", bare)[key]
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["reported"] is False
 

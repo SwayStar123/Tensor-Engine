@@ -1,7 +1,7 @@
 """`EPS_DAMPED_ONSET`: a damped step's eps sized at the smallest reading of its run (`solve.size_eps`), so nothing is
 stated, and its fallback where a reading is refused, does not settle or is exactly zero."""
 import copy
-from dataclasses import replace
+from dataclasses import fields, replace
 
 import pytest
 
@@ -233,6 +233,22 @@ def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():
     stepped = derive(transformer(), optimizer=ADAM)
     eps_gradients = [{n: r.eps_gradient for n, r in d.params.items()} for d in (stepped, sized)]
     assert eps_gradients[0] == eps_gradients[1] and stated(stepped) == stated(sized)
+
+
+def test_sizing_eps_for_another_optimizer_writes_nothing_of_the_derivation(monkeypatch):
+    """`solve.eps_sized_for` sizes a copy: the crossover the other reading's gradient rule lists for a parameter
+    (planted) lands on the copy alone, every field of the derivation as it was (a shallow copy shares the
+    ``crossovers`` `size_eps` writes)."""
+    d = derive_for(transformer(), ADAM)
+    name = solve.eps_params(d, SOAP)[0]
+    other = solve._at_other_scale(d)
+    claim = next(c for found in d.crossovers.values() for c in found)
+    planted = replace(other, crossovers={**other.crossovers, ("param", name): (claim,)})
+    monkeypatch.setattr(solve, "_at_other_scale", lambda d: planted)
+    before = solve._own_copy(d)
+    assert claim in solve.eps_sized_for(d, SOAP).crossovers["param", name]
+    assert [field.name for field in fields(d)
+            if field.init and getattr(d, field.name) != getattr(before, field.name)] == []
 
 
 def test_a_copied_derivation_keeps_the_sizes_of_its_own_optimizer():
