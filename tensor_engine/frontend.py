@@ -1577,8 +1577,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                                 "base build, fails here") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
-    traced_carried, carried, traced_links, numeric_depths, reshaped = {}, {}, {}, {}, set()
-    base_shapes = _site_shapes(gms[0], records[0], block_of)
+    traced_carried, carried, traced_links, numeric_depths, deeper_sites = {}, {}, {}, {}, {}
+    base_sites = _site_shapes(gms[0], records[0], block_of)
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
             inputs = example(built[a])
@@ -1588,8 +1588,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             numeric_depths.setdefault(key, {})[a] = exponent
         traced_carried |= stream_positions(gm.graph.nodes, block_of)
         traced_links |= links(entries(gm, block_of))
-        if _shapes_changed(base_shapes, _site_shapes(gm, _canonical(gm, built[a], inputs), block_of)):
-            reshaped.add(a)
+        deeper_sites[a] = _site_shapes(gm, _canonical(gm, built[a], inputs), block_of)
         carried |= stream_positions(gm.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
                     outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets,
@@ -1644,6 +1643,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
     builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
     declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `assumptions.structural_depth`
+    reshaped = {a for a, sites in deeper_sites.items() if _positions_changed(base_sites, sites, builder.values)}
     builder.g.extent_axes = (frozenset(base) | declared) - reshaped | RUN_AXES
     builder.result.build_with_keywords = build_with_keywords
     if check:
@@ -1802,19 +1802,32 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
     return gm, _canonical(gm, model, inputs)
 
 
-def _site_shapes(gm: fx.GraphModule, record: Mapping[str, Any], block_of: Callable) -> dict[tuple, set]:
-    """The shapes ``record`` (`_canonical`) holds per `_site` of ``gm``."""
+def _site_shapes(gm: fx.GraphModule, record: Mapping[str, Any], block_of: Callable) -> dict[tuple, list]:
+    """The (node name, shape) ``record`` (`_canonical`) holds per `_site` of ``gm``."""
     sites, seen = {}, Counter()
     for node in gm.graph.nodes:
         if isinstance(value := record.get(node.name), torch.Tensor):
-            sites.setdefault(_site(seen, block_of(node), node.target), set()).add(tuple(value.shape))
+            sites.setdefault(_site(seen, block_of(node), node.target), []).append((node.name, tuple(value.shape)))
     return sites
 
 
-def _shapes_changed(base: Mapping[tuple, set], deeper: Mapping[tuple, set]) -> bool:
-    """Whether a base site (`_site_shapes`) has other shapes in the deeper build, or none: the extents' laws are then
-    not constant along its depth."""
-    return any(deeper.get(key) != shapes for key, shapes in base.items())
+def _positions_changed(base: Mapping[tuple, list], deeper: Mapping[tuple, list], values: Mapping[str, Any]) -> bool:
+    """Whether a base site (`_site_shapes`) whose value the builder read with position axes (``values``: its `Value`s;
+    a batch axis that merged positions counts) has other sizes along them in the deeper build, or is not there: the
+    extents' laws are then not constant along its depth."""
+    for key, entries in base.items():
+        value = values.get(entries[0][0])
+        if not isinstance(value, Value) or len(value.axes) != len(entries[0][1]):
+            continue
+        dims = [k for k, axis in enumerate(value.axes) if axis.role == "pos" or axis.merged is not None]
+        if dims and (key not in deeper or _sizes(deeper[key], dims) != _sizes(entries, dims)):
+            return True
+    return False
+
+
+def _sizes(entries: list, dims: list[int]) -> set[tuple]:
+    """The sizes along ``dims`` of each (node name, shape) in ``entries`` (None past a shape's rank)."""
+    return {tuple(shape[k] if k < len(shape) else None for k in dims) for _, shape in entries}
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:

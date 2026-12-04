@@ -348,7 +348,7 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
                          ids=["fixed", "tokens_with_depth", "declared_stack"])
 def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, established):
     """A GPT traced along width and depth: a found stack is built at a second depth, and its extents' law holds along
-    depth only where that build executed every site's shapes of the base's (16 tokens at any depth); a declared stack's
+    depth only where that build executed every site's position sizes of the base's (16 tokens at any depth); a declared stack's
     copies execute at the base's shapes. 16 tokens per block leaves it unestablished and a depth ray refuses, as does a
     derivation over the graph's own axes, where a fixed count would read the square causal backward's T^-1 as
     constant."""
