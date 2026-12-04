@@ -417,9 +417,12 @@ def _reduced(device: str) -> bool:
 
 
 MOVED = "moved to other storage"
-MOVES = {name: getattr(torch.UntypedStorage, name) for name in (
-    "resize_", "share_memory_", "_share_fd_cpu_", "_share_filename_cpu_", "_share_cuda_", "_resize_with_addr_",
-    "_swap_data_ptr_", "_set_from_file", "_set_cdata", "_byteswap")}
+_Storage = torch.UntypedStorage
+MOVES = {"resize_": _Storage.resize_, "share_memory_": _Storage.share_memory_,
+         "_share_fd_cpu_": _Storage._share_fd_cpu_, "_share_filename_cpu_": _Storage._share_filename_cpu_,
+         "_share_cuda_": _Storage._share_cuda_,
+         "_resize_with_addr_": _Storage._resize_with_addr_, "_swap_data_ptr_": _Storage._swap_data_ptr_,
+         "_set_from_file": _Storage._set_from_file, "_set_cdata": _Storage._set_cdata, "_byteswap": _Storage._byteswap}
 """Storage methods changing or moving their elements outside dispatch (to another address or memory), as torch
 defines them (called on `torch.UntypedStorage`: its C base cannot be patched, so a call on the base is not seen)."""
 
@@ -627,7 +630,7 @@ def _global_hooks() -> bool:
 @contextmanager
 def observed(found: Observation) -> Iterator[Forward]:
     """Within it, one eager forward of ``found.module`` is observed into the yielded `Forward` (filled on leaving)."""
-    if any(getattr(torch.UntypedStorage, name) is not method for name, method in MOVES.items()):
+    if any(vars(torch.UntypedStorage).get(name, method) is not method for name, method in MOVES.items()):
         raise RuntimeError("another observed forward is open: one at a time sees its storages move")
     forward = Forward(unread=dict(found.unread))
     calls, scopes, uses, taken, made = Counter(), [], _Uses(), {}, _Calls()
