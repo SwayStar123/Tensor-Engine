@@ -547,21 +547,25 @@ class _Recorder(fx.Interpreter):
     @contextlib.contextmanager
     def attention_recorded(self, n):
         """Inside an nn.MultiheadAttention call, each `F.multi_head_attention_forward` it makes, as it executes
-        (`_mha_call`), in ``n.meta["attention_calls"]``; a call by another route (torch's fused fast path) is not."""
+        (`_mha_call`), in ``n.meta["attention_calls"]``; torch's fused fast path, which makes none, is off meanwhile
+        (the same attention, unfused)."""
         if n.op != "call_module" or not isinstance(self.module.get_submodule(n.target), nn.MultiheadAttention):
             yield
             return
-        calls = []
+        calls, forward, fused = [], F.multi_head_attention_forward, torch.backends.mha.get_fastpath_enabled()
 
         def recorded(*args, **kwargs):
+            out = forward(*args, **kwargs)
             calls.append(_mha_call(*args, **kwargs))
-            return _MHA_FORWARD(*args, **kwargs)
+            return out
         F.multi_head_attention_forward = recorded
+        torch.backends.mha.set_fastpath_enabled(False)
         try:
             yield
         finally:
-            F.multi_head_attention_forward = _MHA_FORWARD
-            n.meta["attention_calls"] = tuple(calls)
+            F.multi_head_attention_forward = forward
+            torch.backends.mha.set_fastpath_enabled(fused)
+        n.meta["attention_calls"] = tuple(calls)
 
     def run_node(self, n):
         table = self.renormalised_table(n)
@@ -1834,11 +1838,11 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
                        deeper: Mapping[str, tuple], outside, run: set[str], declared: set[str],
                        batched: Callable) -> tuple[dict, dict]:
     """Each axis's probe scope where every causal call's executed call (`_executed_call`) certifies its extents (a
-    frozenset of `softmax.extent_scopes` entries), else its reason. A swept axis needs distinct sizes and every build
+    frozenset of `Graph.extent_scopes` entries), else its reason. A swept axis needs distinct sizes and every build
     executing the fitted extents; a found stack's (``deeper``: graph, model, record, depth) every twin
     (`_stack_twins`) executing the base call's; batch the model at twice the batch (``batched``, `_batch_doubled`)
-    doing so; a declared stack rests on its statement; ``tokens`` is no build's input. A call executed unreadable or
-    not causal in any build refuses every axis, a declared one included."""
+    doing so; a declared stack rests on its statement; ``tokens`` is no build's input. A call executed unreadable, not
+    causal, or (in a probe build) not as fitted refuses every axis, a declared one included."""
     axes = set(swept) | set(deeper) | run | declared
     if len(calls) != sum("key_extent" in op.attrs for op in graph.ops):
         return {}, dict.fromkeys(axes, "a causal op records no executed call")
@@ -1848,12 +1852,10 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
     for name, call in calls.items():
         for k, build in enumerate(builds):
             fitted = (call[1][k], call[2][k], True)
-            executed = _executed_call(call[0], name, *build)
-            if executed is None or not executed[2]:
-                failed.append(f"{name} executes {executed or 'an unreadable call'} in a probe build")
-            elif executed != fitted:
-                reasons |= {a: f"{name} executes {executed} in a build where the graph fitted {fitted} (queries, "
-                               "keys, causal)" for a in swept if a not in reasons}
+            executed = _executed_call(call[0], name, build[0], build[2])
+            if executed != fitted:      # the graph's own count is not what ran: every ray moves it
+                failed.append(f"{name} executes {executed or 'an unreadable call'} in a build where the graph "
+                              f"fitted {fitted} (queries, keys, causal)")
     scopes = {a: frozenset({("traced", a, tuple(v))}) for a, v in swept.items()} | {
         a: frozenset({("declared", a)}) for a in declared} | {"tokens": frozenset()}
     for a, (gm, model, record, depth) in deeper.items():
@@ -1864,7 +1866,9 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
             reasons[a] = f"its deeper build's blocks are not verified twins: {error}"
             continue
         _twins_differ(calls, base, twins, (gm, model, record), a, reasons, failed)
-    if "batch" in run and calls:
+    if "batch" in run and not calls:
+        scopes["batch"] = frozenset()
+    elif "batch" in run:
         try:
             gm, model, record, twins, sizes = batched()
         except Exception as error:      # the model at twice the batch is user code: whatever it raises refuses
@@ -1885,7 +1889,7 @@ def _twins_differ(calls: Mapping[str, tuple], base: Mapping[str, tuple], twins: 
     found = {name: [] for name in calls}
     for node, twin in twins.items():
         if twin.name in found:
-            found[twin.name].append(_executed_call(calls[twin.name][0], node.name, *build))
+            found[twin.name].append(_executed_call(calls[twin.name][0], node.name, build[0], build[2]))
     differ = []
     for name, seen in found.items():
         differ += [] if seen else [f"{name} has no twin"]
@@ -1902,12 +1906,11 @@ def _twins_differ(calls: Mapping[str, tuple], base: Mapping[str, tuple], twins: 
 SDPA_ARGUMENTS = ("query", "key", "value", "attn_mask", "dropout_p", "is_causal", "scale", "enable_gqa")
 
 
-def _executed_call(how: tuple, name: str, gm: fx.GraphModule, model: nn.Module, record: Mapping) -> tuple | None:
-    """(queries, keys, causal) of the attention call node ``name`` executed in a build's run, from its own arguments
-    as recorded, read as ``how`` says: ("sdpa",) its SDPA arguments; ("module",) the one
-    `F.multi_head_attention_forward` call the run recorded inside it (`_Recorder`); ("masked", query dim, key dim) a softmax of fixed-masked scores
-    (`_score_mask_parts`); ("sink",) a `sink_softmax`'s scores and causal flag. Causal: the mask's values
-    (`_causal_mask`) or an is_causal flag, at SDPA's top-left alignment. None where the node is no such call."""
+def _executed_call(how: tuple, name: str, gm: fx.GraphModule, record: Mapping) -> tuple | None:
+    """(queries, keys, causal) of attention call node ``name`` as a build's run executed it, from its own arguments:
+    ("sdpa",) SDPA's; ("module",) the `F.multi_head_attention_forward` call recorded in it (`_Recorder`); ("masked",
+    query dim, key dim) a softmax's fixed score mask (`_score_mask_parts`); ("sink",) a `sink_softmax`'s. Causal: a
+    flag or the mask's values (`_causal_mask`), at SDPA's top-left alignment. None: no such call."""
     node = next((n for n in gm.graph.nodes if n.name == name), None)
     if node is None:
         return None
@@ -1974,7 +1977,7 @@ def _mha_call(*args, **kwargs) -> tuple:
     """(queries, keys, causal) of an `F.multi_head_attention_forward` call as it executes: an is_causal hint without
     key padding or weights runs causal SDPA (its mask unread), else the mask (True hides a key) decides; appended or
     padded keys are not causal."""
-    bound = inspect.signature(_MHA_FORWARD).bind(*args, **kwargs)
+    bound = _MHA_SIGNATURE.bind(*args, **kwargs)
     bound.apply_defaults()
     a = bound.arguments
     queries, keys = a["query"].shape[0], a["key"].shape[0]
@@ -1985,7 +1988,7 @@ def _mha_call(*args, **kwargs) -> tuple:
     return queries, keys, _causal_mask(a["attn_mask"], queries, keys, False)
 
 
-_MHA_FORWARD = F.multi_head_attention_forward
+_MHA_SIGNATURE = inspect.signature(F.multi_head_attention_forward)
 
 
 def _causal_visibility(queries: int, keys: int) -> torch.Tensor:

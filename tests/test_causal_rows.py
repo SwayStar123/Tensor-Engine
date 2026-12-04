@@ -775,46 +775,71 @@ def test_a_model_failing_at_twice_the_batch_leaves_the_batch_uncertified():
 
 
 class _Called(torch.nn.Module):
-    """Attention over [2, 2 heads, 16, 4] operands by SDPA called as ``form``, or nn.MultiheadAttention."""
+    """Attention over [2, 2 heads, 16, 4] operands called as ``form``: SDPA, nn.MultiheadAttention over head 0, a
+    softmax of fixed-masked scores, or `sink_softmax`."""
     def __init__(self, form):
         super().__init__()
         self.form = form
         self.mha = torch.nn.MultiheadAttention(4, 1, bias=False, batch_first=True)
+        self.sink = torch.nn.Parameter(torch.zeros(2))
         self.register_buffer("visible", torch.ones(16, 16, dtype=torch.bool).tril())
         self.register_buffer("diagonal", torch.eye(16, dtype=torch.bool))
         self.register_buffer("soft", torch.zeros(16, 16).masked_fill(~self.visible, -1000.0))
+        self.lowest = torch.finfo(torch.float32).min
 
     def forward(self, q):
-        if self.form == "mha":
-            x = q[:, 0]
-            return self.mha(x, x, x, attn_mask=~self.visible, is_causal=True, need_weights=False)[0]
-        if self.form == "positional dropout":
-            return F.scaled_dot_product_attention(q, q, q, None, 0.5, True)
-        if self.form == "keyword operands":
-            return F.scaled_dot_product_attention(query=q, key=q, value=q, is_causal=True)
-        if self.form == "gqa":
-            return F.scaled_dot_product_attention(q, q[:, :1], q[:, :1], is_causal=True, enable_gqa=True)
-        mask = {"mask keyword": self.visible, "diagonal keyword": self.diagonal, "finite fill": self.soft}[self.form]
-        return F.scaled_dot_product_attention(q, q, q, attn_mask=mask, dropout_p=0.5)
+        hidden, x, scores = ~self.visible, q[:, 0], q @ q.transpose(-2, -1)
+        forms = {
+            "positional dropout": lambda: F.scaled_dot_product_attention(q, q, q, None, 0.5, True),
+            "keyword operands": lambda: F.scaled_dot_product_attention(query=q, key=q, value=q, is_causal=True),
+            "gqa": lambda: F.scaled_dot_product_attention(q, q[:, :1], q[:, :1], is_causal=True, enable_gqa=True),
+            "mask keyword": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.visible, dropout_p=0.5),
+            "diagonal keyword": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.diagonal),
+            "finite fill": lambda: F.scaled_dot_product_attention(q, q, q, attn_mask=self.soft),
+            "mha hint over a diagonal": lambda: self.mha(x, x, x, attn_mask=~self.diagonal, is_causal=True,
+                                                         need_weights=False)[0],
+            "mha weights read the mask": lambda: self.mha(x, x, x, attn_mask=~self.diagonal, is_causal=True,
+                                                          average_attn_weights=False)[0],
+            "mha 3-d mask": lambda: self.mha(x, x, x, attn_mask=hidden.expand(2, 16, 16), need_weights=False)[0],
+            "mha eval": lambda: self.mha(x, x, x, attn_mask=hidden, is_causal=True, need_weights=False)[0],
+            "fill -inf": lambda: scores.masked_fill(hidden, -math.inf).softmax(-1),
+            "fill lowest": lambda: scores.masked_fill(hidden, self.lowest).softmax(-1),
+            "fill -1e9": lambda: scores.masked_fill(hidden, -1e9).softmax(-1),
+            "where visible": lambda: torch.where(self.visible, scores, -math.inf).softmax(-1),
+            "where hidden": lambda: torch.where(hidden, -math.inf, scores).softmax(-1),
+            "sink": lambda: sink_softmax(scores, self.sink, causal=True),
+            "sink unmasked": lambda: sink_softmax(scores, self.sink),
+        }
+        return forms[self.form]()
 
 
-@pytest.mark.parametrize("form, causal", [("positional dropout", True), ("keyword operands", True), ("gqa", True),
-                                          ("mask keyword", True), ("diagonal keyword", False), ("finite fill", False),
-                                          ("mha", True)])
-def test_a_call_is_read_from_its_executed_arguments(form, causal):
-    """`frontend._executed_call` reads each SDPA form and the MHA call recorded in the run; a -1000 additive mask is
-    not causal."""
+CALLED = {"positional dropout": True, "keyword operands": True, "gqa": True, "mask keyword": True,
+          "diagonal keyword": False, "finite fill": False, "mha hint over a diagonal": True,
+          "mha weights read the mask": False, "mha 3-d mask": True, "mha eval": True, "fill -inf": True,
+          "fill lowest": True, "fill -1e9": None, "where visible": True, "where hidden": True, "sink": True,
+          "sink unmasked": False}
+
+
+@pytest.mark.parametrize("form", CALLED)
+def test_a_call_is_read_from_its_executed_arguments(form):
+    """`frontend._executed_call` reads causality from each call's own executed arguments: SDPA's flag or mask values
+    (a -1000 fill is not causal), the MHA call as torch runs it (a hint without weights drops the mask, weights read
+    it; eval mode unfused), a softmax's -inf or lowest-value score mask (another fill unread), a sink's flag."""
     from tensor_engine.frontend import _executed_call, canonical_graph
-    model = _Called(form)
+    model = _Called(form).train(form != "mha eval")
     gm, record = canonical_graph(model, (torch.randn(2, 2, 16, 4),))
-    node = next(n for n in gm.graph.nodes if n.op == "call_module" or n.target is F.scaled_dot_product_attention)
-    how = ("module",) if form == "mha" else ("sdpa",)
-    assert _executed_call(how, node.name, gm, model, record) == (16, 16, causal)
+    node = next(n for n in reversed(gm.graph.nodes) if n.op == "call_module" or n.target in (
+        F.scaled_dot_product_attention, sink_softmax, "softmax"))
+    how = {"call_module": ("module",)}.get(node.op) or (
+        ("sdpa",) if node.target is F.scaled_dot_product_attention else ("sink",) if node.target is sink_softmax
+        else ("masked", 2, 3))
+    expected = None if CALLED[form] is None else (16, 16, CALLED[form])
+    assert _executed_call(how, node.name, gm, record) == expected
 
 
 def test_a_swept_axis_needs_every_build_to_execute_its_fitted_extents():
-    """A call executing its fitted 18 positions certifies a swept axis, one fitted at 12 does not, and an op without a
-    recorded call certifies nothing."""
+    """A call executing its fitted 18 positions certifies the axes; fitted at 12 every axis refuses, a declared one and
+    tokens included, as does an op without a recorded call."""
     from types import SimpleNamespace
     from tensor_engine.frontend import _certified_extents, canonical_graph
     model, inputs = _BatchPadded(8, True), (torch.randint(0, 64, (2, 16)),)
@@ -824,10 +849,14 @@ def test_a_swept_axis_needs_every_build_to_execute_its_fitted_extents():
 
     def certified(size, ops=graph):
         return _certified_extents({name: (("sdpa",), (size,), (size,))}, ops, [(gm, model, record)],
-                                  {"width": (8, 16)}, {}, {}, set(), set(), None)
-    assert certified(18) == ({"width": frozenset({("traced", "width", (8, 16))})}, {})
-    assert "where the graph fitted (12, 12, True)" in certified(12)[1]["width"]
-    assert certified(18, SimpleNamespace(ops=graph.ops * 2)) == ({}, {"width": "a causal op records no executed call"})
+                                  {"width": (8, 16)}, {}, {}, {"tokens"}, {"depth"}, None)
+    assert certified(18) == ({"width": frozenset({("traced", "width", (8, 16))}), "tokens": frozenset(),
+                              "depth": frozenset({("declared", "depth")})}, {})
+    scopes, reasons = certified(12)
+    assert not scopes and reasons.keys() == {"width", "tokens", "depth"}
+    assert all("where the graph fitted (12, 12, True)" in reason for reason in reasons.values())
+    assert certified(18, SimpleNamespace(ops=graph.ops * 2)) == ({}, dict.fromkeys(
+        ("width", "tokens", "depth"), "a causal op records no executed call"))
 
 
 @pytest.mark.parametrize("pad", [False, True])
@@ -1002,12 +1031,17 @@ class _WidePadded(_BatchPadded):
 
 def test_a_ray_beyond_the_probes_states_their_scope():
     """Width probes at batch 2 and one doubling at width 32 see 16 positions; a width+batch ray reaches width 64 at
-    batch 4, where 17 execute. Each causal count states the trace's power law with the sizes executed."""
+    batch 4, where 17 execute. Each causal count states the trace's power law once per axis the ray moves, with the
+    sizes executed; a width ray states width's alone."""
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
     traced = trace(_WidePadded, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    derivation = derive(traced.graph.along({"width": Fraction(1), "batch": Fraction(1)}))
-    for op in (op for op in derivation.graph.ops if "key_extent" in op.attrs):
-        stated = {s.name: s.statement for s in of(op).stated(op)}
-        assert "width = 32, 64, 128" in stated["traced power laws along width"]
-        assert "batch = 2, 4" in stated["traced power laws along batch"]
+    for rates, scoped in (({"width": 1, "batch": 1}, {"width": "32, 64, 128", "batch": "2, 4"}),
+                          ({"width": 1}, {"width": "32, 64, 128"})):
+        derivation = derive(traced.graph.along({axis: Fraction(rate) for axis, rate in rates.items()}))
+        causal = [op for op in derivation.graph.ops if "key_extent" in op.attrs]
+        assert causal
+        for op in causal:
+            stated = [s for s in of(op).stated(op) if s.name.startswith("traced power laws")]
+            assert sorted((s.name, s.statement.split(" = ")[1].split(" (")[0]) for s in stated) == sorted(
+                (f"traced power laws along {axis}", sizes) for axis, sizes in scoped.items())
