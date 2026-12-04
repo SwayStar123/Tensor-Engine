@@ -269,6 +269,10 @@ UNCHECKED_EXTENTS = {
     ("linear", "output", "not derived"),            # a convolution's (channel-first) positions
     *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
                                                     "spatial_transform", "unfold")),
+    # a top-k key mask's scores and selector are not known to lie along one layout (`index_maps._together`): its
+    # output and what is computed from it
+    ("keymask", "output", "not derived"),
+    *((kind, side, "not derived") for kind in ("attend", "concat", "softmax") for side in ("input", "output")),
 }
 
 

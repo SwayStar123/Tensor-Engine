@@ -60,8 +60,10 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   equal from the last axis back, an only position axis being the same axis at any count; scores, which their
   operands lay out, merge with no tensor, other scores included), else nothing, the sequence's included: single-key
   scores (1, T, 1) plus an input (1, T) are (1, T, T), and as attention values their weights' gradient is T against
-  the aligned reading 1. Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs: no aligned
-  claim, the premise stated.
+  the aligned reading 1. A top-k key mask's output (scores with a selector) and what is computed from it lose their
+  derived extent with it (withheld; the kernel fills the scores, so deriving a pairwise layout would restore it).
+  Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs: no aligned claim, the premise
+  stated.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1). `along` and the start of a derivation retake every record
   on the graph's own scales (`base.retake`), lost or gained, as a graph built there has them.
