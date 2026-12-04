@@ -1303,21 +1303,23 @@ def test_a_fixed_table_the_graph_proves_beyond_its_input_is_refused_before_any_c
         h.producer.attrs["table_value"] = torch.ones(1, 1, 8).tolist()
         return g
 
-    def sliced() -> Graph:
-        """A table of the kept positions' extent past a position slice, whose handed-on layout counts its input's."""
+    def selected(index, shape: tuple) -> Graph:
+        """A table past a selection of positions, whose handed-on layout has its input's position axes."""
         g = Graph()
         x = g.input("x", g.dim("in"), encoding="dense")
         x.layout = ("batch", 8, *x.dims)
-        kept = Reshape.slice(g, x, x.dims, "kept", position_index=slice(4))
+        kept = Reshape.slice(g, x, x.dims, "kept", position_index=(1, index))
         h = g.scale(g.scale(kept, Mono(), "past"), Mono(), "tabled")
         g.loss(g.linear(h, g.dim("out"), "W_out"))
-        h.producer.attrs["table_value"] = torch.ones(1, 4, 1).tolist()
+        h.producer.attrs["table_value"] = torch.ones(shape).tolist()
         return g
     # a growing dim has no exact extent; a layout's bare number may be a size the trace saw; a layout that does not
-    # place the tensor's own dims or count its own positions, and a pairwise tensor's, are not known: stated, not refused
-    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1), joined(), sliced(),
-                     _thin_attention(scores=_tabled((1,) * 5))):
+    # place the tensor's own dims, the position axes past a slice (four kept) or a pick (none) and a pairwise tensor's
+    # are not known: stated, not refused
+    for unproved in (recorded((1, 1, 6), width=1, base_size=6), recorded((4, 1), (4,), width=1), joined(),
+                     selected(slice(4), (1, 4, 1)), selected(0, (1, 1, 1)), _thin_attention(scores=_tabled((1,) * 5))):
         assert TABLE_WITHIN_INPUT in derive_for(unproved, SGD).stated
+    assert TABLE_WITHIN_INPUT not in derive_for(selected(0, (1,)), SGD).stated          # its trailing dim is its own
 
 
 def test_a_chain_of_fixed_tables_is_checked_in_work_linear_in_its_length(monkeypatch):

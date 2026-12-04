@@ -2,6 +2,7 @@
 attained count, for `solve._use_sum_stated`; and each tensor's position count (`position_counts`)."""
 from __future__ import annotations
 
+from itertools import takewhile
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
@@ -204,16 +205,21 @@ def executed_layout(t, keyed: dict) -> tuple | None:
     return ("batch", None, *t.dims) if key_axis(t, keyed) is False else None
 
 
-def own_position_counts(t) -> bool:
-    """Whether the position entries of ``t``'s layout (`lipschitz.layout_of`) count its own axes: its recorded
-    layout's, or one handed on only by producers keeping their inputs' positions (`index_maps.position_map`; a gather
-    hands on its input's counts)."""
+def proved_axes(t, keyed: dict) -> tuple[tuple, bool] | None:
+    """The trailing axes of ``t``'s `executed_layout` that are its own, and whether they are all of its axes: every
+    axis of the default layout, a recorded one, or one handed on only by producers keeping their inputs' positions
+    (`index_maps.position_map`); of any other handed-on layout, whose position axes are its input's (a selection
+    shortens or removes one), the trailing feature dims. None where no layout is known."""
     from .index_maps import position_map
-    while t.physical_layout is None:
-        if t.producer is None or not position_map(t.producer).keeps:
-            return False
-        t = t.producer.inputs[0]
-    return True
+    layout = executed_layout(t, keyed)
+    if layout is None or layout_of(t) is None:
+        return None if layout is None else (layout, True)
+    at = t
+    while at.physical_layout is None:
+        if not position_map(at.producer).keeps:
+            return tuple(takewhile(t.dims.__contains__, reversed(layout)))[::-1], False
+        at = at.producer.inputs[0]
+    return layout, True
 
 
 def arrangement(t, keyed: dict) -> tuple | None:

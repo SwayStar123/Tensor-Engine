@@ -36,35 +36,32 @@ def recorded_shape(op) -> tuple | None:
 
 def table_within(op) -> bool:
     """Whether the graph proves the op's fixed table within its input: a scalar, or a recorded table whose every axis
-    has one entry or its input axis's fixed dim's extent, on an input of known layout (`counts.executed_layout`).
+    has one entry or its input axis's fixed dim's extent, on axes the graph proves the input's (`counts.proved_axes`).
     False: not proved (`TABLE_WITHIN_INPUT` is stated, and the executor refuses a table beyond its input, `within`).
-    A table the graph proves beyond its input is refused (more axes, or a recorded extent that is neither one nor its
-    axis's exact one, `graph.exact_count`; a position count only where it is the input's own,
-    `counts.own_position_counts`): no run executes it with the output laid out as the input, which every rule and
-    extent reads."""
+    A table the graph proves beyond its input is refused (more axes than all of the input's, or a recorded extent
+    that is neither one nor its axis's exact one, `graph.exact_count`): no run executes it with the output laid out
+    as the input, which every rule and extent reads."""
     from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
-    from ..counts import executed_layout, own_position_counts
+    from ..counts import proved_axes
     shape = recorded_shape(op)
     if not shape:
         return shape is not None
     # one key-axis memo for a derivation's table checks (`rule_memo.once`: no op changes inside a scope)
-    axes = executed_layout(op.inputs[0], rule_memo.once(("fixed tables' key axes",), (), dict))
-    if axes is None:
+    proved = proved_axes(op.inputs[0], rule_memo.once(("fixed tables' key axes",), (), dict))
+    if proved is None:
         return False
-    under = axes[max(len(axes) - len(shape), 0):]
-
-    def beyond(size, axis) -> bool:
-        count = exact_count(axis)
-        return None not in (size, count) and size not in (1, count) and \
-            (isinstance(axis, Dim) or own_position_counts(op.inputs[0]))
-    if len(shape) > len(axes) or any(map(beyond, shape, under)):
+    axes, whole = proved
+    on = tuple(zip(shape[::-1], axes[::-1]))        # the table's trailing axes on the input's
+    if whole and len(shape) > len(axes) or any(None not in (size, exact_count(axis)) and
+                                               size not in (1, exact_count(axis)) for size, axis in on):
+        shown = ", ".join(map(str, axes if whole else ("...", *axes)))
         raise DerivationError(f"{op.kind} {op.output.name}: its fixed table of shape "
                               f"({', '.join('?' if size is None else str(size) for size in shape)}) is beyond its "
-                              f"input {op.inputs[0].name}'s axes ({', '.join(map(str, axes))}): the output's layout "
-                              "and positions are read as the input's")
+                              f"input {op.inputs[0].name}'s axes ({shown}): the output's layout and positions are read "
+                              "as the input's")
     # a bare number in a layout may be a size the trace saw (`index_maps._recorded_axis`): it refutes, proves nothing
-    return all(size is not None and (size == 1 or isinstance(axis, Dim) and size == axis.extent)
-               for size, axis in zip(shape, under))
+    return len(shape) <= len(axes) and all(size is not None and (size == 1 or isinstance(axis, Dim) and
+                                                                 size == axis.extent) for size, axis in on)
 
 
 def fixed_table_stated(self, op, assumptions=None) -> tuple[Stated, ...]:
