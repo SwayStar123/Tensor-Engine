@@ -2685,18 +2685,21 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
 def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads, the forward and change rows its uses feed
     and its gradient row (`rests_on` at the training gradient scale, a superset of the init one's reads): the charged
-    entries' readings (`InitStructure.charged`) and each op's undischarged readings (`measurable.stated`) on all its
-    rows. Over-inclusive: a row read need not move an exponent (exact: per-row premise provenance, todo O32)."""
+    entries' readings (`InitStructure.charged`), and each of an op's undischarged readings (`measurable.stated`) on the
+    rows of its entries whose claim the reading has as a consequence (`Stated.consequence`). Over-inclusive: a row read
+    need not move an exponent (exact: per-row premise provenance, todo O32)."""
     facts, own = measurable.analyse(d.graph), {}
     for reading, charging in structure.charged().items():
         for key, op in charging:
             for row in _entry_rows(d, key, op):
                 own[row] = _union(own.get(row, ()), (reading,))
     for op in d.graph.ops:
-        if stated := measurable.stated(op, facts, d.assumptions):
-            rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]
-            for row in rows + ([] if op.param is None else [("param", op.param.name)]):
-                own[row] = _union(own.get(row, ()), stated)
+        stated = measurable.stated(op, facts)
+        for key in attains_table():
+            if key[0] == op.kind and key[4].startswith(role_prefix(op)) and (
+                    tied := tuple(s for s in stated if key[2] in s.consequence)):
+                for row in _entry_rows(d, key, op):
+                    own[row] = _union(own.get(row, ()), tied)
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), d.gradient_sized)
     found = {}
     for name, p in d.graph.params.items():

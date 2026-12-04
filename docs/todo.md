@@ -317,7 +317,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the slope (`joint_router` along the width, findings 2026-11-28: a listed miss since its change row is two-sided).
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of every row its rule reads
     (`solve._premises_by_rule`: `rests_on`'s closure at the training gradient scale, over the charged readings and each
-    op's undischarged readings, `measurable.stated`, on all its rows). Over-inclusive, never omitting one of those: a
+    op's undischarged readings on the rows of the entries whose claim they have as a consequence). Over-inclusive: a
     row read need not move an exponent. The exact export is per-row premise provenance, the infrastructure of #551's
     tagged rows (its narrowing, todo there).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
