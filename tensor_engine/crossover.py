@@ -31,6 +31,19 @@ UNIT_CROSSOVER_CONSTANT = Stated(
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
+SATURATED = "saturated change"      # `Crossover.claim` of a change read at its cap (`saturated`)
+SATURATED_CHANGE = Stated(
+    SATURATED,
+    "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
+    "only past their meeting, set by the base lr and init (unlocated): the change rows its forward path reaches are "
+    "crossed; a step, decay, gradient, parameter or eps row behind it keeps the capped exponent, compared there near "
+    "the meeting. A term-to-cap ratio ∝ η^p n^gap reaches 1 at n_c ∝ η^(-p/gap); past it the width exponent saturates "
+    "at the cap's (the capped magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. "
+    "E.g. a fixed normed head behind a wide projection on a trained stream: its input's relative change, the ratio to "
+    "its Θ(1) cap, ∝ η √n (p = 1, gap 1/2) turns the head by a growing angle below n_c ∝ 1/η², a capped one past it. "
+    "That growth rests on dense feedback, the input's change at Θ(1) cosine with the gradient through the projection "
+    "(stated as 'readout coherence' where read); Θ(η) coordinate motion alone does not give it (a rank-one block, "
+    "repeated features).")
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
@@ -198,6 +211,11 @@ class Crossover:
     def premised(self) -> bool:
         """Whether its location rests on premised base values (`assumptions.lower_premise`)."""
         return any(s.check in PREMISE_CHECKS for s in self.under)
+
+    @property
+    def probed(self) -> bool:
+        """A claim reading's (`probe`), not a floored divisor's branch change or a saturation."""
+        return self.claim not in (FLOORED_DIVISOR, SATURATED)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -606,6 +624,14 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
                                          under=(claim.identity_under,) if claim.identity_under else (),
                                          others=others))
     return list(dict.fromkeys(out))
+
+
+def saturated(tensor: str, quantity: str, term, cap) -> list[Crossover]:
+    """Per axis on which ``term`` grows faster than ``cap``, the crossover of a change read at ``cap`` (`SATURATED`):
+    a min of the two whose meeting is unlocated."""
+    return [Crossover(tensor, quantity, axis, SATURATED, "alternatives", cap.get(axis), term.get(axis), (), None, 1,
+                      None, (), False, (SATURATED_CHANGE,))
+            for axis in sorted(term.axes | cap.axes) if term.get(axis) > cap.get(axis)]
 
 
 def _end(c, high: bool) -> Fraction:

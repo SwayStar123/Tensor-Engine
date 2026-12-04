@@ -538,6 +538,19 @@ prediction (side of h, lr drift, delivered step, onsets; intervals for a bracket
 shown as advisory);
 `finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an optimum.
 
+### Saturated changes (a limitation)
+
+A change read at its cap (a norm over a fixed-size head behind a wide projection, a route's flip share) holds its capped
+exponent only past an unlocated meeting width (`crossover.SATURATED`): where the term-to-cap ratio is ∝ η^p n^gap, it
+reaches 1 at n_c ∝ η^(-p/gap) (η²n capped at η: n_c ∝ 1/η). Past it the width exponent saturates at the cap's, while the
+magnitude may still depend on η, so first-step transfer across n_c is not guaranteed. For a fixed normed head on a
+trained stream the input's relative change is ∝ η √n: the head's first turn grows as √n below n_c ∝ 1/η² and is capped
+past it. That growth rests on dense feedback, the input's change aligned with the gradient through the projection,
+stated where the engine reads it ('readout coherence'), not derived. The change rows a saturation's forward path reaches
+are undetermined, never failed or passed; near the crossover, a step, decay, gradient, parameter or eps reading behind a
+saturated norm is compared at the capped exponent. Whether hyperparameters transfer through the first ~100 steps across
+it is open.
+
 ## Ablation-transfer demos (pending)
 
 Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
