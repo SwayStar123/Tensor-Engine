@@ -208,11 +208,12 @@ SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
               "overlap, fixed sequence": ({"base_size": 1}, True, Mono(), False, None, False),
               "overlap, fixed output count": ({"base_size": 1}, True, Mono.of(seq=1), True, None, False),
               "one slot": ({"base_size": 1}, False, Mono(), False, None, False),
-              "shrinking block": ({"width": -1, "base_size": 8}, False, Mono(), False, None, False),
               "untraced": ({}, False, Mono(), False, None, False)}
+# a block shrinking along the width is withheld; read here only (its derivation refuses a count below one)
+READ_CASES = {**SLOT_CASES, "shrinking block": ({"width": -1, "base_size": 8}, False, Mono(), False, None, False)}
 
 
-@pytest.mark.parametrize("case", SLOT_CASES)
+@pytest.mark.parametrize("case", READ_CASES)
 def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
     """Conditional on `SPREAD_POOLING_DERIVATIVE` where an output the loss reads has several live slots: a block of
     several, or overlap over growing output positions, one past the first read (the first's previous half is
@@ -220,7 +221,7 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
     from tensor_engine.assumptions import SPREAD_POOLING_DERIVATIVE
     from tensor_engine.claims import attainment
     from tensor_engine.onset import zero_at_init
-    *built, several = SLOT_CASES[case]
+    *built, several = READ_CASES[case]
     g, out = _pool_graph(*built)
     init = attainment.InitStructure(g, *zero_at_init(g))
     for key in C.READINGS:
