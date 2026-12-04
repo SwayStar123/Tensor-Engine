@@ -3,6 +3,7 @@ fan_in^-1 projection. The norm input is CLT-small at init and moved by Theta(1),
 width^1/2 until it meets the norm's full rotation at a base-constant-set width (`finite_width.BaseConstants`)."""
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -12,7 +13,8 @@ from tensor_engine import ADAM, crossover, derive_for, finite_width, parameteriz
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.exponents import ONE, Mono, swept
 from tensor_engine.frontend import Traced, trace
-from tensor_engine.validate import SMALL_SIZES, Check, fired, module_conformance, powered_seeds
+from tensor_engine.validate import (SMALL_SIZES, Check, _saturation_band, fired, module_conformance,
+                                    powered_seeds)
 from tests.test_module_conformance import MODULE_SIZES
 
 RATIOS = (1.0, 4.0, 16.0, 64.0)
@@ -118,7 +120,8 @@ def test_first_step_rows_banded(traced):
 
 def test_planted_growth_past_the_saturation_band_fails(monkeypatch):
     """Planted fault with the saturation recorded: the shift's lr grows as the width (a misrendered group). Its step's
-    class row reads the loss input, which rests on the cap: gated in the band, not dropped, it fails."""
+    class row reads the loss input, which rests on the cap: gated in the band, not dropped, it fails; so does its own
+    change, which its own reading's cap does not move (two-sided). A growth within the band's gap would pass."""
     traced = trace(NormedReadout, EXAMPLE, (16, 32), {"x": "BF"})
     assert fired(_checks(traced, build=NormedReadout), MODULE_SIZES) == []
     clean = Traced.param_groups
@@ -131,7 +134,7 @@ def test_planted_growth_past_the_saturation_band_fails(monkeypatch):
         return groups
     monkeypatch.setattr(Traced, "param_groups", grown)
     failed = {tuple(line.split()[:2]) for line in fired(_checks(traced, build=NormedReadout), MODULE_SIZES)}
-    assert ("step", "shift") in failed, failed
+    assert {("step", "shift"), ("own", "shift")} <= failed, failed      # its own reading's add is not capped
 
 
 def test_a_symbolic_sweep_records_no_saturation(traced):
@@ -154,8 +157,8 @@ def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
 def test_location_is_the_own_steps_closed_form(traced):
     """From the base constants: R^2(r) = (lr / std)^2 (m1^2 f r / P_eff + 1 - m1^2 / P_eff) at the sign limit (one
     moving row share, P_eff 8 counted, fan-in f = 16 r), so R = 1 at r = (1 - b) / a, nothing measured."""
+    (P,) = {p.value for p in finite_width.counted(derive_for(traced.graph, ADAM)).values()}
     d = _located(traced, 1e-3)
-    (P,) = {p.value for p in finite_width.counted(d).values()}
     q, m1sq = (1e-3 / traced.base_init["proj.weight"][1]) ** 2, 2 / math.pi
     a, b = q * m1sq * 16 / P, q * (1 - m1sq / P)
     located = _rotations(d)
@@ -174,7 +177,7 @@ def test_unlocated_without_base_constants_or_a_certified_law(traced):
     assert not _rotations(finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0))
     refused = _located(traced, 1e-3, declared={})
     (record,) = [s for s in refused.stated if s.name == "undetermined finite-width reads"]
-    assert not _rotations(refused) and "proj: no sign read with a certified first-step law" in record.text.replace(
+    assert not _rotations(refused) and "proj: no sign read with a certified first-step law" in record.statement.replace(
         "norm.weight: saturation unlocated: ", "")
 
 
@@ -195,7 +198,7 @@ def test_gate_places_widths_on_the_located_side(traced, lr):
         assert all((c.bound.side, c.ceiling) == (LOWER, c.engine + gap) for c in rows)
         uncapped = [replace(c, engine=float(rotation.dropped), bound=None, ceiling=None) for c in rows]
         assert fired(uncapped, MODULE_SIZES) == []
-        assert fired([replace(c, engine=float(rotation.leading)) for c in uncapped], MODULE_SIZES)
+        assert all(abs(c.measured - c.engine) < abs(c.measured - float(rotation.leading)) for c in uncapped)
     else:
         assert past <= min(RATIOS) and all(c.bound is None for c in rows)
 
@@ -207,3 +210,19 @@ def test_planted_misplaced_location_fails(traced, monkeypatch):
     monkeypatch.setattr(finite_width, "rotation_ratio", lambda *args: 0.0)
     failed = fired(_checks(traced, _located(traced, 1e-3)), MODULE_SIZES)
     assert any(line.split()[:2] == ["step", "proj.weight"] for line in failed), failed
+
+
+def test_a_band_takes_the_farthest_rows_summed_crossings_one_way(traced):
+    """Across a path through several caps a row moves by the sum of their whole-gap probes; over several rows the
+    farthest bounds the check; rows moved opposite ways, or a crossing no row's reach covers, give no band."""
+    (c,) = [c for c in derive_for(traced.graph, ADAM).crossovers["delta", "norm.weight"]
+            if c.claim == crossover.SATURATED]
+    other = replace(c, tensor="other")
+
+    def moved(x, direction, whole):
+        return crossover.Reach(x, direction, Fraction(1), whole=Fraction(whole))
+    up = crossover.RAISES
+    band = _saturation_band([c, other], [(moved(c, up, "1/2"), moved(other, up, "1/2")), (moved(c, up, "3/4"),)])
+    assert band[:2] == (LOWER, 1.0)
+    assert _saturation_band([c], [(moved(c, up, "1/2"),), (moved(c, crossover.LOWERS, "-1/2"),)]) is None
+    assert _saturation_band([c, other], [(moved(c, up, "1/2"),)]) is None

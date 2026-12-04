@@ -2468,8 +2468,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 if unread is None:
                     # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
                     # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
-                                                             executed=executed)
+                    m, own_bound, own_crossed, own_reaches = own_bounded(derived, name, axis, ratios, None, scales,
+                                                                          step=step, executed=executed)
                     if first_step is not None:
                         own_crossed += first_step_crossings(derived, name, first_step, axis, ratios, executed.held)
             except UNSOLVED as error:
@@ -2504,11 +2504,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
-        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
+        crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())
+                      if quantity != "own" or c.claim != SATURATED]     # its own reading's saturations decide it
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
-        band = None if quantity in ("own", "damped") else _saturation_band(     # their rows are not their prediction
-            crossings, [(forward_reaches | reaches).get(k, ()) for k in rows])
+        band = (_saturation_band(crossings, own_reaches) if quantity == "own" else None if quantity == "damped"
+                else _saturation_band(crossings, [(forward_reaches | reaches).get(k, ()) for k in rows]))
         if crossings and band is None:
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
@@ -2628,8 +2629,9 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales: Mapping | None = None, *,
                 step: int = 1, executed: "Executed") -> tuple:
     """(`own_change` at ``name``'s uses read at ``scales``, the `Bound` it carries along ``axis``, the own reading's
-    crossovers of optimizer step ``step`` its uses cross over ``ratios``, read with ``executed``'s evidence
-    (`_evidenced`: the reading re-derives its crossovers): no bound where a use leading it is two-sided, else the
+    crossovers of optimizer step ``step`` its uses cross over ``ratios`` (but the saturations that do not move them),
+    by use the saturations' reaches (`_saturation_reach`), read with ``executed``'s evidence (`_evidenced`: the
+    reading re-derives its crossovers): no bound where a use leading it is two-sided, else the
     leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's rank-one lift and activation
     alignment) merged; opposite sides or an undetermined bound refuse (`bounds._merged`)."""
     e = _evidenced(_own_reading(d, name, axis, scales), executed)
@@ -2637,18 +2639,19 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
             if e.delta.get(op.output.name) is not None}
     m = mono_max(list(rows.values()))
     if m is None:
-        return None, None, []
-    crossed = e.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
+        return None, None, [], []
+    crossed, reached = _saturation_reach(e, axis, e.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES))
     crossings = [c for t in rows for c in crossed.get(("delta", t), ())]
+    reaches = [reached.get(("delta", t), ()) for t in rows]
     top = engine_slope(m, axis, ratios)
     found = bounds(e, e, axis, first_step)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
     if None in leading:         # a two-sided use attains the leading term
-        return m, None, crossings
+        return m, None, crossings, reaches
     if undetermined := [b.why for b in leading if b.side == UNDETERMINED]:
         raise DerivationError(f"{name}: its leading use's bound is undetermined: {undetermined}")
-    return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings
+    return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings, reaches
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
