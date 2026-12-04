@@ -3658,12 +3658,17 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     sizes, regimes, _ = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
+    imported = {}
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
-            if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
+            if crossed := other.crossovers.get(("param", name)):     # the other reading's parameter row
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
+                imported["param", name] = tuple(c for c in crossed if c.claim in crossover.BACKWARD)
+    # its backward claims carried on to the change rows of the steps sized by a gradient, as `_use_crossovers` does
+    for key, found in rests_on(d.graph, imported, d.assumptions, d.gradient_sized).items():
+        d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     found = [name for name, size in sizes.items() if size is None]
     if not found:
         return found
@@ -4299,11 +4304,12 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
     (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its rank floors' (`_rank_floor_crossovers`) and a
-    routed member's selection's (`selection_crossovers`); and the floored divisors' (`_eps_crossovers`) re-closed
-    through the steps sized by a gradient (`gradient_coefficients`: an lr, weight decay or eps read from its scale),
-    whose change rows read their parameter's row. An eps read there is sized for the derived gradient: where past the
-    divisor's crossover it starts to damp is not derived, so the row rests on the crossover itself. Returns what each
-    parameter's rank reading rests on (`derive_uncertified` states it)."""
+    routed member's selection's (`selection_crossovers`); and the floored divisors' (`_eps_crossovers`) and
+    saturations' (`crossover.BACKWARD`) re-closed through the steps sized by a gradient (`gradient_coefficients`: an
+    lr, weight decay or eps read from its scale), whose change rows read their parameter's row. An eps read there is
+    sized for the derived gradient: where past the divisor's crossover it starts to damp is not derived, so the row
+    rests on the crossover itself. Returns what each parameter's rank reading rests on (`derive_uncertified` states
+    it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -4316,11 +4322,11 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
-    floored = {key: kept for key, found in d.crossovers.items()
-               if (kept := tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR))}
+    backward = {key: kept for key, found in d.crossovers.items()
+                if (kept := tuple(c for c in found if c.claim in crossover.BACKWARD))}
     d.gradient_sized = frozenset(name for name, p in d.graph.params.items()
                                  if p.trainable and _gradient_sized(d, optimizer, geometry, name))
-    for key, found in rests_on(d.graph, floored, d.assumptions, d.gradient_sized).items():
+    for key, found in rests_on(d.graph, backward, d.assumptions, d.gradient_sized).items():
         d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
 
@@ -8442,9 +8448,9 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     `base_counts`, `crossover.saturated` of its saturations, and `_eps_crossovers`) its exponent rests on: `rests_on`'s
     closure, which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there:
     `_reach` is precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules'
-    readings are not recorded, so a gradient or parameter row holds only the floored divisors' (their backward reads
-    the same branch; a parameter gradient rule's own readings are added by `_param_crossovers`); a step sized by its
-    gradient carries them on to its change row (`_use_crossovers`).
+    readings are not recorded, so a gradient or parameter row holds only the floored divisors' and saturations' (their
+    backward reads the same branch, and the capped scales; a parameter gradient rule's own readings are added by
+    `_param_crossovers`); a step sized by its gradient carries them on to its change row (`_use_crossovers`).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
@@ -8462,7 +8468,7 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     out = {}
     for key, found in rests_on(graph, own, assumptions).items():
         if key[0] not in ("forward", "delta"):
-            found = tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR)
+            found = tuple(c for c in found if c.claim in crossover.BACKWARD)
         if found:
             out[key] = found
     return out
@@ -8654,11 +8660,11 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
-    gradients and its consumers' inputs' scales (and outputs' forward), a ``param`` row its uses' gradients and inputs'
-    scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose parameter is among
-    ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
-    (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
-    proved."""
+    gradients and its consumers' inputs' scales (and outputs' forward), a ``param`` row its own items, its uses'
+    gradients and inputs' scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose
+    parameter is among ``gradient_sized`` (its step reads its gradient's scale) that parameter's row.
+    `evaluate_lax_sound_upto` (Violated.lean) proves only the input and stream closure for changes; the other reads are
+    read off the code, not proved."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
@@ -8686,7 +8692,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             for t in op.inputs:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
             if op.param is not None:
-                param[op.param.name] = param.get(op.param.name, 0) | grad.get(out, 0) | acts
+                param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
+                                        | grad.get(out, 0) | acts)
             for t in op.inputs:
                 grad[t.name] = grad.get(t.name, 0) | grad.get(out, 0) | fwd.get(out, 0) | acts
         for rests in (fwd, change, grad):

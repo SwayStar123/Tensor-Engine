@@ -32,15 +32,19 @@ UNIT_CROSSOVER_CONSTANT = Stated(
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
 SATURATED = "saturated change"      # `Crossover.claim` of a change read at its cap (`saturated`)
+# the claims a gradient or parameter row keeps from its closure and a gradient-sized step carries on (`solve.rests_on`):
+# a floored divisor's branch and a saturation's cap are read by the backward too
+BACKWARD = (FLOORED_DIVISOR, SATURATED)
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base lr and init (unlocated): the rows resting on it are crossed. The "
-    "uncapped term rests on dense feedback: the input's change has Θ(1) cosine with the gradient arriving through the "
-    "map that reads it (where read with the coherent gain, stated as 'readout coherence'); Θ(η) coordinate motion "
-    "alone does not give it (a rank-one block, repeated features). Below the meeting width n_c ∝ η^(-1/gap) (1/η² at "
-    "gap 1/2) the first turn grows along the axis; past it, it is Θ(1) at any base lr, so the base lr does not control "
-    "it at large width and first-step transfer across n_c is not guaranteed.")
+    "only past their meeting, set by the base lr and init (unlocated): the rows resting on it are crossed. A term "
+    "∝ η^p n^gap meets its cap at n_c ∝ η^(-p/gap); past it the width exponent saturates at the cap's (the capped "
+    "magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. E.g. a fixed normed head "
+    "behind a wide projection on a trained stream: its input's relative change ∝ η √n (p = 1, gap 1/2) turns the head "
+    "by a growing angle below n_c ∝ 1/η², a capped one past it. That growth rests on dense feedback, the input's "
+    "change at Θ(1) cosine with the gradient through the projection (stated as 'readout coherence' where read); Θ(η) "
+    "coordinate motion alone does not give it (a rank-one block, repeated features).")
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")

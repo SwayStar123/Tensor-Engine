@@ -541,12 +541,13 @@ shown as advisory);
 ### Saturated changes (a limitation)
 
 A change read at its cap (a norm over a fixed-size head behind a wide projection, a route's flip share) holds its
-capped exponent only past an unlocated meeting width n_c ∝ 1/η² (`crossover.SATURATED`). Below it the first turn
-grows as √n; past it the turn is Θ(1) at any base lr. So the base lr does not control that turn at large width, and
-first-step transfer across n_c is not guaranteed. The growth rests on dense feedback: the input's change aligned with
-the gradient through the map that reads it. That alignment is stated where the engine reads it ('readout coherence'),
-not derived. Rows resting on a saturation are undetermined, never failed or passed. Whether hyperparameters transfer
-through the first ~100 steps across it is open.
+capped exponent only past an unlocated meeting width (`crossover.SATURATED`): a term ∝ η^p n^gap meets its cap at
+n_c ∝ η^(-p/gap). Past it the width exponent saturates at the cap's, while the magnitude may still depend on η, so
+first-step transfer across n_c is not guaranteed. For a fixed normed head on a trained stream the input's relative
+change is ∝ η √n: the head's first turn grows as √n below n_c ∝ 1/η² and is capped past it. That growth rests on
+dense feedback, the input's change aligned with the gradient through the projection, stated where the engine reads it
+('readout coherence'), not derived. Rows resting on a saturation are undetermined, never failed or passed. Whether
+hyperparameters transfer through the first ~100 steps across it is open.
 
 ## Ablation-transfer demos (pending)
 

@@ -7,7 +7,9 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, crossover, derive_for, parameterize, solve
+from tensor_engine import ADAM, crossover, derive_for, finite_width, parameterize, solve
+from tensor_engine.assumptions import Assumptions, GradientScale
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE, Mono, swept
 from tensor_engine.frontend import trace
 from tensor_engine.validate import Check, fired, module_conformance, powered_seeds
@@ -68,6 +70,15 @@ def _checks(traced) -> list[Check]:
     return [c for c in result["width"] if isinstance(c, Check)]
 
 
+def _saturated(crossovers: dict) -> set:
+    return {key for key, cs in crossovers.items() if any(c.claim == crossover.SATURATED for c in cs)}
+
+
+def _crossed(checks) -> set:
+    return {(c.quantity, c.name) for c in checks
+            if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
+
+
 def test_saturation_recorded_at_derived_exponents(traced):
     """The norm's change rule records the saturation: capped at its output's derived change, dropping its input's
     derived relative change."""
@@ -95,13 +106,43 @@ def test_no_saturation_where_the_cap_does_not_bind():
 def test_first_step_rows_crossed(traced):
     """The change rows resting on the saturation, and the steps reading them (the gate's failing rows before), are
     undetermined across it, none failed."""
-    resting = {key for key, cs in derive_for(traced.graph, ADAM).crossovers.items()
-               if key[0] == "delta" and any(c.claim == crossover.SATURATED for c in cs)}
+    resting = {key for key in _saturated(derive_for(traced.graph, ADAM).crossovers) if key[0] == "delta"}
     checks = _checks(traced)
-    crossed = {(c.quantity, c.name) for c in checks
-               if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
-    assert resting and resting | {("step", "proj.weight"), ("decay", "proj.weight")} <= crossed
+    assert resting and resting | {("step", "proj.weight"), ("decay", "proj.weight")} <= _crossed(checks)
     assert fired(checks, MODULE_SIZES) == []
+
+
+def test_rows_reading_a_saturated_gradient_rest_on_it(traced):
+    """At the training gradient scale a parameter row reads its uses' trained input changes; at the init scale Adam's
+    eps is sized at that training-scale row (`solve.size_eps`); and a step sized by its gradient reads its parameter
+    row (`solve.rests_on`): each carries the saturation."""
+    for scale in GradientScale:
+        d = derive_for(traced.graph, ADAM, Assumptions(gradient_scale=scale))
+        found = _saturated(d.crossovers)
+        steps = {("delta", op.output.name) for op in d.graph.ops if op.param is not None
+                 and op.param.name in d.gradient_sized and ("param", op.param.name) in found}
+        assert ("param", "out.weight") in found, (scale, found)
+        # at the init scale up.weight's own gradient rests on nothing: its step reaches the saturation through its eps
+        assert ("delta", "up.weight") in steps, (scale, found)
+        assert steps <= found, (scale, found)
+
+
+def test_training_scale_rows_crossed_in_both_sweeps(traced):
+    """Read at the training gradient scale (`module_conformance` re-reads the derivation there), with a declared P_eff
+    whose meeting starts a second sweep (`validate._past_sweep`): in both sweeps the head's parameter row and its eps
+    damping rest on the saturation (unplaced, so still crossed), while the norm's forward row and the head's gradient
+    row, which read no trained change, keep their verdicts."""
+    d = derive_for(traced.graph, ADAM)
+    placed = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
+    result = module_conformance(NormedProjection, EXAMPLE, traced, placed, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+                                seeds=SEEDS, gradient_scale=GradientScale.TRAINING, past=True, axes=("width",))
+    assert result.sweeps["width"].ratios is not None
+    for checks in (result["width"], result.past["width"]["width"]):
+        checks = [c for c in checks if isinstance(c, Check)]
+        assert {("param", "out.weight"), ("damped", "out.weight")} <= _crossed(checks)
+        siblings = [c for c in checks if (c.quantity, c.name) in {("forward", "norm.weight"), ("grad", "out.weight")}]
+        assert len(siblings) == 2 and all(c.undetermined is None for c in siblings), siblings
+        assert fired(checks, MODULE_SIZES) == []
 
 
 def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
