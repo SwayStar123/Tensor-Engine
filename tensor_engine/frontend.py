@@ -1815,12 +1815,11 @@ def _lifted_removed(model: nn.Module):
 def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, swept: Mapping[str, tuple],
                        deeper: Mapping[str, tuple], outside, run: set[str],
                        batched: Callable) -> tuple[frozenset, dict]:
-    """The axes along which every causal call (`_Builder.causal_calls`) is certified by what it executes
-    (`_causal_weights`) in builds that differ along the axis, with each other axis's reason. A swept axis needs two
-    distinct sizes and every build (each (graph, model, record)) executing the extents the graph fitted with the
-    causal pattern; a found stack's axis (``deeper``) every twin (`_stack_twins`) of a call executing the base call's;
-    ``batch`` the base model at twice the batch (``batched``: (graph, model, record), `_batch_doubled`) executing the
-    base's at the twin of each; ``tokens`` nothing, as no build reads it. Any other axis is not certified."""
+    """The axes along which each causal call's executed weights (`_causal_weights`) certify its extents, with each
+    other axis's reason: a swept axis by distinct sizes and every build executing the fitted extents; a found stack's
+    by every twin (`_stack_twins`) executing the base call's; batch by twice the batch (``batched``,
+    `_batch_doubled`) doing so, one doubling (a law that turns beyond it is unseen). ``tokens`` is no build's input,
+    so nothing executed depends on it."""
     axes = set(swept) | set(deeper) | run
     if len(calls) != sum("key_extent" in op.attrs for op in graph.ops):
         return frozenset(), dict.fromkeys(axes, "a causal op records no executed call")
@@ -1828,43 +1827,49 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
     reasons = {a: "its two builds are one point" for a, v in swept.items() if v[0] == v[1]}
     for name, call in calls.items():
         for k, build in enumerate(builds):
-            if (executed := _causal_weights(call[0], name, *build)) != (call[1][k], call[2][k], True):
-                reasons |= {a: f"{name} executes {executed} in a build where the graph fitted "
-                               f"{(call[1][k], call[2][k], True)} (queries, keys, causal)" for a in swept}
+            fitted = (call[1][k], call[2][k], True)
+            if (executed := _causal_weights(call[0], name, *build)) != fitted:
+                reasons |= {a: f"{name} executes {executed} in a build where the graph fitted {fitted} (queries, "
+                               "keys, causal)" for a in swept if a not in reasons}
     for a, (gm, model, record) in deeper.items():
         try:
             twins = _stack_twins(builds[0][:2], (gm, model), outside)[1]
         except FrontendError as error:
             reasons[a] = f"its deeper build's blocks are not verified twins: {error}"
             continue
-        reasons |= {a: why for why in _twins_differ(calls, base, twins, (gm, model, record))}
+        if differ := _twins_differ(calls, base, twins, (gm, model, record)):
+            reasons[a] = "; ".join(differ)
     if "batch" in run and calls:
         try:
             gm, model, record, twins = batched()
-        except (FrontendError, RuntimeError) as error:
-            reasons["batch"] = f"the base model at twice the batch is not certified: {error}"
+        except Exception as error:      # the model at twice the batch is user code: whatever it raises refuses
+            reasons["batch"] = f"the base model at twice the batch raised {type(error).__name__}: {error}"
         else:
-            reasons |= {"batch": why for why in _twins_differ(calls, base, twins, (gm, model, record))}
+            if differ := _twins_differ(calls, base, twins, (gm, model, record)):
+                reasons["batch"] = "; ".join(differ)
     return frozenset(axes - set(reasons)), reasons
 
 
 def _twins_differ(calls: Mapping[str, tuple], base: Mapping[str, tuple], twins: Mapping, build: tuple) -> list[str]:
     """Why a build (graph, model, record) whose nodes map to the base build's (``twins``) does not execute each causal
-    call at every twin as the base does (``base``: name -> (queries, keys, causal)); empty when it does."""
+    call at every twin as the base does (``base``); empty when it does."""
     found = {name: [] for name in calls}
     for node, twin in twins.items():
         if twin.name in found:
             found[twin.name].append(_causal_weights(calls[twin.name][0], node.name, *build))
-    return [f"{name} executes {executed} where the base build executes {base[name]} (queries, keys, causal)"
-            if executed else f"{name} has no twin" for name, seen in found.items()
-            for executed in (seen or [None]) if executed != base[name]]
+    reasons = []
+    for name, seen in found.items():
+        reasons += [] if seen else [f"{name} has no twin"]
+        reasons += [f"{name} executes {executed or 'unreadable weights'} where the base build executes {base[name]} "
+                    "(queries, keys, causal)" for executed in dict.fromkeys(seen) if executed != base[name]]
+    return reasons
 
 
 def _causal_weights(how: tuple, name: str, gm: fx.GraphModule, model: nn.Module, record: Mapping) -> tuple | None:
-    """A causal call's executed attention weights at node ``name`` of a build, read as ``how`` says: ("probs", query
-    dim, key dim) its output; ("values",) its SDPA called again with identity values and no dropout; ("module",) its
-    nn.MultiheadAttention called again for per-head weights in eval mode. Returns (queries, keys, whether the nonzero
-    pattern is the causal triangle at every leading index), or None where the node is not such a call."""
+    """(queries, keys, whether the nonzero pattern is causal at every leading index) of the attention weights node
+    ``name`` executes, read as ``how`` says: ("probs", query dim, key dim) its output; ("values",) its SDPA again
+    with identity values, no dropout; ("module",) its nn.MultiheadAttention's per-head weights in eval mode. None
+    where the node is no such call or the call again raises (`_reweighed`)."""
     node = next((n for n in gm.graph.nodes if n.name == name), None)
     if node is None:
         return None
@@ -1873,18 +1878,20 @@ def _causal_weights(how: tuple, name: str, gm: fx.GraphModule, model: nn.Module,
         weights = record[name].movedim(how[1:], (-2, -1)) if isinstance(record[name], torch.Tensor) else None
     elif how[0] == "values" and node.target is F.scaled_dot_product_attention:
         keys = args[1].shape[-2]
-        operands = [*args[:2], torch.eye(keys, dtype=args[0].dtype).expand(*args[1].shape[:-2], keys, keys),
-                    *args[3:4], *(0.0 for _ in args[4:5]), *args[5:]]
-        weights = F.scaled_dot_product_attention(*operands, **{**kwargs, **{key: 0.0 for key in kwargs
-                                                                             if key == "dropout_p"}})
+        identity = torch.eye(keys, dtype=args[0].dtype, device=args[0].device).expand(*args[1].shape[:-2], keys, keys)
+        operands = [*args[:2], identity, *args[3:4], *(0.0 for _ in args[4:5]), *args[5:]]
+        weights = _reweighed(lambda: F.scaled_dot_product_attention(
+            *operands, **{**kwargs, **({"dropout_p": 0.0} if "dropout_p" in kwargs else {})}))
     elif how[0] == "module" and node.op == "call_module" and isinstance(
             module := model.get_submodule(node.target), nn.MultiheadAttention):
-        training = module.training
+        modes = {part: part.training for part in module.modules()}
         module.eval()
         try:
-            weights = module(*args, **{**kwargs, "need_weights": True, "average_attn_weights": False})[1]
+            weights = _reweighed(lambda: module(*args, **{**kwargs, "need_weights": True,
+                                                          "average_attn_weights": False})[1])
         finally:
-            module.train(training)
+            for part, mode in modes.items():
+                part.training = mode
     else:
         return None
     if weights is None:
@@ -1892,6 +1899,15 @@ def _causal_weights(how: tuple, name: str, gm: fx.GraphModule, model: nn.Module,
     queries, keys = weights.shape[-2:]
     visible = (weights != 0).reshape(-1, queries, keys)
     return queries, keys, bool(torch.equal(visible, _causal_visibility(queries, keys).expand_as(visible)))
+
+
+def _reweighed(call: Callable):
+    """``call()``'s weights, or None where it raises: a call made again (its hooks included) that fails certifies
+    nothing."""
+    try:
+        return call()
+    except Exception:       # user code run again: a failure leaves the call uncertified, which refuses
+        return None
 
 
 def _causal_visibility(queries: int, keys: int) -> torch.Tensor:
@@ -1904,13 +1920,15 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
     """``model``'s canonical graph and record on ``inputs`` repeated along each batch axis (``layouts`` of ``gm``'s
     placeholders), with each of its nodes' twin in ``gm``: same op, target and operand nodes, literals free."""
     placeholders = [n for n in gm.graph.nodes if n.op == "placeholder"]
+    if len(placeholders) != len(inputs):
+        raise FrontendError(f"its graph has {len(placeholders)} inputs for the example's {len(inputs)}")
     batch_dims = [[k for k, letter in enumerate(layouts.get(p.name, "")) if LAYOUT_ROLES.get(letter) == "batch"]
                   for p in placeholders]
     doubled = tuple(functools.reduce(lambda y, k: torch.cat([y, y], dim=k), dims, x)
                     if isinstance(x, torch.Tensor) else x for dims, x in zip(batch_dims, inputs))
     if all(d is x for d, x in zip(doubled, inputs)):
         raise FrontendError("no input has a batch axis")
-    with _fixed_rng(4), _lifted_removed(model):
+    with _fixed_rng(4), _lifted_removed(model), torch.enable_grad():     # traced as the base build is
         other, record = canonical_graph(model, doubled, use_export=use_export)
     nodes, own = list(other.graph.nodes), list(gm.graph.nodes)
     index = [{node: k for k, node in enumerate(graph)} for graph in (own, nodes)]
@@ -4333,7 +4351,7 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
                 return member[0] + ":" + node.target[len(child_path(*member)):]
             return node.target
 
-        def local(nodes):       # a node's op, target, literals and reads inside its block, by place in it
+        def local(nodes):       # op, target, literals and reads inside the block, by place (outside: checked below)
             place = {node: k for k, node in enumerate(nodes)}
             return [(node.op, target(node), _fx_key((node.args, node.kwargs), lambda n: place.get(n, "outside")))
                     for node in nodes]
@@ -4347,9 +4365,10 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
                 raise FrontendError(f"stack {prefix!r}: blocks must execute once in sequential order (the forward "
                                     f"executes {[key[1] for key in chain]} of {sorted(members)})")
             first, entries, shared = blocks[chain[0]], set(), set()
+            structure = local(first)
             for previous, current in zip(chain, chain[1:]):
                 block = blocks[current]
-                if local(block) != local(first):
+                if local(block) != structure:
                     raise FrontendError(f"stack {prefix!r}: block {current[1]!r} differs in structure from block "
                                         f"{chain[0][1]!r}")
                 refusal = f"stack {prefix!r}: repeated block connections are not sequential: block {current[1]!r} "
@@ -4364,9 +4383,6 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
                         if source == previous:
                             carried.add(read)
                             entries.add(entry)
-                        elif source is not None and source[0] == prefix:
-                            raise FrontendError(f"{refusal}reads block {source[1]!r}, not only its predecessor "
-                                                f"{previous[1]!r}")
                         else:
                             via = " (computed outside the blocks from an earlier block's output)" if _reads(
                                 read, {n for key in chain for n in blocks[key]}) else ""

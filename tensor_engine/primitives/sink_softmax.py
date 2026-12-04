@@ -315,8 +315,8 @@ class SinkSoftmax(Primitive):
         builder.record_param(sink.param, weight)
         causal = bool(builder.literal(node, 2, "causal", False)[0])
         if causal:
-            scores = node.args[0]
-            builder.require_supported_causal_rows(node, builder.sizes(scores, -2), builder.sizes(scores, -1),
+            operand = node.args[0]
+            builder.require_supported_causal_rows(node, builder.sizes(operand, -2), builder.sizes(operand, -1),
                                                   ("probs", -2, -1))
         shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
                                            builder.sizes(node.args[0], -1))

@@ -752,6 +752,82 @@ class _BatchPadded(torch.nn.Module):
         return self.head(F.scaled_dot_product_attention(q, k, v, is_causal=True))
 
 
+class _BatchAsserted(_BatchPadded):
+    """`_BatchPadded` (unpadded) that refuses any batch but the traced one."""
+    def forward(self, idx):
+        if idx.shape[0] != 2:
+            raise ValueError("trained at batch 2")
+        return super().forward(idx)
+
+
+def test_a_model_failing_at_twice_the_batch_leaves_the_batch_uncertified():
+    """The batch certificate runs user code at twice the batch: what it raises refuses the batch ray with its reason
+    instead of failing the trace."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: _BatchAsserted(width, False), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"})
+    assert traced.graph.extent_reasons["batch"].startswith("the base model at twice the batch raised")
+    with pytest.raises(DerivationError, match="along which no trace established them"):
+        traced.graph.along({"batch": Fraction(1)})
+
+
+class _Called(torch.nn.Module):
+    """Causal attention over [2, 2 heads, 16, 4] operands by SDPA called as ``form``, or nn.MultiheadAttention."""
+    def __init__(self, form):
+        super().__init__()
+        self.form = form
+        self.mha = torch.nn.MultiheadAttention(4, 1, bias=False, batch_first=True)
+        self.register_buffer("visible", torch.ones(16, 16, dtype=torch.bool).tril())
+        self.register_buffer("diagonal", torch.eye(16, dtype=torch.bool))
+
+    def forward(self, q):
+        k = q[:, :1] if self.form == "gqa" else q
+        if self.form == "mha":
+            x = q[:, 0]
+            return self.mha(x, x, x, attn_mask=~self.visible, is_causal=True, need_weights=False)[0]
+        if self.form == "positional dropout":
+            return F.scaled_dot_product_attention(q, k, q, None, 0.5, True)
+        if self.form in ("mask keyword", "diagonal keyword"):
+            mask = self.visible if self.form == "mask keyword" else self.diagonal
+            return F.scaled_dot_product_attention(q, k, q, attn_mask=mask, dropout_p=0.5)
+        return F.scaled_dot_product_attention(q, k, k, is_causal=True, enable_gqa=True)
+
+
+@pytest.mark.parametrize("form, causal", [("positional dropout", True), ("mask keyword", True), ("gqa", True),
+                                          ("diagonal keyword", False), ("mha", True)])
+def test_a_call_is_read_again_as_it_was_called(form, causal):
+    """`frontend._causal_weights` calls each SDPA form again as written (positional dropout zeroed, a keyword mask,
+    grouped keys) and an nn.MultiheadAttention for its weights, restoring each submodule's train mode."""
+    from tensor_engine.frontend import _causal_weights, canonical_graph
+    model = _Called(form).train()
+    model.mha.out_proj.eval()
+    gm, record = canonical_graph(model, (torch.randn(2, 2, 16, 4),))
+    node = next(n for n in gm.graph.nodes if n.op == "call_module" or n.target is F.scaled_dot_product_attention)
+    how = ("module",) if form == "mha" else ("values",)
+    assert _causal_weights(how, node.name, gm, model, record) == (16, 16, causal)
+    assert model.mha.training and not model.mha.out_proj.training
+
+
+def test_a_swept_axis_needs_every_build_to_execute_its_fitted_extents():
+    """`frontend._certified_extents` over one build: a call executing its fitted 18 positions certifies a swept axis;
+    fitted at 12 it does not, and a causal op without a recorded call certifies nothing."""
+    from types import SimpleNamespace
+    from tensor_engine.frontend import _certified_extents, canonical_graph
+    model, inputs = _BatchPadded(8, True), (torch.randint(0, 64, (2, 16)),)
+    gm, record = canonical_graph(model, inputs)
+    name = next(n.name for n in gm.graph.nodes if n.target is F.scaled_dot_product_attention)
+    graph = SimpleNamespace(ops=[SimpleNamespace(attrs={"key_extent": ONE})])
+
+    def certified(size, ops=graph):
+        return _certified_extents({name: (("values",), (size,), (size,))}, ops, [(gm, model, record)],
+                                  {"width": (8, 16)}, {}, {}, set(), None)
+    assert certified(18) == (frozenset({"width"}), {})
+    assert "where the graph fitted (12, 12, True)" in certified(12)[1]["width"]
+    assert certified(18, SimpleNamespace(ops=graph.ops * 2)) == (
+        frozenset(), {"width": "a causal op records no executed call"})
+
+
 @pytest.mark.parametrize("pad", [False, True])
 def test_the_batch_keeps_counts_only_where_a_larger_batch_executes_the_same_calls(pad):
     """The batch ray keeps constant causal counts only where the model at twice the batch executes every causal call

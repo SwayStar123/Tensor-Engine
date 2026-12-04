@@ -43,10 +43,12 @@ class _Branched(nn.Module):
         return self.head(x * 2 if idx.shape[0] > self.limit else x)
 
 
-def _doubled(limit: int, layout: str = "BT"):
-    """`_batch_doubled` of `_Branched` on two examples of three tokens laid out as ``layout``."""
+def _doubled(limit: int, layout: str = "BT", extra: tuple = ()):
+    """`_batch_doubled` of `_Branched` on two examples of three tokens laid out as ``layout`` (``extra`` inputs
+    given beside them)."""
     model, inputs = _Branched(limit), (torch.zeros(2, 3, dtype=torch.long),)
-    return frontend._batch_doubled(model, inputs, frontend.canonical_graph(model, inputs)[0], {"idx": layout}, False)
+    gm = frontend.canonical_graph(model, inputs)[0]
+    return frontend._batch_doubled(model, inputs + extra, gm, {"idx": layout}, False)
 
 
 class _Unconvertible(MLP):
@@ -458,8 +460,9 @@ PLANTS = {
     "tensor_engine.frontend:_check_stack_connections": tuple(
         Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
         for how in RETURNS if how != "sequential"),
-    # no batch axis to double; a graph that branches on the batch
+    # an input the graph does not take; no batch axis to double; a graph that branches on the batch
     "tensor_engine.frontend:_batch_doubled": (
+        Plant(fault=lambda: _doubled(8, extra=(torch.zeros(1),)), clean=lambda: _doubled(8), raises=FrontendError),
         Plant(fault=lambda: _doubled(8, "TT"), clean=lambda: _doubled(8), raises=FrontendError),
         Plant(fault=lambda: _doubled(2), clean=lambda: _doubled(8), raises=FrontendError)),
     # each connection fault (raised in it); a later block of as many nodes in another order, on canonical graphs
