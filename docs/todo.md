@@ -377,7 +377,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     SP has none): the stream and logits changes. Every sign certificate past anything but a fixed linear scalar map is
     the width limit's, except P413's proved end J <= 1/T (`results/pro_prompts/P413_*`,
     `effective_positions._spherical`) for distinct-id lookup rows RMS-normalised at eps 0 under white cotangents,
-    placing the before side only. Needs: for block 0's Q / K / V a trace whose
+    which certifies no row (lint reports its before side). Needs: for block 0's Q / K / V a trace whose
     block 0 reads the embedding through its norm, a distinct-id sampler and a white-cotangent declaration the gate can
     stand on (attention makes Q / K / V's cotangents depend on the inputs); for every later read and the head a
     finite-width P_eff bound from the Gram past token mixing (O21 / #556) and a cotangent law (findings 2026-12-04);

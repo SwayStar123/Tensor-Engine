@@ -200,6 +200,8 @@ class Crossover:
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
         if self.crossover is None:
             at = "unknown"
+        elif self.crossover == math.inf and self.span is not None:
+            at = "no certified ratio (its after side open)"
         elif self.crossover == math.inf:
             at = f"inf (past the float range) times the base {self.axis}"
         elif not self.unit or self.crossover == 0:
@@ -212,7 +214,8 @@ class Crossover:
             under = ", ".join(a.name for a in self.under)
             low, high = self.span
             kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
-                    if self.crossover is None else f"; between {low:.4g}x and {high:.4g}x under {under}")
+                    if self.crossover is None else f"; before below {low:.4g}x under {under}" if high == math.inf
+                    else f"; between {low:.4g}x and {high:.4g}x under {under}")
             kind += "" if self.slope else "; its slope open"
         elif self.kind != "identity":
             kind = f"; its terms are {self.kind}"

@@ -105,7 +105,7 @@ class SignAction:
                              "decides nothing")
         if self.positions.sphere:
             raise ValueError("a spherical-row law's lower end is not proved: it has no certified ends "
-                             "(`finite_width._spherical`)")
+                             "(`effective_positions.SPHERE_ROWS`)")
         low, high = self.positions.span
         return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True))
                      for x in (high, low))
@@ -379,8 +379,9 @@ def _spherical(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     open (an infinite upper end, the slope open: `Crossover.slope`). Past step one it stays."""
     j = law.positions.bracket[1]
     low = ((math.pi / (2 * j) - 1) / fan_in.base) ** (1 / float(fan_in.size.at({c.axis: Fraction(1)})))
-    base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}, at least", b.size, 1 / j) if b.input == law.reads
-                 else b for b in c.base)
+    base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}, at least", b.size, law.positions.scope.uses)
+                 if b.input == law.reads else b for b in c.base)
+    # the constant at J (coherent / own, sign limit): a placed crossover carries one; the infinite one reads none
     first = replace(c, base=base, crossover=math.inf, constant=Fraction(2 / math.pi / (1 - 2 * j / math.pi)),
                     conservative=True, under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one",
                     span=(low, math.inf), slope=False)

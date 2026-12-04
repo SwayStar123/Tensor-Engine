@@ -966,17 +966,18 @@ def test_the_spherical_bracket_holds_where_a_wrong_one_is_caught():
 
 
 @pytest.mark.parametrize("fan", [32, 128])
-def test_spherical_rows_place_only_the_before_side(fan):
+def test_spherical_rows_certify_no_row_after_their_meeting(fan):
     """T = 32 distinct ids on the sphere: only J <= 1/T is proved, so every fan-in below the meeting there, 16 pi - 1 =
-    49.3, is before it, and none is certified after (the unproved lower end decides nothing): at base fan 128, past
-    it, the step-one change row is still crossed at every ratio, with or without a slope tolerance, also through an
-    export."""
+    49.3, is before it (recorded, read by lint), and none is certified after (the unproved lower end decides nothing):
+    at base fan 128, past it, the step-one change row is still crossed at every ratio, with or without a slope
+    tolerance, also through an export."""
     d = _sphere_read(fan, 32)
     declared_ = fw.declare(d, ADAM, {"W": _sphere_law(d)}, damping=0.0)
     (c,) = {c for found in declared_.crossovers.values() for c in found
             if c.tensor == "W" and c.span is not None and c.axis == "width"}       # one crossover, reached by two rows
     assert fan * c.span[0] == pytest.approx(16 * np.pi - 1, rel=1e-9) and c.span[1] == c.crossover == math.inf
     assert not c.slope and c.min_ratio(0.1) is None and "spherical rows" in {s.name for s in c.under}
+    assert "its after side open" in str(c) and "before below" in str(c) and "float range" not in str(c)
     assert c.crossed_by(1.0, 4.0) and c.crossed_by(1.0, 4.0, tolerance=0.1)
     assert any(c in found for found in declared_.crossed_along("width", (1, 2, 4), step=1).values())
     loaded = load_rules(export_rules(declared_, parameterize(declared_, ADAM), optimizer=ADAM,
@@ -1005,13 +1006,13 @@ def test_the_spherical_bracket_needs_an_rms_norm_of_the_lookup_at_eps_0_and_a_un
     assert law.limit and not law.sphere
 
 
-@pytest.mark.parametrize("case", ["copied axis", "norm ball", "repeated view"])
+@pytest.mark.parametrize("case", ["copied axis", "norm ball", "repeated view", "transposed view"])
 def test_a_declared_law_needs_each_fan_coordinate_its_own_stored_entry(case):
     """A one-hot row copied along d and read by A over the vocabulary (output (d, d)), W contracting both: d copies of
     one Gaussian vector; a lookup whose executed rows are clipped into a norm ball (`Graph.limit_columns`); a
     parameter view broadcasting one stored axis (`frontend.ParameterMap`, axes (None, 0)): none is a fresh Gaussian
-    with independent coordinates across W's fan, so a declared P_eff places no meeting (`effective_positions._curved`;
-    a transposing view, as the traced release embedding's, is read)."""
+    with independent coordinates across W's fan, so a declared P_eff places no meeting (`effective_positions._curved`).
+    A transposing view (axes (1, 0), as the traced release embedding's) reads each entry once: its meeting is placed."""
     from tensor_engine.frontend import ParameterMap
     from tensor_engine.norm_ball import NormBall
     g = Graph()
@@ -1025,14 +1026,18 @@ def test_a_declared_law_needs_each_fan_coordinate_its_own_stored_entry(case):
         if case == "norm ball":
             g.limit_columns(e, NormBall(1.0))
         else:
-            e.producer.attrs["parameter_map"] = ParameterMap(0.0, 1.0, lambda w: w, storage_shape=(vocab,),
-                                                             axes=(None, 0))
+            e.producer.attrs["parameter_map"] = ParameterMap(
+                0.0, 1.0, lambda w: w, storage_shape=(vocab, d) if case == "transposed view" else (vocab,),
+                axes=(1, 0) if case == "transposed view" else (None, 0))
         over = (d,)
     h = g.linear(e, g.dim("ff", width=1, base_size=4), "W", base_uses=2, over=over)
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=2))
     (read,) = (r for r in fw.report(derive_for(g, ADAM), ADAM, declared(2.0, "T"), "width", (1, 2), damping=0.0)
                if r.param == "W")
-    assert read.undetermined is not None and "past A" in read.undetermined and read.crossover is None
+    if case == "transposed view":
+        assert read.undetermined is None and read.crossover is not None
+    else:
+        assert read.undetermined is not None and "past A" in read.undetermined and read.crossover is None
 
 
 def test_distinct_ids_through_a_computed_id_map_are_refused():

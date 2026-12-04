@@ -535,7 +535,8 @@ def _sphere(op, lookup) -> bool:
     u uniform on the unit sphere, independent across distinct ids."""
     norm = op.inputs[0].producer if len(op.inputs) == 1 else None
     return (norm is not None and op.param is not None and len(norm.inputs) == 1 and norm.inputs[0].producer is lookup
-            and bool(of(norm).row_multiple(norm, tuple(op.param.in_dims))) and of(norm).floored(norm) is False)
+            and bool(of(norm).row_multiple(norm, tuple(op.param.in_dims)))
+            and of(norm).floored(norm) is False)      # a norm (not None: no divisor) with no eps or clamp
 
 
 def _spherical(positions: int, ids: int, declaration: Stated) -> EffectivePositions:

@@ -9,15 +9,16 @@ The gap is not specific to ids. Two independent Gaussian rows, RMSNorm eps 0, co
 exact response 2 at fan 2 (no coherent term at all), the sign law's 2 + 2/pi. So a finite-width sign certificate needs
 the read's input conditionally Gaussian with coordinates independent across its fan: a graph input, or a fresh normal
 map not read upstream, each fan coordinate its own stored entry (fan dims counted with multiplicity, no copied axis,
-no norm ball or parameter view), reached only through fixed linear scalar maps (`effective_positions._curved`). Past anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
+no norm ball or parameter view), reached only through fixed linear scalar maps (`effective_positions._curved`).
+Past anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
 weight) the law is the width limit's where `Primitive.law` makes the input Gaussian there, else not derived.
 P413 (two answers, refereed; Monte Carlo n, T in 2..128): T distinct rows uniform on the sqrt(n)-sphere, white
 cotangents: A^2 = n[1 + (2/pi)(n - 1)J] exactly (proved), J <= 1/T (proved: a Chebyshev-sum lemma), J >= (n/(n + 2))/T
 not proved: a conjecture (sharp as T -> inf, first order in 1/n, Monte Carlo). n = T = 2: J = 1 - 2/pi; fixed
 d = (1, 1): J = 0. Collisions: only J <= sum c^2 / T^2 is proved. The engine reads distinct-id lookup reads through
 an RMSNorm at eps 0 over exactly their fan (`_spherical`, `SPHERE_ROWS`) from the proved end alone, in the sign
-limit: every fan-in below the meeting at 1/T, pi T / 2 - 1, is before it; the after side stays open (no row is
-certified after it), as do `report`'s drift and step and the slope (`Crossover.slope`). A positive eps is refused
+limit: every fan-in below the meeting at 1/T, pi T / 2 - 1, is before it (lint reports it; no gate reads a before
+side); the after side stays open (no row is certified after it), as do `report`'s drift and step and the slope (`Crossover.slope`). A positive eps is refused
 until a quantitative finite-width floor bound exists (its output radius moves with the row's mean square).
 Collisions past a norm stay limits. At T = 32: before below fan 49.3 (Gaussian rows' meeting, 16 pi - 1).
 
