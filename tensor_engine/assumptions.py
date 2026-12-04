@@ -1548,12 +1548,11 @@ TESTED_USE_NONCANCELLATION = Stated(
 # Stated per parameter by `solve._use_sum_stated`.
 USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "use-sum noncancellation beyond the sample",
-    "A parameter's gradient averaged over its uses per example (positions, broadcast copies, tied uses), stated on "
-    "every trained parameter: one use per example is not derived, and a fixed count cancels as a growing one can "
-    "(uses u and -(1 - 1/n) u average to u / (2n)). It keeps a fixed fraction of one use's coherent part (c of "
-    "`TESTED_USE_NONCANCELLATION`'s split) at the base build, along the scaling axes and in training: "
-    "`rules.param_activation` reads the mean's coherent part as one use's. A premise on the mean, "
-    "not on a nonzero sum. A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. "
+    "A parameter's gradient averaged over its uses per example (positions, broadcast copies, tied uses; a fixed count "
+    "cancels as a growing one can: u and -(1 - 1/n) u average to u / (2n)) keeps a fixed fraction of one use's "
+    "coherent part (c of `TESTED_USE_NONCANCELLATION`'s split) at the base build, along the scaling axes and in "
+    "training: `rules.param_activation` reads the mean's coherent part as one use's. A premise on the mean, not on a "
+    "nonzero sum. A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. "
     "The mean loss's share of the uses' positions (`solve.mean_shares`) rests on it too; summed random backward "
     "products' Z-dot parts: `summed backward noncancellation`.")
 USE_SUM_NONCANCELLATION = Stated(

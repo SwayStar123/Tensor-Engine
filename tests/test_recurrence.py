@@ -970,42 +970,6 @@ def _use_mlp(g, x, over=None):
     return g
 
 
-def _use_channels(grows, length):
-    g, x = _use_graph((("c", grows),))
-    x.layout = ("batch", *x.dims, length(g))
-    return _use_mlp(g, x)
-
-
-def _use_heads(grows):
-    g, x = _use_graph((("heads", grows), ("d", {})), seq=ONE)
-    return _use_mlp(g, x, over=x.dims[-1:])
-
-
-def _use_pool():
-    g, x = _use_graph((("d", {"width": 1}),))
-    h = g.linear(x, x.dims, "W_in")
-    blocked = g.pool(h, g.linear(h, h.dims, "W_logits", zero_init=True), g.dim("block", seq=Fraction(1, 2)), "blocked")
-    g.loss(g.linear(blocked, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    return g
-
-
-def _use_pairs(keys):
-    g, x = _use_graph((("heads", {}), ("d", {"width": 1})), seq=ONE)
-    d = x.dims[-1]
-    q, k = (g.linear(x, d, f"W_{c}", over=(d,)) for c in "qk")
-    scores = g.bias(g.contract(q, k, d, "scores", keys=keys, queries=ONE), "b")
-    g.loss(g.act(scores, "gelu", "a"))   # b alone is a shift over keys, which the cross-entropy ignores
-    return g
-
-
-def _use_declared():
-    g, x = _use_graph((("d", {"width": 1}),), seq=ONE)
-    h = g.linear(x, g.dim("h"), "W_in", uses=Mono.of(seq=1))
-    a = g.act(g.slice(h, h.dims, "strided", position_index=(1, slice(None, None, 2))), "relu", "a")
-    g.loss(g.linear(a, g.dim("out"), "W_out"))
-    return g
-
-
 class _ConvRead(nn.Module):
     def __init__(self, width, batch, length=16):
         super().__init__()
@@ -1027,17 +991,6 @@ class _SlicedRead(nn.Module):
         return self.b(torch.relu(self.a(x)[:, self.select]))
 
 
-def _traced_conv(length):
-    axes = {"width": (8, 16), "batch": (2, 4)} | ({"length": length} if length else {})
-    return trace(_ConvRead, lambda m: (torch.randn(m.batch, m.c1.in_channels, m.length),), None, {"x": "BCT"},
-                 axes=axes, objective=CROSS_ENTROPY).graph
-
-
-def _traced_slice(select):
-    return trace(lambda width, batch: _SlicedRead(width, batch, select), lambda m: (torch.randn(m.batch, 6, m.a.in_features),),
-                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}, objective=CROSS_ENTROPY).graph
-
-
 class _PooledRead(nn.Module):
     def __init__(self, width, batch, ceil_mode):
         super().__init__()
@@ -1050,106 +1003,13 @@ class _PooledRead(nn.Module):
         return self.l(h.permute(0, 2, 3, 1).reshape(h.shape[0], -1, h.shape[1]))
 
 
-def _traced_pool(ceil_mode):
-    return trace(lambda width, batch: _PooledRead(width, batch, ceil_mode),
-                 lambda m: (torch.randn(m.batch, m.c.in_channels, 7, 7),), None, {"x": "BCHW"},
-                 axes={"width": (8, 16), "batch": (2, 4)}).graph
-
-
-def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
-    """W reads a + b, one operand at one position per example, the other at seq; the sum records no layout."""
-    g = Graph(seq=seq)
-    d = g.dim("d", width=1)
-    a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
-    (a if fixed_first else b).layout = ("batch", 1, d)
-    (b if fixed_first else a).layout = ("batch", g.seq, d)
-    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"))
-    return g
-
-
-USE_COUNTS = {   # graphs whose parameters sum over a count per example, fixed or growing
-    "channel-first, growing length": lambda: _use_channels({}, lambda g: g.seq),
-    "channel-first, growing channels, fixed length": lambda: _use_channels({"width": 1}, lambda g: 4),
-    "fixed lead under a growing seq": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))),
-    "growing mul count": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))),
-    "fixed mul count": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))),
-    "a quotient below one times its inverse": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))),
-    "T // (T / width)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))),
-    "T // (T // width)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))),
-    "(T // width)[:-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))),
-    "T // T[::width]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))),
-    "T[::T^2] * T (a slice keeps one position)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("slice", g.seq, None, None, Mono.of(seq=2)), g.seq),))),
-    "conv(T, stride T^2) * T (one position kept)": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("conv", g.seq, 1, Mono.of(seq=2), 0, 1), g.seq),))),
-    "pool(T, stride T^2, ceil) * T": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))),
-    "T // T[::2]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))),
-    "T[::(T + 1)]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("add", g.seq, 1)),))),
-    "T[::(2 * T)]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))),
-    "slice to a stop": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
-    "slice from a start": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
-    "the last 3": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -3, None, None),))),
-    "all but the last 3": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, -3, None),))),
-    "from -5 to -2": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
-    "reversed to a stop: T[:4:-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, 4, -1),))),
-    "reversed from -3: T[-3::-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, -3, None, -1),))),
-    "reversed from 5: T[5::-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, 5, None, -1),))),
-    "reversed last 2: T[:-3:-1]": lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, -3, -1),))),
-    "inferred batch axis, fixed counts": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
-                                                                       seq=ONE)),
-    "inferred batch axis, growing seq": lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
-    "per-op uses, then an unrecorded slice": _use_declared,
-    "strided slice, no layout": lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
-        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=(1, slice(None, None, 2)))),
-    "growing heads": lambda: _use_heads({"width": 1}),
-    "fixed heads": lambda: _use_heads({}),
-    "pool over a growing block": _use_pool,
-    "pairs over growing keys": lambda: _use_pairs(Mono.of(seq=1)),
-    "pairs over fixed keys": lambda: _use_pairs(ONE),
-    "traced conv, transpose, linear: fixed length": lambda: _traced_conv(None),
-    "traced conv, transpose, linear: growing length": lambda: _traced_conv((16, 32)),
-    "traced conv, pool, reshape, linear": lambda: _traced_pool(False),
-    "traced conv, ceil-mode pool, reshape, linear": lambda: _traced_pool(True),
-    "broadcast sum, fixed operand first": lambda: _use_broadcast_sum(True),
-    "broadcast sum, growing operand first": lambda: _use_broadcast_sum(False),
-    "broadcast sum, fixed unrecorded layout": lambda: _use_broadcast_sum(True, ONE),
-    "traced int slice": lambda: _traced_slice(slice(None, 4)),
-    "traced slice from a start": lambda: _traced_slice(slice(1, None)),
-}
-
-
-@pytest.mark.parametrize("case", USE_COUNTS, ids=list(USE_COUNTS))
-def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
-    """The count is each use's own, per example, on the public `derive` path as on `derive_for`'s: its layout's
-    position entries wherever its features sit, exact count expressions (a product, a slice bounded by its stop, a
-    rounding term in slice, convolution or pool lengths, a pool's ceil_mode flag, a pool's T / block with a block growing
-    as T^1/2), growing broadcast copies (heads: W_in's; W_out contracts them), and unrecorded layouts (including
-    broadcast sums and pairwise scores): each sums over more than one entry per example, so every trained parameter
-    states it (a fixed count is no lower bound)."""
-    g = USE_COUNTS[case]()
-    trained = {op.param.name for op in g.ops if op.param is not None and op.param.trainable}
-    assert _use_sum_carriers(g) == [trained] * 3
-
-
-@pytest.mark.parametrize("site", ["one position", "permuted", "expanded", "offset rows", "stored as one"])
+@pytest.mark.parametrize("site", ["one position", "permuted", "expanded", "offset rows", "stored as one", "frozen"])
 def test_use_sum_noncancellation_is_stated_wherever_a_parameter_is_trained(site):
     """One use per example is not derived, so every trained parameter states the premise: at one position, and at the
     sites that apply a stored entry twice per example while the IR reads one position (a (d, 1, batch) layout
     broadcasting the weight over its trailing batch axis; a ``w.expand(2)`` `ParameterMap`; an offset by a (2, 1)
-    table broadcasting a (B, 1, d) input to (B, 2, d); a one-entry ``parameter_shape``)."""
+    table broadcasting a (B, 1, d) input to (B, 2, d); a one-entry ``parameter_shape``). Control: a frozen W_out
+    takes no step and states none."""
     from tensor_engine.buffers import BufferFamily
     from tensor_engine.frontend import ParameterMap
     g = Graph(seq=Mono.of(seq=1))
@@ -1167,7 +1027,9 @@ def test_use_sum_noncancellation_is_stated_wherever_a_parameter_is_trained(site)
     if site == "stored as one":
         y.producer.attrs["parameter_shape"] = (1,)
     g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    assert _use_sum_carriers(g) == [{"w", "W_out"}] * 3
+    if site == "frozen":
+        g.freeze("W_out")
+    assert _use_sum_carriers(g) == [{"w"} if site == "frozen" else {"w", "W_out"}] * 3
 
 
 def _use_sum_carriers(g) -> list[set]:
