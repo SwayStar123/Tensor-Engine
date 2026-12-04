@@ -7,7 +7,8 @@ on a count that a count claim's exponent reading floors (a power-1 claim whose t
 P_eff = 1 + n q), its finite-size value moves between its terms' factors: the branch then moves by its constant's
 power of each term too (`count_variants`). The safe end is the smallest factor: for an lr the stable side (a step no
 larger than the one that keeps the update Theta(1)), for an eps the undamped side (no larger than the smallest
-gradient reading it is sized at). Weight decay follows the lr rendered, so lr wd keeps its rule's exponent."""
+gradient reading it is sized at). An eps has no count variants: it is sized on a gradient reading, which reads no
+P_eff. A decay at its step-stationary equilibrium follows the lr rendered, so lr wd keeps its rule's exponent."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -16,7 +17,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import certified
-from .assumptions import SAFE_END, Stated
+from .assumptions import DECAY_STEP_STATIONARITY, SAFE_END, Stated
 from .errors import OpenBranchConstants
 from .exponents import Envelope, Mono, Scale, joint
 
@@ -95,7 +96,8 @@ def _decay_product(wd: Scale, lr: Scale) -> Mono | None:
 def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what: str,
            strict: bool = False) -> Rendered:
     """``rule``'s ``coefficient`` (`FIELDS`) at ``ratios`` to the base build: an lr or eps at its safe end
-    (`interval`, with the lr's `Rule.lr_variants`), a weight decay as its decay product over that lr. ``strict``: the
+    (`interval`, with the lr's `Rule.lr_variants`), a step-stationary weight decay as its decay product over that lr,
+    any other as one branch (`exponents.joint`). ``strict``: the
     one branch every monomial moves by, refused (`OpenBranchConstants`) where they move apart (`exponents.joint`) or
     where the lr's count variants move apart from it (a weight decay's too)."""
     value = getattr(rule, coefficient)
@@ -108,7 +110,7 @@ def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what:
         return Rendered(m, m, m, (), True)
     if coefficient != "weight_decay":
         return interval(value, rule.lr_variants if coefficient == "lr" else (), ratios, what)
-    k = _decay_product(value, rule.lr)
+    k = _decay_product(value, rule.lr) if DECAY_STEP_STATIONARITY in rule.assumes else None
     if k is None:
         m = joint(value, ratios, what)
         return Rendered(m, m, m, (), True)
@@ -137,32 +139,44 @@ def count_gaps(d, op) -> tuple[Mono, ...]:
     return tuple(Mono.from_dict(g) for g in gaps.values())
 
 
-def count_variants(d, optimizer, name: str, lr) -> tuple[Mono, ...]:
-    """``name``'s lr branches with the count each branch's constant rests on at its other term: per use, its update
+def _translation(derived: Scale, lr: Scale) -> Mono | None:
+    """The one monomial ``lr`` is ``derived`` times branch by branch (a schedule factor), else None."""
+    ds, ls = monomials(derived), monomials(lr)
+    offset = ls[0] - ds[0]
+    return offset if len(ds) == len(ls) and {m + offset for m in ds} == set(ls) else None
+
+
+def count_variants(d, optimizer, name: str, rule) -> tuple[Mono, ...]:
+    """``rule``'s lr branches with the count each branch's constant rests on at its other term: per use, its update
     gain's parts (`rules.update_gains`, coherent and own) at its P_eff moved by each subset of its `count_gaps`, each
-    lr branch moved against its own part's gain (the sign pair's, `finite_width.sign_branches`; a single branch, the
-    part its whole gain is; else every part, a superset)."""
+    lr branch moved against its own part's gain: the sign pair's (`finite_width.sign_branches` on the derivation's lr,
+    `Optimizer.lr`, carried through the rule's schedule factor); a single branch, the part its whole gain is; else
+    every part, a superset whose safe end may lie below the tight one."""
     from . import finite_width
     from .rules import update_gains
+    lr = rule.lr
     if not isinstance(lr, (Mono, Envelope)):
         return ()
     r = d.params[name]
     how = optimizer.structure_for(r.param, r.geometry)
     fi, fo, rank = r.geometry.read_fan_in, r.param.fan_out, optimizer.rank_for(r.param, r.geometry)
-    pair = finite_width.sign_branches(d, name, lr) if isinstance(lr, Envelope) else None
-    found = []
+    derived = optimizer.lr(r, rule.multiplier)
+    offset = _translation(derived, lr) if isinstance(derived, (Mono, Envelope)) else None
+    found = None if offset is None or isinstance(lr, Mono) else finite_width.sign_branches(d, name, derived)
+    pair = None if found is None else tuple(m + offset for m in found)
+
+    def part(kind, at):
+        gains = update_gains(fi, fo, how, positions=at, rank=rank, part=kind)
+        return gains[0] if gains else None
+    variants = []
     for op in (op for op in d.graph.ops if op.param is not None and op.param.name == name):
         gaps = count_gaps(d, op)
         positions = op.attrs.get("action_positions", op.attrs.get("positions")) or Mono()
-
-        def part(kind, at):
-            gains = update_gains(fi, fo, how, positions=at, rank=rank, part=kind)
-            return gains[0] if gains else None
+        whole = update_gains(fi, fo, how, positions=positions, rank=rank)
         for chosen in product(*((Mono(), g) for g in gaps)):
             moved = positions + sum(chosen, Mono())
             shifts = {kind: (None if part(kind, positions) is None else part(kind, moved) - part(kind, positions))
                       for kind in ("coherent", "own")}
-            whole = update_gains(fi, fo, how, positions=positions, rank=rank)
             for m in monomials(lr):
                 if pair is not None:
                     kinds = ("coherent",) if m == pair[0] else ("own",)
@@ -170,5 +184,5 @@ def count_variants(d, optimizer, name: str, lr) -> tuple[Mono, ...]:
                     kinds = tuple(k for k in shifts if part(k, positions) == whole[0]) or tuple(shifts)
                 else:
                     kinds = tuple(shifts)
-                found += [m - shifts[k] for k in kinds if shifts[k] is not None and shifts[k] != Mono()]
-    return tuple(dict.fromkeys(m for m in found if m not in monomials(lr)))
+                variants += [m - shifts[k] for k in kinds if shifts[k] is not None and shifts[k] != Mono()]
+    return tuple(dict.fromkeys(m for m in variants if m not in monomials(lr)))

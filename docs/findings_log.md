@@ -5,18 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-04 — An open lr or eps renders at the safe end of its interval; a declared count sets no coefficient
 
-For positive branch constants an envelope's factor between two builds lies between its monomials' factors, both ends
-attained. A routed member's lr also rests on P_eff = 1 + n q, whose tokens per expert move by (1 + n q / e) / (1 + n q)
-in [1/e, 1] when experts scale by e: its coherent branch (lr ∝ P_eff^1/2) moves within [e^-1/2, 1], so its lr, a
-power law in the exponent reading, was rendered 1 along experts (1.11x too large at x2, 2.9x at x32 under the law).
-`coefficient_interval` now renders lr and eps at the smallest factor (lr: the stable side; eps: undamped), with the
-count variants (`Rule.lr_variants`, from each power-1 additive count claim's crossover gap); weight decay follows the
-lr executed (lr wd kept). Each group carries the interval and `SAFE_END`; `strict=True` refuses. Init and multipliers
-still refuse. Validation reads safe-end eps and decay rows as determined and lr-reached rows against the interval
-(`Check.spread`). The declared-branch path (`finite_width.moving` / `branch` / `past`, the past sweep, straddles) is
-deleted: a declared token count places crossovers for gates only. Known miss `route/experts/delta` (Adam +0.27) is
-explained: executed at e^-1/2 it measures -0.22, inside [-0.5, 0]. For `q_out` eps (a max) the safe end is not the
-branch the width limit selects.
+An envelope's factor between two builds lies between its monomials' factors (positive constants). A routed member's
+lr also rests on P_eff = 1 + n q, whose tokens per expert move within [1/e, 1] as experts scale by e: its coherent
+branch (lr ∝ P_eff^1/2) moves within [e^-1/2, 1], yet it rendered 1. lr and eps now render at the smallest factor
+(`coefficient_interval`, count variants in `Rule.lr_variants`); a step-stationary decay follows the lr; groups carry
+the interval and `SAFE_END`; `strict=True` refuses. Validation reads lr-reached rows against the interval
+(`Check.spread`). The declared-branch path is deleted: a declared count places gate crossovers only. Known miss
+`route/experts/delta` (Adam +0.27) is explained: executed at e^-1/2 it measures -0.22, inside [-0.5, 0]. For `q_out`
+eps (a max) the safe end is not the width limit's branch.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

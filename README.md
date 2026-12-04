@@ -255,10 +255,10 @@ axes raise. Pass non-architecture base values when tracing, for example `scale_b
 The example's batch x positions are read as the training step's uses per step and cap gradient ranks (uses below a
 width read rank one under HyperP, Shampoo and other full-rank rules), so trace with the training step's shape.
 The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
-needs `base_betas` and, wherever a rule scales eps, `base_eps`. An lr or eps whose branches, or the count a routed
-member's lr constant rests on, move apart between `reference` and `scale` executes at the safe end of its interval
-(the smallest factor); the group carries the interval and `SAFE_END` under `"transfer"`, weight decay follows the lr
-executed, and `strict=True` refuses instead. An init or multiplier that moves apart is always refused. The base init std is read from the trace's base build under a fixed seed,
+needs `base_betas` and, wherever a rule scales eps, `base_eps`. An lr or eps whose branches (or a routed member's
+P_eff) move apart between `reference` and `scale` executes its interval's smallest factor, carried with `SAFE_END`
+under `"transfer"`; weight decay follows the lr; `strict=True` refuses. An init or multiplier moving apart is refused.
+The base init std is read from the trace's base build under a fixed seed,
 so `init_` is reproducible across processes (only torch's CPU and CUDA RNGs are seeded, and restored after).
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of

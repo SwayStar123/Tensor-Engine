@@ -45,8 +45,8 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import finite_width, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, SAFE_END, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DECAY_STEP_STATIONARITY, DENSE_GRADIENT_SUPPORT,
+                          EXACT_CANCELLATION, FIRST_STEP_ALIGNMENT, SAFE_END, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -1113,13 +1113,14 @@ def _executed_rules(rules: Mapping[str, Rule], ratios, at: float, opened: dict[t
                 continue
             try:
                 found = render(rule, coefficient, ratios, f"{name}.{coefficient}")
-            except OpenBranchConstants as error:
+            except OpenBranchConstants as error:     # only a decay off its equilibrium refuses: held, it follows none
                 opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
                 held[coefficient] = ONE
                 continue
             if found.stated:
                 transfers.setdefault((name, coefficient), {})[at] = ratios, found
-        out[name] = replace(rule, **held) if held else rule
+        kept = tuple(a for a in rule.assumes if a is not DECAY_STEP_STATIONARITY)     # a held decay follows no lr
+        out[name] = replace(rule, **held, assumes=kept) if held else rule
     return out
 
 
@@ -1129,8 +1130,8 @@ def _transfer_spread(d: Derivation, transfers: Mapping[tuple[str, str], Mapping]
     executed sits below the derived one by a log-factor in [-a_i, 0] at each build (``ratios``, fitted at ``x``; a_i
     its interval's log width there, `_executed_rules`), and a row moves by at most that log-factor (an update is at most
     linear in its lr, a change's max over contributions no more), so a least-squares slope (weights w_i) shifts within
-    [-sum_{w>0} w a, -sum_{w<0} w a]. A safe-end eps leaves its rows determined (the undamped side), and a weight decay
-    rendered from the lr keeps lr wd: neither shifts a row."""
+    [-sum_{w>0} w a, -sum_{w<0} w a]; past step 1 at leading order (`SAFE_END`). A safe-end eps leaves its rows
+    determined (the undamped side), and a decay keeps lr wd: neither shifts a row."""
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     widths: dict[tuple[str, str], np.ndarray] = {}
     for (name, coefficient), found in transfers.items():
@@ -1139,7 +1140,7 @@ def _transfer_spread(d: Derivation, transfers: Mapping[tuple[str, str], Mapping]
         a = np.array([math.log(high / low) for low, high in (found[r][1].bounds(found[r][0]) if r in found else (1, 1)
                                                              for r in ratios)])
         for row in _rows_reached(d, {name: ""}, steps > 1):
-            if row != ("decay", name):
+            if row[0] != "decay":
                 widths[row] = np.maximum(widths.get(row, 0.0), a)
     return {row: (-float(weights.clip(min=0) @ a), float(-weights.clip(max=0) @ a)) for row, a in widths.items()}
 
@@ -1403,7 +1404,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
-        _executed_rules(rules, shape.ratios, ratio, {}, transfers)      # its groups refuse what this holds open
+        _executed_rules(rules, shape.ratios, ratio, {}, transfers)      # recorded only: its groups refuse an open one
         accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
         for seed in range(seed_offset, seed_offset + seeds):
             single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
@@ -2986,6 +2987,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_held_at_base`)
     transfers: dict[tuple[str, str], dict] = {}     # (class, coefficient) -> its safe ends by ratio (`_executed_rules`)
+    executing: dict[float, dict] = {}       # per ratio, the rules its first steps execute (`_executed_rules`)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
     unverified = _unverified_rows(d, unverified)
@@ -3054,9 +3056,10 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     # past the first step every row rests on every class's steps: an open coefficient is refused
                     moving = _held_at_base(opened) if steps == 1 else joint
-                    executing = (_executed_rules(rules, traced.ratios(scale), ratio, opened, transfers) if steps == 1
-                                 else rules)
-                    groups = traced.param_groups(model, executing, scale, base_lr, eps, optimizer=optimizer,
+                    if ratio not in executing:
+                        executing[ratio] = (_executed_rules(rules, traced.ratios(scale), ratio, opened, transfers)
+                                            if steps == 1 else rules)
+                    groups = traced.param_groups(model, executing[ratio], scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving,
                                                  strict=steps > 1)
                     opt = EngineOptimizer(groups, record_damping=True)
@@ -3115,7 +3118,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                             for name, found in (found_signal or {}).items():
                                 signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
                                     name, (0.0, 0.0)), found))      # residue at every seed
-                            decayed = traced.param_groups(model, executing, scale, base_lr, eps, optimizer=optimizer,
+                            decayed = traced.param_groups(model, executing[ratio], scale, base_lr, eps, optimizer=optimizer,
                                                           base_betas=base_betas, base_weight_decay=DECAY_PROBE,
                                                           reference=traced.bases, moving=moving, strict=steps > 1)
 

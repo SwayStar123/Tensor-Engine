@@ -1,11 +1,12 @@
 """A step coefficient's interval and safe end (`coefficient_interval`) on the zoo MoE block."""
+from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 
 import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import SAFE_END
+from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, SAFE_END
 from tensor_engine.coefficient_interval import render
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import Mono
@@ -57,3 +58,15 @@ def test_a_coefficient_moving_as_one_monomial_has_no_interval():
     ratios = {**BASE, "width": 8, "experts": 32}
     found = render(_rules()["W_shared_up"], "lr", ratios, "W_shared_up.lr")
     assert found.stated == () and found.low == found.high and found.value.value(ratios) == pytest.approx(1 / 8)
+
+
+def test_a_decay_off_its_step_stationary_equilibrium_does_not_follow_the_lr():
+    """Without `DECAY_STEP_STATIONARITY` (e.g. gradient-coupled L2) W_up's decay moves as its own rule, not as lr wd
+    kept: along experts x4 its factor stays 1 while its lr executes 1/2."""
+    rule = _rules()["W_up"]
+    free = replace(rule, assumes=tuple(a for a in rule.assumes if a is not DECAY_STEP_STATIONARITY))
+    ratios = {**BASE, "experts": 4}
+    assert render(free, "lr", ratios, "W_up.lr").value.value(ratios) == pytest.approx(0.5)
+    decay = render(free, "weight_decay", ratios, "W_up.weight_decay")
+    assert decay.value == free.weight_decay and decay.stated == ()
+    assert render(rule, "weight_decay", ratios, "W_up.weight_decay").value.value(ratios) == pytest.approx(2.0)

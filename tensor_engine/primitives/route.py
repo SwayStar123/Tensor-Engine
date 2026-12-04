@@ -1260,26 +1260,19 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 # measured deviations (findings) of the MoE block's conformance, Adam and Muon, along width and experts, at batch 2 x
 # seq 16, by name; the cases (`Route.conformance_case`, `FeatureSoftmax.conformance_case`) state where each is seen. The
 # granularity axis is measured by tests/test_routing.py.
-ROUTED_POSITIONS = ("Adam +0.26 above 0: below claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts (P k / N "
-                    "= 16-4 here) a member's P_eff falls with N, so its sign update's coherent part rises faster than "
-                    "the engine's P_eff -> 1 reads; that crossover raises the row and W_router's propagation split "
-                    "lowers it (`Derivation.crossover_reach`), so the derivation fixes no side. Muon +0.10 conforms. "
-                    "Its cap is a regression tripwire at the held-out size, not a bound")
 ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
                "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
                "at the held-out size")
 # the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
 # and at the gate's, rounded up to a tenth
-ROUTED_POSITIONS_CAP, ROUTER_RANK_CAP = 0.3, 0.3
+ROUTER_RANK_CAP = 0.3
 
 
 def moe_deviations(graph, kwargs: dict):
     """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
     from ..calculus import ADAM
-    from ..validate import Deviation
     from .depth_read import final_gain_mean
-    return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            *final_gain_mean(graph, ADAM, kwargs))
+    return tuple(final_gain_mean(graph, ADAM, kwargs))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,

@@ -414,7 +414,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
-        rule.lr_variants = count_variants(d, optimizer, name, rule.lr) if rule.status is Status.STEPPED else ()
+        rule.lr_variants = count_variants(d, optimizer, name, rule) if rule.status is Status.STEPPED else ()
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():

@@ -1418,7 +1418,9 @@ SAFE_END = Stated(
     "exponent reading floors, place the true factor inside [smallest, largest], and which end holds is not derived. "
     "The smallest is the stable side of an lr and the undamped side of an eps (at most the smallest gradient reading "
     "it is sized at); it can learn slower than the true factor by up to the interval's width, and it need not be the "
-    "branch that holds in the limit along the move. Weight decay follows the lr executed.")
+    "branch that holds in the limit along the move. A decay at its step-stationary equilibrium follows the lr executed. "
+    "Validation reads the rows such an lr reaches against its interval: exact at the first step (an update is at most "
+    "linear in its lr), leading order past it.")
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",

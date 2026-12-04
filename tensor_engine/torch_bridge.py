@@ -99,6 +99,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                                      geometry[name])) is not None:
             raise ValueError(f"{name}: {why}")
 
+        transfer: dict[str, Rendered] = {}     # the step coefficients rendered at their interval's safe end
+
         def read(coefficient: str) -> Scale:
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
@@ -109,8 +111,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if found.stated:
                 transfer[coefficient] = found
             return found.value
-
-        transfer: dict[str, Rendered] = {}
 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for
