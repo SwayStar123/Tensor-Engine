@@ -27,13 +27,13 @@ Round 3: a trace declares its fitted law over its swept axes (fixed length: T = 
 trace read refuses, and every finished graph re-derives its extents (`softmax.check_rows`, from `base.retake`: queries
 recorded after build had left the counts at Θ(1)). The sink gradient's coherent part reads its own aggregate, sum
 1/K_q^2 ~ 1 + Tq / m^2 (`causal_sink_mean`): per query T^-1/2 on square rows, not m^-1. Both its parts rest on the row
-law; every sink reading logs `sink logit range`. Round 4: extents are read along an axis only where the trace built
-along it (`Graph.extent_axes`: swept axes, a declared stack, a found stack whose deeper build executed every causal
-op's queries and keys at the base's sizes at their verified twins, and batch and tokens where no model axis takes the
-name); any other ray refuses, including one along a runtime-only axis alone (no recorded exponent moves, also under
-another axis's name) and a depth ray at 16 tokens per block. A declared stack's axis rests on a user-declared
-structural fact, stated by every causal op a derivation moves along it (`softmax.stacked_extents`); a found stack's is
-executed.
+law; every sink reading logs `sink logit range`. Round 6: extents are read along an axis only where every causal
+call's executed weights certify it (`frontend._certified_extents`: queries, keys and causal pattern read from what the
+call executes, in builds that really differ along the axis; batch from the model at twice the batch); anything
+uncertified refuses with its reason. Denylisted predicates had missed a batch_first switch, a mask turning diagonal, a
+pad frozen at the traced batch and an axis traced at one point. A declared stack's axis rests on a user-declared
+structural fact, stated by every causal op a derivation moves along it, naming the declared axis on mixed rays
+(`softmax.stacked_extents`).
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors

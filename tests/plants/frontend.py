@@ -30,6 +30,25 @@ from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedN
 from tests.test_lint import _unscaled
 
 
+class _Branched(nn.Module):
+    """Embedded tokens, doubled where the batch exceeds ``limit`` examples, read out."""
+    def __init__(self, limit):
+        super().__init__()
+        self.limit = limit
+        self.embed = nn.Embedding(8, 4)
+        self.head = nn.Linear(4, 8, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        return self.head(x * 2 if idx.shape[0] > self.limit else x)
+
+
+def _doubled(limit: int, layout: str = "BT"):
+    """`_batch_doubled` of `_Branched` on two examples of three tokens laid out as ``layout``."""
+    model, inputs = _Branched(limit), (torch.zeros(2, 3, dtype=torch.long),)
+    return frontend._batch_doubled(model, inputs, frontend.canonical_graph(model, inputs)[0], {"idx": layout}, False)
+
+
 class _Unconvertible(MLP):
     """An MLP holding what the float64 graph check cannot copy or convert (``what``), read by no op."""
     def __init__(self, width, what=None):
@@ -218,6 +237,14 @@ class _Sequential(nn.Module):
 
     def forward(self, x):
         return RETURNS[self.how][0](self, x) if len(self.blocks) > 1 else self.blocks(x)    # the base is one block
+
+
+def _swapped(swap: bool):
+    """`_stack_twins` of the canonical one-block and two-block builds of `_SwappedStack`."""
+    from tests.test_causal_rows import _SwappedStack
+    example = (torch.randint(0, 64, (2, 16)),)
+    builds = [(frontend.canonical_graph(m, example)[0], m) for m in (_SwappedStack(8, depth, swap) for depth in (1, 2))]
+    return frontend._stack_twins(*builds, {"blocks": frozenset()})
 
 
 def _connected(how: str):
@@ -431,6 +458,15 @@ PLANTS = {
     "tensor_engine.frontend:_check_stack_connections": tuple(
         Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
         for how in RETURNS if how != "sequential"),
+    # no batch axis to double; a graph that branches on the batch
+    "tensor_engine.frontend:_batch_doubled": (
+        Plant(fault=lambda: _doubled(8, "TT"), clean=lambda: _doubled(8), raises=FrontendError),
+        Plant(fault=lambda: _doubled(2), clean=lambda: _doubled(8), raises=FrontendError)),
+    # each connection fault (raised in it); a later block of as many nodes in another order, on canonical graphs
+    "tensor_engine.frontend:_stack_twins": (
+        *(Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
+          for how in RETURNS if how != "sequential"),
+        Plant(fault=lambda: _swapped(True), clean=lambda: _swapped(False), raises=FrontendError)),
     "tensor_engine.frontend:checked_key_count": Plant(
         fault=lambda: _key_count((6, 6, 6)), clean=lambda: _key_count((4, 4, 4)), raises=FrontendError),
     "tensor_engine.frontend:_Builder.rms_exponent_drift": (

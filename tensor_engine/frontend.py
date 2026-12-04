@@ -1520,14 +1520,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
     @functools.cache
     def concrete(model: nn.Module) -> fx.GraphModule:
-        """``model``'s trace, the constants it lifted taken off the model again: fx numbers them past those it finds,
-        so a build traced twice would name them unlike the others."""
-        own = vars(model).keys() | model._buffers.keys()
-        with _fixed_rng(3):         # the builds' draws and examples stay those of a trace that never asks for it
-            gm = _symbolic_trace(model, example(model))
-        for name in (vars(model).keys() | model._buffers.keys()) - own:
-            delattr(model, name)
-        return gm
+        """``model``'s trace (`_lifted_removed`)."""
+        with _fixed_rng(3), _lifted_removed(model):     # the builds' draws and examples stay those of a trace
+            return _symbolic_trace(model, example(model))
 
     for a in axes:
         repeated = repeated_blocks(built[None], built[a], concrete)
@@ -1642,12 +1637,12 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
     builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
     declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `softmax.stacked_extents`
-    reshaped = {a for a, deeper_record in deeper_records.items()
-                if not _causal_extents_kept((gms[0], models[0], records[0]), deeper_record, outside,
-                                            builder.causal_extents, builder.g)}
     run = RUN_AXES - set(base) - set(stacks.values())     # the run's axes: a model axis of that name is checked
-    builder.g.extent_axes = (frozenset(base) | declared) - reshaped | run
-    builder.g.stacked_axes = frozenset(declared - reshaped)
+    certified, builder.g.extent_reasons = _certified_extents(
+        builder.causal_calls, builder.g, list(zip(gms, models, records)), axes, deeper_records, outside, run,
+        lambda: _batch_doubled(models[0], examples[0], gms[0], layouts, use_export))
+    builder.g.extent_axes = certified | declared
+    builder.g.stacked_axes = {a: frozenset({a}) for a in declared}
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -1805,23 +1800,126 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
     return gm, _canonical(gm, model, inputs)
 
 
-def _causal_extents_kept(base: tuple, deeper: tuple, outside, extents: Mapping[str, tuple], graph: Graph) -> bool:
-    """Whether each causal op of ``graph`` executes its queries and keys (``extents``) at the base build's sizes at
-    every twin in the deeper build (`_stack_twins` on each build's (graph, model, record)): the extents' laws are then
-    constant along its depth. A causal op with no recorded extents, or unverified twins, keeps nothing."""
-    if len(extents) != sum("key_extent" in op.attrs for op in graph.ops):
-        return False
-    if not extents:
-        return True
+@contextlib.contextmanager
+def _lifted_removed(model: nn.Module):
+    """The constants a trace of ``model`` lifts onto it taken off again: fx numbers them past those it finds, so a
+    build traced twice would name them unlike the others."""
+    own = vars(model).keys() | model._buffers.keys()
     try:
-        twins = _stack_twins(base[:2], deeper[:2], outside)[1]
-    except FrontendError:
-        return False
-    at = {}
+        yield
+    finally:
+        for name in (vars(model).keys() | model._buffers.keys()) - own:
+            delattr(model, name)
+
+
+def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, swept: Mapping[str, tuple],
+                       deeper: Mapping[str, tuple], outside, run: set[str],
+                       batched: Callable) -> tuple[frozenset, dict]:
+    """The axes along which every causal call (`_Builder.causal_calls`) is certified by what it executes
+    (`_causal_weights`) in builds that differ along the axis, with each other axis's reason. A swept axis needs two
+    distinct sizes and every build (each (graph, model, record)) executing the extents the graph fitted with the
+    causal pattern; a found stack's axis (``deeper``) every twin (`_stack_twins`) of a call executing the base call's;
+    ``batch`` the base model at twice the batch (``batched``: (graph, model, record), `_batch_doubled`) executing the
+    base's at the twin of each; ``tokens`` nothing, as no build reads it. Any other axis is not certified."""
+    axes = set(swept) | set(deeper) | run
+    if len(calls) != sum("key_extent" in op.attrs for op in graph.ops):
+        return frozenset(), dict.fromkeys(axes, "a causal op records no executed call")
+    base = {name: (call[1][0], call[2][0], True) for name, call in calls.items()}
+    reasons = {a: "its two builds are one point" for a, v in swept.items() if v[0] == v[1]}
+    for name, call in calls.items():
+        for k, build in enumerate(builds):
+            if (executed := _causal_weights(call[0], name, *build)) != (call[1][k], call[2][k], True):
+                reasons |= {a: f"{name} executes {executed} in a build where the graph fitted "
+                               f"{(call[1][k], call[2][k], True)} (queries, keys, causal)" for a in swept}
+    for a, (gm, model, record) in deeper.items():
+        try:
+            twins = _stack_twins(builds[0][:2], (gm, model), outside)[1]
+        except FrontendError as error:
+            reasons[a] = f"its deeper build's blocks are not verified twins: {error}"
+            continue
+        reasons |= {a: why for why in _twins_differ(calls, base, twins, (gm, model, record))}
+    if "batch" in run and calls:
+        try:
+            gm, model, record, twins = batched()
+        except (FrontendError, RuntimeError) as error:
+            reasons["batch"] = f"the base model at twice the batch is not certified: {error}"
+        else:
+            reasons |= {"batch": why for why in _twins_differ(calls, base, twins, (gm, model, record))}
+    return frozenset(axes - set(reasons)), reasons
+
+
+def _twins_differ(calls: Mapping[str, tuple], base: Mapping[str, tuple], twins: Mapping, build: tuple) -> list[str]:
+    """Why a build (graph, model, record) whose nodes map to the base build's (``twins``) does not execute each causal
+    call at every twin as the base does (``base``: name -> (queries, keys, causal)); empty when it does."""
+    found = {name: [] for name in calls}
     for node, twin in twins.items():
-        at.setdefault(twin.name, []).append(node.name)
-    return all(at.get(name) and all(deeper[2][other].shape[axis] == base[2][name].shape[axis] for other in at[name])
-               for op in extents.values() for name, axis in op)
+        if twin.name in found:
+            found[twin.name].append(_causal_weights(calls[twin.name][0], node.name, *build))
+    return [f"{name} executes {executed} where the base build executes {base[name]} (queries, keys, causal)"
+            if executed else f"{name} has no twin" for name, seen in found.items()
+            for executed in (seen or [None]) if executed != base[name]]
+
+
+def _causal_weights(how: tuple, name: str, gm: fx.GraphModule, model: nn.Module, record: Mapping) -> tuple | None:
+    """A causal call's executed attention weights at node ``name`` of a build, read as ``how`` says: ("probs", query
+    dim, key dim) its output; ("values",) its SDPA called again with identity values and no dropout; ("module",) its
+    nn.MultiheadAttention called again for per-head weights in eval mode. Returns (queries, keys, whether the nonzero
+    pattern is the causal triangle at every leading index), or None where the node is not such a call."""
+    node = next((n for n in gm.graph.nodes if n.name == name), None)
+    if node is None:
+        return None
+    args, kwargs = fx.node.map_arg((node.args, node.kwargs), lambda n: record[n.name])
+    if how[0] == "probs":
+        weights = record[name].movedim(how[1:], (-2, -1)) if isinstance(record[name], torch.Tensor) else None
+    elif how[0] == "values" and node.target is F.scaled_dot_product_attention:
+        keys = args[1].shape[-2]
+        operands = [*args[:2], torch.eye(keys, dtype=args[0].dtype).expand(*args[1].shape[:-2], keys, keys),
+                    *args[3:4], *(0.0 for _ in args[4:5]), *args[5:]]
+        weights = F.scaled_dot_product_attention(*operands, **{**kwargs, **{key: 0.0 for key in kwargs
+                                                                             if key == "dropout_p"}})
+    elif how[0] == "module" and node.op == "call_module" and isinstance(
+            module := model.get_submodule(node.target), nn.MultiheadAttention):
+        training = module.training
+        module.eval()
+        try:
+            weights = module(*args, **{**kwargs, "need_weights": True, "average_attn_weights": False})[1]
+        finally:
+            module.train(training)
+    else:
+        return None
+    if weights is None:
+        return None
+    queries, keys = weights.shape[-2:]
+    visible = (weights != 0).reshape(-1, queries, keys)
+    return queries, keys, bool(torch.equal(visible, _causal_visibility(queries, keys).expand_as(visible)))
+
+
+def _causal_visibility(queries: int, keys: int) -> torch.Tensor:
+    """The causal mask: query t sees keys <= t."""
+    return torch.ones(queries, keys, dtype=torch.bool).tril()
+
+
+def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts: Mapping[str, str],
+                   use_export: bool) -> tuple:
+    """``model``'s canonical graph and record on ``inputs`` repeated along each batch axis (``layouts`` of ``gm``'s
+    placeholders), with each of its nodes' twin in ``gm``: same op, target and operand nodes, literals free."""
+    placeholders = [n for n in gm.graph.nodes if n.op == "placeholder"]
+    batch_dims = [[k for k, letter in enumerate(layouts.get(p.name, "")) if LAYOUT_ROLES.get(letter) == "batch"]
+                  for p in placeholders]
+    doubled = tuple(functools.reduce(lambda y, k: torch.cat([y, y], dim=k), dims, x)
+                    if isinstance(x, torch.Tensor) else x for dims, x in zip(batch_dims, inputs))
+    if all(d is x for d, x in zip(doubled, inputs)):
+        raise FrontendError("no input has a batch axis")
+    with _fixed_rng(4), _lifted_removed(model):
+        other, record = canonical_graph(model, doubled, use_export=use_export)
+    nodes, own = list(other.graph.nodes), list(gm.graph.nodes)
+    index = [{node: k for k, node in enumerate(graph)} for graph in (own, nodes)]
+    if len(nodes) != len(own) or any(
+            (a.op, a.target if a.op != "get_attr" else None) != (b.op, b.target if b.op != "get_attr" else None)
+            or [index[0][n] for n in a.all_input_nodes] != [index[1][n] for n in b.all_input_nodes]
+            for a, b in zip(own, nodes)):
+        raise FrontendError("its graph differs from the base build's beyond literals")
+    return other, model, record, dict(zip(nodes, own))
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -4226,6 +4324,20 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
     for gm, model in (base, deeper):
         tensors = {name for name, _ in (*model.named_parameters(remove_duplicate=False),
                                         *model.named_buffers(remove_duplicate=False))}
+
+        def target(node):
+            if node.op == "get_attr" and node.target not in tensors:      # a constant the trace lifted: fx numbers it
+                return _fx_key(_fetch(gm, node.target), None)
+            member = node_block(node, outside)
+            if member is not None and isinstance(node.target, str) and node.target.startswith(child_path(*member)):
+                return member[0] + ":" + node.target[len(child_path(*member)):]
+            return node.target
+
+        def local(nodes):       # a node's op, target, literals and reads inside its block, by place in it
+            place = {node: k for k, node in enumerate(nodes)}
+            return [(node.op, target(node), _fx_key((node.args, node.kwargs), lambda n: place.get(n, "outside")))
+                    for node in nodes]
+
         blocks = _blocks(gm.graph.nodes, lambda n: node_block(n, outside))
         stands = {}         # a later block's node -> the first block's node at its place
         for prefix in sorted(outside):
@@ -4237,7 +4349,7 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
             first, entries, shared = blocks[chain[0]], set(), set()
             for previous, current in zip(chain, chain[1:]):
                 block = blocks[current]
-                if len(block) != len(first):
+                if local(block) != local(first):
                     raise FrontendError(f"stack {prefix!r}: block {current[1]!r} differs in structure from block "
                                         f"{chain[0][1]!r}")
                 refusal = f"stack {prefix!r}: repeated block connections are not sequential: block {current[1]!r} "
@@ -4282,14 +4394,6 @@ def _stack_twins(base: tuple, deeper: tuple, outside) -> tuple[dict, dict]:
         kept = [node for node in gm.graph.nodes if node not in stands]
         indices = {node: i for i, node in enumerate(kept)}
         collapsed.append((kept, stands, indices))
-
-        def target(node):
-            if node.op == "get_attr" and node.target not in tensors:      # a constant the trace lifted: fx numbers it
-                return _fx_key(_fetch(gm, node.target), None)
-            member = node_block(node, outside)
-            if member is not None and isinstance(node.target, str) and node.target.startswith(child_path(*member)):
-                return member[0] + ":" + node.target[len(child_path(*member)):]
-            return node.target
 
         signatures.append([(node.name, _across_builds((node.op, target(node), *_marked(node, *(
             _fx_key(value, lambda n: ("node", indices[stands.get(n, n)])) for value in (node.args, node.kwargs))))))
@@ -4578,7 +4682,7 @@ class _Builder:
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
         self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible), softmax applies
-        self.causal_extents: dict[str, tuple] = {}  # causal node -> the (node, axis) of its queries, then its keys
+        self.causal_calls: dict[str, tuple] = {}    # causal node -> (how its weights read, queries, keys per build)
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
@@ -6553,7 +6657,7 @@ class _Builder:
         masked = self.score_masks.get(n1.args[0].name)
         mask, mask_count, attending = ("none", None, None) if masked is None else self.attention_mask(
             n1, masked[0], query_sizes, key_sizes, true_means_visible=masked[1], is_causal=False,
-            extents=((n1.args[0], positions[0]), (n1.args[0], positions[-1])))
+            weights=("probs", positions[0], positions[-1]))
         if mask == "none":
             return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
                                         key_count=count), x.axes)
@@ -6637,12 +6741,13 @@ class _Builder:
                 self.hide(op.output.name, reason)
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
-    def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal, extents):
+    def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal, weights):
         """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build): its
         mode and window count, with the queries that see a key (the largest column count of the executed visibility
-        over builds, a `Mono`); causal needs at least one key. ``extents``: the (node, axis) of its queries and keys."""
+        over builds, a `Mono`); causal needs at least one key. ``weights``: how its call's weights read
+        (`_causal_weights`)."""
         if is_causal:
-            self.require_supported_causal_rows(n, key_sizes, extents)
+            self.require_supported_causal_rows(n, query_sizes, key_sizes, weights)
         if value is None:
             return "none", None, self.factor(*query_sizes)       # the query extent: every query sees the first key
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
@@ -6683,7 +6788,7 @@ class _Builder:
                 modes.append("none")
                 counts.append(None)
                 continue
-            causal = torch.ones(queries, keys, dtype=torch.bool, device=visible.device).tril()
+            causal = _causal_visibility(queries, keys).to(visible.device)
             if torch.equal(visible, causal):
                 modes.append("causal")
                 counts.append(None)
@@ -6699,7 +6804,7 @@ class _Builder:
         if len(set(modes)) != 1:
             raise FrontendError(f"{n.name}: attention mask kind differs between builds: {modes}")
         if modes[0] == "causal":
-            self.require_supported_causal_rows(n, key_sizes, extents)
+            self.require_supported_causal_rows(n, query_sizes, key_sizes, weights)
         if modes[0] != "window":
             return modes[0], None, self.factor(*attending)
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts), self.factor(*attending)
@@ -6741,12 +6846,12 @@ class _Builder:
                 if inputs:
                     raise FrontendError(f"{applied.name}: {runtime_mask_reason(inputs)}")
 
-    def require_supported_causal_rows(self, n, key_sizes, extents):
-        """Validate that every causal query row has at least one key; record where its extents execute
-        (``extents``, `causal_extents`)."""
+    def require_supported_causal_rows(self, n, query_sizes, key_sizes, weights):
+        """Validate that every causal query row has at least one key; record the call (`causal_calls`: how its
+        ``weights`` read, `_causal_weights`, and the extents it executes in each build)."""
         if any(k < 1 for k in key_sizes):
             raise FrontendError(f"{n.name}: causal attention needs at least one key in every build")
-        self.causal_extents[n.name] = tuple((node.name, axis) for node, axis in extents)
+        self.causal_calls[n.name] = (weights, tuple(query_sizes), tuple(key_sizes))
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
@@ -6784,8 +6889,7 @@ class _Builder:
         key_sizes = self.sizes(n.args[1], 1 if mod.batch_first else 0)
         mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
                                                           true_means_visible=False, is_causal=causal,
-                                                          extents=tuple((x, 1 if mod.batch_first else 0)
-                                                                        for x in n.args[:2]))
+                                                          weights=("module",))
         if causal:
             if mask not in ("none", "causal"):
                 raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
@@ -8904,7 +9008,7 @@ class _Builder:
             attn_mask = tuple(attn_mask)
         mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
                                                           true_means_visible=True, is_causal=causal,
-                                                          extents=((n.args[0], -2), (n.args[1], -2)))
+                                                          weights=("values",))
         if causal:
             if mask != "none":
                 raise FrontendError(f"{n.name}: is_causal cannot be combined with an explicit attention mask")

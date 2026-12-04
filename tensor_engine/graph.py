@@ -459,11 +459,12 @@ class Graph:
         self.step_batch = Fraction(1)
         # axes with a recorded base whose use counts no trace read (`frontend.trace`'s runtime-only ``scale_bases``)
         self.blind_axes: frozenset[str] = frozenset()
-        # the axes along which a trace established the position extents' laws (`frontend.trace`); None: a builder's,
-        # its own declaration along every axis
+        # the axes along which a trace certified every causal call's executed extents (`frontend._certified_extents`);
+        # None: a builder's, its own declaration along every axis
         self.extent_axes: frozenset[str] | None = None
-        # those of them a declared stack holds the extents along, not a build (`softmax.stacked_extents`)
-        self.stacked_axes: frozenset[str] = frozenset()
+        self.extent_reasons: dict[str, str] = {}    # why each other axis a trace scales along is not certified
+        # axis -> the declared stacks' axes it moves, whose extents rest on `softmax.stacked_extents`, not a build
+        self.stacked_axes: dict[str, frozenset[str]] = {}
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -751,12 +752,16 @@ class Graph:
         replaced = set(rates) | {axis}          # the ray's name: an old axis of that name is gone
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - replaced)
-        g.stacked_axes = (frozenset({axis}) if any(rates.get(a) for a in g.stacked_axes) else frozenset()) | (
-            g.stacked_axes - replaced)
+        moved = {a for a, rate in rates.items() if rate}
+        stacked = frozenset().union(*(g.stacked_axes.get(a, ()) for a in moved))
+        g.stacked_axes = {a: v for a, v in g.stacked_axes.items() if a not in replaced} | (
+            {axis: stacked} if stacked else {})
         if g.extent_axes is not None:
-            moved = {a for a, rate in rates.items() if rate}
             kept = g.extent_axes - replaced
-            g.extent_axes = kept | {axis} if moved <= g.extent_axes else kept
+            reasons = {g.extent_reasons.get(a, f"no trace scaled {a}") for a in moved - g.extent_axes}
+            g.extent_reasons = {a: v for a, v in g.extent_reasons.items() if a not in replaced} | (
+                {axis: "; ".join(sorted(reasons))} if reasons else {})
+            g.extent_axes = kept if reasons else kept | {axis}
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():

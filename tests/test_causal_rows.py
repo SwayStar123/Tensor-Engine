@@ -332,7 +332,8 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
     assert {op.attrs["keys"] for op in along_width.graph.ops if op.kind == "softmax"} == {ONE}
     for rates in ({"batch": 1}, {"tokens": 1}, {"width": 1, "seq": 0}):
         graph.along({axis: Fraction(rate) for axis, rate in rates.items()})
-    for rates, name in (({"seq": 1}, "t"), ({"seq": 1}, "width"), ({"width": 1, "seq": 1}, "t"), ({"heads": 1}, "t")):
+    for rates, name in (({"seq": 1}, "t"), ({"seq": 1}, "width"), ({"width": 1, "seq": 1}, "t"), ({"heads": 1}, "t"),
+                        ({"seq": 1}, "")):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             graph.along({axis: Fraction(rate) for axis, rate in rates.items()}, axis=name)
     assert _shaped(Mono.of(seq=1)).along({"seq": Fraction(1)}).extent_axes is None
@@ -343,10 +344,8 @@ def test_extents_are_read_only_along_the_axes_their_laws_cover():
                           (lambda d: 16 * d, None, "tokens", False), (lambda d: 16, {"h": "depth"}, "depth", True)],
                          ids=["fixed", "tokens_with_depth", "depth_named_tokens", "declared_stack"])
 def test_a_depth_ray_reads_extents_only_where_a_deeper_build_kept_them(tokens, stacks, axis, established):
-    """A found stack's extents hold along its axis only where its deeper build executed every causal op's queries and
-    keys at the base's sizes, whatever the axis is named (a model axis named tokens is not the run's); a declared
-    stack's rest on `softmax.stacked_extents`, stated by each causal op a derivation along it moves, never by a found
-    stack or a width ray. Unestablished, the ray and a derivation over the graph's own axes refuse."""
+    """A found stack's depth keeps extents only where its deeper build executes the base's (a model axis named tokens
+    included); a declared stack's rest on the stated `softmax.stacked_extents`. Otherwise the ray refuses."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
@@ -661,3 +660,175 @@ def test_premises_are_selected_from_read_only_attributes():
                            _regimes(lambda: rules.delta(op, [ONE], [ONE], scales, ctx)))
         assert reads[()][0] == reads[("keys",)][0]
         assert DECLARED_EXTENTS in reads[("keys",)][1] - reads[()][1]
+
+
+def test_a_premise_view_holds_no_object_of_the_op():
+    """`semantics._Premised` keeps fresh builtin copies only: nothing reachable from it is the op or one of its
+    attribute objects, and a monomial with a subclassed exponent reads as unreadable, not as itself."""
+    import gc
+    import types
+    from types import SimpleNamespace
+    from tensor_engine.rulelang import semantics
+
+    class Part(Fraction):           # an exponent subclass carrying a reference
+        pass
+    op = next(op for op in _shaped(Mono.of(seq=1)).ops if op.kind == "softmax")
+    part = Part(1)
+    part.op = op
+    op.attrs |= {"owner": SimpleNamespace(op=op), "sub": Mono((("seq", part),))}
+    view = semantics._Premised(dict(op.attrs))
+    reached, frontier = {id(view)}, [view]
+    while frontier:
+        for obj in gc.get_referents(frontier.pop()):
+            if id(obj) not in reached and not isinstance(obj, (type, types.ModuleType, types.FunctionType)):
+                reached.add(id(obj))
+                frontier.append(obj)
+    assert not reached & {id(op), id(part), id(op.attrs["owner"]), id(op.attrs["keys"])}
+    assert view["keys"] == op.attrs["keys"]
+    with pytest.raises(TypeError):
+        view["sub"]
+
+
+class _Switching(torch.nn.Module):
+    """A stack, then causal attention of ``kind`` over a fixed [2, 16, width] input whose call ``switch``es at depth 2:
+    nn.MultiheadAttention's batch_first turns False (it then attends over the 2, masked to match), SDPA's registered
+    mask turns diagonal at the same sizes."""
+    def __init__(self, width, depth, kind, switch):
+        super().__init__()
+        self.kind, switched = kind, switch and depth == 2
+        self.embed = torch.nn.Embedding(64, width)
+        self.blocks = torch.nn.ModuleList(_Block(width) for _ in range(depth))
+        self.qkv = torch.nn.Linear(width, 3 * width, bias=False)
+        self.mha = torch.nn.MultiheadAttention(width, 1, bias=False, batch_first=not (switched and kind == "mha"))
+        self.head = torch.nn.Linear(width, 64, bias=False)
+        positions = 16 if self.mha.batch_first else 2
+        self.register_buffer("hidden", torch.ones(positions, positions, dtype=torch.bool).triu(1))
+        self.register_buffer("visible", torch.eye(16, dtype=torch.bool) if switched and kind == "sdpa" else
+                             torch.ones(16, 16, dtype=torch.bool).tril())
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        for block in self.blocks:
+            x = block(x)
+        if self.kind == "mha":
+            return self.head(self.mha(x, x, x, attn_mask=self.hidden, is_causal=True, need_weights=False)[0])
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible))
+
+
+@pytest.mark.parametrize("kind", ["mha", "sdpa"])
+@pytest.mark.parametrize("switch", [False, True])
+def test_a_deeper_call_is_certified_by_what_it_executes(kind, switch):
+    """A found stack's depth keeps a causal call's counts only where each deeper call executes the base call's queries,
+    keys and causal pattern: a batch_first switch (same input, 2 queries executed, not 16) or a diagonal mask at the
+    same sizes loses depth with its reason; the unswitched call keeps it."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width, depth: _Switching(width, depth, kind, switch),
+                   lambda m: (torch.randint(0, 64, (2, 16)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)}, check=False)
+    assert traced.stacks == {"blocks": "depth"}
+    assert ("depth" in traced.graph.extent_axes) != switch
+    if switch:
+        assert "where the base build executes (16, 16, True)" in traced.graph.extent_reasons["depth"]
+        with pytest.raises(DerivationError, match="along which no trace established them"):
+            traced.graph.along({"depth": Fraction(1)})
+
+
+class _BatchPadded(torch.nn.Module):
+    """Causal attention over 16 tokens padded by as many positions as the batch has examples (``pad``)."""
+    def __init__(self, width, pad):
+        super().__init__()
+        self.pad = pad
+        self.embed = torch.nn.Embedding(64, width)
+        self.qkv = torch.nn.Linear(width, 3 * width, bias=False)
+        self.head = torch.nn.Linear(width, 64, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        if self.pad:
+            x = F.pad(x, (0, 0, 0, x.size(0)))
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        return self.head(F.scaled_dot_product_attention(q, k, v, is_causal=True))
+
+
+@pytest.mark.parametrize("pad", [False, True])
+def test_the_batch_keeps_counts_only_where_a_larger_batch_executes_the_same_calls(pad):
+    """The batch ray keeps constant causal counts only where the model at twice the batch executes every causal call
+    at the base's extents: a pad by the batch size, frozen at 2 when traced, executes 20 positions at batch 4."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: _BatchPadded(width, pad), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"})
+    if not pad:
+        traced.graph.along({"batch": Fraction(1)})
+        return
+    with pytest.raises(DerivationError, match="along which no trace established them"):
+        traced.graph.along({"batch": Fraction(1)})
+    assert "(20, 20, True) where the base build executes (18, 18, True)" in traced.graph.extent_reasons["batch"]
+
+
+def test_an_axis_traced_at_one_point_is_not_certified():
+    """An axis whose two builds are equal varies nothing, so its ray refuses."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    from tensor_engine.model_zoo.torch_models import GPT
+    traced = trace(lambda width, seq: GPT(width, n_layer=2, block_size=seq), lambda m: (torch.randint(0, 64, (2, 16)),),
+                   None, {"idx": "BT"}, axes={"width": (32, 64), "seq": (16, 16)})
+    with pytest.raises(DerivationError, match="along which no trace established them"):
+        traced.graph.along({"seq": Fraction(1)})
+    assert traced.graph.extent_reasons["seq"] == "its two builds are one point"
+
+
+def test_a_mixed_ray_names_the_declared_stack_it_moves():
+    """A ray moving width and a declared stack's depth states `softmax.stacked_extents` naming depth, not the ray."""
+    from tensor_engine.solve import derive
+    from tensor_engine.frontend import trace
+    from tensor_engine.model_zoo.torch_models import GPT
+    traced = trace(lambda width: GPT(width, n_layer=1, block_size=64), lambda m: (torch.randint(0, 64, (2, 16)),),
+                   None, {"idx": "BT"}, axes={"width": (32, 64)}, stacks={"h": "depth"})
+    derivation = derive(traced.graph.along({"width": Fraction(1), "depth": Fraction(1)}))
+    stated = [s for op in derivation.graph.ops if "key_extent" in op.attrs for s in of(op).stated(op)
+              if s.name == "declared stack extents"]
+    assert stated and all("moving declared depth," in s.statement for s in stated)
+
+
+class _Swapped(torch.nn.Module):
+    """A residual block whose relu runs after its linear map, or before it (``swapped``): as many nodes either way."""
+    def __init__(self, width, swapped):
+        super().__init__()
+        self.swapped = swapped
+        self.mlp = torch.nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + (self.mlp(torch.relu(x)) if self.swapped else torch.relu(self.mlp(x)))
+
+
+class _SwappedStack(torch.nn.Module):
+    def __init__(self, width, depth, swap):
+        super().__init__()
+        self.embed = torch.nn.Embedding(64, width)
+        self.blocks = torch.nn.ModuleList(_Swapped(width, swap and k > 0) for k in range(depth))
+        self.head = torch.nn.Linear(width, 64, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_later_block_of_equal_length_and_other_order_is_no_twin(swap):
+    """`_stack_twins` on canonical graphs pairs a later block's nodes with the first block's only when their ops,
+    targets, literals and reads inside the block agree place by place: a block with as many nodes in another order is
+    refused, a repeat passes."""
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import _stack_twins, canonical_graph
+    example = (torch.randint(0, 64, (2, 16)),)
+    builds = [(canonical_graph(m, example)[0], m) for m in (_SwappedStack(32, 1, swap), _SwappedStack(32, 2, swap))]
+    if not swap:
+        _stack_twins(*builds, {"blocks": frozenset()})
+        return
+    with pytest.raises(FrontendError, match="block '1' differs in structure from block '0'"):
+        _stack_twins(*builds, {"blocks": frozenset()})

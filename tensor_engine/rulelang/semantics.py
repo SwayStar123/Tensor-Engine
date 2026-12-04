@@ -437,30 +437,42 @@ def premises(node: Under, env) -> tuple:
 
 
 class _Premised(Mapping):
-    """An op's attributes as a premise function reads them: an immutable value (`_frozen`) as it is; reading any other
-    raises, so a premise neither reaches the op through it nor silently reads it as absent."""
+    """An op's attributes as a premise function reads them: a fresh copy of each immutable value (`_rebuilt`), holding
+    no object of the op's; reading any other raises, so a premise neither reaches the op nor reads it as absent."""
     def __init__(self, attrs: dict):
-        self._attrs = attrs
+        self._values = {key: _rebuilt(value) for key, value in attrs.items()}
 
     def __getitem__(self, key):
-        value = self._attrs[key]
-        if not _frozen(value):
+        value = self._values[key]
+        if value is _UNREADABLE:
             raise TypeError(f"a premise read attribute {key!r}, which holds a mutable or subclassed value")
         return value
 
     def __iter__(self):
-        return iter(self._attrs)
+        return iter(self._values)
 
     def __len__(self):
-        return len(self._attrs)
+        return len(self._values)
 
 
-def _frozen(value) -> bool:
-    """Whether ``value`` is immutable throughout: a scalar, a monomial, or a tuple of them, each of exactly that type
-    (a subclass may carry a reference out)."""
+_UNREADABLE = object()
+
+
+def _rebuilt(value):
+    """A new copy of ``value`` built from builtin immutable parts (None, str, int, bool, float, Fraction, `Mono`, and
+    tuples of them, each of exactly that type all the way down: a subclass may carry a reference out), else
+    `_UNREADABLE`."""
     if type(value) is tuple:
-        return all(map(_frozen, value))
-    return value is None or type(value) in (str, int, bool, float, Fraction, Mono)
+        parts = tuple(map(_rebuilt, value))
+        return _UNREADABLE if any(part is _UNREADABLE for part in parts) else parts
+    if type(value) is Fraction:
+        parts = value.numerator, value.denominator
+        return Fraction(*parts) if all(type(part) is int for part in parts) else _UNREADABLE
+    if type(value) is Mono:
+        powers = [(axis, _rebuilt(power)) for axis, power in value._powers]
+        exact = all(type(axis) is str and type(power) is Fraction for axis, power in powers)
+        return Mono.from_dict(dict(powers)) if exact else _UNREADABLE
+    return value if value is None or type(value) in (str, int, bool, float) else _UNREADABLE
 
 
 @contextlib.contextmanager
