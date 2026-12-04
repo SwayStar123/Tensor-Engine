@@ -15,7 +15,8 @@ from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, 
                                        VALUES_GRADIENT_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
-from tensor_engine.model_zoo.models import transformer
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.roles import blocks
 from tensor_engine.solve import upstream_params
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
@@ -742,13 +743,14 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
         _assessed()
 
 
-def test_a_backward_reading_charges_only_the_parameters_upstream_of_its_own_input():
-    """attend's probability-gradient row reaches q and k, its values row v (`attainment.key_inputs`): neither charges
-    the other branch's weights."""
-    g = transformer(n_layers=1)
+def test_a_backward_reading_in_a_repeated_block_charges_the_earlier_layers():
+    """A later layer's attend backward rows reach the earlier layers' weights through the stream: every parameter
+    upstream of the block's output, W_o and the MLP's included, carries them, not only those upstream of attend."""
+    g = deep_transformer()
     d = derive(g)
     (attend,) = (op for op in g.ops if op.kind == "attend")
-    for premise, i in ((COEFFICIENT_GRADIENT_INDEPENDENCE, 0), (VALUES_GRADIENT_INDEPENDENCE, 1)):
-        upstream = upstream_params([attend.inputs[i]])
-        assert {name for name, stated in d.param_stated.items() if premise in stated} == upstream
-        assert upstream_params([attend.inputs[1 - i]]) - upstream     # the other branch's weights are left out
+    (block,) = blocks(g).values()
+    reached = upstream_params([*attend.inputs, block.output])
+    assert reached - upstream_params(attend.inputs)          # the block's feedback adds parameters
+    for premise in (COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE):
+        assert reached <= {name for name, stated in d.param_stated.items() if premise in stated}, premise.name

@@ -81,7 +81,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
-                                Key, key_inputs, operand_names, sym)
+                                operand_names, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -2637,12 +2637,15 @@ def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[
 
 def _reading_params(graph: Graph, sites) -> set[str]:
     """The parameters whose coefficients read an attained row at its (key, op) sites: a backward row's result reaches
-    the parameters upstream of the input its role names (`attainment.key_inputs`); a forward or
-    delta row's value, those upstream of anything computed from its output (a branch joined downstream reads it too)."""
+    those upstream of the op's inputs and, in a repeated block, of the block's output (the earlier layers); a forward
+    or delta row's value, those upstream of anything computed from its output (a branch joined downstream reads it
+    too)."""
+    from .roles import blocks                       # (roles imports the primitives, as this module does)
     names: set[str] = set()
     for key, op in sites:
         if key[1] == "backward":
-            names |= upstream_params([op.inputs[i] for i in key_inputs(op, Key(*key))])
+            fed = [b.output for b in blocks(graph).values() if any(o is op for o in b.ops)]
+            names |= upstream_params([*op.inputs, *fed])
         else:
             names |= upstream_params(graph.downstream_tensors([op.output]))
     return names
@@ -4391,11 +4394,10 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter its gradient reaches: one use per example
-    is not derived, and a fixed count cancels as a growing one can (u and -(1 - 1/n) u)."""
-    return {op.param.name: beside((USE_SUM_NONCANCELLATION,)) for op in graph.ops
-            if op.param is not None and op.param.trainable and not op.attrs.get("parameter_detached")
-            and d.grad.get(op.output.name) is not None}
+    """`USE_SUM_NONCANCELLATION` and its remainder on each stepped parameter: one use per example is not derived, and a
+    fixed count cancels as a growing one can (u and -(1 - 1/n) u)."""
+    stepped = d.stepped
+    return {name: beside((USE_SUM_NONCANCELLATION,)) for name in graph.params if name in stepped}
 
 
 def mean_shares(graph: Graph) -> dict[str, Mono | None]:

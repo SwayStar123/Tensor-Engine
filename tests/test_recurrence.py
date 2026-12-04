@@ -964,48 +964,9 @@ def _use_graph(dims, lead=None, seq=Mono.of(seq=1)):
     return g, x
 
 
-def _use_mlp(g, x, over=None):
-    g.loss(g.linear(g.act(g.linear(x, g.dim("h"), "W_in", over=over), "relu", "a"), g.dim("out"), "W_out"),
-           CROSS_ENTROPY)
-    return g
-
-
-class _ConvRead(nn.Module):
-    def __init__(self, width, batch, length=16):
-        super().__init__()
-        self.batch, self.length = batch, length
-        self.c1, self.c2 = nn.Conv1d(width, width, 3, padding=1), nn.Conv1d(width, width, 3, stride=2, padding=1)
-        self.l = nn.Linear(width, 4)
-
-    def forward(self, x):
-        return self.l(self.c2(torch.relu(self.c1(x))).transpose(1, 2))
-
-
-class _SlicedRead(nn.Module):
-    def __init__(self, width, batch, select):
-        super().__init__()
-        self.batch, self.select = batch, select
-        self.a, self.b = nn.Linear(width, width), nn.Linear(width, width)
-
-    def forward(self, x):
-        return self.b(torch.relu(self.a(x)[:, self.select]))
-
-
-class _PooledRead(nn.Module):
-    def __init__(self, width, batch, ceil_mode):
-        super().__init__()
-        self.batch = batch
-        self.c, self.p = nn.Conv2d(width, width, 3, padding=1), nn.AvgPool2d(2, ceil_mode=ceil_mode)
-        self.l = nn.Linear(width, 4)
-
-    def forward(self, x):
-        h = self.p(self.c(x))
-        return self.l(h.permute(0, 2, 3, 1).reshape(h.shape[0], -1, h.shape[1]))
-
-
 @pytest.mark.parametrize("site", ["one position", "permuted", "expanded", "offset rows", "stored as one", "frozen"])
-def test_use_sum_noncancellation_is_stated_wherever_a_parameter_is_trained(site):
-    """One use per example is not derived, so every trained parameter states the premise: at one position, and at the
+def test_use_sum_noncancellation_is_stated_on_every_stepped_parameter(site):
+    """One use per example is not derived, so every stepped parameter states the premise: at one position, and at the
     sites that apply a stored entry twice per example while the IR reads one position (a (d, 1, batch) layout
     broadcasting the weight over its trailing batch axis; a ``w.expand(2)`` `ParameterMap`; an offset by a (2, 1)
     table broadcasting a (B, 1, d) input to (B, 2, d); a one-entry ``parameter_shape``). Control: a frozen W_out
@@ -1040,14 +1001,10 @@ def _use_sum_carriers(g) -> list[set]:
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("layout", ["unrecorded", "inferred"])
-def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(reverse, layout):
+def test_a_broadcast_sum_of_single_position_inputs_makes_n_uses(reverse):
     """(B,n,1) + (B,1,n) creates n linear uses per example from two single-position inputs.
     Each use has gradient +/-ones(n), while their mean is only 2/n of one use's gradient."""
     from types import SimpleNamespace
-
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
 
     g = Graph()
     d = g.dim("d", width=1)
@@ -1055,10 +1012,7 @@ def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(rever
     a.layout, b.layout = ("batch", d, 1), ("batch", 1, d)
     z = g.add(b, a) if reverse else g.add(a, b)
     assert z.physical_layout is None
-    if layout == "inferred":
-        z.layout = ("infer", d)
     y = g.linear(z, g.dim("out"), "W")
-    g.loss(y)
     for n in (16, 64, 256):
         av = torch.zeros(1, n, 1, dtype=torch.float64)
         av[:, n // 2 + 1:] = -2
@@ -1076,17 +1030,12 @@ def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(rever
         assert torch.equal(positive, expected)
         assert torch.equal(negative, -expected)
         assert torch.equal(mean, expected * (2 / n))
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("count", ["batch", ("add", "batch", 1), ("mul", 2, ("add", "batch", 1))])
-def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(count):
+def test_batch_dependent_position_counts_keep_their_batch_leaves(count):
     """Only the example axis is removed. Additional batch leaves count growing uses per example;
     +/-1 use gradients have mean 2/P over P positions, even when graph.seq is fixed."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import count_scale, layout_lead
     from tensor_engine.torch_ops import Context
 
@@ -1112,27 +1061,17 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
         negative, = torch.autograd.grad(output[0, -1, 0], w, retain_graph=True)
         mean, = torch.autograd.grad(output[0].mean(), w)
         assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / positions)
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
-@pytest.mark.parametrize("layout", ["unrecorded", "padded infer", "downstream infer"])
-def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout):
-    """Padding inserts T positions without changing features. Neither an absent layout nor an inferred axis
-    establishes a fixed count; the executed mean gradient is only 1/(T+1) of the real input position's."""
+def test_padding_adds_positions_without_changing_features():
+    """Padding inserts T positions without changing features: the executed mean gradient is only 1/(T+1) of the real
+    input position's."""
     from types import SimpleNamespace
 
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     g = Graph()
-    d, padding = g.dim("d"), g.dim("padding", seq=1)
-    x = g.input("x", d, encoding="dense")
+    padding = g.dim("padding", seq=1)
+    x = g.input("x", g.dim("d"), encoding="dense")
     padded = g.spatial_transform(x, "padded", ("pad", (0, 0, 0, padding), 0.0))
-    z = g.reshape(padded, padded.dims, "merged") if layout == "downstream infer" else padded
-    if layout != "unrecorded":
-        z.layout = ("infer", d)
-    g.loss(g.linear(z, g.dim("out"), "W"))
     for T in (15, 63, 255):
         def size(dim):
             assert dim == padding
@@ -1147,16 +1086,11 @@ def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout
         mean = torch.autograd.grad(y.mean(), w)[0]
         assert torch.equal(one, unit[0, 0])
         assert torch.equal(mean, one / (T + 1))
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("leaf_kind", ["dimension", "input extent"])
-def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind):
+def test_count_extents_are_clamped_before_multiplying(leaf_kind):
     """max(1, round(64/r)) * r grows as r; unit per-use gradients can have mean only 2/r."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import positive_count_scale, raw_scale
     from tensor_engine.torch_ops import Context
 
@@ -1196,9 +1130,6 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
         negative, = torch.autograd.grad(output[-1], w, retain_graph=True)
         mean, = torch.autograd.grad(output.mean(), w)
         assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / r)
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("reading", ["upper bound", "positive scale"])
@@ -1227,11 +1158,10 @@ def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
 
 
 @pytest.mark.parametrize("start", [1, None], ids=["drop-prefix", "full-slice"])
-@pytest.mark.parametrize("reading", ["upper bound", "positive scale", "derivation"])
+@pytest.mark.parametrize("reading", ["upper bound", "positive scale"])
 def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, reading):
     """Thirty slices take linear work, including cross-calls between upper bounds and attained scales."""
     import tensor_engine.counts as counts_module
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
 
     g = Graph(seq=Mono.of(seq=1))
@@ -1274,112 +1204,70 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
                 assert scale is None             # dropping a prefix need not leave a positive count
             else:
                 assert set(scale) == expected
-        else:
-            derivation = derive(g)
-            assert USE_SUM_NONCANCELLATION in derivation.stated
-            assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
-    if reading != "derivation":
-        assert leaf_visits <= 2, "input/output layouts or the two readings repeated the base count"
+    assert leaf_visits <= 2, "input/output layouts or the two readings repeated the base count"
 
 
-def test_use_sum_noncancellation_keeps_large_uncertified_divisor_premise():
+def test_a_thirty_factor_zero_product_stride_is_one():
     """The reported thirty-factor zero product leaves stride one and a genuinely growing count."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
 
     g = Graph()
-    d, length = g.dim("d"), g.dim("length", seq=1)
+    length = g.dim("length", seq=1)
     stride = ("add", 1, ("mul", 0, *(("add", length, 1) for _ in range(30))))
     count = ("floordiv", length, stride)
-    x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", count, d)
-    g.loss(g.linear(x, g.dim("out"), "W"))
     for T in (16, 64, 256):
         def leaf(expr):
             assert expr == length
             return T
         assert count_value(stride, leaf) == 1
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
-def test_use_sum_noncancellation_keeps_count_product_limit_premise():
+def test_count_products_beyond_the_term_cap_are_unresolved():
     """Distinct powers beyond the expansion cap remain unresolved on both count-analysis paths."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import MAX_COUNT_TERMS, positive_count_scale, raw_scale
 
     g = Graph()
-    d = g.dim("d")
     count = ("mul", *(("add", ONE, Mono.of(seq=2 ** k)) for k in range(MAX_COUNT_TERMS.bit_length())))
     assert raw_scale(g, count) is None
     assert positive_count_scale(g, count) is None
-    x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", count, d)
-    g.loss(g.linear(x, g.dim("out"), "W"))
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
-def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
+def test_signed_floor_rounding_keeps_a_growing_count(numerator):
     """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
-    d, length = g.dim("d"), g.dim("length", seq=1)
+    length = g.dim("length", seq=1)
     count = ("mul", -1, ("floordiv", numerator, length), length)
-    x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", count, d)
-    g.loss(g.linear(x, g.dim("out"), "W"))
     for T in (16, 64, 256):
         def leaf(expr):
             assert expr == length
             return T
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("step", [("mul", -1, 1), ("add", -2, 1)])
-def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
+def test_an_expression_step_of_minus_one_keeps_a_growing_slice(step):
     """The expression step is -1: [:3:step] grows as T-4, even though its stop is a positive constant."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
-    d, length = g.dim("d"), g.dim("length", seq=1)
+    length = g.dim("length", seq=1)
     count = ("slice", length, None, 3, step)
-    x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", count, d)
-    g.loss(g.linear(x, g.dim("out"), "W"))
     for T in (16, 64, 256):
         def leaf(expr):
             assert expr == length
             return T
         assert count_value(count, leaf) == T - 4
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])
 @pytest.mark.parametrize("length_kind", ["slice", "floordiv", "conv", "pool"])
-def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, length_kind):
-    """Each stride is exactly one, so the layout has T positions, not a fixed count. An unattained upper bound
-    on the stride would omit the premise needed for unit per-use gradients whose mean is only 2/T."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+def test_strides_equal_to_one_by_expression_keep_every_position(stride_kind, length_kind):
+    """Each stride is exactly one, so the layout has T positions, not a fixed count."""
     from tensor_engine.graph import count_value
     g = Graph(seq=Mono.of(seq=1))
-    d, length = g.dim("d"), g.dim("length", seq=1)
-    x = g.input("x", d, encoding="dense")
+    length = g.dim("length", seq=1)
     stride = {
         "signed cancellation": ("add", length, ("mul", -1, length), 1),
         "zero product": ("add", ("mul", 0, length), 1),
@@ -1392,27 +1280,12 @@ def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, 
         "conv": ("conv", length, 1, stride, 0, 1),
         "pool": ("pool", length, 1, stride, 0, 1, False),
     }[length_kind]
-    x.layout = ("batch", count, d)
-    g.loss(g.linear(x, g.dim("out"), "W"))
     for T in (16, 64, 256):
         def leaf(expr):
             assert expr == length
             return T
         assert count_value(stride, leaf) == 1
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert {name for name, stated in derivation.param_stated.items()
-                if USE_SUM_NONCANCELLATION in stated} == {"W"}
-
-
-def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_positions():
-    """Gains and biases sum their weight gradient over the graph's P_eff positions, which no layout or op attribute
-    records: on a graph whose positions grow at a fixed seq, a norm gain states it."""
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    from tests.derivation_grid import GRAPHS
-    derivation = derive_for(GRAPHS["deep_modern_tied_pos"](), ADAM)
-    assert USE_SUM_NONCANCELLATION in derivation.param_stated["ln_attn"]
 
 
 def _bias_after(reduce, seq, positions):

@@ -367,10 +367,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **First-step constants of a traced objective (law "value") refuse.** Compose its cotangent and curvature through its
   own ops (square + mean: MSE's); the exponents already read them. Cross-entropy over growing classes keeps
   `UNIT_LOSS_GRADIENT` stated (RMS classes^-1/2): derive its seed from the law.
-- **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
-  input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
-  compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
-  `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
+- **Use-sum premise: derive where it holds (#160 review).** Stated on every stepped parameter (one use per example is
+  not derived). Its executed oracle covers one scan graph and divides by input features (blind to broadcast copies):
+  run it zoo-wide on the parameter's own dims. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
@@ -1028,7 +1027,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.
-  - p29: use-sum noncancellation is stated on every trained parameter (one use per example is not derived); the
+  - p29: use-sum noncancellation is stated on every stepped parameter (one use per example is not derived); the
     cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
     position law and per-primitive Gram carrying; the read scale between fixed-rank and spherical inputs: P52; the
     trained averaged-loss read: P53.

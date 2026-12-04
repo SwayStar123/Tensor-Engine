@@ -7,7 +7,7 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 |---|---|---|---|---|
 | index_map | top | `input_set`, `provenance`, `mean_shares` (via `position_map`) | `extents`, `reads`, `unproven_edges` | every primitive declares; probed |
 | eps_dominated | an eps-adding op with a zero input | `onset` invariances (True drops them) | — | derived from `eps_moment`; norm, residual own |
-| gradient_positions | `effective_positions`, else the graph's P_eff | — | `solve._use_counts`, `weight_gradient`, `bounds._lift` | `USE_EFFECTIVE_POSITIONS` stated where not derived |
+| gradient_positions | `effective_positions`, else the graph's P_eff | — | `weight_gradient`, `bounds._lift` | `USE_EFFECTIVE_POSITIONS` stated where not derived |
 | limit_fluctuation | None | — | `tp.program._carry_fluctuation` | refused on the tensor and its readers |
 | multiplicative_inputs | () | `absorption` (fewer factors: fewer rescalings) | `roles` gates, writers, `_pure_factors` | probed both ways (unpaired linear part refuted) |
 | parameter_multiplied_inputs | () | `absorption`, `tp.kappa` | `roles` gates | probed both ways for entrywise parameters |
