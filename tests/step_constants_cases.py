@@ -3509,25 +3509,26 @@ def test_hyperp_head_and_embedding_gains_on_the_sphere():
 
 @pytest.mark.slow
 def test_function_space_groups_aligned_part_matches_measurement():
-    """Each geometry class's aligned part and RMS step against measurement; the parameters whose action ratio Adam
-    refuses (gelu's outputs are not Gaussian) are a group of their own, whose RMS step refuses when read."""
+    """Each geometry class's aligned part and RMS step against measurement. Adam's action ratio is refused on every
+    matrix behind another layer (its inputs are not derived white; gelu's outputs are not Gaussian), so those
+    classes' RMS step refuses when read."""
     from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_vector, param_geometry
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     classes = (("vector", is_vector), ("lookup", fixed_fan_in), ("readout", fixed_fan_out), ("hidden", both_fans_grow))
     sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
-    unread = {key[0] for key, step in sc.params.items() if isinstance(step.action_ratio, FirstStepRefused)}
-    assert unread == {"W_down0", "W_down1"}
     groups = {}
     for name, geometry in param_geometry(graph).items():
         cls = next(cls for cls, predicate in classes if predicate(graph.params[name], geometry))
-        groups.setdefault(f"{cls}, ratio refused" if name in unread else cls, []).append(name)
+        groups.setdefault(cls, []).append(name)
+    unread = {key[0] for key, step in sc.params.items() if isinstance(step.action_ratio, FirstStepRefused)}
+    assert unread == set(groups["readout"] + groups["hidden"])
     ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=3, groups=groups)
     for cls, names in groups.items():
         f = sc.function_space(set(names))
         measured = np.mean([m.aligned[cls] for m in ms])
         assert 0.7 < f["aligned"] / measured < 1.15, (cls, f["aligned"], measured)
         if unread & set(names):
-            with pytest.raises(FirstStepRefused, match="Gaussian premise contradicted"):
+            with pytest.raises(FirstStepRefused, match=f"{PREMISE}|{NOT_WHITE}"):
                 f["rms"]
             continue
         # the RMS step is a lower bound (independent uses): never above the measurement by more than the noise
@@ -3952,11 +3953,11 @@ def test_op_scales_are_composed_in_forward_and_backward_constants():
     assert scaled_result.forward[op.output.name][0].rms == pytest.approx(2 * original.forward[op.output.name][0].rms)
     # The effective multiplier of the final weight includes its output scale.
     assert scaled_result.params[(op.param.name, 0)].law.delta.rms > original.params[(op.param.name, 0)].law.delta.rms
-    # Holding the incoming logit gradient law fixed, the output Jacobian must
-    # contribute the square of the execution multiplier to unaligned energy.
-    before = original.params[(op.param.name, 0)]
-    after = scaled_result.params[(op.param.name, 0)]
-    assert after.jacobian_ms == pytest.approx(4 * before.jacobian_ms)
+    # Holding the incoming logit gradient law fixed, the output Jacobian must contribute the square of the execution
+    # multiplier to unaligned energy: read on the weight below (this one's action ratio is refused behind the relu).
+    for name in (op.param.name, model.graph.ops[0].param.name):
+        before, after = original.params[(name, 0)], scaled_result.params[(name, 0)]
+        assert after.jacobian_ms == pytest.approx(4 * before.jacobian_ms)
     assert after.incoherent(original.classes) == pytest.approx(4 * before.incoherent(original.classes))
 
 

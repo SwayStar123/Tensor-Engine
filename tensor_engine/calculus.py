@@ -2573,7 +2573,7 @@ class Orthogonal(Transform):
             if not one_dense_use(law, never_zero):
                 raise FirstStepRefused(
                     f"{self.name}'s action ratio on one use: n where the gradient d x^T is nonzero at every draw, "
-                    f"which neither side's row law gives (signals {law.delta.row!r}, inputs {law.x.row!r})")
+                    f"which the sides' row laws do not give (signals {law.delta.row!r}, inputs {law.x.row!r})")
             return law.cols
         r = min(law.rows, law.cols)
         if r < law.cols:
@@ -2581,7 +2581,8 @@ class Orthogonal(Transform):
         return 1.0 + law.corr * (law.cols - r) / r
 
     def step_rms(self, law, betas):
-        """One use on sides that are never zero: the step is p(1) d x^T / (||d|| ||x||) at every draw."""
+        """One use on sides that are never zero: the step is p(1) d x^T / (||d|| ||x||) at every draw (at the
+        orthogonaliser's eps = 0, as `first_step` reads it)."""
         from .step_constants import never_zero
         return self._fixed_rms(law, betas, never_zero)
 
