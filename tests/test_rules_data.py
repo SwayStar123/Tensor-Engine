@@ -479,7 +479,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 34     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

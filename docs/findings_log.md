@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — Every sign certificate past a non-linear map is a width limit; spherical rows (P413)
+## 2026-12-04 — Every sign certificate past a non-scalar or non-linear map is a width limit; spherical rows (P413)
 
 The gap is not specific to ids. Two independent Gaussian rows, RMSNorm eps 0, cotangent (1, 1): covariance count 2,
 exact response 2 at fan 2 (no coherent term at all), the sign law's 2 + 2/pi. So a finite-width sign certificate needs
@@ -18,7 +18,7 @@ white cotangents are needed. Collisions: only J <= sum c^2 / T^2 is proved. The 
 reads through an RMSNorm over exactly their fan (`_spherical`), the lower end stated (`SPHERE_ROWS`), in the sign
 limit, from the meeting at J (every fan below it is before); it certifies the crossing only: `report`'s drift and step
 and the crossover's slope readings (`Crossover.slope`) stay open, as the bracket moves with n. Collisions past a norm
-stay limits. At T = 32 the first coherent fan is 52 (Gaussian 50).
+stay limits. At T = 32 the crossing lies in [49.3, 51.3]: fan 52 is the first certified coherent one (Gaussian 50).
 
 ## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
 

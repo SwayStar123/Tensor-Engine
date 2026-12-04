@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -94,7 +95,9 @@ def test_a_gram_concentration_declared_through_the_design_is_refused_by_structur
     derived = design.trace_arms(ARGS, "llama", WIDTHS, data=data)
     for arm, derivation, _ in design._derivations(derived):
         (record,) = (s for s in derivation.stated if s.name == "undetermined finite-width reads")
-        assert all(f"{name}: crossover undetermined: its input" in record.statement for name in dense), arm
+        past = "its input (past .* is not Gaussian at init|is Gaussian only in the width limit past)"
+        assert all(re.search(f"{re.escape(name)}: crossover undetermined: {past}", record.statement)
+                   for name in dense), arm
     records = design.certificate(derived, WIDTHS, coord.STEPS)
     assert records and all(r["reasons"][0].startswith("law undetermined: a step-one crossover's interval has no "
                                                       "upper end") for r in records)

@@ -374,12 +374,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Blocked (findings 2026-12-03): the design reads its sign reads' step-one law, undetermined while their P_eff
     rests on an undeclared premise, so no design certifies and `coord.main` refuses the gate. Open rows (μP, engine;
-    SP has none): the stream and logits changes. Every sign certificate past a map not linear in its input is the
-    width limit's, except P413's bracket (`results/pro_prompts/P413_*`, `effective_positions._spherical`) for
+    SP has none): the stream and logits changes. Every sign certificate past anything but a fixed linear scalar map is
+    the width limit's, except P413's bracket (`results/pro_prompts/P413_*`, `effective_positions._spherical`) for
     RMS-normalised distinct-id lookup rows under white cotangents. Needs: for block 0's Q / K / V a trace whose
     block 0 reads the embedding through its norm, a distinct-id sampler and a white-cotangent declaration the gate can
     stand on (attention makes Q / K / V's cotangents depend on the inputs); for every later read and the head a
     finite-width P_eff bound from the Gram past token mixing (O21 / #556) and a cotangent law (findings 2026-12-04);
+    a slope bound on J(n) (sphere crossovers leave `Crossover.slope` open, so `coord.row_law` refuses their rows);
     a proof of P413's lower end and of the collision bracket (only J <= sum c^2 / T^2 is proved); a Lean statement of
     the bracket (optional).
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any

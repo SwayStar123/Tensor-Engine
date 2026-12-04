@@ -1493,6 +1493,28 @@ def test_a_declared_input_law_past_an_activation_leaves_the_crossover_undetermin
     assert found[0].reason.endswith("(width 8x the base): the base and the target may lie before it")
 
 
+class LinearPair(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a, self.b = nn.Linear(8, width, bias=False), nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.b(self.a(x))
+
+
+def test_a_declared_input_law_on_a_fresh_linear_map_places_the_crossover_and_says_it_is_conditional():
+    """`b.weight` reads a x, Gaussian with independent coordinates at init (`effective_positions._curved`): the declared
+    P_eff places its crossover, exact under the declaration."""
+    traced = trace(LinearPair, lambda model: (torch.randn(256, 8),), widths=(8, 16), layouts={"x": "BF"})
+    declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),
+                                    damping=0.0)
+    found = _finite_width(traced, derivation=declared, scale={"width": 64})
+    assert [f.params for f in found] == [("b.weight",)]
+    assert "a conditional step-one prediction" in found[0].scaling
+    assert "first-step sign action law" in {a.name for a in found[0].assumes}
+    assert found[0].reason.endswith("(width 8x the base): the base and the target lie before it")
+
+
 def test_scale_on_a_graph_is_refused():
     with pytest.raises(ValueError, match="scale= needs a trace's axis bases"):
         lint(mlp(), scale={"width": 64})

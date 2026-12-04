@@ -650,6 +650,27 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
         fw.declare(d_, ADAM, {"head": declared(40.0, "a test's declared P_eff")}, **SIGN)
 
 
+@pytest.mark.parametrize("case", ["raw", "scale", "dropout", "rope", "tanh"])
+def test_a_declared_law_passes_only_a_fixed_linear_scalar_map(case):
+    """A dense Gaussian input read through ``case`` before W: a fixed multiplier keeps it Gaussian with independent
+    coordinates, so a declared P_eff places W's meeting; dropout (random masks), a rotation (pairs coordinates) and an
+    activation stop at the op (`effective_positions._curved`)."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=32)
+    x = g.input("x", d, encoding="dense")
+    maps = {"raw": lambda: x, "scale": lambda: g.scale(x, Mono(), "map", base_factor=2.0),
+            "dropout": lambda: g.dropout(x, name="map"), "rope": lambda: g.rope(x, "map", over=d),
+            "tanh": lambda: g.act(x, "tanh", "map")}
+    h = g.linear(maps[case](), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
+    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, declared(40.0, "a test's declared P_eff"),
+                                            "width", (1, 4), **SIGN)}
+    if case in ("raw", "scale"):
+        assert reads["W"].undetermined is None and reads["W"].widths
+    else:
+        assert "past map" in reads["W"].undetermined and not reads["W"].widths
+
+
 def test_a_parameter_with_several_reads_is_undetermined_by_both():
     """A matrix used twice (shared): its step sums both uses' gradients, whose joint law is not declared, so neither
     use's step-one crossover, side nor drift is derived (`report`), nor installed (`declare`). The head reads A (A h):
@@ -946,10 +967,11 @@ def test_the_spherical_bracket_holds_where_a_wrong_one_is_caught():
     assert fw.counted(d, data)["W"].limit                # no white cotangents declared: the width limit's
 
 
-def test_the_spherical_crossing_at_32_uses_is_fan_52_and_leaves_the_slope_open():
+def test_the_spherical_crossing_at_32_uses_is_certified_from_fan_52_and_leaves_the_slope_open():
     """T = 32 distinct ids on the sphere: the step-one crossing lies between the Gaussian meeting 16 pi - 1 = 49.3 and
-    the bracket's 51.3 (n0 = 16 pi - 1), so fan 52 is the first coherent one (Gaussian rows: 50). The crossing is all
-    it certifies: its count moves with the fan-in, so the slope's tolerance reading (`Crossover.min_ratio`) is open."""
+    the bracket's 51.3 (n0 = 16 pi - 1), so fan 52 is the first certified coherent one (Gaussian rows: 50). The
+    crossing is all it certifies: its count moves with the fan-in, so the slope's tolerance reading
+    (`Crossover.min_ratio`) is open, also past the crossing and through an export."""
     from tensor_engine.assumptions import DataLaw
     from tensor_engine.effective_positions import WHITE_COTANGENTS
     d = _sphere_read(32, 32)
@@ -958,7 +980,12 @@ def test_the_spherical_crossing_at_32_uses_is_fan_52_and_leaves_the_slope_open()
             if c.tensor == "W" and c.span is not None and c.axis == "width"}       # one crossover, reached by two rows
     low, high = (32 * r for r in c.span)
     assert low == pytest.approx(16 * np.pi - 1, rel=1e-9) and 51 < high < 52 and not c.slope
-    assert c.min_ratio(0.1) is None and c.crossed_by(1.0, 4.0, tolerance=0.1)
+    assert c.min_ratio(0.1) is None and c.min_ratio(10.0) is None and "its slope open" in str(c)
+    assert c.crossed_by(2.0, 4.0, tolerance=0.1) and not c.crossed_by(2.0, 4.0)
+    declared_ = fw.declare(d, ADAM, {"W": law}, damping=0.0)
+    rules = parameterize(declared_, ADAM)
+    loaded = load_rules(export_rules(declared_, rules, optimizer=ADAM, base_sizes={"width": 32}))
+    assert loaded.crossovers == declared_.crossovers
 
 
 @pytest.mark.parametrize("case", ["layer norm", "dropped lookup", "no target law"])

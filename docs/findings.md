@@ -713,7 +713,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Every sign certificate past a non-linear map is a width limit; spherical rows (P413)](findings_log.md#2026-12-04--every-sign-certificate-past-a-non-linear-map-is-a-width-limit-spherical-rows-p413)
+- [Every sign certificate past a non-scalar or non-linear map is a width limit; spherical rows (P413)](findings_log.md#2026-12-04--every-sign-certificate-past-a-non-scalar-or-non-linear-map-is-a-width-limit-spherical-rows-p413)
 - [Id laws past a norm are width limits; Gate 1a.1's open rows](findings_log.md#2026-12-04--id-laws-past-a-norm-are-width-limits-gate-1a1s-open-rows)
 - [Token collisions and token mixing: P_eff decides only where its premises are established or declared](findings_log.md#2026-12-03--token-collisions-and-token-mixing-p_eff-decides-only-where-its-premises-are-established-or-declared)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)

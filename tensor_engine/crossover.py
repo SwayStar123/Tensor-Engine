@@ -139,13 +139,13 @@ class Crossover:
         (None: the crossover or its slope, `slope`, is unknown): 0 for a "below" one (it bounds the ratio from above,
         `max_ratio`) or a gap within ``tolerance``; the crossover itself for alternatives (a max or min: past it the
         leading term is all of it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
+        if not self.slope:
+            return None
         gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
         if self.kind == "alternatives" or self.crossover is None:
             return self.crossover
-        if not self.slope:
-            return None
         if gap < 0:
             raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
                              "leading one has no minimum ratio")
@@ -213,6 +213,7 @@ class Crossover:
             low, high = self.span
             kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
                     if self.crossover is None else f"; between {low:.4g}x and {high:.4g}x under {under}")
+            kind += "" if self.slope else "; its slope open"
         elif self.kind != "identity":
             kind = f"; its terms are {self.kind}"
         else:

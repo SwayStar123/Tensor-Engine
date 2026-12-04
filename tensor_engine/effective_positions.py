@@ -60,7 +60,7 @@ SIGN_LAW = Stated(
 class IdScope:
     """What an id law (a collision count or bracket, a distinct-id T) was computed for: a read whose input at each use
     is a coordinate-carrying odd map of that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init
-    (`Primitive.law`; at a finite width only through maps linear in their input, else the law is a limit), over ``ids``
+    (`Primitive.law`; at a finite width only through fixed linear scalar maps, `_curved`, else a limit), over ``ids``
     ids, a count fixed along every axis, at ``uses`` uses per step, one id each."""
     ids: int
     uses: int
@@ -203,9 +203,10 @@ def _fresh(op, zero: frozenset) -> bool:
 def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
     """(the op past which the read ``op``'s input is not shown conditionally Gaussian with coordinates independent
     across its fan, whether `Primitive.law` makes it Gaussian in the width limit), or None: back from the input every
-    op a fixed scalar function (`Primitive.scalar_function`: no parameter, table or randomness) linear in its one
-    input, to a graph input (the sign law's stated premise) or a map linear in a fresh normal parameter (`_fresh`) not
-    read upstream of it, starting new coordinates (`Primitive.carried`) whose output dims hold the read's whole fan
+    op a fixed smooth scalar function (`Primitive.scalar_function`: no parameter, table or randomness) odd and
+    positively homogeneous in its one input (`odd_slots`, `Rescaling.homogeneous`: so linear, x -> c x), to a graph
+    input (the sign law's stated premise) or a map linear in a fresh normal parameter (`_fresh`) not read upstream of
+    it, starting new coordinates (`Primitive.carried`) whose output dims hold the read's whole fan
     (no prefix dim sharing its rows). Anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
     weight) is past the finite-width sign law."""
     if len(op.inputs) != 1 or op.param is None:
@@ -213,12 +214,12 @@ def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
     zero, t = zero_params(graph, init), op.inputs[0]
     while (producer := t.producer) is not None and len(producer.inputs) == 1:
         rule, p, source = of(producer), producer.param, producer.inputs[0]
-        linear = rule.linear_inputs(producer)
-        if p is None and 0 in linear and rule.scalar_function(producer) is not None:
+        if p is None and rule.scalar_function(producer) == () and 0 in rule.odd_slots(producer) \
+                and 0 in rule.rescaling(producer).homogeneous:     # odd, positively homogeneous: x -> c x
             t = source
             continue
-        if (PARAM in linear and _fresh(producer, zero) and set(op.param.in_dims) <= set(p.out_dims)
-                and not any(x is source for x in rule.carried(producer))
+        if (PARAM in rule.linear_inputs(producer) and _fresh(producer, zero)
+                and set(op.param.in_dims) <= set(p.out_dims) and not any(x is source for x in rule.carried(producer))
                 and not any(o.param is not None and o.param.name == p.name
                             for o in Graph.upstream_ops(producer.inputs))):
             return None
