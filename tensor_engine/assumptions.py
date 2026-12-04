@@ -580,6 +580,13 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
 
+TRACED_CALLS = Stated(
+    "traced calls are the model's",
+    "the traced graph equals the model (`Traced.check_forward`), and the frontend's certificates read the arguments "
+    "of the torch calls it executes (`frontend._certified_extents`), for an honest module: its hooks and patches "
+    "neither substitute torch functionals nor change what they compute by batch, size or call count")
+
+
 def structural_depth(axis: str, witness: float | None = None) -> Stated:
     """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
     build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""

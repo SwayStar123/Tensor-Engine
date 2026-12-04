@@ -11,7 +11,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, Stated, structural_depth, traced_power_law
+from ..assumptions import SPREAD_ATTENTION, TRACED_CALLS, Coherence, Stated, structural_depth, traced_power_law
 from ..checks import Fired
 from ..claims import KEY_POSITION_NULL, SOFTMAX_DERIVATIVE, SOFTMAX_ROW_COUNT
 from ..errors import DerivationError, LimitRefusal
@@ -107,19 +107,24 @@ def stacked_extents(axes: tuple[str, ...]) -> Stated:
                   consequence=("softmax_row_count",))
 
 
+def doubled_batch(axis: str, sizes: tuple) -> Stated:
+    """What a causal count's extents rest on along ``axis``, from the base model executed at ``sizes`` of it."""
+    return Stated(f"doubled {axis} extents",
+                  f"along {axis}, a causal count's extents are those every causal call executed at {axis} "
+                  f"{', '.join(map(str, sizes))} (the base example and it doubled, one check, not a power law): a "
+                  f"dependence of the extents on {axis} elsewhere is not seen", consequence=("softmax_row_count",))
+
+
 def scope_stated(scopes: tuple) -> tuple[Stated, ...]:
     """What a causal count's certified extents rest on beyond the probes, from the `Graph.extent_scopes` entries its
-    derivation moves: ("traced", axis, sizes) the trace's `traced_power_law` over the sizes executed, ("found", axis,
-    depth) `structural_depth` at the deeper build executed, ("declared", axis) `stacked_extents`."""
-    stated, declared = [], []
-    for kind, axis, *at in scopes:
-        if kind == "traced":
-            stated.append(traced_power_law(axis, *at))
-        elif kind == "found":
-            stated.append(structural_depth(axis, *at))
-        else:
-            declared.append(axis)
-    return (*stated, *((stacked_extents(tuple(sorted(declared))),) if declared else ()))
+    derivation moves: ("traced", axis, sizes) the trace's `traced_power_law` over the sizes executed, ("doubled",
+    "batch", sizes) `doubled_batch`, ("found", axis, depth) `structural_depth` at the deeper build executed,
+    ("declared", axis) `stacked_extents`, ("calls", axis) `TRACED_CALLS`."""
+    rendered = {"traced": traced_power_law, "found": structural_depth, "doubled": doubled_batch}
+    stated = dict.fromkeys(TRACED_CALLS if kind == "calls" else rendered[kind](axis, *at)
+                           for kind, axis, *at in scopes if kind != "declared")
+    declared = sorted(axis for kind, axis, *_ in scopes if kind == "declared")
+    return (*stated, *((stacked_extents(tuple(declared)),) if declared else ()))
 
 
 def declared_stated(attrs) -> tuple[Stated, ...]:

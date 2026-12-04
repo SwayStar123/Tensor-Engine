@@ -27,14 +27,17 @@ Round 3: a trace declares its fitted law over its swept axes (fixed length: T = 
 trace read refuses, and every finished graph re-derives its extents (`softmax.check_rows`, from `base.retake`: queries
 recorded after build had left the counts at Θ(1)). The sink gradient's coherent part reads its own aggregate, sum
 1/K_q^2 ~ 1 + Tq / m^2 (`causal_sink_mean`): per query T^-1/2 on square rows, not m^-1. Both its parts rest on the row
-law; every sink reading logs `sink logit range`. Rounds 6-7: extents are read along an axis only where every causal
+law; every sink reading logs `sink logit range`. Rounds 6-8: extents are read along an axis only where every causal
 call's own executed arguments certify it (`frontend._certified_extents`: queries, keys and mask values of the call
-as run, in builds that really differ along the axis; batch from the model at twice the batch), and each count
-states the trace's power law with the sizes executed; anything uncertified refuses with its reason, and a call run
-unreadable or not causal in any build refuses every axis, declared ones included. Denylisted predicates and
-re-running calls had missed a batch_first switch, a mask turning diagonal or to a finite -1000 fill, a hook acting
-only in training, a pad frozen at the traced batch and an axis traced at one point. A declared stack's axis rests
-on a user-declared structural fact, naming the declared axis on mixed rays (`softmax.stacked_extents`).
+as run, snapshot at the call, in builds that really differ along the axis; batch from the model at twice the batch),
+and each count states its probe scope (power law, doubled batch, found or declared stack) and an honest module
+(`TRACED_CALLS`); anything uncertified refuses with its reason, and a call run unreadable, not causal or not as
+fitted at any build or twin refuses every axis, declared ones included. An MHA causal hint over a non-causal mask
+refuses (torch's paths disagree); -inf and the dtype's lowest value hide alike in builder and certificate.
+Denylisted predicates and re-running calls had missed a batch_first switch, a mask turning diagonal or to a finite
+-1000 fill, a hook acting only in training, a pad frozen at the traced batch and an axis traced at one point. A
+declared stack's axis rests on a user-declared structural fact, naming the declared axis on mixed rays
+(`softmax.stacked_extents`).
 (`tests/test_causal_rows.py`, `tests/test_claims_attention.py`)
 
 ## 2026-12-02 — An aligned attention backward sum is Cauchy-Schwarz only over whole tensors
