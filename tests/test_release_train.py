@@ -1786,6 +1786,20 @@ def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatc
     assert (tmp_path / "runs" / cfg.name / "final.json").exists() != unread
 
 
+@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="the release path: two CUDA ranks")
+def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(tmp_path, monkeypatch):
+    """The release premise path, as the DeepSeek runs train (DDP over NCCL, BF16 autocast, activation checkpointing):
+    every premise site is read, and the run finishes."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-cuda", "deepseek", stage=sweep.PREMISE, ranks_per_node=2,
+                             act_ckpt=True, tokens=8 * 128)
+    _train_two_processes(tmp_path, path, seconds=900)
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    assert not logged["unread"] and "BF16 autocast" in logged["windows"], logged
+    assert (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
 def test_a_two_rank_fsdp_premise_run_fails_loudly(tmp_path, monkeypatch):
     """FSDP2 delivers operands through ``view_as`` by its hooks and frees and regrows its parameters' storages in the

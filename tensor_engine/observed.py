@@ -1,19 +1,9 @@
 """The values a module's own eager forward gives nodes of its FX trace, each taken once at a call the trace keeps as a
 node (a leaf module's, by hooks; an engine function's, patched where autowrap patches it): the call making it, else its
-first consumer.
-
-One rule: a node is read only if its value reaches each op computing on it as the very object taken, or as an object
-made of it per call by the views and one cast of the table (`VIEWS`, `CASTS`), each op reading it at a dtype the table
-states (`READS`), none of them written since (its version counter unmoved); and hooks between a caller and its callee
-deliver the very objects passed, unwritten. Anything else leaves it unread:
-- an op outside the table, a second cast, a write, a tensor with no storage of its own, a parameter under autocast
-  (whose cast is cached);
-- the forward's calls at a site its value passes through, or its argument where taken as one, differing from the
-  trace's (in order, with arguments, layouts and makers: calls with output positions, parameters, inputs);
-- and every value, where a call raises and its caller goes on, modules run on another thread, the observers' modes are
-  off at a hook, or the forward exposes memory outside dispatch (`EXPOSURES`).
-Assumed, not seen: between hooks the forward runs on the observing thread with the observers' modes on; and no memory
-handed out before the forward, or through ``to_dlpack``, is written during it."""
+first consumer. A node is read only as the contract in ``experiments/release/PROTOCOL.md`` ("Premise reads") states:
+an op of the table (`READS`) reads it, through the very object taken or the table's views and one cast (`VIEWS`,
+`CASTS`), unwritten (version counters); the forward's observed calls are the trace's, arguments included; and nothing
+the observer cannot see happens (`EXPOSURES`, threads, raised calls, modes off, autocast's cast cache)."""
 from __future__ import annotations
 
 import functools
@@ -97,7 +87,7 @@ class Observation:
     unread: Mapping[str, str]
     made: Mapping[tuple, list]          # call site -> the trace's calls there, in order (`_Calls`)
     passes: Mapping[str, set]           # node -> the call sites its value passes through
-    passed: Mapping[str, list]          # node taken as an argument -> what made it there (`_at_sites`)
+    passed: Mapping[tuple, list]        # point -> its arguments, by what made them (`_at_sites`)
     executors: Collection[str]          # modules whose forward runs other code than the trace's
 
 
@@ -135,9 +125,14 @@ class _Calls(TorchFunctionMode):
             self.by[tensor] = ("attr", name)
 
     def inputs(self, given) -> None:
-        for k, leaf in enumerate(pytree.tree_leaves(given)):
-            if isinstance(leaf, torch.Tensor):
-                self.by[leaf] = ("input", k)
+        self._at([(leaf, ("input", k)) for k, leaf in enumerate(pytree.tree_leaves(given))
+                  if isinstance(leaf, torch.Tensor)])
+
+    def _at(self, made: list) -> None:
+        """Each (tensor, maker) of ``made``; a tensor at several positions by none (which one is meant is not told)."""
+        seen = Counter(id(r) for r, _ in made)
+        for r, maker in made:
+            self.by[r] = maker if seen[id(r)] == 1 else None
 
     def leaves(self, value) -> list:
         if isinstance(value, (list, tuple)):
@@ -168,8 +163,8 @@ class _Calls(TorchFunctionMode):
     def mark(self, out, maker: tuple) -> None:
         """``out``'s tensors as made by ``maker`` (a logged call; ("call", an observed call's point); ("executor", its
         path, its call)), each with its position among them."""
-        for i, r in enumerate(r for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor)):
-            self.by[r] = (*maker, i)
+        self._at([(r, (*maker, i)) for i, r in enumerate(r for r in pytree.tree_leaves(out)
+                                                          if isinstance(r, torch.Tensor))])
 
 
 def _at_sites(made: dict, site_of) -> tuple[dict[tuple, list], Callable]:
@@ -216,7 +211,7 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
                   executors: Collection[str]) -> tuple[dict[str, list], dict[tuple, list]]:
     """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept), a node of
     ``points`` (an observed call's) making its value, an executor's giving its output (`_escaping`); and each point's
-    positional arguments as `_Calls.leaves`."""
+    arguments as `_Calls.leaves`."""
     calls, escaping, arguments = _Calls(), _escaping(raw, executors), {}
     calls.bind(module)
     calls.inputs(inputs)
@@ -225,7 +220,7 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
         def run_node(self, node):
             calls.node = node.name
             if node.name in points:
-                arguments[points[node.name]] = [calls.leaves(a) for a in self.fetch_args_kwargs_from_env(node)[0]]
+                arguments[points[node.name]] = calls.leaves(self.fetch_args_kwargs_from_env(node))
             out = super().run_node(node)
             if node.name in points:
                 calls.mark(out, ("call", points[node.name]))
@@ -283,14 +278,13 @@ def observation(module: torch.nn.Module, raw: fx.GraphModule, nodes: Collection[
         elif any(_tensor(leaf) and leaf[3] is None for site in calls for _, leaves in made[site] for leaf in leaves):
             refuse(name, "a torch call its value passes through takes a tensor no call, parameter or input of the "
                          "trace made, so the forward's is not told")
-        elif taken[1] is not None and not _made(given := [lineage(leaf) for leaf in arguments[point][taken[1]]]):
-            refuse(name, "no call, parameter or input of the trace with a call site makes the argument it is taken as, "
-                         "so whether the forward passes the trace's is not told")
+        elif not _made(given := [lineage(leaf) for leaf in arguments[point]]):
+            refuse(name, f"no call, parameter or input of the trace with a call site makes a tensor passed to "
+                         f"{_named(point[0])} there, so whether the forward passes the trace's is not told")
         else:
             points.setdefault(point, []).append((name, taken[1]))
             passes[name] = calls
-            if taken[1] is not None:
-                passed[name] = given
+            passed[point] = given
     return Observation(module, points, sites, dict(counts), unread, made, passes, passed, frozenset(executors))
 
 
@@ -365,6 +359,25 @@ def _rounding(source: torch.dtype, target: torch.dtype):
     return None if fits else LOSSY
 
 
+def _memory(x: torch.Tensor) -> tuple:
+    """The span of addresses of ``x``'s storage, read with torch functions off (the observer's own, no exposure);
+    (None, None) where it has no strided storage (it may hold any memory)."""
+    if x.layout != torch.strided or x.is_meta:
+        return None, None
+    with torch._C.DisableTorchFunction():
+        storage = x.untyped_storage()
+        return storage.data_ptr(), storage.data_ptr() + storage.nbytes()
+
+
+def _same_bytes(a: torch.Tensor, b: torch.Tensor) -> bool:
+    """Whether ``a`` and ``b`` hold the same bytes (NaNs and signed zeros told by their bits)."""
+    with torch._C.DisableTorchFunction():
+        a, b = (t.resolve_neg().resolve_conj() for t in (a, b))     # the values the bits stand for
+        a, b = (torch.view_as_real(t) if t.is_complex() else t for t in (a, b))
+        bits = {1: torch.uint8, 2: torch.int16, 4: torch.int32, 8: torch.int64}[a.element_size()]
+        return torch.equal(a.view(bits), b.view(bits))
+
+
 def _versioned(x: torch.Tensor) -> int | None:
     """``x``'s version counter (None: an inference tensor, which keeps none)."""
     return None if x.is_inference() else x._version
@@ -379,24 +392,22 @@ before the copy lands)."""
 READS = {_aten._softmax.default: False, _aten.mul.Tensor: True, _aten.pow.Tensor_Scalar: True}
 """Ops computing on each operand at its own dtype (False) or at their promoted dtype (True), in IEEE arithmetic
 whatever the backend's precision settings (none is a matmul or convolution, which TF32 and BF16 kernels round)."""
+TABLE = VIEWS | CASTS | READS.keys()     # functional overloads: none writes an operand
 
 
 def _arguments(func, args, kwargs) -> dict:
     return {**{spec.name: x for spec, x in zip(func._schema.arguments, args)}, **kwargs}
 
 
-def _promoted(x: torch.Tensor, args, kwargs, results) -> tuple | str:
+def _promoted(x: torch.Tensor, args, kwargs) -> tuple | str:
     """The cast reading ``x`` at its op's common dtype by type promotion over its tensor and number arguments: an
-    integer's cast to it (to the default float where an integer op gives floats: true division, say); a float's none
-    where promotion keeps it (else not known: a zero-dim operand promoted to a dimensioned one's narrower dtype)."""
+    integer's cast to it; a float's none where promotion keeps it (else not known: a zero-dim operand promoted to a
+    dimensioned one's narrower dtype)."""
     operands = [a for a in pytree.tree_leaves((args, kwargs)) if isinstance(a, (torch.Tensor, Number))
                 and not isinstance(a, bool)]
     _, common = elementwise_dtypes(*operands, type_promotion_kind=ELEMENTWISE_TYPE_PROMOTION_KIND.DEFAULT)
     if x.dtype.is_floating_point or x.dtype.is_complex:
         return () if _rounding(x.dtype, common) is None else f"promoted to {common}"
-    if not (common.is_floating_point or common.is_complex) and any(
-            r.dtype.is_floating_point or r.dtype.is_complex for r in results):
-        common = torch.get_default_dtype()
     return common,
 
 
@@ -423,7 +434,18 @@ class _Uses(TorchDispatchMode):
         super().__init__()
         self.made = WeakTensorKeyDictionary()    # object -> (its version when made, [(its value's uses, casts)])
         self.opaque: set[str] = set()      # ops run on a tensor with no storage of its own
+        self.aliased: set[str] = set()     # ops changing a taken tensor's memory, its version counter unmoved
+        self.taken = WeakTensorKeyDictionary()     # taken tensor -> (its storage's memory, its version, its bytes)
+        self.writing: list[tuple] = []     # (taken tensor, op) of the last op touching its memory
         self.paused = False
+
+    def watch(self, x: torch.Tensor, copy: torch.Tensor) -> None:
+        """Refuse a change of ``x``'s memory (``copy``: its bytes as taken) by an op touching it while its version
+        counter is unmoved: an alias counting its own (``set_``, DLPack), an op whose schema omits the write. Taken
+        again, it keeps its first copy."""
+        self.settle()
+        if x not in self.taken:
+            self.taken[x] = (_memory(x), _versioned(x), copy)
 
     def take(self, x: torch.Tensor, uses: set, casts: tuple = ()) -> None:
         """Log ``x``'s uses into ``uses``, its value read through ``casts``."""
@@ -434,6 +456,7 @@ class _Uses(TorchDispatchMode):
         kwargs = kwargs or {}
         if self.paused:
             return func(*args, **kwargs)
+        self.settle()
         named = {spec.name: spec for spec in func._schema.arguments}
         passed = [(spec.name, x) for spec, given in [*zip(func._schema.arguments, args),
                                                      *((named[k], x) for k, x in kwargs.items())]
@@ -441,6 +464,9 @@ class _Uses(TorchDispatchMode):
         known = [(name, x, self.made[x]) for name, x in passed if x in self.made]
         written = [UNVERSIONED if version is None else WRITTEN if _versioned(x) != version else None
                    for _, x, (version, _) in known]
+        touched = [] if func in TABLE else [_memory(x) for _, x in passed if not is_traceable_wrapper_subclass(x)]
+        self.writing = [(x, str(func)) for x, ((lo, hi), _, _) in self.taken.items()
+                        if any(start is None or lo < end and start < hi for start, end in touched)]
         out = func(*args, **kwargs)
         outputs = [r for r in pytree.tree_leaves(out) if isinstance(r, torch.Tensor)]
         if any(map(is_traceable_wrapper_subclass, (*(x for _, x in passed), *outputs))):
@@ -469,12 +495,26 @@ class _Uses(TorchDispatchMode):
                 return "copied without blocking"
             return "made", (outputs[0].dtype,)
         if func in READS:
-            cast = _promoted(x, args, kwargs, outputs) if READS[func] else ()
+            cast = _promoted(x, args, kwargs) if READS[func] else ()
             return cast if isinstance(cast, str) else ("read", casts + cast)
         return f"used by {func}, outside the table"
 
+    def settle(self) -> None:
+        """Note the last op touching a taken tensor's memory where it changed with its version counter unmoved (a
+        counter moves once the op returns, so this runs at the next op)."""
+        paused, self.paused = self.paused, True
+        try:
+            for x, func in self.writing:
+                if x in self.taken and _versioned(x) == self.taken[x][1] and not _same_bytes(x, self.taken[x][2]):
+                    self.aliased.add(func)
+                    del self.taken[x]
+        finally:
+            self.paused = paused
+        self.writing = []
+
     def unseen(self) -> str | None:
         """Why some use in the forward is not seen (None: every one is)."""
+        self.settle()
         if self.opaque:
             return f"ops ran on tensors with no storage of their own (a wrapper subclass): {sorted(self.opaque)}"
         return None
@@ -514,7 +554,10 @@ class Forward:
         if not isinstance(value, torch.Tensor):
             self.unread[name] = f"{name}: the call observed there gave no tensor"
             return
-        effects = {use if isinstance(use, str) else _effect(value.dtype, use) for use in used} or {None}
+        if not used:
+            self.unread[name] = f"{name}: no op of the table (`READS`) read it"
+            return
+        effects = {use if isinstance(use, str) else _effect(value.dtype, use) for use in used}
         if len(effects) > 1 or isinstance(effect := next(iter(effects)), str):
             self.unread[name] = (f"{name}: the forward used it as {sorted(map(str, effects))} (None: its values), so "
                                  "the value its ops read is not told")
@@ -562,6 +605,8 @@ def _observe(found: Observation) -> Iterator[Forward]:
                 forward.unread.setdefault(name, f"{name}: a wrapper subclass, with no storage of its own")
             elif isinstance(x, torch.Tensor) and x.is_inference():
                 forward.unread.setdefault(name, f"{name}: {UNVERSIONED}")
+            elif isinstance(x, torch.Tensor) and _memory(x)[0] is None:
+                forward.unread.setdefault(name, f"{name}: a tensor with no strided storage, whose writes are not told")
             elif isinstance(x, torch.Tensor):
                 if x.is_leaf and x.requires_grad and torch.amp.is_autocast_available(x.device.type):
                     parameters[name] = x.device.type
@@ -572,6 +617,7 @@ def _observe(found: Observation) -> Iterator[Forward]:
                 finally:
                     uses.paused = False
                 uses.take(x, taken[name][1])
+                uses.watch(x, taken[name][0])
             else:
                 taken[name] = (x, set())
 
@@ -582,14 +628,14 @@ def _observe(found: Observation) -> Iterator[Forward]:
                 and torch._C._is_torch_function_mode_enabled()):
             blind.append(path)
 
-    def enter(key, args) -> tuple:
+    def enter(key, args, kwargs) -> tuple:
         point, site = (key, calls[key]), _calling_site()
         calls[key] += 1
         if (expected := found.sites.get(point)) is not None and site != expected:
             for name, _ in found.points.get(point, ()):
                 forward.unread.setdefault(name, f"{name}: the forward's call {point[1]} of {_named(key)} is made at "
                                                 f"{site}, the trace's at {expected}")
-        entered[point] = [made.leaves(a) for a in args]
+        entered[point] = made.leaves((args, kwargs))
         take(point, dict(enumerate(args)), False)
         return point
 
@@ -614,7 +660,7 @@ def _observe(found: Observation) -> Iterator[Forward]:
         watched(path)
         if not scopes:
             made.inputs((args, kwargs))
-        scopes.append((path, enter(("module", path), args)))
+        scopes.append((path, enter(("module", path), args, kwargs)))
         made.inside += opaque(path) - 1
 
     def closing(path, module, args, output) -> None:
@@ -639,7 +685,7 @@ def _observe(found: Observation) -> Iterator[Forward]:
             key = ("function", scopes[-1][0] if scopes else "", fn)
             try:
                 watched(key[1])
-                point = enter(key, args)
+                point = enter(key, args, kwargs)
                 out = fn(*args, **kwargs)
                 leave(point, out)
             except BaseException:
@@ -679,11 +725,10 @@ def _observe(found: Observation) -> Iterator[Forward]:
                 forward.unread.setdefault(name, f"{name}: the forward's torch calls at {site} are not the trace's "
                                                 f"({[getattr(f, '__name__', str(f)) for f, _ in found.made[site]]})")
     for (key, k), at in found.points.items():
-        for name, slot in at:
-            args = entered.get((key, k), [])
-            if name in found.passed and (slot >= len(args) or [lineage(a) for a in args[slot]] != found.passed[name]):
-                forward.unread.setdefault(name, f"{name}: the forward's call {k} of {_named(key)} is passed another "
-                                                "tensor than the trace's there (by what made it)")
+        if [lineage(leaf) for leaf in entered.get((key, k), [])] != found.passed[key, k]:
+            for name, _ in at:
+                forward.unread.setdefault(name, f"{name}: the forward's call {k} of {_named(key)} is passed other "
+                                                "arguments than the trace's (by what made them)")
     unseen = uses.unseen()
     if unseen is None and (broken or scopes):
         unseen = f"calls raised inside the forward, and their callers went on: {sorted({*broken, *dict(scopes)})}"
@@ -692,6 +737,8 @@ def _observe(found: Observation) -> Iterator[Forward]:
                   f"to {sorted(set(replaced))}")
     if unseen is None and made.exposed:
         unseen = f"the forward exposed memory outside dispatch: {sorted(made.exposed)}"
+    if unseen is None and uses.aliased:
+        unseen = f"ops changed a taken value's memory, its version counter unmoved: {sorted(uses.aliased)}"
     if unseen is None and len(made.threads) > 1:
         unseen = "modules ran on another thread, whose ops are not seen"
     if unseen is None and blind:

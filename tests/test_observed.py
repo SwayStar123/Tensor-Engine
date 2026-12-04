@@ -22,10 +22,8 @@ class _Norm(nn.Module):
 
 
 class _Mixed(nn.Module):
-    """Leaf modules (a linear, a norm), an engine function (`sinkhorn`) and plain torch calls between them;
-    ``twice``: the eager forward calls the linear a second time, which a trace taken before the switch does not;
-    ``swapped``: the norm reads the linear's output and its input in the other order (one call each way, at two call
-    sites), so a count of calls cannot tell which is the traced one."""
+    """Leaf modules (a linear, a norm), an engine function (`sinkhorn`) and torch calls between them; ``twice``: a
+    second linear call the trace lacks; ``swapped``: the norm's two calls in the other order."""
 
     def __init__(self):
         super().__init__()
@@ -62,9 +60,8 @@ def _read(model, x, nodes, leaves=()):
 
 
 def test_an_observed_forward_gives_each_node_its_traced_value():
-    """Each node taken at a leaf call making it (the linear's output) or consuming it (sinkhorn's operand) gets the
-    value the trace's own execution gives it; one only plain torch calls make and consume (the add read by tanh) is
-    unread, saying so."""
+    """Nodes taken at a leaf call making or consuming them get the trace's values; one only torch calls make and
+    consume is unread."""
     torch.manual_seed(0)
     model, x = _Mixed(), torch.randn(3, 4)
     values = canonical_graph(model, (x,))[1]
@@ -101,21 +98,20 @@ def test_calls_of_one_key_in_another_order_leave_their_nodes_unread():
 
 
 class _Axes(nn.Module):
-    """A norm of its input transposed at one call site, along ``axes`` (equal-sized axes: the shape alone is alike)."""
+    """A norm, doubled, of its input transposed at one call site, along ``axes`` (equal-sized axes: the shape alone is
+    alike)."""
 
     def __init__(self):
         super().__init__()
         self.norm, self.axes = _Norm(), (1, 2)
 
     def forward(self, x):
-        return self.norm(x.transpose(*self.axes))
+        return 2 * self.norm(x.transpose(*self.axes))
 
 
 @pytest.mark.parametrize("axes", [(1, 2), (0, 1)])
 def test_a_call_with_other_literals_than_the_traces_leaves_its_values_unread(axes):
-    """Call site and call count hold, but the one transpose picks other axes in the eager forward than in the trace:
-    the norm's operand is another layout of the same shape. A torch call a value passes through must take the trace's
-    literal arguments."""
+    """The one transpose picks other axes than the trace's: same shape, other layout."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose"})
     model.axes = axes
@@ -140,9 +136,7 @@ class _Relaid(nn.Module):
 
 @pytest.mark.parametrize("change", [None, "back", "extra"])
 def test_a_forward_relaying_a_value_otherwise_than_the_trace_leaves_it_unread(change):
-    """Axes the trace computes from a size it read taken otherwise by the forward, and a call the trace has not at a
-    call site it has (a permute after the transpose): the norm's operand is another layout of the same shape, so it is
-    unread. Unchanged, it is read."""
+    """Axes computed otherwise, or a permute the trace lacks at a call site it has."""
     model, x = _Relaid(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose"})
     model.back, model.extra = (2 if change == "back" else 1), change == "extra"
@@ -162,10 +156,7 @@ _DELIVERED = {"transposed": lambda x: x.transpose(0, 1), "flipped": lambda x: x.
 @pytest.mark.parametrize("delivered", [None, *_DELIVERED])
 @pytest.mark.parametrize("hook", ["pre", "post"])
 def test_a_hook_delivering_anything_but_its_callers_object_leaves_every_value_unread(hook, delivered):
-    """A hook between a caller and its callee (a wrapper's) may deliver anything: only the very object passed,
-    unwritten, is the caller's operand. Another layout, a copy, a whole view (``view_as``'s, as an autograd function
-    returning its input makes: a callee branching on its ``_base`` takes another branch), a chain of them, a cast and
-    back, or the object written in place leaves every value unread."""
+    """A hook may deliver anything; only the very object passed, unwritten, is the caller's."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose", "norm"})
     if delivered is not None:
@@ -206,10 +197,8 @@ def test_a_global_module_hook_leaves_every_value_unread():
     (torch.float8_e5m2, (torch.float8_e5m2fnuz,), torch.float8_e5m2fnuz),
     (torch.float16, (torch.bfloat16, torch.float16), LOSSY)])
 def test_casts_read_their_operand_at_the_one_dtype_rounding_it(source, casts, read):
-    """An exact cast keeps its operand; one floating rounding reads it there (to finer steps but a smaller range, BF16
-    to FP16; a larger least subnormal; no infinity); any other change is `LOSSY`: a cast to an integer or bool, an
-    integer narrowed or past a float's exact range, a complex value cast real, two roundings (FP16 to BF16 and back:
-    65504 becomes 65536, then inf)."""
+    """An exact cast keeps its operand, one floating rounding reads it there, any other change is `LOSSY`
+    (FP16 to BF16 and back: 65504 becomes 65536, then inf)."""
     assert observed_module._effect(source, casts) == read
 
 
@@ -302,10 +291,7 @@ class _Used(nn.Module):
 
 @pytest.mark.parametrize("use", _USES)
 def test_a_value_used_otherwise_than_through_the_table_is_unread(use):
-    """Only the table's ops read a value: a custom op tagged pointwise (it rounds to BF16 inside), a restriding view
-    (reading another element than the row's), a copy into part of a buffer (whose other rows are read), a copy not
-    blocking (read before it lands), a matmul (its kernel's precision a backend setting), a view of its bits, an op
-    writing it; and a value read at two dtypes is unread. Doubled, it is read."""
+    """Only the table's ops read a value; a value read at two dtypes is unread; doubled, it is read."""
     forward = _read(_Used(use), torch.randn(4, 4), {"keep"}, leaves=("keep",))
     if use == "doubled":
         assert "keep" in forward.values, forward.unread
@@ -402,7 +388,7 @@ class _Ordered(nn.Module):
         self.norm, self.swapped = _Norm(), False
 
     def forward(self, x):
-        return self.norm(x.flip(1).transpose(1, 2) if self.swapped else x.transpose(1, 2).flip(1))
+        return 2 * self.norm(x.flip(1).transpose(1, 2) if self.swapped else x.transpose(1, 2).flip(1))
 
 
 class _Turn(nn.Module):
@@ -425,7 +411,7 @@ class _Restrided(nn.Module):
         self.turn, self.norm = _Turn(), _Norm()
 
     def forward(self, x):
-        return self.norm(self.turn(x).as_strided_((4, 4, 4), (16, 4, 1)))
+        return 2 * self.norm(self.turn(x).as_strided_((4, 4, 4), (16, 4, 1)))
 
 
 def test_an_in_place_call_is_compared_on_the_operands_it_is_passed():
@@ -455,9 +441,7 @@ def test_calls_in_another_order_at_one_call_site_leave_the_value_unread():
 
 
 def test_another_hooks_calls_are_not_the_forwards():
-    """A wrapper's hook on the norm (FSDP's unshard) makes torch calls at the norm's call site, where the transpose the
-    norm reads is made: they are no call of the forward, which still reads the value. The hook's code is a library's
-    (its frames are no user call site)."""
+    """A wrapper's hook (FSDP's unshard, say) calling torch at the norm's call site makes no call of the forward."""
     model, x = _Axes(), torch.randn(4, 4, 4)
     found = _found(model, x, {"transpose"})
     library = os.path.join(os.path.dirname(torch.__file__), "wrapper_hook.py")
@@ -550,7 +534,7 @@ def test_a_call_taking_another_output_of_the_same_call_leaves_its_value_unread(l
     with torch.no_grad(), observed(found) as forward:
         model(x)
     if other:
-        assert not forward.values and "another tensor than the trace's" in forward.unread["getitem"], forward.unread
+        assert not forward.values and "other arguments than the trace's" in forward.unread["getitem"], forward.unread
     else:
         assert "getitem" in forward.values, forward.unread
 
@@ -624,6 +608,199 @@ def test_a_parameter_taken_under_autocast_with_its_cast_cache_is_unread(cached):
         assert torch.equal(forward.values["keep"], model.w), forward.unread
 
 
+class _Bypassed(nn.Module):
+    """``h = keep(x); return h * 2``, or (``bypass``) the doubling of the input instead."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.bypass = nn.Identity(), False
+
+    def forward(self, x):
+        h = self.keep(x * 1)
+        return (x if self.bypass else h) * 2
+
+
+@pytest.mark.parametrize("bypass", [False, True])
+def test_a_value_no_op_of_the_table_reads_is_unread(bypass):
+    model, x = _Bypassed(), torch.randn(2, 4)
+    found = _found(model, x, {"keep"}, ("keep",))
+    model.bypass = bypass
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if bypass:
+        assert not forward.values and "no op of the table" in forward.unread["keep"], forward.unread
+    else:
+        assert "keep" in forward.values, forward.unread
+
+
+def _added_through(alias):
+    def write(h):
+        other = alias(h)
+        return lambda: other.add_(1)
+    return write
+
+
+def _batch_norm_into(h):     # its schema declares no write into its running mean, nor moves its version counter
+    return lambda: torch.native_batch_norm(torch.randn(3, h.shape[-1]), None, None, h, torch.ones(h.shape[-1]), True,
+                                           0.5, 1e-5)
+
+
+_WRITERS = {"set": _added_through(lambda h: torch.empty(0).set_(h)),
+            "dlpack": _added_through(lambda h: torch.from_dlpack(torch.utils.dlpack.to_dlpack(h))),
+            "unannotated": _batch_norm_into}
+
+
+class _Realiased(nn.Module):
+    """Writes the kept value by ``writer`` (made before the value is taken: an alias counting its own version, or an op
+    whose schema omits the write), before its doubling, or (``last``) after it."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.writer, self.last = nn.Identity(), None, False
+
+    def forward(self, x):
+        base = x[0] * 1
+        write = _WRITERS[self.writer](base) if self.writer else None
+        h = self.keep(base)
+        if write and not self.last:
+            write()
+        out = h * 2
+        if write and self.last:
+            write()
+        return out
+
+
+@pytest.mark.parametrize("last", [False, True])
+@pytest.mark.parametrize("writer", [None, *_WRITERS])
+def test_a_change_of_a_taken_values_memory_its_version_unmoved_leaves_every_value_unread(writer, last):
+    model, x = _Realiased(), torch.randn(2, 4)
+    found = _found(model, x, {"keep"}, ("keep",))
+    model.writer, model.last = writer, last
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if writer is None:
+        assert "keep" in forward.values, forward.unread
+    else:
+        assert not forward.values and "version counter unmoved" in forward.unread["keep"], forward.unread
+
+
+class _Writing(nn.Module):
+    """A leaf giving its input, having written it through ``alias`` (an alias counting its own version)."""
+
+    def __init__(self):
+        super().__init__()
+        self.alias = None
+
+    def forward(self, x):
+        if self.alias is not None:
+            self.alias.add_(1)
+        return x
+
+
+class _Retaken(nn.Module):
+    """One tensor taken as the leaf's argument and again as its output, the leaf writing it between."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.write = _Writing(), False
+
+    def forward(self, x):
+        base = x * 1
+        self.keep.alias = torch.empty(0).set_(base) if self.write else None
+        return self.keep(base) * 2
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_a_tensor_taken_again_keeps_the_bytes_it_was_first_taken_with(write):
+    model, x = _Retaken(), torch.randn(2, 4)
+    found = _found(model, x, {"mul", "keep"}, ("keep",))
+    model.write = write
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if write:
+        assert not forward.values and "version counter unmoved" in forward.unread["mul"], forward.unread
+    else:
+        assert set(forward.values) == {"mul", "keep"}, forward.unread
+
+
+class _Passed(nn.Module):
+    """A leaf's output, doubled, of the first input, or (``other``) of the second."""
+
+    def __init__(self):
+        super().__init__()
+        self.keep, self.other = nn.Identity(), False
+
+    def forward(self, x, y):
+        return self.keep(y if self.other else x) * 2
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_a_call_passed_other_arguments_than_the_traces_leaves_its_output_unread(other):
+    model, x, y = _Passed(), torch.randn(2, 4), torch.randn(2, 4)
+    found = _found(model, (x, y), {"keep"}, ("keep",))
+    model.other = other
+    with torch.no_grad(), observed(found) as forward:
+        model(x, y)
+    if other:
+        assert not forward.values and "other arguments than the trace's" in forward.unread["keep"], forward.unread
+    else:
+        assert "keep" in forward.values, forward.unread
+
+
+class _Twice(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.twice = True
+
+    def forward(self, x):
+        a = x * 1
+        return a, (a if self.twice else x * 1)
+
+
+class _Repeated(nn.Module):
+    """A softmax of a leaf's first output, or (``second``) its second; the leaf gives one object twice."""
+
+    def __init__(self):
+        super().__init__()
+        self.pair, self.norm, self.second = _Twice(), _Norm(), False
+
+    def forward(self, x):
+        a, b = self.pair(x)
+        return self.norm(b if self.second else a) * 2
+
+
+class _Inputs(nn.Module):
+    """A softmax of the first input, or (``second``) of the second, doubled."""
+
+    def __init__(self):
+        super().__init__()
+        self.norm, self.second = _Norm(), False
+
+    def forward(self, x, y):
+        return self.norm(y if self.second else x) * 2
+
+
+@pytest.mark.parametrize("traced", [True, False])
+def test_a_leaf_giving_one_tensor_twice_leaves_the_position_taken_untold(traced):
+    """The leaf gives (a, a) in the trace and (a, b) in the forward, or (a, b) and (a, a); the second taken in the
+    forward where the trace took the first."""
+    model, x = _Repeated(), torch.randn(3, 4)
+    model.pair.twice = traced
+    found = _found(model, x, {"getitem"}, ("pair",))
+    model.pair.twice, model.second = not traced, True
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if traced:
+        assert "no call, parameter or input" in found.unread["getitem"], found.unread
+    else:
+        assert not forward.values and "other arguments than the trace's" in forward.unread["getitem"], forward.unread
+
+
+def test_an_input_passed_twice_leaves_its_position_untold():
+    found = _found(_Inputs(), (x := torch.randn(3, 4), x), {"norm"})
+    assert "no call, parameter or input" in found.unread["norm"], found.unread
+
+
 class _Constant(nn.Module):
     """A plain tensor attribute (no parameter or buffer) scaling the kept value."""
 
@@ -665,9 +842,7 @@ class _Executed(nn.Module):
 
 @pytest.mark.parametrize("declared", [False, True])
 def test_a_modules_other_executor_is_checked_by_its_calls_alone_where_declared(declared):
-    """The trained forward runs a module's training executor where the trace ran its reference path: the torch calls
-    inside differ, so a value computed through it is unread, unless the module is declared an executor (checked
-    elsewhere to compute the traced function), whose calls alone are then checked; the calls after it still are."""
+    """A module's other executor changes the calls inside it: unread, unless it is declared an executor."""
     model, x = _Executed(), torch.randn(4, 4)
     raw = _symbolic_trace(model, (x,), stack_traces=True, leaf_modules=("norm",))
     found = observation(model, raw, {"transpose"}, (x,), ("body",) if declared else ())
@@ -698,7 +873,7 @@ def test_a_value_made_by_an_executor_giving_several_outputs_is_unread(other):
     model.other = other
     with torch.no_grad(), observed(found) as forward:
         model(x)
-    assert not forward.values and "another tensor than the trace's" in forward.unread["mul_1"], forward.unread
+    assert not forward.values and "other arguments than the trace's" in forward.unread["mul_1"], forward.unread
 
 
 class _Uncompared(nn.Module):
@@ -935,3 +1110,9 @@ def test_a_module_run_on_another_thread_leaves_every_value_unread():
     """Another thread's ops are not seen, so a module run on one may write a value unseen."""
     forward = _read(_OnAThread(), torch.randn(3, 4), {"keep"})
     assert "another thread" in forward.unread.get("keep", ""), forward.values
+
+
+def test_no_op_of_the_table_declares_a_write():
+    """The ops the write check skips (`observed.TABLE`) are functional: no argument of theirs is written."""
+    assert all(spec.alias_info is None or not spec.alias_info.is_write
+               for op in observed_module.TABLE for spec in op._schema.arguments)

@@ -55,16 +55,25 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 - **Premise reads** (`premises`, `tensor_engine.observed`). An engine run whose locations rest on premises reads them
   on its own step-0 forwards, as trained, before its first step. A premise run reads them at a build another run needs
   and fails loudly where a site is unread. The observer's contract:
-  - A site is read only if its value reaches each op computing on it as the very object taken, or through the views
-    and one cast of the observer's table. Every such op must be in the table, nothing may be written since (version
-    counters), and hooks must deliver the very objects passed.
+  - A site is read only if an op of the observer's table reads it, and its value reaches each op computing on it as
+    the very object taken, or through the views and one cast of the table. Every such op must be in the table, and
+    nothing may be written since: its version counter unmoved, and no op touching its memory changing it with the
+    counter unmoved (an alias by `set_` or DLPack, a write its schema omits). Hooks must deliver the very objects
+    passed.
+  - The observed calls must be the trace's: each call a site passes through, and each call a site is taken at, with
+    the same arguments by what made them (a call's output position, a parameter, an input; a tensor at several
+    positions has none).
   - Any exposure of memory outside dispatch (a storage, an address, an array, `.data`) leaves every site unread. So
-    does a module run on another thread, or the observer's modes off at a hook.
+    does a module run on another thread, a call raising and its caller going on, or the observer's modes off at a hook;
+    a parameter is unread where a call runs under autocast with its cast cache.
   - Assumed: between hooks the forward runs on the observing thread with the modes on, and no memory handed out
-    before it (or through `to_dlpack`) is written during it.
+    before it, or through a DLPack capsule to code outside torch, is written during it.
+  - The observation covers the initial forward only: activation checkpointing recomputes the forward in the backward,
+    after the observer closes (`train.py`, the step-0 loop), unobserved.
   - FSDP2 frees and regrows storages in the forward, so a sharded forward reads nothing. Every DeepSeek release run
     (its locations rest on premises) is DDP; Llama's rest on none (`test_no_release_run_with_premise_sites_is_sharded`).
-  - BF16 autocast and activation checkpointing on a GPU are read as trained, but no GPU run has exercised them here.
+  - BF16 autocast and activation checkpointing on a GPU are read as trained, but no GPU run has exercised them here
+    (`test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast`, skipped without two GPUs).
 
 ## Stages of evidence
 
