@@ -1643,7 +1643,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                              f"{sorted(builder.batch_extents)}")
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
     builder.g.blind_axes = frozenset(extra_bases) - RUN_AXES     # tokens: the run's, not a step's
-    declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # copies at the base's shapes
+    declared = {axis for prefix, axis in stacks.items() if prefix not in found}   # `assumptions.structural_depth`
     builder.g.extent_axes = (frozenset(base) | declared) - reshaped | RUN_AXES
     builder.result.build_with_keywords = build_with_keywords
     if check:
@@ -1803,22 +1803,18 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
 
 
 def _site_shapes(gm: fx.GraphModule, record: Mapping[str, Any], block_of: Callable) -> dict[tuple, set]:
-    """The shapes ``record`` (`_canonical`) holds per site of ``gm``, keyed as `_numeric_sites` keys a call: (its stack
-    or None, its target, its place among those in its block), which the blocks of one stack share."""
+    """The shapes ``record`` (`_canonical`) holds per `_site` of ``gm``."""
     sites, seen = {}, Counter()
     for node in gm.graph.nodes:
         if isinstance(value := record.get(node.name), torch.Tensor):
-            block = block_of(node)
-            seen[block, node.target] += 1
-            key = (None if block is None else block[0], node.target, seen[block, node.target])
-            sites.setdefault(key, set()).add(tuple(value.shape))
+            sites.setdefault(_site(seen, block_of(node), node.target), set()).add(tuple(value.shape))
     return sites
 
 
 def _shapes_changed(base: Mapping[tuple, set], deeper: Mapping[tuple, set]) -> bool:
-    """Whether a site both builds hold (`_site_shapes`) has other shapes in the deeper one: the extents' laws are then
+    """Whether a base site (`_site_shapes`) has other shapes in the deeper build, or none: the extents' laws are then
     not constant along its depth."""
-    return any(deeper.get(key, shapes) != shapes for key, shapes in base.items())
+    return any(deeper.get(key) != shapes for key, shapes in base.items())
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -4401,12 +4397,16 @@ def _numeric_sites(gm: fx.GraphModule, block_of: Callable) -> list[tuple[tuple, 
     for node in gm.graph.nodes:
         primitive = traced_functions().get(node.target) if node.op == "call_function" else None
         for attribute, (index, key, default) in (primitive.numeric_args if primitive is not None else {}).items():
-            block = block_of(node)
-            seen[block, node.target, attribute] += 1
             value = node.kwargs.get(key, node.args[index] if len(node.args) > index else default)
-            found.append(((None if block is None else block[0], node.target, seen[block, node.target, attribute],
-                           attribute), node, attribute, value))
+            found.append((_site(seen, block_of(node), node.target, attribute), node, attribute, value))
     return found
+
+
+def _site(seen: Counter, block: tuple[str, str] | None, *call) -> tuple:
+    """``call``'s key (its stack or None, ``call``, its place among those in its block), which a stack's blocks share;
+    ``seen`` counts the places."""
+    seen[(block, *call)] += 1
+    return (None if block is None else block[0], *call, seen[(block, *call)])
 
 
 def _numeric_values(gm: fx.GraphModule, block_of: Callable) -> dict[tuple, tuple[str, str, Any]]:

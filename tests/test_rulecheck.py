@@ -50,8 +50,12 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
                   "score_bias", "feature_softmax", "scan", "stream_map"}
-# Count branches the model does not evaluate: a keymask's counts, a causal softmax's rows (`softmax.row_pairs`).
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS", "SOFTMAX_ROW_COUNT"}
+# Count claims read at graph build, which the model takes as the op's attributes rather than evaluating.
+NOT_MODELLED_BRANCHES = {
+    "KEYMASK_VISIBLE_COUNTS": "a keymask's visible counts",
+    "KEYMASK_ATTENDING_COUNTS": "a keymask's attending counts",
+    "SOFTMAX_ROW_COUNT": "a causal softmax's rows (`softmax.row_pairs`: its keys and queries attributes)",
+}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
     "CENTRED_MEAN_SQUARE": "LayerNorm's first-step prediction (`Norm.predict` / `first_step`)",
@@ -186,7 +190,7 @@ def _modelled_claims() -> set[str]:
                 if c}
     old = set().union(*(claims_of(a) for name, a in activations.ACTIVATIONS.items() if name not in new_activations))
     new = set().union(*(claims_of(a) for name, a in activations.ACTIVATIONS.items() if name in new_activations))
-    return (used & primitives.CLAIMS_USED) - NOT_MODELLED_BRANCHES - set(NOT_EXPONENT_READS) - (new - old)
+    return (used & primitives.CLAIMS_USED) - set(NOT_MODELLED_BRANCHES) - set(NOT_EXPONENT_READS) - (new - old)
 
 
 def test_model_reads_the_claims_rules_py_reads():

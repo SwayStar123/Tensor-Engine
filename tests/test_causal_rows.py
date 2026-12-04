@@ -398,8 +398,8 @@ class _WideStack(torch.nn.Module):
 
 
 def test_a_deeper_build_is_compared_site_by_site():
-    """The deeper build's second block takes the node name the base gives the relu after the stack (a narrower one):
-    its sites (stack, call, place in block) keep every shape, so the extents' law holds along depth."""
+    """The deeper build names its second block's relu as the base names the narrower relu after the stack; compared
+    by site (`frontend._site`), every shape is kept and depth is established."""
     from tensor_engine.frontend import trace
     traced = trace(_WideStack, lambda m: (torch.randn(2, 4, m.blocks[0].up.in_features),), None, {"x": "BTF"},
                    axes={"width": (8, 16), "depth": (1, 2)})
