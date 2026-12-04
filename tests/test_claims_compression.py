@@ -232,12 +232,14 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
 @pytest.mark.parametrize("positions", [1, 4, 16])
 def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
     """The control for the withheld overlap cases: r = 1 with overlap, the shipped pool's first output pools one live
-    slot (its previous half is padding), so a loss reading it alone gives the logits no gradient (J = 0)."""
+    slot (its previous half is padding), so a loss reading it alone gives the logits no gradient (J = 0); reading the
+    last output (two live slots) gives them one."""
     from tensor_engine.primitives.pool import pool
     values = torch.randn(1, positions, 2, dtype=DT, generator=torch.Generator().manual_seed(0))
-    logits = torch.zeros(1, positions, 2, dtype=DT, requires_grad=True)
-    pool(values, logits, 1, overlap=True)[:, 0].sum().backward()
-    assert torch.equal(logits.grad, torch.zeros_like(logits))
+    for read, live in ((0, False), (-1, positions > 1)):
+        logits = torch.zeros(1, positions, 2, dtype=DT, requires_grad=True)
+        pool(values, logits, 1, overlap=True)[:, read].sum().backward()
+        assert bool(logits.grad.abs().max() > 1e-6) is live, read
 
 
 @pytest.mark.parametrize("case", SLOT_CASES)

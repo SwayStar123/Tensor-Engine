@@ -666,9 +666,10 @@ def _spread_members(op, init) -> bool:
 
 
 def several(dim) -> bool:
-    """Whether ``dim`` has more than one entry at every shape: it grows, or its fixed extent is above 1 (one entry's
-    softmax weight is 1, its derivative 0)."""
-    return bool(dim.size.powers) or (dim.extent or 0) > 1
+    """Whether ``dim`` has more than one entry asymptotically: it grows on every axis it moves on (a shrinking one
+    does not), or its fixed extent is above 1 (one entry's softmax weight is 1, its derivative 0)."""
+    powers = dim.size.powers
+    return all(power > 0 for _, power in powers) if powers else (dim.extent or 0) > 1
 
 
 def _several_members(op, init) -> bool:

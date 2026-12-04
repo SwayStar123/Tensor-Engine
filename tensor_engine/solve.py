@@ -2650,13 +2650,19 @@ def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
     """The rows an ATTAINS entry ``key`` of ``op`` sits on, as `rests_on` keys, its role read as `attainment.symbols`
     names operands: its forward row; its change row where each change it reads (``dx<name>``, ``mu``) is live; the
     gradient of the input its backward role names (``in<name>:``; every input's without one); its parameter's row.
-    None for an entry naming an operand op lacks (an absent optional slot's): it is not a term of op's rules."""
+    None for an entry naming an absent optional slot (`attainment.input_names`): it is not a term of op's rules; any
+    other name op lacks raises."""
     direction, out, names = key[1], op.output.name, operand_names(op)
     role = key[4].removeprefix(role_prefix(op))
     head, named, terms = role.partition(": ")
     tokens = [token.rpartition("*")[2] for token in re.split("[+-]", terms if named else role)]
-    if any(token[token.startswith("dx") + 1:] not in names for token in tokens if token.startswith(("x", "dx"))):
-        return []
+    absent = {token[token.startswith("dx") + 1:] for token in tokens if token.startswith(("x", "dx"))} - set(names)
+    if named and direction == "backward":
+        absent |= {head.removeprefix("in") if head.startswith("in") else head} - set(names)
+    if absent:
+        if "slots" in op.attrs and all(name.startswith("_") for name in absent):
+            return []
+        raise ValueError(f"entry {key} names operands {sorted(absent)} that {op.kind} {out!r} lacks ({names})")
     if direction == "forward":
         return [("forward", out)]
     if direction == "param_activation":
@@ -2672,7 +2678,7 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     changes; any other token reads no change."""
     if token == "mu":
         return op.param is not None and op.param.trainable
-    return not token.startswith("dx") or d.delta.get(rules.operands(op)[names.index(token[2:])].name) is not None
+    return not token.startswith("dx") or d.delta[rules.operands(op)[names.index(token[2:])].name] is not None
 
 
 def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
@@ -2687,7 +2693,8 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
                 own[row] = _union(own.get(row, ()), (reading,))
     for op in d.graph.ops:
         if stated := primitives.of(op).row_stated(op):
-            for row in [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]:
+            rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]
+            for row in rows + ([] if op.param is None else [("param", op.param.name)]):
                 own[row] = _union(own.get(row, ()), stated)
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), d.gradient_sized)
     found = {}

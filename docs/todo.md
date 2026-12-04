@@ -316,9 +316,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
     the slope (`joint_router` along the width, findings 2026-11-28: a listed miss since its change row is two-sided).
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of every row its rule reads
-    (`solve._premises_by_rule`: `rests_on`'s closure, at the training gradient scale): over-inclusive, since a row read
-    need not move an exponent. The exact export is per-row premise provenance, the infrastructure of O32(a)'s tagged
-    rows (#551's shadow-tagged solve).
+    (`solve._premises_by_rule`: `rests_on`'s closure, at the training gradient scale): over-inclusive (never omits a
+    premise a rule depends on), since a row read need not move an exponent. The exact export is per-row premise
+    provenance, the infrastructure of #551's tagged rows (`tagged_solve`).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

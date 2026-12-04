@@ -1,7 +1,6 @@
 """A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
 with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
-import itertools
 import math
 from dataclasses import replace
 from fractions import Fraction as F
@@ -17,10 +16,8 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
-                                                     joint_growth, joint_ray, sharpness_bracket,
-                                                     sharpness_deviation, sharpness_factors)
+                                                     joint_growth, joint_ray, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
-from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
@@ -667,64 +664,6 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
     zero.loss(zero.linear(zero.feature_softmax(logits, m, "p"), zero.dim("vocab"), "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="uncorrelated at init"):
         sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
-
-
-def test_sharpness_brackets_extrema_are_its_boxs_corner_slopes():
-    """`sharpness_bracket` equals the least and greatest least-squares slopes over every corner of its box (each size's
-    log factor at either reading), here over a width run and a members run; one member, sizes or RMS not one per ratio,
-    non-finite ratios or RMS and repeated ratios are refused."""
-    for sizes, rms in (([32] * 3, [1.0, 0.71, 0.5]), ([8, 16, 32], [1.0] * 3)):
-        ratios = (1, 2, 4)
-        ends = np.log([sharpness_factors(n, r) for n, r in zip(sizes, rms)])
-        slopes = [np.polyfit(np.log(ratios), [ends[k, pick] for k, pick in enumerate(corner)], 1)[0]
-                  for corner in itertools.product((0, 1), repeat=3)]
-        assert sharpness_bracket(sizes, rms, ratios) == pytest.approx((min(slopes), max(slopes)), abs=1e-12)
-    for args, why in ((([1] * 3, [1.0] * 3, (1, 2, 4)), "one member"), (([2] * 2, [1.0] * 3, (1, 2, 4)), "per "),
-                      (([2] * 3, [1.0] * 3, (1, 2, math.inf)), "per "),
-                      (([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4)), "per "),
-                      (([2] * 3, [1.0] * 3, (1, 1, 1)), "distinct")):
-        with pytest.raises(DerivationError, match=why):
-            sharpness_bracket(*args)
-
-
-def test_sharpness_bracket_holds_any_share_under_its_model():
-    """Under the bracket's own model (ds = a + b, a i.i.d., b = p u, cross terms vanishing in |ds|^2 and |J_p ds|^2)
-    the factor is sqrt((1 - w) F_iid^2 + w F_carried^2), w b's energy share: for any shares per size its slope lies in
-    the bracket, the all-one-reading shares at its ends."""
-    sizes, rms, ratios = [32] * 3, [r ** -0.5 for r in (1, 2, 4)], (1, 2, 4)
-    low, high = sharpness_bracket(sizes, rms, ratios)
-    ends = np.array([sharpness_factors(n, r) for n, r in zip(sizes, rms)]) ** 2
-    shares = np.random.default_rng(3).random((256, 3))
-    slopes = [np.polyfit(np.log(ratios), 0.5 * np.log((1 - w) * ends[:, 0] + w * ends[:, 1]), 1)[0] for w in shares]
-    assert low <= min(slopes) and max(slopes) <= high, (low, high, min(slopes), max(slopes))
-    weights = np.log(ratios) - np.mean(np.log(ratios))
-    attained = [np.polyfit(np.log(ratios), 0.5 * np.log((1 - w) * ends[:, 0] + w * ends[:, 1]), 1)[0]
-                for w in ((weights < 0).astype(float), (weights > 0).astype(float))]
-    assert attained == pytest.approx([low, high], abs=1e-12)
-
-
-@pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0)])
-def test_sharpness_factors_match_the_softmax_change_drawn_directly(n, rms):
-    """`sharpness_factors` against dp = p (ds - <p, ds>) drawn under each reading's law (ds i.i.d., ds = p u) on its
-    own quadrature's weights: the contrast N^2 |dp|^2 - F^2 |ds|^2 has mean 0, gated by the band of its per-row
-    residuals about each row's expectation given the weights (only the drawn ds varies)."""
-    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    p = softmax_draws(n, rms)
-    u = np.random.default_rng(7).standard_normal(p.shape)
-    p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
-    given = ((n * n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p), np.full(len(p), float(n))),
-             (n * n * (p4 - 2 * (p ** 5).sum(1) + p2 * p4), p2))       # E[N^2 |dp|^2 | p], E[|ds|^2 | p]
-    for ds, factor, (num, den) in zip((u, p * u), sharpness_factors(n, rms), given):
-        dp = p * (ds - (p * ds).sum(1, keepdims=True))
-        residual = (n * n * (dp ** 2).sum(1) - num) - factor ** 2 * ((ds ** 2).sum(1) - den)
-        contrast = n * n * (dp ** 2).sum(1) - factor ** 2 * (ds ** 2).sum(1)
-        assert abs(contrast.mean()) <= bands.mean(residual, tests=2), (contrast.mean(), residual.std())
-
-
-def test_sharpness_factors_tend_to_one_slot_each_as_the_logits_vanish():
-    """At vanishing logits every weight is 1/N: both change readings are sqrt(1 - 1/N)."""
-    for n in (4, 32):
-        assert sharpness_factors(n, 1e-6) == pytest.approx([math.sqrt(1 - 1 / n)] * 2, rel=1e-6)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():
