@@ -2199,8 +2199,12 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
-    # what still rests on a backward claim after the re-read, through the steps sized by the free parameter rows
-    crossovers = carry_backward(d.graph, changes("crossovers"), d.assumptions, d.gradient_sized)
+    # the steps sized by a gradient still read the free parameter rows (kept: not re-derived from the held changes), so
+    # the change rows keep what rests on those rows' backward claims
+    sized = carry_backward(d.graph, {k: v for k, v in d.crossovers.items() if k[0] == "param"}, d.assumptions,
+                           d.gradient_sized)
+    crossovers = changes("crossovers")
+    crossovers.update({k: tuple(dict.fromkeys(crossovers.get(k, ()) + v)) for k, v in sized.items() if k[0] == "delta"})
     return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta,
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=crossovers,
