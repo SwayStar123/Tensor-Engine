@@ -15,7 +15,7 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_MULTIPLIERS, PROBED_READS,
                                             PRODUCT_COEFFICIENTS, Gauge, GaugeBinding, MultiplierFree, UnitInit,
-                                            _rendered, bind_gauge, check_probed)
+                                            _parameterize, _rendered, bind_gauge, check_probed)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
@@ -409,6 +409,15 @@ def test_a_probed_gauge_whose_multiplier_reads_a_rebound_global_is_charged_in_fu
                for rule in parameterize(d, ADAM, kind()).values() for c in GAUGED if c in rule.verification)
 
 
+@pytest.mark.parametrize("kind", PROBED_GAUGES, ids=lambda k: k.name)
+def test_a_module_global_named_like_an_attribute_leaves_a_probed_gauge_probed(monkeypatch, kind):
+    """`PROBED_GLOBALS` records the names a multiplier loads as globals, not every name its code holds: a module
+    global ``sigma`` (an attribute `UnitInit`'s multiplier reads off its result) binds nothing it reads."""
+    from tensor_engine import parameterization
+    monkeypatch.setattr(parameterization, "sigma", None, raising=False)
+    assert check_probed(kind()) is kind and bind_gauge(kind()).reads == PROBED_READS[kind]
+
+
 def test_a_gauge_override_that_removes_itself_is_charged_as_it_rendered(adam_mlp):
     """An instance override reading the solve that deletes itself on its first call: the rendering decides the gauge
     once (`bind_gauge`: not probed, it had instance state) and carries that decision, so every rule renders by the
@@ -479,16 +488,28 @@ def test_code_run_after_binding_cannot_change_a_probed_multiplier(adam_mlp, monk
 def test_a_forged_gauge_binding_is_refused(adam_mlp, forge):
     """A gauge binding is `bind_gauge`'s alone: one built by hand (a probed kind's solve-free declaration over a
     multiplier reading sigma) or a minted one with a field replaced (a unit gauge declared not unit, dropping its base
-    ratios) is refused wherever a gauge goes: parameterize, export_rules and stored_tensors take a Gauge only."""
+    ratios) is refused wherever a gauge goes: parameterize, export_rules and stored_tensors take a Gauge only, and the
+    private renderings handed a binding (`_parameterize`, `_rendered`, export provenance's) take a minted one only."""
     from tensor_engine.precision.range import stored_tensors
     sigma = GaugeBinding(MultiplierFree, lambda r: ONE if r.sigma is None else r.sigma, ("init_std",), False)
     binding = (sigma if forge == "hand_built" else
                replace(bind_gauge(UnitInit()), unit=False))
     d, rules = adam_mlp
     for render in (lambda: parameterize(d, ADAM, binding), lambda: stored_tensors(d, ADAM, binding),
-                   lambda: export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=binding)):
+                   lambda: export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=binding),
+                   lambda: _parameterize(d, ADAM, binding, None, "update", None),
+                   lambda: _rendered(d, ADAM, binding, None, "update", None)):
         with pytest.raises(TypeError, match="a gauge is decided by bind_gauge alone"):
             render()
+    assert _parameterize(d, ADAM, bind_gauge(MultiplierFree()), None, "update", None) == rules     # the clean case
+
+
+def test_export_rules_refuses_what_is_not_an_engine_optimizer(adam_mlp):
+    """`export_rules` renders through `_parameterize`, which checks its inputs: a torch-style optimizer name is no
+    descriptor (`parameterize`'s refusal, at the rendering both reach)."""
+    d, rules = adam_mlp
+    with pytest.raises(TypeError, match="the same engine optimizer descriptor"):
+        export_rules(d, rules, optimizer="adam", base_sizes={"width": 32})
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):
