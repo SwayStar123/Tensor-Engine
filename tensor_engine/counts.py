@@ -192,7 +192,7 @@ def layout_lead(t) -> tuple | None:
     return ("mul", *lead)
 
 
-def executed_layout(t, keyed: dict | None = None) -> tuple | None:
+def executed_layout(t, keyed: dict) -> tuple | None:
     """``t``'s executed axes: its layout (`lipschitz.layout_of`), the default (batch, positions, *dims) where it
     records none. None where they are not known: a default layout that has or may have a key axis (`base.key_axis`,
     its memo ``keyed``): a contraction's operands lay its scores out."""

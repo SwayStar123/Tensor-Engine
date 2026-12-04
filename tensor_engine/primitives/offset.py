@@ -41,11 +41,13 @@ def table_within(op) -> bool:
     beyond its input, `within`). A table the graph proves beyond its input is refused (more axes, or a recorded
     extent that is neither): no run executes it with the output laid out as the input, which every rule and extent
     reads."""
+    from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
     from ..counts import executed_layout
     shape = recorded_shape(op)
     if not shape:
         return shape is not None
-    axes = executed_layout(op.inputs[0])
+    # one key-axis memo for a derivation's table checks (`rule_memo.once`: no op changes inside a scope)
+    axes = executed_layout(op.inputs[0], rule_memo.once(("fixed tables' key axes",), (), dict))
     if axes is None:
         return False
     extents = [exact_count(axis) for axis in axes[max(len(axes) - len(shape), 0):]]
