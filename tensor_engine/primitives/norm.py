@@ -129,6 +129,14 @@ FIXED_GROUP_INDEPENDENT = Stated(
     "not show it), but not independent: their squares share one statistic, sum y_i^2 = n m / (m + eps), which ties "
     "them at O(1/n)")
 
+FIXED_GROUP_AT_MEAN = Stated(
+    "fixed-group statistic at its mean",
+    "a normalisation over a fixed-size group (one entry included) with eps > 0 reads its statistic m at its mean: the "
+    "output's mean square E h(m), h(m) = m / (m + eps) (an l2 norm's S / (S + eps) / n of the sum S = n m; a clamp's "
+    "min(1, S / eps^2) / n), as h(E m), and the first step its normalised input and eps share likewise; m does not "
+    "concentrate over a fixed group and h is concave, so the reading overestimates (Jensen), exact only where h is "
+    "linear over m's support (m constant; a clamp's S on one side of eps^2; at eps = 0, where m > 0, h is 1)")
+
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
     "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
@@ -738,6 +746,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         n = reduction_count(op, ctx)
         ms = _init_statistic(op, xs[0][0], xs[0].along, n, ctx, ctx.state)
         eps = _eps(op, ctx)
+        if eps > 0 and ms > 0 and not provenance.count_grows(op.attrs["over"].size):
+            ctx.state(FIXED_GROUP_AT_MEAN)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
         else:
