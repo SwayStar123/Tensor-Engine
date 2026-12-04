@@ -461,7 +461,7 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
         x_ms = mean(lambda law: law.x.rms ** 2)
         x = replace(first.x, rms=math.sqrt(x_ms), abs_mean=mixture_abs(xs),
                     kurt=mean(lambda law: law.x.rms ** 4 * law.x.kurt) / x_ms ** 2 if x_ms else 3.0,
-                    along=_common(xs))
+                    along=_common(xs), row=_pooled_row(xs), value=None)
     if x is not None and first.uses > 1:
         k = first.uses
         spread = [_rows(law) for law in laws]
@@ -481,14 +481,15 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
             effective = 0.0 if not uses.any() else k + float(np.mean(
                 [_excess(e, excess) * _amplitude_square(e) for e, _, excess in groups]))
         delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms,
-                        kurt=3.0 * float(fourth.mean()) / x.kurt if e1 else 3.0, along=_common(deltas))
+                        kurt=3.0 * float(fourth.mean()) / x.kurt if e1 else 3.0, along=_common(deltas),
+                        row=_pooled_row(deltas))
         roots = [math.sqrt(e1) * (root or 0.0) / rms if rms else 0.0] * len(first.columns)
     else:
         rms = math.sqrt(signal_ms)
         abs_mean = mean(lambda law: law.delta.abs)
         delta = replace(first.delta, rms=rms, abs_mean=abs_mean,
                         kurt=mean(lambda law: law.delta.rms ** 4 * law.delta.kurt) / signal_ms ** 2 if rms else 3.0,
-                        along=_common(deltas))
+                        along=_common(deltas), row=_pooled_row(deltas))
         if x is None:
             roots = [mean(lambda law, c=c: law.delta.rms * law.columns[c].root) / rms if rms else 0.0
                      for c in range(len(first.columns))]
@@ -507,6 +508,15 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
         batch=first.coherence.batch, rounded=any(law.coherence.rounded for law in laws))
     return replace(first, columns=columns, delta=delta, x=x, mean=population, mean_sd=math.sqrt(max(spread, 0.0)),
                    corr=_blend([law.corr for law in laws], weights), coherence=coherence, root=root)
+
+
+def _pooled_row(stats: Sequence[Stat]) -> object:
+    """The row law of a side pooled over the latent's draws (`Stat.row`): the draws' where every draw has the same
+    law (one row law, RMS and kurtosis), else none: a squared norm fixed at each draw varies with the latent."""
+    first = stats[0]
+    same = all(s.row == first.row and math.isclose(s.rms, first.rms) and math.isclose(s.kurt, first.kurt)
+               for s in stats)
+    return first.row if same else None
 
 
 def _blend(values: Sequence, weights: np.ndarray):

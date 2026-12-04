@@ -717,8 +717,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
-        from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, PointMass, GradientLaw, StepRule,
-                                      dense_columns, mixed_gaussian, scaled, union_mass, varies, with_profile)
+        from ..step_constants import (FIXED_ROWS, GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, PointMass, GradientLaw,
+                                      StepRule, dense_columns, mixed_gaussian, scaled, union_mass, varies,
+                                      with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -753,8 +754,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
                     raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "
                                                                    "its input")
                 g = scaled(g, math.sqrt(g.coupled.energy))
-            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
-                               not selects, 0.0 if selects else sc.pair_correlation(x),
+            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else side,
+                               stored, not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
         # carries (not summed) keep their correlation, not derived here
@@ -762,6 +763,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
         # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
+        # the law's inputs side is the summed row: its norm is fixed where the fixed groups lie inside it, and a
+        # fixed statistic over other groups says nothing of it
+        side = replace(x, row=FIXED_ROWS if fixed else None) if isinstance(x.row, frozenset) else x
         independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
         # given a summed row of i.i.d. Gaussian entries, the same outputs of a variance its mean square scales
         scaled_rows = (not fixed and x.row == GAUSSIAN_ROWS and set(op.inputs[0].dims) <= set(summed_side(op))

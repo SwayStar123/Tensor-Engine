@@ -269,15 +269,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       shipped-path conformance of these gains at K > 1 runs (every cross-entropy fixture refuses; on a linear
       squared-error MLP `measure_first_step` and `predict` sit 10x = out apart for every optimizer, Adam included:
       resolve that scale, then add the fixture).
-    - A rank-one gradient's norm off the Gaussian law: on one use a side is read at its kurtosis, a Gamma inside its
-      two-moment enclosure (`KURTOSIS_NORM`; the ends are (kurt - 1) / 2n apart at the gain, 12% a side for Laplace
-      at 16), tighter only with more of the side's law; over several uses, under a probe spectrum or where the
-      law gives the side's coordinates a shared scale or a covariance (`step_constants._tied`) it refuses. Not
-      carried to a signal: a normalisation's 1 / ||x|| and removed direction, a factor with rows of a shared
-      scale (each O(1 / n) of the mean square), a position-wise map's derivative at a gated input. A fixed-norm
-      side is read at its kurtosis; its exact norm needs the row law's dims against the weight's input axis. A
-      value above a bulk still reads Gaussian forms on any sides (`ISOLATED_VALUE`): refusing it too refuses Muon,
-      Shampoo and SOAP on every nonlinear fixture at batch 8 (14 tests of `tests/test_step_constants_*`). Decide.
+    - A rank-one gradient's norm on one use is read on each side's row law (`step_constants.norm_shape`: a fixed
+      norm, i.i.d. Gaussian or declared i.i.d. coordinates) and refused without one. No backward rule derives a
+      signal's: every traced weight refuses at one use. Derive it where the structure gives it (a squared error's
+      Gaussian targets on logits of a fixed variance; a Gaussian map's transpose, a chi^2 times its input's norm)
+      and carry the product of two norm laws. An i.i.d. side of another law is a Gamma inside its two-moment
+      enclosure (`KURTOSIS_NORM`: the ends (kurt - 1) / 2n apart at the gain). A value above a bulk still reads
+      Gaussian forms on any sides (`ISOLATED_VALUE`): refusing it too refuses Muon, Shampoo and SOAP on every
+      nonlinear fixture at batch 8 (14 tests of `tests/test_step_constants_*`). Decide.
     - A law normalised per realisation: Muon's quintic and rank cap refuse where the equivalent, normalised at E
       ||G||_F^2, holds singular values above ||G||_F (layers of a few rows or uses). Its finite-size error has a
       calibrated budget only, which one held-out count refutes (a listed miss, `tests/known_misses.py`): O34.

@@ -132,17 +132,10 @@ def _reading(name: str, input_kurt: float) -> float:
     return constants.function_space()[name]
 
 
-def _probed_norm(kurt: float):
-    """`SC.gradient_spectrum` of one use on 8 x 8 whose inputs, of kurtosis ``kurt``, have a sloped probe spectrum."""
-    x = SC.Stat(1.0, kurt=kurt, spectrum=np.linspace(0.5, 1.5, 8))
-    return SC.gradient_spectrum(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x))
-
-
-def _tied_norm(tied: bool):
-    """`SC.gradient_spectrum` of one use on 8 x 8 whose inputs, of kurtosis 2, zero a whole row at once where
-    ``tied``."""
-    x = SC.Stat(1.0, kurt=2.0, row_atom=SC.PointMass(0.5, zero=True) if tied else None)
-    return SC.gradient_spectrum(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x))
+def _norm_shape(row, slope: float = 0.0):
+    """`SC.norm_shape` of 8 inputs of kurtosis 2 with the row law ``row`` under a probe spectrum of that slope."""
+    spectrum = np.linspace(1.0 - slope, 1.0 + slope, 8)
+    return SC.norm_shape(SC.Stat(1.0, kurt=2.0, row=row, spectrum=spectrum), "inputs", spectrum, 4.0)
 
 
 def _use_laws(*law):
@@ -152,9 +145,10 @@ def _use_laws(*law):
 
 
 def _gain_bounds(exponent: float, uses: int = 4, kurt: float = 3.0):
-    """`SC.gain_bounds` on a flat dense gradient of ``uses`` uses over 8 x 8, its inputs of kurtosis ``kurt``."""
-    x = SC.Stat(1.0, kurt=kurt)
-    law = SC.GradientLaw(8, SC.dense_columns(8, uses, x), 1.0, SC.Stat(0.1), float(uses), True, x)
+    """`SC.gain_bounds` on a flat dense gradient of ``uses`` uses over 8 x 8, its inputs i.i.d. of kurtosis
+    ``kurt`` and its signals i.i.d. Gaussian."""
+    x = SC.Stat(1.0, kurt=kurt, row=SC.IID_ROWS)
+    law = SC.GradientLaw(8, SC.dense_columns(8, uses, x), 1.0, SC.Stat(0.1, row=SC.GAUSSIAN_ROWS), float(uses), True, x)
     return SC.gain_bounds(law, exponent)
 
 
@@ -252,9 +246,9 @@ PLANTS = {
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
     "tensor_engine.step_constants:Readings.__getitem__": guards(
         _reading, ("rms", 3.0), [("rms", 6.0), ("greedy", 1.8)], FirstStepRefused),
-    "tensor_engine.step_constants:_single_norms": (
-        *guards(_probed_norm, (3.0,), [(6.0,), (1.0,)], FirstStepRefused),
-        *guards(_tied_norm, (False,), [(True,)], FirstStepRefused)),
+    "tensor_engine.step_constants:norm_shape": guards(
+        _norm_shape, (SC.IID_ROWS,), [(None,), (SC.SCALED_ROWS,), (frozenset({"d"}),), (SC.IID_ROWS, 0.5),
+                                      (SC.GAUSSIAN_ROWS, 0.5)], FirstStepRefused),
     "tensor_engine.step_constants:gain_bounds": (
         *guards(_gain_bounds, (0.5,), [(7.0,), (6.75,)], FirstStepRefused),
         *guards(_gain_bounds, (0.5, 1, 6.0), [(2.5, 1, 6.0)], FirstStepRefused)),

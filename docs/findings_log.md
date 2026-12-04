@@ -66,12 +66,14 @@ Each reading against 400 re-keyed draws of the old path (the tests' gelu MLP, 32
   sides (16 x 16, three seeds of 200,000), a Gamma at the mean and variance the kurtosis fixes 0.6-0.8% below, both
   inside the two-moment enclosure. The power step clamped that reading into the Gaussian ensemble's enclosure (one
   magnitude: 15.53 for the exact 16): it now holds the sides' own. Over several uses the forms mix a side's
-  coordinates: refused for a side not Gaussian. The kurtosis fixes the variance for uncorrelated squares only:
-  16 signs times one shared scale (0 or sqrt 2: a rows' atom, kurtosis 2) have mean norm 0.707 of the RMS one,
-  under the enclosure's 0.970, so a side whose coordinates share a scale is refused. A signal carries the scale
-  of a gate it was multiplied by: in z = a y (a one scalar per use, 16 outputs, a squared error) y's gradient has
-  kurtosis 9 and mean norm 0.784 of the RMS one, under the 0.816 its kurtosis alone gives (400,000 draws). A
-  fixed norm only lowers the variance and is read (a weight behind a LayerNorm).
+  coordinates: refused for a side not Gaussian. Marginal moments do not fix the norm's law, so a side is admitted
+  on its row law alone (a fixed norm, i.i.d. coordinates; `norm_shape`). What refusing by declared ties missed,
+  each sampled: 16 signs times one shared Gaussian have a Gaussian's kurtosis and mean norm 0.798 of the RMS one
+  (i.i.d. Gaussian coordinates' lower end: 0.943); a signal times u = a w (a one scalar) has kurtosis 9 and a mean
+  norm under the 0.816 that kurtosis gives; behind an RMSNorm E ||delta||^4 / (E ||delta||^2)^2 is over the 1.125
+  of 16 Gaussian coordinates (the row's 1 / rms); a row uniform on the sphere has kurtosis 8/3 and E ||x||^4 = 256
+  exactly, not 282.67; half of a fixed-norm row is not fixed. No backward rule derives a signal's row law: every
+  traced weight refuses at one use (todo O17 b).
 - **A single isolated singular value** (a direction all uses share) is not a bulk: read at its component's mean and
   moved with the norms along its direction, which ||G||_F shares. Leading order and stated (`ISOLATED_VALUE`): the
   bulk's coupling is dropped, and a component's unit mass is evidence of one value, not a proof. Without it Muon's
