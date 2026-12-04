@@ -23,6 +23,7 @@ from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
+from tests.sweep_context import count_every_sweep
 from tests.witnessed_rows import witnessed
 from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
 
@@ -582,6 +583,7 @@ def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
         raise solve.Unsolved("test refusal")
 
     monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve._Sweeps, "count", count_every_sweep)
     monkeypatch.setattr(solve, "_least_fixed_point", refuse)
     assert uq.effects_at(d, call, {}) is None and uq.exact_at(d, call, {}) is None
     (problem,) = uq.symmetry_problems(d, call, {})
