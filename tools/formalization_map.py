@@ -480,6 +480,9 @@ ASSUMPTION_DISPOSITIONS = {
                            "width-independent fraction of incoming energy, attaining the exponent of the "
                            "fixed-multiplicity upper bound (reshape_backward_repeated)"),
     "selection energy": "conditional modelling assumption — the selection retains a uniform positive fraction of the input energy",
+    "nonempty selection": ("structural domain premise — a slice some small extent empties keeps an entry at the "
+                           "base build and every executed extent; a declared base is checked, the executor refuses "
+                           "an empty output"),
     "concat slice counts": "structural count premise — each unbroadcast part has the whole output's count exponent",
     "concat scatter counts": "conditional count premise — the model's gain count bounds the executed r M / P",
     "concat part energy": ("conditional modelling assumption — a part's cotangent slice keeps a uniform positive "
