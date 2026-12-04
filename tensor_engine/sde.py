@@ -442,6 +442,7 @@ class TrainingScale:
     rho3: float | None = None
     mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     noise_asserted: bool = False    # the noise side asserted for every readout, A/sigma unstated (`noise_dominated`)
+    transfer_asserted: bool = False     # a stated A/sigma checks the base point; the transferred run's side is asserted
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
     duration_exponent: Fraction | None = None   # gamma_D (`asserted_duration_exponent`); None: not asserted
 
@@ -453,12 +454,13 @@ class TrainingScale:
         Theta(1), at the base point of batch, tokens and ``axes`` (the axes a parameter's exposure moves its effective
         batch along, `parameter_exposures`). ``mean_noise_ratio`` None: the assertion covers what each readout reads
         (a fixed filter's first moment, `_filtered_side`). Given (below 1), it is A/sigma at the base point, compared
-        and not asserted. ``duration_exponent``: gamma_D, or None to leave the duration factors undetermined."""
+        there; the transferred run's side stays asserted (``transfer_asserted``: no range is enforced at render).
+        ``duration_exponent``: gamma_D, or None to leave the duration factors undetermined."""
         if mean_noise_ratio is not None and mean_noise_ratio >= 1:
             raise ValueError("noise_dominated: mean_noise_ratio must be below 1")
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=mean_noise_ratio, noise_asserted=mean_noise_ratio is None,
-                   duration_exponent=duration_exponent)
+                   transfer_asserted=mean_noise_ratio is not None, duration_exponent=duration_exponent)
 
     def __post_init__(self):
         for name, choice in (("stationary_response", StationaryResponse),
@@ -485,6 +487,9 @@ class TrainingScale:
             raise ValueError("mean_noise_ratio must be positive")
         if self.noise_asserted and self.mean_noise_ratio is not None:
             raise ValueError("noise_asserted leaves A/sigma unstated: a stated mean_noise_ratio is compared instead")
+        if self.transfer_asserted and (self.mean_noise_ratio is None
+                                       or any(low < high for _, low, high in self.axis_ranges)):
+            raise ValueError("transfer_asserted checks A/sigma at the base point: a ratio, and ranges of one point")
         if self.noise_asserted and self.regime_change:
             raise ValueError("noise_asserted states the noise side at both ends: no regime change")
         if self.rho3 is not None and self.rho3 < 0:
@@ -530,13 +535,12 @@ class TrainingScale:
 
     def checked_ranges(self, *, batch: Mono = B, tokens: Mono = D) -> tuple[tuple[str, float, float], ...]:
         """The stated ranges its sides are compared over (`_dominant`): those of the axes a stated A/sigma moves
-        along, where one of them sweeps. Ranges of one point state the base only (`moments`)."""
-        if self.mean_noise_ratio is None:
+        along (either moment's); none where the transferred run's side is asserted."""
+        if self.mean_noise_ratio is None or self.transfer_asserted:
             return ()
         moved = {axis for noise in self._noises(batch, tokens)
                  for axis, power in (self.mean_gradient - noise).powers if power}
-        ranges = tuple(stated for stated in self.axis_ranges if stated[0] in moved)
-        return ranges if any(low < high for _, low, high in ranges) else ()
+        return tuple(stated for stated in self.axis_ranges if stated[0] in moved)
 
     def moments(self, *, batch: Mono = B, tokens: Mono = D,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
@@ -552,8 +556,10 @@ class TrainingScale:
             ends = "not compared (A and the step's noise share an exponent)"
         elif self.mean_noise_ratio is None or not self.axis_ranges:
             ends = "not checked (no ratio or no range stated)"
-        elif all(low == high for _, low, high in self.axis_ranges):
+        elif self.transfer_asserted:
             ends = "the ranges are one point, so only the base is checked and the transferred run's side is asserted"
+        elif all(low == high for _, low, high in self.axis_ranges):
+            ends = "the ranges are one point: only that build is checked, and rendered"
         else:
             ends = "checked at the corners of the ranges, which suffice under the stated power laws"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "

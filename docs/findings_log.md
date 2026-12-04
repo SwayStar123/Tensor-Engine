@@ -11,9 +11,9 @@ both sides for Muon. A side is emitted only where decided (`sde._filtered_side`)
 ranges sweeping an axis the ratio moves on; the per-step side where the lift cannot move it (nonnegative taps give S1
 >= sqrt(S2)); or the caller's assertion (`noise_dominated()`). Else it is refused: a side checked at one point, and a
 filter reading betas (Lion) without them (`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`).
-Swept ranges a side was compared over are absolute sizes, kept on the rule and enforced at render (base size x ratio,
-`torch_bridge.outside_checked`, every optimizer). Not enforced: the per-step side at ranges of one point (master's
-convention: the transferred side asserted).
+The ranges a side was compared over are absolute sizes, kept on the rule and enforced at render (base size x ratio,
+`torch_bridge.outside_checked`, every optimizer; ranges of one point render that build only). `noise_dominated` with a
+ratio checks the base and asserts the transfer (`transfer_asserted`): no range.
 - **Noise side.** A step that is a function of R alone, equivariant under an absolutely irreducible orthogonal group
   and positive along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian
   innovations (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided

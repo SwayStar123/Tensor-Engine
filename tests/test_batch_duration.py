@@ -467,8 +467,8 @@ def test_a_side_compared_over_ranges_renders_only_inside_them():
     """`param_groups` places the base build and the build (base size x ratio) in the ranges a rule's side was compared
     over, on each axis its A/sigma moves along. Lion's mean side over B in [1, 2] refuses 4 B. Muon's over a swept
     duration with the batch held renders inside the sweep and refuses a moved batch, a build past the sweep (its
-    exported rule too) and a base build outside it or not given. An asserted side, and a base point stated alone
-    (`TrainingScale.moments`: the transferred side asserted), record no range."""
+    exported rule too) and a base build outside it or not given. A side compared at one point renders that build
+    only. An asserted side, and a base point checked under an asserted transfer (`noise_dominated`), record none."""
     graph, unit = mlp(biases=False), {"batch": 1, "tokens": 1}
 
     def derived(optimizer, betas, ranges, ratio):
@@ -497,16 +497,22 @@ def test_a_side_compared_over_ranges_renders_only_inside_them():
         groups(MUON, betas, held, unit, batch=2)
     with pytest.raises(DerivationError, match="the base build's tokens is 4"):
         groups(MUON, betas, held, {"batch": 1, "tokens": 4})
-    with pytest.raises(DerivationError, match="the base build's batch .`base_sizes`. or the build's ratio to it is not"):
+    with pytest.raises(DerivationError, match="the base build's batch .`base_sizes`. or the build's ratio to it"):
         groups(MUON, betas, held)
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=MUON, training=training,
                                                            base_sizes={"width": 32} | unit, base_betas=betas))))
     assert loaded.rules["W_h1"].checked_ranges == held.checked_ranges
     with pytest.raises(DerivationError, match="the build's tokens is 4"):
         groups(MUON, betas, loaded.rules["W_h1"], loaded.base_sizes, tokens=4)
+    adam = derive_for(graph, ADAM)
     based = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=0.1)
     assert parameterize(d, MUON, training=WEAK)["W_h1"].checked_ranges == ()
-    assert parameterize(derive_for(graph, ADAM), ADAM, training=based)["W_h1"].checked_ranges == ()
+    assert parameterize(adam, ADAM, training=based)["W_h1"].checked_ranges == ()
+    point = parameterize(adam, ADAM, training=replace(based, transfer_asserted=False))["W_h1"]
+    assert point.checked_ranges == (("batch", 1, 1), ("tokens", 1, 1))
+    assert groups(ADAM, (0.9, 0.99), point, unit)[0]["lr"] == point.lr.value({"width": 1} | unit, 0.1)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[1, 1\] only, and the build's batch is 2"):
+        groups(ADAM, (0.9, 0.99), point, unit, batch=2)
 
 
 def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():

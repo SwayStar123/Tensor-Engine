@@ -102,6 +102,8 @@ EXECUTABLE = {
                    ("Traced", "stock", "codegen"), None),
         "past_crossover": ("free", None, _first(lambda r, d: replace(r, past_crossover=(PAST,))), EVERY,
                            "lr undetermined past crossover"),
+        "checked_ranges": ("free", None, _first(lambda r, d: replace(r, checked_ranges=(("width", 1, 1),))), EVERY,
+                           "its side was compared over width in [1, 1] only"),
         "refused": ("free", None, _first(lambda r, d: replace(r, refused=("planted",))), EVERY,
                     "its coefficients are not derived: planted"),
         "qualified_by": ("free", None, _first(lambda r, d: replace(r, qualified_by=(
