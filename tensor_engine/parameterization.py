@@ -9,12 +9,13 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
+import dis
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from fractions import Fraction
-from types import FunctionType, MappingProxyType
+from types import CodeType, FunctionType, MappingProxyType
 
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
@@ -88,12 +89,18 @@ PROBED_FORMS = MappingProxyType({kind: kind.multiplier_form for kind in PROBED_G
 PROBED_CODES = MappingProxyType({kind: kind.multiplier.__code__ for kind in PROBED_GAUGES})
 
 
+def _global_loads(code: CodeType) -> set[str]:
+    """The names ``code`` and the code nested in it load as globals (not the attributes they read, as ``sigma``)."""
+    return ({op.argval for op in dis.get_instructions(code) if op.opname == "LOAD_GLOBAL"}
+            | {name for inner in code.co_consts if isinstance(inner, CodeType) for name in _global_loads(inner)})
+
+
 def _bound_names(function: FunctionType) -> dict[str, object]:
-    """What each name ``function``'s code reads as a global resolves to now: its module's binding, else a builtin's;
-    names bound by neither (attributes it reads, as ``sigma``) are left out."""
+    """What each name ``function``'s code loads as a global resolves to now: its module's binding, else a builtin's
+    (one bound by neither is left out: calling the function would fail)."""
     builtins = function.__builtins__
     return {name: function.__globals__[name] if name in function.__globals__ else builtins[name]
-            for name in function.__code__.co_names if name in function.__globals__ or name in builtins}
+            for name in _global_loads(function.__code__) if name in function.__globals__ or name in builtins}
 
 
 # the globals (`ONE`) and builtins their code names, as bound at import
@@ -441,9 +448,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
     verified (`Rule.verification`) and the refusals naming it (`Rule.refused`).
     """
-    if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
-        raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
-                        "descriptor (e.g. tensor_engine.ADAM)")
     return _parameterize(d, optimizer, bind_gauge(gauge), training, decay_radius, run)
 
 
@@ -452,6 +456,9 @@ def _parameterize(d: Derivation, optimizer: Optimizer, binding: GaugeBinding,
                   run: DecayRun | None) -> dict[str, Rule]:
     """`parameterize` under ``binding``, a rendering's decision on its gauge (`bind_gauge`'s alone), carried through
     (`rules_data.export_rules` renders each provenance alternative under the export's)."""
+    if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
+        raise TypeError("rendering takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
+                        "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
         sized, rules, reads = _rendered(d, optimizer, binding, training, decay_radius, run)
     for name, found in statuses(sized, rules, read, reads).items():
@@ -472,6 +479,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, binding: GaugeBinding, traini
     """``d`` sized for ``optimizer`` (`eps_sized_for`), the rules rendered from it under ``binding`` (the one decision
     on its gauge, carried through: nothing reads the gauge again), and by rule and coefficient what its value reads
     (`verification.Reads`)."""
+    _decided(binding)
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -629,6 +637,9 @@ def check_probed(gauge) -> type | None:
                      and bound) else None
 
 
+_BOUND = object()       # `bind_gauge`'s token: no other code mints a `GaugeBinding`
+
+
 @dataclass(frozen=True)
 class GaugeBinding:
     """One rendering's decision on its gauge (`bind_gauge`, taken once and carried through): the probed class it is
@@ -638,6 +649,7 @@ class GaugeBinding:
     multiplier: Callable[[ParamResult], Mono]
     reads: tuple[str, ...]
     unit: bool
+    token: object = field(default=None, init=False, compare=False, repr=False)     # `bind_gauge`'s; `replace` drops it
 
 
 def bind_gauge(gauge: Gauge) -> GaugeBinding:
@@ -649,9 +661,19 @@ def bind_gauge(gauge: Gauge) -> GaugeBinding:
         raise TypeError("a gauge is decided by bind_gauge alone: pass the Gauge, not a GaugeBinding")
     kind, unit = check_probed(gauge), bool(gauge.unit)
     if kind is None:
-        return GaugeBinding(None, gauge.multiplier, GAUGED, unit)
-    renderer = PROBED_RENDERERS[kind]
-    return GaugeBinding(kind, lambda r: renderer(gauge, r), PROBED_READS[kind], unit)
+        binding = GaugeBinding(None, gauge.multiplier, GAUGED, unit)
+    else:
+        renderer = PROBED_RENDERERS[kind]
+        binding = GaugeBinding(kind, lambda r: renderer(gauge, r), PROBED_READS[kind], unit)
+    object.__setattr__(binding, "token", _BOUND)
+    return binding
+
+
+def _decided(binding: GaugeBinding) -> GaugeBinding:
+    """``binding`` if `bind_gauge` minted it as it is (a binding a private path is handed); TypeError otherwise."""
+    if type(binding) is not GaugeBinding or binding.token is not _BOUND:
+        raise TypeError("a gauge is decided by bind_gauge alone: pass the Gauge, not a GaugeBinding")
+    return binding
 
 
 def known_multiplier(binding: GaugeBinding) -> dict[str, Fraction] | str:
