@@ -2320,3 +2320,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
   batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
   (class, attributes, parameter and buffer values and identity).
+- **Release conformance checker speed, exact (lead ae65z5, 2026-12-01).** Verdicts bitwise identical on the four
+  release replicas (before / after pickles, every check's repr and float bits). The cells' LP is an exact integer dual
+  simplex warm-started from the enclosing part (`fixpoint._Margin`, no HiGHS, so no `Inexact` refusal there); jump
+  checks walk only cells whose value can differ (value bits in the trie); `_positive_ray`'s memo and last check in
+  integers; the 83 own rows read in forked workers (`validate._own_rows`, logs replayed as memo hits). DeepSeek-V4.1
+  depth 5.6 h -> 3.0 h, of which module measurement is now 2.3 h (width: 3.5 h of 3.9 h). Timing table: the PR.

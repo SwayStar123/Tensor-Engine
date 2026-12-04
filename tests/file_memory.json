@@ -408,6 +408,7 @@
  "tests/test_order_one_cert.py": 2.0,
  "tests/test_orthogonaliser.py": 1.3,
  "tests/test_own_fraction_finite.py": 1.7,
+ "tests/test_own_rows.py": 0.6,
  "tests/test_p06_jupiter.py": 2.0,
  "tests/test_package_check.py": 5.1,
  "tests/test_paper_references.py": 2.2,

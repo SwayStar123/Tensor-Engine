@@ -3471,6 +3471,7 @@ tensor_engine/filter_transforms.py
 tensor_engine/findings.py
 tensor_engine/finite_width.py
 tensor_engine/fixpoint.py
+tensor_engine/fork_locks.py
 tensor_engine/formats.py
 tensor_engine/forward_check.py
 tensor_engine/frontend.py
@@ -4189,6 +4190,7 @@ tests/test_optimizer_state.py
 tests/test_order_one_cert.py
 tests/test_orthogonaliser.py
 tests/test_own_fraction_finite.py
+tests/test_own_rows.py
 tests/test_p06_jupiter.py
 tests/test_package_check.py
 tests/test_param_geometry.py

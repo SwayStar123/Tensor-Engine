@@ -26,10 +26,18 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import ctypes
+import gc
 import inspect
 import itertools
 import math
+import multiprocessing
 import numbers
+import os
+import signal
+import struct
+import time
+import warnings
 from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
@@ -38,6 +46,9 @@ from enum import Enum
 from fractions import Fraction
 from contextlib import contextmanager
 from functools import cache, cached_property, partial, reduce
+from multiprocessing.connection import wait
+from multiprocessing.reduction import ForkingPickler
+from threading import Lock
 from types import MappingProxyType
 from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
@@ -47,7 +58,7 @@ from torch.nn.utils import parametrize
 import torch.nn.functional as F
 from scipy import stats
 
-from . import finite_width, roles
+from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
@@ -59,7 +70,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR, Crossover
-from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
+from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, search_steps_remaining
 from .graph import Graph, Op
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
@@ -1990,7 +2001,8 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                step: int = 1, allowance: float = SMALL_SIZES, **kwargs) -> list[Check]:
+                step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
+                **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -2004,6 +2016,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it.
         allowance: The gate's finite-size allowance, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read
             (`aligned_rows`).
+        own_row_budget: The seconds a forked worker may take over one own row (`_own_rows`; default
+            `OWN_ROW_BUDGET`).
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
@@ -2023,7 +2037,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     training has correlated those sums, which a measurement at init cannot confirm."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
-    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
+                     own_row_budget=own_row_budget)
     return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
 
 
@@ -2251,7 +2266,7 @@ UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds abov
 
 
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
-            left_out: frozenset = frozenset()) -> list[Check]:
+            left_out: frozenset = frozenset(), own_row_budget: float | None = None) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
     derivation's exponent is only a bound (`bounds`). ``left_out``: measured keys the caller judged and removed.
@@ -2320,6 +2335,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
+    own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
+                         axis, ratios, step, executed, budget=own_row_budget)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2379,29 +2396,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             probes = readings[True][0]
             m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
-            first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
-            gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
-            scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
-                derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
-            if gain != Mono() and not isinstance(gain, Undetermined):
-                own_stated = (FIRST_STEP_ROW_SPACE,)
-            if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
-                own_stated += (FIRST_STEP_ALIGNMENT,)
-            try:
-                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
-                if unread is None:
-                    # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
-                    # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
-                                                             executed=executed)
-                    if first_step is not None:
-                        own_crossed += first_step_crossings(derived, name, first_step, axis, ratios, executed.held)
-            except UNSOLVED as error:
-                unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
-                          f"{type(error).__name__}: {error}")
-            if unread is not None:
-                checks.append(undetermined(unread))
+            found = _own_at(name, own_rows, derived, grads, rules, axis, ratios, step, executed)
+            if isinstance(found, str):
+                checks.append(undetermined(found))
                 continue
+            m, own_bound, own_crossed, own_stated = found
         elif quantity == "init":
             m = d.scales[name].sigma
         else:
@@ -2476,6 +2475,295 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
             for c in checks]
+
+
+def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,
+             executed: "Executed") -> tuple | str:
+    """Parameter ``name``'s own row's (derived exponent, `Bound`, crossovers, stated), or why it is unread."""
+    first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
+    gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
+    scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
+        derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
+    if gain != Mono() and not isinstance(gain, Undetermined):
+        own_stated = (FIRST_STEP_ROW_SPACE,)
+    if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
+        own_stated += (FIRST_STEP_ALIGNMENT,)
+    if isinstance(scales, Undetermined):
+        return f"its first update is {scales}"
+    try:
+        # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the use counts
+        # the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
+        m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
+                                                 executed=executed)
+        if first_step is not None:
+            own_crossed += first_step_crossings(derived, name, first_step, axis, ratios, executed.held)
+    except UNSOLVED as error:
+        return (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
+                f"{type(error).__name__}: {error}")
+    return m, own_bound, own_crossed, own_stated
+
+
+def _forks_fitting() -> int:
+    """How many forked copies of this process the memory available holds (a worker can come to copy every page it
+    shares): the host's available memory, bounded by this cgroup's limit less its use, over this process's live
+    footprint (its freed heap returned to the system first); 1 where Linux's /proc does not say."""
+    if not os.path.exists("/proc/meminfo"):
+        return 1
+    libc = ctypes.CDLL(None)
+    if hasattr(libc, "malloc_trim"):        # glibc keeps freed heap resident until asked
+        libc.malloc_trim(0)
+    with open("/proc/meminfo") as info:
+        available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
+    with open("/proc/self/statm") as statm:
+        resident = int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+    for limit, usage in (("memory.max", "memory.current"), ("memory/memory.limit_in_bytes",
+                                                            "memory/memory.usage_in_bytes")):
+        paths = [f"/sys/fs/cgroup/{name}" for name in (limit, usage)]
+        if all(map(os.path.exists, paths)):
+            with open(paths[0]) as top, open(paths[1]) as used:
+                top, used = top.read().strip(), used.read().strip()
+            if top.isdigit():       # else "max": unbounded
+                available = min(available, (int(top) - int(used)) // 1024)
+    return max(1, available // max(resident, 1))
+
+
+_FRAME = struct.Struct("!Q")     # a worker message's length, before its pickle
+
+
+def _send_framed(fd: int, message) -> None:
+    """``message`` pickled down the pipe ``fd``, framed by its length (read by `_own_rows` a chunk at a time)."""
+    data = bytes(ForkingPickler.dumps(message))
+    view = memoryview(_FRAME.pack(len(data)) + data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def _own_worker(rows, results: int, args: tuple) -> None:
+    """A forked worker: the kernel's first out-of-memory victim; for each row name ``rows`` sends (until None), it sends
+    down ``results`` ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised),
+    then ends."""
+    if os.path.exists("/proc/self/oom_score_adj"):
+        with open("/proc/self/oom_score_adj", "w") as score:
+            score.write("1000")
+    while (name := rows.recv()) is not None:
+        try:
+            _send_framed(results, ("row", rule_memo.recorded(lambda: _own_row(name, *args))))
+        except BaseException as error:      # sent with its row, then raised here
+            _send_framed(results, ("error", error))
+            raise
+
+
+@dataclass(eq=False)
+class _Worker:
+    """A forked own-row worker as `_own_rows` holds it: its process, the pipe its rows go down, the read end its framed
+    results come up (`_send_framed`) with the bytes read so far, its row (None: none held) and when that was sent."""
+    process: multiprocessing.Process
+    rows: object
+    results: int
+    read: bytearray = field(default_factory=bytearray)
+    row: str | None = None
+    since: float = 0.0
+
+    def fileno(self) -> int:        # `wait` selects on its results
+        return self.results
+
+    def message(self) -> bytes | None:
+        """A whole message read, taken off the bytes read; None while it is partial."""
+        if len(self.read) < _FRAME.size or len(self.read) < _FRAME.size + (size := _FRAME.unpack_from(self.read)[0]):
+            return None
+        message = bytes(self.read[_FRAME.size:_FRAME.size + size])
+        del self.read[:_FRAME.size + size]
+        return message
+
+
+class Undecoded(RuntimeError):
+    """An own row's worker message that does not unpickle here."""
+
+
+def _decoded(message: bytes, name: str) -> tuple:
+    try:
+        return ForkingPickler.loads(message)
+    except Exception as error:
+        raise Undecoded(f"own row {name}: its worker's message does not unpickle here") from error
+
+
+_FORKING = Lock()       # torch's thread count is held at one across one `_own_rows`' forks
+# The seconds a forked worker may take over one own row before it is stopped and the row fails (default of
+# `module_conformance`'s ``own_row_budget``): the longest own row timed in a release part, DeepSeek-V4.1 experts'
+# enc.0.moe.body.w_down read serially in 2,994 s on a 4-core VM, times a margin of 4 for VM variance (up to 30 %) and
+# a worker's lost share of the cores; own rows are symbolic (no torch op), so one torch thread does not slow them
+# (findings_log 2026-12-02).
+OWN_ROW_BUDGET = 12_000.0
+
+
+def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
+    """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
+    each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay what
+    they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a recording
+    must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a worker
+    never resizes an inherited pool) and the engine's locks free (`fork_locks.holding`, each fork waiting at most
+    ``budget`` seconds for the fork lock and every fork's locks together, else it raises). A worker holding a row past
+    ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another
+    thread held at the fork, inside torch, HiGHS or an import, or mid-message: results are read as they come, framed,
+    and every join waits by the deadline). A row whose worker is killed by SIGKILL (the kernel for memory, or an
+    external kill: not told apart) is left to be read here, with a warning; the first row in order that fails otherwise
+    raises (a message that does not unpickle, or any other end, fails its row), the rows after it unread."""
+    names, budget = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget
+    if not 0 < budget < math.inf:
+        raise ValueError(f"own rows: a row budget is a positive finite number of seconds, not {budget}")
+    count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
+                _forks_fitting())
+    if (count < 2 or "fork" not in multiprocessing.get_all_start_methods() or multiprocessing.current_process().daemon
+            or rule_memo.must_run() or search_steps_remaining() is not None):
+        return {}
+    context, order = multiprocessing.get_context("fork"), {name: k for k, name in enumerate(names)}
+    workers, todo, found, lost, failed, unreaped = [], names[::-1], {}, [], {}, []
+
+    def join(worker: _Worker, until: float) -> None:
+        worker.process.join(max(0.0, until - time.monotonic()))
+
+    def stop(worker: _Worker, error: BaseException | None = None) -> None:
+        """``worker`` killed and reaped within the budget; else its pid is kept (``error``, its row's, notes it)."""
+        worker.process.kill()
+        join(worker, time.monotonic() + budget)
+        if worker.process.exitcode is None:
+            unreaped.append(worker.process.pid)
+            if error is not None:
+                error.add_note(f"its worker (pid {worker.process.pid}) was not reaped within the row budget")
+
+    def fail(worker: _Worker, error: BaseException) -> None:
+        """``worker``'s row's failure; the workers holding later rows are stopped (a serial run reads none)."""
+        failed[worker.row] = error
+        worker.row = None
+        first = min(failed, key=order.get)
+        for other in workers:
+            if other.row is not None and order[other.row] > order[first]:
+                other.process.kill()
+                other.row = None
+
+    def ended(worker: _Worker) -> None:
+        """``worker``'s results ended: killed by SIGKILL, the row it held is read here; past its deadline still alive,
+        it is stopped and its row fails; else that row fails."""
+        name = worker.row
+        join(worker, worker.since + budget)
+        if worker.process.exitcode is None:
+            if name is not None:
+                error = TimeoutError(f"own row {name}: its worker closed its pipe but did not end within the row "
+                                     f"budget ({budget:g} s); it was stopped")
+                fail(worker, error)
+                stop(worker, error)
+            else:
+                stop(worker)
+        elif name is None:      # it had sent every result
+            return
+        elif worker.process.exitcode == -signal.SIGKILL:
+            lost.append(name)
+            worker.row = None
+        else:
+            fail(worker, RuntimeError(f"own row {name}: its worker ended with exit code {worker.process.exitcode}"))
+
+    def received(worker: _Worker, message: bytes) -> None:
+        name = worker.row
+        try:
+            kind, value = _decoded(message, name)
+        except Undecoded as error:      # failed in row order, as a row raising
+            fail(worker, error)
+            return
+        if kind == "error":
+            value.add_note(f"own row {name}, read in a forked worker")
+            fail(worker, value)
+        else:
+            found[name] = value
+            hand(worker)
+
+    def late(worker: _Worker) -> None:
+        """``worker`` held its row past the budget (a message unsent or half sent): it is stopped and the row fails."""
+        error = TimeoutError(f"own row {worker.row}: unread after the row budget ({budget:g} s); its worker was "
+                             "stopped")
+        fail(worker, error)
+        stop(worker, error)
+
+    def hand(worker: _Worker) -> None:
+        worker.row = todo.pop() if todo and not failed else None
+        worker.since = time.monotonic()
+        try:
+            worker.rows.send(worker.row)
+        except OSError:     # killed since its last result (a broken pipe)
+            ended(worker)
+    try:
+        until = time.monotonic() + budget       # the forks' start: the fork lock and every fork's locks
+        if not _FORKING.acquire(timeout=budget):
+            raise TimeoutError(f"own rows: another thread's forks held the fork lock past the row budget ({budget:g} s)")
+        try:
+            threads = torch.get_num_threads()
+            torch.set_num_threads(1)
+            gc.freeze()         # the collector then leaves the shared objects' pages alone in the workers
+            try:
+                with fork_locks.holding(until) as held:
+                    for _ in range(count):
+                        (taken, rows), (readable, writable) = context.Pipe(duplex=False), os.pipe()
+                        try:
+                            process = context.Process(target=_own_worker, args=(taken, writable, args), daemon=True)
+                            process.start()
+                        except BaseException:
+                            rows.close()
+                            os.close(readable)
+                            raise
+                        finally:
+                            taken.close()
+                            os.close(writable)
+                        workers.append(_Worker(process, rows, readable))
+                        if held.missed:
+                            raise TimeoutError(f"own rows: the engine's locks were not free within the row budget "
+                                               f"({budget:g} s) at a fork: a worker could wait on one for good")
+            finally:
+                gc.unfreeze()
+                torch.set_num_threads(threads)
+        finally:
+            _FORKING.release()
+        for worker in workers:
+            hand(worker)
+        while busy := [worker for worker in workers if worker.row is not None]:
+            ready = wait(busy, timeout=max(0.0, min(worker.since for worker in busy) + budget - time.monotonic()))
+            for worker in ready:
+                if worker.row is None:      # stopped by a failure read earlier in this batch
+                    continue
+                chunk = os.read(worker.results, 1 << 16)
+                if not chunk:       # it ended (a row it was sent unread, or a message half sent)
+                    ended(worker)
+                worker.read += chunk
+                while worker.row is not None and (message := worker.message()) is not None:
+                    received(worker, message)
+            overdue = [worker for worker in busy if worker.row is not None and worker not in ready
+                       and time.monotonic() - worker.since > budget]
+            fresh = set(wait(overdue, timeout=0))       # bytes came since: read next round
+            for worker in sorted(overdue, key=lambda worker: order[worker.row]):
+                if worker.row is not None and worker not in fresh:      # not stopped by an earlier one's failure
+                    late(worker)
+    finally:
+        for worker in workers:
+            worker.rows.close()
+            os.close(worker.results)
+            if worker.process.exitcode is None:     # its results, if any, are received
+                stop(worker)
+    if unreaped:
+        warnings.warn(f"own rows: workers {unreaped} were killed but not reaped within the row budget",
+                      RuntimeWarning, stacklevel=2)
+    if failed:
+        raise failed[min(failed, key=order.get)]
+    if lost:
+        warnings.warn(f"own rows {sorted(lost)} read here: worker killed by SIGKILL; cause not attributed (memory "
+                      "pressure or an external kill)", RuntimeWarning, stacklevel=2)
+    return found
+
+
+def _own_at(name: str, own_rows: dict, *args) -> tuple | str:
+    """Row ``name``'s `_own_row`: read ahead (`_own_rows`), its logs replayed here, else read here."""
+    if (found := own_rows.get(name)) is None:
+        return _own_row(name, *args)
+    found, logs = found
+    logs.replay()
+    return found
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change
@@ -3804,7 +4092,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
                        axes: Sequence[str] | None = None, data_law: DataLaw | None = None,
                        level: float | None = None, past: bool = False,
-                       past_widest: float | None = None) -> ModuleConformance:
+                       past_widest: float | None = None, own_row_budget: float | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -3832,7 +4120,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     stack's; ``past_widest``: the largest ratio the caller can build, None: any), at this run's level (the rows read
     from it add tests outside that share): `ModuleConformance.past`, its choice in
     `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over
-    their span, so its checks are sound for slopes, not absolute lr sizes.
+    their span, so its checks are sound for slopes, not absolute lr sizes. ``own_row_budget``:
+    the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -3900,7 +4189,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         dropped |= ignored | unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
-                               executed, step=steps)
+                               executed, step=steps, own_row_budget=own_row_budget)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
@@ -3940,7 +4229,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                 build, example, traced, derivation, rules, optimizer, {**given, axis: past_ratios}, base_lr=base_lr,
                 base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
                 device=device, gradient_scale=gradient_scale, allow_unobservable=allow_unobservable,
-                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level)
+                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level,
+                own_row_budget=own_row_budget)
             result.sweeps[axis] = replace(result.sweeps[axis], unplaced=_unplaced(result.past[axis][axis]))
     return result
 
@@ -4053,14 +4343,15 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *,
-            executed: Executed | None = None) -> list[Check]:
+            executed: Executed | None = None, own_row_budget: float | None = None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``executed.steps``, and parameter gradients given the rendered ``rules``, against
     the derivation at its own gradient scale. The data must come from passes holding the measured step's selections
     (`HeldSelection`), as `_checks` reads the change rows held. ``executed``: what the measurement ran (`Executed`, as
     `measure` returns it: its fitted log sizes, first step, varying rows, and the damped rows' optimizer, row keys, steps
     and unmeasured units, its floored divisors' evidence); None: step 1 fitted over log ``ratios``, the gradient rows
-    at the layer the reading selects (`earliest_on`), with none of the rest (every floored divisor unread)."""
+    at the layer the reading selects (`earliest_on`), with none of the rest (every floored divisor unread).
+    ``own_row_budget``: the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
@@ -4069,7 +4360,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
                                ratios)
         executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True, earliest=earliest)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
-                   step=executed.steps)
+                   step=executed.steps, own_row_budget=own_row_budget)
 
 
 def _literal_starts(graph) -> dict[str, str]:

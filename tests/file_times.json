@@ -9673,6 +9673,9 @@
  "tests/test_own_fraction_finite.py": {
   "slow": 41.4
  },
+ "tests/test_own_rows.py": {
+  "fast": 7.8
+ },
  "tests/test_p06_jupiter.py": {
   "fast": 4.5
  },
