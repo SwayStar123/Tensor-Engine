@@ -2349,3 +2349,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`experiments/router_change_terms.py`). The row does not refute the rule; the own step's P_eff is a post-hoc
   approximation (the declared count misses by 2.6-8.9 SE); the reading that floors such a row is prototyped on a branch,
   not landed. The O30 shared-cause hypothesis is refuted for this row (findings 2026-12-02).
+- **Fully deviating tensors' Vt rows are definitions (2026-12-02).** #509 binds a flow tensor no equivariant op derives to
+  its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
+  (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
+  read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).

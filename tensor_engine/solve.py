@@ -1141,8 +1141,8 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     return Pruning(tuple(desiderata), tuple(current), tuple(steps))
 
 
-def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
-    """An upper-bound variable for max(terms), itself required to be <= 1."""
+def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: str = "term"):
+    """An upper-bound variable for max(terms), itself required to be <= 1; ``kind``: its term rows' `RowSource`."""
     if not terms:
         return None
     v = Affine.var(var)
@@ -1153,7 +1153,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
         ctx.frozen_terms.add(var)
     for term in terms:
         ctx.term_rows[len(ctx.rows)] = var          # the index of the one row `le` appends next
-        ctx.le(term - v, ONE, f"term of {var}", RowSource("term", var))
+        ctx.le(term - v, ONE, f"term of {var}", RowSource(kind, var))
     ctx.le(v, ONE, target_why, RowSource("bound", var))
     return v
 
@@ -2180,7 +2180,7 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
         ctx.deviation_parts[(out, axis)] = (fwd[out], _bound_var(ctx, moved, Var("Vt", f"{out.name}@{axis}"),
-                                                                 f"{out.name}'s trained deviation is O(1)"))
+                                                                 f"{out.name}'s trained deviation is O(1)", "own"))
         return trained[out]
     operands = rules.operands(op)
     parts = [ctx.deviation_parts.get((t, axis), (None, None)) for t in operands]
@@ -2639,7 +2639,8 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
 
 class RowSource(NamedTuple):
     """What an LP row bounds, recorded where `build` emits it: ``kind`` "term" (a term of the upper-bound variable
-    ``var``), "stream" (a term of the residual stream change ``var``) or "bound" (``var`` <= 1)."""
+    ``var``), "own" (a term of ``var`` that is its tensor's own change: its definition), "stream" (a term of the
+    residual stream change ``var``) or "bound" (``var`` <= 1)."""
     kind: str
     var: Var
 
