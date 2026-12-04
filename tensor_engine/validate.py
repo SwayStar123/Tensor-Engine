@@ -2504,8 +2504,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
         # a saturation leaves undetermined only the change rows it reaches (`crossover.SATURATED_CHANGE`); any other
-        # row keeps its record, decided at the capped exponent
-        if crossings and (quantity == "delta" or any(c.claim != SATURATED for c in crossings)):
+        # row keeps its record, decided at the capped exponent (a selection tail is no `Crossover`: it always crosses)
+        saturated_only = all(isinstance(c, Crossover) and c.claim == SATURATED for c in crossings)
+        if crossings and (quantity == "delta" or not saturated_only):
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
