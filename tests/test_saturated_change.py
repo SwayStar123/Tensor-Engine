@@ -1,19 +1,22 @@
 """A change read at its cap (`crossover.SATURATED`): a norm over a fixed-size head reading growing features through a
 fan_in^-1 projection. The norm input is CLT-small at init and moved by Theta(1), so its relative change grows as
-width^1/2 until it meets the norm's full rotation at a base-constant-set width (`finite_width.BaseConstants`)."""
+width^1/2 until it meets the norm's full rotation at a base-constant-set width; the first step is measured below it."""
 import math
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
 
 from tensor_engine import ADAM, crossover, derive_for, finite_width, parameterize, solve
-from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.assumptions import Assumptions
+from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.crossover import RAISES, SATURATED, Crossover, Reach
 from tensor_engine.exponents import ONE, Mono, swept
 from tensor_engine.frontend import Traced, trace
-from tensor_engine.validate import (SMALL_SIZES, Check, _saturation_band, fired, module_conformance,
+from tensor_engine.validate import (Check, Unresolved, _banded, _saturation_range, fired, module_conformance,
                                     powered_seeds)
 from tests.test_module_conformance import MODULE_SIZES
 
@@ -33,6 +36,13 @@ class NormedProjection(nn.Module):
         return self.out(self.norm(self.proj(torch.relu(self.up(x)))))
 
 
+class FreeProjection(NormedProjection):
+    """Its norm's divisor without a floor: the chord law's (`Primitive.cap_slope`)."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.norm = nn.RMSNorm(16, eps=0.0)
+
+
 class NormedFeatures(nn.Module):
     """A norm over the growing features: its input Theta(1), moved by Theta(1), so its cap never binds."""
     def __init__(self, width):
@@ -45,7 +55,7 @@ class NormedFeatures(nn.Module):
         return self.out(self.norm(torch.relu(self.up(x))))
 
 
-class NormedReadout(NormedProjection):
+class NormedReadout(FreeProjection):
     """The capped readout plus a shift reading no norm: the sum's change rests on the cap, the shift's own rows not."""
     def __init__(self, width):
         super().__init__(width)
@@ -63,27 +73,11 @@ def traced():
     return trace(NormedProjection, EXAMPLE, (16, 32), {"x": "BF"})
 
 
-def _checks(traced, d=None, lr: float = 1e-3, build=NormedProjection) -> list[Check]:
-    d = derive_for(traced.graph, ADAM) if d is None else d
+def _checks(traced, build=NormedProjection, share=None, d=None, **run) -> list[Check]:
+    d = derive_for(traced.graph, ADAM, Assumptions(parallel_share=share)) if d is None else d
     result = module_conformance(build, EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS, seeds=SEEDS,
-                                base_lr=lr)
+                                **run)
     return [c for c in result["width"] if isinstance(c, Check)]
-
-
-def _base(traced, lr: float) -> finite_width.BaseConstants:
-    """The gate's base constants: its lr for every group and the traced init at the reference build (multipliers 1)."""
-    init = {name: std for name, (kind, std) in traced.base_init.items() if kind == "normal"}
-    return finite_width.BaseConstants({name: lr for name in init}, init)
-
-
-def _located(traced, lr: float, declared=None):
-    d = derive_for(traced.graph, ADAM)
-    return finite_width.declare(d, ADAM, finite_width.counted(d) if declared is None else declared,
-                                base=_base(traced, lr), damping=0.0)
-
-
-def _rotations(d) -> list[crossover.Crossover]:
-    return [c for cs in d.crossovers.values() for c in cs if c.claim == crossover.SATURATED and c.kind == "rotation"]
 
 
 def test_saturation_recorded_at_derived_exponents(traced):
@@ -101,20 +95,76 @@ def test_no_saturation_where_the_cap_does_not_bind():
     assert not [c for cs in d.crossovers.values() for c in cs if c.claim == crossover.SATURATED]
 
 
-def test_first_step_rows_banded(traced):
-    """Measured across the saturation, the change rows it raises are gated between the capped exponent and the
-    uncapped one (its whole-gap probe's, `crossover.Reach.whole`), and the steps reading them (the gate's failing
-    rows before), upper-bounded as one class's step, widened by that gap: none undetermined, none failed."""
-    d = derive_for(traced.graph, ADAM)
-    (found,) = [c for c in d.crossovers["delta", "norm.weight"] if c.claim == crossover.SATURATED]
-    gap = float(found.dropped - found.leading)
-    checks = {(c.quantity, c.name): c for c in _checks(traced)}
+def test_chord_slope_bounds_the_turn_of_a_direction():
+    """`crossover.chord_slope` against the turn of u / |u| computed from vectors: its log-slope in the relative change
+    R, by central differences over a grid of R and parallel shares p in [-share, share], never exceeds it and reaches
+    it within the grid's resolution; transverse it is 1. Codex's point (p = -0.9, R = 1): a relative change growing as
+    n^1/2 turns the direction by 0.684 per log n, past [0, 1/2]."""
+    def turn(r, p):
+        u, v = np.array([1.0, 0.0]), np.array([p, math.sqrt(1 - p * p)])
+        y = u + r * v
+        return np.linalg.norm(y / np.linalg.norm(y) - u)
+
+    def slope(r, p, h=1e-5):
+        return (math.log(turn(r * math.exp(h), p)) - math.log(turn(r * math.exp(-h), p))) / (2 * h)
+    assert abs(slope(1.0, -0.9) / 2 - 0.684) < 1e-3
+    for share in (0.0, 0.3, 0.9):
+        grid = max(slope(r, p) for r in np.exp(np.linspace(-6, 6, 241)) for p in np.linspace(-share, share, 21))
+        assert crossover.chord_slope(share) - 1e-3 <= grid <= crossover.chord_slope(share) + 1e-6, share
+    assert crossover.chord_slope(0) == 1 and crossover.chord_slope(0.9) / 2 >= 0.684
+
+
+def test_a_sign_steps_parallel_share_has_no_width_uniform_bound():
+    """The stated premise's bound (`crossover.parallel_share`): under u . g = 0 (Euler's identity), sign(g) . u over
+    |u| |sign(g)| stays below sqrt(1 - 1/n) over n entries and approaches it (one small entry of u opposing n - 1 equal
+    ones), so no width-uniform share bounds a sign step; Codex's u = (1, -2), g = (2, 1) gives u . sign(g) = -1."""
+    rng = np.random.default_rng(0)
+    for n in (2, 5, 50):
+        bound = math.sqrt(1 - 1 / n)
+        for _ in range(2000):
+            u, g = rng.standard_normal((2, n))
+            s = np.sign(g - (g @ u) / (u @ u) * u)
+            assert abs(u @ s) / (np.linalg.norm(u) * np.linalg.norm(s)) < bound
+        u = np.array([-1e-6] + [1.0] * (n - 1))
+        g = np.array([n - 1.0] + [1e-6] * (n - 1))
+        s = np.sign(g)
+        assert abs(u @ g) < 1e-12 and bound - 1e-6 < abs(u @ s) / (np.linalg.norm(u) * np.linalg.norm(s)) < bound
+    assert np.array([1, -2]) @ np.array([2, 1]) == 0 and np.array([1, -2]) @ np.sign([2, 1]) == -1
+
+
+def test_undeclared_parallel_share_leaves_reached_rows_undetermined(traced):
+    """Codex's counterexample (a step against its input turns the direction faster than its relative change grows) makes
+    [capped, uncapped] no band: with no parallel share declared (`Assumptions.parallel_share`) the rows the cap moves,
+    and the class steps read through them, are undetermined with their coverage lost; with one declared, a floored
+    divisor still has no slope law."""
+    for share, why in (None, "no parallel share is declared"), (Fraction(0), "its op has no slope law"):
+        checks = {(c.quantity, c.name): c for c in _checks(traced, share=share)}
+        for key in ("delta", "norm.weight"), ("delta", "out.weight"), ("step", "proj.weight"):
+            c = checks[key]
+            assert c.unresolved == {Unresolved.CROSSOVER} and why in c.undetermined, (key, c)
+
+
+@pytest.mark.parametrize("share", [Fraction(0), Fraction(9, 10)])
+def test_declared_rows_banded_at_the_chord_slope(share):
+    """A declared share on a floor-free norm: each row the cap moves is gated between its derived slope and that plus
+    its reach's coefficient times the gap times the chord slope (`crossover.chord_slope`; one cap, so linear), the
+    class steps reading them widened by the same on their closed side, resting on the stated share; none fails."""
+    traced = trace(FreeProjection, EXAMPLE, (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM, Assumptions(parallel_share=share))
+    (cap,) = [c for c in d.crossovers["delta", "norm.weight"] if c.claim == SATURATED]
+    assert cap.slope == crossover.chord_slope(share)
+    reach = d.crossover_reach("width", saturations=True)
+    checks = {(c.quantity, c.name): c for c in _checks(traced, FreeProjection, share)}
+    edges = {}
     for key in ("delta", "norm.weight"), ("delta", "out.weight"):
+        (r,) = reach[key]
+        edges[key] = float(r.coefficient * (cap.dropped - cap.leading) * Fraction(cap.slope))
         c = checks[key]
-        assert (c.undetermined, c.bound.side, c.ceiling) == (None, LOWER, c.engine + gap)
+        assert (c.undetermined, c.bound.side, c.bound.slack, c.ceiling) == (None, LOWER, 0.0, c.engine + edges[key])
+        assert "parallel share" in {s.name for s in c.stated}
     for key in ("step", "proj.weight"), ("decay", "proj.weight"):
         c = checks[key]
-        assert (c.undetermined, c.bound.side, c.bound.slack) == (None, UPPER, gap)
+        assert (c.undetermined, c.bound.side, c.bound.slack) == (None, UPPER, edges["delta", "out.weight"])
     assert fired(list(checks.values()), MODULE_SIZES) == []
 
 
@@ -123,7 +173,7 @@ def test_planted_growth_past_the_saturation_band_fails(monkeypatch):
     class row reads the loss input, which rests on the cap: gated in the band, not dropped, it fails; so does its own
     change, which its own reading's cap does not move (two-sided). A growth within the band's gap would pass."""
     traced = trace(NormedReadout, EXAMPLE, (16, 32), {"x": "BF"})
-    assert fired(_checks(traced, build=NormedReadout), MODULE_SIZES) == []
+    assert fired(_checks(traced, NormedReadout, Fraction(0)), MODULE_SIZES) == []
     clean = Traced.param_groups
 
     def grown(self, model, rules, scale, *args, **options):
@@ -133,7 +183,7 @@ def test_planted_growth_past_the_saturation_band_fails(monkeypatch):
                 group["lr"] *= 32 * scale["width"] / 16
         return groups
     monkeypatch.setattr(Traced, "param_groups", grown)
-    failed = {tuple(line.split()[:2]) for line in fired(_checks(traced, build=NormedReadout), MODULE_SIZES)}
+    failed = {tuple(line.split()[:2]) for line in fired(_checks(traced, NormedReadout, Fraction(0)), MODULE_SIZES)}
     assert {("step", "shift"), ("own", "shift")} <= failed, failed      # its own reading's add is not capped
 
 
@@ -154,81 +204,133 @@ def test_planted_unrecorded_saturation_fails(traced, monkeypatch):
     assert any(line.split()[:2] == ["step", "proj.weight"] for line in failed), failed
 
 
-def test_location_is_the_own_steps_closed_form(traced):
+class _Box:
+    """A reading whose rows are ``rows`` of the caps' shifts (`Derivation.capped_rows`: each share times its gap)."""
+    assumptions = Assumptions()
+
+    def __init__(self, caps, rows):
+        self.caps, self.rows = caps, rows
+
+    def capped_rows(self, axis, shares):
+        return self.rows(*(shares[c] * (c.dropped - c.leading) for c in self.caps))
+
+
+def test_caps_are_read_jointly_over_their_box():
+    """Codex's counterexample: two caps whose shifts s, t in [0, 1/2] move a row to max((s + t) / 2, s + t - 1/8) move
+    it by 3/8 each alone and 7/8 together: the range is the box corners' (no sum or max of single probes). A cap moving
+    only a use another use dominates leaves the largest where derived: (0, 0), so it relaxes nothing. A cap moving a
+    row both ways, or one with no slope bound, gives no range."""
+    c = Crossover("a", "delta", "width", SATURATED, "alternatives", Fraction(0), Fraction(1, 2), (), None, 1, None, (),
+                  False, slope=1.0)
+    other, row = replace(c, tensor="b"), ("delta", "y")
+    reached = {row: (Reach(c, RAISES, Fraction(1)), Reach(other, RAISES, Fraction(1)))}
+    joint = _Box((c, other), lambda s, t: {row: max((s + t) / 2, s + t - Fraction(1, 8))})
+    alone = _Box((c,), lambda s: {row: max(s / 2, s - Fraction(1, 8))})
+    assert _saturation_range(joint, "width", [row], reached, [c, other])[:2] == (0, Fraction(7, 8))
+    assert _saturation_range(alone, "width", [row], reached, [c])[:2] == (0, Fraction(3, 8))
+    uses = [("delta", "u"), ("delta", "v")]
+    dominated = _Box((c,), lambda s: {uses[0]: s - 2, uses[1]: Fraction(0)})
+    assert _saturation_range(dominated, "width", uses, {uses[0]: reached[row][:1]}, [c])[:2] == (0, 0)
+    mixed = {row: (Reach(c, crossover.MIXED, None, "a breakpoint"),)}
+    assert _saturation_range(joint, "width", [row], mixed, [c])[0] is None
+    assert _saturation_range(joint, "width", [row], reached, [replace(c, slope=None)])[0] is None
+
+
+def test_attainment_is_resolved_before_the_band():
+    """Codex's counterexample: an upper bound whose attained floor equals the derived slope (0) reads two-sided, so a
+    +1/2 rise across a cap is gated in [0, 1/2] with one allowance on the combined range, not cleared by the floor
+    branch; an upper bound's closed side and floor move with the range."""
+    bound, floor, ceiling = _banded(None, None, None, 0.0, Fraction(0), Fraction(1, 2), "a cap")
+
+    def check(measured):
+        return Check("delta", "y", 0.0, measured, 0.01, 9, bound, floor, ceiling=ceiling)
+    assert check(0.5).failure(0.1, 0.05) is None and check(0.55).failure(0.1, 0.05) is None
+    assert check(0.7).failure(0.1, 0.05) and check(-0.2).failure(0.1, 0.05)
+    upper, floor, ceiling = _banded(Bound(UPPER, "attained"), -0.2, None, 0.0, Fraction(-1, 4), Fraction(1, 2), "caps")
+    assert (upper.side, upper.slack, floor, ceiling) == (UPPER, 0.5, -0.45, None)
+
+
+@pytest.fixture(scope="module")
+def free():
+    return trace(FreeProjection, EXAMPLE, (16, 32), {"x": "BF"})
+
+
+def _located(traced, lr: float, declared=None, base=None):
+    """``traced``'s derivation with its saturations located from the executed base build's constants at ``lr``."""
+    d = derive_for(traced.graph, ADAM)
+    return finite_width.declare(d, ADAM, finite_width.counted(d) if declared is None else declared,
+                                base=finite_width.BaseConstants.of(traced, lr) if base is None else base, damping=0.0)
+
+
+def _rotations(d) -> list[Crossover]:
+    return [c for cs in d.crossovers.values() for c in cs if c.claim == SATURATED and c.kind == "rotation"]
+
+
+def _record(d) -> str:
+    (record,) = [s for s in d.stated if s.name == "undetermined finite-width reads"]
+    return record.statement
+
+
+def test_location_is_the_own_steps_closed_form(free):
     """From the base constants: R^2(r) = (lr / std)^2 (m1^2 f r / P_eff + 1 - m1^2 / P_eff) at the sign limit (one
-    moving row share, P_eff 8 counted, fan-in f = 16 r), so R = 1 at r = (1 - b) / a, nothing measured."""
-    (P,) = {p.value for p in finite_width.counted(derive_for(traced.graph, ADAM)).values()}
-    d = _located(traced, 1e-3)
-    q, m1sq = (1e-3 / traced.base_init["proj.weight"][1]) ** 2, 2 / math.pi
+    moving row share, P_eff 8 counted, fan-in f = 16 r), so R = 1 at r = (1 - b) / a, nothing measured; advisory, it
+    is crossed at every ratio."""
+    (P,) = {p.value for p in finite_width.counted(derive_for(free.graph, ADAM)).values()}
+    d = _located(free, 1e-3)
+    q, m1sq = (1e-3 / free.base_init["proj.weight"][1]) ** 2, 2 / math.pi
     a, b = q * m1sq * 16 / P, q * (1 - m1sq / P)
     located = _rotations(d)
     assert located and {(c.tensor, c.regime, c.conservative) for c in located} == {("norm.weight", "step one", True)}
     for c in located:
-        assert c.crossover == pytest.approx((1 - b) / a, rel=1e-5)
-        assert finite_width.SATURATION_OWN_STEP in c.under
-        assert any(x.claim == crossover.SATURATED and x.regime == "past step one" and x.crossover is None
+        assert c.crossover == pytest.approx((1 - b) / a, rel=1e-5) and c.crossover > max(RATIOS)
+        assert finite_width.SATURATION_OWN_STEP in c.under and c.past_ratio() is None
+        assert c.crossed_by(c.crossover * 2, c.crossover * 4, 0.25)
+        assert any(x.claim == SATURATED and x.regime == "past step one" and x.crossover is None
                    for x in d.crossovers["delta", c.tensor])
 
 
-def test_unlocated_without_base_constants_or_a_certified_law(traced):
-    """No declared base: the saturation stays unlocated; a declared base with the producing read's law undeclared
-    (P_eff not certified there): unlocated, with why in the stated undetermined reads."""
-    d = derive_for(traced.graph, ADAM)
-    assert not _rotations(finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0))
-    refused = _located(traced, 1e-3, declared={})
-    (record,) = [s for s in refused.stated if s.name == "undetermined finite-width reads"]
-    assert not _rotations(refused)
-    assert "norm.weight: saturation unlocated: proj.weight is no sign read with a certified first-step law" in (
-        record.statement)
-    d = derive_for(traced.graph, ADAM)
-    bare = finite_width.declare(d, ADAM, finite_width.counted(d), base=finite_width.BaseConstants({}, {}), damping=0.0)
-    (record,) = [s for s in bare.stated if s.name == "undetermined finite-width reads"]
-    assert not _rotations(bare) and "proj.weight's base lr or init is undeclared" in record.statement
+def test_unlocated_where_a_premise_is_not_declared_or_met(traced, free):
+    """Each refusal is recorded with why: no base constants, the producing read's law undeclared, its base lr or init
+    undeclared; Codex's: a floored divisor (`Primitive.cap_slope`) and a gain not uniform at the base build."""
+    d = derive_for(free.graph, ADAM)
+    bare = finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0)
+    assert not _rotations(bare) and "norm.weight: saturation unlocated: no base constants are declared" in _record(bare)
+    for refused, why in (
+            (_located(free, 1e-3, declared={}), "proj.weight is no sign read with a certified first-step law"),
+            (_located(free, 1e-3, base=finite_width.BaseConstants({}, {"norm.weight": 0.0})),
+             "proj.weight's base lr or init is undeclared"),
+            (_located(traced, 1e-3), "its cap is no chord"),
+            (_located(free, 1e-3, base=replace(finite_width.BaseConstants.of(free, 1e-3), init={
+                **finite_width.BaseConstants.of(free, 1e-3).init, "norm.weight": 0.1})),
+             "its gain norm.weight is not declared uniform")):
+        assert not _rotations(refused) and why in _record(refused), why
 
 
-@pytest.mark.parametrize("lr, below", [(1e-4, True), (1e-3, True), (0.3, False), (1.0, False)])
-def test_gate_places_widths_on_the_located_side(traced, lr, below):
-    """Executed: below the located width (lr 1e-4, 1e-3: past ratio 64) the saturated rows are gated in the band the
-    location crosses, and measure its uncapped exponent; above it (lr 0.3, 1.0: at the base already) they are
-    compared two-sided at the capped one. The location bounds n* from above, so only the side above it is decided."""
-    d = _located(traced, lr)
+def test_base_constants_are_validated(free):
+    """A nonpositive or non-finite lr, a negative init std, and constants of a parameter the derivation lacks refuse."""
+    for lr, init in ({"proj.weight": 0.0}, {}), ({"proj.weight": math.nan}, {}), ({}, {"proj.weight": -1.0}):
+        with pytest.raises(ValueError, match="base constants of"):
+            finite_width.BaseConstants(lr, init)
+    with pytest.raises(ValueError, match="no such parameter"):
+        _located(free, 1e-3, base=finite_width.BaseConstants({"missing": 1e-3}, {}))
+
+
+@pytest.mark.parametrize("lr, below", [(1e-4, True), (1.0, False)])
+def test_a_location_gates_nothing_and_the_measured_side_agrees(free, lr, below):
+    """Codex's counterexamples: the own step's meeting may precede the true one (two sign steps cancelling) and
+    per-cap tolerances add over caps, so a location decides no row: the rows the cap moves stay undetermined, naming
+    it. Executed at the run's constants (eps 1e-12: the declared sign limit): below it (lr 1e-4: past ratio 64) they
+    measure nearer the uncapped exponent; above it (lr 1: at the base already) nearer the capped one."""
+    d = _located(free, lr)
     (rotation,) = set(_rotations(d))
-    past = rotation.min_ratio(SMALL_SIZES)
-    checks = _checks(traced, d, lr)
-    assert fired(checks, MODULE_SIZES) == []
-    rows = [c for c in checks if (c.quantity, c.name) in {("delta", "norm.weight"), ("delta", "out.weight")}]
-    assert rows and all(c.undetermined is None for c in rows)
-    assert (past > max(RATIOS)) if below else (past <= min(RATIOS))
-    if below:
-        gap = float(rotation.dropped - rotation.leading)
-        assert all((c.bound.side, c.ceiling) == (LOWER, c.engine + gap) for c in rows)
-        uncapped = [replace(c, engine=float(rotation.dropped), bound=None, ceiling=None) for c in rows]
-        assert fired(uncapped, MODULE_SIZES) == []
-        assert all(abs(c.measured - c.engine) < abs(c.measured - float(rotation.leading)) for c in uncapped)
-    else:
-        assert all(c.bound is None for c in rows)
+    assert rotation.crossover > max(RATIOS) if below else rotation.crossover <= min(RATIOS)
+    checks = {(c.quantity, c.name): c for c in _checks(free, FreeProjection, d=d, base_lr=lr, base_eps=1e-12)}
+    reach = derive_for(free.graph, ADAM).crossover_reach("width", saturations=True)
+    for key in ("delta", "norm.weight"), ("delta", "out.weight"):
+        c, (r,) = checks[key], reach[key]
+        assert c.unresolved == {Unresolved.CROSSOVER} and "advisory" in c.undetermined, (key, c)
+        capped = d.delta[key[1]].get("width")
+        uncapped = capped + r.coefficient * (rotation.dropped - rotation.leading)
+        nearer, farther = (uncapped, capped) if below else (capped, uncapped)
+        assert abs(c.measured - float(nearer)) < abs(c.measured - float(farther)), (key, c.measured)
 
-
-def test_planted_misplaced_location_fails(traced, monkeypatch):
-    """Planted fault: a location at the base build (the cap reached at every width) compares the rows measured below
-    it at the capped exponent, and the gate fails them."""
-    monkeypatch.setattr(crossover, "rotation_ratio", lambda *args: 0.0)
-    monkeypatch.setattr(finite_width, "rotation_ratio", lambda *args: 0.0)
-    failed = fired(_checks(traced, _located(traced, 1e-3)), MODULE_SIZES)
-    assert any(line.split()[:2] == ["step", "proj.weight"] for line in failed), failed
-
-
-def test_a_band_takes_the_farthest_rows_summed_crossings_one_way(traced):
-    """Across a path through several caps a row moves by the sum of their whole-gap probes; over several rows the
-    farthest bounds the check; rows moved opposite ways, or a crossing no row's reach covers, give no band."""
-    (c,) = [c for c in derive_for(traced.graph, ADAM).crossovers["delta", "norm.weight"]
-            if c.claim == crossover.SATURATED]
-    other = replace(c, tensor="other")
-
-    def moved(x, direction, whole):
-        return crossover.Reach(x, direction, Fraction(1), whole=Fraction(whole))
-    up = crossover.RAISES
-    band = _saturation_band([c, other], [(moved(c, up, "1/2"), moved(other, up, "1/2")), (moved(c, up, "3/4"),)])
-    assert band[:2] == (LOWER, 1.0)
-    assert _saturation_band([c], [(moved(c, up, "1/2"),), (moved(c, crossover.LOWERS, "-1/2"),)]) is None
-    assert _saturation_band([c, other], [(moved(c, up, "1/2"),)]) is None

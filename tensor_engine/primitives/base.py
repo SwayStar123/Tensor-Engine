@@ -570,6 +570,13 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
 
+    def cap_slope(self, op: Op, share: float) -> float | None:
+        """The supremum of its capped change's local log-slope above the cap's exponent, a multiple of its uncapped
+        term's gap (`crossover.Crossover.slope`), where its input's step has a parallel share at most ``share``
+        (`finite_width.parallel_share`). None: not bounded.
+        Top: a cap with no slope law bounds nothing."""
+        return None
+
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
         """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
         or several, which the primitive must tell apart).

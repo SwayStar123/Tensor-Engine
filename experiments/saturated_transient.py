@@ -15,6 +15,10 @@ measured / predicted slope by step:
 
     lr 1e-2: +0.40/+0.39 (1), +0.07/+0.06 (10), -0.09/-0.03 (30)
     lr 1e-3: +0.49/+0.49 (1), +0.31/+0.16 (30), -0.25/-0.00 (100)
+
+The lag at lr 1e-3: the step D and the summed A acquire width exponents -0.17 / -0.14 at step 10 and -0.80 / -0.47
+at 100, alike at --betas 0.9,0.5 / 0.9,0.95 / 0.9,0.999: not Adam's memory but the trained direction losing the first
+step's width-flatness (underived).
 """
 from __future__ import annotations
 

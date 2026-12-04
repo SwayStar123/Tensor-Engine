@@ -40,13 +40,14 @@ FIRST_STEP_SIGN_LAW = Stated(
     "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 SATURATION_OWN_STEP = Stated(
-    "a saturation's own-step bound",
-    "A change read by its input's direction at its cap (`crossover.SATURATED`) is located from that input's own read "
-    "alone: its other step-one changes (the read's inputs moved through the init weights) move it down its gradient "
-    "as the read's own step does, so they only add to its relative change, and the own step's meeting with the cap "
-    "bounds the true one from above. The step is orthogonal to the input (a rescaling-invariant read's gradient is, "
-    "by Euler's identity, and so the sign step's coherent part; its incoherent part only on average), the chord law "
-    "`crossover.rotation_relative` reads.")
+    "a saturation's own-step location",
+    "A change read by its input's direction at its cap (`crossover.SATURATED`) is located at step one from that "
+    "input's own step alone, under the chord law's premises: that step orthogonal to the input, the divisor with no "
+    "floor (else refused, `Primitive.cap_slope`), the gain uniform at the base build (declared init 0) and the "
+    "declared damping the run's at every width. The input's other step-one contributions may add to its relative "
+    "change or cancel the own step (two sign steps can leave the total below the own one's), and no noncancellation "
+    "is certified: the location bounds n* only where they add, so it is advisory, crossed at every ratio. A sign "
+    "step is not orthogonal to its input (`crossover.parallel_share`).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "
@@ -297,9 +298,25 @@ def _laws(d, optimizer, declared, options) -> list:
 @dataclass(frozen=True)
 class BaseConstants:
     """The base build's constants a saturation's location reads (`declare`), declared once the base model is tuned:
-    per parameter its effective weight entries' init std and first-step size per entry (a sign step's: its lr)."""
+    per parameter its effective weight entries' init std (0: a constant) and first-step size per entry (a sign step's:
+    its lr)."""
     lr: Mapping[str, float]
     init: Mapping[str, float]
+
+    def __post_init__(self):
+        bad = ([n for n, v in self.lr.items() if not (math.isfinite(v) and v > 0)]
+               + [n for n, v in self.init.items() if not (math.isfinite(v) and v >= 0)])
+        if bad:
+            raise ValueError(f"base constants of {sorted(bad)}: an lr is positive, an init std nonnegative, both "
+                             "finite")
+
+    @classmethod
+    def of(cls, traced, lr: float) -> "BaseConstants":
+        """The executed base build's: the run's base ``lr`` for every traced parameter (multipliers 1) and its traced
+        init std (`Traced.base_init`; a constant's 0, a rescaled one's undeclared)."""
+        init = {name: value if kind == "normal" else 0.0 for name, (kind, value) in traced.base_init.items()
+                if kind in ("normal", "const")}
+        return cls(dict.fromkeys(init, lr), init)
 
 
 def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple[Crossover, ...], str | None]:
@@ -307,13 +324,17 @@ def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple
     alone (a rescaling, not every change), whose relative change is its term, made by a sign read whose certified law
     (`laws`) reads its fan-in along the axis, its own coherent step at the term's exponent (mu - sigma + k/2). From the
     base constants, u's own step's R^2 = (lr / std)^2 r (C f + V) (`SignAction`), each term at its least end of P_eff's
-    interval, grows along the axis; the cap meets it at R = 1, a rotation (`crossover.rotation_ratio`; an upper bound,
+    interval, grows along the axis; the cap meets it at R = 1, a rotation (`crossover.rotation_ratio`; advisory,
     `SATURATION_OWN_STEP`; exact in the law's double-precision constants). Past step one it stays unlocated."""
     op = next(o for o in d.graph.ops if o.output.name == c.tensor)
     kinds = primitives.of(op).invariance(op, frozenset(), [frozenset()] * len(op.inputs))
     read = [t for t, kind in zip(op.inputs, kinds) if SCALE in kind and ANY not in kind]
     if len(read) != 1:
         return (c,), "its op reads no single input by its direction alone"
+    if primitives.of(op).cap_slope(op, Fraction(0)) is None:
+        return (c,), "its cap is no chord (`Primitive.cap_slope`: a floored divisor, or no slope law)"
+    if op.param is not None and base.init.get(op.param.name) != 0:
+        return (c,), f"its gain {op.param.name} is not declared uniform at the base build (init 0)"
     u, axis, gap = read[0].name, c.axis, c.dropped - c.leading
     if d.delta.get(u) is None or d.delta[u].get(axis) - d.forward[u].get(axis) != gap:
         return (c,), f"its term is not {u}'s relative change"
@@ -339,7 +360,7 @@ def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple
              BaseCount("incoherent R^2", f"{u}'s own incoherent step", Mono.of(**{axis: 2 * gap - k}), own))
     located = replace(c, kind="rotation", base=terms, constant=Fraction(1), unit=(), conservative=True,
                       under=tuple(dict.fromkeys(c.under + law.stated + (SATURATION_OWN_STEP,))), regime="step one")
-    return (replace(located, crossover=rotation_ratio(located, Fraction(1))), replace(c, regime="past step one")), None
+    return (replace(located, crossover=rotation_ratio(located)), replace(c, regime="past step one")), None
 
 
 def _hard(c: Crossover, law) -> bool:
@@ -445,7 +466,12 @@ def counted(d) -> dict[str, EffectivePositions]:
 
 def unlocated(c: Crossover, d) -> str | None:
     """Why a row measured across ``c`` has no exponent, where ``c`` is a read's step-one crossover that no declared
-    P_eff locates (`UNDECLARED`); else None."""
+    P_eff locates (`UNDECLARED`), or a saturation whose cap's slope is not bounded (`Crossover.slope`); else None."""
+    if c.claim == SATURATED and c.slope is None:
+        return (f"{c}: its cap's local slope is not bounded: " + (
+            "no parallel share is declared for its input's step (`Assumptions.parallel_share`)"
+            if d.assumptions.parallel_share is None
+            else "its op has no slope law for it (`Primitive.cap_slope`: a floored divisor, a flip probability)"))
     if UNDECLARED not in c.under:
         return None
     (param,) = {op.param.name for op in d.graph.ops if op.output.name == c.tensor and op.param is not None}
@@ -459,9 +485,10 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`),
     or along an axis it does not read (`_along`: P_eff not fixed there), has an undetermined step-one crossover,
     crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard
-    count's crossover stays. With ``base`` declared, each saturation is located at step one (`_saturation`), or
-    recorded there with why not. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose
-    fan-in grows along an axis with no crossover to read there (`_check`)."""
+    count's crossover stays. Each saturation is located at step one from ``base`` (`_saturation`, advisory), or
+    recorded there with why not (no ``base``: none declared). No scale, exponent or rule changes. Refused: as `_laws`,
+    a covered read whose fan-in grows along an axis with no crossover to read there (`_check`), and base constants of
+    a parameter the derivation lacks."""
     laws, missed = {}, {}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
         if why is None:
@@ -471,8 +498,11 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
         else:
             missed[op.output.name] = (law or SignAction, fan_in, why)
     hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
-    saturations = {} if base is None else {c: _saturation(d, c, laws, base) for cs in d.crossovers.values()
-                                           for c in cs if c.claim == SATURATED}
+    if base is not None and (unknown := sorted((base.lr.keys() | base.init.keys()) - d.params.keys())):
+        raise ValueError(f"base constants of {unknown}: no such parameter in the derivation")
+    saturations = {c: ((c,), "no base constants are declared (`BaseConstants`)") if base is None
+                   else _saturation(d, c, laws, base) for cs in d.crossovers.values() for c in cs
+                   if c.claim == SATURATED}
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
         f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
         f"{c.tensor}: saturation unlocated: {why}" for c, (_, why) in saturations.items() if why]

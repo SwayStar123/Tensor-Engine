@@ -16,6 +16,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
+from ..crossover import chord_slope
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -294,6 +295,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
+
+    def cap_slope(self, op, share):
+        # its cap is the direction's full turn: the chord law, where its divisor is the input's length (no floor)
+        return None if op.attrs["eps"] or op.attrs.get("default_eps") else chord_slope(share)
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones

@@ -701,9 +701,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Saturation locations' open ends** (findings 2026-12-04): a lower bound on n* (the upstream change's size) to
-  decide the side below; locations behind a pool or a route (V4.1 `c_norm`, K3 `moe.norm`, routes); register the
-  release models' tuned base lr / init so the gate declares them; derive the trained lag past step 10.
+- **Saturated changes stay undetermined** (findings 2026-12-04): a certified parallel-share bound for a sign step's
+  input (none is width-uniform from u . g = 0 alone) and a noncancellation certificate for a location would let the
+  gate decide the V4.1 / K3 rows; their norms also need eps-free chord laws (a floored divisor's cap slope); routes'
+  flip probabilities have no slope law; the trained lag past step 10 is underived.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate

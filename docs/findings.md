@@ -701,8 +701,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A saturation is located from declared base constants, an upper bound on n*](findings_log.md#2026-12-04--a-saturation-is-located-from-declared-base-constants-an-upper-bound-on-n)
-- [A capped change is gated between its capped and uncapped exponents across its saturation](findings_log.md#2026-12-04--a-capped-change-is-gated-between-its-capped-and-uncapped-exponents-across-its-saturation)
+- [A saturation's location from declared base constants is advisory](findings_log.md#2026-12-04--a-saturations-location-from-declared-base-constants-is-advisory)
+- [A capped change is gated only where its cap's slope is bounded](findings_log.md#2026-12-04--a-capped-change-is-gated-only-where-its-caps-slope-is-bounded)
 - [A Sinkhorn premise is checked on the stream values it places, not its logits alone](findings_log.md#2026-12-02--a-sinkhorn-premise-is-checked-on-the-stream-values-it-places-not-its-logits-alone)
 - [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
 - [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)
