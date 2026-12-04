@@ -1177,9 +1177,9 @@ def _two_branch_concat() -> Graph:
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_each_part_s_rendered_rule_states_the_concat_part_energy_its_slice_reads(optimizer):
-    """Each branch's backward slice is read attained (`CONCAT_PART_ENERGY`), so both branches' rendered rules state it,
-    on the slice path (equal parts) and for the scatter's attained part (W_h beside a fixed part); the head, which
-    reads no slice, does not."""
+    """Each attained part's scatter read rests on its energy (`CONCAT_PART_ENERGY`), so its parameters' rendered rules
+    state it: both of two equal trained branches, and W_h beside a fixed part; the head, which reads no part, does
+    not."""
     for graph, parts in ((_two_branch_concat(), ("W_a", "W_b")), (_concat_graph({}, None), ("W_h",))):
         d = derive_for(graph, optimizer, init_independent_of=("depth",))
         rules = parameterize(d, optimizer)

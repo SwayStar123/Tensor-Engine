@@ -283,6 +283,21 @@ def test_selection_forward_and_delta_read_whole_tensor_energy(table):
             assert gain / base_gain == pytest.approx(read.value({"width": n / 4}))
 
 
+def test_a_selection_reading_reaches_a_branch_joined_after_it():
+    """W_b's gradient reads the selection's value through the product it joins: the reading's premise is on W_b's
+    rule as on W_in's and W_out's, though W_b is neither upstream of the selection nor a reader of it."""
+    g = Graph(seq=Mono.of(width=1))
+    d, h = g.dim("d", base_size=4), g.dim("h", width=1)
+    x, z = (g.input(name, d, encoding="dense") for name in ("x", "z"))
+    z.layout = ("batch", 2, d)
+    picked = g.slice(g.linear(x, h, "W_in"), (h,), "picked", position_index=(1, [0, 1]))
+    g.loss(g.linear(g.mul(picked, g.linear(z, h, "W_b"), "joined"), g.dim("out", base_size=4), "W_out"))
+    derived = derive_for(g, SGD)
+    assert SELECTION_ENERGY in derived.stated
+    rendered = parameterize(derived, SGD)
+    assert {name for name in rendered if SELECTION_ENERGY in rendered[name].assumes} == {"W_in", "W_b", "W_out"}
+
+
 def _assert_selection_rms_undetermined(graph, op):
     a = Assumptions()
     ctx = SimpleNamespace(assumptions=a)
@@ -327,6 +342,8 @@ def test_a_position_slice_empty_only_at_small_extents_derives_and_the_executor_r
             continue
         with pytest.raises(ValueError, match="keeps no entries at the build's extent"):
             GraphModel(graph, None, {}, shape)
+    with pytest.raises(ValueError, match="keeps no entries at the build's extent 1"):   # none given: the unit one
+        GraphModel(graph, None, {}, Shape({"d": 3}, {}, {}))
     selection = effective_selection(op)
     assert selection is not None and selection.input == selection.output == Mono.of(width=1) + d.size
     assert selection.may_empty
@@ -335,7 +352,8 @@ def test_a_position_slice_empty_only_at_small_extents_derives_and_the_executor_r
     with pytest.raises(DerivationError, match="keeps no entries at the base build"):
         _trained_slice(index, small)                        # refused as the graph is built
     derived = derive_for(_trained_slice(index, None), SGD, init_independent_of=("depth",))
-    assert all(NONEMPTY_SELECTION in derived.param_stated[name] for name in ("W_in", "W_out"))
+    rendered = parameterize(derived, SGD)
+    assert all(NONEMPTY_SELECTION in rendered[name].assumes for name in ("W_in", "W_out"))
     empty = Graph(seq=Mono.of(width=1))
     e = empty.dim("d", base_size=3)
     never = empty.slice(empty.input("x", e, encoding="dense"), (e,), "never", position_index=(1, slice(3, 2))).producer

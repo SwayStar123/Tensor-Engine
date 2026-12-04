@@ -358,11 +358,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def premise_reach(self, op, graph):
         # the selection's backward reaches the parameters upstream, its value every coefficient downstream
-        reached = [op.output]
-        for o in graph.ops:
-            if any(t in reached for t in o.inputs):
-                reached.append(o.output)
-        return tuple(reached)
+        return tuple(graph.downstream_tensors([op.output]))
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
