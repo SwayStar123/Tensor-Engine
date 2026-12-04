@@ -3,16 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — A capped change is gated only where its cap's slope is bounded
+## 2026-12-04 — A norm over a fixed head reading a CLT-small input is crossed at its saturation, not failed
 
-DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` (engine 0, measured +0.45): a norm
-over a fixed 16-wide head reads an n^-1/2 input a step moves by Θ(1), so its change grows as n^1/2 until its cap binds
-(`crossover.SATURATED`). [capped, uncapped] is no band: a step against the input turns the direction faster than its
-relative change grows. The slope's supremum over a share up to ρ held across sizes (`crossover.chord_slope`, 1
-transverse) bounds it, so a moved row is gated only under a declared `Assumptions.parallel_share`, on an eps-free norm
-whose input only gradient-linear steps move, its caps read jointly; else undetermined. All of V4.1's and K3's are
-(eps > 0, routes, Adam). A sign step is not transverse even at batch 1, so no share is derived for it. A branch no cap
-reaches that departs inside the band passes unseen.
+DeepSeek-V4.1's width gate failed `step` / `decay` from `enc.0.attn.body.wkv.weight` on (engine 0, measured +0.45).
+An RMSNorm over a fixed 16-wide head behind a fan_in^-1 projection reads an input of n^-1/2 that a step moves by Θ(1):
+its output change grows as n^1/2 until the relative change reaches 1, past n* = σ0² m2 / (c² η0² m1²) (c: the sign
+step's coherence; slope (1 + √(1 + ρ)) / (4 (1 + ρ)), ρ = n / n*; derived twice independently), where the norm's
+cap (`rulelang.Saturate`) holds. The cap is the right limit, so a capped change now records an unlocated crossover
+(`crossover.SATURATED`): rows on it are crossed, never failed (`tests/test_saturated_change.py`). Trained regime
+(`experiments/saturated_transient`, 4 seeds, widths 32 .. 2048), measured / predicted slope: lr 1e-2 +0.40/+0.39
+(step 1), +0.07/+0.06 (10), -0.09/-0.03 (30); lr 1e-3 +0.49/+0.49 (1), +0.31/+0.16 (30), -0.25/-0.00 (100). The
+transient lasts until the summed steps outgrow the init, t* ~ √(n*/n) ∝ 1/η0. Same cause: V4.1 `kv_norm`, `c_norm`,
+`kv_global_norm` and routes; K3 MLA `kv_norm`, LatentMoE `moe.norm` and routes.
+
+The projection's n^-1 init is not the cause, so changing it does not remove the transient. The engine picks n^-1
+because the init W meets the stream's coherent change Δh ('readout coherence'). Where the input does not move with W
+(data, a frozen map), it already picks init n^-1/2 at the same lr n^-1 and records no saturation
+(`tests/test_saturated_change.py`). Relative to |u|, WΔh grows as √n whatever W's scale. One Adam sign step on a
+hand-built V4.1-like proxy at μP exponents (`experiments/saturated_head_turn`, 6 seeds, widths 64 .. 2048), endpoint
+slope of R = |Δu| / |u|:
+
+| projection init | wkv steps | stream steps | all |
+|---|---|---|---|
+| n^-1 (the engine's rule) | +0.49 | +0.50 | +0.50 |
+| n^-1/2 | -0.01 | +0.50 | +0.44 |
+
+Under n^-1/2 the head still saturates, and wkv's own share of the turn falls as n^-1/2. Coefficients are unchanged
+(P417 open).
 
 ## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
 

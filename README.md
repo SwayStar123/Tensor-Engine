@@ -538,6 +538,16 @@ prediction (side of h, lr drift, delivered step, onsets; intervals for a bracket
 shown as advisory);
 `finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an optimum.
 
+### Saturated changes (a limitation)
+
+A change read at its cap (a norm over a fixed-size head behind a wide projection, a route's flip share) holds its
+capped exponent only past an unlocated meeting width n_c ∝ 1/η² (`crossover.SATURATED`). Below it the first turn
+grows as √n; past it the turn is Θ(1) at any base lr. So the base lr does not control that turn at large width, and
+first-step transfer across n_c is not guaranteed. The growth rests on dense feedback: the input's change aligned with
+the gradient through the map that reads it. That alignment is stated where the engine reads it ('readout coherence'),
+not derived. Rows resting on a saturation are undetermined, never failed or passed. Whether hyperparameters transfer
+through the first ~100 steps across it is open.
+
 ## Ablation-transfer demos (pending)
 
 Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor

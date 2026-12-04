@@ -701,7 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A capped change is gated only where its cap's slope is bounded](findings_log.md#2026-12-04--a-capped-change-is-gated-only-where-its-caps-slope-is-bounded)
+- [A norm over a fixed head reading a CLT-small input is crossed at its saturation, not failed](findings_log.md#2026-12-04--a-norm-over-a-fixed-head-reading-a-clt-small-input-is-crossed-at-its-saturation-not-failed)
 - [A Sinkhorn premise is checked on the stream values it places, not its logits alone](findings_log.md#2026-12-02--a-sinkhorn-premise-is-checked-on-the-stream-values-it-places-not-its-logits-alone)
 - [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
 - [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)

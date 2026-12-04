@@ -409,7 +409,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     (use,) = [op.output.name for op in param_uses(derivation.graph, "fc2.weight")]
     real = validate.bounds
     monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UPPER, "planted")})
-    m, bound, *_ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None, executed=UNRUN)
+    m, bound, _ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None, executed=UNRUN)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
 

@@ -704,7 +704,7 @@ class Graph:
             pending.extend(op.inputs)
 
     @staticmethod
-    def upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
+    def _upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
         parameters = {op.param.name for op in Graph.upstream_ops(inputs)
                       if op.param is not None and op.param.trainable}
         return tuple(sorted(parameters))
