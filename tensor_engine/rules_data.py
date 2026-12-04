@@ -28,7 +28,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 33
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -375,7 +375,7 @@ def _crossover(c: Crossover) -> dict:
             "power": c.power, "constant": None if c.constant is None else _rational_data(c.constant),
             "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span], "slope": c.slope}
+            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -393,7 +393,7 @@ def _load_crossover(c) -> Crossover:
         None if c["constant"] is None else _load_rational_data(c["constant"], "crossovers.constant"), tuple(c["unit"]),
         c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
-        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]), c["slope"])
+        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
 
 
 def _reading(item: Reading) -> dict:

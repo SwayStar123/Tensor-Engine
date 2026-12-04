@@ -16,7 +16,7 @@ from torch.utils.checkpoint import checkpoint
 from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
                            finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, DataLaw
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
@@ -26,10 +26,10 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import Dim, IdMap, Reduction
+from tensor_engine.graph import Reduction
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
@@ -821,40 +821,16 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
-def _counted_reads(conflicting: bool) -> dict:
-    """`finite_width.counted` on `tests.test_finite_width.head`, with ``conflicting``: W1's hard sign crossover
-    repeated at another use count (one read, two counts)."""
-    from tests.test_finite_width import head
-    d = derive_for(head(), ADAM)
-    if conflicting:
-        key, c = next((k, c) for k, cs in d.crossovers.items() for c in cs
-                      if c.tensor == "W1" and finite_width._hard(c, finite_width.SignAction))
-        other = replace(c, base=tuple(replace(b, base=b.base + 1) if b.input == finite_width.SignAction.reads else b
-                                      for b in c.base))
-        d = replace(d, crossovers={**d.crossovers, key: (*d.crossovers[key], other)})
+def _counted_reads(exposures: tuple | None) -> dict:
+    """A traced MoE's counted reads (`finite_width.counted`) with its down experts' uses at ``exposures`` (None: its
+    own)."""
+    from tests.test_frontend_moe import _trace
+    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
+    if exposures is not None:
+        result = d.params["down"]
+        routed = tuple(Share(None, Fraction(e)) for e in exposures)
+        d = replace(d, params={**d.params, "down": replace(result, geometry=replace(result.geometry, routed=routed))})
     return finite_width.counted(d)
-
-
-def _distinct_reads(vocab: int, mapped: bool = False) -> dict:
-    """`counted` with distinct ids per step declared for a lookup of ``vocab`` ids read at 128 uses per step
-    (``mapped``: rows computed from twice as many tokens modulo ``vocab``, `graph.IdMap`)."""
-    g = Graph()
-    rows = g.dim("vocab", base_size=vocab)
-    ids = g.input("ids", rows)
-    if mapped:
-        ids.ids = IdMap(Dim("tokens", Mono(), 2 * vocab), Mono(), 0, vocab, 128, False, torch.int64,
-                        ((2 * vocab, vocab),), ((None, lambda t: t % vocab),))
-    e = g.linear(ids, g.dim("d", width=1, base_size=32), "embed", base_uses=128)
-    g.loss(g.linear(g.norm(e, "ln"), g.dim("out", base_size=10), "head", base_uses=128))
-    return finite_width.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True))
-
-
-def _two_lookups(named: str | None, concentrated: tuple[str, ...] = ()) -> dict:
-    """`counted` on `tests.test_finite_width.two_lookups` (one input each) at a uniform token law over 256 ids for the
-    tensor ``named``, Gram concentration declared for the reads ``concentrated``."""
-    from tests.test_finite_width import two_lookups
-    law = DataLaw(tokens=(1 / 256,) * 256, tokens_of=named, concentrated=concentrated)
-    return finite_width.counted(derive_for(two_lookups(False), ADAM), law)
 
 
 def _unlocated(positions) -> str | None:
@@ -868,15 +844,8 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
-                # faults: one read's hard crossovers at two use counts (one read, one P_eff); a token law naming no
-                # input, a tensor the graph lacks or a produced tensor (W_a: binds no lookup), a Gram concentration
-                # declared for no read, a lookup read (W_a) or a read left uncounted (embed_a); clean: their own, a
-                # law naming its one-hot input
-                "tensor_engine.finite_width:counted": (
-                    *guards(_counted_reads, (False,), [(True,)], DerivationError),
-                    *guards(_distinct_reads, (256,), [(64,), (256, True)], DerivationError),  # 128 of 64; mapped
-                    *guards(_two_lookups, ("ids_a",), [(None,), ("ids_c",), ("W_a",), ("ids_a", ("no_read",)),
-                                                      ("ids_a", ("W_a",)), ("ids_a", ("embed_a",))], DerivationError)),
+                # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
+                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),

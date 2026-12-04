@@ -441,22 +441,19 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def forward_zero(self, op, z, pz):
         if not self.divisor_nonzero(op, z):
             return False
-        return self.zero_where_finite(op) or z[0] or bool(pz)
-
-    def zero_where_finite(self, op):
-        return _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
+        return _centred_single(op) or z[0] or bool(pz) or op.attrs.get("constant_gain", 1.0) == 0
 
     def backward_zero(self, op, z, pz):
         # dx: the gains times a Jacobian nonzero at 0; the gain's gradient: the normalised input times the fixed gain
         if not self.divisor_nonzero(op, z):
             return [False], (False if op.param is not None else None)
-        fixed_zero = self.zero_where_finite(op)
+        fixed_zero = _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0
         return [bool(pz) or fixed_zero], ((z[0] or fixed_zero) if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
-        if self.zero_where_finite(op):     # constant 0
+        if _centred_single(op) or op.attrs.get("constant_gain", 1.0) == 0:     # constant 0
             return False
         if op.param is None:                # a fixed map of its input
             return d[0]

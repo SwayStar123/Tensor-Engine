@@ -158,8 +158,6 @@ def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch
     """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law below every id-encoded input's size,
     standard normal dense inputs (`reference.limit_data`'s), targets from the targets' law over the smallest loss
     input's classes (`_sizes`)."""
-    if data.distinct:
-        raise ValueError("DataLaw.distinct: the probe draws i.i.d. ids; distinct ids are not supported here")
     inputs = [t for t in graph.tensors.values() if t.producer is None]
 
     def draw(law, size: int, what: str) -> torch.Tensor:

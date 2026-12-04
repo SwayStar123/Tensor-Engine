@@ -68,8 +68,7 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`); ``slope``: whether its terms' law gives the local slope near it
-    (`min_ratio`; False: a law whose count moves with the ratio certifies only the crossing)."""
+    before which are crossed (`crossed_by`)."""
     tensor: str
     quantity: str
     axis: str
@@ -87,7 +86,6 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
-    slope: bool = True
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -105,8 +103,6 @@ class Crossover:
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
                                  "undetermined), with a constant where determined, conservative unless exact")
-        if not self.slope and self.span is None:
-            raise ValueError(f"{self.tensor} {self.quantity}: only a law's step-one crossover leaves its slope open")
 
     @property
     def exact(self) -> bool:
@@ -115,10 +111,10 @@ class Crossover:
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
-        one" crossover step 1's, a "past step one" one later ones (its L the stationary one, which bounds steps 2 to k
-        where the partial L_t lies between L(1) and it). A change through k > 1 includes step 1, whose meeting can lie
-        past the past-step-one one's where P_eff exceeds the hard count's (a gate on a change through k reads both);
-        a law fit reads only those applying at k."""
+        one" crossover step 1's only (a law's included: later steps may dominate or cancel step one's update, so for a
+        change through them it is advisory), a "past step one" one later ones (its L the stationary one, which bounds
+        steps 2 to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing
+        the past-step-one one is the more conservative of)."""
         if step < 1:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
@@ -136,11 +132,9 @@ class Crossover:
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
-        (None: the crossover or its slope, `slope`, is unknown): 0 for a "below" one (it bounds the ratio from above,
-        `max_ratio`) or a gap within ``tolerance``; the crossover itself for alternatives (a max or min: past it the
-        leading term is all of it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
-        if not self.slope:
-            return None
+        (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
+        within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
+        it). A scaled ratio is a conservative bound (`_scaled`), not exact."""
         gap, tolerance = self.leading - self.dropped, Fraction(tolerance)
         if self.holds == "below" or abs(gap) <= tolerance:
             return 0.0
@@ -200,8 +194,6 @@ class Crossover:
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
         if self.crossover is None:
             at = "unknown"
-        elif self.crossover == math.inf and self.span is not None:
-            at = "no certified ratio (its after side open)"
         elif self.crossover == math.inf:
             at = f"inf (past the float range) times the base {self.axis}"
         elif not self.unit or self.crossover == 0:
@@ -214,9 +206,7 @@ class Crossover:
             under = ", ".join(a.name for a in self.under)
             low, high = self.span
             kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
-                    if self.crossover is None else f"; before below {low:.4g}x under {under}" if high == math.inf
-                    else f"; between {low:.4g}x and {high:.4g}x under {under}")
-            kind += "" if self.slope else "; its slope open"
+                    if self.crossover is None else f"; between {low:.4g}x and {high:.4g}x under {under}")
         elif self.kind != "identity":
             kind = f"; its terms are {self.kind}"
         else:

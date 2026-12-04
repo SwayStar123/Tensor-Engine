@@ -3,8 +3,8 @@ parameter (its coverage reads take ~25 min), each on the run's one width conform
 on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they
 assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
 the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why
-(`_gate`, `Cell.lost`; a planted miss shows the gate fires). The routed down-projections' lr meeting rests on cotangent
-isotropy, which structure does not establish: their rows stay undetermined, the isotropic scenario reported only."""
+(`_gate`, `Cell.lost`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
+from the run past its meeting, where its derived P_eff decides the branch."""
 import dataclasses
 import functools
 import math
@@ -13,8 +13,9 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, finite_width
+from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
-from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS
+from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.effective_positions import declared as declared_positions
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
@@ -27,37 +28,28 @@ LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 # the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
 MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
+# what the dense reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and depth
+# do not establish
+PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
+            "which the replica does not establish")
 
 
 @functools.cache
-def _meetings(scenario: bool = False) -> tuple[float | None, tuple | None, str]:
-    """The width ratio past every sign read's meeting (`finite_width.report` of `finite_width.counted`'s laws; with
-    ``scenario`` their `EffectivePositions.conditional` ones, reported only), the ratios from it and the premises the
-    meetings rest on (None, None: a meeting with no upper end, undecided, or no read with a crossover)."""
+def _meetings() -> tuple[float, tuple]:
+    """The width ratio past every sign read's declared meeting (`finite_width.report`), and the ratios from it."""
     traced, derivation, _ = derived()
-    laws = {name: (law.conditional or law) if scenario else law
-            for name, law in finite_width.counted(derivation).items()}
-    reads = [r for r in finite_width.report(derivation, ADAM, laws, "width", DEFAULT_RATIOS, damping=0.0)
-             if r.crossover is not None]
-    premises = ", ".join(dict.fromkeys(s.name for r in reads for s in r.law.positions.stated))
-    ends = [r.crossover[1] for r in reads]
-    if not ends or not all(map(math.isfinite, ends)):
-        return None, None, premises
-    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends)), premises
+    ends = [r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
+                                                        DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
+    assert ends and all(map(math.isfinite, ends)), ends
+    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends))
 
 
 def _past_every_meeting(result) -> str:
     """The width ratios that would sit past every sign read's meeting against the run's, for a coverage-lost reason."""
-    at, needed, premises = _meetings()
+    at, needed = _meetings()
     measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
-    if at is None:
-        if_at, if_needed, if_premises = _meetings(scenario=True)
-        scenario = "has no upper end either" if if_at is None else (
-            f"places every meeting by width ratio {if_at:.3g}, past it {if_needed}")
-        return (f"the run measures width ratios {measured}; a read's meeting has no upper end (undecided: "
-                f"{premises}); its conditional scenario ({if_premises}; reported, deciding nothing) {scenario}")
     return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
-            f"{needed}, beyond {MEMORY_CAP}; resting on {premises}")
+            f"{needed}, beyond {MEMORY_CAP}; {PREMISES}")
 
 
 def _gate(name: str, cells, result) -> list[str]:
@@ -165,9 +157,13 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
     cells = coverage(declared(), {name: rules[name]}, result, ("width",))
     problems = _gate(name, cells, result)
     assert not problems, "\n".join(problems)
-    if name in W_DOWN:     # its lr's meeting rests on cotangent isotropy, not established: no verdict, no sweep past it
-        (update,) = (c for c in result["width"] if isinstance(c, Check) and (c.quantity, c.name) == ("update", name))
-        assert update.undetermined is not None and not result.past, update
+    if name in W_DOWN:     # measured past its meeting, on the asymptotic branch its derived P_eff decides
+        reason = cells[name]["lr"]["width"].reason
+        assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
+        (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
+                     ("update", name))
+        assert update.undetermined is None and math.isfinite(update.engine), update     # a decided numerical check
+        assert {BALANCED_EXPOSURE, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(update.stated), update.stated
 
 
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):
@@ -206,25 +202,16 @@ def test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch():
 
 
 
-def test_the_derived_p_eff_leaves_the_routed_down_projections_meeting_undecided():
-    """The routed down-projections' P_eff from the replica's counts and structure alone (`tests.coverage_replica.
-    declared`) is a routed member's correlated interval with no upper end: no width ratio is past their lr's meeting
-    (`finite_width.past`) and no branch is decided (`finite_width.branch`), so their release rows stay undetermined.
-    Their isotropic scenario appears only in the coverage-lost diagnostic: no assertion here rests on its value."""
-    from types import SimpleNamespace
-    _, derivation, rules = derived()
+def test_the_derived_p_eff_puts_the_width_sweep_across_the_routed_down_projections_crossover():
+    """The routed down-projections' P_eff from the replica's own counts (`tests.coverage_replica.declared`) places
+    their sign-coherence meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures
+    past it, from the first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
+    from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios
+    traced, _, rules = derived()
     held = {"depth": 2, "experts": 1, "granularity": 1}
-    counted = finite_width.counted(derivation)
-    unbounded = {name for name, law in counted.items() if law.span == (0.0, 1.0)}
-    reads = {op.output.name for op in derivation.graph.ops if op.param is not None and op.param.name in W_DOWN}
-    assert reads and reads <= unbounded
-    assert all(ISOTROPIC_COTANGENTS in counted[name].conditional.stated for name in unbounded)
     for name in W_DOWN:
-        what, lr = f"{name}.lr", rules[name].lr
-        assert finite_width.past(declared(), name, lr, {"width": 1, **held}, "width", what) is None
-        chosen, why = finite_width.branch(declared(), name, lr, {"width": DEFAULT_RATIOS[-1], **held}, "width", what)
-        assert chosen is None and "undetermined" in why, why
-    assert _meetings()[:2] == (None, None)
-    diagnostic = _past_every_meeting(SimpleNamespace(ratios={"width": 1}, past={}))
-    _, scenario = diagnostic.partition("conditional scenario")[::2]
-    assert ISOTROPIC_COTANGENTS.name in scenario, diagnostic
+        at = finite_width.past(declared(), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
+        assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
+        beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
+        assert finite_width.branch(declared(), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
+                                   f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None

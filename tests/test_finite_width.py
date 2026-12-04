@@ -11,11 +11,11 @@ from scipy import integrate
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import finite_width as fw
+from tensor_engine import provenance
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import (SIGN_LAW, EffectivePositions, collisions, declared, from_kernels,
-                                             gaussian)
+from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.update_norms import Clipped, UnitRMS
@@ -115,12 +115,14 @@ def test_a_damped_first_adam_step_reads_p300_10():
 
 
 def head(base_uses=200, **counts):
-    """features (width, base 32) -> W1 -> d (width, base 64) -> head -> vocab (fixed 50), ``base_uses`` uses per step
-    (``counts``: their scale, `Graph.linear`'s ``uses`` / ``positions``)."""
+    """Two sign reads of dense graph inputs (where the sign law's premise is the data's, `finite_width._limit`): W1
+    reads x (features: width, base 32), head reads y (d: width, base 48), both into vocab (fixed 50), summed into the
+    loss, ``base_uses`` uses per step (``counts``: their scale, `Graph.linear`'s ``uses`` / ``positions``)."""
     g = Graph()
-    features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
-    h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=base_uses, **counts)
-    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=base_uses, **counts))
+    features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=48)
+    vocab = g.dim("vocab", base_size=50)
+    w1 = g.linear(g.input("x", features, encoding="dense"), vocab, "W1", base_uses=base_uses, **counts)
+    g.loss(g.add(w1, g.linear(g.input("y", d, encoding="dense"), vocab, "head", base_uses=base_uses, **counts)))
     return g
 
 
@@ -179,7 +181,7 @@ def test_declaring_p_eff_moves_the_sign_crossovers_to_the_meeting_and_no_rule():
     new = {c for found in read.crossovers.values() for c in found}
     assert {c for c in old if c.claim != SIGN_UPDATE_COHERENCE.name} == {c for c in new if not c.exact
                                                                         and c.regime == "any"}
-    for tensor, fan_in in (("W1", 32), ("head", 64)):
+    for tensor, fan_in in (("W1", 32), ("head", 48)):
         (hard,) = (c for c in old if (c.claim, c.tensor) == (SIGN_UPDATE_COHERENCE.name, tensor))
         (first,) = (c for c in new if c.exact and c.tensor == tensor)
         (later,) = (c for c in new if not c.exact and (c.claim, c.tensor) == (hard.claim, tensor))
@@ -224,7 +226,7 @@ def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
     crossing is advisory (later updates may dominate or cancel it): the hard count's reading stays, as undeclared."""
     d = derive_for(head(), ADAM)
     read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
-    onset = max(fw.SignAction(declared(40.0, "x")).onsets(0.25).slope / fan_in for fan_in in (32, 64))
+    onset = max(fw.SignAction(declared(40.0, "x")).onsets(0.25).slope / fan_in for fan_in in (32, 48))
     assert onset > 1
     before = read.crossed_along("width", (1, 2 * onset), step=1, tolerance=0.25)
     assert set(before) == {key for key, found in read.crossovers.items() if any(c.exact for c in found)}
@@ -261,7 +263,7 @@ def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
     ratios = (1, 2, 4, 10 ** 6, 2 * 10 ** 6)
     reads = {r.param: r for r in fw.report(d, ADAM, p, "width", ratios, tolerance=0.05, **SIGN)}
     assert set(reads) == {"W1", "head"}
-    for name, fan_in in (("W1", 32), ("head", 64)):
+    for name, fan_in in (("W1", 32), ("head", 48)):
         r = reads[name]
         assert (r.tensor, r.axis, r.base_fan_in, r.law, r.undetermined) == (name, "width", fan_in, a, None)
         assert r.crossover == pytest.approx((h / fan_in,) * 2) and r.onsets == (a.onsets(0.05),) * 2
@@ -324,9 +326,9 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
 def test_a_sign_read_of_unknown_fan_in_is_undetermined():
     """A fan-in with no base size: the read keeps no hard-count crossover at step one; both functions say why."""
     g = Graph()
-    features, d = g.dim("features", width=1), g.dim("d", width=1, base_size=64)
-    h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=200)
-    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=200))
+    features, d, vocab = g.dim("features", width=1), g.dim("d", width=1, base_size=64), g.dim("vocab", base_size=50)
+    w1 = g.linear(g.input("x", features, encoding="dense"), vocab, "W1", base_uses=200)
+    g.loss(g.add(w1, g.linear(g.input("y", d, encoding="dense"), vocab, "head", base_uses=200)))
     derived = derive_for(g, ADAM)
     p = declared(40.0, "a test's declared P_eff")
     why = "crossover undetermined: its fan-in at the base build is unknown"
@@ -350,7 +352,8 @@ def test_an_uncertified_estimate_decides_nothing():
     poisson = collisions(8, 16, vocab=256, targets=[0.7, 0.2, 0.1])
     assert poisson.stated[-1].statement.startswith("approximation: Poisson") and poisson.error is not None
     assert fw.SignAction(poisson).meeting == pytest.approx(math.pi * poisson.value / 2 - 1)    # a reading, no decision
-    for q, d, tensor in ((kernel, derive_for(head(), ADAM), "W1"), (poisson, derive_for(scoped("raw"), ADAM), "W")):
+    for q, d, tensor in ((kernel, derive_for(head(), ADAM), "W1"), (replace(poisson, scope=None), derive_for(head(), ADAM),
+                                                                     "head")):
         assert not q.certified and q.bracket is None and q.span is None
         (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == tensor)
         assert r.law is None and not r.widths and "uncertified estimate" in r.undetermined
@@ -502,56 +505,42 @@ def dense():
     return release("llama dense", cpu=True)
 
 
-def test_the_release_dense_model_places_no_collision_meeting_at_a_finite_width():
-    """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): block 0's Q / K / V read their lookup through an
-    RMSNorm, so a certified collision P_eff covers them only as the width limit; every other sign read follows a
-    token-mixing op. Every read's step-one crossover is undetermined (crossed at every ratio), each recorded with why;
-    past step one the derivation's crossings; no rule moves; a per-read declared P_eff past a non-linear map (every
-    read here) places nothing (`effective_positions._curved`)."""
-    from tests.finite_width_measure import lookup_matrices
+def test_the_release_dense_model_reads_every_sign_read_as_the_width_limit():
+    """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): no sign read reads a dense graph input, so the sign
+    law's Gaussian premise is not shown at a finite width for any (`finite_width._limit`): even the collision P_eff of
+    block 0's lookup reads (exact, inside its certified bracket) is the width limit's. Every step-one crossover is
+    undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's crossings; no
+    rule moves."""
     r = dense()
-    graph = r.traced.graph
     p = collisions(8, 16, vocab=256)
+    lower, upper = p.bracket
+    assert lower <= p.inverse <= upper and p.error < 1e-8 * p.inverse and p.value < 8 * 16
     reads = fw.report(r.derivation, ADAM, p, "width", (1, 4, 16, 64), **SIGN)
-    params = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
-    lookups = set(lookup_matrices(graph))
-    assert len(lookups) == 3
-    assert all(x.law is None and not x.widths and str(x).endswith(x.undetermined) and x.undetermined.startswith(
-        "crossover undetermined: ") for x in reads)
-    assert {params[x.tensor] for x in reads if "Gaussian only in the width limit past" in x.undetermined} == lookups
-    assert all("token-mixing" in x.undetermined for x in reads if params[x.tensor] not in lookups)
+    assert reads and all(x.law is None and not x.widths and "is the width limit's" in x.undetermined
+                         and "not shown Gaussian with independent coordinates" in x.undetermined for x in reads)
     read = fw.declare(r.derivation, ADAM, p, **SIGN)
     assert parameterize(read, ADAM) == parameterize(r.derivation, ADAM)
     laws = [c for found in read.crossovers.values() for c in found if c.span is not None]
-    assert {c.tensor for c in laws} == {x.tensor for x in reads} and not any(c.exact for c in laws)
-    assert all(c.crossover is None and c.span == (0, math.inf) and "undetermined under" in str(c) for c in laws)
-    crossed = read.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25)
-    assert set(crossed) == {key for key, found in read.crossovers.items() if any(c.span is not None for c in found)}
+    assert {c.tensor for c in laws} == {x.tensor for x in reads}
+    assert all(not c.exact and c.crossover is None and c.span == (0, math.inf) for c in laws)
+    assert read.crossed_along("width", (64, 128), step=1, tolerance=0.25).keys() == {
+        key for key, found in read.crossovers.items() if any(c in laws for c in found)}
     assert read.crossed_along("width", (1, 4, 16), step=2, tolerance=0.25) == r.derivation.crossed_along(
         "width", (1, 4, 16), step=2, tolerance=0.25)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
     assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
-    assert r.derivation.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25) == {}
-    deep = next(x.tensor for x in reads if params[x.tensor] not in lookups)
-    by_read = fw.declare(r.derivation, ADAM, {deep: declared(60.0, "a test's per-read P_eff")}, **SIGN)
-    by_span = {c for found in by_read.crossovers.values() for c in found if c.span is not None}
-    assert {c.tensor for c in by_span} == {c.tensor for c in laws}
-    assert all(c.crossover is None and c.span == (0, math.inf) for c in by_span)
 
 
-SCOPES = ("raw", "norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
-          "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses", "copied heads",
-          "heads table")
+SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
+          "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses")
 
 
 def scoped(case: str):
-    """ids (one-hot, 256) -> embed -> ``case`` -> norm (not for "raw") -> W (width) -> head, 8 x 16 = 128 uses per step:
-    the collision law's premise holds for W on the raw table at every width, after a norm only as the width limit
-    (`effective_positions._limited`), not after an activation (odd: not Gaussian, `Primitive.law`; gelu: a mean),
+    """ids (one-hot, 256) -> embed -> ``case`` -> W (width) -> head, 8 x 16 = 128 uses per step: the collision law's
+    premise holds for W after a norm, not after an activation (odd: not Gaussian, `Primitive.law`; gelu: a mean),
     dropout (fresh masks), an added position embedding, a linear map (coordinates correlated across the fan), a lookup
     of 4-id segments, on a dense input, from a zero-initialised, pretrained or constant (a gain's) table, an id count
-    growing or unknown, unknown uses per step, for a head tied to the embedding, the lookup copied into 2 fixed heads
-    W reads at each, nor a table over 2 heads W reads at each (256 uses per step of 128 ids)."""
+    growing or unknown, unknown uses per step, nor for a head tied to the embedding."""
     g = Graph()
     sizes = {"growing vocab": {"base_size": 256, "width": 1}, "gain table": {"base_size": 256, "width": 1},
              "unknown vocab": {}}
@@ -560,8 +549,7 @@ def scoped(case: str):
     if case == "gain table":
         e = g.gain(ids, "embed", (vocab,))
     else:
-        e = ids if case == "dense" else g.linear(ids, (g.dim("h", base_size=2), d) if case == "heads table" else d,
-                                                 "embed", base_uses=128, zero_init=case == "zero table")
+        e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128, zero_init=case == "zero table")
     if case == "pretrained table":
         g.freeze("embed", pretrained=True)
     if case == "linear":
@@ -575,11 +563,8 @@ def scoped(case: str):
                               base_uses=128), "sum")
     elif case == "segments":
         e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
-    elif case == "copied heads":
-        e = g.expand(e, (g.dim("h", base_size=2), d), "copied", new=(0,))
-    h = g.linear(e if case == "raw" else g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
-                 **({} if case == "unknown uses" else {"base_uses": 128}),
-                 **({"over": (d,)} if case in ("copied heads", "heads table") else {}))
+    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
+                 **({} if case == "unknown uses" else {"base_uses": 128}))
     if case == "tied":
         g.loss(g.linear(g.norm(e, "ln_f"), vocab, "head", shared="embed", parameter_transpose=True, base_uses=128))
     else:
@@ -589,97 +574,69 @@ def scoped(case: str):
 
 @pytest.mark.parametrize("case", SCOPES)
 def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
-    """`EffectivePositions.misses` on synthetic graphs: each case's read is determined or undetermined with the reason
-    its structure gives."""
-    reads = {x.tensor: x for x in fw.report(derive_for(scoped(case), ADAM), ADAM, collisions(8, 16, vocab=256), "width",
-                                            (1, 4), **SIGN)}
-    reason = {"raw": None, "norm": "Gaussian only in the width limit past ln",
-              "tanh": "not Gaussian at init (`Primitive.law` gives 'steady')",
+    """`EffectivePositions.misses` on synthetic graphs: each case's read is covered or missed with the reason its
+    structure gives; `report` reads each as the width limit's, its input computed (`finite_width._limit`)."""
+    d = derive_for(scoped(case), ADAM)
+    p = collisions(8, 16, vocab=256)
+    reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN)}
+    reason = {"norm": None, "tanh": "not Gaussian at init (`Primitive.law` gives 'steady')",
               "gelu": "act is not an odd map", "dropout": "drop reads another position",
               "position": "sum is not an odd map", "segments": "reads 4 ids, not the 256",
               "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup",
               "linear": "W_up starts a new coordinate space", "zero table": "not a fresh i.i.d. draw",
               "pretrained table": "not a fresh i.i.d. draw", "gain table": "not a fresh i.i.d. draw",
               "growing vocab": "grows along an axis", "unknown vocab": "ids at the base build are unknown",
-              "unknown uses": "uses per step at the base build are unknown", "copied heads": "copied is not an odd map",
-              "heads table": "traced at 256 uses per step, not the T = 128"}[case]
+              "unknown uses": "uses per step at the base build are unknown"}[case]
     tensor = "head" if case == "tied" else "W"
-    if reason is None:
-        assert reads[tensor].undetermined is None and reads[tensor].law is not None
-    else:
-        assert reason in reads[tensor].undetermined and reads[tensor].law is None
+    (op,) = (o for o in d.graph.ops if o.output.name == tensor)
+    missed = p.misses(d.graph, op, provenance.zero_set(d))
+    assert missed is None if reason is None else reason in missed
+    assert "is the width limit's" in reads[tensor].undetermined and reads[tensor].law is None
 
 
 def test_a_table_zeroed_by_the_derivations_init_is_undetermined():
     """`derive`'s init override (`provenance.zero_set`) zeroes the table: the law is not read there."""
-    d = derive_for(scoped("raw"), ADAM, init={"embed": "zero"})
-    (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=256), "width", (1, 4), **SIGN) if x.tensor == "W")
-    assert "not a fresh i.i.d. draw" in read.undetermined and read.law is None
+    d = derive_for(scoped("norm"), ADAM, init={"embed": "zero"})
+    (op,) = (o for o in d.graph.ops if o.output.name == "W")
+    assert "not a fresh i.i.d. draw" in collisions(8, 16, vocab=256).misses(d.graph, op, provenance.zero_set(d))
 
 
 def test_the_collision_law_is_bound_to_its_trace_shape():
-    """A collision P_eff computed for another T or id count is refused for the read, with the shape to trace at."""
-    d = derive_for(scoped("raw"), ADAM)
-    (read,) = (x for x in fw.report(d, ADAM, collisions(4, 16, vocab=256), "width", (1,), **SIGN) if x.tensor == "W")
-    assert "traced at 128 uses per step, not the T = 64" in read.undetermined
-    (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=255), "width", (1,), **SIGN) if x.tensor == "W")
-    assert "reads 256 ids, not the 255" in read.undetermined
-    above = collisions(16, 16, vocab=256)            # T = 256 above the trace's 128: the shape, not the use bound
-    (read,) = (x for x in fw.report(d, ADAM, above, "width", (1,), **SIGN) if x.tensor == "W")
-    assert "traced at 128 uses per step, not the T = 256" in read.undetermined
-    first = {c for found in fw.declare(d, ADAM, above, **SIGN).crossovers.values() for c in found
-             if c.span is not None}
-    assert "W" in {c.tensor for c in first} and {c.crossover for c in first} == {None}
+    """A collision P_eff computed for another T or id count misses the read, with the shape to trace at."""
+    d = derive_for(scoped("norm"), ADAM)
+    (op,) = (o for o in d.graph.ops if o.output.name == "W")
+    init = provenance.zero_set(d)
+    assert "traced at 128 uses per step, not the T = 64" in collisions(4, 16, vocab=256).misses(d.graph, op, init)
+    assert "reads 256 ids, not the 255" in collisions(8, 16, vocab=255).misses(d.graph, op, init)
+    assert "traced at 128 uses per step, not the T = 256" in collisions(16, 16, vocab=256).misses(d.graph, op, init)
 
 
 def test_an_uncovered_read_does_not_refuse_the_declaration():
-    """A read the law does not cover (the head, past W's new space) is neither bound- nor crossover-checked, only
-    recorded; declared for itself, its one use per step records no crossover to read, so it is refused."""
+    """Reads the law does not cover (computed inputs, the width limit's) are neither bound- nor crossover-checked (the
+    head's one use per step records no crossover, unrefused), only recorded."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
     e = g.linear(g.input("ids", vocab), d, "embed", base_uses=128)
-    h = g.linear(e, g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=1))
     d_ = derive_for(g, ADAM)
-    p = collisions(8, 16, vocab=256)
+    p = declared(40.0, "a test's declared P_eff")
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
-    assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
+    assert all("is the width limit's" in reads[t].undetermined for t in ("W", "head"))
     (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
     assert f"head: {reads['head'].undetermined}" in record.statement
-    with pytest.raises(DerivationError, match="one use per step"):
-        fw.declare(d_, ADAM, {"head": declared(40.0, "a test's declared P_eff")}, **SIGN)
-
-
-@pytest.mark.parametrize("case", ["raw", "scale", "dropout", "rope", "tanh"])
-def test_a_declared_law_passes_only_a_fixed_linear_scalar_map(case):
-    """A dense Gaussian input read through ``case`` before W: a fixed multiplier keeps it Gaussian with independent
-    coordinates, so a declared P_eff places W's meeting; dropout (random masks), a rotation (pairs coordinates) and an
-    activation stop at the op (`effective_positions._curved`)."""
-    g = Graph()
-    d = g.dim("d", width=1, base_size=32)
-    x = g.input("x", d, encoding="dense")
-    maps = {"raw": lambda: x, "scale": lambda: g.scale(x, Mono(), "map", base_factor=2.0),
-            "dropout": lambda: g.dropout(x, name="map"), "rope": lambda: g.rope(x, "map", over=d),
-            "tanh": lambda: g.act(x, "tanh", "map")}
-    h = g.linear(maps[case](), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
-    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
-    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, declared(40.0, "a test's declared P_eff"),
-                                            "width", (1, 4), **SIGN)}
-    if case in ("raw", "scale"):
-        assert reads["W"].undetermined is None and reads["W"].widths
-    else:
-        assert "past map" in reads["W"].undetermined and not reads["W"].widths
 
 
 def test_a_parameter_with_several_reads_is_undetermined_by_both():
     """A matrix used twice (shared): its step sums both uses' gradients, whose joint law is not declared, so neither
-    use's step-one crossover, side nor drift is derived (`report`), nor installed (`declare`). The head reads A (A h):
-    not Gaussian given A h at a finite width (`effective_positions._curved`), undetermined too."""
+    use's step-one crossover, side nor drift is derived (`report`), nor installed (`declare`)."""
     g = Graph()
     features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
-    h = g.linear(g.input("x", features, encoding="dense"), d, "W_in", base_uses=200)
-    h = g.linear(g.linear(h, d, "A", base_uses=200), d, "B", shared="A", base_uses=200)
-    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=200))
+    vocab = g.dim("vocab", base_size=50)
+    h = g.linear(g.input("x", features, encoding="dense"), vocab, "W_in", base_uses=200)
+    a = g.linear(g.input("u", d, encoding="dense"), vocab, "A", base_uses=200)
+    b = g.linear(g.input("v", d, encoding="dense"), vocab, "B", shared="A", base_uses=200)
+    g.loss(g.add(g.add(h, a), b))
     d = derive_for(g, ADAM)
     p = declared(40.0, "a test's declared P_eff")
     reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 2), **SIGN)}
@@ -689,22 +646,21 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
     assert reads["W_in"].undetermined is None and reads["W_in"].widths
     laws = {c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in laws if c.exact} == {"W_in"}
-    assert {c.tensor for c in laws if c.crossover is None} == {"A", "B", "head"}
-    assert "Gaussian only in the width limit past B" in reads["head"].undetermined
+    assert {c.tensor for c in laws if c.crossover is None} == {"A", "B"}
 
 
 def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
-    """W's first use is covered, its second (past gelu) is not: W's step still sums both uses' gradients."""
+    """W's first use reads a dense graph input, its second (past gelu) is the width limit's: W's step still sums both
+    uses' gradients."""
     g = Graph()
-    vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
-    e = g.linear(g.input("ids", vocab), d, "embed", base_uses=128)
-    h1 = g.linear(e, d, "W", base_uses=128)
+    d = g.dim("d", width=1, base_size=32)
+    h1 = g.linear(g.input("x", d, encoding="dense"), d, "W", base_uses=128)
     h2 = g.linear(g.act(h1, "gelu", "act"), d, "W2", shared="W", base_uses=128)
     g.loss(g.linear(h2, g.dim("out", base_size=10), "head", base_uses=128))
-    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, collisions(8, 16, vocab=256), "width", (1, 4),
+    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, declared(40.0, "a test's"), "width", (1, 4),
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
-    assert "not an odd map" in reads["W2"].undetermined
+    assert "its input is computed (act)" in reads["W2"].undetermined
 
 
 def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
@@ -721,418 +677,53 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
     assert spans(unlocated) == {(0.0, math.inf)}
 
 
-UNIFORM_32 = (1 / 32,) * 32
-
-
-def test_counted_derives_each_reads_p_eff_from_its_structure():
-    """A traced MoE (`tests.test_frontend_moe`, ids uniform over 32, 8 tokens per step). The router, whose input is the
-    embedding's row, gets the exact collision count only under declared white cotangents and declared token and target
-    laws, else `ceiling`'s bracket at a declared token law ([1/T, 1] without one: `DataLaw()` declares none), the count
-    `conditional`. The experts (2 of 4) and the head, whose inputs read the ids through a route, get P_eff >= 1 only,
-    the interval up to `routed`'s count deciding under declared isotropy: isotropic cotangents, or, for the head (every
-    use: a fixed count), white ones at a declared uniform target law; the routed experts' cap also needs their energy
-    independent of their count, which white cotangents leave open. Past a non-linear map (down, head) the bound holds
-    only in the width limit (`effective_positions._curved`)."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling, routed
+def test_counted_reads_each_sign_reads_uses_per_step_at_its_exposure():
+    """A traced MoE (`tests.test_frontend_moe`): `counted` gives each sign read `routed` over the example's tokens per
+    step, at its member's k / N (the experts' 2 of 4) or 1 (the router and head, dense)."""
+    from tensor_engine.effective_positions import routed
     from tests.test_frontend_moe import TOKENS, _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     tokens = math.prod(TOKENS(None)[0].shape)
-    exact = collisions(1, tokens, vocab=32).inverse
-    upper = {"up": routed(tokens, 2 / 4).inverse, "down": routed(tokens, 2 / 4).inverse,
-             "head.weight": 1 / tokens}
-    full = DataLaw(tokens=UNIFORM_32, targets=UNIFORM_32, tokens_of="embed_ids")
-    for data in (None, DataLaw(), full):
-        for cotangents in (None, ISOTROPIC_COTANGENTS, WHITE_COTANGENTS):
-            found = fw.counted(d, data, cotangents)
-            assert set(found) == {"router.weight", *upper}
-            router = found.pop("router.weight")
-            if data is full and cotangents is WHITE_COTANGENTS:
-                assert router.certified and router.inverse == exact < 1 - 1e-9 and router.conditional is None
-            else:
-                bracket = ceiling(1, tokens, vocab=32).span if data is full else (1 / tokens, 1.0)
-                assert router.span == bracket and router.span[0] < exact < router.span[1]
-                assert router.conditional.certified and router.conditional.inverse == exact
-            for name, law in found.items():
-                assert not law.certified and law.stated[0].name == "correlated uses", name
-                white = cotangents is WHITE_COTANGENTS and data is full and name == "head.weight"
-                if (cotangents is ISOTROPIC_COTANGENTS or white) and name == "up":
-                    assert law.span == (upper[name], 1.0) and law.bounded and law.conditional is None
-                    assert ISOTROPIC_COTANGENTS in law.stated
-                elif cotangents is ISOTROPIC_COTANGENTS or white:            # past the expert's activation
-                    assert law.limit and law.span is None and law.bracket == (upper[name], 1.0)
-                    assert ISOTROPIC_COTANGENTS in law.stated
-                else:
-                    assert law.limit is (name != "up") and law.bracket == (0.0, 1.0) and not law.bounded
-                    assert law.conditional.span == (upper[name], 1.0)
+    expected = {"router.weight": 1.0, "up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}
+    assert {name: law.inverse for name, law in fw.counted(d).items()} == {
+        name: routed(tokens, q).inverse for name, q in expected.items()}
 
 
-def test_counted_reads_the_declared_token_law():
-    """The router's collision count at a declared Zipf token law is `collisions`' at that law (below the uniform's). A
-    token law of the wrong size is refused, and so is one naming no input (`DataLaw.tokens_of`); a named input without
-    a law, or a lookup of another input, gets no token law ([1/T, 1]); two tables of the named input share it. Filled
-    targets (`DataLaw.from_counts`) declare no target law; isotropy declared against a declared skewed one is
-    refused."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, WHITE_COTANGENTS, ceiling
-    from tests.test_frontend_moe import TOKENS, _trace
-    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
-    tokens = math.prod(TOKENS(None)[0].shape)
-    zipf = 1 / np.arange(1, 33)
-    data = DataLaw(tokens=tuple(float(p) for p in zipf / zipf.sum()), targets=UNIFORM_32, tokens_of="embed_ids")
-    router = fw.counted(d, data, WHITE_COTANGENTS)["router.weight"]
-    assert router.inverse == collisions(1, tokens, list(data.tokens)).inverse > collisions(1, tokens, vocab=32).inverse
-    with pytest.raises(DerivationError, match="DataLaw.tokens has 31 entries for the 32 ids"):
-        fw.counted(d, DataLaw(tokens=(1 / 31,) * 31, tokens_of="embed_ids"))
-    with pytest.raises(DerivationError, match="names no input"):
-        fw.counted(d, DataLaw(tokens=data.tokens))
-    with pytest.raises(DerivationError, match="isotropic cotangents declared against the declared skewed target law"):
-        fw.counted(d, DataLaw.zipf(32), ISOTROPIC_COTANGENTS)
-    assert fw.counted(d, DataLaw(tokens_of="embed_ids", targets=UNIFORM_32), WHITE_COTANGENTS)[
-        "router.weight"].span == (1 / tokens, 1.0)
-    filled = replace(DataLaw.from_counts(tokens=range(1, 33)), tokens_of="embed_ids")
-    found = fw.counted(d, filled, ISOTROPIC_COTANGENTS)        # its skewed targets are filled, not declared
-    assert not found["router.weight"].certified and found["router.weight"].conditional.certified
-    assert not fw.counted(d, filled, WHITE_COTANGENTS)["router.weight"].certified
-    uniform = DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids_a")
-    one, two = (fw.counted(derive_for(two_lookups(shared), ADAM), uniform) for shared in (True, False))
-    assert one["W_a"].span == one["W_b"].span == two["W_a"].span == ceiling(1, 128, uniform.tokens).span
-    assert two["W_b"].span == (1 / 128, 1.0)
-
-
-def two_lookups(shared: bool) -> Graph:
-    """Two 256-id tables, each read raw by W_a / W_b (128 uses per step), summed into a head; the tables read one token
-    input if ``shared``, else one each."""
+@pytest.mark.parametrize("case", ["fresh map", "scaled fresh map", "copied input"])
+def test_a_read_of_a_computed_input_is_the_width_limits(case):
+    """Round-11 regression: past any op, even a fresh normal linear map (`frontend` executes copies, casts and views
+    the graph does not show), the sign law's input premise is not shown at a finite width (`finite_width._limit`): a
+    declared P_eff places no meeting there, the read undetermined with why."""
     g = Graph()
-    d, ff = g.dim("d", width=1, base_size=32), g.dim("ff", width=1, base_size=64)
-    vocab = g.dim("vocab", base_size=256)
-    one = g.input("ids_a", vocab)
-    tables = [g.linear(one if shared or k == "a" else g.input("ids_b", vocab), d, f"embed_{k}", base_uses=128)
-              for k in "ab"]
-    reads = [g.linear(e, ff, f"W_{k}", base_uses=128) for e, k in zip(tables, "ab")]
-    g.loss(g.linear(g.add(*reads, "sum"), g.dim("out", base_size=10), "head", base_uses=128))
-    return g
-
-
-def test_the_dense_llamas_block_zero_qkv_read_t_with_distinct_ids_and_their_collisions_without():
-    """The CPU dense Llama (256 ids, T = 128): block 0's Q / K / V read an RMSNorm of a lookup of the ids. Drawn
-    distinct per step (`DataLaw.distinct`) their count is T, drawn i.i.d. the collision count, but past the norm (not
-    linear in its input) each only as the width limit: no span (`effective_positions._limited`), the cotangent premise
-    recorded as not established (attention downstream). The reads past attention are unchanged either way."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
-    d = dense().derivation
-    qkv = [f"blocks.0.mixer.w{k}.weight" for k in "qkv"]
-    iid = DataLaw(tokens=(1 / 256,) * 256, tokens_of="tok_ids")
-    distinct = DataLaw(tokens_of="tok_ids", distinct=True)
-    skewed = replace(distinct, targets=(0.7,) + (0.3 / 255,) * 255)
-    with_repeats, without = fw.counted(d, iid), fw.counted(d, distinct)
-    for name in qkv:
-        for law in (without[name], fw.counted(d, skewed, WHITE_COTANGENTS)[name]):
-            assert law.span is None and law.limit and law.value == 128 and law.stated[0].name == "distinct-id read"
-            assert {"cotangent premise not established", "width-limit input"} <= {s.name for s in law.stated}
-        assert with_repeats[name].span is None and with_repeats[name].limit
-        assert with_repeats[name].stated[0].name == "token-collision read"
-    assert {n: law.span for n, law in without.items() if n not in qkv} == {
-        n: law.span for n, law in with_repeats.items() if n not in qkv}
-
-
-def test_an_id_law_past_a_norm_is_the_width_limits_count():
-    """Two distinct rows at fan 2 through an RMSNorm (eps 0: rows on the circle of radius sqrt 2), cotangent (1, 1):
-    the uses' mean squared sign response is 2 (quadrature over both angles); raw Gaussian rows give 2 + 2/pi
-    (quadrature), the sign law at P_eff = T = 2. So past a norm (not linear in its input) distinct ids' T and the
-    collision count are limits, no span (`effective_positions._limited`); on the raw table T is exact."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
-    angle = (np.arange(2000) + 0.5) * 2 * np.pi / 2000
-    rows = np.sqrt(2) * np.stack([np.cos(angle), np.sin(angle)], -1)
-    first, second = rows[:, None, :], rows[None, :, :]
-    sign = np.sign(first + second)
-    assert ((sign * first).sum(-1) ** 2 + (sign * second).sum(-1) ** 2).mean() / 2 == pytest.approx(2, abs=1e-3)
-    # raw Gaussian rows: independent coordinates, so E[(s . x)^2] = 2 + 2 E[sign(a + b) a]^2 over a, b ~ N(0, 1)
-    a = np.linspace(-9, 9, 3001)
-    weight = np.exp(-(a[:, None] ** 2 + a[None, :] ** 2) / 2) * (a[1] - a[0]) ** 2 / (2 * np.pi)
-    paired = (weight * np.sign(a[:, None] + a[None, :]) * a[:, None]).sum()
-    assert 2 + 2 * paired ** 2 == pytest.approx(fw.SignAction(declared(2.0, "T")).action_sq(2.0), abs=1e-3)
-    distinct = DataLaw(tokens_of="ids", distinct=True)
-    white = DataLaw(tokens=(1 / 256,) * 256, targets=(0.1,) * 10, tokens_of="ids")
-    normed = derive_for(scoped("norm"), ADAM)
-    for read in (fw.counted(normed, distinct)["W"], fw.counted(normed, white, cotangents=WHITE_COTANGENTS)["W"]):
-        assert read.limit and read.span is None and not read.bounded
-        assert "width-limit input" in {s.name for s in read.stated}
-    assert fw.counted(normed, distinct)["W"].value == 128
-    raw = fw.counted(derive_for(scoped("raw"), ADAM), distinct)["W"]
-    assert raw.span == (1 / 128, 1 / 128) and not raw.limit
-    whys = {op.output.name: why for op, _, _, why in fw._laws(normed, ADAM, fw.counted(normed, distinct),
-                                                               {"damping": 0.0})}
-    assert "is 128, the asymptotic count along the ray" in whys["W"]
-
-
-def test_a_declared_or_dense_law_past_a_norm_places_no_meeting_at_a_finite_width():
-    """Two independent Gaussian rows through an RMSNorm (eps 0) at fan 2, cotangent (1, 1): covariance count 2, response
-    2, the sign law's 2 + 2/pi only as the width limit (quadratures: `test_an_id_law_past_a_norm_is_the_width_limits_
-    count`). So past a norm a declared count decides nothing: past a normed lookup (Gaussian in the limit) it is the
-    limit's, past a normed dense input (not Gaussian even there, `Primitive.law`) the sign law is not derived; the dense
-    read's bracket is a limit. On the raw input both hold at every width."""
-    from tests.plants.refusals_13 import _dense, _op
-    lookup, dense, raw = derive_for(scoped("norm"), ADAM), derive_for(scoped("dense"), ADAM), _dense(None)
-    read = fw.counted(dense)["W"]
-    assert read.limit and read.span is None and read.bracket == (0.0, 1.0)
-    assert not fw.counted(raw)["W"].limit and fw.counted(raw)["W"].span == (0.0, 1.0)
-    given = {"W": declared(2.0, "T")}
-    for d, why in ((lookup, "Gaussian only in the width limit past ln"), (dense, "past ln is not Gaussian at init")):
-        assert why in given["W"].misses(d.graph, _op(d, "W"), {})
-        assert why in {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, given, {"damping": 0.0})}["W"]
-    assert given["W"].misses(raw.graph, _op(raw, "W"), {}) is None
-
-
-def test_a_limit_bracket_reaching_zero_renders_an_infinite_count():
-    """A width-limit bracket (0, 1) on 1/P_eff is the count interval [1, inf]: formatted, not a division by zero."""
-    from tests.plants.refusals_13 import _dense
-    d = _dense(None)
-    law = replace(declared(2.0, "T"), certified=False, limit=True, bracket=(0.0, 1.0))
-    whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, {"W": law}, {"damping": 0.0})}
-    assert "in [1, inf], the asymptotic count along the ray" in whys["W"]
-
-
-def _sphere_read(fan: int, uses: int, eps: float = 0.0):
-    """ids (4 x ``uses``) -> embed (fan ``fan``) -> RMSNorm (``eps``) -> W -> head, ``uses`` uses per step, derived."""
-    g = Graph()
-    vocab, d = g.dim("vocab", base_size=4 * uses), g.dim("d", width=1, base_size=fan)
-    h = g.norm(g.linear(g.input("ids", vocab), d, "embed", base_uses=uses), "ln", eps=eps)
-    h = g.linear(h, g.dim("ff", width=1, base_size=4), "W", base_uses=uses)
-    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=uses))
-    return derive_for(g, ADAM)
-
-
-def _sphere_law(d):
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
-    return fw.counted(d, DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10), WHITE_COTANGENTS)["W"]
-
-
-def _sphere_inverse(fan: int, uses: int, draws: int, seed: int) -> tuple[float, float]:
-    """Monte Carlo (mean, standard error) of 1/P_eff = J for ``uses`` rows uniform on the sqrt(fan)-sphere and white
-    cotangents, by A^2 = n[1 + (2/pi)(n - 1)J] over uses (SIGN_LAW's form)."""
-    rng = np.random.default_rng(seed)
-    x = rng.standard_normal((draws, uses, fan))
-    x *= np.sqrt(fan) / np.linalg.norm(x, axis=-1, keepdims=True)
-    s = np.sign(np.einsum("mt,mtn->mn", rng.standard_normal((draws, uses)), x))
-    response = (np.einsum("mn,mtn->mt", s, x) ** 2).mean(1)
-    scale = fan * 2 / np.pi * (fan - 1)
-    return (response.mean() - fan) / scale, response.std() / np.sqrt(draws) / scale
-
-
-def _outside(bracket: tuple[float, float], fan: int, uses: int) -> bool:
-    """Whether the Monte Carlo J (`_sphere_inverse`) lies more than 5 standard errors outside ``bracket``."""
-    mean, error = _sphere_inverse(fan, uses, 200_000, seed=0)
-    return mean < bracket[0] - 5 * error or mean > bracket[1] + 5 * error
-
-
-def test_spherical_rows_bracket_the_sign_response_at_fan_two():
-    """Two distinct rows RMS-normalised at fan 2 (on the circle of radius sqrt 2), white cotangents: J = 2 E a^2 - 1, a
-    the first row's cosine to the gradient (P413's identity; quadrature over the cotangent's and the rows' angles),
-    J = 1 - 2/pi (the referee's closed form; A^2 = 2.4627) within the engine's bracket (0, 1/T], the proved end alone,
-    which has no certified ends to read a meeting at (`SignAction.ends`); the fixed cotangent (1, 1) gives J = 0
-    (A^2 = 2); Gaussian rows give 2 + 2/pi."""
-    angle = (np.arange(1000) + 0.5) * 2 * np.pi / 1000
-    phi, theta = angle[:, None], angle[None, :]
-    cosine = (np.cos(phi) + np.sin(phi) * np.cos(theta)) ** 2 / (1 + np.sin(2 * phi) * np.cos(theta))
-    white = 2 * cosine.mean() - 1
-    fixed = 2 * (np.cos(theta / 2) ** 2).mean() - 1
-    assert white == pytest.approx(1 - 2 / np.pi, abs=1e-5) and fixed == pytest.approx(0.0, abs=1e-9)
-    law = _sphere_law(_sphere_read(2, 2))
-    assert law.sphere and not law.limit and not law.bounded and law.span == (0.0, 0.5)
-    assert 0 < white < 0.5 and fw.SignAction(declared(2.0, "T")).action_sq(2.0) == pytest.approx(2 + 2 / np.pi)
-    assert law.stated[0].name == "spherical rows" and SIGN_LAW not in law.stated
-    with pytest.raises(ValueError, match="lower end is not proved"):
-        fw.SignAction(law).ends
-
-
-def test_the_spherical_bracket_holds_where_a_wrong_one_is_caught():
-    """At fan 8, T = 4 the Monte Carlo J (rows on the sphere, white cotangents) lies in the engine's bracket (0, 1/T];
-    the planted bracket [1/T, (1 + 2/n)/T] (P_eff's bracket misread as J's) is caught by the same check. It decides at
-    damping 0 only; `report` leaves its drift and step open."""
-    from tensor_engine.assumptions import DataLaw
-    d = _sphere_read(8, 4)
-    law = _sphere_law(d)
-    assert law.span == (0.0, 1 / 4) and not _outside(law.span, 8, 4) and _outside((1 / 4, 1.5 / 4), 8, 4)
-    whys = {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, {"W": law}, {"damping": 0.1})}
-    assert "derived in the sign limit only" in whys["W"]
-    assert {op.output.name: w for op, _, _, w in fw._laws(d, ADAM, {"W": law}, {"damping": 0.0})}["W"] is None
-    assert "bounded on one side only" in {r.tensor: r for r in fw.report(d, ADAM, {"W": law}, "width", (1, 2),
-                                                                         damping=0.0)}["W"].undetermined
-    assert fw.counted(d, DataLaw(tokens_of="ids", distinct=True, targets=(0.1,) * 10))["W"].limit   # no white ones
-
-
-@pytest.mark.parametrize("fan", [32, 128])
-def test_spherical_rows_certify_no_row_after_their_meeting(fan):
-    """T = 32 distinct ids on the sphere: only J <= 1/T is proved, so every fan-in below the meeting there, 16 pi - 1 =
-    49.3, is before it (recorded, read by lint), and none is certified after (the unproved lower end decides nothing):
-    at base fan 128, past it, the step-one change row is still crossed at every ratio, with or without a slope
-    tolerance, also through an export."""
-    d = _sphere_read(fan, 32)
-    declared_ = fw.declare(d, ADAM, {"W": _sphere_law(d)}, damping=0.0)
-    (c,) = {c for found in declared_.crossovers.values() for c in found
-            if c.tensor == "W" and c.span is not None and c.axis == "width"}       # one crossover, reached by two rows
-    assert fan * c.span[0] == pytest.approx(16 * np.pi - 1, rel=1e-9) and c.span[1] == c.crossover == math.inf
-    assert not c.slope and c.min_ratio(0.1) is None and "spherical rows" in {s.name for s in c.under}
-    assert "its after side open" in str(c) and "before below" in str(c) and "float range" not in str(c)
-    assert c.crossed_by(1.0, 4.0) and c.crossed_by(1.0, 4.0, tolerance=0.1)
-    assert any(c in found for found in declared_.crossed_along("width", (1, 2, 4), step=1).values())
-    loaded = load_rules(export_rules(declared_, parameterize(declared_, ADAM), optimizer=ADAM,
-                                     base_sizes={"width": fan}))
-    assert loaded.crossovers == declared_.crossovers
-
-
-@pytest.mark.parametrize("case", ["layer norm", "dropped lookup", "no target law", "eps"])
-def test_the_spherical_bracket_needs_an_rms_norm_of_the_lookup_at_eps_0_and_a_uniform_target_law(case):
-    """A layer norm (centred: not on the sphere), dropout between the lookup and the norm (masked rows: not uniform on
-    it), white cotangents without a declared uniform target law, or an RMSNorm with eps 0.9 (its output radius moves
-    with the row's mean square, about 1 here) each leave the read the width limit's."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
-    g = Graph()
-    vocab, dim = g.dim("vocab", base_size=16), g.dim("d", width=1, base_size=8)
-    e = g.linear(g.input("ids", vocab), dim, "embed", base_uses=4)
-    if case == "dropped lookup":
-        e = g.dropout(e, name="drop")
-    h = g.norm(e, "ln", eps=0.9 if case == "eps" else 0.0, kind="layer" if case == "layer norm" else "rms")
-    g.loss(g.linear(g.linear(h, g.dim("ff", width=1, base_size=4), "W", base_uses=4), g.dim("out", base_size=10),
-                    "head", base_uses=4))
-    targets = None if case == "no target law" else (0.1,) * 10
-    law = fw.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True, targets=targets),
-                     WHITE_COTANGENTS)["W"]
-    assert law.limit and not law.sphere
-
-
-@pytest.mark.parametrize("case", ["copied axis", "norm ball", "repeated view", "transposed view"])
-def test_a_declared_law_needs_each_fan_coordinate_its_own_stored_entry(case):
-    """A one-hot row copied along d and read by A over the vocabulary (output (d, d)), W contracting both: d copies of
-    one Gaussian vector; a lookup whose executed rows are clipped into a norm ball (`Graph.limit_columns`); a
-    parameter view broadcasting one stored axis (`frontend.ParameterMap`, axes (None, 0)): none is a fresh Gaussian
-    with independent coordinates across W's fan, so a declared P_eff places no meeting (`effective_positions._curved`).
-    A transposing view (axes (1, 0), as the traced release embedding's) reads each entry once: its meeting is placed."""
-    from tensor_engine.frontend import ParameterMap
-    from tensor_engine.norm_ball import NormBall
-    g = Graph()
-    vocab, d = g.dim("vocab", base_size=4), g.dim("d", width=1, base_size=2)
-    ids = g.input("ids", vocab)
-    if case == "copied axis":
-        e = g.linear(g.expand(ids, (d, vocab), "copied", new=(0,)), d, "A", base_uses=2, over=(vocab,))
-        over = (d, d)
+    d, ff = g.dim("d", width=1, base_size=8), g.dim("ff", width=1, base_size=8)
+    x = g.input("x", d, encoding="dense")
+    if case == "copied input":
+        e = g.linear(g.expand(x, (ff, d), "copied", new=(0,)), d, "A", base_uses=2, over=(d,))
     else:
-        e = g.linear(ids, d, "A", base_uses=2)
-        if case == "norm ball":
-            g.limit_columns(e, NormBall(1.0))
-        else:
-            e.producer.attrs["parameter_map"] = ParameterMap(
-                0.0, 1.0, lambda w: w, storage_shape=(vocab, d) if case == "transposed view" else (vocab,),
-                axes=(1, 0) if case == "transposed view" else (None, 0))
-        over = (d,)
-    h = g.linear(e, g.dim("ff", width=1, base_size=4), "W", base_uses=2, over=over)
+        e = g.linear(x, d, "A", base_uses=2)
+    if case == "scaled fresh map":
+        e = g.scale(e, Mono(), "scaled", base_factor=3.0)
+    h = g.linear(e, ff, "W", base_uses=2, over=(ff, d) if case == "copied input" else (d,))
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=2))
-    (read,) = (r for r in fw.report(derive_for(g, ADAM), ADAM, declared(2.0, "T"), "width", (1, 2), damping=0.0)
-               if r.param == "W")
-    if case == "transposed view":
-        assert read.undetermined is None and read.crossover is not None
-    else:
-        assert read.undetermined is not None and "past A" in read.undetermined and read.crossover is None
+    derived = derive_for(g, ADAM)
+    (read,) = (r for r in fw.report(derived, ADAM, declared(2.0, "T"), "width", (1, 2), **SIGN) if r.param == "W")
+    assert read.crossover is None and "its input is computed" in read.undetermined
+    assert "is the width limit's" in read.undetermined
+    first = {c for cs in fw.declare(derived, ADAM, declared(2.0, "T"), **SIGN).crossovers.values() for c in cs
+             if c.tensor == "W" and c.span is not None}
+    assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)
 
 
-def test_distinct_ids_through_a_computed_id_map_are_refused():
-    """8 tokens read modulo 4 (`graph.IdMap`): distinct tokens 0 and 4 read one row, so `DataLaw.distinct` there is
-    refused by `counted` and by `validate.draw_inputs`."""
-    from tests.plants.engine import _distinct_reads
-    from tests.plants.refusals_7 import _distinct_ids
-    with pytest.raises(DerivationError, match="computed from its tokens"):
-        _distinct_reads(256, True)
-    with pytest.raises(ValueError, match="computed from its tokens"):
-        _distinct_ids(1, True)
-
-
-def test_an_id_law_needs_one_id_per_use():
-    """A table over 2 heads, W read at each: 256 uses per step read 128 ids, each twice, so neither the distinct-id
-    nor the collision law applies (`EffectivePositions.misses`), P_eff >= 1 only (the lookup copied into fixed heads
-    stops at the copy, not an odd map: `scoped`). 128 distinct ids per step of 64 are refused (`counted`)."""
-    from tensor_engine.assumptions import DataLaw
-    d = derive_for(scoped("heads table"), ADAM)
-    for data in (DataLaw(tokens_of="ids", distinct=True), DataLaw(tokens=(1 / 256,) * 256, tokens_of="ids")):
-        read = fw.counted(d, data)["W"]
-        assert read.limit and read.bracket == (0.0, 1.0) and "not one id per use" in read.stated[0].statement
+def test_a_fan_in_shrinking_along_an_axis_reads_no_crossover_there():
+    """Round-11 regression: a fan-in falling along an axis (128 x width / compression) has no meeting to cross as the
+    axis grows: its step-one crossover along it is undetermined (`_unread`), not placed below a ratio."""
     g = Graph()
-    d = g.dim("d", width=1, base_size=32)
-    e = g.linear(g.input("ids", g.dim("vocab", base_size=64)), d, "embed", base_uses=128)
-    g.loss(g.linear(g.norm(e, "ln"), g.dim("out", base_size=10), "head", base_uses=128))
-    with pytest.raises(DerivationError, match="reads 128 ids per step of the 64 of ids"):
-        fw.counted(derive_for(g, ADAM), DataLaw(tokens_of="ids", distinct=True))
-
-
-def test_counted_records_a_cotangent_premise_that_structure_downstream_does_not_establish():
-    """The CPU dense Llama, nothing declared: block 0's Q / K / V get the bracket and the collision count conditional,
-    both width limits past their RMSNorm, with their cotangent premise recorded as not established (attention reads
-    other positions downstream); the head, with nothing downstream, records none."""
-    r = dense()
-    found = fw.counted(r.derivation)
-    params = {op.output.name: op.param.name for op in r.traced.graph.ops if op.param is not None}
-
-    def noted(law):
-        return any(s.name == "cotangent premise not established" for s in law.stated)
-    lookups = {params[name] for name, law in found.items() if law.conditional is not None and law.conditional.limit}
-    assert len(lookups) == 3
-    for name, law in found.items():
-        if params[name] in lookups:
-            assert law.span is None and law.limit and law.bracket == (1 / 128, 1.0)
-            assert noted(law) and noted(law.conditional)
-    whys = {op.output.name: why for op, _, _, why in fw._laws(r.derivation, ADAM, found, {"damping": 0.0})}
-    assert all("is in [1, 128], the asymptotic count" in whys[name] for name, law in found.items()
-               if params[name] in lookups)
-    (head,) = (params[t.producer.output.name] for t in r.traced.graph.loss_inputs)
-    statement = found[next(name for name, p in params.items() if p == head)].stated[0].statement
-    assert "isotropy not established: no target law is declared" in statement and "downstream" not in statement
-
-
-def _routes(tied: bool):
-    """Over 2 experts growing with ``experts``, a route of fixed top 2 (each member's share 1 at the base, k / N
-    along the ray), and with ``tied`` a route of every member (top growing with the experts) reading the same
-    experts' W_up; each route from its own tokens and router, 128 uses per step, derived under Adam."""
-    from tensor_engine.objectives import CROSS_ENTROPY
-    g = Graph()
-    vocab, d = g.dim("vocab", base_size=64), g.dim("d_model", base_size=32, width=1)
-    experts = g.dim("experts", base_size=2, experts=1)
-    tops = {"two": g.dim("top_two", base_size=2)} | ({"all": g.dim("top_all", base_size=2, experts=1)} if tied else {})
-    outs = []
-    for k, top in tops.items():
-        x = g.linear(g.input(f"tokens_{k}", vocab), d, f"embed_{k}", base_uses=128)
-        scores = g.act(g.linear(x, experts, f"router_{k}", base_uses=128), "sigmoid", f"scores_{k}")
-        y = g.grouped(x, experts, d, f"up_{k}", base_uses=128, param_name="W_up")
-        outs.append(g.route(scores, y, experts, top, f"routed_{k}"))
-    g.loss(g.linear(g.add(*outs, "sum") if tied else outs[0], vocab, "unembed"), CROSS_ENTROPY)
-    return derive_for(g, ADAM)
-
-
-def test_a_member_whose_share_moves_along_the_ray_is_routed_at_a_full_base_exposure():
-    """Top-2 of 2 experts at the base, the expert count growing: the share is 1 at the base but k / N along the ray,
-    so the read is a routed member, its P_eff not the dense T: a declared Gram concentration is refused, and white
-    cotangents at uniform targets leave it at P_eff >= 1 (its count of uses moves), the dense router at [1/T, 1]."""
-    from tensor_engine.assumptions import DataLaw
-    from tensor_engine.effective_positions import WHITE_COTANGENTS
-    d = _routes(tied=False)
-    with pytest.raises(DerivationError, match="declared on a routed member"):
-        fw.counted(d, DataLaw(concentrated=("up_two",)))
-    found = fw.counted(d, DataLaw(targets=(1 / 64,) * 64), cotangents=WHITE_COTANGENTS)
-    assert found["up_two"].span == (0.0, 1.0) and "a routed member (exposure 1 at the base)" in (
-        found["up_two"].stated[0].statement)
-    assert found["router_two"].span == (1 / 128, 1.0)
-
-
-def test_a_tied_weights_reads_each_take_their_own_share_and_their_joint_step_is_undetermined():
-    """W_up read by a route of every expert (share 1 everywhere) and one of fixed top 2 (share 1 at the base, k / N
-    along the ray): each read is classified at its own share (dense; a member), and `declare` leaves both crossovers
-    undetermined, the tied weight's step summing both reads' gradients."""
-    d = _routes(tied=True)
-    found = fw.counted(d)
-    assert found["up_all"].span == (1 / 128, 1.0) and found["up_two"].span == (0.0, 1.0)
-    whys = {op.output.name: why for op, _, _, why in fw._laws(d, ADAM, found, {"damping": 0.0})
-            if op.param.name == "W_up"}
-    assert set(whys) == {"up_all", "up_two"} and all("W_up has 2 uses (tied or shared)" in w for w in whys.values())
+    d = g.dim("d", base_size=128, width=1, compression=-1)
+    h = g.linear(g.input("x", d, encoding="dense"), g.dim("ff", width=1, base_size=64), "W", base_uses=200)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=200))
+    derived = derive_for(g, ADAM)
+    (read,) = fw.report(derived, ADAM, declared(40.0, "a test's"), "compression", (1, 2), **SIGN)
+    assert read.crossover is None and "its fan-in does not grow along compression" in read.undetermined
+    first = {c for cs in fw.declare(derived, ADAM, declared(40.0, "a test's"), **SIGN).crossovers.values() for c in cs
+             if c.tensor == "W" and c.axis == "compression" and c.span is not None}
+    assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)

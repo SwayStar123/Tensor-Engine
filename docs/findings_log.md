@@ -3,92 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — Every sign certificate past a non-scalar or non-linear map is a width limit; spherical rows (P413)
+## 2026-12-04 — No sign read's finite-width law holds on the release models; spherical rows (P413, P415)
 
-The gap is not specific to ids. Two independent Gaussian rows, RMSNorm eps 0, cotangent (1, 1): covariance count 2,
-exact response 2 at fan 2 (no coherent term at all), the sign law's 2 + 2/pi. So a finite-width sign certificate needs
-the read's input conditionally Gaussian with coordinates independent across its fan: a graph input, or a fresh normal
-map not read upstream, each fan coordinate its own stored entry (fan dims counted with multiplicity, no copied axis,
-no norm ball or parameter view), reached only through fixed linear scalar maps (`effective_positions._curved`).
-Past anything else (a norm, an activation, a sum, a gather, dropout, a gain, a tied
-weight) the law is the width limit's where `Primitive.law` makes the input Gaussian there, else not derived.
-P413 (two answers, refereed; Monte Carlo n, T in 2..128): T distinct rows uniform on the sqrt(n)-sphere, white
-cotangents: A^2 = n[1 + (2/pi)(n - 1)J] exactly (proved), J <= 1/T (proved: a Chebyshev-sum lemma), J >= (n/(n + 2))/T
-not proved: a conjecture (sharp as T -> inf, first order in 1/n, Monte Carlo). n = T = 2: J = 1 - 2/pi; fixed
-d = (1, 1): J = 0. Collisions: only J <= sum c^2 / T^2 is proved. The engine reads distinct-id lookup reads through
-an RMSNorm at eps 0 over exactly their fan (`_spherical`, `SPHERE_ROWS`) from the proved end alone, in the sign
-limit: every fan-in below the meeting at 1/T, pi T / 2 - 1, is before it (lint reports it; no gate reads a before
-side); the after side stays open (no row is certified after it), as do `report`'s drift and step and the slope (`Crossover.slope`). A positive eps is refused
-until a quantitative finite-width floor bound exists (its output radius moves with the row's mean square).
-Collisions past a norm stay limits. At T = 32: before below fan 49.3 (Gaussian rows' meeting, 16 pi - 1).
-
-## 2026-12-04 — Id laws past a norm are width limits; Gate 1a.1's open rows
-
-The sign law (P300 (8)) needs Gaussian input coordinates. A raw lookup's rows are; an RMSNorm of them is Gaussian only
-in the width limit (`Norm.law`). Two distinct rows at fan 2, RMSNorm eps 0, cotangent (1, 1): mean squared sign
-response 2 (quadrature), the law at P_eff = T = 2 gives 2 + 2/pi. So distinct ids' T, the collision count and its
-bracket certify a finite-width meeting only through maps linear in their input; past any other they are the
-width limit's (`effective_positions._limited`). Open: every non-id P_eff past a norm (`correlated`'s spans,
-declared counts) decides under the stated sign law, whose Gaussian premise holds there only in the width limit.
-`DataLaw.distinct` is refused through a computed id map (8 tokens read modulo 4 send 0 and 4 to one row).
-Gate 1a.1 (Llama design trace, distinct ids declared): SP has no low-side row; in μP and engine the stream change
-(`blocks.stream`) and the logits change (`out.weight`) stay undetermined, each held by all 8 sign reads' open step-one
-crossovers. Missing, per read class:
-- Block 0's Q / K / V: a trace whose block 0 reads the embedding alone (it reads `blocks.stream`), a distinct-id
-  sampler (or i.i.d. ids with declared token and target laws and white cotangents), a finite-width sign-response
-  bound for RMS-normalised rows (spherical, not Gaussian; the gap at the base fan bounded), and the cotangent's
-  independence of the inputs past attention (stated, not established).
-- Post-attention stream reads (block 0's W_o, W_1, W_3, W_2): the input Gram past token mixing at init, a finite-width
-  bound on 1/P_eff from it (O21 / #556), and a structural cotangent law.
-- The head: the same Gram bound past every block; its cotangent is the white closure given a declared target law.
-
-## 2026-12-03 — Token collisions and token mixing: P_eff decides only where its premises are established or declared
-
-`finite_width.counted` read every sign read's P_eff as its use count T. Measured kernel P_eff (CPU dense Llama, 8 x 16
-uniform ids over 256, T = 128, 16 seeds): block 0's Q / K / V 84.5-86.6 (collision count 85.97); past attention 35-85,
-falling with depth. So #572's "dense meetings at 2.1x" (P 85.6 everywhere) holds for no general class of read.
-The collision count is exact only under its closure (S = Z Z', D = Z' d, 1/P_eff = E[sum c_v D_v^2 / sum D_v^2] / T,
-d white plus the targets' shared mean: `WHITE_COTANGENTS`), evaluated numerically (above budget a bracket or an
-advisory approximation). Structure does not establish it: occupancies (2, 1) under a zero-initialised projection and a
-Gaussian binary readout give 1/P_eff = 7/15, the closure (3 - sqrt 2)/3. Distinct-id counts and the pair-collision
-count (inverse trace ratio, an upper bound on 1/P_eff under white cotangents only) do not stand in for it.
-Now `effective_positions.of_read` returns per read what holds without undeclared premises, the value under them
-`conditional` (reported only); `counted` declares nothing unless given a `DataLaw` (a token law bound to `tokens_of`,
-unfilled targets, reads whose Gram concentration is declared) or a cotangent law. Lookup reads: [1/T, 1], `ceiling`'s
-[1/T, E c_max / T] at a declared token law, the collision count with white cotangents and both laws. Dense reads: T only
-where the user declares the read's normalized input Gram G / tr G tends to I / M along the ray under the trace-weighted
-law (`DataLaw.concentrated`, `GRAM_CONCENTRATION`; plain probability is not enough: G = diag(1, n) with probability 1/n
-gives P_eff 3/2, not 2); five rounds of structural sufficiency rules each had a counterexample (a heads gain copied
-across width; x copied into fixed heads read by one Linear, Gram blocks of ones, P_eff 2 not 4; i.i.d. positions with
-per-position energy a_p z_p, P_eff 20/11 not 2; fixed heads the graph doubles by slice, scale and concat, P_eff 5/3 not
-2), so structure only refuses (`effective_positions.refused`: a shared mean, duplicated uses, a gain the graph
-introduces other than a proven nonzero uniform one such as a norm's ones gain, plus conservative checks); a read whose
-own share moves along the ray is a routed member whatever its base value (a tied weight's reads each at their own share,
-their joint step undetermined). Other reads, routed members included: P_eff >= 1, the interval up to the routed count
-deciding under declared isotropy (correlated cotangents give P_eff 20 > T = 2); white cotangents give a routed member no
-cap, its energy across the use count open (energies 1, 4 at M = 1, 2: P_eff 5/3 > cap 4/3).
-Meetings (base fan multiples): dense Llama block 0 [0.018, 6.25]x undeclared, 4.19x fully declared; other reads
-[0.018, inf), [0.018, 6.25]x under declared isotropy. Replica: every read correlated, [~0, inf), its gate's verdicts
-on them undetermined; their isotropic scenario reaches the old meetings (3.13x for the 64-fan dense reads), reported
-only (a measured isotropy decides no release verdict): "3.13x -> 2.1x" is not derivable. Executed: fully declared,
-the collision count follows the lookup reads; past attention 64 held-out seeds reject T everywhere and the collision
-count at some reads.
-Replica routers (`experiments/router_change_terms.py`, committed after the runs; predictions written to a scratch
-file before them, not to git: unverified): predicted P 85.97 (seeds 100-107) and 26.0 for 32 of 256 ids (seeds
-200-207); measured own slopes -0.245 to -0.277, inverted P_eff 82-96 and 27-32: near the collision count, unlike the
-dense Llama's deep reads; why is not derived. Open: the input Gram past token mixing and a structural cotangent law.
-Gate 1a.1's design (`experiments/release/design.py`) now reads each sign read's step-one law (`trace_arms`:
-`finite_width.counted`, `declare`): a change through ten steps includes step one, whose meeting can lie past the hard
-count's (two fixed heads, cotangents on the low-energy one: P_eff 5, meeting at fan 5 pi / 2 - 1, not pi). Nothing is
-declared, so every Llama row's law is undetermined and no design certifies; `coord.main` refuses the gate and checks.
-A declared Gram concentration is a limit: it gives the asymptotic count T, no finite-width meeting
-(`EffectivePositions.limit`; G_n = diag(1 + 2048/n, 1) concentrates yet P_eff is 66 at fan 32, T = 2), so it cannot
-certify a gate row. A raw lookup read whose ids are distinct per step (`DataLaw.distinct`) has S = I given them:
-P_eff = T for every cotangent independent of the inputs; i.i.d. ids keep the collision bracket; neither law holds when
-uses are not one id each (`EffectivePositions.misses`); past a norm each is a limit (2026-12-04).
-Gate 1a.1, every arm: block 0's Q / K / V need a distinct-id sampler (the registered one draws i.i.d.) and a design
-trace whose block 0 reads the embedding alone (it reads `blocks.stream`, carrying every block's writes); every read
-past attention, and the head, needs a finite-width P_eff bound from its own Gram (#556).
+`finite_width.counted` gave every sign read P_eff = T at a finite width. The sign law (P300 (8)) needs the read's input
+conditionally Gaussian with coordinates independent across its fan, which no release read's input is: two distinct
+Gaussian rows through RMSNorm at eps 0, fan 2, cotangent (1, 1) give A^2 = 2 (quadrature), the law at P_eff = T = 2
+gives 2 + 2/pi. Eleven rounds of structural certificates (fresh linear maps, stored entries, norm balls, views) each
+had a counterexample (copies the trace does not show, fp16 casts, shrinking axes). So a sign read's law decides a
+finite-width meeting only where it reads a dense graph input (the premise is then the data's, stated); every other
+read's P_eff is the width limit's, its step-one crossover undetermined with why (`finite_width._limit`).
+Mathematics (refereed by independent subagents and checked by Monte Carlo, not formalised; no engine code): T distinct rows uniform on the
+sqrt(n)-sphere, cotangents d, J = 1/P_eff.
+- P413: under white cotangents A^2 = n[1 + (2/pi)(n - 1)J] and J <= 1/T (Chebyshev-sum lemma), proved;
+  J >= (n/(n + 2))/T conjectured there. Fixed d = (1, 1) at n = T = 2 gives J = 0.
+- P415, claim 1 (exact, any n, T): for a rotation-invariant joint law of (X, d), A^2 = (1 - beta)n a_M + beta n^2 b_n,
+  beta = 2/pi, a_M = E[1_M tr H]/T, b_n = E[1_M d'H^2 d / d'Hd]/T; so J = (n b_n - a_M)/(n - 1). Monte Carlo agrees in
+  48 cells (worst 2.2 sigma). Tied embedding and head, or non-scalar gains, break the invariance.
+- P415, claim 2 (P413's lower end): valid for white (Gaussian) d once P(d = 0) = 0 is added; Monte Carlo holds in
+  every Gaussian cell, and Rademacher d breaks it (n = T = 2: -65 sigma).
+- P415, claim 4 (T = 1): the doubling slope (1/2) log2(A^2(2n)/A^2(n)) is within 0.1 of coherent from fan-in 2
+  (0.915), not the local slope (0.889); for i.i.d. SwiGLU coordinates at preactivation variance 1, from fan-in 8; for
+  t identical copies, from 2t.
+- P415, claim 3 (W_o and W_2 at T = 2): unverified.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

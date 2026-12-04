@@ -22,14 +22,13 @@ from typing import ClassVar, NamedTuple
 from scipy import integrate
 
 from . import primitives, provenance
-from .assumptions import DataLaw, Stated
+from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions, of_read
+from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
-from .graph import ONE_HOT
-from .param_geometry import member_share
+from .graph import DENSE
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -101,11 +100,7 @@ class SignAction:
         """The law at the ends of the interval P_eff is certified in (`EffectivePositions.span`), lower meeting
         first."""
         if self.positions.span is None:
-            raise ValueError("P_eff is an uncertified estimate or a width limit, with no certified interval: it "
-                             "decides nothing")
-        if self.positions.sphere:
-            raise ValueError("a spherical-row law's lower end is not proved: it has no certified ends "
-                             "(`effective_positions.SPHERE_ROWS`)")
+            raise ValueError("P_eff is an uncertified estimate with no certified interval: it decides nothing")
         low, high = self.positions.span
         return tuple(replace(self, positions=replace(self.positions, inverse=x, error=0.0, certified=True))
                      for x in (high, low))
@@ -239,10 +234,10 @@ def fan_in(op, graph) -> BaseCount | None:
 def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
     law at its declared input (``declared``: for every read, or by output name; empty: none) or carrying the hard
-    crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, the law's premise misses it, its
-    parameter has several uses, its P_eff only a limit (`EffectivePositions.limit`) or an uncertified estimate
-    (`EffectivePositions.span` None). Refused: a name, or a single declaration, no use has a law at; a P_eff above a
-    bound its law establishes."""
+    crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, an input not shown Gaussian at a
+    finite width (`_limit`: the law is the width limit's), the law's premise misses it, its parameter has several uses,
+    or its P_eff is an uncertified estimate (`EffectivePositions.span` None). Refused: a name, or a single declaration,
+    no use has a law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
@@ -265,20 +260,14 @@ def _laws(d, optimizer, declared, options) -> list:
                     out.append((op, None, count, f"crossover undetermined: {why}"))
                 continue
             why = None
-            if (missed := law.misses(d.graph, op, init)) is not None:
-                why = f"crossover undetermined: {missed}"
+            if (past := _limit(op)) is not None:
+                why = (f"crossover undetermined: {past}: the {law.what} {law.count:.4g} is the width limit's, with no "
+                       "finite-width bound to place a meeting at the base")
+            elif (missed := law.misses(d.graph, op, init)) is not None:
+                why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
             elif (shared := uses[op.param.name]) > 1:
                 why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
                        "its step sums: needs a declared joint update law across them")
-            elif law.positions.sphere and law.damping != 0:
-                why = (f"crossover undetermined: its spherical rows' bracket is derived in the sign limit only, not at "
-                       f"damping {law.damping:g} (`effective_positions.SPHERE_ROWS`)")
-            elif law.positions.limit:
-                limit = law.positions.bracket
-                held = f"{law.count:.4g}" if limit is None else (
-                    f"in [{_count(limit[1]):.4g}, {_count(limit[0]):.4g}]")
-                why = (f"crossover undetermined: the {law.what} is {held}, the asymptotic count along the ray, with no "
-                       "finite-width bound to place a meeting at the base")
             elif law.positions.span is None:
                 error = law.positions.error
                 why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"
@@ -300,9 +289,16 @@ def _laws(d, optimizer, declared, options) -> list:
     return out
 
 
-def _count(inverse: float) -> float:
-    """The count 1 / ``inverse`` (inf at 0)."""
-    return math.inf if inverse == 0 else 1 / inverse
+def _limit(op) -> str | None:
+    """Why the read ``op``'s input is not shown conditionally Gaussian with coordinates independent across its fan at a
+    finite width, as `FIRST_STEP_SIGN_LAW` needs (None: a dense graph input, whose law that premise states)."""
+    t = op.inputs[0] if len(op.inputs) == 1 else None
+    if t is not None and t.producer is None and t.encoding == DENSE:
+        return None
+    where = ("it reads several inputs" if t is None else f"its input {t.name} is a {t.encoding} graph input"
+             if t.producer is None else f"its input is computed ({t.producer.output.name})")
+    return (f"{where}, not shown Gaussian with independent coordinates at a finite width (`FIRST_STEP_SIGN_LAW`, at "
+            "most in the width limit)")
 
 
 def _hard(c: Crossover, law) -> bool:
@@ -346,8 +342,8 @@ def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
         return f"its crossover reads {', '.join(c.unit)} at 1"
     if not any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base):
         return f"P_eff is not fixed along {c.axis} (no fixed {law.reads} count sets its crossover there)"
-    if fan_in is not None and fan_in.size.at(ray) == 0:
-        return f"its fan-in is fixed along {c.axis}"
+    if fan_in is not None and fan_in.size.at(ray) <= 0:
+        return f"its fan-in does not grow along {c.axis}"
     return None
 
 
@@ -373,21 +369,6 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     return first, replace(c, regime="past step one")
 
 
-def _spherical(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
-    """``c`` (the hard count's) read at step one on spherical rows (`effective_positions.SPHERE_ROWS`, sign limit) from
-    the proved end J = 1/T alone: every fan-in below the meeting there, pi / (2J) - 1, is before it; the after side is
-    open (an infinite upper end, the slope open: `Crossover.slope`). Past step one it stays."""
-    j = law.positions.bracket[1]
-    low = ((math.pi / (2 * j) - 1) / fan_in.base) ** (1 / float(fan_in.size.at({c.axis: Fraction(1)})))
-    base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}, at least", b.size, law.positions.scope.uses)
-                 if b.input == law.reads else b for b in c.base)
-    # the constant at J (coherent / own, sign limit): a placed crossover carries one; the infinite one reads none
-    first = replace(c, base=base, crossover=math.inf, constant=Fraction(2 / math.pi / (1 - 2 * j / math.pi)),
-                    conservative=True, under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one",
-                    span=(low, math.inf), slope=False)
-    return first, replace(c, regime="past step one")
-
-
 def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -> tuple[Crossover, ...]:
     """``c`` (the hard count's) at step one where ``law`` does not cover its read: undetermined (`Crossover.span`
     (0, inf), crossed at every ratio), its read recorded in ``record``, and in `UNDECLARED` if ``undeclared``; past step
@@ -400,51 +381,24 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
     return first, replace(c, regime="past step one")
 
 
-def counted(d, data: DataLaw | None = None, cotangents: Stated | None = None) -> dict[str, EffectivePositions]:
-    """Every sign read's P_eff for `declare` (`effective_positions.of_read`) over the uses per step its hard crossovers
-    count, at its own member's exposure k / N (`param_geometry.member_share`; dense: 1; a share moving along the ray
-    makes a member whatever its base value; a tied parameter's reads each at their own, `declare` leaving their joint
-    step undetermined), under the data law the user declares (None: undeclared; `of_read` reads what it declares) and
-    the cotangent law the user declares (``cotangents``; None: undeclared). Left out (undeclared): an unknown count or
-    exposure. Refused: crossovers counting differently, a token law naming no input or no one-hot input, a declared
-    Gram concentration naming no counted dense read, distinct ids more per step than their input has or through a
-    computed id map."""
-    if data is not None and data.tokens is not None and data.tokens_of is None:
-        raise DerivationError("DataLaw.tokens names no input (`DataLaw.tokens_of`): whose law it is is ambiguous")
-    named = None if data is None or data.tokens_of is None else d.graph.tensors.get(data.tokens_of)
-    if data is not None and data.tokens_of is not None and (named is None or named.encoding != ONE_HOT):
-        raise DerivationError(f"DataLaw.tokens_of names {data.tokens_of!r}, no one-hot input of the graph")
-    if data is not None and data.distinct and named.ids is not None:
-        raise DerivationError(f"DataLaw.distinct: {data.tokens_of}'s rows are computed from its tokens "
-                              "(`graph.IdMap`), a map that can send distinct tokens to one row: declare it on an input "
-                              "read directly")
-    if data is not None and data.distinct:
-        ids = math.prod(dim.base_size or math.inf for dim in named.dims)
-        for op in (op for op in d.graph.ops if any(t is named for t in op.inputs)):
-            uses = next((c.base for c in primitives.of(op).base_counts(op, d.graph) if c.input == "positions"), None)
-            if uses is not None and uses > ids:
-                raise DerivationError(f"DataLaw.distinct: {op.output.name} reads {uses} ids per step of the {ids} of "
-                                      f"{data.tokens_of}")
-    reads = {op.output.name for op in d.graph.ops if op.param is not None}
-    if data is not None and (unknown := sorted(set(data.concentrated) - reads)):
-        raise DerivationError(f"DataLaw.concentrated names {unknown}, no read of the graph")
-    init = provenance.zero_set(d)
+def counted(d) -> dict[str, EffectivePositions]:
+    """Every sign read's P_eff from its own counts (`effective_positions.routed`), for `declare`: over the uses per step
+    its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense read's is 1). A read
+    with an unknown count at the base build, or whose route recorded no exposure, is left out (`declare` then records
+    it as undeclared); one whose crossovers count differently, or whose uses carry several exposures, is refused."""
     out = {}
-    with provenance.memoized(init):
-        for op in d.graph.ops:
-            if op.param is None or op.param.name not in d.params:
-                continue
-            counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
-                      and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
-            if len(counts - {None}) > 1:
-                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))}: one read's P_eff needs "
-                                      "one")
-            share = member_share(op)
-            if len(counts) == 1 and None not in counts and (share is None or share.constant is not None):
-                (count,) = counts
-                out[op.output.name] = of_read(d.graph, op, init, count, share, data, cotangents)
-    if data is not None and (uncounted := sorted(set(data.concentrated) - set(out))):
-        raise DerivationError(f"DataLaw.concentrated names {uncounted}, reads left out (an unknown count or exposure)")
+    for op in d.graph.ops:
+        if op.param is None or op.param.name not in d.params:
+            continue
+        counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
+                  and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
+        shares = {1 if share is None else share.constant for share in d.params[op.param.name].geometry.routed} or {1}
+        if len(counts - {None}) > 1 or len(shares) > 1:
+            raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
+                                  f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
+        if len(counts) == 1 and None not in counts | shares:
+            (count,), (share,) = counts, shares
+            out[op.output.name] = routed(count, float(share))
     return out
 
 
@@ -482,9 +436,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     def read(c):
         if c in hard and c.tensor in laws:
             law, fan_in = laws[c.tensor]
-            if _along(c, law, fan_in) is not None:
-                return _undetermined(c, law, record)
-            return (_spherical if law.positions.sphere else _declared)(c, law, fan_in)
+            return _declared(c, law, fan_in) if _along(c, law, fan_in) is None else _undetermined(c, law, record)
         if c in hard and c.tensor in missed:
             undeclared = isinstance(declared, Mapping) and c.tensor not in declared     # no P_eff given for it
             return _undetermined(c, missed[c.tensor][0], record, undeclared)
@@ -509,9 +461,6 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
         rate = 0.0 if fan_in is None else float(fan_in.size.at(ray))
         if why is None and hard and not any(_readable(c, law, fan_in) for c in hard):
             why = "; ".join(sorted({_along(c, law, fan_in) for c in hard}))
-        if why is None and law.positions.sphere:
-            why = ("its spherical rows' P_eff is bounded on one side only, moving with the fan-in: the drift and step "
-                   "at a width are not derived (`declare` reads its crossover's before side)")
         if why is not None:
             if hard or rate:
                 out.append(Read(op.param.name, op.output.name, axis, base, undetermined=why))

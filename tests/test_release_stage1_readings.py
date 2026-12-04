@@ -12,14 +12,12 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
     and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
     DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle (`crossover.CYCLE_RATE`), so those two
-    rows mix paths (`crossover.PATH_MIX`) and read their law to the order the widths identify (`coord.law_drops`).
-    Read: the crossovers applying at the registered steps, which the law fits (step one's gate the design)."""
+    rows mix paths (`crossover.PATH_MIX`) and read their law to the order the widths identify (`coord.law_drops`)."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, coord.WIDTHS[arch][0], 1, list(coord.WIDTHS[arch]))
         traced, derivation = coord.reading(cfg)     # as the gate reads it: selections held
-        reach = {key: kept for key, found in derivation.crossover_reach("width").items()     # what its law fits
-                 if (kept := [r for r in found if r.crossover.applies(coord.STEPS)])}
+        reach = derivation.crossover_reach("width")
         on_cycle = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)

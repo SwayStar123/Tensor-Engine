@@ -269,17 +269,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
-    `finite_width.counted` derives each sign read's P_eff or its interval from structure and declared cotangent laws
-    (findings 2026-12-03): every replica read follows token mixing, so every meeting is undecided (no upper end) and
-    the routed down-projections' rows stay undetermined; the isotropic-cotangent scenario (meetings up to 0.78-6.25x
-    the base width) is reported only, never deciding or scheduling a sweep. The miss rows are measured across those
-    widths: the release gate fails on each listed cell, "coverage lost", until a meeting is decided and measurable.
-    Open: a read's input Gram past token mixing at init (repeated ids plus attention's shared means) and its
-    cotangent law from structure, which would turn the interval into a P_eff (`step_constants`' use kernels carry the
-    Gram but refuse the dense Llama's gated norm).
-    A dense read's T rests on the user's declared Gram concentration (`DataLaw.concentrated`); structure can only
-    refuse it. Route to deriving it: #556's covariance propagation along fixed axes (equal energy per use, vanishing
-    cross terms, no duplicated uses along the read's ray).
+    Every replica read's P_eff is the width limit's (findings 2026-12-04), so no meeting is placed: the release gate
+    fails on each listed cell, "coverage lost", until a finite-width law places one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
@@ -372,25 +363,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
   `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Blocked (findings 2026-12-03): the design reads its sign reads' step-one law, undetermined while their P_eff
-    rests on an undeclared premise, so no design certifies and `coord.main` refuses the gate. Open rows (μP, engine;
-    SP has none): the stream and logits changes. Every sign certificate past anything but a fixed linear scalar map is
-    the width limit's, except P413's proved end J <= 1/T (`results/pro_prompts/P413_*`,
-    `effective_positions._spherical`) for distinct-id lookup rows RMS-normalised at eps 0 under white cotangents,
-    which certifies no row (lint reports its before side). Needs: for block 0's Q / K / V a trace whose
-    block 0 reads the embedding through its norm, a distinct-id sampler and a white-cotangent declaration the gate can
-    stand on (attention makes Q / K / V's cotangents depend on the inputs); for every later read and the head a
-    finite-width P_eff bound from the Gram past token mixing (O21 / #556) and a cotangent law (findings 2026-12-04);
-    a proof of P413's conjectured lower end J >= (n/(n + 2))/T (until then no row is certified after its meeting),
-    then a slope bound on J(n) (sphere crossovers leave `Crossover.slope` open, so `coord.row_law` refuses their rows);
-    a quantitative finite-width floor bound for eps > 0; the collision bracket (only J <= sum c^2 / T^2 is proved); a
-    Lean statement of the bound (optional). The eight post-norm / SwiGLU reads: P415 (independent derivation).
-  - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified on the hard count's crossovers before any
-    seed; a row passes only with its decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks.
-    → PROTOCOL change log 2026-11-11 (design). Two decay bounds per row (`coord.decay_contrast`, Lean
-    `decay_contrast_null`): the open side holds every law moved past its derived end ratio by n^∓δ, δ ≥ 0.3, in or out
-    of K's box; the closed side every law of K moved past K's extreme end ratio (`coord.family_end_ratio`); the planner
-    sizes on both (change log 2026-11-13). Open, in order:
+  - No sign read's finite-width law holds on the release models (findings 2026-12-04): the step-one change rows wait
+    on a law with its premises stated per row (the T = 1 probe and T = 2 score rows, P415).
+  - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
+    decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
+    Two decay bounds per row (`coord.decay_contrast`, Lean `decay_contrast_null`): the open side holds every law moved
+    past its derived end ratio by n^∓δ, δ ≥ 0.3, in or out of K's box; the closed side every law of K moved past K's
+    extreme end ratio (`coord.family_end_ratio`); the planner sizes on both (change log 2026-11-13). Open, in order:
     (1) Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's measured per-seed
     distribution (`assumptions.GAUSSIAN_GATE_SEEDS`: few uses inflate them). (2) The selector pilot, then
     `coord.LOOKS` (pending: `--gate` refuses the model). (3) The decay exclusion is implied in coverage by the bound for a lowering

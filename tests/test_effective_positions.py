@@ -2,17 +2,13 @@
 over exhaustively enumerated id assignments, its own certified bracket and a seeded Gaussian draw."""
 import itertools
 import math
-from fractions import Fraction
 
 import numpy as np
 import pytest
 from scipy.integrate import quad
 
 from tensor_engine import effective_positions as ep
-from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import INDEPENDENT_TOKENS
-from tensor_engine.exponents import ONE
-from tensor_engine.param_geometry import Share
 from tests import bands
 
 
@@ -445,17 +441,11 @@ def test_rejects(call):
 
 
 def test_only_the_collision_law_carries_a_scope_and_a_use_bound():
-    """A declared or kernel P_eff applies wherever the read's input is Gaussian at a finite width (`_curved`: on a raw
-    table, not past a norm); a collision P_eff is scoped to its id count and T (`IdScope`; graph-level reads:
-    `tests/test_finite_width.py`) and establishes P_eff <= T, which a Gaussian or kernel law does not, and a declared
-    one only as declared."""
-    from tensor_engine import ADAM, derive_for
-    from tests.plants.refusals_13 import _op
-    from tests.test_finite_width import scoped
-    raw, normed = (derive_for(scoped(case), ADAM) for case in ("raw", "norm"))
-    for law in (ep.declared(50.0, "a test's declared P_eff"), ep.from_kernels(np.eye(4), np.ones((4, 2)))):
-        assert law.misses(raw.graph, _op(raw, "W"), {}) is None
-        assert "Gaussian only in the width limit past ln" in law.misses(normed.graph, _op(normed, "W"), {})
+    """A declared or kernel P_eff applies wherever it is given; a collision P_eff is scoped to its id count and T
+    (`IdScope`; graph-level reads: `tests/test_finite_width.py`) and establishes P_eff <= T, which a Gaussian or kernel
+    law does not, and a declared one only as declared."""
+    assert ep.declared(50.0, "a test's declared P_eff").misses(None, None, {}) is None
+    assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None, {}) is None
     assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
     assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)
     assert ep.collisions(2, 4, vocab=8).bounded and ep.declared(5.0, "law", bounded=True).bounded
@@ -521,247 +511,3 @@ def test_a_routed_p_eff_is_the_mean_inverse_use_count(positions, top, members):
     from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
     assert {UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(found.stated)    # its premises, stated
     assert (BALANCED_EXPOSURE in found.stated) == (q < 1)                        # independent selection, if routed
-
-
-@pytest.mark.parametrize("positions, exposure", [(128, 1.0), (128, 0.5), (8, 0.25)])
-def test_correlated_certifies_the_routed_upper_end_only_under_declared_isotropic_cotangents(positions, exposure):
-    """`correlated`'s 1/P_eff interval is [`routed`'s, 1] (midpoint uncertified, deciding no side) where the user
-    declares `ISOTROPIC_COTANGENTS`; undeclared, only [0, 1] (P_eff >= 1) holds and decides, unbounded by T, the
-    routed interval `conditional`; `BALANCED_EXPOSURE` stated where routed, the structural reason first."""
-    from tensor_engine.assumptions import BALANCED_EXPOSURE, Stated
-    from tensor_engine.effective_positions import ISOTROPIC_COTANGENTS, correlated, routed
-    low = routed(positions, exposure).inverse
-    declaration = Stated("declared cotangent law", "a test's")
-    found = correlated(positions, exposure, "a test's reason", declaration=declaration)
-    free = correlated(positions, exposure, "a test's reason", "a test's contradiction")
-    assert found.span == (low, 1.0) and not found.certified and found.bounded and found.conditional is None
-    assert found.inverse == pytest.approx((low + 1) / 2, rel=1e-15) and found.error == pytest.approx((1 - low) / 2)
-    assert {ISOTROPIC_COTANGENTS, declaration} <= set(found.stated)
-    assert free.span == (0.0, 1.0) and not free.bounded and ISOTROPIC_COTANGENTS not in free.stated
-    assert free.conditional.span == found.span and "a test's contradiction" in free.stated[0].statement
-    for law in (found, free):
-        assert "a test's reason" in law.stated[0].statement and (BALANCED_EXPOSURE in law.stated) == (exposure < 1)
-
-
-def test_isotropic_cotangents_put_the_kernel_p_eff_in_the_correlated_interval_and_others_need_not():
-    """`from_kernels` at correlated input Grams (Wishart plus a shared mean) and isotropic Gaussian cotangents lies in
-    `correlated`'s declared-isotropy interval (1/P_eff >= 1/T, Cauchy-Schwarz); two uses correlated 0.9 with opposite
-    cotangents fall outside it (P_eff = 20 > T = 2, meeting at fan-in 30.4): undeclared, the interval that decides
-    holds it, its meeting unbounded, so no fan-in is read past it."""
-    from tensor_engine.assumptions import Stated
-    from tensor_engine.effective_positions import correlated, from_kernels
-    from tensor_engine.finite_width import SignAction
-    rng = np.random.default_rng(7)
-    isotropic = Stated("declared cotangent law", "a test's")
-    for t in (2, 5, 16):
-        a = rng.normal(size=(t, t + 3))
-        gram = a @ a.T / (t + 3) + np.ones((t, t))
-        low, high = correlated(t, 1.0, "a test's reason", declaration=isotropic).span
-        assert low <= from_kernels(gram, rng.normal(size=(t, 4000))).inverse <= high
-    opposite = from_kernels([[1.0, 0.9], [0.9, 1.0]], [1.0, -1.0])
-    declared, free = correlated(2, 1.0, "", declaration=isotropic), correlated(2, 1.0, "")
-    assert opposite.value == pytest.approx(20.0) and opposite.inverse < declared.span[0]
-    assert SignAction(opposite).meeting == pytest.approx(10 * math.pi - 1)
-    assert SignAction(declared).ends[1].meeting < 4 < SignAction(opposite).meeting
-    assert free.span[0] <= opposite.inverse and SignAction(free).ends[1].meeting == math.inf
-
-
-def test_a_shared_readout_coefficient_moves_p_eff_off_the_white_closure_inside_the_cotangent_free_bracket():
-    """Occupancies (2, 1) (S the ids' indicator Gram over T = 3 uses): cotangents a shared readout coefficient times
-    independent label signs (a zero-initialised projection before a Gaussian binary readout) give 1/P_eff = 7/15
-    (`from_kernels` over the sign patterns), the white closure (`gaussian`, identity cotangents) (3 - sqrt 2) / 3:
-    the value reads the cotangent law, which structure does not fix; both lie in [1/T, c_max / T], which reads none."""
-    gram = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
-    signs = np.array(list(itertools.product((1.0, -1.0), repeat=3))).T
-    shared, white = ep.from_kernels(gram, signs).inverse, ep.gaussian(gram).inverse
-    assert shared == pytest.approx(7 / 15, rel=1e-14) and white == pytest.approx((3 - math.sqrt(2)) / 3, rel=1e-9)
-    assert all(1 / 3 <= x <= 2 / 3 for x in (shared, white))
-
-
-def _refused(kind):
-    from tensor_engine import provenance
-    from tests.plants.refusals_13 import _dense, _op
-    d = _dense(kind)
-    return ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d))
-
-
-def _read(kind, concentrated=True):
-    """``_dense(kind)``'s read W at a data law declaring its Gram concentration (``concentrated``) or not."""
-    from tensor_engine import finite_width
-    from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense
-    return finite_width.counted(_dense(kind), DataLaw(concentrated=("W",) if concentrated else ()))["W"]
-
-
-def test_a_dense_reads_routed_count_decides_only_at_its_declared_gram_concentration():
-    """Structure does not establish a dense read's T: i.i.d. positions leave each position's energy free (x_pj =
-    a_p z_pj, a_p uniform on {1, 2}: S = diag(a_p^2), 1/P_eff = E[1 / P_eff | a] = 11/20 at white cotangents over two
-    positions, not 1/2), so undeclared, or with an empty `DataLaw()`, the read decides P_eff >= 1 and T
-    is conditional; its declared Gram concentration (`DataLaw.concentrated`) gives T, stated."""
-    from tensor_engine import finite_width
-    from tests.plants.refusals_13 import _dense
-    gains = [ep.gaussian(np.diag([a * a, b * b])).inverse for a in (1.0, 2.0) for b in (1.0, 2.0)]
-    assert np.mean(gains) == pytest.approx(11 / 20, rel=1e-9)
-    for undeclared in (finite_width.counted(_dense(None))["W"], _read(None, concentrated=False)):
-        assert undeclared.span == (0.0, 1.0) and not undeclared.bounded
-        assert undeclared.conditional.span == (1 / 128, 1.0) and ep.GRAM_CONCENTRATION not in undeclared.stated
-        assert "Gram concentration not declared" in next(
-            s for s in undeclared.stated if s.name == "correlated uses").statement
-    declared = _read(None)
-    assert declared.span is None and declared.limit and declared.value == 128 and declared.conditional is None
-    assert ep.GRAM_CONCENTRATION in declared.stated and ep.UNCORRELATED_INPUTS not in declared.stated
-
-
-def test_a_gram_concentration_is_declared_only_as_a_tuple_on_a_dense_read():
-    """A declaration naming a read by a bare string, or on a routed member (exposure < 1) or a lookup read, whose P_eff
-    it does not decide, is refused rather than dropped."""
-    from tensor_engine import provenance
-    from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import HALF, _dense, _op, _scoped
-    with pytest.raises(ValueError, match="not a tuple of read names"):
-        DataLaw(concentrated="W")
-    d = _dense(None)
-    with pytest.raises(DerivationError, match="declared on a routed member"):
-        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, HALF, DataLaw(concentrated=("W",)))
-    d = _scoped()
-    with pytest.raises(DerivationError, match="declared on a lookup read"):
-        ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 128, None, DataLaw(concentrated=("W",)))
-
-
-def test_refused_catches_a_declared_concentration_through_a_per_position_gain_or_mixed_weights():
-    """A per-position gain the graph introduces keeps distinct uses orthogonal (`provenance.position_mean` ZERO) but
-    not their energies equal (S = diag(g^2): gains (1, 2) give P_eff 5/3, not 2): a position embedding's row, a fixed
-    per-position table, a dense scalar copied across x's coordinates; so does a position-wise mix by dense weights
-    (`Primitive.carried`). Each refuses a declared concentration: the read decides P_eff >= 1 only."""
-    from tensor_engine import provenance
-    from tensor_engine.provenance import ZERO, init_provenance, position_mean
-    from tests.plants.refusals_13 import _dense, _op
-    d = _dense("gain")
-    assert position_mean((_op(d, "W").inputs[0],), init_provenance(d.graph, provenance.zero_set(d)))[0] == ZERO
-    assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
-    for kind, why in (("gain", "read pos, not sign-symmetric data"),
-                      ("table", "tabled reads another position, a table or fresh randomness"),
-                      ("expand", "copied spreads an input"), ("mix", "mixed does not carry every input's")):
-        assert why in _refused(kind), kind
-        read = _read(kind)
-        assert read.limit and read.bracket == (0.0, 1.0)
-        assert "its declared Gram concentration refused by structure" in next(
-            s for s in read.stated if s.name == "correlated uses").statement, kind
-
-
-def test_refused_checks_a_copy_along_each_axis_and_spares_a_bijective_regroup():
-    """A gain on a heads axis (base 1) copied across width scales every feature along width (heads held), and a gain
-    over width / heads copied across heads shrinks to one entry along heads: both refused. A merge of heads, a split
-    of width into heads (bijective; read whole or per head, broadcast on heads) and a gain over width copied across
-    heads growing with width copy nothing that stays few along an axis: a declared concentration gives T, a limit."""
-    for kind in ("heads", "shrink"):
-        assert "copied spreads an input" in _refused(kind) and _read(kind).limit and _read(kind).bracket == (0.0, 1.0)
-    for kind in ("regroup", "split", "spread"):
-        assert _refused(kind) is None and _read(kind).limit and _read(kind).value == 128
-    assert _refused("split_heads") is None and _read("split_heads").limit and _read("split_heads").value == 512
-
-
-def test_refused_catches_a_gain_the_graph_introduces_across_fixed_heads():
-    """Two fixed heads, the second doubled by slice, scale and concat or by a fixed per-head table (constant over the
-    positions, so `PositionMap.rows` 1), one Linear over width at each: the Gram of a position's two uses tends to
-    diag(1, 4) (white cotangents: P_eff 5/3, not T = 2), a gain of the graph's own that no data declaration covers:
-    refused (`_rescales`), the read deciding P_eff >= 1 only."""
-    assert "joined assembles hh from 2 inputs side by side" in _refused("rescaled")
-    assert "tabled is entrywise but no fixed scalar function" in _refused("tabled_heads")
-    for kind in ("rescaled", "tabled_heads"):
-        assert _read(kind).limit and _read(kind).bracket == (0.0, 1.0)
-    assert ep.gaussian(np.diag([1.0, 4.0])).value == pytest.approx(5 / 3, rel=1e-9)
-
-
-def test_refused_spares_a_uniform_gain_at_init_and_catches_a_drawn_one():
-    """A layer norm's ones gain over growing width and a one-entry gain drawn at random scale every use's Gram G by g^2,
-    leaving G / tr G and its trace-weighted law unchanged: not refused, the declared read giving the asymptotic T = 128
-    (a limit, no certified span); a gain over width drawn at random is refused (`_rescales`)."""
-    for kind in ("layernorm", "scalar"):
-        read = _read(kind)
-        assert _refused(kind) is None and read.span is None and read.limit and read.value == 128
-    assert "drawn reads the parameter drawn, not shown a nonzero uniform gain at init" in _refused("drawn")
-    assert _read("drawn").limit and _read("drawn").bracket == (0.0, 1.0)      # a random gain: past the sign law
-
-
-def test_refused_reads_a_gains_effective_init_and_a_random_ones_independence():
-    """A ones gain set to zero by the init override (a zero-trace Gram), and a one-entry random gain read twice
-    upstream of the read (its square scaling a Gram its own first read shaped): not shown uniform gains, refused."""
-    from tensor_engine import provenance
-    from tests.plants.refusals_13 import _dense, _op
-    d = _dense("layernorm")
-    assert ep.refused(d.graph, _op(d, "W"), {"ln": "zero"}).startswith("ln reads the parameter ln, not shown")
-    assert ep.refused(d.graph, _op(d, "W"), provenance.zero_set(d)) is None
-    assert _refused("twice").startswith("again reads the parameter scaled, not shown a nonzero uniform gain")
-
-
-def test_a_zero_fixed_gain_is_no_uniform_gain_floored_or_not():
-    """A layer norm times the fixed constant 0 is 0 wherever finite (0 / 0 only where its unfloored divisor is 0):
-    refused as a gain at eps 0 as at a floor (`Primitive.zero_where_finite`); the constant 1 passes."""
-    from tests.plants.refusals_13 import _normed
-    for eps in (0.0, 1e-5):
-        assert "not shown a nonzero uniform gain" in ep._rescales(_normed(0.0, eps=eps), frozenset())
-        assert ep._rescales(_normed(1.0, eps=eps), frozenset()) is None
-
-
-def test_a_declared_gram_concentration_is_the_asymptotic_count_and_places_no_finite_width_meeting():
-    """The premise is a limit: G_n = diag(1 + 2048 / n, 1) concentrates, yet with the cotangent on the second use
-    P_eff = 66 at fan 32, not T = 2. The declared read's T is flagged `limit`, and `finite_width` leaves its step-one
-    crossover undetermined rather than place a meeting at the base."""
-    from tensor_engine import ADAM, finite_width
-    from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense
-    assert ep.gaussian(np.diag([1 + 2048 / 32, 1.0]), np.diag([0.0, 1.0])).value == pytest.approx(66, rel=1e-9)
-    d = _dense(None)
-    found = finite_width.counted(d, DataLaw(concentrated=("W",)))
-    assert found["W"].limit and found["W"].value == 128
-    (why,) = (why for op, _, _, why in finite_width._laws(d, ADAM, found, {"damping": 0.0}) if op.output.name == "W")
-    assert why.startswith("crossover undetermined: the ") and "the asymptotic count along the ray" in why
-
-
-def test_the_gram_premise_is_trace_weighted_as_the_law_reads_trace_weighted_means():
-    """The premise's text against its counterexample (arithmetic, no engine computation): two uses, G = I but
-    diag(1, n) with probability 1/n, the cotangent on the second: G / tr G tends to I / 2 in probability, yet
-    1/P_eff = E[G_22] / E tr G tends to 2/3 (P_eff 3/2, not T = 2), as the rare step keeps Q-mass near 1/3 under
-    dQ = tr G / E tr G dP, where G / tr G stays near diag(0, 1): the premise asks Q-probability."""
-    n = 10**6
-    weights, grams = np.array([1 - 1 / n, 1 / n]), np.array([[1.0, 1.0], [1.0, n]])     # diagonals of G
-    assert weights @ grams[:, 1] / (weights @ grams.sum(1)) == pytest.approx(2 / 3, rel=1e-5)
-    q = weights * grams.sum(1) / (weights @ grams.sum(1))
-    assert q[1] == pytest.approx(1 / 3, rel=1e-5) and grams[1, 1] / grams[1].sum() == pytest.approx(1, rel=1e-5)
-    statement = ep.GRAM_CONCENTRATION.statement
-    assert "under dQ = tr G / E tr G dP" in statement
-    assert "the asymptotic count, no bound at a finite width" in statement
-
-
-def test_refused_catches_duplicated_uses_across_a_fixed_axis():
-    """x copied into two fixed heads, one Linear over width at each: W's uses (positions x heads) read each entry of
-    x twice, so the Gram has all-ones 2 x 2 blocks (two positions: P_eff 2, not T = 4) whatever is declared: refused
-    (`lineage.repeated_along`), the read deciding P_eff >= 1 only."""
-    assert "its uses along h read one entry of x at several of them" in _refused("duplicated")
-    assert ep.gaussian(np.kron(np.eye(2), np.ones((2, 2)))).value == pytest.approx(2, rel=1e-9)
-    assert _read("duplicated").limit and _read("duplicated").bracket == (0.0, 1.0)
-
-
-def test_white_cotangents_cap_a_routed_read_only_with_its_energy_premise():
-    """At a uniform target law white cotangents are rotation-invariant, which caps a dense read at its routed count;
-    a routed member's cap also needs its uses' mean energy independent of their count M (two half-exposure members,
-    M = 1, 2 equally often, energies 1, 4: 1/P_eff = E[s_M / M] / E[s_M] = 3/5, P_eff 5/3 above the cap 4/3).
-    White cotangents leave it open: the member decides only P_eff >= 1; declared isotropy (which states it) caps it."""
-    from tensor_engine import provenance
-    from tensor_engine.assumptions import DataLaw
-    from tests.plants.refusals_13 import _dense, _op
-    d = _dense("gelu")
-    uniform = DataLaw(targets=(0.1,) * 10)
-
-    def read(exposure, cotangents):
-        share = None if exposure == 1 else Share(ONE, Fraction(exposure))
-        return ep.of_read(d.graph, _op(d, "W"), provenance.zero_set(d), 2, share, uniform, cotangents)
-    assert (0.5 * 1 / 1 + 0.5 * 4 / 2) / (0.5 * 1 + 0.5 * 4) == pytest.approx(3 / 5)
-    assert 1 / (3 / 5) > 1 / ep.routed(2, 0.5).inverse     # P_eff 5/3 above the cap 4/3
-    member = read(0.5, ep.WHITE_COTANGENTS)
-    assert member.limit and member.bracket == (0.0, 1.0) and member.conditional.span == (ep.routed(2, 0.5).inverse, 1.0)
-    assert "mean energy across their count open" in member.stated[0].statement
-    capped = read(0.5, ep.ISOTROPIC_COTANGENTS)                        # W reads past gelu: a width-limit cap
-    assert capped.limit and capped.bracket == (ep.routed(2, 0.5).inverse, 1.0)
-    assert read(1.0, ep.WHITE_COTANGENTS).limit and read(1.0, ep.WHITE_COTANGENTS).bracket == (0.5, 1.0)

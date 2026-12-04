@@ -8,10 +8,7 @@ traces (which is its upper bound when the cotangents are isotropic, P300 #8).
 """
 from __future__ import annotations
 
-import dataclasses
-import functools
 import math
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Sequence
@@ -21,16 +18,12 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import BALANCED_EXPOSURE, DISTINCT_TOKENS, INDEPENDENT_TOKENS, DataLaw, Stated
-from .errors import DerivationError
+from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
-from . import lineage
-from .provenance import SHARED, ZERO, init_provenance, position_mean, zero_params
-from .exponents import ONE
-from .param_geometry import Share
-from .primitives.base import PARAM, sign_symmetric_draw, unknown_value
+from .provenance import init_provenance, zero_params
+from .primitives.base import PARAM
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -59,24 +52,24 @@ SIGN_LAW = Stated(
 
 @dataclass(frozen=True)
 class IdScope:
-    """What an id law (a collision count or bracket, a distinct-id T) was computed for: a read whose input at each use
-    is a coordinate-carrying odd map of that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init
-    (`Primitive.law`; at a finite width only through fixed linear scalar maps, `_curved`, else a limit), over ``ids``
-    ids, a count fixed along every axis, at ``uses`` uses per step, one id each."""
+    """What a token-collision P_eff was computed for: a read whose input at each use is a coordinate-carrying odd map of
+    that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init (`Primitive.law`), over ``ids`` distinct ids,
+    a count fixed along every axis, at ``uses`` uses per step."""
     ids: int
     uses: int
 
 
 @dataclass(frozen=True)
 class EffectivePositions:
-    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first). ``error``: its evaluation
-    error (None: not estimated); ``bracket``: certified bounds (a limit's: the limit's); ``certified``: ``inverse`` is
-    the law's own value, not an estimate (`span`); ``scope``: what the law asks of a read (`IdScope`; None: nothing);
-    ``bounded``: P_eff <= the read's uses per step T; ``moving``: the share of output rows with a nonzero gradient
-    (d'Sd > 0); ``conditional``: the law under undeclared premises, reported only (this one decides); ``limit``: the
-    value (or bracket) holds only as the read's limit along the ray, certifying no finite-width meeting
-    (`finite_width._laws`); ``sphere``: the read's rows are on the sqrt(n)-sphere (`_sphere`), its bracket (0, J]
-    the proved end alone, in the sign limit (damping 0) only."""
+    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
+    estimate against that law's exact value (quadrature tails and step, a bracket's half-width or an approximation's
+    estimate; None: not estimated); ``bracket``: certified bounds on the exact value (up to floating-point rounding)
+    where computed; ``certified``: ``inverse`` is the law's own value, evaluated numerically (a quadrature of its exact
+    integral, read as exact), not an estimate standing in for it (a bracket's midpoint, a sample, a Poissonized
+    count), which decides nothing (`span`); ``scope``: what the law asks of a read (None: nothing, the declarer's
+    premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
+    it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
+    zero, so the action is the moving rows' law times it, its meeting theirs)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -85,9 +78,6 @@ class EffectivePositions:
     scope: IdScope | None = None
     bounded: bool = False
     moving: float = 1.0
-    conditional: EffectivePositions | None = None
-    limit: bool = False
-    sphere: bool = False
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -103,18 +93,12 @@ class EffectivePositions:
             raise ValueError("a certified 1/P_eff has an evaluation error estimate")
         if not 0 < self.moving <= 1:
             raise ValueError(f"moving row share {self.moving} is not in (0, 1]")
-        if self.conditional is not None and self.conditional.conditional is not None:
-            raise ValueError("a conditional law is the one under its premises: it has no conditional of its own")
-        if self.limit and (self.certified or self.bounded):
-            raise ValueError("a limit law certifies no value or bound at a finite width")
-        if self.sphere and (self.certified or self.bracket is None or self.bracket[0] != 0 or self.limit):
-            raise ValueError("a spherical-row law is a bracket (0, J], its proved end alone, not a value or a limit")
 
     @property
     def span(self) -> tuple[float, float] | None:
-        """The interval 1/P_eff is certified in: the value where certified, else the bracket (None: none, an estimate or
-        a width limit deciding nothing)."""
-        return None if self.limit else (self.inverse, self.inverse) if self.certified else self.bracket
+        """The interval 1/P_eff is certified in: the value where certified, else the bracket (None: none, an estimate
+        deciding nothing)."""
+        return (self.inverse, self.inverse) if self.certified else self.bracket
 
     @property
     def value(self) -> float:
@@ -123,12 +107,9 @@ class EffectivePositions:
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
         or None."""
-        zero = zero_params(graph, init)
-        lookup, why = _lookup(op, zero)
-        on_sphere = self.sphere and lookup is not None and _sphere(op, lookup)
-        past = None if on_sphere else _past(_curved(graph, op, init), self.limit)
         if self.scope is None:
-            return past
+            return None
+        lookup, why = _lookup(op, zero_params(graph, init))
         law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
@@ -141,26 +122,21 @@ class EffectivePositions:
             elif ids is None or uses is None:
                 why = f"its {'ids' if ids is None else 'uses per step'} at the base build are unknown"
             elif ids != self.scope.ids:
-                why = f"its lookup reads {ids} ids, not the {self.scope.ids} its id law was computed for"
+                why = f"its lookup reads {ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
             elif uses != self.scope.uses:
-                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} its id law was "
+                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
                        "computed for: trace at, or compute it for, the run's shape")
-            elif uses != (read := next((c.base for c in of(lookup).base_counts(lookup, graph)
-                                        if c.input == "positions"), None)):
-                why = (f"its {uses} uses per step read the {read} ids per step of {lookup.output.name} (a feature axis "
-                       "of the lookup broadcast in the read): not one id per use, which its id law reads")
-            else:
-                why = past
         return why
 
 
 def _lookup(op, zero: frozenset) -> tuple:
-    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not): every
-    op upstream position-wise and deterministic (`PositionMap.rows` 1); from the input back each odd in its one input
-    (`Primitive.odd_slots`), carrying its coordinates (`Primitive.carried`), not a stream, not using the read's
-    parameter; to a lookup odd in a fresh random table (`differs_at_init`, not in the zero set ``zero``, not
-    pretrained, no traced non-normal init). Distinct ids' inputs are then centred and independent across ids; Gaussian
-    with independent coordinates only where `_curved` finds no map in between."""
+    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not):
+    every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input back, each odd in its
+    one input (`Primitive.odd_slots`) and carrying its coordinates (`Primitive.carried`: a linear map starts a new
+    space, whose coordinates are correlated across the fan given its weight), not a stream and not using the read's
+    parameter, to a lookup of a one-hot graph input odd in a table that is a fresh random draw (`differs_at_init`, not
+    in the zero set ``zero``, not pretrained, no traced non-normal init: rows independent, entries i.i.d. symmetric):
+    distinct ids' inputs are centred and independent, and independent across the fan."""
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
     if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if position_map(o).rows != 1]:
@@ -179,7 +155,8 @@ def _lookup(op, zero: frozenset) -> tuple:
             table = producer.param
             if table is None or PARAM not in primitive.odd_slots(producer):
                 return None, f"{name} reads ids {source.name} but is not odd in a table"
-            if not _fresh(producer, zero):
+            if (table.pretrained is not None or table.name in zero or table.init_law not in (None, "normal")
+                    or not differs_at_init(producer)):
                 return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero or constant at init, "
                               "pretrained or of a traced non-normal init)")
             return producer, None
@@ -191,51 +168,6 @@ def _lookup(op, zero: frozenset) -> tuple:
                           "correlated across the fan given its weight")
         t = source
     return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
-
-
-def _fresh(op, zero: frozenset) -> bool:
-    """Whether ``op`` reads its parameter's stored entries as a fresh i.i.d. normal draw at init ``zero``: random
-    (`differs_at_init`), not in the zero set, not pretrained, no traced non-normal init, no norm ball (the executed
-    lookup clips its rows, `Graph.limit_columns`), a parameter view (`frontend.ParameterMap`) only a value-preserving
-    permutation of its storage axes (each entry read once)."""
-    p, view = op.param, op.attrs.get("parameter_map")
-    return (p is not None and p.name not in zero and p.pretrained is None and p.init_law in (None, "normal")
-            and p.ball is None and differs_at_init(op) and (view is None or not view.value_changing and sorted(
-                view.axes, key=lambda a: -1 if a is None else a) == list(range(len(view.storage_shape)))))
-
-
-def _own_coordinates(op, source) -> bool:
-    """Whether each fan coordinate of the read ``op`` is its own output coordinate of ``source``'s parameter: the
-    fan's dims, counted with multiplicity, among its out dims, and no other axis of its output named like one (a
-    broadcast copy the read could contract)."""
-    fan, out, axes = Counter(op.param.in_dims), Counter(source.param.out_dims), Counter(source.output.dims)
-    return all(n <= out[dim] and axes[dim] == out[dim] for dim, n in fan.items())
-
-
-def _curved(graph, op, init: dict) -> tuple[str, bool] | None:
-    """(the op past which the read ``op``'s input is not shown Gaussian with coordinates independent across its fan,
-    whether `Primitive.law` makes it Gaussian in the width limit), or None: back through fixed linear scalar maps
-    (smooth, odd and positively homogeneous: x -> c x) to a graph input (the sign law's stated premise) or a map
-    linear in a fresh normal parameter (`_fresh`) not read upstream, starting new coordinates (`Primitive.carried`),
-    each fan coordinate its own (`_own_coordinates`)."""
-    if len(op.inputs) != 1 or op.param is None:
-        return op.output.name, False
-    zero, t = zero_params(graph, init), op.inputs[0]
-    while (producer := t.producer) is not None and len(producer.inputs) == 1:
-        rule, p, source = of(producer), producer.param, producer.inputs[0]
-        if p is None and rule.scalar_function(producer) == () and 0 in rule.odd_slots(producer) \
-                and 0 in rule.rescaling(producer).homogeneous:     # odd, positively homogeneous: x -> c x
-            t = source
-            continue
-        if (PARAM in rule.linear_inputs(producer) and _fresh(producer, zero) and _own_coordinates(op, producer)
-                and not any(x is source for x in rule.carried(producer))
-                and not any(o.param is not None and o.param.name == p.name
-                            for o in Graph.upstream_ops(producer.inputs))):
-            return None
-        break
-    if producer is None:
-        return None
-    return producer.output.name, init_provenance(graph, init).law.get(op.inputs[0].name) == "gaussian"
 
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
@@ -277,331 +209,6 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
     selection = (BALANCED_EXPOSURE,) if q < 1 else ()
     return EffectivePositions(-math.expm1(positions * math.log1p(-q)) / (positions * q) if q < 1 else 1 / positions,
                               (*selection, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS, SIGN_LAW), bounded=True)
-
-
-SPHERE_ROWS = Stated(
-    "spherical rows",
-    "P413, refereed: T distinct ids' rows RMS-normalised at eps 0 over exactly the read's fan (uniform on the "
-    "sqrt(n)-sphere, independent), cotangents white and independent of them, sign limit: A^2 = n[1 + (2/pi)(n - 1)J] "
-    "with J <= 1/T (proved), so every fan-in below the meeting at 1/T, pi T / 2 - 1, is before it; the after side is "
-    "open (a lower bound on J is a conjecture, findings 2026-12-04)")
-ISOTROPIC_COTANGENTS = Stated(
-    "isotropic cotangents",
-    "a read's output cotangents are rotation-invariant across its uses and independent of its inputs, so for every "
-    "input Gram S over M uses E[|Sd|^2 / d'Sd] >= E[d'Sd / |d|^2] = tr S / M (Cauchy-Schwarz): 1/P_eff >= E[1/M], "
-    "with the uses' mean input energy independent of M; a backward that mixes positions (attention) can break it")
-WHITE_COTANGENTS = Stated(
-    "white cotangents",
-    "a read's output cotangents at the first step are independent equal-variance Gaussians across its uses plus a mean "
-    "shared through the targets' law (a cross-entropy readout at init), independent of its inputs: the closure "
-    "`collisions` evaluates, rotation-invariant where the target law is uniform (`ISOTROPIC_COTANGENTS` for a fixed "
-    "count of uses; a routed count also needs their mean energy independent of it); a readout coefficient every use "
-    "shares (a zero-initialised projection before a Gaussian binary readout) breaks it")
-GRAM_CONCENTRATION = Stated(
-    "Gram concentration", "declared by the user for this read (`DataLaw.concentrated`), not established by structure: "
-    "for its fixed count M of uses per step, G / tr G (G their inputs' Gram) tends to I / M in probability along the "
-    "ray under dQ = tr G / E tr G dP; then 1/P_eff = E_Q[d'G^2d / (d'Gd tr G)], each moving row's quotient between "
-    "the extreme eigenvalues of G / tr G, tends to 1/M: the asymptotic count, no bound at a finite width; structure "
-    "can only refuse it (`refused`)")
-
-
-def refused(graph, op, init: dict) -> str | None:
-    """Why structure refuses the read ``op``'s declarable Gram concentration (`GRAM_CONCENTRATION`) at init ``init``
-    (`derive`'s zero set), or None. Necessary: no nonzero mean its uses share (`provenance.position_mean`).
-    Conservative (a failure may still concentrate): that mean decided zero, a position-wise map (`PositionMap.rows` 1:
-    no table, attention or fresh randomness) of sign-symmetric data alone (no position index) through ops carrying
-    every input's coordinates (`Primitive.carried`), no source entry read at several uses along an axis the parameter
-    is broadcast on (`lineage.repeated_along`), no gain the graph introduces (`_rescales`), no entry copied across
-    coordinates (`_copies`). Passing certifies nothing: the premise is the user's."""
-    out = init_provenance(graph, init)
-    x = op.inputs[0]
-    found, inputs = position_mean((x,), out)
-    if found != ZERO:
-        what = "share a mean" if found == SHARED else "are not shown orthogonal (ids, positions or fixed tables)"
-        return f"its uses' inputs ({', '.join(inputs) or 'no data input'}) {what} (`provenance.position_mean` {found})"
-    read, indexed = out.lineage[x.name], {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
-    if repeated := next(((dim, shared) for k, dim in enumerate(x.dims) if dim not in indexed
-                         and (shared := lineage.repeated_along(read, k, dim.extent))), None):
-        return (f"its uses along {repeated[0].name} read one entry of {repeated[1][0]} at several of them "
-                "(`lineage.repeated_along`): duplicated uses, blocks of the Gram not the identity")
-    upstream = list(Graph.upstream_ops((x,)))
-    if tabled := [o.output.name for o in upstream if position_map(o).rows != 1]:
-        return (f"{tabled[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): the uses' "
-                "variances are not shown equal (a per-position gain keeps them orthogonal)")
-    sources = {t.name for o in upstream for t in o.inputs if t.producer is None} | (
-        {x.name} if x.producer is None else set())
-    if other := sorted(k for k in sources if not out.data_parity.get(k)):
-        return (f"its uses' inputs read {', '.join(other)}, not sign-symmetric data: their variances are not shown "
-                "equal (a per-position gain keeps them orthogonal)")
-    if started := [o.output.name for o in upstream
-                   if any(not any(t is c for c in of(o).carried(o)) for t in o.inputs)]:
-        return (f"{started[0]} does not carry every input's coordinates (`Primitive.carried`): given the data a new "
-                "space or a per-position weight shares across coordinates, not S = cI")
-    zero = zero_params(graph, init)
-    if rescaled := next(filter(None, (_rescales(o, zero) for o in upstream)), None):
-        return (f"{rescaled}: a gain the graph introduces need not be uniform across the read's coordinates, "
-                "S = diag(g^2) given the data, not cI")
-    if copied := [o.output.name for o in upstream if _copies(o)]:
-        return (f"{copied[0]} spreads an input not growing along an axis across coordinates growing along it "
-                "(`Primitive.axis_links`): a per-position gain they share, S = diag(g^2) given the data, not cI")
-    return None
-
-
-def _rescales(op, zero: frozenset) -> str | None:
-    """How ``op`` may scale its output's coordinates unevenly, or None: it reads a parameter other than a uniform gain
-    (`_uniform_gain`), it is parameter-free and entrywise but not one fixed scalar function at every place (a table, a
-    buffer or randomness: `Primitive.scalar_function`), or it assembles an output axis from several inputs side by side
-    (no input linked to it, `Primitive.axis_links`), each part through its own ops. Conservative: equal parts also
-    fire."""
-    rule = of(op)
-    if op.param is not None:
-        if not _uniform_gain(op, zero):
-            return f"{op.output.name} reads the parameter {op.param.name}, not shown a nonzero uniform gain at init"
-    elif rule.elementwise and rule.scalar_function(op) is None:
-        return f"{op.output.name} is entrywise but no fixed scalar function (a table, buffer or randomness)"
-    if len(op.inputs) > 1:
-        links = rule.axis_links(op)
-        if joined := next((dim for k, dim in enumerate(op.output.dims) if not any(
-                slot[0] == "in" for group in links if ("out", k) in group for slot in group)), None):
-            return f"{op.output.name} assembles {joined.name} from {len(op.inputs)} inputs side by side"
-    return None
-
-
-def _uniform_gain(op, zero: frozenset) -> bool:
-    """Whether ``op`` multiplies its one input entrywise by its parameter (`Primitive.parameter_multiplied_inputs`), one
-    nonzero value g across its entries at init ``zero`` (`provenance.zero_params`) from its declared init, not read
-    through a map, its output not zero for a nonzero input (`Primitive.forward_zero`, `zero_where_finite`: a fixed
-    factor 0, floored or not): a constant start (a traced "const" law, else the primitive's `constant_param` ones; G to
-    g^2 G, Q unchanged), or a single entry drawn at random (`sign_symmetric_draw`, 0 < E g^2 < inf) read nowhere else
-    (not tied), so independent of the Gram it scales (its law under Q unchanged)."""
-    p, rule = op.param, of(op)
-    if (len(op.inputs) != 1 or rule.parameter_multiplied_inputs(op) != (0,) or p.is_matrix or p.name in zero
-            or "parameter_map" in op.attrs or rule.zero_where_finite(op) or rule.forward_zero(op, [False], False)):
-        return False
-    if unknown_value(op) is None:       # a known nonzero start: a "const" law or the primitive's constant
-        return True
-    return all(d.extent == 1 for d in p.shape) and sign_symmetric_draw(op) and not p.tied
-
-
-def _copies(op) -> bool:
-    """Whether ``op`` spreads an input across an output dim it is not linked to (`Primitive.axis_links`) that grows
-    along an axis along which the input's total does not grow and the output's total exceeds it: on its ray the input's
-    independent entries stay few (or shrink) while each is copied across more coordinates, its share of each
-    position's energy not averaging out (a regroup, split or merge keeps the totals; an input growing along the axis
-    averages, however often copied). Per axis, as each law is read along one axis at a time. Conservative: a
-    fixed-size part concatenated along a growing axis also fires."""
-    def total(tensor, axis):
-        return sum(p for d in tensor.dims for a, p in d.size.powers if a == axis)
-
-    links = of(op).axis_links(op)
-    for k, dim in enumerate(op.output.dims):
-        linked = {slot[1] for group in links if ("out", k) in group for slot in group if slot[0] == "in"}
-        for axis in (a for a, p in dim.size.powers if p > 0):
-            if any(i not in linked and total(t, axis) <= 0 and total(t, axis) < total(op.output, axis)
-                   for i, t in enumerate(op.inputs)):
-                return True
-    return False
-
-
-def correlated(positions: int, exposure: float, why: str, against: str | None = None,
-               declaration: Stated | None = None) -> EffectivePositions:
-    """P_eff of a read over ``positions`` uses per step at ``exposure`` (`routed`'s) whose uses structure does not
-    establish uncorrelated (``why``: why not): 1/P_eff <= 1 always (P_eff >= 1); >= E[1/M] (P_eff <= the
-    routed count) under `ISOTROPIC_COTANGENTS`, which ``against`` says structure does not establish. Certified:
-    [1, the routed count] where ``declaration`` (the user's) declares that premise, else only [1, inf], the routed
-    count's interval `conditional`; no value inside derived."""
-    count = routed(positions, exposure)
-    found = f"uncorrelated uses not established ({why})"
-    unestablished = "" if against is None else f"; isotropy not established: {against}"
-    selection = (BALANCED_EXPOSURE,) if exposure < 1 else ()
-    upper = EffectivePositions(
-        (count.inverse + 1) / 2, (Stated("correlated uses", f"{found}: P_eff in [1, {count.value:.6g}], the routed "
-                                         f"count its upper end, no value inside derived{unestablished}"),
-                                  *selection, ISOTROPIC_COTANGENTS, SIGN_LAW, *filter(None, (declaration,))),
-        (1 - count.inverse) / 2, (count.inverse, 1.0), certified=False, bounded=True)
-    if declaration is not None:
-        return upper
-    return EffectivePositions(0.5, (Stated("correlated uses", f"{found}: P_eff >= 1 only (d'S^2d <= tr S d'Sd); its "
-                                           f"upper end, the routed count {count.value:.6g}, rests on isotropic "
-                                           f"cotangents, undeclared{unestablished} (`finite_width.counted`'s "
-                                           "cotangents): conditional"),
-                                  *selection, SIGN_LAW), 0.5, (0.0, 1.0), certified=False, conditional=upper)
-
-
-def _downstream(graph, op) -> str | None:
-    """An op downstream of the read ``op`` that reads another position, a table or randomness (`PositionMap.rows`):
-    its backward need not keep the cotangents independent and isotropic across uses; None: none."""
-    return next((f"{o.output.name} downstream reads another position, a table or randomness"
-                 for t in graph.downstream_tensors([op.output])
-                 if (o := t.producer) is not None and o is not op and position_map(o).rows != 1), None)
-
-
-def _noted(law: EffectivePositions, downstream: str | None) -> EffectivePositions:
-    """``law`` with its cotangent premise recorded as not established by structure (``downstream``, `_downstream`)."""
-    return law if downstream is None else dataclasses.replace(law, stated=(*law.stated, Stated(
-        "cotangent premise not established", f"the law's cotangent premise is stated, not established: {downstream}")))
-
-
-def of_read(graph, op, init: dict, positions: int, share: Share | None, data: DataLaw | None,
-            cotangents: Stated | None = None) -> EffectivePositions:
-    """The read ``op``'s P_eff over ``positions`` uses per step at its member's ``share`` (None: dense; a share below
-    one at the base or moving along the ray: a routed member, read at the base's exposure) from structure and the
-    user's ``data`` (`DataLaw`) and ``cotangents`` (`WHITE_COTANGENTS`, `ISOTROPIC_COTANGENTS`; None: undeclared): a
-    covered lookup read's T where its ids are distinct per step (`DataLaw.distinct`), else its collision count
-    (`collisions`) or bracket, a dense read's asymptotic T where its Gram concentration is declared and not `refused`,
-    else `correlated`. Refused: isotropy against a skewed target law. ``init``: `derive`'s
-    zero set."""
-    if share is not None and share.constant is None:
-        raise ValueError(f"{op.output.name}: an unrecorded share has no base exposure to read P_eff at")
-    if cotangents not in (None, WHITE_COTANGENTS, ISOTROPIC_COTANGENTS):
-        raise ValueError(f"declared cotangents {cotangents!r}: WHITE_COTANGENTS, ISOTROPIC_COTANGENTS or None")
-    targets = None if data is None or data.targets_filled else data.targets
-    skewed = targets is not None and _shared(targets) > 0
-    if skewed and cotangents is ISOTROPIC_COTANGENTS:
-        raise DerivationError(f"{op.output.name}: isotropic cotangents declared against the declared skewed target "
-                              "law, whose shared cotangent mean contradicts them")
-    downstream = _downstream(graph, op)
-    zero = zero_params(graph, init)
-    curved = _curved(graph, op, init)
-    declaration = None if cotangents is None else Stated(
-        "declared cotangent law", f"declared by the user, not established by structure: {cotangents.name}")
-    # white cotangents at a uniform target law are isotropic; the routed cap also needs the uses' mean energy
-    # independent of their count M, which white cotangents leave open unless M is fixed (exposure 1 along the ray)
-    exposure = 1.0 if share is None else float(share.constant)
-    member = share is not None and (share.constant < 1 or share.scale != ONE)
-    white = cotangents is WHITE_COTANGENTS and targets is not None and not skewed
-    isotropic = declaration if cotangents is ISOTROPIC_COTANGENTS or white and not member else None
-    against = "; ".join(filter(None, (downstream, "no target law is declared" if targets is None else None,
-                                      "the declared target law is skewed (a shared cotangent mean)" if skewed
-                                      else None, "white cotangents leave the uses' mean energy across their count "
-                                      "open" if white and member else None))) or None
-    declared = data is not None and op.output.name in data.concentrated
-    if member and declared:
-        raise DerivationError(f"{op.output.name}: a Gram concentration declared on a routed member, whose P_eff it "
-                              "does not decide (`DataLaw.concentrated` is for dense reads)")
-    if member:
-        return _limited(correlated(positions, exposure, f"a routed member (exposure {exposure:.6g} at the base): "
-                                   "its selection follows its router's read of the input", against, isotropic), curved)
-    lookup, rejected = _lookup(op, zero)
-    if lookup is None:
-        found = refused(graph, op, init)
-        if declared and found is None:
-            law = routed(positions, 1.0)
-            return dataclasses.replace(law, stated=tuple(GRAM_CONCENTRATION if s is UNCORRELATED_INPUTS else s
-                                                         for s in law.stated), certified=False, bounded=False,
-                                       limit=True)
-        why = (f"its declared Gram concentration refused by structure: {found}" if declared else
-               f"Gram concentration not declared (`DataLaw.concentrated`){f'; refused: {found}' if found else ''}")
-        return _limited(correlated(positions, 1.0, f"{why}; no collision law: {rejected}", against, isotropic), curved)
-    if declared:
-        raise DerivationError(f"{op.output.name}: a Gram concentration declared on a lookup read, whose P_eff its "
-                              "ids' collisions decide (`DataLaw.concentrated` is for dense reads)")
-    dims = lookup.inputs[0].dims
-    if any(d.base_size is None for d in dims):
-        return _limited(correlated(positions, 1.0, f"the ids of {lookup.output.name} at the base build are unknown",
-                                   against, isotropic), curved)
-    ids = math.prod(d.base_size for d in dims)
-    if data is not None and data.distinct and lookup.inputs[0].name == data.tokens_of:
-        law = (_spherical(positions, ids, declaration) if white and curved is not None and _sphere(op, lookup)
-               else _limited(_distinct(positions, ids), curved))
-        if (why := law.misses(graph, op, init)) is not None:
-            return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
-        return _noted(law, downstream)
-    tokens = None if data is None or lookup.inputs[0].name != data.tokens_of else data.tokens
-    if tokens is not None and len(tokens) != ids:
-        raise DerivationError(f"{op.output.name}: DataLaw.tokens has {len(tokens)} entries for the {ids} ids of "
-                              f"{lookup.output.name}")
-    law = _limited(_collision_law(positions, ids, tokens, targets), curved)
-    if (why := law.misses(graph, op, init)) is not None:
-        return _limited(correlated(positions, 1.0, why, against, isotropic), curved)
-    law = _noted(law, downstream)
-    if cotangents is WHITE_COTANGENTS and tokens is not None and targets is not None:
-        return dataclasses.replace(law, stated=(*law.stated, declaration))
-    holds = _noted(_limited(_ceiling(positions, ids, tokens) if tokens is not None else _law_free(positions, ids),
-                            curved), downstream)
-    missing = ", ".join(filter(None, ("`WHITE_COTANGENTS`" if cotangents is not WHITE_COTANGENTS else None,
-                                      "a token law" if tokens is None else None,
-                                      "a target law" if targets is None else None)))
-    return dataclasses.replace(holds, stated=(*holds.stated, Stated(
-        "undeclared premises", f"the collision count {law.value:.6g} rests on {missing}, neither established by "
-        "structure nor declared (`finite_width.counted`): conditional, reported only; the bracket "
-        f"{'bounds the limit' if curved else 'decides'}")),
-        conditional=law)
-
-
-def _sphere(op, lookup) -> bool:
-    """Whether the read ``op`` reads, at each use, its id's row of ``lookup``'s fresh normal table (`_lookup`)
-    RMS-normalised at eps 0 over exactly the read's fan with a known gain c (`Primitive.row_multiple`): c sqrt(n) u,
-    u uniform on the unit sphere, independent across distinct ids."""
-    norm = op.inputs[0].producer if len(op.inputs) == 1 else None
-    return (norm is not None and op.param is not None and len(norm.inputs) == 1 and norm.inputs[0].producer is lookup
-            and bool(of(norm).row_multiple(norm, tuple(op.param.in_dims)))
-            and of(norm).floored(norm) is False)      # a norm (not None: no divisor) with no eps or clamp
-
-
-def _spherical(positions: int, ids: int, declaration: Stated) -> EffectivePositions:
-    """T = ``positions`` distinct ids' rows on the sphere (`_sphere`) under declared white cotangents
-    (``declaration``): 1/P_eff = J in (0, 1/T], the proved end alone (`SPHERE_ROWS`)."""
-    j = 1 / positions
-    return EffectivePositions(j / 2, (SPHERE_ROWS, DISTINCT_TOKENS, declaration), j / 2, (0.0, j), certified=False,
-                              scope=IdScope(ids, positions), sphere=True)
-
-
-def _past(curved: tuple[str, bool] | None, limit: bool) -> str | None:
-    """Why the finite-width sign law misses a read past ``curved`` (`_curved`): its input not Gaussian even in the width
-    limit, or (a ``limit`` law aside) Gaussian only there; None: not past one."""
-    if curved is None:
-        return None
-    where, gaussian = curved
-    if not gaussian:
-        return (f"its input past {where} is not Gaussian at init, even in the width limit (`Primitive.law`): the sign "
-                "law (P300 (8)) is not derived there")
-    return None if limit else (f"its input is Gaussian only in the width limit past {where} (`_curved`): undetermined "
-                               "until a finite-width sign-response bound there")
-
-
-def _limited(law: EffectivePositions, curved: tuple[str, bool] | None) -> EffectivePositions:
-    """``law`` where the read's input is past ``curved`` (`_curved`): the width limit's count, no value or bound
-    certified at a finite width; an uncertified law's bracket kept as the limit's."""
-    return law if curved is None else dataclasses.replace(law, stated=(*law.stated, Stated(
-        "width-limit input", _past(curved, False))), certified=False, bounded=False,
-        bracket=None if law.certified else law.bracket, limit=True)
-
-
-def _shared(targets) -> float:
-    """A target law's shared cotangent mean's variance beta = sum (q - 1/V)^2, 0 where uniform up to rounding."""
-    q = np.asarray(targets, dtype=float)
-    beta = float(((q - 1 / q.size) ** 2).sum())
-    return beta if beta > q.size * (8 * np.finfo(float).eps * q.max()) ** 2 else 0.0
-
-
-def _law_free(positions: int, ids: int) -> EffectivePositions:
-    """A lookup read's 1/P_eff bracket without a token or cotangent law: [1/T, 1] (`ceiling`'s, c_max <= T)."""
-    return EffectivePositions((1 / positions + 1) / 2, (Stated(
-        "token-collision read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
-        "`IdScope`); no token law declared: 1/P_eff in [1/T, 1] (the ratio sum c a^2 / sum a^2 lies in [1, T] per "
-        "draw for every cotangent independent of the inputs)"), SIGN_LAW), (1 - 1 / positions) / 2,
-        (1 / positions, 1.0), certified=False, scope=IdScope(ids, positions), bounded=True)
-
-
-def _distinct(positions: int, ids: int) -> EffectivePositions:
-    """A lookup read's P_eff where its uses' ids are distinct within a step (`DataLaw.distinct`): T exactly."""
-    return EffectivePositions(1 / positions, (Stated(
-        "distinct-id read", "applied only where its scope holds by structure (`effective_positions._lookup`, "
-        "`IdScope`); its T uses per step read distinct ids (`DataLaw.distinct`), whose inputs are centred and "
-        "independent given them: S = I, d'S^2d / d'Sd = 1 per draw for every cotangent independent of the inputs, "
-        "1/P_eff = 1/T at every width where its input is Gaussian (`_limited` otherwise)"), DISTINCT_TOKENS, SIGN_LAW),
-        scope=IdScope(ids, positions), bounded=True)
-
-
-@functools.cache
-def _collision_law(positions: int, ids: int, tokens, targets) -> EffectivePositions:
-    return collisions(1, positions, tokens, vocab=None if tokens is not None else ids, targets=targets)
-
-
-@functools.cache
-def _ceiling(positions: int, ids: int, tokens) -> EffectivePositions:
-    return ceiling(1, positions, tokens, vocab=None if tokens is not None else ids)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
@@ -740,12 +347,10 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     Given occupancy counts c_v, S is the id-indicator Gram and D_v = c_v M + sigma sqrt(c_v) Z_v the summed cotangent
     of id v (M ~ N(0, beta), beta = pi2(q) - 1/V, sigma^2 = 1 - pi2(q): a uniform softmax and a Gaussian readout row
     over V classes), so 1/P_eff = (1/T) E[sum c_v D_v^2 / Q] = (1/T)(1 + E sum_v (c_v - 1) D_v^2 / Q), Q = sum D_v^2.
-    That closure is `WHITE_COTANGENTS`, which no structure establishes (`of_read` decides on it only where the user
-    declares it). Exact under it: the Laplace integral of the multinomial expectation, evaluated numerically as a
-    coefficient extraction T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative power-series products
-    (relative accuracy kept), with M by a log-m trapezoid. Without a shared mean, a bracket (always): upper the trace
-    ratio 1/T + (1 - 1/T) sum p^2 (P300 #8, an upper bound on 1/P_eff under white cotangents); lower Jensen over the
-    other ids' energy,
+    Exact: the Laplace integral of the multinomial expectation, a coefficient extraction
+    T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative power-series products (relative accuracy kept),
+    with M by a log-m trapezoid. Without a shared mean, a bracket (always): upper the trace ratio
+    1/T + (1 - 1/T) sum p^2 (P300 #8); lower Jensen over the other ids' energy,
     E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)].
     Above EXACT_BUDGET the value is an uncertified estimate (`EffectivePositions.certified`): the bracket's midpoint,
     read as the bracket, or with a shared mean `_poissonized`'s, which decides nothing. A point-mass target law
@@ -758,7 +363,8 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     cotangents = "cotangents independent equal-variance Gaussians across uses"
     if targets is not None:
         q = _law(targets, "targets")
-        beta, white = _shared(q), max(1 - float(q @ q), 0.0)
+        beta, white = float(((q - 1 / q.size) ** 2).sum()), max(1 - float(q @ q), 0.0)
+        beta *= beta > q.size * (8 * np.finfo(float).eps * q.max()) ** 2     # uniform up to rounding: no mean
         if beta == white == 0:
             raise ValueError("a one-class head gives every use a zero cotangent: no row moves")
         if beta > 0:
@@ -807,12 +413,10 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
 
 def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None
             ) -> EffectivePositions:
-    """The cotangent-free bracket of a lookup read's 1/P_eff at init (same scope as `collisions`): with S the ids'
-    indicator Gram, 1/P_eff = E[sum_u c_u a_u^2 / (T sum_u a_u^2)], a_u id u's summed cotangent, and the ratio lies in
-    [1, c_max] per draw, so 1/P_eff lies in [1/T, E c_max / T] for every cotangent law independent of the inputs
-    (`SIGN_LAW`). E c_max is bounded
-    above by sum_k min(1, sum_v P(c_v >= k)) over the multinomial counts (a union bound, exact binomial tails); the
-    value is the bracket, deciding no side inside it."""
+    """The cotangent-free bracket of a lookup read's 1/P_eff at init (same scope as `collisions`): for any cotangent
+    law independent of the fresh table, 1/P_eff = E[sum_u c_u a_u^2 / (T sum_u a_u^2)], a_u id u's summed cotangent,
+    lies in [1/T, E c_max / T]. E c_max is bounded above by sum_k min(1, sum_v P(c_v >= k)) over the multinomial
+    counts (a union bound, exact binomial tails); the value is the bracket, deciding no side inside it."""
     total, p, probs, counts, law = _ids(batch, seq_len, tokens, vocab)
 
     def tail(k):
@@ -833,8 +437,7 @@ def ceiling(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, 
             break
     read = Stated("token-collision read",
                   "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the inputs (the ratio "
-                  "is bounded per draw)")
+                  "Gaussian input by `Primitive.law`), at init; any cotangent law independent of the table")
     method = Stated("collision P_eff ceiling",
                     "certified bracket (up to the binomial tails' rounding) [1/T, E c_max / T] = "
                     f"[{1 / total:.8g}, {most / total:.8g}] on 1/P_eff "

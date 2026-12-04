@@ -22,8 +22,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Mono, crossover, finite_width
-from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS, DataLaw
+from tensor_engine import ADAM, Mono, crossover
+from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
@@ -290,17 +290,14 @@ def refusal_reasons(refusal) -> list[str]:
     return list(refusal.unsettled) if isinstance(refusal, Unsettled) else [str(refusal)]
 
 
-def reading(cfg, data: DataLaw | None = None) -> tuple:
-    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, each sign read's step-one
-    crossover at the P_eff its structure and the user's ``data`` decide (`finite_width.counted`; damping 0, the sign
-    limit), its crossovers along width probed; or the refusal of the arm's evaluation (`REFUSALS`), which leaves every
-    row of `criteria` undetermined)."""
+def reading(cfg) -> tuple:
+    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
+    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
     try:
         traced, derivation = predicted(cfg)
     except REFUSALS as refusal:
         return engine(cfg)[0], refusal
     derivation = held_reading(derivation)
-    derivation = finite_width.declare(derivation, ADAM, finite_width.counted(derivation, data), damping=0.0)
     derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
     return traced, derivation
 
@@ -889,9 +886,9 @@ def row_law(reached) -> tuple:
     "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
     is their `Reach.law` terms joined, each a power-q sum, which they must share; ``mixed``: some reach is tied or a
     gain-1 cycle (`Reach.mixed`), so the row's law is its RMS^2, gaps p (leading - dropped) / 2, read to the order its
-    widths identify (`law_drops`, `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one whose
-    count moves with the width (`Crossover.slope`), one moving it both ways, one whose coefficient is not derived (each
-    with its `Reach.why`), both directions, or (unmixed) laws of different powers leave it undetermined."""
+    widths identify (`law_drops`, `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one moving it
+    both ways, one whose coefficient is not derived (each with its `Reach.why`), both directions, or (unmixed) laws of
+    different powers leave it undetermined."""
     if not reached:
         return None, None, (), None, False
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
@@ -902,10 +899,6 @@ def row_law(reached) -> tuple:
     if both_ways:
         return (None, None, (), "crossovers give its slope no one-sided reading along width: " + "; ".join(both_ways),
                 False)
-    moving = [str(r.crossover) for r in reached if not r.crossover.slope]
-    if moving:
-        return None, None, (), ("its crossovers' counts move with the width (`Crossover.slope`), so their drops are "
-                                "not derived: " + "; ".join(moving)), False
     underived = [f"{r.crossover} ({r.why})" for r in reached if r.coefficient is None]
     if underived:
         return None, None, (), ("its coefficient on these crossovers' claims is not derived, so neither is its law: "
@@ -1133,7 +1126,6 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         unsound_along_width, reach, past, below = {}, {}, {}, {}
     else:
         unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-        # the law reads the crossovers applying at ``steps``; a change's step-one ones gate the design
         reach = {key: applying for key, found in derivation.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
         past = derivation.crossed_along("width", ratios, step=steps)
@@ -1474,7 +1466,6 @@ def main() -> int:
     seeding.add_argument("--seeds", type=int, help="a diagnostic at N seeds from DIAGNOSTIC_FIRST_SEED at the first "
                          "look's levels: no verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
-    design.declaring(parser)
     parser.add_argument("--skip-conformance", action="store_true",
                         help="a check without module_conformance (it outgrows a small box): never the gate")
     parser.add_argument("--out", required=True)
@@ -1490,7 +1481,7 @@ def main() -> int:
     if args.gate and args.arch in LOOKS_PENDING:
         parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
                      "selector pilot)")
-    derived = design.trace_arms(args, args.arch, widths, data=design.declared(args))
+    derived = design.trace_arms(args, args.arch, widths)
     # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
     if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
         parser.error(f"the measurement design is refused: {reason}")

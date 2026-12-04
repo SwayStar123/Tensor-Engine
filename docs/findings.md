@@ -376,20 +376,11 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
-- A routed parameter's routed count Theta(1 + P k/N) is the upper end of its sign-update P_eff (Lean count mean and
-  variance; stated balance and spread weights; executed-route slopes) under isotropic cotangents (rotation-invariant,
-  their mean energy independent of the count); its selection follows its input, so [1, that count] decides only where
-  they are declared, else only P_eff >= 1 (findings 2026-12-03). Balanced exposure stays a stated premise of every
-  routed rule, not a per-read declaration.
-- A dense read's asymptotic T needs its normalized input Gram to tend to I / M along the ray under the trace-weighted
-  law (plain probability is not enough); graph structure cannot establish it (five rule rounds, each with a
-  counterexample), so it is a per-read user declaration that structure can only refuse, and a limit: it gives the
-  asymptotic count, no finite-width meeting. A raw lookup read of distinct ids per step, one id per use, has P_eff = T
-  for every cotangent independent of the inputs. Past a norm, activation, sum, gather, dropout, gain or tied weight no
-  sign certificate (id laws, dense brackets, declared counts) holds at a finite width (a width limit, or not derived),
-  except a distinct-id lookup read through an RMSNorm at eps 0 over its fan under white cotangents: J <= 1/T (P413,
-  proved) certifies no row (the gate reads no before side; lint reports it); J >= (n/(n + 2))/T is a conjecture;
-  Gate 1a.1's open rows and their missing derivations (findings 2026-12-04).
+- A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
+  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A sign read's P_eff places a finite-width meeting only where the read reads a dense graph input; on the release
+  models every read's is the width limit's, its step-one crossover undetermined. Spherical rows: J <= 1/T proved
+  (P413); an exact law for rotation-invariant reads and a T = 1 onset (P415) (findings 2026-12-04).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
@@ -713,9 +704,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Every sign certificate past a non-scalar or non-linear map is a width limit; spherical rows (P413)](findings_log.md#2026-12-04--every-sign-certificate-past-a-non-scalar-or-non-linear-map-is-a-width-limit-spherical-rows-p413)
-- [Id laws past a norm are width limits; Gate 1a.1's open rows](findings_log.md#2026-12-04--id-laws-past-a-norm-are-width-limits-gate-1a1s-open-rows)
-- [Token collisions and token mixing: P_eff decides only where its premises are established or declared](findings_log.md#2026-12-03--token-collisions-and-token-mixing-p_eff-decides-only-where-its-premises-are-established-or-declared)
+- [No sign read's finite-width law holds on the release models; spherical rows (P413, P415)](findings_log.md#2026-12-04--no-sign-reads-finite-width-law-holds-on-the-release-models-spherical-rows-p413-p415)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)
