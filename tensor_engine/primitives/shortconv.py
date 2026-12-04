@@ -213,17 +213,19 @@ class ShortConv(Primitive):
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
         taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
-        # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
-        # window (the next K output gradients) holds the same counts mirrored
-        taps = sum(min(t + 1, taps_max) for t in range(T)) / T
+        # the window of position t holds c_t = min(t + 1, K) taps (zero padding); the input gradient's window (the
+        # next K output gradients) holds the same counts mirrored. A position is one of the T windows
+        counts = [min(t + 1, taps_max) for t in range(T)]
+        taps = sum(counts) / T
         s = weight_std(op, ctx)
         # given a channel's taps (shared by all its positions) a Gaussian x gives a Gaussian output of variance
-        # ||w||^2 ms_x, ||w|| = s chi_taps: E|y| = sqrt(2/pi) rms s chi_mean(taps) (SHORTCONV_WINDOW at random taps)
+        # ||w||^2 ms_x at each position, ||w|| = s chi_c: E|y| = sqrt(2/pi) rms s mean_t E chi_{c_t}
+        # (SHORTCONV_WINDOW at random taps)
         scale = s * math.sqrt(taps)
-        abs_factor = sign_mean() * s * chi_mean(taps)
+        abs_factor = sign_mean() * s * sum(chi_mean(c) for c in counts) / T
 
-        def kurtosis(of):   # 3 (1 + (kurt - 1) / taps): a window of independent positions under Gaussian taps
-            return 3.0 * (1.0 + (of - 1.0) / taps)
+        def kurtosis(of):   # E y^4 = 3 s^4 ms^2 mean_t (c_t^2 + c_t (kurt - 1)): independent positions, Gaussian taps
+            return 3.0 * sum(c * c + c * (of - 1.0) for c in counts) / T / taps ** 2
 
         def backward(g):    # the same window law read off a Gaussian g given the taps
             read = gaussian_read(sc, op.inputs[0], g)
@@ -234,11 +236,11 @@ class ShortConv(Primitive):
             columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
-        # E|y| by x's law: a Gaussian's above; one magnitude's output is Gaussian over the taps, variance s^2 taps
-        # ms_x; no other law's is derived (it needs the window's norm)
+        # E|y| by x's law: a Gaussian's above; one magnitude's output is Gaussian over the taps, variance s^2 c_t
+        # ms_x at position t; no other law's is derived (it needs the window's norm)
         known, atom = x.known_abs, x.atom or x.row_atom
         if math.isclose(x.kurt, 1.0):
-            abs_mean = sign_mean() * scale * x.rms
+            abs_mean = sign_mean() * s * sum(math.sqrt(c) for c in counts) / T * x.rms
         elif (math.isclose(x.kurt, 3.0) and atom is None and known is not None
               and math.isclose(known, sign_mean() * x.rms)):        # a Gaussian's kurtosis and E|x|, no atom
             abs_mean = abs_factor * x.rms

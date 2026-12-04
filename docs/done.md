@@ -2303,8 +2303,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their inputs' law like the readers of `use_limit`; a transform's refused ratio is raised by rms, curvature and the
   greedy lr (`step_constants.Readings`), and the gain and the aligned step stand. A transform without a ratio rule
   states its isotropic reading (`ISOTROPIC_ACTION`); a balance of one iteration has the row normalisation's ratio.
-  On one use the sign step's ratio is 1 + (n - 1) (E|x|)^2 / E x^2 at a declared E|x| and SGD's n - 1 + kurt
-  (`INDEPENDENT_COORDINATES`; SGD read 1 there); SGD's closed form over K uses is 1 + (n + 1) (rho^2 + (1 - rho^2) / K).
+  On one use the sign step's ratio is 1 + (n - 1) (E|x|)^2 / E x^2 at a declared E|x| and SGD's n - 1 + kurt, on
+  i.i.d. inputs (SGD read 1 there); SGD's closed form over K uses is 1 + (n + 1) (rho^2 + (1 - rho^2) / K).
   Pass-throughs (bias, an eval or rate-0 dropout, expand, stream, stop-gradient, reshape, scale; a product or
   concatenation that is one factor's law) keep an undeclared E|x| undeclared, and `Stat.abs` is the RMS at kurtosis 1.
 - **Action ratios at the uses' covariance (2026-12-03).** `Coherence.sign_action` no longer holds `finite_width`'s
@@ -2313,14 +2313,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`WHITE_USES` (2026-12-03, owner).** A parameter's rms, curvature and greedy lr state that its inputs are read
   as i.i.d. draws wherever they are not derived so (`Stat.white`: a dense input, a lookup of independent Gaussian
   rows, the constant 1); the narrow readout's gap is in the findings (2026-12-03).
-- **Action ratios: declared covariance, realised support, undeclared magnitudes (2026-12-03, external review).**
-  SGD's and the sign step's ratios refuse declared second moments that are not white (a spectrum of any length, a
-  profile, a covariance: `white_inputs`); a sign step rescaled by a side's realised nonzero count refuses an
-  atom there (`fixed_support`), and a wrapper dividing by the step's realised RMS refuses that and a linear inner
-  (`Wrapper.action_ratio`: LAMB, AdaMuon, a binding clip, LARS); a product, a mixture or a dropout of a law whose
-  E|x| is not known declares none, an atom at kurtosis 3 included (`Stat.known_abs`), and a short convolution
-  declares E|y| for a Gaussian or one-magnitude input only; a dropout, a stream or a zero bias that executes as its
-  input passes every law of it (`identity_rule`); a law pooled over a latent's draws computes no action ratio.
+- **Action ratios admit a side on a certificate (2026-12-04, external review).** A reading of more than a side's
+  marginal moments admits it on its row law (`Stat.row`) and refuses otherwise, with the reason. SGD's and the
+  sign step's ratios: i.i.d. zero-mean coordinates in their own basis over several uses (`white_inputs`), i.i.d.
+  coordinates on one (`own_fourth`, `own_magnitude`). A sign step over a side's realised nonzero count: entries
+  nowhere zero (`fixed_support`). A step divided by its realised RMS, and a clip: per-draw bounds of that RMS
+  (`Transform.step_rms`; LAMB, AdaMuon, LARS, Adafactor). Muon's one use: n on sides never zero (it read 1). A
+  traced signal holds no row law, so the readings of the signals refuse on every traced weight. A product, a
+  mixture or a dropout of a law whose E|x| is not known declares none (`Stat.known_abs`); a short convolution
+  declares E|y| over its zero-padded windows, for a Gaussian or one-magnitude input only; an op that executes as
+  its input passes every law of it, a probe spectrum included (`identity_rule`); a law pooled over a latent's
+  draws computes no action ratio.
 - **A rank-one norm is read on a side's row law alone (2026-12-04, O17 b).** One use's ||G||_F = |k| ||delta||
   ||x|| admits a side on a certificate (`Stat.row`, `step_constants.norm_shape`): a fixed norm, i.i.d. Gaussian
   coordinates, or i.i.d. coordinates of a declared law, each with its squared norm's variance exact. Any other side

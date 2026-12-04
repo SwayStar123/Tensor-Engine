@@ -271,24 +271,27 @@ class Clipped(Wrapper):
         ball = self.inner.unit_ball()
         return ball if ball is not None and ball.radius == (0.0, 0.0) and self.d >= 1 else None
 
-    def _binds(self, law, inner) -> bool:
-        """Whether the clip binds on the ``inner`` response: its RMS ||Q(G)||_F / sqrt(numel) above d, not at it."""
-        rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
-        return rms > self.d and not math.isclose(rms, self.d)
-
     def first_step(self, law, betas):
         """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
         from .step_constants import StepResponse
         inner = self.inner.first_step(law, betas)
-        factor = self.d * math.sqrt(law.numel) / inner.fro if self._binds(law, inner) else 1.0
+        rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
+        factor = min(1.0, self.d / rms) if rms > 0 else 1.0
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
     def action_ratio(self, law, betas):
-        """Of the step `first_step` reads: the inner's where the clip does not bind on it, else a step divided by
-        its realised RMS (`Wrapper.action_ratio`)."""
-        if law.x is None or not self._binds(law, self.inner.first_step(law, betas)):
+        """The inner's where the clip's factor is the same at every draw: d at or above a per-draw upper bound of
+        the inner step's RMS (inactive), or that RMS fixed (`Transform.step_rms`). Refused otherwise: a clip that
+        binds on some draws divides those by their own RMS, and the law's RMS says nothing of one draw's."""
+        if law.x is None:
             return self.inner.action_ratio(law, betas)
-        return super().action_ratio(law, betas)
+        bounds = self.inner.step_rms(law, betas)
+        if bounds is None or not (bounds[1] <= self.d or math.isclose(bounds[1], self.d) or math.isclose(*bounds)):
+            raise FirstStepRefused(
+                f"the action ratio of {self.name}: its clip at RMS {self.d:g} is inactive only under a per-draw "
+                f"upper bound of {self.inner.name}'s step RMS (bounds derived: {bounds}); where it binds on some "
+                "draws the ratio under their per-draw normalisation is not derived")
+        return self.inner.action_ratio(law, betas)
 
     def full_rank_rms(self, rows, cols):
         rho = self.inner.full_rank_rms(rows, cols)
@@ -631,7 +634,7 @@ class SignOrthogonal(Orthogonal):
 
     def action_ratio(self, law, betas):
         """One use: the step is Sign(G) over the root of its realised nonzero count (`first_step`), the sign step's
-        ratio where that count is fixed (`step_constants.fixed_support`: no atom on either side). Several uses:
+        ratio where that count is fixed (`step_constants.fixed_support`: both sides nowhere zero). Several uses:
         refused (`_several_uses`; Sign(M) leaves G's row space, so Muon's rule does not carry over,
         `SIGN_SHARED_INPUT`); a lookup's is 1."""
         if law.x is None:
@@ -641,6 +644,11 @@ class SignOrthogonal(Orthogonal):
         from .step_constants import fixed_support
         fixed_support(law, "the action ratio of Newton-Schulz of Sign(G)")
         return Elementwise().action_ratio(law, betas)
+
+    def step_rms(self, law, betas):
+        """One use on sides without a zero entry: p(1) Sign(G) / sqrt(numel) at every draw (`first_step`)."""
+        from .step_constants import nowhere_zero
+        return self._fixed_rms(law, betas, nowhere_zero)
 
     @staticmethod
     def _several_uses() -> FirstStepRefused:
@@ -881,6 +889,15 @@ class PostSecondMoment(Wrapper):
             return Elementwise(moment=block).action_ratio(law, betas)
         singular_map, block = self._spectral_inner(), self.stored_block.value
         return use_action(law, functools.partial(use_limit.normalised_action, block=block, singular_map=singular_map))
+
+    def step_rms(self, law, betas):
+        """Each nonzero block of the first step Q / sqrt((1 - beta) mean_block(Q^2)) has RMS (1 - beta)^-1/2, less
+        under a damping: the step's is at most that, and that on one use whose sides have no zero entry, under
+        an inner whose step is then a multiple of G or of Sign(G) (`Transform.one_use_direction`)."""
+        from .step_constants import nowhere_zero, one_dense_use
+        scale = 1 / math.sqrt(1 - self._beta(betas))
+        full = self.inner.one_use_direction is not None and one_dense_use(law, nowhere_zero)
+        return (scale if full else 0.0), scale
 
     def _one_use_closed_form(self, law) -> bool:
         """One use without a population part, under an inner declaring a one-use direction (`first_step`)."""

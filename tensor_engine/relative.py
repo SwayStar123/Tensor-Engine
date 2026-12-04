@@ -38,8 +38,9 @@ class Relative(Wrapper):
     """Weight-relative step over ``inner`` (see module docstring). ``floor`` / ``ceiling``: the clamp on RMS(W), in
     units of RMS(W_1). Normalised, it normalises after the inner's filter, so it imposes fixed memory on the inner
     (declare it: `Elementwise(memory_class="fixed")`) and its batch/duration factors are the underived post-filter
-    ones. The rest is the inner's: a positive scalar per tensor changes neither a step's direction nor its action
-    ratio. Vectors run the same step over the inner's vector rule (LAMB and LARS rescale every layer)."""
+    ones. The rest is the inner's: a positive scalar per tensor keeps a step's direction, and its action ratio
+    where the scalar is the same at every draw (`Wrapper.action_ratio`). Vectors run the same step over the inner's
+    vector rule (LAMB and LARS rescale every layer)."""
     normalised: bool = True
     floor: float = 0.0
     ceiling: float = math.inf

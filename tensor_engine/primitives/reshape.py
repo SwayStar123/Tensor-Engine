@@ -632,12 +632,13 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if "position_index" not in op.attrs:
             # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
             # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
-            # of i.i.d. entries keeps them so, a fixed statistic's groups are not kept
+            # of i.i.d. entries keeps them so (a probe spectrum's basis is not composed), a fixed statistic's groups
+            # are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
             return StepRule(backward, abs_mean=source.abs_mean, kurt=source.kurt, inherit=True, structured=True,
                             along=None if structured(source.along) else source.along,
-                            row=source.row if source.row in INDEPENDENT_ROWS else None)
+                            row=source.row if source.row in INDEPENDENT_ROWS and source.spectrum is None else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")

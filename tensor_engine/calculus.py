@@ -799,6 +799,22 @@ class Transform:
             law.context.state(ISOTROPIC_ACTION)
         return 1.0
 
+    def step_rms(self, law, betas) -> tuple[float, float] | None:  # boundary: float — numeric bounds
+        """(lower, upper) bounds of RMS(Q(G)), Q its first step, that hold at every draw of a dense ``law``, from
+        the sides' certificates (`step_constants.Stat.row`); None: none derived. A scalar of the step's realised RMS
+        factors out of an expectation only where they meet (`Wrapper.action_ratio`), and a clip is inactive only
+        under the upper one (`update_norms.Clipped`)."""
+        return None
+
+    def _fixed_rms(self, law, betas, certified) -> tuple[float, float] | None:
+        """`step_rms` of a step whose realised RMS is the same at every draw of one use whose sides both hold
+        ``certified``: its root mean square, twice."""
+        from .step_constants import one_dense_use
+        if not one_dense_use(law, certified):
+            return None
+        rms = self.first_step(law, betas).fro / math.sqrt(law.numel)
+        return rms, rms
+
     def action_law(self, geometry: ParamGeometry, declared, **options):
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
@@ -966,17 +982,15 @@ class Wrapper(Transform):
 
     def action_ratio(self, law, betas):
         """The inner's. Under a scalar that reads the step's realised RMS (`scalar_reads_step`) it carries over only
-        where the inner's RMS is fixed. Not derived otherwise: refused over a linear inner, whose RMS is the
-        gradient's, and over one use's sign step, whose RMS is its support's, where an atom makes that random
-        (`step_constants.fixed_support`)."""
+        where the inner's RMS is the same at every draw (`Transform.step_rms`: its bounds meet); refused
+        otherwise, the ratio under a per-draw normalisation not being derived."""
         if self.scalar_reads_step and law.x is not None:
-            from .step_constants import fixed_support
-            reading = f"the action ratio of {self.name}, which divides the step by its realised RMS"
-            if self.inner.linear:
-                raise FirstStepRefused(f"{reading}: over a linear step that RMS is the gradient's, random under "
-                                       "the law; the ratio under that per-draw normalisation is not derived")
-            if law.uses == 1 and self.inner.one_use_direction is OneUseDirection.SIGN:
-                fixed_support(law, reading)
+            bounds = self.inner.step_rms(law, betas)
+            if bounds is None or not math.isclose(*bounds):
+                raise FirstStepRefused(
+                    f"the action ratio of {self.name}, which divides the step by its realised RMS: the law does "
+                    f"not fix that RMS at every draw (per-draw bounds of {self.inner.name}'s: {bounds}), and the "
+                    "ratio under a per-draw normalisation is not derived")
         return self.inner.action_ratio(law, betas)
 
     def action_law(self, geometry, declared, **options):
@@ -1140,20 +1154,25 @@ class Identity(Transform):
         E <x_u', x_u>^2] with E |x|^4 = n (n + 2) S^2 and E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian
         inputs of pair correlation rho): the isotropic value times 1 + (n + 1) (rho^2 + (1 - rho^2) / K) (a lookup:
         1). The fourth moments are the white Gaussian inputs': gated on their law as the readers of `use_limit`
-        (`step_constants.gaussian_sides`) and on a declared covariance between their coordinates
-        (`step_constants.white_inputs`). One use reads E |x|^4 alone, n (n - 1 + kurt) S^2 for independent
-        coordinates: n - 1 + kurt, no law read (`step_constants.own_inputs`)."""
+        (`step_constants.gaussian_sides`) and admitted on white coordinates (`step_constants.white_inputs`). One
+        use reads E |x|^4 alone, on the inputs' row law (`step_constants.own_fourth`): n for a fixed norm, n - 1 +
+        kurt for i.i.d. coordinates."""
         if law.x is None:
             return 1.0
-        from .step_constants import gaussian_sides, own_inputs, white_inputs
+        from .step_constants import gaussian_sides, own_fourth, white_inputs
         n, k, rho = law.cols, law.uses, law.corr
-        if (x := own_inputs(law)) is not None:
-            return n - 1 + x.kurt
+        if k == 1:
+            return n * own_fourth(law)
         gaussian_sides(law, "SGD's action ratio", (1,))
         white_inputs(law, "SGD's action ratio")
         # the correlated backward signals and any correlation structure of the uses are the coherence's
         shared = rho ** 2 + (1.0 - rho ** 2) / max(k, 1.0) if law.coherence is None else law.coherence.sign_action
         return 1.0 + (n + 1) * shared
+
+    def step_rms(self, law, betas):
+        """One use on sides of one magnitude each: every entry of G = k delta x^T has the same size."""
+        from .step_constants import one_magnitude
+        return self._fixed_rms(law, betas, one_magnitude)
 
     def momentum_filter(self, betas):
         return Momentum.HEAVY_BALL.filter(betas[0])
@@ -1640,10 +1659,10 @@ class Elementwise(Transform):
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average
         over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
         K) (a lookup: 1; a damped Adam step only lowers it), gated on its inputs' law as the readers of `use_limit`
-        (`step_constants.gaussian_sides`) and on a declared covariance between their coordinates
-        (`step_constants.white_inputs`). One use is rank one, Sum_j x_j sign G_ij = +-Sum_j |x_j|: 1 + (n - 1)
-        (E|x|)^2 / S at a declared E|x|, no law read (`step_constants.own_inputs`; the sign limit's; an input's
-        zeros leave the sum, the isotropic value counting every entry as the step's size does). The factored step
+        (`step_constants.gaussian_sides`) and admitted on white coordinates (`step_constants.white_inputs`). One
+        use is rank one, Sum_j x_j sign G_ij = +-Sum_j |x_j|: 1 + (n - 1) (E|x|)^2 / S for i.i.d. coordinates of a
+        known E|x| (`step_constants.own_magnitude`; the sign limit's; an input's zeros leave the sum, the
+        isotropic value counting every entry as the step's size does). The factored step
         is the sign step on one use; a vector in one block is a scalar rescaling of g, SGD's ratio; the other
         factored and block steps are read on the law's ensemble (`use_limit.normalised_action`,
         `use_limit.factored_action`, under `step_constants.GAUSSIAN_USES` where they read a side's law)."""
@@ -1659,14 +1678,23 @@ class Elementwise(Transform):
             return use_action(law, functools.partial(use_limit.normalised_action, block=self.moment.value))
         n, k, rho = law.cols, law.uses, law.corr
         if n > 1:       # one column pairs with none: the ratio is 1 whatever the inputs' law
-            from .step_constants import gaussian_sides, own_inputs, white_inputs
-            if (x := own_inputs(law, magnitude=True)) is not None:
-                return 1.0 + (n - 1) * (x.known_abs / x.rms) ** 2
+            from .step_constants import gaussian_sides, own_magnitude, white_inputs
+            if k == 1:
+                return 1.0 + (n - 1) * own_magnitude(law, "the sign step's action ratio") ** 2
             gaussian_sides(law, "the sign step's action ratio", (1,))
             white_inputs(law, "the sign step's action ratio")
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
+
+    def step_rms(self, law, betas):
+        """Each nonzero block of the first step (an entry's sign; a row, a column or a vector over its RMS) has
+        unit RMS, less under a damping: the step's is at most 1, and 1 on one use whose sides have no zero entry.
+        A factored step off the sign step divides by a rank-one fit of G^2: no bound derived."""
+        if self.moment is SecondMoment.FACTORED and not self.moment.sign_first_step(law):
+            return None
+        from .step_constants import nowhere_zero, one_dense_use
+        return (1.0 if one_dense_use(law, nowhere_zero) else 0.0), 1.0
 
     def action_law(self, geometry, declared, damping: float | None = None):
         """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`: P300 (8), (10));
@@ -2534,14 +2562,28 @@ class Orthogonal(Transform):
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
         rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
-        1 + rho (n - r) / r. With r < n those dimensions are taken white (`step_constants.white_inputs`)."""
+        1 + rho (n - r) / r. With r < n those dimensions are admitted white (`step_constants.white_inputs`). One
+        use's step is its gradient's own direction, d x^T over its norm, which holds x whole: n, whatever the inputs'
+        law, where neither side can be zero (`step_constants.never_zero`; the step vanishes with a zero side, which
+        its size does not read)."""
         if law.x is None:
             return 1.0
+        from .step_constants import never_zero, one_dense_use, white_inputs
+        if law.uses == 1:
+            if not one_dense_use(law, never_zero):
+                raise FirstStepRefused(
+                    f"{self.name}'s action ratio on one use: n where the gradient d x^T is nonzero at every draw, "
+                    f"which neither side's row law gives (signals {law.delta.row!r}, inputs {law.x.row!r})")
+            return law.cols
         r = min(law.rows, law.cols)
         if r < law.cols:
-            from .step_constants import white_inputs
             white_inputs(law, "Muon's action ratio on fewer rows than inputs")
         return 1.0 + law.corr * (law.cols - r) / r
+
+    def step_rms(self, law, betas):
+        """One use on sides that are never zero: the step is p(1) d x^T / (||d|| ||x||) at every draw."""
+        from .step_constants import never_zero
+        return self._fixed_rms(law, betas, never_zero)
 
     def momentum_filter(self, betas):
         return self.form.filter(self._mu(betas))

@@ -256,9 +256,10 @@ class Stat:
 
     @property
     def known_abs(self) -> float | None:
-        """E|x| where the statistics fix it: declared; the RMS at kurtosis 1 (one magnitude: E x^4 = (E x^2)^2 only
-        then); a Gaussian's at kurtosis 3 without an atom, the law such a tensor is read as (`_uncontradicted`).
-        None for any other law that declares none."""
+        """E|x| as a rule declares it of this tensor downstream: declared; the RMS at kurtosis 1 (one magnitude: E x^4
+        = (E x^2)^2 only then); a Gaussian's at kurtosis 3 without an atom, the law such a tensor is read as
+        (`_uncontradicted`); None for any other law that declares none. A reading, not a certificate: the one-use
+        action ratios read `own_magnitude`."""
         if self.abs_mean is not None:
             return self.abs_mean
         if math.isclose(self.kurt, 1.0):
@@ -907,12 +908,13 @@ class StepRule:
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
     white: bool = False                 # its output's `Stat.white`
+    spectrum: np.ndarray | None = None  # its output's `Stat.spectrum` where no probe measured the output itself
 
 
 def identity_rule(x: Stat, **rule) -> StepRule:
     """The rule of an op that executes as its input ``x``: every law declared or derived of x is its output's."""
     return StepRule(lambda g: (g,), abs_mean=x.abs_mean, kurt=x.kurt, inherit=True, structured=True, along=x.along,
-                    row=x.row, white=x.white, **rule)
+                    row=x.row, white=x.white, spectrum=x.spectrum, **rule)
 
 
 @dataclass
@@ -994,7 +996,8 @@ class StepContext:
     def ones(self, positions: int | None = None) -> Stat:
         """The constant 1 as a parameter's input (a bias's): one magnitude, the same at every use."""
         positions = self.seq_len if positions is None else positions
-        return Stat(1.0, 1.0, 1.0, 1.0, 1.0, self.constant_uses(positions), positions=positions, white=True)
+        return Stat(1.0, 1.0, 1.0, 1.0, 1.0, self.constant_uses(positions), positions=positions, white=True,
+                    row=IID_ROWS)
 
     def lookup_columns(self, tensor, uses: float, delta: Stat) -> tuple[Column, ...]:
         """The columns of a one-hot input tensor read by a lookup (`GradientLaw`): its encoding gives which index each position
@@ -1090,18 +1093,8 @@ WHITE_USES = Stated(
     "a parameter's rms, curvature and greedy lr (its action ratio and coherent energy) read its inputs' coordinates "
     "as i.i.d. at the correlations S its uses carry. Derived for i.i.d. draws (a dense input, a lookup of "
     "independent Gaussian rows) and the constant 1 (`Stat.white`); assumed behind any other layer (a frozen map "
-    "passes on its n_prev inputs' realised correlations, variance (1 + S^2) / n_prev more, not read). SGD's and "
-    "the sign step's ratios refuse a declared covariance between coordinates")
-
-INDEPENDENT_COORDINATES = Stated(
-    "independent input coordinates",
-    "an action ratio on one dense use of inputs not taken Gaussian reads their n coordinates as of one law, their "
-    "magnitudes (the sign step) or squares (SGD) pairwise uncorrelated, and nothing else of it: the sign step's (eps "
-    "-> 0), E (Sum_j |x_j|)^2 / (n E x^2), is 1 + (n - 1) (E|x|)^2 / E x^2 at their declared E|x| (one magnitude: "
-    "the RMS); SGD's, E ||x||^4 / (n (E x^2)^2), is n - 1 + kurt at the law's kurtosis (3 where none was "
-    "declared). Not read where the law declares otherwise: a rows' atom, a derived row law (a shared scale, a "
-    "fixed norm), a gate, a latent's value, a profile, a probe spectrum, or a covariance along fixed axes (or none "
-    "derived)")
+    "passes on its n_prev inputs' realised correlations, variance (1 + S^2) / n_prev more, not read). The ratios "
+    "that read the coordinates' second moments admit them on a certificate (`white_inputs`)")
 
 ISOLATED_VALUE = Stated(
     "isolated singular value fluctuation",
@@ -1506,50 +1499,88 @@ def gaussian_sides(law: GradientLaw, reading: str, sides: tuple[int, ...] | None
         law.context.state(GAUSSIAN_USES)
 
 
-def own_inputs(law: GradientLaw, magnitude: bool = False) -> Stat | None:
-    """One dense use's inputs where an action ratio reads their declared statistics alone
-    (`INDEPENDENT_COORDINATES`, stated): not taken Gaussian (`gaussian_sides` reads those), nothing declared that
-    makes their coordinates dependent (`_tied`, a fixed norm, a latent's value, a spectrum or a profile) and, for a
-    reading of their ``magnitude``, an E|x| that is declared or one magnitude's. None otherwise."""
-    from .use_limit import GAUSSIAN
+def _own_basis(stat: Stat) -> bool:
+    """Whether nothing declared mixes or rescales ``stat``'s coordinates: no probe spectrum or profile that is not
+    flat (a spectrum of any length: its eigenbasis is not the coordinates')."""
+    return all(part is None or np.allclose(part, np.mean(part), atol=0.0) for part in (stat.spectrum, stat.profile))
+
+
+def own_fourth(law: GradientLaw) -> float:
+    """E ||x||^4 / (E ||x||^2)^2 of one dense use's inputs, on their row law alone (`norm_shape`: 1 for a fixed
+    norm, 1 + (kurt - 1) / n for i.i.d. coordinates) in their own basis; refused otherwise."""
+    if not _own_basis(law.x):
+        raise FirstStepRefused("SGD's action ratio on one use of inputs under a probe spectrum or profile that is "
+                               "not flat: their squared norm's law in that basis is not derived")
+    return 1.0 + 1.0 / norm_shape(law.x, "inputs", np.ones(int(law.cols)), law.cols / 2)
+
+
+def own_magnitude(law: GradientLaw, reading: str) -> float:
+    """E|x| / rms of one dense use's inputs for ``reading``, which sums their magnitudes: admitted on i.i.d.
+    coordinates (`INDEPENDENT_ROWS`) in their own basis whose E|x| the law fixes (declared, one magnitude's, a
+    Gaussian's for `GAUSSIAN_ROWS`); refused otherwise, a Gaussian's kurtosis making no law Gaussian."""
     x = law.x
-    known = not magnitude or x.abs_mean is not None or math.isclose(x.kurt, 1.0)
-    dependent = (_tied(x) or isinstance(x.row, frozenset) or x.value is not None or x.spectrum is not None
-                 or x.profile is not None)
-    if law.uses > 1 or not x.rms or not known or dependent or _uncontradicted(x) == GAUSSIAN:
-        return None
-    if law.context is not None:
-        law.context.state(INDEPENDENT_COORDINATES)
-    return x
+    gaussian = x.row == GAUSSIAN_ROWS
+    known = x.abs_mean if x.abs_mean is not None else x.rms if math.isclose(x.kurt, 1.0) else None
+    if x.row not in INDEPENDENT_ROWS or not _own_basis(x) or not x.rms or not (gaussian or known is not None):
+        raise FirstStepRefused(
+            f"{reading} on one use: it reads (Sum_j |x_j|)^2 on the inputs' own coordinates, i.i.d. with a known "
+            f"E|x| (row law {x.row!r}, E|x| " + ("not declared" if known is None else f"{known:.3g}") + "): not "
+            "derived for these inputs")
+    return sign_mean() if gaussian else known / x.rms
 
 
 def white_inputs(law: GradientLaw, reading: str) -> None:
-    """Refuses ``reading``, which takes the inputs' coordinates white (`WHITE_USES`), where the law declares second
-    moments that are not: a probe spectrum (for any number of features) or a profile that is not flat, or a
-    covariance along fixed axes."""
+    """Admits ``reading``, which takes the inputs' coordinates white, on a certificate: one column, or i.i.d.
+    coordinates (`INDEPENDENT_ROWS`) of zero mean (Gaussian rows'; a declared law's by `Stat.along`) in their own
+    basis (`_own_basis`). Refused otherwise: uncorrelated coordinates may share a scale, and centred ones a mean."""
     x = law.x
-    cov = None if x.along is None else x.along.cov
-    declared = (None if x.spectrum is None else resolved(x.spectrum), x.profile)
-    flat = all(part is None or np.allclose(part, np.mean(part), atol=0.0) for part in declared)
-    if not flat or (cov is not None and not np.allclose(cov / cov[0, 0], np.eye(len(cov)))):
+    if law.cols == 1:
+        return
+    mean = x.along.mean if x.row == IID_ROWS and x.along is not None and x.along.cov is None else None
+    centred = x.row == GAUSSIAN_ROWS or (mean is not None and math.isclose(mean, 0.0, abs_tol=1e-12))
+    if not centred or not _own_basis(x):
         raise FirstStepRefused(
-            f"{reading} on inputs whose declared second moments are not white (a probe spectrum or a profile that "
-            "is not flat, or a covariance along fixed axes): it is read for white coordinates only (`WHITE_USES` "
-            "contradicted)")
+            f"{reading} on inputs not derived white: it admits i.i.d. coordinates of zero mean in their own basis "
+            f"(row law {x.row!r}, " + ("no probe spectrum" if x.spectrum is None else "a probe spectrum")
+            + "); coordinates that are only uncorrelated may share a scale, and a mean is a raw second moment")
+
+
+def nowhere_zero(stat: Stat) -> bool:
+    """Whether every entry of ``stat`` is nonzero at every draw, by its row law: i.i.d. Gaussian entries, or i.i.d.
+    draws of a declared law of one magnitude or without an atom."""
+    atomless = stat.atom is None and stat.row_atom is None
+    return bool(stat.rms) and (stat.row == GAUSSIAN_ROWS and atomless
+                               or stat.row == IID_ROWS and (atomless or math.isclose(stat.kurt, 1.0)))
+
+
+def never_zero(stat: Stat) -> bool:
+    """Whether ``stat``'s row is a nonzero vector at every draw: a fixed norm, or entries `nowhere_zero`."""
+    return bool(stat.rms) and (stat.row == FIXED_ROWS or nowhere_zero(stat))
+
+
+def one_magnitude(stat: Stat) -> bool:
+    """Whether every entry of ``stat`` has the same magnitude at every draw: i.i.d. draws of a law of kurtosis 1."""
+    return bool(stat.rms) and stat.row == IID_ROWS and math.isclose(stat.kurt, 1.0)
+
+
+def one_dense_use(law: GradientLaw, certified: Callable[[Stat], bool]) -> bool:
+    """Whether ``law`` is one dense use whose signals and inputs both hold the certificate ``certified``."""
+    return law.x is not None and law.uses == 1 and certified(law.delta) and certified(law.x)
 
 
 def fixed_support(law: GradientLaw, reading: str, sides: tuple[int, ...] = (0, 1)) -> None:
-    """Refuses ``reading``, of a step that is a sign step rescaled by the realised count of nonzero entries on
-    ``sides`` (0: the signals, 1: the inputs), where such a side declares an atom. The inputs' count changes the
-    ratio; the signals' cancels in it, but the step vanishes where every signal is zero, which its size does not
-    read."""
+    """Admits ``reading``, of a step that is a sign step rescaled by the realised count of nonzero entries on
+    ``sides`` (0: the signals, 1: the inputs), where each such side's entries are `nowhere_zero`: the count is then
+    the side's size at every draw. Refused otherwise (the inputs' count changes the ratio; the signals' cancels in
+    it, but the step vanishes where every signal is zero, which its size does not read)."""
     from .use_limit import SIDES
     for side in sides:
-        stat = (law.delta, law.x)[side]
-        if stat.atom is not None or stat.row_atom is not None:
+        if not nowhere_zero((law.delta, law.x)[side]):
             raise FirstStepRefused(
                 f"{reading}: the step is the sign step over the root of its {SIDES[side]}' realised nonzero count, "
-                "which a declared atom makes random; the ratio under that per-draw normalisation is not derived")
+                "fixed only where no entry can be zero (i.i.d. Gaussian entries, or a declared i.i.d. law without "
+                f"an atom; row law {(law.delta, law.x)[side].row!r}); the ratio under that per-draw normalisation "
+                "is not derived")
 
 
 def use_law(law: GradientLaw, side: int) -> str:
@@ -2228,7 +2259,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
-    spectrum = None if probe is None else probe.forward.get((op.output.name, layer))
+    spectrum = rule.spectrum if probe is None else probe.forward.get((op.output.name, layer), rule.spectrum)
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                             spectrum=spectrum,
                             positions=positions, score_classes=classes, along=along,

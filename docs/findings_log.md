@@ -44,6 +44,14 @@ the term was counted twice. It now reads only a spread the uses themselves carry
   else +-sqrt 3, has kurtosis 3 and E|x| = 1 / sqrt 3: through a dropout it declared the Gaussian's (sign ratio
   4.34 for 2.753 +- 0.005 at 8 inputs). A short convolution declared a Gaussian input's E|y| for any input (one
   tap of a Laplace input, 16 channels: 7.08 for 5.781 +- 0.007). Each now declares none.
+- **What refusing known contradictions still let through (external review of e1dcad4f4; one use unless said):**
+  x_j = Z e_j, two signs times one shared Gaussian, has white second moments and ratios 6 (SGD) and 2 (sign), read
+  4 and 1 + 2/pi. SGD clipped at RMS 2.5 on inputs of magnitude 1 or 3 has 2.487 (the clip binds on the (3, 3)
+  draw; the law's RMS is sqrt 5), read 2.64. A dropout or a gate zeroes the signals behind it and its backward
+  declared no atom. Two Laplace coordinates joined with three signs have kurtosis 3 and sign ratio 4.097, read a
+  Gaussian's 3.546. A short convolution over two positions and two taps read one window of 1.5 taps for windows
+  of 1 and 2. A rate-0 dropout dropped its input's probe spectrum. Inputs of mean 0.5 passed a centred whiteness
+  check. Each reading now admits a side on its row law alone (done 2026-12-04).
 - **Open, each older than this change (todo O33):** Muon's ratio 1 + rho (n - r) / r takes r = min(rows, cols)
   directions whatever the uses: on 8 uses of 16 inputs (10 rows, rows of a 32-row table) it reads 1.02 for the
   executed 2.378 +- 0.002 (the exact polar on K independent uses has n / K). The sign step's size counts entries

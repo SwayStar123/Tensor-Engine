@@ -3,6 +3,7 @@ refusals, and of the refusals where a law normalised at E ||G||_F^2 meets a step
 from __future__ import annotations
 
 import dataclasses
+import math
 from fractions import Fraction
 from unittest import mock
 
@@ -84,37 +85,67 @@ def _quadrature_with(**patched):
 
 def _dense_law(signal_kurt: float, input_kurt: float, atom=None, abs_mean=None):
     """A dense law of 4 uses whose signals and inputs have the given kurtoses (an entry atom and a mean absolute
-    value on the inputs)."""
-    x = SC.Stat(1.0, kurt=input_kurt, atom=atom, abs_mean=abs_mean)
+    value on the inputs, whose coordinates are i.i.d.: Gaussian rows where nothing declared says otherwise)."""
+    gaussian = math.isclose(input_kurt, 3.0) and atom is None and abs_mean is None
+    x = SC.Stat(1.0, kurt=input_kurt, atom=atom, abs_mean=abs_mean, row=SC.GAUSSIAN_ROWS if gaussian else SC.IID_ROWS)
     return SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1, kurt=signal_kurt), 4.0, True, x)
 
 
-def _white_inputs(slope: float, declared: str = "spectrum", features: int = 8):
-    """`SC.white_inputs` of a dense law of 4 uses on 8 inputs whose ``declared`` second moments (a probe spectrum
-    over ``features``, a profile, or the diagonal of a covariance along a fixed axis) run from 1 - slope to
-    1 + slope."""
+def _inputs_law(x, uses: int = 1, signals=SC.Stat(0.1, row=SC.GAUSSIAN_ROWS)):
+    """A dense law of ``uses`` uses of the inputs ``x`` (8 coordinates) under 8 i.i.d. Gaussian signals."""
+    return SC.GradientLaw(8, SC.dense_columns(8, uses, x), 1.0, signals, float(uses), True, x)
+
+
+def _white_inputs(slope: float = 0.0, declared: str = "spectrum", features: int = 8, row=SC.GAUSSIAN_ROWS,
+                  mean: float = 0.0):
+    """`SC.white_inputs` of 4 uses of 8 inputs of the row law ``row`` and that mean, whose ``declared`` second
+    moments (a probe spectrum over ``features``, or a profile) run from 1 - slope to 1 + slope."""
     from tensor_engine.along import Along
     ms = np.linspace(1.0 - slope, 1.0 + slope, features)
-    x = SC.Stat(1.0, **{declared: Along(0.0, np.diag(ms)) if declared == "along" else ms})
-    return SC.white_inputs(SC.GradientLaw(8, SC.dense_columns(8, 4, x), 1.0, SC.Stat(0.1), 4.0, True, x), "a reading")
+    return SC.white_inputs(_inputs_law(SC.Stat(1.0, row=row, along=Along(mean), **{declared: ms}), 4), "a reading")
 
 
-def _rms_scaled_ratio(inner, mass: float = 0.0):
-    """The action ratio of ``inner`` over its realised RMS on one dense use of 8 inputs, each zero with probability
-    ``mass``."""
+def _one_use_inputs(read, row=SC.IID_ROWS, slope: float = 0.0, abs_mean: float | None = 0.7):
+    """``read`` (`SC.own_fourth`, `SC.own_magnitude`) of one use of 8 inputs of kurtosis 6 with the row law ``row``
+    and that declared E|x|, under a probe spectrum of that slope."""
+    spectrum = np.linspace(1.0 - slope, 1.0 + slope, 8)
+    law = _inputs_law(SC.Stat(1.0, kurt=6.0, abs_mean=abs_mean, row=row, spectrum=spectrum))
+    return read(law) if read is SC.own_fourth else read(law, "a reading")
+
+
+def _sparse(mass: float):
+    """Unit i.i.d. entries of one magnitude, or zero with probability ``mass``."""
+    if not mass:
+        return SC.Stat(1.0, kurt=1.0, row=SC.IID_ROWS)
+    return SC.Stat(1.0, kurt=1.0 / (1.0 - mass), atom=SC.PointMass(mass, zero=True), row=SC.IID_ROWS)
+
+
+def _rms_scaled_ratio(inner, mass: float = 0.0, uses: int = 1):
+    """The action ratio of ``inner`` over its realised RMS on ``uses`` dense uses of 8 inputs, each zero with
+    probability ``mass``."""
     from tensor_engine.update_norms import UnitRMS
-    x = SC.Stat(1.0, kurt=1.0, atom=SC.PointMass(mass, zero=True) if mass else None)
-    law = SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, SC.Stat(0.1), 1.0, True, x)
-    return UnitRMS(inner, by="actual").action_ratio(law, DEFAULT_BETAS)
+    return UnitRMS(inner, by="actual").action_ratio(_inputs_law(_sparse(mass), uses), DEFAULT_BETAS)
 
 
-def _fixed_support(mass: float, side: int = 1):
+def _clipped_ratio(inner, d: float, signals=_sparse(0.0)):
+    """The action ratio of ``inner`` clipped at RMS ``d`` on one dense use of 8 inputs of one magnitude."""
+    from tensor_engine.update_norms import Clipped
+    return Clipped(inner, d).action_ratio(_inputs_law(_sparse(0.0), signals=signals), DEFAULT_BETAS)
+
+
+def _muon_ratio(row, uses: int = 1):
+    """Muon's action ratio on ``uses`` dense uses of 8 Gaussian inputs whose rows hold the row law ``row``."""
+    from tensor_engine.calculus import Orthogonal
+    return Orthogonal().action_ratio(_inputs_law(SC.Stat(1.0, row=row), uses), DEFAULT_BETAS)
+
+
+def _fixed_support(mass: float, side: int = 1, row=SC.IID_ROWS):
     """`SC.fixed_support` of one dense use of 8 signals on 8 inputs, each entry of ``side`` (0: the signals, 1: the
-    inputs) zero with probability ``mass``."""
-    sides = [SC.Stat(0.1), SC.Stat(1.0)]
-    sides[side] = dataclasses.replace(sides[side], atom=SC.PointMass(mass, zero=True) if mass else None)
+    inputs) zero with probability ``mass`` and holding the row law ``row``."""
+    sides = [_sparse(0.0), _sparse(0.0)]
+    sides[side] = dataclasses.replace(_sparse(mass), row=row)
     signals, x = sides
-    return SC.fixed_support(SC.GradientLaw(8, SC.dense_columns(8, 1, x), 1.0, signals, 1.0, True, x), "a reading")
+    return SC.fixed_support(_inputs_law(x, signals=signals), "a reading")
 
 
 def _sign_step(input_kurt: float):
@@ -235,13 +266,31 @@ PLANTS = {
     "tensor_engine.step_constants:gaussian_sides": guards(
         lambda signals, inputs: SC.gaussian_sides(_dense_law(signals, inputs), "a reading"), (3.0, 3.0),
         [(6.0, 3.0), (3.0, 1.8), (3.0, 1.0)], FirstStepRefused),
-    "tensor_engine.step_constants:white_inputs": guards(
-        _white_inputs, (0.0,), [(0.5,), (0.5, "spectrum", 4), (0.5, "profile"), (0.5, "along")], FirstStepRefused),
+    "tensor_engine.step_constants:white_inputs": (
+        *guards(_white_inputs, (), [(0.5,), (0.5, "spectrum", 4), (0.5, "profile"), (0.0, "spectrum", 8, None),
+                                    (0.0, "spectrum", 8, SC.SCALED_ROWS)], FirstStepRefused),
+        *guards(_white_inputs, (0.0, "spectrum", 8, SC.IID_ROWS), [(0.0, "spectrum", 8, SC.IID_ROWS, 0.5)],
+                FirstStepRefused)),
+    "tensor_engine.step_constants:own_fourth": guards(
+        _one_use_inputs, (SC.own_fourth,), [(SC.own_fourth, SC.IID_ROWS, 0.5), (SC.own_fourth, SC.GAUSSIAN_ROWS, 0.5)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:own_magnitude": guards(
+        _one_use_inputs, (SC.own_magnitude,), [(SC.own_magnitude, None), (SC.own_magnitude, SC.FIXED_ROWS),
+                                               (SC.own_magnitude, SC.IID_ROWS, 0.5),
+                                               (SC.own_magnitude, SC.IID_ROWS, 0.0, None)], FirstStepRefused),
     "tensor_engine.calculus:Wrapper.action_ratio": guards(
         _rms_scaled_ratio, (Elementwise(memory_class="fixed"),),
-        [(Elementwise(memory_class="fixed"), 0.5), (Identity(memory_class="fixed"),)], FirstStepRefused),
-    "tensor_engine.step_constants:fixed_support": guards(_fixed_support, (0.0,), [(0.5,), (0.5, 0)],
-                                                         FirstStepRefused),
+        [(Elementwise(memory_class="fixed"), 0.5), (Elementwise(memory_class="fixed"), 0.0, 4),
+         (Identity(memory_class="fixed"),)], FirstStepRefused),
+    "tensor_engine.update_norms:Clipped.action_ratio": guards(
+        _clipped_ratio, (Identity(memory_class="fixed"), 0.5),
+        [(Identity(memory_class="fixed"), 0.5, SC.Stat(0.1, row=SC.GAUSSIAN_ROWS)),
+         (Identity(memory_class="fixed"), 100.0, SC.Stat(0.1, row=SC.GAUSSIAN_ROWS)),
+         (Elementwise(memory_class="fixed"), 0.5, _sparse(0.5))], FirstStepRefused),
+    "tensor_engine.calculus:Orthogonal.action_ratio": guards(
+        _muon_ratio, (SC.GAUSSIAN_ROWS,), [(None,), (SC.SCALED_ROWS,)], FirstStepRefused),
+    "tensor_engine.step_constants:fixed_support": guards(
+        _fixed_support, (0.0,), [(0.5,), (0.5, 0), (0.0, 1, None), (0.0, 0, None)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.incoherent": guards(
         lambda kurt: _sign_step(kurt).incoherent(4), (3.0,), [(6.0,), (1.8,)], FirstStepRefused),
     "tensor_engine.step_constants:Readings.__getitem__": guards(

@@ -1026,13 +1026,8 @@ ASSUMPTION_DISPOSITIONS = {
     "uses' inputs white at the read": ("approximation, no error bound — a parameter's rms, curvature and greedy lr "
                                        "read its inputs' coordinates as i.i.d. at the uses' correlations; behind a "
                                        "layer that is not an i.i.d. draw the realised correlations of that layer's "
-                                       "inputs are not read (findings 2026-12-03; todo O33); a declared covariance "
-                                       "between the coordinates refuses SGD's and the sign step's ratios"),
-    "independent input coordinates": ("conditional modelling assumption — the sign step's and SGD's action ratios "
-                                      "on one dense use of inputs not taken Gaussian, 1 + (n - 1) (E|x|)^2 / E x^2 "
-                                      "and n - 1 + kurt, take the inputs' magnitudes or squares pairwise "
-                                      "uncorrelated and of one law (not read where the law declares a tie); exact "
-                                      "under it, not in Lean"),
+                                       "inputs are not read (findings 2026-12-03; todo O33); SGD's and the sign step's "
+                                       "ratios admit the coordinates on a row law alone"),
     "isolated singular value fluctuation": ("approximation, no error bound — a singular value alone in its support "
                                             "component moves with the norms along its direction (Gaussian forms on "
                                             "any sides), to leading order "
