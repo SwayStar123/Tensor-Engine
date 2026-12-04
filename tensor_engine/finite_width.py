@@ -41,13 +41,12 @@ FIRST_STEP_SIGN_LAW = Stated(
 
 SATURATION_OWN_STEP = Stated(
     "a saturation's own-step location",
-    "A change read by its input's direction at its cap (`crossover.SATURATED`) is located at step one from that "
-    "input's own step alone, under the chord law's premises: that step orthogonal to the input, the divisor with no "
-    "floor (else refused, `Primitive.cap_slope`), the gain uniform at the base build (declared init 0) and the "
-    "declared damping the run's at every width. The input's other step-one contributions may add to its relative "
-    "change or cancel the own step (two sign steps can leave the total below the own one's), and no noncancellation "
-    "is certified: the location bounds n* only where they add, so it is advisory, crossed at every ratio. A sign "
-    "step is not orthogonal to its input (`crossover.parallel_share`).")
+    "A change read by its input's direction at its cap (`crossover.SATURATED`) is located at step one where its "
+    "input's own sign step alone reaches a relative change of 1, the divisor with no floor (`Primitive.cap_slope`), "
+    "the gain uniform at the base build (declared init 0), the declared damping the run's at every width. Advisory, "
+    "crossed at every ratio: the chord law needs the total step transverse to the input, which a sign step is not "
+    "(`crossover.nonlinearly_moved`), and the input's other contributions may cancel the own step (no "
+    "noncancellation is certified).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "
@@ -311,9 +310,12 @@ class BaseConstants:
                              "finite")
 
     @classmethod
-    def of(cls, traced, lr: float) -> "BaseConstants":
-        """The executed base build's: the run's base ``lr`` for every traced parameter (multipliers 1) and its traced
-        init std (`Traced.base_init`; a constant's 0, a rescaled one's undeclared)."""
+    def of(cls, traced, rules, lr: float) -> "BaseConstants":
+        """The base build's as ``rules`` execute it at the run's base ``lr``: every traced parameter's, at multiplier
+        1 (`Traced.parameter_multipliers` at the base ratios), its traced init std (`Traced.base_init`; a constant's
+        0, a rescaled one's undeclared). Refused under a unit gauge, whose multipliers carry the base gains."""
+        if any(r.unit for r in rules.values()):
+            raise ValueError("base constants under a unit gauge: its executed init is unit, its gain a multiplier")
         init = {name: value if kind == "normal" else 0.0 for name, (kind, value) in traced.base_init.items()
                 if kind in ("normal", "const")}
         return cls(dict.fromkeys(init, lr), init)
@@ -332,7 +334,7 @@ def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple
     if len(read) != 1:
         return (c,), "its op reads no single input by its direction alone"
     if primitives.of(op).cap_slope(op, Fraction(0)) is None:
-        return (c,), "its cap is no chord (`Primitive.cap_slope`: a floored divisor, or no slope law)"
+        return (c,), "its cap has no chord law (`Primitive.cap_slope`)"
     if op.param is not None and base.init.get(op.param.name) != 0:
         return (c,), f"its gain {op.param.name} is not declared uniform at the base build (init 0)"
     u, axis, gap = read[0].name, c.axis, c.dropped - c.leading
@@ -352,6 +354,8 @@ def _saturation(d, c: Crossover, laws: dict, base: BaseConstants) -> tuple[tuple
         return (c,), f"{u}'s incoherent relative change falls along {axis}"
     if param not in base.lr or param not in base.init:
         return (c,), f"{param}'s base lr or init is undeclared"
+    if not base.init[param]:
+        return (c,), f"{param}'s base init is 0: its relative change has no base"
     ends, scale = law.ends, (Fraction(base.lr[param]) / Fraction(base.init[param])) ** 2
     coherent = min(scale * Fraction(e.positions.moving) * Fraction(e.coherent) * Fraction(e.positions.inverse)
                    * Fraction(fan_in.base) for e in ends)
@@ -506,8 +510,8 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
         f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
         f"{c.tensor}: saturation unlocated: {why}" for c, (_, why) in saturations.items() if why]
-    record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
-                    "step-one crossover is undetermined: " + "; ".join(whys))
+    record = Stated("undetermined finite-width reads", "these reads' step-one crossovers are undetermined (the "
+                    "declared input's law does not cover them, or a saturation is unlocated): " + "; ".join(whys))
 
     def read(c):
         if c in hard and c.tensor in laws:
