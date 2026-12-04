@@ -155,7 +155,9 @@ def count_variants(d, optimizer, name: str, rule) -> tuple[Mono, ...]:
     from . import finite_width
     from .rules import update_gains
     lr = rule.lr
-    if not isinstance(lr, (Mono, Envelope)):
+    uses = [(op, gaps) for op in d.graph.ops if op.param is not None and op.param.name == name
+            if (gaps := count_gaps(d, op))]
+    if not isinstance(lr, (Mono, Envelope)) or not uses:
         return ()
     r = d.params[name]
     how = optimizer.structure_for(r.param, r.geometry)
@@ -169,8 +171,7 @@ def count_variants(d, optimizer, name: str, rule) -> tuple[Mono, ...]:
         gains = update_gains(fi, fo, how, positions=at, rank=rank, part=kind)
         return gains[0] if gains else None
     variants = []
-    for op in (op for op in d.graph.ops if op.param is not None and op.param.name == name):
-        gaps = count_gaps(d, op)
+    for op, gaps in uses:
         positions = op.attrs.get("action_positions", op.attrs.get("positions")) or Mono()
         whole = update_gains(fi, fo, how, positions=positions, rank=rank)
         for chosen in product(*((Mono(), g) for g in gaps)):
