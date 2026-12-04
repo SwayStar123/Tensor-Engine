@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from fractions import Fraction
-from types import MappingProxyType
+from types import FunctionType, MappingProxyType
 
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
@@ -90,6 +90,11 @@ PROBED_CODES = MappingProxyType({kind: kind.multiplier.__code__ for kind in PROB
 PROBED_GLOBALS = MappingProxyType({kind: MappingProxyType({name: kind.multiplier.__globals__.get(name)
                                                            for name in kind.multiplier.__code__.co_names})
                                    for kind in PROBED_GAUGES})
+# what a probed gauge renders by: its recorded code over a copy of the globals it names as imported, so code run after a
+# rendering binds its gauge (an optimizer's hooks) cannot change what renders it
+PROBED_RENDERERS = MappingProxyType({kind: FunctionType(PROBED_CODES[kind], {
+    name: value for name, value in PROBED_GLOBALS[kind].items() if value is not None}, f"probed {kind.__name__}")
+                                     for kind in PROBED_GAUGES})
 
 
 def _schedule_factor(base, factor):
@@ -386,16 +391,16 @@ def refusal(d: Derivation, optimizer: Optimizer,
     if training and d.graph.positions.axes & (B + D).axes:
         return ValueError(f"graph positions {d.graph.positions} grow with the training batch/tokens; they must be per "
                           "token")
-    for name, r in d.params.items():
+    for name, r in d.params.items():        # which parameters step, and at what scale, are the derivation's
         if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry):
             if training is None:
-                return ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+                return DerivationError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
             if r.sigma is None:
-                return ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
+                return DerivationError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     return None
 
 
-def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
+def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBinding = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
@@ -403,7 +408,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     Args:
         d: Derived parameter scales and their stated assumptions.
         optimizer: Optimizer descriptor whose update calculus determines lr and damping.
-        gauge: Placement of scale between stored weights and forward multipliers.
+        gauge: Placement of scale between stored weights and forward multipliers, or a rendering's decision on one
+            (`bind_gauge`), carried through as it is.
         training: Optional SDE-matching batch/duration factors for lr, eps, weight decay,
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
@@ -446,7 +452,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius,
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBinding, training, decay_radius,
               run) -> tuple[Derivation, dict[str, Rule], dict[str, dict[str, Reads]]]:
     """``d`` sized for ``optimizer`` (`eps_sized_for`), the rules rendered from it, and by rule and coefficient what
     its value reads (`verification.Reads`)."""
@@ -460,11 +466,11 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
                          "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
     d = eps_sized_for(d, optimizer)
-    binding = bind_gauge(gauge)         # the one decision on the gauge: what renders it and what that reads
+    binding = bind_gauge(gauge)         # the one decision on the gauge, carried through: nothing reads it again
     rules, reads = {}, {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
-    unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
+    unit_base = (UNIT_BASE_RATIOS,) if binding.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
@@ -486,7 +492,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
-                           role=source_roles[name], stock=None, status=status, unit=gauge.unit)
+                           role=source_roles[name], stock=None, status=status, unit=binding.unit)
         reads[name] = dict.fromkeys(COEFFICIENTS, Reads(stated=rules[name].assumes))     # charged in full
     for name, r in d.params.items():
         alpha = binding.multiplier(r)
@@ -498,7 +504,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
-                               status=status, unit=gauge.unit, past_crossover=past)
+                               status=status, unit=binding.unit, past_crossover=past)
             reads[name] = _gauged(binding, d.unstepped.get(name, ()), r, axes)
             continue
         extra = schedules.get(name)
@@ -583,7 +589,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
-                           unit=gauge.unit, update=descriptors[name],
+                           unit=binding.unit, update=descriptors[name],
                            update_identity=update_identity(descriptors[name]), step_share=share,
                            past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
                            decay_reading=reading,
@@ -610,22 +616,26 @@ def check_probed(gauge) -> type | None:
 @dataclass(frozen=True)
 class GaugeBinding:
     """One rendering's decision on its gauge (`bind_gauge`, taken once and carried through): the probed class it is
-    (`check_probed`; None: not a probed gauge), the multiplier it renders by, and what its gauged coefficients read of
-    the solve."""
+    (`check_probed`; None: not a probed gauge), the multiplier it renders by, what its gauged coefficients read of
+    the solve, and whether it is a unit gauge (`Gauge.unit`, read once)."""
     kind: type | None
     multiplier: Callable[[ParamResult], Mono]
     reads: tuple[str, ...]
+    unit: bool
 
 
-def bind_gauge(gauge: Gauge) -> GaugeBinding:
-    """``gauge`` decided once: a probed gauge renders by the function the probe ran (`PROBED_MULTIPLIERS`) and reads
-    its declaration as imported (`PROBED_READS`); any other (a subclass, a replaced, overridden or intercepted
-    multiplier) by its own multiplier, bound now, reading the solve in every coefficient a gauge renders."""
-    kind = check_probed(gauge)
+def bind_gauge(gauge: Gauge | GaugeBinding) -> GaugeBinding:
+    """``gauge`` decided once (a binding as it is): a probed gauge renders by the code the probe ran over the globals it
+    read (`PROBED_RENDERERS`) and reads its declaration as imported (`PROBED_READS`); any other (a subclass, a
+    replaced, overridden or intercepted multiplier) by its own multiplier, bound now, reading the solve in every
+    coefficient a gauge renders."""
+    if isinstance(gauge, GaugeBinding):
+        return gauge
+    kind, unit = check_probed(gauge), bool(gauge.unit)
     if kind is None:
-        return GaugeBinding(None, gauge.multiplier, GAUGED)
-    function = PROBED_MULTIPLIERS[kind]
-    return GaugeBinding(kind, lambda r: function(gauge, r), PROBED_READS[kind])
+        return GaugeBinding(None, gauge.multiplier, GAUGED, unit)
+    renderer = PROBED_RENDERERS[kind]
+    return GaugeBinding(kind, lambda r: renderer(gauge, r), PROBED_READS[kind], unit)
 
 
 def known_multiplier(binding: GaugeBinding) -> dict[str, Fraction] | str:

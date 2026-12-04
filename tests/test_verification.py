@@ -13,8 +13,9 @@ from tensor_engine import (ADAM, HYPERP, MUON, SGD, SOAP, derive, derive_for, ex
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PARAMETER, Decided, Decision
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_READS, PRODUCT_COEFFICIENTS,
-                                            Gauge, MultiplierFree, _rendered, bind_gauge, check_probed)
+from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_MULTIPLIERS, PROBED_READS,
+                                            PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, _rendered, bind_gauge,
+                                            check_probed)
 from tensor_engine.rules_data import PART
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
@@ -328,7 +329,7 @@ def test_a_gauge_the_probe_does_not_run_is_charged_in_full(adam_mlp):
     overridden = MultiplierFree()
     overridden.multiplier = lambda r: r.sigma        # an instance's own multiplier
     assert bind_gauge(overridden).reads == GAUGED
-    assert bind_gauge(SimpleNamespace(multiplier=lambda r: ONE)).reads == GAUGED
+    assert bind_gauge(SimpleNamespace(multiplier=lambda r: ONE, unit=False)).reads == GAUGED
     lp = verification.exists(d)
     for gauge in (Overriding(), Declaring()):
         for rule in parameterize(d, ADAM, gauge).values():
@@ -425,6 +426,53 @@ def test_a_gauge_override_that_removes_itself_is_charged_as_it_rendered(adam_mlp
     lp = verification.exists(d)
     assert all(set(lp.stated) <= set(rule.verification[c].value.stated)
                for rule in rules.values() for c in GAUGED if c in rule.verification)
+
+
+class _Flipping(MultiplierFree):
+    """A gauge whose `unit` reads False first and True after, counting its reads."""
+
+    def __init__(self):
+        self.reads = 0
+
+    @property
+    def unit(self):
+        self.reads += 1
+        return self.reads > 1
+
+
+def test_a_gauge_s_unit_is_read_once_per_rendering_and_export(adam_mlp):
+    """`Gauge.unit` decides whether a stepped rule's base lr and eps rest on the unit base ratios and the rules' unit
+    flag: read once (`bind_gauge`) and carried through, so a gauge whose answer changes cannot render unit rules whose
+    steps do not state the ratios; the export reads the rendered rules' flag, not the gauge."""
+    d, _ = adam_mlp
+    gauge = _Flipping()
+    rules = parameterize(d, ADAM, gauge)
+    assert gauge.reads == 1 and not any(rule.unit for rule in rules.values())
+    exported = _Flipping()
+    export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=exported)
+    assert exported.reads == 1
+
+
+@pytest.mark.parametrize("swap", ["code", "global"])
+def test_code_run_after_binding_cannot_change_a_probed_multiplier(adam_mlp, monkeypatch, swap):
+    """A probed gauge renders by a snapshot of the code and globals the probe ran (`PROBED_RENDERERS`): an optimizer
+    hook run after the rendering bound its gauge that swaps the recorded function's code, or rebinds the `ONE` it
+    reads, changes neither the rendered multiplier nor its probed (solve-free) attribution."""
+    from tensor_engine import parameterization
+    function, descriptors = PROBED_MULTIPLIERS[MultiplierFree], parameterization.update_descriptors
+
+    def hook(*args, **kwargs):          # `update_descriptors` runs after `_rendered` binds its gauge
+        if swap == "code":
+            monkeypatch.setattr(function, "__code__", (lambda self, r: Mono.of(width=-1)).__code__)
+        else:
+            monkeypatch.setattr(parameterization, "ONE", Mono.of(width=-1))
+        return descriptors(*args, **kwargs)
+    monkeypatch.setattr(parameterization, "update_descriptors", hook)
+    d, _ = adam_mlp
+    rules = parameterize(d, ADAM)
+    lp = verification.exists(d)
+    assert lp.stated and all(rule.multiplier == ONE for rule in rules.values())
+    assert not any(set(lp.stated) & set(rule.verification["multiplier"].value.stated) for rule in rules.values())
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):
