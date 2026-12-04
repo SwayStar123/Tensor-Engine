@@ -5,7 +5,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine.parameterization import COEFFICIENTS, coefficient_premises
+from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree, bind_gauge, coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.codegen import generate
@@ -18,6 +18,8 @@ from tensor_engine.tp.compare import compare
 
 from tensor_engine.model_zoo.models import mlp, multi_stream, parallel_block, readout_into_stack, tied_roundtrip
 from tests.models_pretrained import pretrained_deep
+
+MULTIPLIER_FREE = bind_gauge(MultiplierFree())       # the gauge provenance renders under (`_provenance`)
 
 n = Mono.of
 
@@ -301,11 +303,10 @@ def _one_ablation(monkeypatch, label):
 def test_provenance_applies_an_ablation_in_the_pretraining_runs_too(monkeypatch):
     """The frozen W_q's init is the pretraining run's: toggling k_rep's init coherence there moves it, so its
     provenance names the knob (never [] for a coefficient that rests on it)."""
-    from tensor_engine.parameterization import MultiplierFree
     from tensor_engine.rules_data import _provenance
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    found = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None).depends_on
+    found = _provenance(d, parameterize(d, ADAM), ADAM, MULTIPLIER_FREE, None, "update", None).depends_on
     assert "assumption:init_coherent" in found["W_q"]["init_std"]
 
 
@@ -323,7 +324,6 @@ def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
     W_in, which the derivation steps aligned), which provenance ablates in the run's solve. No test model has a run-only
     knob that moves a rendered coefficient (here they move the run at most): provenance naming one is not exercised."""
     from tensor_engine import rules_data
-    from tensor_engine.parameterization import MultiplierFree
     d, key, run = _sgd_pretrained_mlp()
     only = sorted(set(dict(rules_data._ablations(run))) - set(dict(rules_data._ablations(d))))
     assert "assumption:structures:W_in:sign" in only
@@ -331,7 +331,7 @@ def test_provenance_applies_a_knob_only_a_pretraining_run_has(monkeypatch):
     tried, rederive = [], rules_data._rederive
     monkeypatch.setattr(rules_data, "_rederive", lambda *args, **kwargs: tried.append(
         (kwargs.get("runs"), rederive(*args, **kwargs))) or tried[-1][1])
-    rules_data._provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    rules_data._provenance(d, parameterize(d, ADAM), ADAM, MULTIPLIER_FREE, None, "update", None)
     ((runs, ablated),) = tried[1:]          # after the baseline's own re-derivation
     assert set(runs) == {key} and dict(ablated.upstream[0].assumptions.structures)["W_in"] == "sign"
 
@@ -361,7 +361,6 @@ def test_a_diagnostic_only_a_pretraining_run_s_alternative_has_fails_the_alterna
     import copy
     from tensor_engine import rules_data
     from tensor_engine.assumptions import NotMaximal
-    from tensor_engine.parameterization import MultiplierFree
     d, key, _ = _sgd_pretrained_mlp()
     label = "assumption:structures:W_in:sign"
     _one_ablation(monkeypatch, label)
@@ -377,7 +376,7 @@ def test_a_diagnostic_only_a_pretraining_run_s_alternative_has_fails_the_alterna
         return ablated
     monkeypatch.setattr(rules_data, "_rederive", warned)
     rules = parameterize(d, ADAM)
-    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     assert charges.requires == {label: [f"pretraining run {list(key)}: planted"]}
     assert all(charges.depends_on[name][c] == ("assumption:structures",) for name in rules for c in COEFFICIENTS)
     assert all(charges.moves[name][c] == ("not computed: assumption:structures",) for name in rules
@@ -391,7 +390,6 @@ def test_a_diagnostic_an_alternative_removes_from_a_pretraining_run_is_charged(m
     import copy
     from tensor_engine import rules_data
     from tensor_engine.assumptions import NotMaximal
-    from tensor_engine.parameterization import MultiplierFree
     d, _, run = _sgd_pretrained_mlp()
     label = "assumption:structures:W_in:sign"
     _one_ablation(monkeypatch, label)
@@ -404,7 +402,7 @@ def test_a_diagnostic_an_alternative_removes_from_a_pretraining_run_is_charged(m
     monkeypatch.setattr(rules_data, "_rederive", clean)
     run.issues.append(NotMaximal("planted", ("W_h1",), "planted fix"))
     rules = parameterize(d, ADAM)
-    charges = rules_data._provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     assert label not in charges.requires
     assert all(charges.depends_on[name][c] == ("assumption:structures",) and charges.moves[name][c] == ()
                for name in rules for c in COEFFICIENTS)
@@ -415,13 +413,12 @@ def test_provenance_replays_the_inferred_grown_starts(monkeypatch):
     read so; the baseline, re-derived from the resolved assumptions (grown_starts ()), replays that inference and its
     statement, so the export is computed."""
     from tensor_engine import rules_data
-    from tensor_engine.parameterization import MultiplierFree
     d = derive_for(readout_into_stack(final_norm=True), SGD)
     assert d.assumptions.grown_starts == () and any(s.name == "streams not read at their start's change"
                                                    for s in d.stated)
     _one_ablation(monkeypatch, next(label for label, _ in rules_data._ablations(d)))
     rules = parameterize(d, SGD)
-    charges = rules_data._provenance(d, rules, SGD, MultiplierFree(), None, "update", None)
+    charges = rules_data._provenance(d, rules, SGD, MULTIPLIER_FREE, None, "update", None)
     assert "baseline" not in charges.requires
     assert not any(labels[:1] and labels[0].startswith("not computed") for by in charges.depends_on.values()
                    for labels in by.values())
@@ -487,12 +484,11 @@ def test_provenance_names_a_knob_moving_a_derived_share(monkeypatch, pretrained)
     """tied_roundtrip derives R's built share n^-1/2: W updating independently makes it 1, which moves R's init (and,
     trained, V1's eps). Provenance derives the shares again under the ablation (`_shares_rederived`), so it names the
     knob; held, the share would not move and the coefficient would read as resting on less."""
-    from tensor_engine.parameterization import MultiplierFree
     from tensor_engine.rules_data import _provenance
     graph = _pretrained_but(tied_roundtrip, "V0") if pretrained else tied_roundtrip()
     d = derive_for(graph, ADAM)
     _one_ablation(monkeypatch, "assumption:structures:W:independent")
-    found = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None).depends_on
+    found = _provenance(d, parameterize(d, ADAM), ADAM, MULTIPLIER_FREE, None, "update", None).depends_on
     assert "assumption:structures" in found["R"]["init_std"]
     assert pretrained or "assumption:structures" in found["V1"]["eps"]
 
@@ -521,12 +517,11 @@ def test_tied_roundtrip_s_provenance_is_pinned(pretrained):
 def test_an_alternative_not_derived_cleanly_is_rested_on_by_every_coefficient(monkeypatch):
     """parallel_block's k_rep ablation (shares derived again) has unmet desiderata: its reason is recorded and every
     coefficient rests on the knob, none read as not resting on it."""
-    from tensor_engine.parameterization import MultiplierFree
     from tensor_engine.rules_data import _provenance
     d = derive_for(_pretrained_but(parallel_block, "embed"), ADAM)
     rules = parameterize(d, ADAM)
     _one_ablation(monkeypatch, INIT_COHERENT_K_REP)
-    charges = _provenance(d, rules, ADAM, MultiplierFree(), None, "update", None)
+    charges = _provenance(d, rules, ADAM, MULTIPLIER_FREE, None, "update", None)
     found, factors, requires = charges.depends_on, charges.factor_depends_on, charges.requires
     assert any(why.startswith("unmet") for why in requires[INIT_COHERENT_K_REP])
     assert all("assumption:init_coherent" in found[name][c] for name in rules for c in COEFFICIENTS)
@@ -541,7 +536,6 @@ def test_the_depth_law_re_derivation_states_what_a_derivation_under_the_choice_d
     statements differ by `derive_for`'s optimizer pass, which `_rederive` by `derive` does not run.)"""
     from tensor_engine.assumptions import Coherence
     from tensor_engine.depth_law import _solution
-    from tensor_engine.parameterization import MultiplierFree
     d = derive_for(pretrained_deep(), ADAM)
     again, _ = _solution(d, ADAM, MultiplierFree(), Coherence.INDEPENDENT)
     fresh = derive_for(pretrained_deep(), ADAM, Assumptions(depth_coherence=Coherence.INDEPENDENT))
@@ -563,13 +557,12 @@ def test_re_deriving_a_re_derivation_keeps_its_runs():
 def test_provenance_of_nested_pretraining_runs_is_not_computed():
     """An ablation reaches the pretraining runs but not their own: every exported entry says so, with a value or
     not (a knob may flip an entry's status), none reads []."""
-    from tensor_engine.parameterization import MultiplierFree
     from tensor_engine.rules_data import _provenance
     graph = mlp(2, zero_bias=False)
     graph.freeze("W_h1", "b_h1", pretrained=MUON)
     graph.freeze("W_out", "b_out", pretrained=True)
     d = derive_for(graph, ADAM)
-    charges = _provenance(d, parameterize(d, ADAM), ADAM, MultiplierFree(), None, "update", None)
+    charges = _provenance(d, parameterize(d, ADAM), ADAM, MULTIPLIER_FREE, None, "update", None)
     found, requires = charges.depends_on, charges.requires
     assert all(entry and entry[0].startswith("not computed") for found_by in (found, charges.moves)
                for rule in found_by.values() for entry in rule.values())
@@ -580,7 +573,6 @@ def test_a_depth_coherence_choice_applies_in_the_pretraining_runs_too():
     """`depth_law._solution` re-derives the pretraining runs under the choice as well."""
     from tensor_engine.assumptions import Coherence
     from tensor_engine.depth_law import _solution
-    from tensor_engine.parameterization import MultiplierFree
     d = derive_for(pretrained_deep(), ADAM)
     again, _ = _solution(d, ADAM, MultiplierFree(), Coherence.INDEPENDENT)
     assert again.upstream and all(run.assumptions.depth_coherence is Coherence.INDEPENDENT for run in again.upstream)

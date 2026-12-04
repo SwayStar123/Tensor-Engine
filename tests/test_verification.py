@@ -14,8 +14,8 @@ from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, LOSS_INVARIANT_PA
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import (COEFFICIENTS, GAUGED, PROBED_GAUGES, PROBED_MULTIPLIERS, PROBED_READS,
-                                            PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, _rendered, bind_gauge,
-                                            check_probed)
+                                            PRODUCT_COEFFICIENTS, Gauge, GaugeBinding, MultiplierFree, UnitInit,
+                                            _rendered, bind_gauge, check_probed)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.solve import eps_sized_for
 from tensor_engine.verification import Level
@@ -40,7 +40,7 @@ def adam_mlp():
 
 
 def _reads(d, optimizer=SGD, gauge=MultiplierFree(), training=None):
-    return _rendered(d, optimizer, gauge, training, "update", None)[2]
+    return _rendered(d, optimizer, bind_gauge(gauge), training, "update", None)[2]
 
 
 def test_every_coefficient_shares_the_derivation_existing_on_every_link_of_the_solve(adam_mlp):
@@ -258,8 +258,9 @@ def _solve_probe(d, gauge, training=MATCHED, unread=()) -> tuple[set, set, set]:
     changes), each as (rule, coefficient); ``unread``: coefficients planted as declared solve-free (`Reads.solve`).
     Its power: every declared reader kind computed from the scales moves somewhere (a scheduled 1 - beta clock is
     charged for the uses the solve selects, which no moved scale changes)."""
-    _, rules, reads = _rendered(d, ADAM, gauge, training, "update", None)
-    moved = _rendered(_shifted(d), ADAM, gauge, training, "update", None)[1]
+    binding = bind_gauge(gauge)
+    _, rules, reads = _rendered(d, ADAM, binding, training, "update", None)
+    moved = _rendered(_shifted(d), ADAM, binding, training, "update", None)[1]
     free = {(n, c) for n, by in reads.items() for c, r in by.items()
             if (not r.solve or c in unread) and getattr(rules[n], c) is not None}
     changed = {(n, c) for n, rule in rules.items() for c in COEFFICIENTS if getattr(rule, c) != getattr(moved[n], c)}
@@ -472,6 +473,22 @@ def test_code_run_after_binding_cannot_change_a_probed_multiplier(adam_mlp, monk
     lp = verification.exists(d)
     assert lp.stated and all(rule.multiplier == ONE for rule in rules.values())
     assert not any(set(lp.stated) & set(rule.verification["multiplier"].value.stated) for rule in rules.values())
+
+
+@pytest.mark.parametrize("forge", ["hand_built", "replaced"])
+def test_a_forged_gauge_binding_is_refused(adam_mlp, forge):
+    """A gauge binding is `bind_gauge`'s alone: one built by hand (a probed kind's solve-free declaration over a
+    multiplier reading sigma) or a minted one with a field replaced (a unit gauge declared not unit, dropping its base
+    ratios) is refused wherever a gauge goes: parameterize, export_rules and stored_tensors take a Gauge only."""
+    from tensor_engine.precision.range import stored_tensors
+    sigma = GaugeBinding(MultiplierFree, lambda r: ONE if r.sigma is None else r.sigma, ("init_std",), False)
+    binding = (sigma if forge == "hand_built" else
+               replace(bind_gauge(UnitInit()), unit=False))
+    d, rules = adam_mlp
+    for render in (lambda: parameterize(d, ADAM, binding), lambda: stored_tensors(d, ADAM, binding),
+                   lambda: export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=binding)):
+        with pytest.raises(TypeError, match="a gauge is decided by bind_gauge alone"):
+            render()
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

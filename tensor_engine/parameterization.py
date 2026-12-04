@@ -82,15 +82,23 @@ PROBED_GAUGES = (MultiplierFree, UnitInit)
 PROBED_MULTIPLIERS = MappingProxyType({kind: kind.multiplier for kind in PROBED_GAUGES})
 PROBED_READS = MappingProxyType({kind: kind.reads_solve for kind in PROBED_GAUGES})
 PROBED_CODES = MappingProxyType({kind: kind.multiplier.__code__ for kind in PROBED_GAUGES})
-# the module globals their code names (`ONE`), as bound at import (None: unbound)
-PROBED_GLOBALS = MappingProxyType({kind: MappingProxyType({name: kind.multiplier.__globals__.get(name)
-                                                           for name in kind.multiplier.__code__.co_names})
-                                   for kind in PROBED_GAUGES})
-# what a probed gauge renders by: its recorded code over a copy of the globals it names as imported, so code run after a
-# rendering binds its gauge (an optimizer's hooks) cannot change what renders it
-PROBED_RENDERERS = MappingProxyType({kind: FunctionType(PROBED_CODES[kind], {
-    name: value for name, value in PROBED_GLOBALS[kind].items() if value is not None}, f"probed {kind.__name__}")
-                                     for kind in PROBED_GAUGES})
+
+
+def _bound_names(function: FunctionType) -> dict[str, object]:
+    """What each name ``function``'s code reads as a global resolves to now: its module's binding, else a builtin's;
+    names bound by neither (attributes it reads, as ``sigma``) are left out."""
+    builtins = function.__builtins__
+    return {name: function.__globals__[name] if name in function.__globals__ else builtins[name]
+            for name in function.__code__.co_names if name in function.__globals__ or name in builtins}
+
+
+# the globals (`ONE`) and builtins their code names, as bound at import
+PROBED_GLOBALS = MappingProxyType({kind: MappingProxyType(_bound_names(kind.multiplier)) for kind in PROBED_GAUGES})
+# what a probed gauge renders by: its recorded code over a copy of those bindings and no others (no live builtins), so
+# code run after a rendering binds its gauge (an optimizer's hooks) cannot change what renders it
+PROBED_RENDERERS = MappingProxyType({
+    kind: FunctionType(PROBED_CODES[kind], {**PROBED_GLOBALS[kind], "__builtins__": {}}, f"probed {kind.__name__}")
+    for kind in PROBED_GAUGES})
 
 
 def _schedule_factor(base, factor):
@@ -396,7 +404,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
     return None
 
 
-def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBinding = MultiplierFree(),
+def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
@@ -404,8 +412,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBindin
     Args:
         d: Derived parameter scales and their stated assumptions.
         optimizer: Optimizer descriptor whose update calculus determines lr and damping.
-        gauge: Placement of scale between stored weights and forward multipliers, or a rendering's decision on one
-            (`bind_gauge`), carried through as it is.
+        gauge: Placement of scale between stored weights and forward multipliers (decided once: `bind_gauge`).
         training: Optional SDE-matching batch/duration factors for lr, eps, weight decay,
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
@@ -433,8 +440,16 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBindin
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
+    return _parameterize(d, optimizer, bind_gauge(gauge), training, decay_radius, run)
+
+
+def _parameterize(d: Derivation, optimizer: Optimizer, binding: GaugeBinding,
+                  training: TrainingScale | Mapping[str, TrainingScale] | None, decay_radius: DecayRadius | str,
+                  run: DecayRun | None) -> dict[str, Rule]:
+    """`parameterize` under ``binding``, a rendering's decision on its gauge (`bind_gauge`'s alone), carried through
+    (`rules_data.export_rules` renders each provenance alternative under the export's)."""
     with claims_computed() as read:
-        sized, rules, reads = _rendered(d, optimizer, gauge, training, decay_radius, run)
+        sized, rules, reads = _rendered(d, optimizer, binding, training, decay_radius, run)
     for name, found in statuses(sized, rules, read, reads).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -442,16 +457,17 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBindin
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
-            if name not in rules:
-                raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
+            if name not in rules:       # the engine's own inconsistency, never an alternative's refusal
+                raise RuntimeError(f"a refusal names {name!r}, which has no rule: {issue}")
             rules[name].refused += (str(issue),)
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBinding, training, decay_radius,
+def _rendered(d: Derivation, optimizer: Optimizer, binding: GaugeBinding, training, decay_radius,
               run) -> tuple[Derivation, dict[str, Rule], dict[str, dict[str, Reads]]]:
-    """``d`` sized for ``optimizer`` (`eps_sized_for`), the rules rendered from it, and by rule and coefficient what
-    its value reads (`verification.Reads`)."""
+    """``d`` sized for ``optimizer`` (`eps_sized_for`), the rules rendered from it under ``binding`` (the one decision
+    on its gauge, carried through: nothing reads the gauge again), and by rule and coefficient what its value reads
+    (`verification.Reads`)."""
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -462,7 +478,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge | GaugeBinding, 
         raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
                          "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
     d = eps_sized_for(d, optimizer)
-    binding = bind_gauge(gauge)         # the one decision on the gauge, carried through: nothing reads it again
     rules, reads = {}, {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
@@ -603,7 +618,8 @@ def check_probed(gauge) -> type | None:
     if found is None or vars(gauge) or kind.__getattribute__ is not object.__getattribute__:
         return None
     function = PROBED_MULTIPLIERS[found]
-    bound = all(function.__globals__.get(name) is value for name, value in PROBED_GLOBALS[found].items())
+    now, recorded = _bound_names(function), PROBED_GLOBALS[found]
+    bound = now.keys() == recorded.keys() and all(now[name] is value for name, value in recorded.items())
     return found if (vars(kind).get("multiplier") is function and function.__code__ is PROBED_CODES[found]
                      and bound) else None
 
@@ -619,13 +635,13 @@ class GaugeBinding:
     unit: bool
 
 
-def bind_gauge(gauge: Gauge | GaugeBinding) -> GaugeBinding:
-    """``gauge`` decided once (a binding as it is): a probed gauge renders by the code the probe ran over the globals it
-    read (`PROBED_RENDERERS`) and reads its declaration as imported (`PROBED_READS`); any other (a subclass, a
-    replaced, overridden or intercepted multiplier) by its own multiplier, bound now, reading the solve in every
-    coefficient a gauge renders."""
+def bind_gauge(gauge: Gauge) -> GaugeBinding:
+    """``gauge`` decided once, the only way a binding is made (one passed in is refused: nothing vouches for it): a
+    probed gauge renders by the code the probe ran over the globals it read (`PROBED_RENDERERS`) and reads its
+    declaration as imported (`PROBED_READS`); any other (a subclass, a replaced, overridden or intercepted multiplier)
+    by its own multiplier, bound now, reading the solve in every coefficient a gauge renders."""
     if isinstance(gauge, GaugeBinding):
-        return gauge
+        raise TypeError("a gauge is decided by bind_gauge alone: pass the Gauge, not a GaugeBinding")
     kind, unit = check_probed(gauge), bool(gauge.unit)
     if kind is None:
         return GaugeBinding(None, gauge.multiplier, GAUGED, unit)

@@ -33,7 +33,7 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.newton_schulz import _quintic_record
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
-from tensor_engine.parameterization import MultiplierFree
+from tensor_engine.parameterization import MultiplierFree, bind_gauge
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives import expand
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -238,8 +238,8 @@ def _hand():
 
 def _provenance(extra=()):
     d, rules = _hand()
-    return rules_data._provenance(d, rules | {name: rules["in"] for name in extra}, ADAM, MultiplierFree(), None,
-                                  DecayRadius.UPDATE, None)
+    return rules_data._provenance(d, rules | {name: rules["in"] for name in extra}, ADAM, bind_gauge(MultiplierFree()),
+                                  None, DecayRadius.UPDATE, None)
 
 
 def _invalid_certificates():
