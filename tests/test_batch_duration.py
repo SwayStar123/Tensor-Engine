@@ -59,6 +59,7 @@ def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
 
 SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                        mean_noise_ratio=100)      # mean-dominated on the family: gamma_D unasserted, lr drift-only
+BASE = {"batch": 16, "tokens": 4096}       # the base build `ranged` rules render from: its ranges' low corner
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -406,9 +407,9 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert mup.weight_decay == Mono.of(tokens="-1/2", width="-1/2")
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
-                          {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
+                          {"width": 2, "batch": 2, "tokens": 2}, 0.1,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
-                              base_betas=(0.9, 0.99))
+                          base_betas=(0.9, 0.99), base_sizes=BASE)
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -425,8 +426,8 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
 
     def groups(betas, eps):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
+                            {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=optimizer, graph=graph,
+                            base_eps=eps, base_betas=betas, base_sizes=BASE)
     assert groups((0.9, 0.95), 1e-8)[0]["betas"]
     for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 1e-6)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
@@ -454,7 +455,7 @@ def test_a_fixed_filter_s_side_binds_the_groups_to_the_betas_it_was_read_at():
     def groups(betas):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mean},
                             {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=LION, graph=graph,
-                            base_betas=betas, base_sizes={"batch": 16, "tokens": 4096})
+                            base_betas=betas, base_sizes=BASE)
     assert groups((0.9, 0.99))[0]["betas"] == (0.9, 0.99)
     with pytest.raises(ValueError, match="derived at base betas 0.9, 0.99, not at the groups' base_betas"):
         groups((0.9, 0.95))
@@ -521,7 +522,7 @@ def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_hal
     def groups(betas, eps, batch):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                             {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
+                            base_eps=eps, base_betas=betas, base_sizes=BASE)
     assert groups((0.9, 0.85), 1e-8, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
     with pytest.raises(DerivationError, match="needs rendered betas >= 1/2"):
         groups((0.9, 0.85), 1e-8, 4)        # a 4x shorter run: 1 - beta2 = 0.6
@@ -546,7 +547,7 @@ def test_declared_clocks_reach_the_rendered_betas():
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                           {"width": 1, "batch": 1, "tokens": 4}, 1.0,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
-                          base_weight_decay=0.0)
+                          base_weight_decay=0.0, base_sizes=BASE)
     assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
@@ -557,7 +558,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
     training = ranged(Mono.of(tokens="-1/2"))
     rules = [parameterize(derivation, optimizer, gauge=gauge, training=training)
              for gauge in (MultiplierFree(), UnitInit())]
-    ratios = {"width": 16, "batch": 16, "tokens": 4096}
+    ratios = {"width": 16, "batch": 2, "tokens": 2}
     effective = torch.full((4, 4), 0.25)
     effective_grad = torch.full((4, 4), 0.125)
     results = []
@@ -567,7 +568,8 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99),
+                              base_sizes=BASE)
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
