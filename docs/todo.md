@@ -349,11 +349,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
     (docs/research/feature_softmax_joint_growth.md).
-  - **O30 A sharp softmax's change factor (2026-11-28).** At a sharp base the softmax's change factor moves along an
-    axis that shrinks its logits, by a slope set by the logits' change's law against p: its self term J_p g through the
-    softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
-    the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
-    meets; findings 2026-11-28).
+  - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width with a
+    conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
+    R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
+    propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
+    miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

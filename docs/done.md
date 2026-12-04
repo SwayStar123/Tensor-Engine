@@ -2341,3 +2341,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   by quadrature on the shipped route, audited at 128 seeds with planted faults
   (`experiments/route_selection_gradient.py`); a candidate cause of #519's router eps rows, reproduced only at the
   replica's measured logit RMS (findings 2026-12-02).
+- **O30 a sharp softmax's own-step change factor (2026-12-01).** An empirical comparison with a conditional model, test
+  code only (`tests/softmax_change_audit.py`, with plants); no gate reads it; `sharpness_bracket` / `sharpness_factors`
+  deleted.

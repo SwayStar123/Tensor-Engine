@@ -159,6 +159,27 @@ of this script (seeds fixed).
   with the largest SE, inside); granularity (k / N fixed: router -0.764 ± 0.016 for -0.819, 3.4 SE, members' W_down
   -0.959 ± 0.007 for -0.997, 5 SE); correlated positions; the members' cotangent's dependence on N; past step one. Not
   yet an engine rule (todo O1).
+## 2026-12-01 — A sharp softmax's own-step change factor agrees with a conditional model along the width
+
+An empirical comparison, not a derivation of the 2026-11-28 miss (`joint_router`'s `delta p` along the width, Adam
+-0.49, Muon -0.47 against 0). Model (`tests/softmax_change_audit.py`, test code only): one step of the logits' weight
+alone, logits Gaussian at their predicted RMS, the logits' gradient the softmax's backward of a weights' cotangent
+independent of p, the transform executed on the drawn gradient; F = N rms(dp) / rms(ds) by fixed-seed quadrature (400
+draws). The router's readout R p under cross-entropy makes that cotangent depend on p, so the premise does not hold
+there.
+Measured with that weight stepped alone on the shipped path, 24 seeds, ratios (1, 2, 4):
+
+| own step alone | model slope (quadrature SE) | measured | apart |
+| --- | --- | --- | --- |
+| Adam, width | -0.333 (0.002) | -0.324 ± 0.015 | 0.6 SE |
+| Muon, width | -0.462 (0.003) | -0.424 ± 0.023 | 1.6 SE |
+| Adam, ray (historical) | +0.299 (0.004) | +0.317 ± 0.017 | 1.0 SE |
+| Muon, ray (historical) | +0.432 (0.006) | +0.482 ± 0.030 | 1.6 SE |
+
+- Ray rows: an earlier head; the model now refuses the ray (`provenance` classifies init laws along the width only).
+- The model with the logits' gradient independent of p fails the audit (a slow plant).
+- No gate reads the model. The whole step's gap is unexplained: Adam -0.49 against the own step's -0.33; the rows keep
+  their bound, and Muon's joint-ray miss stays listed.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
