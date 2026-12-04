@@ -579,14 +579,8 @@ function sees them, so their calls from Python code are watched (`_capsules`); C
 @contextmanager
 def _capsules(exposed: set) -> Iterator[None]:
     """Adds to ``exposed`` each `_CAPSULES` builtin Python code calls, in any thread, however it is bound."""
-    for tool in (3, 4):     # the ids sys.monitoring leaves unassigned (debugger, coverage, profiler, optimizer: 0-2, 5)
-        try:
-            sys.monitoring.use_tool_id(tool, "tensor_engine.observed")
-            break
-        except ValueError:
-            continue
-    else:
-        raise RuntimeError("sys.monitoring tool ids 3 and 4 are taken: no watch for DLPack capsules")
+    tool = 3     # unassigned by sys.monitoring (debugger, coverage, profiler, optimizer: 0-2, 5); taken, it raises
+    sys.monitoring.use_tool_id(tool, "tensor_engine.observed")
 
     def called(code, offset, fn, arg):
         if id(fn) in _CAPSULES:
