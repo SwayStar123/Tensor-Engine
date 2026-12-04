@@ -52,6 +52,19 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 - lr grids are half-octave (×√2).
 - An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.unresolved` is non-empty or
   any rule it uses is `Undetermined`.
+- **Premise reads** (`premises`, `tensor_engine.observed`). An engine run whose locations rest on premises reads them
+  on its own step-0 forwards, as trained, before its first step. A premise run reads them at a build another run needs
+  and fails loudly where a site is unread. The observer's contract:
+  - A site is read only if its value reaches each op computing on it as the very object taken, or through the views
+    and one cast of the observer's table. Every such op must be in the table, nothing may be written since (version
+    counters), and hooks must deliver the very objects passed.
+  - Any exposure of memory outside dispatch (a storage, an address, an array, `.data`) leaves every site unread. So
+    does a module run on another thread, or the observer's modes off at a hook.
+  - Assumed: between hooks the forward runs on the observing thread with the modes on, and no memory handed out
+    before it (or through `to_dlpack`) is written during it.
+  - FSDP2 frees and regrows storages in the forward, so a sharded forward reads nothing. Every DeepSeek release run
+    (its locations rest on premises) is DDP; Llama's rest on none (`test_no_release_run_with_premise_sites_is_sharded`).
+  - BF16 autocast and activation checkpointing on a GPU are read as trained, but no GPU run has exercised them here.
 
 ## Stages of evidence
 

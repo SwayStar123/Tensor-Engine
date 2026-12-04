@@ -1787,21 +1787,30 @@ def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatc
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
-def test_a_two_rank_fsdp_premise_run_reads_its_premises(tmp_path, monkeypatch):
-    """FSDP2 shards the parameters as DTensors, and an op on one in the forward leaves every value unread (`observed`).
-    A premise run on two gloo ranks of the trainer's own FSDP wrapping reads and holds every premise its locations rest
-    on."""
+def test_a_two_rank_fsdp_premise_run_fails_loudly(tmp_path, monkeypatch):
+    """FSDP2 frees and regrows its parameters' storages in the forward (``untyped_storage``), memory outside dispatch
+    that may be written unseen, so the observer reads no value (`observed.EXPOSURES`): a premise run on two gloo ranks
+    of the trainer's own FSDP wrapping fails loudly, its record saying why."""
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(tmp_path, "deepseek-fsdp", "deepseek", stage=sweep.PREMISE, parallel="fsdp",
                              ranks_per_node=2, tokens=8 * 128)
-    _, _, rules = arms.engine(cfg)
-    sites = {s for rule in rules.values() for p in rule.past_crossover if p.tail is None for s in p.premise}
-    _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
+    with pytest.raises(torch.multiprocessing.ProcessRaisedException, match="the premise run read no value"):
+        _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
     [logged] = _records(tmp_path, cfg.name, "premises")
-    record = json.loads((tmp_path / "runs" / cfg.name / premises.RECORD).read_text())
-    assert sites and sites <= set(logged["confirmed"]), record["readings"]
-    assert "on each of 2 ranks" in logged["windows"] and "fsdp" in logged["windows"]
+    assert logged["unread"] and all("exposed memory" in why for why in logged["unread"].values()), logged["unread"]
+    assert not (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
+def test_no_release_run_with_premise_sites_is_sharded(tmp_path):
+    """Premises are read on unsharded forwards alone (FSDP2's exposes storage: above): every release run of DeepSeek,
+    whose locations rest on premises, is replicated (DDP), and Llama's rest on none."""
+    for variant in sweep.PROTOCOL["variants"]:
+        for stage in ("W", "L", "P", "T", "XT"):
+            for width, depth in sweep._shape(stage, "deepseek", variant):
+                config = sweep.base_config(variant, stage, "deepseek", "engine", width, depth, -8, 0)
+                assert config["parallel"] == "ddp", (variant, stage, width, depth)
+    assert not arms.premised(arms.engine(_tiny_config(tmp_path, "llama-sites", "llama")[0])[1])
 
 
 @pytest.mark.parametrize("seed", [7, 8])
