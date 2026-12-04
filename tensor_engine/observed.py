@@ -407,9 +407,8 @@ def _written(uses: _Uses, storage: tuple, since: int) -> bool:
 def _delivers(uses: _Uses, given, passed: list, structure, since: int) -> bool:
     """Whether ``given`` is what was ``passed`` (`_passed`) element for element: alike in structure, each tensor the
     passed one as it was (`_identity`), or a whole copy of it made since (`COPIES`; no `LOSSY` cast, nor one between
-    real and complex) whose storage
-    no op wrote or allocated again since its making; the passed storage written since by no op (a write no op makes,
-    through a NumPy view, is not seen)."""
+    real and complex) whose storage no op wrote or allocated again since its making; the passed storage written since
+    by no op (a write no op makes, through a NumPy view, is not seen)."""
     leaves, delivered = pytree.tree_flatten(given)
     if delivered != structure:
         return False
@@ -440,17 +439,18 @@ class Forward:
     unread: dict[str, str] = field(default_factory=dict)
 
     def keep(self, name: str, value, used: set) -> None:
-        """Node ``name`` as taken (``value``), as the forward used it (``used``, `_Uses.of`; a complex value's real or
-        imaginary part rounded to a real dtype: unread)."""
+        """Node ``name`` as taken (``value``), as the forward used it (``used``, `_Uses.of`; a complex value rounded
+        through a real view, its real or imaginary part or the whole, unread: the log does not tell them apart)."""
         if name in self.unread:
             return
         used = used or {None}
         if not isinstance(value, torch.Tensor):
             self.unread[name] = f"{name}: the call observed there gave no tensor"
-        elif WRITTEN in used or LOSSY in used or len(used) > 1 or (
-                value.is_complex() and None not in used and not next(iter(used)).is_complex):
+        elif WRITTEN in used or LOSSY in used or len(used) > 1:
             self.unread[name] = (f"{name}: the forward used it as {sorted(map(str, used))} (None: as passed), so the "
                                  "value its ops read is not told")
+        elif value.is_complex() and None not in used:
+            self.unread[name] = f"{name}: the forward rounded a real view of it to {next(iter(used))}"
         else:
             self.values[name] = value if (dtype := next(iter(used))) is None else value.to(dtype)
 

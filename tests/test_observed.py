@@ -414,7 +414,7 @@ def test_a_rounded_part_of_a_complex_value_leaves_it_unread(part):
     """Reviewer's case: a complex FP64 value's imaginary part rounded to FP32 read as the value cast to FP32, which
     keeps its real part."""
     forward = _read(_Part(part), torch.randn(1, 4, dtype=torch.complex128), {"keep"})
-    assert not forward.values and "used it as ['torch.float32']" in forward.unread["keep"], forward.unread
+    assert not forward.values and "rounded a real view of it" in forward.unread["keep"], forward.unread
 
 
 class _RealPart(nn.Module):
