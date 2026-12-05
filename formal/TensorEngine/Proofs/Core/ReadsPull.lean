@@ -1052,6 +1052,200 @@ theorem pullEventually_sound_of_rerun {ins : List Input} {outSpan : Span} {yDims
   refine ⟨(pullAt true fl ins outSpan yDims out)[j]'hj', ?_, h⟩
   exact List.getElem?_eq_getElem hj'
 
+private def moveSlice (k : Nat) (ks : List Int) : List Int :=
+  norm (ks.map fun a => if 0 ≤ a then a + k else a)
+
+private def sliceShiftRel (k : Nat) (p q : Nat) : Prop := q = p + k
+
+private theorem toMoved {n k p : Nat} {ks : List Int} (hn : k ≤ n)
+    (h : ∃ a ∈ ks, anchor (n - k) a = some p) :
+    ∃ b ∈ moveSlice k ks, anchor n b = some (p + k) := by
+  obtain ⟨a, ha, hp⟩ := h
+  exact ⟨_, norm_mem.mpr (List.mem_map.mpr ⟨a, ha, rfl⟩), (slice_shift_anchor hn).mp hp⟩
+
+private theorem moved_possible {out r : Flat} {n k p : Nat}
+    (hp : out.Possible (n - k) p) (hm : r.may = out.may.map (moveSlice k)) :
+    r.Possible n (p + k) := by
+  have hn := hp.1
+  refine ⟨by omega, ?_⟩
+  intro ks hk
+  cases ho : out.may with
+  | none => simp [hm, ho] at hk
+  | some js =>
+    have he : moveSlice k js = ks := by simpa [hm, ho] using hk
+    exact he ▸ toMoved (by omega) (hp.2 js ho)
+
+private theorem fromMoved {n k q : Nat} {js : List Int} {H : Int → Prop}
+    (h : ∃ b ∈ moveSlice k js, anchor n b = some q)
+    (hkeep : ∀ a ∈ js, H a)
+    (hs : ∀ a, H a → a < 0 → (k : Int) - a ≤ n) :
+    ∃ p a, q = p + k ∧ a ∈ js ∧ anchor (n - k) a = some p := by
+  obtain ⟨b, hb, hq⟩ := h
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (norm_mem.mp hb)
+  have hn : q < n := anchor_bound hq
+  have hk : k ≤ q := by
+    by_cases h0 : 0 ≤ a
+    · have hpos : 0 ≤ a + (k : Int) := by omega
+      have hh := (anchor_pos hpos).mp (by simpa only [h0, ite_true] using hq)
+      omega
+    · have hh := (anchor_neg (by omega : a < 0)).mp (by simpa only [h0, ite_false] using hq)
+      have := hs a (hkeep _ ha) (by omega)
+      omega
+  have he : q = q - k + k := by omega
+  exact ⟨q - k, a, he, ha, (slice_shift_anchor (by omega)).mpr (he ▸ hq)⟩
+
+private theorem shift_nonempty {out : Flat} {ps : Set Nat} {n k : Nat}
+    (h : PosCovers out (n - k) ps) (hu : out.unread = false) (ha : out.anyRead = true) :
+    (posPull (sliceShiftRel k) ps).Nonempty := by
+  obtain ⟨p, hp⟩ := h.nonempty ha hu
+  exact ⟨p + k, p, hp, rfl⟩
+
+private theorem slice_listed_positions (C : Cmp Id) (extent : Span)
+    {out : Flat} {must : List Int} {n k : Nat} {ps : Set Nat}
+    (hm : out.must = some must) (hout : PosCovers out (n - k) ps) (hu : out.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    let kept := must.filter (fun a => if 0 ≤ a then true else C.atLeast extent.bound ((k : Int) - a))
+    PosCovers ⟨some (moveSlice k kept), out.may.map (moveSlice k), out.anyRead, out.features, []⟩
+      n (posPull (sliceShiftRel k) ps) := by
+  dsimp only
+  constructor
+  · rintro q ⟨p, hp, rfl⟩
+    exact moved_possible (hout.upper _ hp) rfl
+  · intro q hq
+    have hh := fromMoved hq.2 (fun _ ha => (List.mem_filter.mp ha).2)
+      (fun a ha hneg => hCmp _ (by simpa only [not_le.mpr hneg, ite_false] using ha))
+    obtain ⟨p, a, rfl, ha, hp⟩ := hh
+    refine ⟨p, hout.lower _ ⟨anchor_bound hp, ?_⟩, rfl⟩
+    simpa only [hm] using (show ∃ a ∈ must, anchor (n - k) a = some p from
+      ⟨a, (List.mem_filter.mp ha).1, hp⟩)
+  · exact fun ha _ => shift_nonempty hout hu ha
+
+private def shiftedMissing (out : Flat) (k : Nat) : List Nat :=
+  out.missing.map (· + k)
+
+private theorem slice_whole_shifted_positions
+    {out : Flat} {n k : Nat} {ps : Set Nat} (hm : out.must = none)
+    (hout : PosCovers out (n - k) ps) (hu : out.unread = false) :
+    PosCovers { out with may := out.may.map (moveSlice k), missing := normNat (List.range k ++ shiftedMissing out k) } n
+      (posPull (sliceShiftRel k) ps) := by
+  constructor
+  · rintro q ⟨p, hp, rfl⟩
+    exact moved_possible (hout.upper _ hp) rfl
+  · intro q hq
+    have hmiss : q ∉ normNat (List.range k ++ shiftedMissing out k) := by
+      simpa only [hm] using hq.2
+    have hk : k ≤ q := by
+      by_contra! h
+      exact hmiss (normNat_mem.mpr (List.mem_append_left _ (List.mem_range.mpr h)))
+    have he : q - k + k = q := by omega
+    refine ⟨q - k, hout.lower _ ⟨by have := hq.1; omega, ?_⟩, he.symm⟩
+    rw [hm]
+    intro h
+    exact hmiss (normNat_mem.mpr (List.mem_append_right _ (List.mem_map.mpr ⟨q - k, h, he⟩)))
+  · exact fun ha _ => shift_nonempty hout hu ha
+
+private def keptSlice (n k : Nat) : List Int :=
+  (List.range (n - k)).map (fun p : Nat => (p : Int) + k)
+
+private theorem slice_whole_exact_positions
+    {out : Flat} {n k : Nat} {ps : Set Nat} (hm : out.must = none)
+    (hout : PosCovers out (n - k) ps) (hu : out.unread = false) :
+    let kept := keptSlice n k
+    let cert := kept.filter fun q => !(shiftedMissing out k).contains q.toNat
+    PosCovers ⟨some cert, some kept, out.anyRead && !cert.isEmpty, out.features, []⟩
+      n (posPull (sliceShiftRel k) ps) := by
+  dsimp only
+  constructor
+  · rintro q ⟨p, hp, rfl⟩
+    have hn := (hout.upper _ hp).1
+    have hq : p + k < n := by omega
+    refine ⟨hq, ?_⟩
+    intro js he
+    have he : keptSlice n k = js := Option.some.inj he
+    subst js
+    exact ⟨(p : Int) + k, List.mem_map.mpr ⟨p, List.mem_range.mpr hn, rfl⟩,
+      (anchor_pos (by omega)).mpr ⟨hq, by omega⟩⟩
+  · intro q hq
+    obtain ⟨a, ha, haq⟩ := hq.2
+    obtain ⟨hmem, hnot⟩ := List.mem_filter.mp ha
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hmem
+    have hpa : (p : Int) + k = q := ((anchor_pos (by omega)).mp haq).2
+    have hq' : q = p + k := by omega
+    refine ⟨p, hout.lower _ ⟨List.mem_range.mp hp, ?_⟩, hq'⟩
+    rw [hm]
+    intro hm'
+    have hnat : ((p : Int) + k).toNat = p + k := by omega
+    have hmiss : p + k ∈ shiftedMissing out k := List.mem_map.mpr ⟨p, hm', rfl⟩
+    simp [hnat, hmiss] at hnot
+  · intro h _
+    change (out.anyRead && !((keptSlice n k).filter (fun q => !(shiftedMissing out k).contains q.toNat)).isEmpty) = true at h
+    rw [Bool.and_eq_true] at h
+    exact shift_nonempty hout hu h.1
+/-- For a short positive-start suffix slice, each output position (p)
+    reads exactly (p+k). -/
+theorem sliced_from_positions (C : Cmp Id) (extent : Span) {k n : Nat} {step : Bound}
+    (hk : 0 < k) (hmax : (k : Int) ≤ maxListed) (hstep : step = .none ∨ step = .lit 1)
+    {out : Flat} {ps : Set Nat} (hout : PosCovers out (n - k) ps) (hu : out.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hEx : ∀ v, extent.exact = some v → v = (n : Int)) :
+    PosCovers (sliced C (.lit (k : Int)) .none step out extent) n (posPull (sliceShiftRel k) ps) := by
+  let moved := moveSlice k
+  let shifted := shiftedMissing out k
+  let cofin := {out with may := out.may.map moved, missing := normNat (List.range k ++ shifted) }
+  let fast :=
+    match out.must with
+    | some must =>
+      let kept := must.filter (fun a => if 0 ≤ a then true else C.atLeast extent.bound ((k : Int) - a))
+      (⟨some (moved kept), out.may.map moved, out.anyRead, out.features, []⟩ : Flat)
+    | none =>
+      match extent.exact with
+      | some ex =>
+        if ex ≤ (k : Int) then NONE else
+        if ex ≤ maxListed then
+          let kept := (List.range (ex - k).toNat).map (fun p : Nat => (p : Int) + k)
+          let cert := kept.filter (fun (q : Int) => !shifted.contains q.toNat)
+          ⟨some cert, some kept, out.anyRead && !cert.isEmpty, out.features, []⟩
+        else cofin
+      | none => cofin
+  have hw : sliced C (.lit (k : Int)) .none step out extent = fast := by
+    have h₀ : (Bound.lit (k : Int) == .lit 0) = false := by
+      cases k
+      · omega
+      · rfl
+    have hp : (0 : Int) < (k : Int) := by omega
+    have hb : (Bound.lit (k : Int) == .none) = false := rfl
+    have hc : (Bound.none == .none) = true := rfl
+    rcases hstep with rfl | rfl <;>
+      simp only [sliced, h₀, hp, hmax, hb, hc, fast, cofin, moved, shifted, moveSlice, shiftedMissing,
+        bind, pure, id_filterM_eq_filter, Bool.or_self, Bool.false_and, Bool.true_and,
+        Bool.false_eq_true, decide_true, ite_false, ite_true, Int.toNat_natCast]
+    all_goals rfl
+  rw [hw]
+  dsimp only [fast]
+  cases hm : out.must with
+  | some must => exact slice_listed_positions C extent hm hout hu hCmp
+  | none =>
+    cases he : extent.exact with
+    | none => exact slice_whole_shifted_positions hm hout hu
+    | some ex =>
+      have hn := hEx ex he
+      simp only [hn]
+      split
+      · rename_i h
+        have hzero : n - k = 0 := by omega
+        have hp : posPull (sliceShiftRel k) ps = ∅ := by
+          apply Set.eq_empty_iff_forall_notMem.mpr
+          rintro q ⟨p, hp, _⟩
+          have hp' := (hout.upper _ hp).1
+          omega
+        rw [hp]
+        exact posCovers_none _
+      · split
+        · have hs : ((n : Int) - (k : Int)).toNat = n - k := by omega
+          rw [hs]
+          exact slice_whole_exact_positions hm hout hu
+        · exact slice_whole_shifted_positions hm hout hu
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
