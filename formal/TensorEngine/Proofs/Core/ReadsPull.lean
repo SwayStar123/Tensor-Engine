@@ -4137,7 +4137,7 @@ theorem pullEventually_sound {ins : List Input} {outSpan : Span} {yDims : List S
     (hE : out.Covers yDims nOut Eout) (j : Nat) (h : j < ins.length) :
     ∃ r, (pullEventually ins outSpan yDims out).1[j]? = some r ∧
       r.Covers ins[j].dims (ns[j]'(by rw [hx.length]; exact h)) (pullSet (Ds[j]'(by omega)) Eout) := by
-  sorry
+  exact pullEventually_sound_of_rerun j h (pullAt_sound hF hx hDs hD hE j h)
 
 theorem seedEventually_sound {least : Option CExpr} {sh : Shape} (hF : AtLeast (floorsOf (seedEventually least).2) sh.ρ)
     {dims : List String} {n : Nat} (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
