@@ -126,8 +126,8 @@ def test_a_refused_step_one_reading_takes_the_held_readings_reach_and_premise(mo
     reach = solve._reach
 
     def sampled_reach(d, axis):
-        d.stated = (*d.stated, crossover.CYCLE_PERSISTS)
-        return reach(d, axis)
+        found = reach(d, axis)
+        return found._replace(stated=(*found.stated, crossover.CYCLE_PERSISTS))
 
     def refused(*args):
         raise validate.UNSOLVED[0]("planted: the step-one reading refuses")
@@ -144,7 +144,7 @@ def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes
     (`step_reach`), with one of them reading its hops sampled (`crossover.CYCLE_PERSISTS`, planted on `solve._reach`):
     every compared row of that step is unresolved on both sides, a row no crossover reaches included, and the other
     step's rows keep their derived ranges (a step-1 reading made after the derivation's reach was read does not
-    inherit its reach statements, `validate.compared_reading`)."""
+    inherit its reach statements, `solve.Memo`)."""
     marked, derived = set(), []
     reach, judged, compared_reading = solve._reach, gate.judged, validate.compared_reading
 
@@ -152,8 +152,8 @@ def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes
         found = reach(d, axis)
         if id(d) not in marked:
             return found
-        d.stated = (*d.stated, crossover.CYCLE_PERSISTS)
-        return {key: tuple(dataclasses.replace(r, sampled=True) for r in rs) for key, rs in found.items()}
+        rows = {key: tuple(dataclasses.replace(r, sampled=True) for r in rs) for key, rs in found.rows.items()}
+        return crossover.Reached(rows, (*found.stated, crossover.CYCLE_PERSISTS))
 
     def judged_marking(*args, **kwargs):
         graph, d = judged(*args, **kwargs)
@@ -221,8 +221,8 @@ def test_a_readings_forward_rows_take_the_reach_of_the_reading_they_are_compared
     _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
     reading = validate.compared_reading(d, ADAM if step == 1 else None, first_pass=step == 1)
     assert reading is not d
-    reached, sampled = reading.crossover_reach("width"), crossover.CYCLE_PERSISTS in reading.stated
-    assert crossover.CROSSOVER_PROBE in reading.stated and crossover.CROSSOVER_PROBE not in d.stated
+    reached, sampled = reading.crossover_reach("width"), crossover.CYCLE_PERSISTS in reading.reach_stated("width")
+    assert crossover.CROSSOVER_PROBE in reading.reach_stated("width") and "width" not in d.memo.reach
     assert gate.step_reach(d, ADAM, "width", step) == (reached, sampled)
     parent, evaluation = reading.reach_on
     own, theirs = parent.crossover_reach("width"), evaluation.crossover_reach("width")
@@ -423,7 +423,7 @@ def test_a_readings_forward_probe_states_its_premises_on_the_reading(monkeypatch
     assert reached[WRITE] and all(r.sampled and r.cycle for r in reached[WRITE])
     assert not any(r.sampled for key, found in reached.items() if key[0] == "delta" for r in found)
     premises = {crossover.CYCLE_PERSISTS, crossover.CYCLE_RATE}
-    assert premises <= set(reading.stated) and premises.isdisjoint(d.stated)
+    assert premises <= set(reading.reach_stated("width")) and "width" not in d.memo.reach
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():

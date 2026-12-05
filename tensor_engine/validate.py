@@ -56,7 +56,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FrontendError, NoLimit, OpenBranchConstants, StraddledCrossover,
                      UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR, REACH_STATED
+from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
@@ -2109,8 +2109,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
                 reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    # its reach is read afresh (a copy's `Memo`): ``d``'s reach statements are not its own
-    dropped = set(free.stated) - set(held.stated) | set(REACH_STATED)
+    dropped = set(free.stated) - set(held.stated)
 
     def changes(field: str, same: Callable = lambda x: x) -> dict:
         """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's, with ``d``'s
@@ -2187,9 +2186,8 @@ def compared_reading(d: Derivation, optimizer=None, *, first_pass: bool) -> Deri
             def rows(field: str) -> dict:
                 return ({k: v for k, v in getattr(reading, field).items() if k[0] != "forward"}
                         | {k: v for k, v in getattr(forward, field).items() if k[0] == "forward"})
-            stated = tuple(s for s in reading.stated if s not in REACH_STATED)     # its reach is read afresh
             reading = replace(reading, forward=forward.forward, crossovers=rows("crossovers"), unsound=rows("unsound"),
-                              stated=stated + tuple(s for s in forward.stated if s not in stated + REACH_STATED),
+                              stated=reading.stated + tuple(s for s in forward.stated if s not in reading.stated),
                               reach_on=(forward, (reading.reach_on or (None, reading))[1]))
         d.memo.orders[key] = reading
     return d.memo.orders[key]

@@ -388,21 +388,22 @@ def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, hop
     assert bool(hops) == (kind == solve.DIVERGES)
     if hop == "grown":
         cycles = tuple(replace(r, cycle=True) if r.coefficient is not None else r for r in expected[grown])
-        assert reached == {**expected, grown: cycles} and any(r.cycle for r in cycles) and CYCLE_RATE in d.stated
+        assert reached == {**expected, grown: cycles} and any(r.cycle for r in cycles)
+        assert CYCLE_RATE in d.reach_stated("width")
         return
     cause = (f"its raised probe's sweep does not settle: {why}" if kind == solve.JUMPS else
              f"its raised probe's sweep diverges (derived) and its hops grow no row periodically (periods up to "
              f"{solve.MAX_PERIOD}): no reading")
     assert reached and all(r.direction == MIXED and r.why == cause for rs in reached.values() for r in rs)
-    assert CYCLE_RATE not in d.stated
+    assert CYCLE_RATE not in d.reach_stated("width")
 
 
 def test_the_reach_states_its_probe():
-    """A derivation whose crossovers were probed states the probe's premises (`crossover.CROSSOVER_PROBE`)."""
+    """A derivation's reach states the probe's premises (`crossover.CROSSOVER_PROBE`), its `stated` as derived."""
     d = derive_for(head(), ADAM)
-    assert CROSSOVER_PROBE not in d.stated
-    d.crossover_reach("width")
-    assert CROSSOVER_PROBE in d.stated
+    stated = d.stated
+    assert d.crossover_reach("width") and CROSSOVER_PROBE in d.reach_stated("width")
+    assert CROSSOVER_PROBE not in d.stated == stated
 
 
 COPIES = {"copy.copy": copy.copy, "replace": replace, "deepcopy": copy.deepcopy}
@@ -410,12 +411,12 @@ COPIES = {"copy.copy": copy.copy, "replace": replace, "deepcopy": copy.deepcopy}
 
 @pytest.mark.parametrize("copy_of", COPIES.values(), ids=COPIES)
 def test_a_copy_s_reach_leaves_the_original_to_state_its_own_probe(copy_of):
-    """The reach read on a copy first: the original still probes, and states `CROSSOVER_PROBE` (7a4ea21: it read the
-    copy's reach off the memo they shared, under `copy.copy` and `replace`, and stated nothing)."""
+    """The reach read on a copy first: the original still probes for its own (7a4ea21: it read the copy's reach off
+    the memo they shared, under `copy.copy` and `replace`)."""
     d = derive_for(head(), ADAM)
     twin = copy_of(d)
-    assert twin.crossover_reach("width") and CROSSOVER_PROBE in twin.stated and CROSSOVER_PROBE not in d.stated
-    assert d.crossover_reach("width") == twin.crossover_reach("width") and CROSSOVER_PROBE in d.stated
+    assert twin.crossover_reach("width") and CROSSOVER_PROBE in twin.reach_stated("width") and d.memo.reach == {}
+    assert d.crossover_reach("width") == twin.crossover_reach("width") and CROSSOVER_PROBE in d.reach_stated("width")
 
 
 ZETA = "zero[w]"    # a zero-init parameter's axis (`onset.init_reading`)
@@ -635,7 +636,7 @@ def test_a_raised_probe_the_solve_refuses_reaches_its_rows_mixed_unhopped(monkey
     own = [r for key, rs in reached.items() if c in d.crossovers[key] for r in rs if r.crossover == c]
     assert own and len(own) == sum(c in cs for cs in d.crossovers.values())
     assert all(r.direction == MIXED and r.why == f"its raised probe's sweep does not settle: {why}" for r in own)
-    assert CYCLE_RATE not in d.stated
+    assert CYCLE_RATE not in d.reach_stated("width")
 
 
 def test_hops_of_a_raise_lifting_a_gain_one_cycle_read_its_rise_per_hop():
@@ -847,13 +848,13 @@ def test_the_reach_reads_hops_certified_sampled_or_not_at_all(monkeypatch, step)
         cause = ("its hops give no reading: the growth is not certified to persist: a period of hops does not advance "
                  "the state")
         assert reaches and all(r.direction == MIXED and cause in r.why for r in reaches)
-        assert CYCLE_RATE not in d.stated and not any(r.cycle for r in reaches)
+        assert CYCLE_RATE not in d.reach_stated("width") and not any(r.cycle for r in reaches)
         return
     sampled = step is _type_tested
     assert {key for key, rs in reached.items() if any(r.cycle for r in rs)} == (
         {("delta", "head"), ("delta", "W1")} if sampled else {("delta", "head")})
     assert all(r.sampled == sampled for r in reaches)
-    assert CYCLE_RATE in d.stated and (CYCLE_PERSISTS in d.stated) == sampled
+    assert CYCLE_RATE in d.reach_stated("width") and (CYCLE_PERSISTS in d.reach_stated("width")) == sampled
 
 
 def _grown_and_raised_flat(x, y):
@@ -863,13 +864,12 @@ def _grown_and_raised_flat(x, y):
 
 @pytest.mark.parametrize("copy_of", COPIES.values(), ids=COPIES)
 def test_a_copy_s_sampled_reach_leaves_the_original_to_state_its_own_sample(monkeypatch, copy_of):
-    """As above for hops read sampled (`_type_tested`): the original states `CYCLE_PERSISTS` too (7a4ea21: dropped)."""
+    """As above for hops read sampled (`_type_tested`): the original's reach states `CYCLE_PERSISTS` too (7a4ea21:
+    dropped)."""
     d = _hopping_head(monkeypatch, _type_tested)
     twin = copy_of(d)
-    twin.crossover_reach("width")
-    assert CYCLE_PERSISTS in twin.stated and CYCLE_PERSISTS not in d.stated
-    d.crossover_reach("width")
-    assert CYCLE_PERSISTS in d.stated
+    assert CYCLE_PERSISTS in twin.reach_stated("width") and d.memo.reach == {}
+    assert CYCLE_PERSISTS in d.reach_stated("width")
 
 
 def test_a_sampled_reading_marks_a_settled_row_s_reach_sampled_too(monkeypatch):
@@ -878,7 +878,7 @@ def test_a_sampled_reading_marks_a_settled_row_s_reach_sampled_too(monkeypatch):
     d, reached = _hopped_head(monkeypatch, _grown_and_raised_flat)
     assert any(r.cycle and r.sampled for r in reached["delta", "head"])
     assert reached["delta", "W1"] and all(r.sampled and not r.cycle for r in reached["delta", "W1"])
-    assert CYCLE_PERSISTS in d.stated
+    assert CYCLE_PERSISTS in d.reach_stated("width")
 
 
 def test_periodic_rates_read_growth_per_period():

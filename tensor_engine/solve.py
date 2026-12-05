@@ -358,7 +358,7 @@ class Memo:
     key reads every field a copy may change: `Derivation.__copy__`, `dataclasses.replace` (no init argument), a deep
     copy or a pickle (`__reduce__`)."""
     orders: dict = field(default_factory=dict)     # `onset.orders` and the readings (`readings`, `validate`, `bounds`)
-    reach: dict[str, dict] = field(default_factory=dict)    # `Derivation.crossover_reach`, by axis
+    reach: dict[str, crossover.Reached] = field(default_factory=dict)   # `Derivation._reached`, by axis
     rows: object | None = None      # `measurable.rows`
     read_set: tuple | None = None       # `DesiderataReport.read_set`, where the derivation holds no reads
     uniqueness: object | None = None    # `DesiderataReport.uniqueness`
@@ -595,6 +595,14 @@ class Derivation(DesiderataReport):
 
     def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
         """By forward or change row, the crossovers along ``axis`` that move its slope and how (`_reach`)."""
+        return self._reached(axis).rows
+
+    def reach_stated(self, axis: str) -> tuple[Stated, ...]:
+        """What its reach along ``axis`` rests on (the probes' premises, `_reach`): held with the reach, never among
+        `stated`, so no copy states them without probing."""
+        return self._reached(axis).stated
+
+    def _reached(self, axis: str) -> crossover.Reached:
         if axis not in self.memo.reach:
             from .provenance import zero_set     # cycle: provenance imports solve
             with _scoped(zero_set(self)):       # every probe's sweep reads the same init provenance
@@ -8623,12 +8631,12 @@ _PROBE: ContextVar[tuple[dict, Fraction, frozenset] | None] = ContextVar("crosso
 PROBE_HOPS, MAX_PERIOD = 32, 4
 
 
-def _reach(d: Derivation, axis: str) -> dict:
+def _reach(d: Derivation, axis: str) -> crossover.Reached:
     """By forward or change row, how each "above" crossover along ``axis`` moves it (`crossover.reach`; a "below" one,
     the rank reading's and a floored divisor's are no claim reading: `crossed_along`), probed on the sweep its rows come
     from (`_probed_reach`): ``d``'s, or each part's source's (`Derivation.reach_on`) under the source's crossovers and
     those the part's rows list, a listed record superseding the source's of the same probed claim
-    (`finite_width.declare`). Every premise read is stated on ``d``."""
+    (`finite_width.declare`). With every premise read (`crossover.Reached.stated`)."""
     def above(of: Derivation, part: Callable = lambda key: key[0] != "param") -> list:
         return [c for key, cs in of.crossovers.items() if part(key) for c in cs
                 if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR]
@@ -8640,15 +8648,16 @@ def _reach(d: Derivation, axis: str) -> dict:
             listed = above(d, part)
             claims = {c.probed for c in listed}
             parts.append((source, [c for c in above(source) if c in listed or c.probed not in claims] + listed, part))
-    out = {}
+    out, stated = {}, []
     for source, found, part in parts:
         if found:
-            d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
-            out |= _probed_reach(d, source, axis, list(dict.fromkeys(found)), part)
-    return out
+            rows, premises = _probed_reach(d, source, axis, list(dict.fromkeys(found)), part)
+            out |= rows
+            stated += [crossover.CROSSOVER_PROBE, *premises]
+    return crossover.Reached(out, tuple(dict.fromkeys(stated)))
 
 
-def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, part: Callable) -> dict:
+def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, part: Callable) -> tuple[dict, list]:
     """`_reach` of ``d``'s rows ``part`` selects under its ``found`` crossovers on ``source``'s sweep, re-run on the ray
     (`provenance.along_ray`, read in the limit of its `Derivation.limit_axes`) and checked to give its rows: a row is
     reached where a probe moves its slope (`crossover.probe`, `crossover.CROSSOVER_PROBE`). A raised probe derived to
@@ -8656,10 +8665,10 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
     (`crossover.CYCLE_RATE`); hops read off the trail mark every reach read with them `Reach.sampled`
     (`crossover.CYCLE_PERSISTS`). Any other probe failing or not settling, hops not certified, growing no row or read
     in a limit, or a sweep not settling leave the crossover's rows mixed, `Reach.why` the cause; a row with no limit
-    (`NO_LIMIT`) is mixed on its own."""
+    (`NO_LIMIT`) is mixed on its own. With the hops' premises read."""
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
-                for key, cs in d.crossovers.items() if part(key) and any(c in found for c in cs)}
+                for key, cs in d.crossovers.items() if part(key) and any(c in found for c in cs)}, []
 
     if not source.settled:  # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
@@ -8673,7 +8682,7 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
     base = {key: slope for key, slope in base.items() if part(key)}
-    out, start = {}, None
+    out, stated, start = {}, [], None
     for c in found:
         grown, sampled = set(), False
         carried = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}
@@ -8707,7 +8716,7 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
                 failed.append("its raised probe's sweep diverges (derived) and its hops grow no row periodically "
                               f"(periods up to {MAX_PERIOD}): no reading")
         if sampled:     # every row's raised reading, growing or settled, is the trail's
-            d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_PERSISTS,)))
+            stated.append(crossover.CYCLE_PERSISTS)
         for key, slope in base.items():
             if failed or NO_LIMIT in (slope, lowered[key], raised[key], far[key]):
                 why = "; ".join(failed) or "the row has no limit as its zero-init parameters vanish"
@@ -8718,10 +8727,10 @@ def _probed_reach(d: Derivation, source: Derivation, axis: str, found: list, par
                     reached = replace(reached, sampled=True)
                 if reached is not None and reached.coefficient is not None and key in grown:
                     reached = replace(reached, cycle=True)
-                    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
+                    stated.append(crossover.CYCLE_RATE)
             if reached is not None:
                 out.setdefault(key, []).append(reached)
-    return {key: tuple(found) for key, found in out.items()}
+    return {key: tuple(found) for key, found in out.items()}, stated
 
 
 def _fixed_point(along):

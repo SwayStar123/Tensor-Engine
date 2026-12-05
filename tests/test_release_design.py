@@ -220,7 +220,7 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
         return crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=True)
 
     reached = tuple(reach(0.5) for _ in range(28))
-    derivation = argparse.Namespace(stated=())
+    derivation = argparse.Namespace(reach_stated=lambda axis: ())
     record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})   # no hang, no crash
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
     assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
@@ -235,7 +235,7 @@ def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
                                 2, None, (), True)
     reached = (crossover.Reach(found, crossover.LOWERS, Fraction(1)),)
     derivation = argparse.Namespace(delta={"dec.stream": Mono.of(width=Fraction(-1))},
-                                    stated=(crossover.CYCLE_PERSISTS,) * sampled)
+                                    reach_stated=lambda axis: (crossover.CYCLE_PERSISTS,) * sampled)
     record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})
     assert crossover.CROSSOVER_PROBE.name in record["stated"]
     assert (crossover.CYCLE_PERSISTS.name in record["stated"]) == sampled
@@ -262,7 +262,7 @@ def test_an_arm_whose_reach_was_read_sampled_certifies_only_on_that_premise(samp
     CLI's certification line carries it."""
     derivation = argparse.Namespace(forward={"dec.stream": Mono.of(width=Fraction(0))},
                                     delta={"dec.stream": Mono.of(width=Fraction(-1))},
-                                    stated=(crossover.CYCLE_PERSISTS,) * sampled,
+                                    reach_stated=lambda axis: (crossover.CYCLE_PERSISTS,) * sampled,
                                     crossover_reach=lambda axis: {}, unsound_along=lambda ray: {})
     monkeypatch.setattr(coord, "compared", lambda held: held)     # the stand-in is the reading its rows compare with
     derived = {"engine": (None, derivation, ["dec.stream"])}

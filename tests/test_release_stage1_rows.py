@@ -120,7 +120,8 @@ FOURTH_ORDER = "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4"    # a ti
 def _reached(derivation, key, *reaches):
     """A copy with ``key`` reached along width by ``reaches`` alone."""
     out = replace(derivation)
-    out.memo.reach["width"] = {**derivation.crossover_reach("width"), key: reaches}
+    rows = {**derivation.crossover_reach("width"), key: reaches}
+    out.memo.reach["width"] = crossover.Reached(rows, derivation.reach_stated("width"))
     return out
 
 
@@ -213,7 +214,7 @@ def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch, hops)
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert found and all(r.direction == crossover.MIXED and "grow no row periodically" in r.why for r in found)
-    assert crossover.CYCLE_RATE not in derivation.stated
+    assert crossover.CYCLE_RATE not in derivation.reach_stated("width")
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
 

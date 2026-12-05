@@ -256,8 +256,8 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs) -> 
 
 
 def step_reach(d, optimizer, axis: str, step: int) -> tuple[dict, bool]:
-    """(the crossovers moving each row compared at ``step``, `Derivation.crossover_reach`; whether their reading states
-    `crossover.CYCLE_PERSISTS` once they are read) of the reading `_checks` compares it with
+    """(the crossovers moving each row compared at ``step``, `Derivation.crossover_reach`; whether their reach states
+    `crossover.CYCLE_PERSISTS`, `Derivation.reach_stated`) of the reading `_checks` compares it with
     (`validate.compared_reading`): its change rows step 1's at its step-1 updates, a later step's, and step 1's where
     that reading refuses (`_checks` then compares the held one's other rows), the trained held one; its forward rows,
     step 1's measured before any step (`validate.measure`), at init."""
@@ -266,7 +266,7 @@ def step_reach(d, optimizer, axis: str, step: int) -> tuple[dict, bool]:
         reading = validate.compared_reading(d, optimizer if step == 1 else None, first_pass=first_pass)
     except validate.UNSOLVED:
         reading = validate.compared_reading(d, first_pass=first_pass)
-    return reading.crossover_reach(axis), crossover.CYCLE_PERSISTS in reading.stated
+    return reading.crossover_reach(axis), crossover.CYCLE_PERSISTS in reading.reach_stated(axis)
 
 
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,

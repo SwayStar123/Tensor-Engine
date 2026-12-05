@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
+from typing import NamedTuple
 
 import numpy as np
 
@@ -245,8 +246,6 @@ CYCLE_PERSISTS = Stated(
     "A raised probe's reading off the last hops of a finite trail (a growing row's growth per hop, `CYCLE_RATE`; a "
     "settled row's slope) persists for every later hop, and every reach read with it rests on that: not certified, "
     "because the hop's map is not extractable on a free count of periods (`solve._certified_rates`).")
-# what reading a derivation's reach states (`solve._reach`)
-REACH_STATED = (CROSSOVER_PROBE, CYCLE_RATE, CYCLE_PERSISTS)
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
@@ -304,6 +303,13 @@ class Reach:
             raise ValueError(f"a tied or cyclic reach's row is a path mix, not one power law (PATH_MIX): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
+
+
+class Reached(NamedTuple):
+    """A derivation's reach along an axis (`solve._reach`): by forward or change row, the crossovers moving its slope;
+    and what its probes rest on (`CROSSOVER_PROBE`, `CYCLE_RATE`, `CYCLE_PERSISTS`)."""
+    rows: dict[tuple[str, str], tuple[Reach, ...]]
+    stated: tuple[Stated, ...]
 
 
 MAX_TERMS = 12      # `slope_shift`'s box over a joined law has 2^terms vertices

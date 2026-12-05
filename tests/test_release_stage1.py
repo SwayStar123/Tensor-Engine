@@ -480,7 +480,9 @@ def test_a_gate_passing_on_an_arms_premise_says_so(tmp_path, capsys):
 
     def sampled(cfg):
         traced, derivation = reading(cfg)
-        return traced, replace(derivation, stated=(*derivation.stated, crossover.CYCLE_PERSISTS))
+        reach = coord.compared(derivation).memo.reach
+        reach["width"] = reach["width"]._replace(stated=(*reach["width"].stated, crossover.CYCLE_PERSISTS))
+        return traced, derivation
     code, result = _gate(tmp_path, reading=sampled)
     premise = f"; engine stated: {crossover.CYCLE_PERSISTS.name}"
     out = capsys.readouterr().out.splitlines()
