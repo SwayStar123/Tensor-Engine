@@ -99,7 +99,7 @@ private theorem decode_growth (k : ℕ) :
       nlinarith [norm_nonneg P.μ, norm_nonneg u, mul_nonneg (norm_nonneg P.μ) (norm_nonneg u)]
 
 /-- A linear growth bound on the argument preserves the subquadratic exponent. -/
-private theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
+theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
     (hf : Programs.Measurable.Controlled f) {C : ℝ} (hC : 0 ≤ C)
     (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
     Programs.Measurable.Controlled (fun u => f (r u)) := by
@@ -182,6 +182,15 @@ private theorem prefixGate_measurable {K : ℕ} {φ : (j : ℕ) → (Fin j → �
   · have e : prefixGate K φ j = fun _ => 0 := funext fun u => if_neg hj
     rw [e]
     exact measurable_const
+
+/-- The zero-padded encoded gates are controlled. -/
+private theorem prefixGate_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) (j : ℕ) :
+    Programs.Measurable.Controlled (prefixGate (d + k) P.encGate j) := by
+  by_cases hj : j < d + k
+  · rw [show prefixGate (d + k) P.encGate j = P.encGate j from funext fun _ => ite_eq_left hj]
+    exact P.encoded_controlled hφ j hj
+  · rw [show prefixGate (d + k) P.encGate j = fun _ => 0 from funext fun _ => ite_eq_right hj]
+    exact Programs.Measurable.controlled_const (k := j) 0
 
 /-- Padding the program leaves its population regression law at the horizon unchanged. -/
 private theorem limLaw_prefix {m K : ℕ} (mat : ℕ → Fin m) (σ : ℕ → ℝ) {tr tr' : ℕ → Bool}
@@ -312,28 +321,37 @@ private theorem testRate_of_prefix {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ}
   simp only [hg, hlim] at hr
   exact hr
 
-/-- The fresh-matrix input encoding transports P76 Thm B to TP1's correlated initial vectors [L:403,490]. -/
-theorem controlled_test_rate {k : ℕ} (htr : ∀ j < k, P.tr j = false)
-    (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
+/-- Forward uses below the horizon stay forward in the encoding. -/
+theorem encTr_forward {k : ℕ} (htr : ∀ j < k, P.tr j = false) (j : ℕ) (hj : j < d + k) : P.encTr j = false := by
+  by_cases hd : j < d
+  · exact IV.encTr_lt P.tr hd
+  · exact (IV.encTr_ge P.tr (not_lt.mp hd)).trans (htr (j - d) (by omega))
+
+/-- One orientation per matrix below the horizon survives the encoding, whose fresh matrices are forward. -/
+theorem encOriented {k : ℕ} (h1 : ∀ i < k, ∀ j < k, P.mat i = P.mat j → P.tr i = P.tr j) :
+    ∀ i < d + k, ∀ j < d + k, P.encMat i = P.encMat j → P.encTr i = P.encTr j := by
+  intro i hi j hj h
+  have hv := congrArg Fin.val h
+  have hi' := (P.mat (i - d)).isLt
+  have hj' := (P.mat (j - d)).isLt
+  simp only [IV.encMat, IV.encTr] at hv ⊢
+  split_ifs at hv ⊢ with hid hjd hjd
+  · rfl
+  · exact absurd hv (by simp only [Fin.val_castAdd]; omega)
+  · exact absurd hv (by simp only [Fin.val_castAdd]; omega)
+  · exact h1 _ (by omega) _ (by omega) (Fin.ext (by simpa only [Fin.val_castAdd] using hv))
+
+/-- The fresh-matrix input encoding transports P76 Thm B to TP1's correlated initial vectors [L:403,490], for any
+    orientation `tr'` of the encoded matrices (one per matrix) that the program follows below the horizon. -/
+theorem controlled_test_rate {k : ℕ} {tr' : ℕ → Bool} (h1 : Programs.Measurable.OneOrientation P.encMat tr')
+    (htr : ∀ j < d + k, tr' j = P.encTr j) (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
     {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f) (hf : Programs.Measurable.Controlled f) :
     P.TestRate f (P.regressionMean f) := by
-  have htr' (j : ℕ) (hj : j < d + k) : false = P.encTr j := by
-    by_cases hd : j < d
-    · exact (IV.encTr_lt P.tr hd).symm
-    · exact ((IV.encTr_ge P.tr (not_lt.mp hd)).trans (htr (j - d) (by omega))).symm
-  have hφ' (j : ℕ) : Programs.Measurable.Controlled (prefixGate (d + k) P.encGate j) := by
-    by_cases hj : j < d + k
-    · have e : prefixGate (d + k) P.encGate j = P.encGate j := funext fun u => if_pos hj
-      rw [e]
-      exact P.encoded_controlled hφ j hj
-    · have e : prefixGate (d + k) P.encGate j = fun _ => 0 := funext fun u => if_neg hj
-      rw [e]
-      exact Programs.Measurable.controlled_const (k := j) 0
   obtain ⟨C, hC, hrow⟩ := P.decode_growth k
-  exact P.testRate_of_prefix (tr' := fun _ => false) hm htr' fun ε hε =>
-    Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale)
-      (fun _ _ _ => rfl) (prefixGate_measurable P.encGate_measurable) hφ'
-      (hm.comp (P.decode_measurable k)) (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
+  exact P.testRate_of_prefix hm htr fun ε hε =>
+    Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale) h1
+      (prefixGate_measurable P.encGate_measurable) (P.prefixGate_controlled hφ) (hm.comp (P.decode_measurable k))
+      (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
 
 /-- TP2 [F:157-165] with joint-flip parity and a centred readout block independent of the other inputs. -/
 structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
@@ -342,7 +360,7 @@ structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
   parity : IV.BPLikeV P.tr P.φ ro k
 
 /-- Subquadratic exponential growth is integrable under a finite standard Gaussian product. -/
-private theorem controlled_integrable_stdPi {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hm : Measurable f)
+theorem controlled_integrable_stdPi {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hm : Measurable f)
     (hf : Programs.Measurable.Controlled f) : Integrable f (stdPi j) := by
   classical
   obtain ⟨β, h0, h2, hbound⟩ := hf.exists_bound
@@ -416,21 +434,15 @@ theorem decoded_gaussian (k : ℕ) (hm : ∀ j, Measurable (P.encGate j))
   exact Measure.map_map (P.decode_measurable k) (continuous_mv _).measurable
 
 /-- The forward regression recursion is the Cholesky Gaussian recursion, including zero pivots (P76 (6.6), TP1 [L:466]). -/
-theorem forward_row_law {k : ℕ} (htr : ∀ j < k, P.tr j = false)
+theorem forward_row_law {k : ℕ} (h1 : ∀ i < k, ∀ j < k, P.mat i = P.mat j → P.tr i = P.tr j)
     (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) :
     (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =
       (stdPi (d + k)).map (P.gaussianRow k) := by
   obtain ⟨hm, h₂⟩ := P.encoded_moments hφ
-  apply P.decoded_gaussian k hm h₂
-  have htr' (j : ℕ) (hj : j < d + k) : P.encTr j = false := by
-    by_cases h : j < d
-    · exact IV.encTr_lt P.tr h
-    · exact (IV.encTr_ge P.tr (show d ≤ j by omega)).trans (htr _ (by omega))
-  intro j hj t ht
-  obtain ⟨htj, he, _⟩ := Programs.Measurable.mem_retained_iff.mp ht
-  rw [cls_fwd P.encMat P.encTr (htr' t (htj.trans hj))] at he
-  have hop : oppClass P.encMat P.encTr j = bClass (P.encMat j) := by simp [oppClass, htr' j hj]
-  exact (fClass_ne_bClass _ _ (he.trans hop)).elim
+  refine P.decoded_gaussian k hm h₂ fun j hj t ht => ?_
+  obtain ⟨htj, he, -⟩ := Programs.Measurable.mem_retained_iff.mp ht
+  obtain ⟨hmat, hne⟩ := (cls_eq_opp_iff _ _).1 he
+  exact (hne (P.encOriented h1 t (htj.trans hj) j hj hmat)).elim
 
 theorem polynomial_controlled {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : Programs.Measurable.PolyBounded f) :
     Programs.Measurable.Controlled f := by
@@ -494,22 +506,23 @@ theorem encoded_polynomial {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyB
     rw [e]
     exact Programs.Measurable.PolyBounded.const (k := j) (1 : ℝ)
 
+/-- The zero-padded encoded gates are polynomially bounded. -/
+private theorem prefixGate_polyBounded {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j)) (j : ℕ) :
+    Programs.Measurable.PolyBounded (prefixGate (d + k) P.encGate j) := by
+  by_cases hj : j < d + k
+  · rw [show prefixGate (d + k) P.encGate j = P.encGate j from funext fun _ => ite_eq_left hj]
+    exact P.encoded_polynomial hφ j hj
+  · rw [show prefixGate (d + k) P.encGate j = fun _ => 0 from funext fun _ => ite_eq_right hj]
+    exact Programs.Measurable.PolyBounded.const (k := j) 0
+
 /-- P76 Thm A with the input-vector encoding of TP2 [F:191-214]. -/
 theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
     {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f) (hf : Programs.Measurable.PolyBounded f) :
     P.TestRate f (P.regressionMean f) := by
-  have hφ' (j : ℕ) : Programs.Measurable.PolyBounded (prefixGate (d + k) P.encGate j) := by
-    by_cases hj : j < d + k
-    · have e : prefixGate (d + k) P.encGate j = P.encGate j := funext fun u => if_pos hj
-      rw [e]
-      exact P.encoded_polynomial hφ j hj
-    · have e : prefixGate (d + k) P.encGate j = fun _ => 0 := funext fun u => if_neg hj
-      rw [e]
-      exact Programs.Measurable.PolyBounded.const (k := j) 0
   obtain ⟨C, hC, hrow⟩ := P.decode_growth k
   exact P.testRate_of_prefix (tr' := P.encTr) hm (fun _ _ => rfl) fun ε hε =>
     Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
-      (prefixGate_measurable P.encGate_measurable) hφ'
+      (prefixGate_measurable P.encGate_measurable) (P.prefixGate_polyBounded hφ)
       (hm.comp (P.decode_measurable k)) (polynomial_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
 
 /-- Joint sign symmetry kills the opposite-orientation regression in TP2's Gaussian recursion [F:179-189]. -/

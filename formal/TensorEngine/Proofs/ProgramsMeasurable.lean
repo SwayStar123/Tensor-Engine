@@ -1,10 +1,12 @@
 /- Proofs of the generated claim statements of area ProgramsMeasurable (`Generated/ProgramsMeasurable.lean`, from
    `tensor_engine/claims/programs_measurable.py`): P76 Theorems A and B (`Programs/Measurable/Master.lean`), a.s.
    under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
-   limit (`PLLimit.lean`) and the witnesses (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`). -/
+   limit (`PLLimit.lean`), the witnesses (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z
+   (`Identify.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
+import TensorEngine.Proofs.Programs.Measurable.Identify
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
+import TensorEngine.Proofs.TPCor.BorelMaster
 
 namespace TensorEngine
 
@@ -46,5 +48,40 @@ theorem netsor_controlled_witness_identity_holds : netsor_controlled_witness_ide
   obtain ⟨hm, hb, hψm, hψb, hpφ, hpψ⟩ := Programs.Measurable.witnessCtrl_hyps
   exact ⟨fun _ _ _ => rfl, hm, hb, hψm, hψb, hpφ, hpψ, fun _ hε => Programs.Measurable.witnessCtrl_rate hε,
     Programs.Measurable.witnessCtrl_innovation.2⟩
+
+theorem netsor_measurable_zdot_identification_identity_holds : netsor_measurable_zdot_identification_identity :=
+  fun _ _ _ _ hφm hφ K => Programs.Measurable.zdot_identification hφm hφ K
+
+theorem netsor_measurable_master_tp3_identity_holds : netsor_measurable_master_tp3_identity := by
+  intro M mat tr σ φ hφm hφ K ψ hψm hψ
+  obtain ⟨hint, h⟩ := Programs.Measurable.netsor_measurable_master_zRow (mat := mat) (tr := tr) (σ := σ) hφm hφ hψm hψ
+  exact ⟨hint, h, fun P W hW hlaw => Programs.Measurable.as_of_rate h P W hW hlaw⟩
+
+theorem zdot_ae_derivative_counterexample_identity_holds : zdot_ae_derivative_counterexample_identity := by
+  obtain ⟨hd, hz, hr, hpos⟩ := Programs.Measurable.zdot_ae_derivative_counterexample
+  exact ⟨hd, hz, hr, fun P W hW hlaw => Programs.Measurable.as_of_rate hr P W hW hlaw, hpos⟩
+
+theorem netsor_controlled_gaussian_limit_identity_holds : netsor_controlled_gaussian_limit_identity := by
+  intro M d mat tr σ φ μ S K h1 hS hm hφ
+  obtain ⟨hv, hx, hg⟩ := TPCor.RowProgram.gaussian_cov mat tr σ φ hm μ S hS hφ
+  refine ⟨Programs.IV.zBP_affine _ _ _ _ _ _ K, hv, hx,
+    fun s t => (hg s t).trans (if_congr ⟨And.left, fun h => ⟨h, h1 s t h⟩⟩ rfl rfl),
+    fun ψ hψm hψ => TPCor.RowProgram.gaussian_limit mat tr σ φ hm μ S hS hψm hψ ?_⟩
+  let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
+  have hP (k : ℕ) : ∀ i < k, ∀ j < k, P.mat i = P.mat j → P.tr i = P.tr j :=
+    fun i _ j _ h => h1 i j (Fin.castSucc_injective _ h)
+  rw [← P.regressionMean_eq hψm (P.forward_row_law (hP K) hφ)]
+  exact P.controlled_test_rate (fun i j => P.encOriented (hP (i + j + 1)) i (by omega) j (by omega))
+    (fun _ _ => rfl) hφ hψm hψ
+
+theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_limit_identity := by
+  intro M d mat tr σ φ μ S ro K hS hm hφ hμ hro hBP
+  have hc := fun j (hj : j < K) => TPCor.RowProgram.polynomial_controlled (hφ j hj)
+  obtain ⟨hv, hx, hg⟩ := TPCor.RowProgram.gaussian_cov mat tr σ φ hm μ S hS hc
+  refine ⟨Programs.IV.zBP_affine _ _ _ _ _ _ K, hv, hx, hg, fun ψ hψm hψ =>
+    TPCor.RowProgram.gaussian_limit mat tr σ φ hm μ S hS hψm (TPCor.RowProgram.polynomial_controlled hψ) ?_⟩
+  let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
+  rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
+  exact P.polynomial_test_rate hφ hψm hψ
 
 end TensorEngine

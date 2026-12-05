@@ -7,17 +7,20 @@ Lean: statements generated into `formal/TensorEngine/Generated/ProgramsMeasurabl
 Area Programs and ProgramsAS need pseudo-Lipschitz nonlinearities and tests; these claims drop continuity: relu's
 derivative 𝟏{x > 0} in a backward pass and indicator tests are covered. The limit is the population-regression law
 μ_K of the resampled program (`Programs.Measurable.limLaw`), constructed by recursion over the instructions. For
-pseudo-Lipschitz φ it is the law of the PL theory's Z (`netsor_measurable_pl_limit`); for Borel φ its identification
-with TP3's Z or TP1's N(μ, Σ) is on paper only (P76 (6.6) for one orientation). No rule computes from them and they
-have no exponent reading.
+pseudo-Lipschitz φ it is the law of the PL theory's Z (`netsor_measurable_pl_limit`); for Borel φ with any transposes
+it is the law of TP3's Z read through eq:ExpectationPartialDer (`netsor_measurable_zdot_identification`); TP1's / TP2's
+N(μ, Σ) with input G-vars, one orientation per matrix or BP-like, is `netsor_controlled_gaussian_limit` /
+`netsor_bplike_gaussian_limit`. No rule computes from them and they have no exponent reading.
 """
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.Limit",)
-LEAN_OPENS = ("MeasureTheory",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.IdentifyRow",
+                                 "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
+                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
+LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 
@@ -43,9 +46,9 @@ def _rate(M: str, mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> st
             f"          - {_lim(mat, tr, sig, phi, psi, K)}|}} ≤ C / (n : ENNReal) ^ 2")
 
 
-def _as(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
-    return (f"(∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),\n"
-            f"      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →\n"
+def _as(M: str, mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
+    return (f"(∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx {M} n → ℝ),\n"
+            f"      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw {M} n) →\n"
             f"      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_avg(mat, tr, sig, phi, psi, K, '(W n ω)')}) Filter.atTop\n"
             f"        (nhds ({_lim(mat, tr, sig, phi, psi, K)})))")
 
@@ -66,8 +69,9 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
                "probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of "
                "non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially "
                "bounded. C is not explicit. Initial vectors 𝒱 and LinComb are not separate instructions: covered by encoding them "
-               "as G-vars and nonlinearities. The identification of μ_K with TP3's Z is proved for pseudo-Lipschitz "
-               "φ (`netsor_measurable_pl_limit`), on paper otherwise."),
+               "as G-vars and nonlinearities. μ_K is the law of TP3's Z read through eq:ExpectationPartialDer "
+               "(`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ "
+               "also the PL theory's Z (`netsor_measurable_pl_limit`)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -75,7 +79,7 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
   ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
-    {_as("mat", "tr", "σ", "φ", "ψ", "K")}
+    {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
 """,
 )
 
@@ -93,8 +97,8 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
                "Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no "
                "input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, "
                "for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a "
-               "shift: the later φ_k and ψ read g + μ, still controlled. That μ_K is TP1's Gaussian N(μ, Σ) "
-               "(P76 (6.6)) is on paper only."),
+               "shift: the later φ_k and ψ read g + μ, still controlled. μ_K is TP1's Gaussian N(μ, Σ) "
+               "(`netsor_controlled_gaussian_limit`, with input G-vars of any mean and covariance)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -103,7 +107,7 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
   ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_ctrl("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
-    {_as("mat", "tr", "σ", "φ", "ψ", "K")}
+    {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
 """,
 )
 
@@ -173,7 +177,197 @@ let ψ : (Fin 2 → ℝ) → ℝ := fun u => Real.exp |u 1|
 """,
 )
 
+_Z, _H, _X = ("Programs.Measurable.zRow mat tr σ φ K", "Programs.Measurable.zHat mat tr σ φ K",
+              "Programs.Measurable.xRow mat tr σ φ K")
+_IDX, _G = "Programs.Measurable.oppIdx mat tr k", "(Programs.stdPi K)"
+_C = f"(Matrix.of fun t t' : {_IDX} => ∫ ξ, {_X} t ξ * {_X} t' ξ ∂{_G})"
+_B = f"(fun t : {_IDX} => ∫ ξ, {_H} t ξ * {_X} k ξ ∂{_G})"
+_DOT = f"(fun ξ => {_Z} ξ k - {_H} k ξ)"
+
+NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
+    name="netsor_measurable_zdot_identification",
+    used_by=("No rule reads it: identifies the limit μ_K of `netsor_measurable_master_rate` with TP3's Z (defn:Z "
+             "[N:108-134] read through eq:ExpectationPartialDer [N:222-231]) for Borel polynomially bounded φ, any "
+             "transposes"),
+    statement=("Setting: Borel polynomially bounded φ_k, any transposes, no nondegeneracy, every K, programs without "
+               "initial vectors 𝒱 (TP3's ZInit is not covered, so this identifies Z only for 𝒱-free programs). "
+               "Z = `zRow K`(ξ), ξ ~ N(0, I_K), with Z_k = m_*(Z_<k) + √q_* ξ_k. "
+               "x_a = `xRow K a` = σ_a φ_a(Z_<a) is TP3's σ_W Z^x when σ_a = σ_W(mat a); Lean allows per-use σ_a, "
+               "which is more general. "
+               "Ẑ_j = `zHat K j` = Σ_s L_js ξ_s, with L the population Cholesky factor of the inputs per class "
+               "(matrix, orientation). "
+               "`oppIdx k` is all earlier uses of the class opposite to k, a superset of TP3's \"W^⊤y introduced "
+               "before x\"; this is harmless because every solution of the normal equations gives the same Ż. "
+               "(0) μ_K is the law of Z, and Z is a function of Ẑ ([N:125]). "
+               "(1) Ẑ is centred Gaussian with Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j (ZHat [N:119]). "
+               "(2) The Ẑ of each class are independent of the others. "
+               "(3) Ż_k = Z_k − Ẑ_k = Σ_t b_t x_t at every row. "
+               "(4) E[x_t Ż_k] = E[Ẑ_t x_k] (lemma:DtrxAdjunction). "
+               "(5) Every a with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k) gives Ż_k = Σ_t a_t x_t a.s. "
+               "(6) C C⁺b = b, so TP3's a = C⁺b solves it, where C⁺ = cfc (x ↦ x⁻¹) C is the Moore–Penrose inverse "
+               "of the symmetric PSD C. "
+               "With x carrying σ_W, C, b and a are TP3's scaled by σ_W², σ_W and σ_W⁻¹, and Σ_t a_t x_t is TP3's "
+               "Ż^{Wx}. "
+               "(0)–(6) are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as eq:ExpectationPartialDer (which, by the paper's "
+               "rem:ExpectationPartialDer, not formalised here, agrees with the symbolic derivative where defined). "
+               "ZDot as printed is undefined for non-differentiable φ; reading it with a.e. derivatives (not the paper's "
+               "text) is false for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
+    Programs.Measurable.limLaw mat tr σ φ K = {_G}.map ({_Z}) ∧
+    (∀ ξ ξ' : Fin K → ℝ, (∀ j : Fin K, {_H} j ξ = {_H} j ξ') → {_Z} ξ = {_Z} ξ') ∧
+    ProbabilityTheory.IsGaussian ({_G}.map fun ξ (j : Fin K) => {_H} j ξ) ∧
+    (∀ j : Fin K, ∫ ξ, {_H} j ξ ∂{_G} = 0) ∧
+    (∀ i j : Fin K, ∫ ξ, {_H} i ξ * {_H} j ξ ∂{_G}
+      = if Programs.cls mat tr i = Programs.cls mat tr j then ∫ ξ, {_X} i ξ * {_X} j ξ ∂{_G} else 0) ∧
+    (∀ w : Fin (2 * M),
+      ProbabilityTheory.IndepFun (fun ξ (j : Fin K) => if Programs.cls mat tr j = w then {_H} j ξ else 0)
+        (fun ξ (j : Fin K) => if Programs.cls mat tr j = w then 0 else {_H} j ξ) {_G}) ∧
+    ∀ k : Fin K,
+      (∃ b : {_IDX} → ℝ, ∀ ξ, {_Z} ξ k = {_H} k ξ + ∑ t, b t * {_X} t ξ) ∧
+      (∀ t : {_IDX}, ∫ ξ, {_X} t ξ * ({_Z} ξ k - {_H} k ξ) ∂{_G} = ∫ ξ, {_H} t ξ * {_X} k ξ ∂{_G}) ∧
+      (∀ a : {_IDX} → ℝ, {_C} *ᵥ a = {_B} → {_DOT} =ᵐ[{_G}] fun ξ => ∑ t, a t * {_X} t ξ) ∧
+      {_C} *ᵥ (cfc (·⁻¹ : ℝ → ℝ) {_C} *ᵥ {_B}) = {_B} ∧
+      {_DOT} =ᵐ[{_G}] fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) {_C} *ᵥ {_B}) t * {_X} t ξ
+""",
+)
+
+_ZLIM = "∫ ξ, ψ (Programs.Measurable.zRow mat tr σ φ K ξ) ∂(Programs.stdPi K)"
+
+NETSOR_MEASURABLE_MASTER_TP3 = Claim(
+    name="netsor_measurable_master_tp3",
+    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] for programs "
+             "without initial vectors, with the limit Z of `netsor_measurable_zdot_identification`"),
+    statement=("thm:NetsorTMasterTheorem [N:186-200] without initial vectors 𝒱: Borel polynomially bounded φ_k, any transposes, Gaussian n x n "
+               "matrices; for every Borel polynomially bounded test ψ, ψ(Z) is integrable and for every ε > 0 there is "
+               "C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, hence a.s. convergence under "
+               "any coupling of the widths, for Z = `zRow K`(ξ), ξ ~ N(0, I_K); that this Z is TP3's Z read through "
+               "eq:ExpectationPartialDer is `netsor_measurable_zdot_identification`, not this statement. Stronger than TP3: rate C/n², any "
+               "coupling. Tests of non-G vectors h = φ(g) are tests ψ∘φ; LinComb by encoding."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) →
+  ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
+    Integrable (fun ξ => ψ (Programs.Measurable.zRow mat tr σ φ K ξ)) (Programs.stdPi K) ∧
+    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      Programs.matsLaw M n {{Ws | ε ≤ |{_avg("mat", "tr", "σ", "φ", "ψ", "K", "Ws")} - {_ZLIM}|}} ≤ C / (n : ENNReal) ^ 2) ∧
+    (∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_avg("mat", "tr", "σ", "φ", "ψ", "K", "(W n ω)")}) Filter.atTop
+        (nhds ({_ZLIM})))
+""",
+)
+
+ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE = Claim(
+    name="zdot_ae_derivative_counterexample",
+    used_by=("tp3 9a#20: TP3's ZDot [N:125-131] read with a.e. derivatives (a reading the paper does not print) "
+             "is false for a discontinuous φ"),
+    statement=("The program of `netsor_measurable_witness` (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n, φ_1 = 𝟏{u_0 > 0}, "
+               "Borel and bounded, so admitted by thm:NetsorTMasterTheorem [N:186-200]). φ_1 has derivative 0 at every "
+               "u with u_0 ≠ 0 (all but a Ẑ^{g⁰}-null set), so ZDot read with a.e. derivatives gives Ż^{g¹} = "
+               "Z^1 E[∂φ_1/∂Ẑ^{g⁰}] = 0 and E Z^{g¹} = E Ẑ^{g¹} = 0 (Ẑ centred). But for the test ψ(u) = u_1 the "
+               "averages (1/n) Σ_α g¹_α converge at rate n⁻², hence a.s. under any coupling, to E_μ₂ g¹ > 0. The symbolic "
+               "derivative of rem:PartialDer [N:207] is undefined here."),
+    terms=(),
+    lean_identity=f"""
+let φ : (k : ℕ) → (Fin k → ℝ) → ℝ := fun k u => if h : 0 < k then (if 0 < u ⟨0, h⟩ then 1 else 0) else 1
+let ψ : (Fin 2 → ℝ) → ℝ := fun u => u 1
+(∀ v : Fin 1 → ℝ, v 0 ≠ 0 → HasFDerivAt (φ 1) (0 : (Fin 1 → ℝ) →L[ℝ] ℝ) v) ∧
+  ∫ ξ, Programs.Measurable.zHat {_W_MAT} {_W_TR} {_W_SIG} φ 2 1 ξ ∂(Programs.stdPi 2) = 0 ∧
+  ({_rate("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")}) ∧
+  {_as("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")} ∧
+  0 < ∫ u, ψ u ∂(Programs.Measurable.limLaw {_W_MAT} {_W_TR} {_W_SIG} φ 2)
+""",
+)
+
+_GZ = "Programs.IV.zBP mat {tr} σ φ μ (CFC.sqrt S) K"
+_GNU = "∂(Programs.stdPi (d + K))"
+
+
+def _gauss(tr: str, same: str, test: str) -> str:
+    """The Gaussian row's mean and covariance (TP1/TP2 `eqn:extendedMuSigma`), then integrability, the C/n² rate and
+    a.s. convergence of every Borel test of class ``test``, as in `netsor_bplike_inputs`."""
+    g = "Programs.IV.gvarsV mat " + tr + " σ (Programs.IV.liftV φ) Programs.IV.zeroV n {0}.1 K {0}.2 j"
+    avg = "(∑ j, ψ (Fin.append ({0}.1 j) (" + g + "))) / n"
+    lim = f"∫ ξ, ψ (Z ξ) {_GNU}"
+    return f"""let Z := {_GZ.format(tr=tr)}
+  (∃ B : Fin (d + K) → Fin (d + K) → ℝ, ∀ ξ, Z ξ = Fin.append μ 0 + Programs.mv B ξ) ∧
+  (∀ i j : Fin d, ∫ ξ, (Z ξ (Fin.castAdd K i) - μ i) * (Z ξ (Fin.castAdd K j) - μ j) {_GNU} = S i j) ∧
+  (∀ (i : Fin d) (t : Fin K), ∫ ξ, (Z ξ (Fin.castAdd K i) - μ i) * Z ξ (Fin.natAdd d t) {_GNU} = 0) ∧
+  (∀ s t : Fin K, ∫ ξ, Z ξ (Fin.natAdd d s) * Z ξ (Fin.natAdd d t) {_GNU}
+    = if {same} then σ s * σ t
+      * ∫ ξ, φ s (fun c => Z ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
+        * φ t (fun c => Z ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) {_GNU}
+      else 0) ∧
+  ∀ ψ : (Fin (d + K) → ℝ) → ℝ, Measurable ψ → ({test}) →
+    Integrable (fun ξ => ψ (Z ξ)) (Programs.stdPi (d + K)) ∧
+    (∀ ε : ℝ, 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      Programs.IV.ivLaw M n μ S {{q | ε ≤ |{avg.format("q")} - {lim}|}} ≤ C / (n : ENNReal) ^ 2) ∧
+    ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
+      (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
+      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {avg.format("(q n ω)")}) Filter.atTop (nhds ({lim}))"""
+
+
+_GAUSS_INPUTS = ("d input G-vars with iid N(μ, S) rows (S ⪰ 0, possibly singular) independent of M matrices with iid "
+                 "N(0, 1) entries (`IV.ivLaw`); K G-vars g_k = W σ_k φ_k(v, g_(<k))/√n with W = W_(mat k), or its "
+                 "transpose when tr k; ")
+_GAUSS_ROW = ("Then Z = `IV.zBP` = (μ, 0) + Bξ, ξ ~ N(0, I), has Cov(Z^v) = S, Z^v uncorrelated with Z^g and "
+              "E Z^g_s Z^g_t = σ_sσ_t E φ_s φ_t(Z) ")
+_GAUSS_TEST = ("; for every Borel test ψ of (v, g_(<K)) in the class of the φ_k, ψ(Z) is integrable, "
+               "P(|(1/n) Σ_α ψ(v_α, g_α) − E ψ(Z)| >= ε) <= C/n² for n >= 1, and the average → E ψ(Z) a.s. under "
+               "any coupling of the widths. ")
+_GAUSS_DIFFS = ("Differences: σ per use (0 allowed); C/n² and a.s. under every coupling; LinComb by encoding; φ_k "
+                "for k >= K must be Borel; C not explicit")
+
+NETSOR_CONTROLLED_GAUSSIAN_LIMIT = Claim(
+    name="netsor_controlled_gaussian_limit",
+    used_by=("No rule reads it: TP1's NETSOR master theorem as stated, for Borel controlled nonlinearities and "
+             "tests (the controlled counterpart of `netsor_bplike_inputs`)"),
+    statement=("TP1 `thm:netsorMasterTheorem` [L:490] with `eqn:extendedMuSigma` [L:466] for Borel controlled φ "
+               "and ψ (|f(u)| <= A e^{B‖u‖^β}, 0 < β < 2: `defn:controlled` [L:479]): " + _GAUSS_INPUTS
+               + "each matrix in one orientation (all forward is TP1's NETSOR); φ_k Borel, controlled for k < K; the orientation and measurability hypotheses range over all indices, which "
+               "loses nothing since uses from K on are free. "
+               + _GAUSS_ROW + "for two uses of one matrix, else 0" + _GAUSS_TEST + _GAUSS_DIFFS
+               + "; a matrix used only transposed goes beyond TP1."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
+  (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ),
+  (∀ j k, mat j = mat k → tr j = tr k) → S.PosSemidef → (∀ k, Measurable (φ k)) → (∀ k < K, {_ctrl("φ k")}) →
+  {_gauss("tr", "mat s = mat t", _ctrl("ψ"))}
+""",
+)
+
+NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
+    name="netsor_bplike_gaussian_limit",
+    used_by=("No rule reads it: TP2's BP-like NETSOR⊤ master theorem as stated, for Borel polynomially bounded "
+             "nonlinearities and tests (the Borel counterpart of `netsor_bplike_inputs`)"),
+    statement=("TP2 `thm:netsorTMasterTheoremFormal` [F:201-214] with `eqn:extendedMuSigma` [F:179-189] for Borel "
+               "polynomially bounded φ and ψ (|f(u)| <= A(1 + ‖u‖)^p), moment-free (no C-vars or Moment; TP2's ⊤⁺ "
+               "form with polynomially bounded ψ is false, tp2 9a#22): " + _GAUSS_INPUTS + "either orientation in "
+               "any order; BP-like (`defn:BPlike` [F:157-165]): readouts ro (possibly none) of mean 0 with S_ij = 0 "
+               "across the readout partition, and `IV.BPLikeV` (negating the readouts and the transposed uses "
+               "negates φ_k of a transposed use and fixes φ_k of a forward use, on all of ℝ^(d+k)); φ_k Borel, "
+               "polynomially bounded for k < K. " + _GAUSS_ROW + "for uses of one matrix in one orientation, else 0"
+               + _GAUSS_TEST + _GAUSS_DIFFS + "; `IV.BPLikeV` and the paper's defn:BPlike are incomparable (tp2 9a#21), so this is not TP2's theorem "
+               "for every BP-like program."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
+  (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : Fin d → Bool) (K : ℕ),
+  S.PosSemidef → (∀ k, Measurable (φ k)) → (∀ k < K, {_poly("φ k")}) →
+  (∀ i, ro i = true → μ i = 0) → (∀ i j, ro i ≠ ro j → S i j = 0) → Programs.IV.BPLikeV tr φ ro K →
+  {_gauss("tr", "mat s = mat t ∧ tr s = tr t", _poly("ψ"))}
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_WITNESS,
-          NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS)
+          NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
+          NETSOR_MEASURABLE_MASTER_TP3, ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE, NETSOR_CONTROLLED_GAUSSIAN_LIMIT,
+          NETSOR_BPLIKE_GAUSSIAN_LIMIT)
 
 __all__ = claim_exports(globals())

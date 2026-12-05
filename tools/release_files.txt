@@ -1692,6 +1692,7 @@ formal/TensorEngine/Proofs/Programs/BPLikePlus/Widths.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/Yang.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/YangDerivative.lean
 formal/TensorEngine/Proofs/Programs/Chol.lean
+formal/TensorEngine/Proofs/Programs/ClassIndep.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/Feedback.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/FeedbackDefect.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/FeedbackGrowth.lean
@@ -1804,6 +1805,11 @@ formal/TensorEngine/Proofs/Programs/Measurable/GSRegress.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussShift.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussStein.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Heat.lean
+formal/TensorEngine/Proofs/Programs/Measurable/Identify.lean
+formal/TensorEngine/Proofs/Programs/Measurable/IdentifyAdjoint.lean
+formal/TensorEngine/Proofs/Programs/Measurable/IdentifyChol.lean
+formal/TensorEngine/Proofs/Programs/Measurable/IdentifyHat.lean
+formal/TensorEngine/Proofs/Programs/Measurable/IdentifyRow.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Invariant.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Leverage.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Limit.lean
@@ -2725,6 +2731,7 @@ formal/TensorEngine/Proofs/TP4bLimits/NT/Kets.lean
 formal/TensorEngine/Proofs/TP4bLimits/NT/Limit.lean
 formal/TensorEngine/Proofs/TP4bMu.lean
 formal/TensorEngine/Proofs/TPCor.lean
+formal/TensorEngine/Proofs/TPCor/BorelMaster.lean
 formal/TensorEngine/Proofs/TPCor/GP/Readout.lean
 formal/TensorEngine/Proofs/TPCor/GP/VariableWidth.lean
 formal/TensorEngine/Proofs/TPCor/GaussianInnovation.lean
