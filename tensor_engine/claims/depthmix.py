@@ -41,7 +41,6 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
 DEPTHMIX_SPREAD_WEIGHTS = Claim(
     name="depthmix_spread_weights",
     bounds=Bounds.UPPER,
-    terms_kind="bound",
     used_by=("the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), "
              "and its weights with bounded logits, within a constant of 1/n (a random pseudo-query's forward)"),
     statement=("Softmax weights alpha_s(a) = exp(a_s) / sum_t exp(a_t) over n >= 1 sources: (1) if every logit has "

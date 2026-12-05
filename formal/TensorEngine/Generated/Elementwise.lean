@@ -322,7 +322,7 @@ def act_lipschitz_identity : Prop :=
       ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
+    Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) = (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.relu6 (x i + d i) - Ops.relu6 (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.hardSigmoid (x i + d i) - Ops.hardSigmoid (x i))
       ≤ ((1 : ℝ) / 6) ^ 2 * Ops.meanSquare n d ∧
@@ -392,7 +392,7 @@ def act_backward_identity : Prop :=
     Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n dy ∧
     Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n dy ∧
     Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => id (dy i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
+    Ops.meanSquare n (fun i => id (dy i)) = (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
     Ops.meanSquare n (fun i => Ops.relu6Vjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧
     Ops.meanSquare n (fun i => Ops.hardSigmoidVjp (dy i) (x i))
       ≤ ((11184811 : ℝ) / 67108864) ^ 2 * Ops.meanSquare n dy ∧
