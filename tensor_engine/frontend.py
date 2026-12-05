@@ -2044,9 +2044,9 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
 def _operands(node: fx.Node, index: Mapping) -> tuple:
     """``node``'s arguments by position and keyword: each operand node's place in its graph (``index``), with its
     multiplicity, and each literal as it is (a fill's kind is compared) but integers, free along the batch as sizes
-    are; a tensor literal never matches. Residual: an integer coefficient of the batch (``x / B``) passes."""
+    are (tensor constants are `get_attr` operands). Residual: an integer coefficient of the batch (``x / B``) passes."""
     return fx.node.map_aggregate((node.args, node.kwargs), lambda a: ("node", index[a]) if isinstance(a, fx.Node)
-                                 else int if type(a) is int else object() if isinstance(a, torch.Tensor) else a)
+                                 else int if type(a) is int else a)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
