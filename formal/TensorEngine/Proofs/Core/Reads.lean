@@ -5,7 +5,7 @@
    a position-free tensor has one position). An entry of a tensor is a position and a point of each of its dims'
    fraction [0, 1) (`Entry`); keys and other untracked axes are not modelled, so no claim names them. An op reads input
    entry `e` for output entry `o` when `D o e` (`Dep`). `Allowed` states what an input's `Map` says of `D`: its
-   positions through the relation's family (`Rel.Pos`: identity reads its own position or broadcasts one, a gather
+   positions through the relation's family (`Rel.Pos`: identity reads its own position or broadcasts one, prefix every one up to its own, a gather
    exactly one unknown position, ...), none before `lag`, its feature points through `Map.Feat`; unless the map is
    `unsure` or `top`, each pair the relation and features relate is read, a dim the features do not relate whole.
 
@@ -137,7 +137,7 @@ def Onto (nIn nOut : Nat) (R : Nat → Nat → Prop) : Prop := ∀ q < nIn, ∃ 
 def Rel.Pos (rel : Rel) (ns : List Nat) (nIn nOut : Nat) (R : Nat → Nat → Prop) : Prop :=
   match rel with
   | .identity => (nIn = nOut ∧ ∀ p < nOut, ∀ q, R p q ↔ q = p) ∨ Broadcast nIn nOut R
-  | .pfx => (nIn = nOut ∧ ∀ p < nOut, R p p ∧ ∀ q, R p q → q ≤ p) ∨ Broadcast nIn nOut R
+  | .pfx => (nIn = nOut ∧ ∀ p < nOut, ∀ q, R p q ↔ q ≤ p) ∨ Broadcast nIn nOut R
   | .across | .reduce | .all => ∀ p < nOut, ∀ q < nIn, R p q
   | .permute => nIn = nOut ∧ Functional nOut R ∧ Onto nIn nOut R
   | .regroup => Functional nOut R ∧ Onto nIn nOut R

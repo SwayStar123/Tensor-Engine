@@ -298,7 +298,14 @@ def partsOf (fs : List (String × Parts)) (d : String) : Parts := merged (((feat
     most one does. -/
 def differing (a b : Flat) : Nat :=
   (((featDict a.features).map (·.1) ++ (featDict b.features).map (·.1)).eraseDups.filter fun d =>
-    partsOf a.features d != partsOf b.features d).length
+    (a.features.any (·.1 == d)) != (b.features.any (·.1 == d)) || partsOf a.features d != partsOf b.features d).length
+
+/-- Reads nothing: proven unread, or a listed dim with no part meeting [0, 1). -/
+def Flat.void (r : Flat) : Bool :=
+  r.unread || r.features.any fun (_, ps) => ps.all fun (lo, hi) => !(lo < hi && lo < 1 && 0 < hi)
+
+/-- A dim listed twice (its parts would be read as both). -/
+def Flat.repeats (r : Flat) : Bool := !decide (r.features.map (·.1)).Nodup
 
 def Flat.certain (r : Flat) : Option (List Int) × List Nat × Bool := (r.must, r.missing, r.anyRead)
 
@@ -343,9 +350,11 @@ def Reads.ofFlat (f : Flat) : Reads := { f with }
 /-- `join`: two readers' reads of one tensor. -/
 def join (a b : Reads) : Reads :=
   if a.unread then b else if b.unread then a else
-  let blocks := b.parts.foldl (fun bs block => absorb (bs.length + 1) bs block) a.parts
+  if (a.parts ++ b.parts).any (·.repeats) then .ofFlat TOP else
+  let blocks := (b.parts.filter (!·.void)).foldl (fun bs block => absorb (bs.length + 1) bs block)
+    (a.parts.filter (!·.void))
   match blocks with
-  | [] => a
+  | [] => .ofFlat NONE
   | [x] => .ofFlat x
   | x :: xs =>
       if blocks.length > maxBlocks then .ofFlat (xs.foldl common x)
@@ -360,7 +369,8 @@ inductive Span where
   | expr (e : CExpr)
   deriving Repr, Inhabited, BEq
 
-def Span.exact : Span → Option Int | .expr e => e.exact | _ => .none
+/-- A span's extent where it reads no free count. -/
+def Span.exact : Span → Option Int | .expr e => if e.free then .none else e.exact | _ => .none
 
 def Span.one (s : Span) : Bool := s.exact == some 1
 
@@ -468,7 +478,8 @@ def caused (found : Flat) (extent : Span) : m Flat := do
 def tabled (supports : List (List Int)) (out : Flat) : Flat :=
   let n : Int := supports.length
   let columns (rows : List Int) : List Int :=
-    norm (rows.flatMap fun k => if -n ≤ k && k < n then supports.getD (k % n).toNat [] else [])
+    norm (rows.flatMap fun k =>
+      if -n ≤ k && k < n then (supports.getD (k % n).toNat []).filter (0 ≤ ·) else [])
   let every := (List.range supports.length).map fun (j : Nat) => (j : Int)
   let must := match out.must with
     | none => columns (every.filter fun k => !out.missing.contains k.toNat)
@@ -544,7 +555,8 @@ def place (k : Int) (parts : List Span) : m (Option (Nat × Int × Bool)) := do
   let rec go : List Nat → Int → m (Option (Nat × Int × Bool))
     | [], _ => pure none
     | j :: js, local_ => do
-        let inside ← C.atLeast (parts.getD j .none).bound (local_ + 1)
+        let atLeast ← C.atLeast (parts.getD j .none).bound (local_ + 1)
+        let inside := atLeast || ((parts.getD j .none).exact.any (local_ < ·))
         if inside || js.isEmpty then
           return some (j, if 0 ≤ k then local_ else -local_ - 1, inside)
         match (parts.getD j .none).exact with
@@ -647,6 +659,8 @@ def proven (read : Flat) (least : Option CExpr) : m Flat := do
 
 /-- One flat output read pulled through every input (`_pulled` without blocks). -/
 def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Flat) : m (List Flat) := do
+  if out.repeats then return ins.map fun _ => TOP
+  if out.void then return ins.map fun _ => NONE
   let positioned := (ins.filter (·.span != .free)).length
   let parts := ins.map (·.span)
   ins.mapM fun x => do
