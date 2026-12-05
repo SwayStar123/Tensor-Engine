@@ -131,7 +131,8 @@ CANONICAL_BUILT_PART = Stated(
     "canonical built part",
     "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the "
     "propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an "
-    "upper bound.")
+    "upper bound, and only for one of bounded kurtosis (E ms(b)^2 <= K (E ms(b))^2, K = O(1); the canonical part's "
+    "K <= 3).")
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",
