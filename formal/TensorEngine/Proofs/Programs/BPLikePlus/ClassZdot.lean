@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.CLT.LayeredGram
+import TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance
 import TensorEngine.Proofs.Programs.BPLikePlus.ClassExecution
 
 open MeasureTheory ProbabilityTheory
@@ -12,10 +13,8 @@ open Programs
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {D T : ℕ} (E : ClassSeeds S D T) (ρ : C → ℝ)
 
-/-- The row coordinate of the i-th initial vector of class c. -/
-abbrev seed (c : C) (i : Fin (E.dim c)) : Fin T := Fin.castLE E.prefix_le (E.slot ⟨c, i⟩)
-
 omit [DecidableEq C] in
+/-- Distinct initial vectors sit at distinct row coordinates. -/
 theorem seed_injective : Function.Injective fun x : (Σ c, Fin (E.dim c)) => E.seed x.1 x.2 :=
   fun _ _ h => E.slot.injective (Fin.castLE_injective E.prefix_le h)
 
@@ -36,43 +35,23 @@ theorem reverse_program (k : Fin T) (i : Fin k) (h : S.reverse k i) : D ≤ i.va
   exact mat_ne_seed E k ⟨i, Nat.lt_of_not_ge hi⟩ (Nat.ne_of_gt i.isLt) h.1.symm
 
 omit [DecidableEq C] in
+/-- An initial vector of class c lives in class c. -/
 theorem outputClass_seed (c : C) (i : Fin (E.dim c)) : S.outputClass (E.seed c i) = c := by
   have ht : S.tr (E.slot ⟨c, i⟩) = false := E.forward _
   have hc : S.target (S.mat (E.slot ⟨c, i⟩)) = c := by
     rw [E.target_eq, Equiv.symm_apply_apply]
   simpa only [Spec.outputClass, Fin.val_castLE, ht, Bool.false_eq_true, ite_false] using hc
 
-theorem decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
-    E.decode c u (E.seed c i) = E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * u (E.seed c l) := by
-  let read (s : Σ a : C, Fin (E.dim a)) : ℝ :=
-    if s.1 = c then E.mean s.1 s.2 + ∑ l, CFC.sqrt (E.cov s.1) s.2 l * eg u (E.slot ⟨s.1, l⟩) else 0
-  have hi : (E.seed c i).val < D := (E.slot ⟨c, i⟩).isLt
-  have hs : E.slot.symm ⟨(E.seed c i).val, hi⟩ = ⟨c, i⟩ := E.slot.symm_apply_apply ⟨c, i⟩
-  have he (l : Fin (E.dim c)) : eg u (E.slot ⟨c, l⟩) = u (E.seed c l) := dite_eq_left (E.seed c l).isLt
-  calc
-    E.decode c u (E.seed c i) = read (E.slot.symm ⟨(E.seed c i).val, hi⟩) := dite_eq_left hi
-    _ = read ⟨c, i⟩ := congrArg read hs
-    _ = _ := by
-      change (if c = c then E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * eg u (E.slot ⟨c, l⟩) else 0) = _
-      simp only [he, ite_true]
-
 /-- Off the initial block, the decoded row is the executed row. -/
 theorem decode_program (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) : E.decode c u k = u k :=
   dite_eq_right (Nat.not_lt.2 hk)
-
-/-- Decoding commutes with restriction to the prefix read by a program instruction. -/
-theorem decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) :
-    E.decode c (fun t => u (Fin.castLE k.isLt.le t)) = fun t => E.decode c u (Fin.castLE k.isLt.le t) := by
-  have he (s : Fin D) : eg (fun t => u (Fin.castLE k.isLt.le t)) s = eg u s := by
-    simp [eg, s.isLt.trans_le hk, s.isLt.trans_le E.prefix_le]
-  funext t
-  simp only [decode, Fin.val_castLE, he]
 
 /-- The affine read of each class's initial block from the standardized seed hats. -/
 def seedRead (x : (Σ c, Fin (E.dim c)) → ℝ) (c : C) : Fin (E.dim c) → ℝ :=
   E.mean c + CFC.sqrt (E.cov c) *ᵥ fun l => x ⟨c, l⟩
 
 omit [DecidableEq C] in
+/-- The seed read is measurable. -/
 theorem measurable_seedRead : Measurable E.seedRead :=
   measurable_pi_iff.2 fun _ => (IV.measurable_mulVec_add _ _).comp (measurable_pi_iff.2 fun _ => measurable_pi_apply _)
 
@@ -86,6 +65,7 @@ theorem seed_dot (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < ρ c)
   refine Finset.sum_eq_zero fun j _ => ite_eq_right fun hj => ?_
   exact absurd (reverse_program E _ j hj) (Nat.not_le.2 (j.isLt.trans (E.slot ⟨c, i⟩).isLt))
 
+/-- At a seed coordinate the limit row is its hat. -/
 theorem seed_row (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < ρ c) (c : C) (i : Fin (E.dim c))
     (h : EuclideanSpace ℝ (Fin T)) : E.encoded.feedbackRow ρ T c h (E.seed c i) = h (E.seed c i) := by
   have hd := congrFun (E.seed_dot ρ P hρ c i) h
@@ -93,6 +73,7 @@ theorem seed_row (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < ρ c)
   rw [show E.encoded.outputClass (E.seed c i) = c from E.outputClass_seed c i] at hd
   exact sub_eq_zero.mp hd
 
+/-- The decoded initial block is the affine read of the seed hats. -/
 theorem initial_read (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < ρ c) :
     (fun h (c : C) (i : Fin (E.dim c)) => E.decode c (E.encoded.feedbackRow ρ T c h) (E.seed c i)) =
       E.seedRead ∘ fun h (x : Σ c, Fin (E.dim c)) => h (E.seed x.1 x.2) := by
@@ -103,6 +84,7 @@ theorem initial_read (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < �
 variable [Fintype C]
 
 omit [DecidableEq C] in
+/-- Standardized seed hats read to the product of the class input laws. -/
 theorem seedRead_law :
     MeasurePreserving E.seedRead (stdG (Σ c, Fin (E.dim c))) (Measure.pi fun c => IV.ivRow (E.mean c) (E.cov c)) := by
   have (c : C) : IsProbabilityMeasure (IV.ivRow (E.mean c) (E.cov c)) := by
@@ -196,6 +178,7 @@ theorem class_zdot_identification (P : FeedbackPLProgram E.body T L p) (hT : E.b
       Measure.pi (fun c => IV.ivRow (E.mean c) (E.cov c)) ∧
     IndepFun (fun h c i => E.decode c (E.encoded.feedbackRow ρ T c h) (E.seed c i))
       (fun h (k : {k : Fin T // D ≤ k.val}) => h k.val) ν ∧
+    -- Definitional: reverse k i → D ≤ i, decode = id on program coordinates, X k h = σ φ(decode …).
     (∀ (k : Fin T) (i : Fin k), S.reverse k i → D ≤ i.val) ∧
     (∀ (c : C) (k : Fin T), D ≤ k.val → ∀ h,
       E.decode c (E.encoded.feedbackRow ρ T c h) k = E.encoded.feedbackRow ρ T c h k) ∧
@@ -211,6 +194,7 @@ theorem class_zdot_identification (P : FeedbackPLProgram E.body T L p) (hT : E.b
     ∀ k : Fin T,
       (∀ h, E.encoded.feedbackRow ρ T (S.outputClass k) h k = h k + ∑ i : Fin k, if S.reverse k i then
         ((Fe).stage ρ k).coefVec (Fe) ρ k i * X (Fin.castLE k.isLt.le i) h else 0) ∧
+      -- Normal equations in both orientations; [P:1424] states forward W only.
       (∀ i : Fin k, S.reverse k i →
         (∫ h, X (Fin.castLE k.isLt.le i) h * E.encoded.feedbackDot ρ k h ∂ν) =
           (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) ∧

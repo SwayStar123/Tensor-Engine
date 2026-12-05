@@ -121,7 +121,7 @@ private theorem average_sub_le (N : C → ℕ) (q : E.Sample N) (c : C)
   exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
     (Finset.sum_le_sum fun i _ => h _ _)) (Nat.cast_nonneg _)
 
-/-- TP3 PL VarDim⁺ [A:366-379] with initial vectors on proportional schedules: inverse-square rates and a.s. -/
+/-- TP3 PL VarDim⁺ [A:366-379] (9a#16) with initial vectors, proportional schedules only: InvSqRate and a.s. -/
 theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)
     (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
@@ -184,7 +184,7 @@ theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.
         (average_sub_le E _ _ c fun μ u => hgap _ _ μ u)) hK
   simpa only [sub_add_cancel, zero_add] using hdiff.add h0
 
-/-- TP2 BP-like VarDim⁺ [F:577-636], corrected PL form, proportional schedules: inverse-square rates and a.s. -/
+/-- TP2 BP-like VarDim⁺ [F:577-636] (9a#22), PL form, proportional schedules only: InvSqRate and a.s. -/
 theorem cdc_bplike_plus_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)
     (hρ : ∀ c, 0 < ρ c) (rd : Fin S.M → Bool) (hBP : E.BPLike rd)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :

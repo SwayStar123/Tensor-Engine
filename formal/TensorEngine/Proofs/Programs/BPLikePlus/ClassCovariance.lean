@@ -44,7 +44,8 @@ structure Covariance : Prop where
 local notation "H" => E.encoded.feedbackHats ρ T
 local notation "Z" => E.encoded.feedbackRow ρ T
 
-private abbrev seedIndex (c : C) (i : Fin (E.dim c)) : Fin T :=
+/-- The row coordinate of the i-th initial vector of class c. -/
+abbrev seed (c : C) (i : Fin (E.dim c)) : Fin T :=
   Fin.castLE E.prefix_le (E.slot ⟨c, i⟩)
 
 private abbrev decodeMatrix (c : C) : Matrix (Fin T) (Fin T) ℝ :=
@@ -54,7 +55,7 @@ private lemma decode_affine (c : C) (u : Fin T → ℝ) :
     E.decode c u = E.rowMean c + E.decodeMatrix c *ᵥ u := by
   classical
   have hslot (v : Fin T → ℝ) (a : C) (l : Fin (E.dim a)) :
-      eg v (E.slot ⟨a, l⟩) = v (E.seedIndex a l) := dif_pos (E.seedIndex a l).isLt
+      eg v (E.slot ⟨a, l⟩) = v (E.seed a l) := dif_pos (E.seed a l).isLt
   funext i
   change E.decode c u i = E.decode c 0 i +
     ∑ j : Fin T, (E.decode c (Pi.single j 1) i - E.decode c 0 i) * u j
@@ -107,17 +108,18 @@ theorem decoded_class_law (c : C) (hK : (E.encoded.classCov ρ T c).PosSemidef)
     simpa only [stdG_fin, Function.comp_def, zero_add, Matrix.mulVec_mulVec, shift] using hshift
   exact hlaw.comp hZ
 
-private lemma decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
-    E.decode c u (E.seedIndex c i) =
-      E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * u (E.seedIndex c l) := by
-  let j : Fin T := E.seedIndex c i
+/-- Decoding at a seed coordinate is the class's affine Gaussian read. -/
+theorem decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
+    E.decode c u (E.seed c i) =
+      E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * u (E.seed c l) := by
+  let j : Fin T := E.seed c i
   let readSlot (s : Σ a : C, Fin (E.dim a)) : ℝ :=
     if s.1 = c then E.mean s.1 s.2 + ∑ l, CFC.sqrt (E.cov s.1) s.2 l * eg u (E.slot ⟨s.1, l⟩)
     else 0
   have hi : j.val < D := (E.slot ⟨c, i⟩).isLt
   have hs : E.slot.symm ⟨j.val, hi⟩ = ⟨c, i⟩ := E.slot.symm_apply_apply ⟨c, i⟩
-  have he (l : Fin (E.dim c)) : eg u (E.slot ⟨c, l⟩) = u (E.seedIndex c l) :=
-    dite_eq_left (E.seedIndex c l).isLt
+  have he (l : Fin (E.dim c)) : eg u (E.slot ⟨c, l⟩) = u (E.seed c l) :=
+    dite_eq_left (E.seed c l).isLt
   calc
     E.decode c u j = readSlot (E.slot.symm ⟨j.val, hi⟩) := by
       -- The seed lies in the decoded prefix.
@@ -131,7 +133,8 @@ private lemma decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
         else 0) = _
       simp only [he, eq_self_iff_true, ite_true]
 
-private lemma decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) :
+/-- Decoding commutes with restriction to the prefix read by a program instruction. -/
+theorem decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) :
     E.decode c (fun t => u (Fin.castLE k.isLt.le t)) =
       fun t => E.decode c u (Fin.castLE k.isLt.le t) := by
   -- Every coordinate used by the square root is already present at this instruction.
@@ -143,9 +146,9 @@ private lemma decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T �
 private lemma raw_seed_cov {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded T L p)
     (hρ : ∀ c, 0 < ρ c) (hz : ∀ c, HasLaw (Z c) (IV.ivRow 0 (E.encoded.classCov ρ T c)) H)
     (c : C) (i : Fin (E.dim c)) (j : Fin T) :
-    E.encoded.classCov ρ T c (E.seedIndex c i) j = if E.seedIndex c i = j then 1 else 0 := by
+    E.encoded.classCov ρ T c (E.seed c i) j = if E.seed c i = j then 1 else 0 := by
   let s := E.slot ⟨c, i⟩
-  let a := E.seedIndex c i
+  let a := E.seed c i
   change E.encoded.classCov ρ T c a j = if a = j then 1 else 0
   rw [feedback_class_covariance E.encoded ρ P hρ hz]
   by_cases hij : a = j
@@ -243,13 +246,13 @@ theorem decoded_covariance {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
     rw [E.decode_affine c v]
     exact (add_sub_cancel_left _ _).symm
   have hseed (c : C) (i : Fin (E.dim c)) (j : Fin T) :
-      E.rowCov ρ c (E.seedIndex c i) j = ∑ l, CFC.sqrt (E.cov c) i l * B c j (E.seedIndex c l) := by
+      E.rowCov ρ c (E.seed c i) j = ∑ l, CFC.sqrt (E.cov c) i l * B c j (E.seed c l) := by
     rw [hentry]
     simp only [rowMean, E.decode_seed, Pi.zero_apply, mul_zero, Finset.sum_const_zero,
       add_zero, add_sub_cancel_left]
     apply Finset.sum_congr rfl
     intro l _
-    have hs (b : Fin T) : K c (E.seedIndex c l) b = if E.seedIndex c l = b then 1 else 0 :=
+    have hs (b : Fin T) : K c (E.seed c l) b = if E.seed c l = b then 1 else 0 :=
       E.raw_seed_cov ρ P hρ hz c l b
     simp [Matrix.mul_apply, hs, ite_mul]
   refine ⟨fun c => (hc c).1.mul_mul_conjTranspose_same (B c), ?_, ?_, ?_, ?_, ?_⟩
@@ -263,12 +266,12 @@ theorem decoded_covariance {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
   · intro c j hj
     exact hout c j hj 0
   · intro c i j
-    have hinj : Function.Injective (E.seedIndex c) := by
+    have hinj : Function.Injective (E.seed c) := by
       intro l r he
       -- Cancel padding and the slot equivalence to recover the index in the fixed class.
       have hs : E.slot ⟨c, l⟩ = E.slot ⟨c, r⟩ := Fin.castLE_injective E.prefix_le he
       exact sigma_mk_injective (β := fun a : C => Fin (E.dim a)) (i := c) (E.slot.injective hs)
-    have hBin (l : Fin (E.dim c)) : B c (E.seedIndex c j) (E.seedIndex c l) = CFC.sqrt (E.cov c) j l := by
+    have hBin (l : Fin (E.dim c)) : B c (E.seed c j) (E.seed c l) = CFC.sqrt (E.cov c) j l := by
       simp only [B, decodeMatrix, Matrix.of_apply, rowMean, E.decode_seed, Pi.zero_apply, mul_zero,
         Finset.sum_const_zero, add_zero, add_sub_cancel_left]
       simp [Pi.single_apply, hinj.eq_iff, mul_ite]
@@ -281,9 +284,9 @@ theorem decoded_covariance {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
     rw [hseed]
     apply Finset.sum_eq_zero
     intro l _
-    have hne : E.seedIndex c l ≠ j := by
+    have hne : E.seed c l ≠ j := by
       intro he
-      have hl : (E.seedIndex c l).val < D := (E.slot ⟨c, l⟩).isLt
+      have hl : (E.seed c l).val < D := (E.slot ⟨c, l⟩).isLt
       rw [he] at hl
       exact (Nat.not_lt_of_ge hj) hl
     simp [hBout c j hj, Pi.single_apply, hne, Ne.symm hne]

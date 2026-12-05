@@ -80,6 +80,7 @@ theorem local_feedback_zdot_identification (P : LocalFeedbackPLProgram S T (S.al
     (∀ k : Fin T,
       (∀ h, S.feedbackRow ρ T (S.outputClass k) h k = h k + ∑ i : Fin k, if S.reverse k i then
         ((F).stage ρ k).coefVec F ρ k i * S.feedbackInput ρ (Fin.castLE k.isLt.le i) h else 0) ∧
+      -- Normal equations in both orientations; [P:1424] states forward W only.
       (∀ i : Fin k, S.reverse k i →
         (∫ h, S.feedbackInput ρ (Fin.castLE k.isLt.le i) h * S.feedbackDot ρ k h ∂S.feedbackHats ρ T) =
           (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * S.feedbackInput ρ k h ∂S.feedbackHats ρ T) ∧

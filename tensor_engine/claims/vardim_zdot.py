@@ -20,7 +20,9 @@ LOCAL_FEEDBACK_ZDOT_IDENTIFICATION = Claim(
         "real ratios. The hat covariance is the orientation-adjusted input second moment, the hats are "
         "independent across matrix/orientation classes, each scalar limit is its recursive expectation, and the "
         "aspect-ratio-scaled normal equations determine Ż almost surely, also for singular Grams. When the "
-        "frozen input maps through an instruction are differentiable, Ż is the expected-partial sum of [A:338]."
+        "frozen input maps through an instruction are differentiable, Ż is the expected-partial sum of [A:338]. "
+        "The normal equations are stated for both orientations; TP3's adjunction footnote [P:1424] states them "
+        "for forward W only, so the transposed case is an extension."
     ),
     terms=(),
     lean_identity="""
@@ -64,8 +66,10 @@ CLASS_ZDOT_IDENTIFICATION = Claim(
         "vector has zero correction; the initial block of each class has law N(mean, cov), independent across "
         "classes and of every program hat (ZHat [N:124]), including singular covariances. Program corrections "
         "regress only on opposite-use program inputs, which apply the user's maps to the decoded row. The "
-        "program's hats, scalars and corrections satisfy cdc_plus_zdot_identification's equations; "
-        "cdc_plus_initial_master_as gives convergence to this limit."
+        "program's hats, scalars and corrections satisfy cdc_plus_zdot_identification's equations (normal "
+        "equations in both orientations; [P:1424] states forward W only, the transposed case is an extension); "
+        "cdc_plus_initial_master_as gives convergence to this limit. Three conjuncts are definitional: decode = "
+        "id on program coordinates, X k h = σ_k φ_k(decode …), and reverse k i → D ≤ i."
     ),
     terms=(),
     lean_identity="""
