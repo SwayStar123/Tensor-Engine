@@ -21,7 +21,7 @@ AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("Programs.IV.zdot_witness",)
 
 
 def _poly(f: str) -> str:
@@ -226,7 +226,8 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
                "TP3's symbolic ∂Z^x/∂Ẑ where that is defined (rem:ExpectationPartialDer) is not formalised, and the "
                "symbolic ∂ depends on how the program is written (rem:PartialDer [N:207]). ZDot as printed is "
                "undefined for non-differentiable φ; reading it with a.e. derivatives (not the paper's text) is false "
-               "for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20)."),
+               "for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20). Witness with a live Stein "
+               "term: `Programs.IV.zdot_witness` (v ~ N(0, 1), g⁰ = Wv/√n, g¹ = Wᵀg⁰/√n: E[Z^v Ż^{g¹}] = 1)."),
     terms=(),
     lean_identity=f"""
 {_IV_HYPS} ∀ K : ℕ,

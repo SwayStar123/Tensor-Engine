@@ -7,7 +7,7 @@
    `Measurable.zdot_identification` on that encoding, read back through v = μ + √S ξ_(<d) (`encRow`). -/
 import TensorEngine.Proofs.Programs.Initial.ZDefs
 import TensorEngine.Proofs.Programs.Measurable.Identify
-import TensorEngine.Proofs.TPCor.BorelMaster
+import TensorEngine.Proofs.TPCor.Rows
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped MatrixOrder Matrix
@@ -340,5 +340,45 @@ theorem zdot_identification_iv (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, P
       exact g.1 a ha
     · rw [← hD]
       exact g.1 _ g.2
+
+/-! ### A live Stein term -/
+
+/-- The witness program's φ_k: its last coordinate (x_0 = v, x_1 = g⁰). -/
+abbrev witPhi (k : ℕ) (u : Fin (1 + k) → ℝ) : ℝ := eg u k
+
+-- The witness program's Z, Ẑ and x: v ~ N(0, 1), g⁰ = W v/√n, g¹ = Wᵀg⁰/√n.
+local notation "𝒵" => zRowV (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) witPhi 0 1 2
+local notation "ℋ" => zHatV (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) witPhi 0 1 2
+local notation "𝒳" => xRowV (fun _ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) witPhi 0 1 2
+
+/-- **A live Stein term with an initial vector**: for v ~ N(0, 1), g⁰ = W v/√n, g¹ = Wᵀg⁰/√n the hypotheses
+    of `zdot_identification_iv` hold and E[Z^v Ż^{g¹}] = 1, so Ż^{g¹} ≠ 0. -/
+theorem zdot_witness : (1 : Matrix (Fin 1) (Fin 1) ℝ).PosSemidef ∧ (∀ k, Measurable (witPhi k)) ∧
+    (∀ k, PolyBounded (witPhi k)) ∧
+    ∫ ξ, 𝒵 ξ (Fin.castAdd 2 0) * (𝒵 ξ (Fin.natAdd 1 1) - ℋ (1 + 1) ξ) ∂stdPi (1 + 2) = 1 := by
+  have hm (k : ℕ) : Measurable (witPhi k) := Measurable.measurable_eg _ k
+  have hp (k : ℕ) : PolyBounded (witPhi k) := Measurable.polyBounded_eg k
+  refine ⟨Matrix.PosSemidef.one, hm, hp, ?_⟩
+  obtain ⟨-, -, -, -, -, hcov, -, hk⟩ := zdot_identification_iv (mat := fun _ => (0 : Fin 1))
+    (tr := fun k => decide (k = 1)) (σ := fun _ => 1) (μ := 0) (S := 1) hm hp 2
+  have hx (a : ℕ) (ha : a ≤ 2) (ξ : Fin (1 + 2) → ℝ) : 𝒳 a ξ = 𝒵 ξ ⟨a, by omega⟩ := by
+    rw [xRowV, dite_eq_left ha, one_mul, witPhi, eg_fin _ (by omega)]
+    rfl
+  have hv (ξ : Fin (1 + 2) → ℝ) : 𝒵 ξ (Fin.castAdd 2 0) = ξ (Fin.castAdd 2 0) := by
+    rw [zRowV_castAdd (TPCor.encPhiP_measurable 0 (CFC.sqrt 1) hm) (encPhiP_polyBounded 0 1 hp)]
+    simp [CFC.sqrt_one]
+  have hx0 (ξ : Fin (1 + 2) → ℝ) : 𝒳 0 ξ = ξ (Fin.castAdd 2 0) := (hx 0 (by omega) ξ).trans (hv ξ)
+  have hx1 (ξ : Fin (1 + 2) → ℝ) : 𝒳 1 ξ = ℋ (1 + 0) ξ := by
+    obtain ⟨b, hb⟩ := (hk 0).1
+    rw [hx 1 (by omega), show (⟨1, _⟩ : Fin (1 + 2)) = Fin.natAdd 1 0 from rfl, hb ξ,
+      sum_eq_zero fun t _ => absurd t.1.isLt (by simp), add_zero]
+    rfl
+  calc _ = ∫ ξ, 𝒳 0 ξ * (𝒵 ξ (Fin.natAdd 1 1) - ℋ (1 + 1) ξ) ∂stdPi (1 + 2) := by simp only [hx0, hv]
+    _ = ∫ ξ, ℋ (1 + 0) ξ * 𝒳 1 ξ ∂stdPi (1 + 2) :=
+      (hk 1).2.1 ⟨⟨0, by simp⟩, (cls_eq_opp_iff _ _).2 ⟨rfl, by decide⟩⟩
+    _ = ∫ ξ, 𝒳 0 ξ * 𝒳 0 ξ ∂stdPi (1 + 2) := by
+      simp only [hx1]
+      exact (hcov 0 0).trans (ite_eq_left rfl)
+    _ = 1 := by simp only [hx0, integral_coord_mul, ite_true]
 
 end TensorEngine.Programs.IV

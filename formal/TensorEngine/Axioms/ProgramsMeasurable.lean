@@ -16,5 +16,6 @@ namespace TensorEngine
 #print axioms zdot_ae_derivative_counterexample_identity_holds
 #print axioms netsor_controlled_gaussian_limit_identity_holds
 #print axioms netsor_bplike_gaussian_limit_identity_holds
+#print axioms Programs.IV.zdot_witness
 
 end TensorEngine

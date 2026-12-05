@@ -6,6 +6,7 @@
    (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
+import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
 
 namespace TensorEngine
