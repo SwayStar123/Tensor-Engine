@@ -189,6 +189,9 @@ BRIDGES = {
 # the conditional claims demoted only by their own regime over a count: Lean-credited on a derivation no read of
 # which grew that count (`verification.credited`)
 PER_RAY = (
+    'contract_backward_keys',
+    'contract_backward_queries',
+    'linear_backward_aligned',
 )
 # the claims a train's Lean run found total (`formalization_map.total_claims`), with their statements' key
 TOTAL = {
