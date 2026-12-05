@@ -2292,3 +2292,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **R3 G5a (task 136).** Borel limits as stated: TP1 / TP2 N(μ, Σ) (`netsor_controlled_gaussian_limit`,
   `netsor_bplike_gaussian_limit`), TP3's Z without 𝒱 (`netsor_measurable_zdot_identification`, `_master_tp3`); tp3 9a#20.
+- **TP3 with initial vectors (task 136, G5a, 2026-12-05).** `netsor_measurable_master_tp3` and `netsor_measurable_zdot_identification` now cover Gaussian initial vectors (ZInit) for Borel φ; TP3's row is COVERED. IdentifyAdjoint's four Gram lemmas are one `gram_normal`.
