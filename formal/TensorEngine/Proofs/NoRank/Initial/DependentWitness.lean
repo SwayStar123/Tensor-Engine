@@ -13,9 +13,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.NoRank.Initial
 
-/-- **Setup 7.2 needs independent initial vectors.** One transposed use g = Wᵀ v/√n of a square matrix W read on an
-    initial vector v = W 1/√n: v has the iid N(0, 1) rows Setup 7.2 asks for, but the average of g tends to 1 in
-    probability while Def 7.3's limit is 0. -/
+/-- **Setup 7.2 needs independent initial vectors** (claim `master_initial_dependent_witness`). -/
 theorem master_initial_dependent_witness :
     let P : Program 1 1 0 :=
       { mat := fun _ => some 0, tr := fun _ => true, σ := fun _ => 1, φ := fun k _ u => u (Fin.castAdd k 0),
@@ -63,8 +61,10 @@ theorem master_initial_dependent_witness :
     have hz' : ∀ ξ, P.limitRow 0 1 1 Fin.elim0 ξ (Fin.natAdd 1 0) = ∑ s, L 0 s * ξ s := fun ξ => by
       simpa using hz ξ
     simp only [hz']
-    rw [integral_finsetSum _ fun s _ => (integrable_stdPi_of_growth
-      (pseudoLipschitz_coord s).continuous.aestronglyMeasurable fun ξ => (pseudoLipschitz_coord s).growth ξ).const_mul _]
+    have hi : ∀ s, Integrable (fun ξ : Fin (1 + 1) → ℝ => ξ s) (stdPi (1 + 1)) := fun s =>
+      integrable_stdPi_of_growth (pseudoLipschitz_coord s).continuous.aestronglyMeasurable
+        (pseudoLipschitz_coord s).growth
+    rw [integral_finsetSum _ fun s _ => (hi s).const_mul _]
     simp [integral_const_mul, integral_coord]
   · intro ε hε
     have hf : Limits.PseudoLipschitz (fun e : Fin 1 → ℝ => e 0 * e 0) _ _ :=

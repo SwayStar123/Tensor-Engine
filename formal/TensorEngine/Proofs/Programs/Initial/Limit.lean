@@ -248,7 +248,8 @@ theorem momLimV_top (K : ℕ) :
       = ∫ ξ, ψ K (fun j : Fin K => momLimV mat tr σ φ ψ μ A K j) (zV mat tr σ φ ψ μ A K ξ) ∂(stdPi (d + K)) := by
   rw [momLimV]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-  refine (encPsi_add (ψ := ψ) μ A K _ _).trans (congrArg (fun m => ψ K m (zV mat tr σ φ ψ μ A K ξ)) (funext fun j => ?_))
+  refine (encPsi_add (ψ := ψ) μ A K _ _).trans
+    (congrArg (fun m => ψ K m (zV mat tr σ φ ψ μ A K ξ)) (funext fun j => ?_))
   rw [eg, dif_pos (by omega)]
   exact GenX.momStar_eq _ _ _ _ _ (by omega)
 

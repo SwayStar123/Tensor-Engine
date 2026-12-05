@@ -1,7 +1,9 @@
 /- The limit of the master theorems with initial vectors and initial scalars (`Program.limitRow`, `Program.starMoment`)
    is TP4 Def 7.3's Z and θ̊. Route: the encoding's inputs are truncated after the horizon (jointly pseudo-Lipschitz),
    `GenX.zdot_identification` applies at horizon d + K, and the fresh classes of the initial vectors are never an
-   instruction's class or its opposite, so its sums over Fin (d + k) reindex to Fin k. -/
+   instruction's class or its opposite, so its sums over Fin (d + k) reindex to Fin k. ZDot: every solution of
+   Remark F.2's normal equations, and every differentiable pseudo-Lipschitz unwinding x̃^k = Φ(Z^v, Ẑ_(<k)), gives Z;
+   one exists for differentiable inputs (a generalised inverse of A recovers ξ_(<d) from Z^v up to ker A). -/
 import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
@@ -63,7 +65,8 @@ lemma cls_enc_fresh {s : ℕ} (hs : s < d) : 2 * M ≤ (cls (encMat mat d) (encT
   omega
 
 lemma cls_enc_iff {i k : ℕ} :
-    cls (encMat mat d) (encTr tr d) (d + i) = cls (encMat mat d) (encTr tr d) (d + k) ↔ cls mat tr i = cls mat tr k := by
+    cls (encMat mat d) (encTr tr d) (d + i) = cls (encMat mat d) (encTr tr d) (d + k)
+      ↔ cls mat tr i = cls mat tr k := by
   rw [Fin.ext_iff, Fin.ext_iff, cls_enc_add, cls_enc_add]
 
 lemma cls_opp_enc_iff {i k : ℕ} :
@@ -186,7 +189,8 @@ lemma zG_truncV_natAdd {k : ℕ} (hk : k < K) (ξ : Fin (d + K) → ℝ) :
           (d + K)) ξ ⟨d + k, by omega⟩
       = zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) := by
   rw [← zV_truncV mat tr σ φ ψ μ A K]
-  simp only [zV, encRow, Fin.val_natAdd, show ¬ d + k < d by omega, ↓reduceDIte, eg, dif_pos (show d + k < d + K by omega)]
+  simp only [zV, encRow, Fin.val_natAdd, show ¬ d + k < d by omega, ↓reduceDIte, eg,
+    dif_pos (show d + k < d + K by omega)]
 
 /-- The Gaussian part of a fresh instruction l < d is the Gaussian coordinate ξ_l. -/
 lemma zHat_fresh {l : ℕ} (hl : l < d) (ξ : Fin (d + K) → ℝ) :
@@ -248,7 +252,8 @@ lemma differentiable_encRow (k : ℕ) : Differentiable ℝ fun e : Fin (d + k) �
   unfold encRow
   by_cases hc : (c : ℕ) < d
   · simp only [dif_pos hc]
-    exact (differentiable_const _).add (Differentiable.fun_sum fun l _ => (differentiable_const _).mul (differentiable_eg l))
+    exact (differentiable_const _).add
+      (Differentiable.fun_sum fun l _ => (differentiable_const _).mul (differentiable_eg l))
   · simp only [dif_neg hc]
     exact differentiable_eg c
 
@@ -394,8 +399,7 @@ theorem zdotV_normal_exists (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K
     (jointPL_encPhi μ A hφ) (show d + k < d + K by omega)
   exact ⟨fun t => a (d + t), (normalEq_enc mat tr σ ψ μ A K hk a).1 ha⟩
 
-/-- **ZDot (Remark F.2).** Every solution a of the normal equations gives Z_(d+k) = Ẑ_k + Σ_(t<k, opposite) a_t x̃^t
-    at every row. -/
+/-- **ZDot (Remark F.2).** A normal-equation solution a gives Z_(d+k) = Ẑ_k + Σ_(t<k, opposite) a_t x̃^t. -/
 theorem zV_dot (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (a : ℕ → ℝ) (ha : NormalEq mat tr σ φ ψ μ A K k a)
     (ξ : Fin (d + K) → ℝ) :
     zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) = zHatV mat tr σ φ ψ μ A K k ξ
@@ -403,7 +407,8 @@ theorem zV_dot (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (a : ℕ �
   have hU := ((GenX.zdot_identification (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ A ψ)
     (jointPL_encPhi μ A hφ) (d + K)).2.2 (d + k) (by omega)).2.2.1
   have h := hU (fun t => a (t - d))
-    ((normalEq_enc (φ := φ) mat tr σ ψ μ A K hk fun t => a (t - d)).2 (by simpa only [Nat.add_sub_cancel_left] using ha)) ξ
+    ((normalEq_enc (φ := φ) mat tr σ ψ μ A K hk fun t => a (t - d)).2
+      (by simpa only [Nat.add_sub_cancel_left] using ha)) ξ
   rw [zG_truncV_natAdd mat tr σ φ ψ μ A K hk, sum_enc_opp] at h
   rw [h]
   congr 1
@@ -434,8 +439,7 @@ lemma zHat_unwind_row {k : ℕ} (η : Fin (d + K) → ℝ) :
   rw [zV_init]
   simp only [Pi.add_apply, Matrix.mulVec, dotProduct]
 
-/-- **ZDot (eqn:Zdot).** Every differentiable pseudo-Lipschitz unwinding x̃^k = Φ(Z^v, Ẑ_(<k)) gives
-    Z_(d+k) = Ẑ_k + Σ_(t<k, opposite) E[∂Φ/∂Ẑ_t] x̃^t. -/
+/-- **ZDot (eqn:Zdot).** An unwinding x̃^k = Φ(Z^v, Ẑ_(<k)) gives Z_(d+k) = Ẑ_k + Σ_(t<k, opp.) E[∂_t Φ] x̃^t. -/
 theorem zV_unwind (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (Φ : (Fin (d + k) → ℝ) → ℝ)
     (hd : Differentiable ℝ Φ) (hpl : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p)
     (hΦ : ∀ ξ, xV mat tr σ φ ψ μ A K k ξ = Φ (Fin.append (fun i : Fin d => zV mat tr σ φ ψ μ A K ξ (Fin.castAdd K i))
@@ -461,8 +465,7 @@ theorem zV_unwind (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (Φ : (F
   dsimp only
   rw [fderiv_encRow μ A hd, zHat_unwind_row]
 
-/-- **Unwinding exists** for inputs differentiable in the row: x̃^k = Φ(Z^v, Ẑ_(<k)) with Φ differentiable and
-    pseudo-Lipschitz (a generalised inverse of A recovers ξ_(<d) from Z^v up to the kernel of A, which Z ignores). -/
+/-- **Unwinding exists** for inputs differentiable in the row: Φ differentiable and pseudo-Lipschitz. -/
 theorem zV_unwind_exists (hφ : JointPLV (truncV φ K)) (hdiff : ∀ k < K, ∀ m, Differentiable ℝ (φ k m)) {k : ℕ}
     (hk : k < K) :
     ∃ Φ : (Fin (d + k) → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p) ∧
@@ -612,11 +615,7 @@ private lemma joint_comp {a b m : ℕ} {f : (Fin a → ℝ) → (Fin b → ℝ) 
     · simpa only [GenX.Plx, Fin.append_right] using hU i
   simpa only [stacked, Fin.append_left, Fin.append_right] using hc.pl_at
 
-/-- **The limit of the master theorems is TP4 Def 7.3's Z and θ̊** (initial vectors and initial scalars). At the
-    scalar limit c, Z = `P.limitRow μ S K c` on ξ ~ N(0, I_(d+K)), θ̊ = `P.starMoment μ S K c`, x̃^k the limit input:
-    the readout limits are E h(c, θ̊; Z) and θ̊_b (ZNonlin⁺); ZInit; ZMoment; and there is a Gaussian family
-    Ẑ_k = Σ_s L_ks ξ_s satisfying ZHat from which Z arises by ZDot (normal equations of Remark F.2, eqn:Zdot for every
-    differentiable unwinding, one of which exists for differentiable inputs); a matrix-free slot is 0. -/
+/-- **The master theorems' limit is TP4 Def 7.3's Z and θ̊** (claim `master_initial_identification`). -/
 theorem master_initial_identification (P : Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
     (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤ K, Joint (P.ψ b) ∨ ParameterOnly (P.ψ b)) (c : Fin r → ℝ) :
     let Z := P.limitRow μ S K c
