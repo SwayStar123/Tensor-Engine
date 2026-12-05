@@ -54,13 +54,13 @@ local notation "𝒄" => cls (encMat mat d) (encTr tr d)
 
 variable (mat tr) in
 /-- Two fresh instructions share a class only if they are equal. -/
-lemma cls_enc_fresh {s t : ℕ} (hs : s < d) (ht : t < d)
-    (h : 𝒄 s = 𝒄 t) : s = t := by
+lemma cls_enc_fresh {s t : ℕ} (hs : s < d) (ht : t < d) (h : 𝒄 s = 𝒄 t) : s = t := by
   have h1 := ((cls_eq_iff _ _).1 h).1
   rw [encMat_lt mat hs, encMat_lt mat ht] at h1
   simpa [Fin.ext_iff] using h1
 
 variable (mat tr) in
+/-- G-vars share a class in the encoding exactly when they do in the program. -/
 lemma cls_enc_add_iff (s t : ℕ) :
     𝒄 (d + s) = 𝒄 (d + t) ↔ cls mat tr s = cls mat tr t := by
   rw [cls_eq_iff, cls_eq_iff]
@@ -68,6 +68,7 @@ lemma cls_enc_add_iff (s t : ℕ) :
     Fin.castAdd_inj]
 
 variable (mat tr) in
+/-- The encoding's opposite class of G-var k holds exactly the G-vars of k's opposite class. -/
 lemma cls_enc_opp_iff {s k : ℕ} : 𝒄 s = oppClass (encMat mat d) (encTr tr d) (d + k) ↔
     d ≤ s ∧ cls mat tr (s - d) = oppClass mat tr k := by
   rw [cls_eq_opp_iff, cls_eq_opp_iff, encMat_ge mat (Nat.le_add_right d k), encTr_ge tr (Nat.le_add_right d k),
@@ -95,7 +96,7 @@ lemma cls_enc_castLE_iff (c : ℕ) (w : Fin (2 * M)) :
 
 variable (mat tr) in
 /-- The earlier opposite-class uses of G-var k are those of the encoded instruction d + k. -/
-def oppEquiv (k : ℕ) : oppIdx mat tr k ≃ Measurable.oppIdx (encMat mat d) (encTr tr d) (d + k) where
+def oppEquiv (k : ℕ) : oppIdx mat tr k ≃ oppIdx (encMat mat d) (encTr tr d) (d + k) where
   toFun t := ⟨⟨d + t.1, by have := t.1.isLt; omega⟩,
     (cls_enc_opp_iff mat tr).2 ⟨Nat.le_add_right d _, by simpa only [Nat.add_sub_cancel_left] using t.2⟩⟩
   invFun t := ⟨⟨t.1 - d, by have := ((cls_enc_opp_iff mat tr).1 t.2).1; have := t.1.isLt; omega⟩,
@@ -105,7 +106,7 @@ def oppEquiv (k : ℕ) : oppIdx mat tr k ≃ Measurable.oppIdx (encMat mat d) (e
 
 /-! ### The encoding's limit row read back -/
 
-/-- The encoding's nonlinearities are Borel and polynomially bounded (only the gates of `RowProgram.ofIV` are read). -/
+/-- The encoding's nonlinearities are Borel and polynomially bounded (read off any `RowProgram.ofIV` with φ, μ, S). -/
 lemma enc_hyps (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, PolyBounded (φ k)) :
     (∀ j, Measurable (encPhiP μ (CFC.sqrt S) φ j)) ∧ ∀ j, PolyBounded (encPhiP μ (CFC.sqrt S) φ j) :=
   let P := TPCor.RowProgram.ofIV (fun _ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ hφm μ S hS
