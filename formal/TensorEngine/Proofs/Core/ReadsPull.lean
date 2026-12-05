@@ -891,6 +891,31 @@ theorem positions_onto (C : Cmp Id) (extent outExtent : Span) (parts : List Span
   refine ⟨p, hout.lower _ ⟨hp, ?_⟩, hpq⟩
   simp [hm, hmissing]
 
+/-- For cofinite reads, `proven` turns the conditional existence flag into
+    a genuine read witness. Listed reads keep their existing witness law. -/
+theorem proven_positions (C : Cmp Id) (least : Option CExpr) {r : Flat} {n : Nat} {ps : Set Nat}
+    (hCmp : ∀ c, C.atLeast (least.getD (.const 1)) c = true → c ≤ (n : Int))
+    (hu : ∀ q ∈ ps, r.Possible n q) (hl : ∀ q, r.Certain n q → q ∈ ps)
+    (he : r.must.isSome → r.anyRead = true → r.unread = false → ps.Nonempty) :
+    PosCovers (proven C r least) n ps := by
+  cases hm : r.must with
+  | none =>
+    have hp : ∀ q, (proven C r least).Possible n q ↔ r.Possible n q := by
+      intro q
+      cases ha : r.anyRead <;> simp only [proven, hm, ha, bind, pure]
+      split <;> rfl
+    have hc : ∀ q, (proven C r least).Certain n q ↔ r.Certain n q := by
+      intro q
+      cases ha : r.anyRead <;> simp only [proven, hm, ha, bind, pure]
+      split <;> simp [Flat.Certain, hm]
+    refine ⟨fun q hq => (hp q).mpr (hu q hq), fun q hq => hl q ((hc q).mp hq), ?_⟩
+    intro ha _
+    obtain ⟨q, hq⟩ := proven_has_certain C least hCmp hm ha
+    exact ⟨q, hl q ((hc q).mp hq)⟩
+  | some ks =>
+    simp only [proven, hm, pure]
+    exact ⟨hu, hl, he (by simp [hm])⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
