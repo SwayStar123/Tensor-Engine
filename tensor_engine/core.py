@@ -172,14 +172,16 @@ def _ray(answer: str) -> tuple | None:
 _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 
-@_exact                     # representations hashed as raw values, also inside swept blocks
 @lru_cache(maxsize=1 << 16)
-def _answer(op: str, fx, fy):
+def _cached_answer(op: str, fx, fy):
     """The core's answer to ``op`` on two scales' groups, read (`_READ`); a refusal raises and is not cached."""
     status, _, answer = request(f"{op} {encode(fx)} {encode(fy)}").partition(" ")
     if status != "ok":
         raise CoreError(f"{op}: {answer}")
     return _READ[op](answer)
+
+
+_answer = _exact(_cached_answer)        # representations hashed as raw values, also inside swept blocks
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
