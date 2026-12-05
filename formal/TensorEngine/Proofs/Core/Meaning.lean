@@ -34,22 +34,22 @@ theorem exceeds_of_le_false (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g
 
 /-- A sum is at most the max of its terms' scales. -/
 theorem AtMost.add (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
-    AtMost A (φ + ψ) (max f g) := by
+    AtMost A (φ + ψ) (Scale.max f g) := by
   sorry
 
 /-- A sum of positive functions is at least the max of its terms' scales. -/
 theorem AtLeast.add (hf : f.wf = true) (hg : g.wf = true) (hφ0 : ∀ N, 0 < φ N) (hψ0 : ∀ N, 0 < ψ N)
-    (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) : AtLeast A (φ + ψ) (max f g) := by
+    (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) : AtLeast A (φ + ψ) (Scale.max f g) := by
   sorry
 
 /-- A product is at most the sum of its factors' scales. -/
 theorem AtMost.mul (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
-    AtMost A (φ * ψ) (add f g) := by
+    AtMost A (φ * ψ) (Scale.add f g) := by
   sorry
 
 /-- A product is at least the sum of its factors' scales. -/
 theorem AtLeast.mul (hf : f.wf = true) (hg : g.wf = true) (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) :
-    AtLeast A (φ * ψ) (add f g) := by
+    AtLeast A (φ * ψ) (Scale.add f g) := by
   sorry
 
 end TensorEngine.Core.Scale
