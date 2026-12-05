@@ -886,9 +886,10 @@ def _unlocated(positions) -> str | None:
 
 WIDE = Mono.of(width=1)
 FINITE_WIDTH = {"tensor_engine.coefficient_interval:render": guards(_strict_routed_lr, (1,), [(2,)],
-                                                                   OpenBranchConstants)
+                                                                   OpenBranchConstants),
                 # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
-                + guards(_decay_off_its_lr, (Fraction(-1),), [(None,)], OpenBranchConstants),
+                "tensor_engine.coefficient_interval:_rendered": guards(_decay_off_its_lr, (Fraction(-1),), [(None,)],
+                                                                      OpenBranchConstants),
                 # fault: positions moving with no executed size, held but not cancelling, or falling to one with
                 # members held (n q vanishes at one build only); clean: all known
                 "tensor_engine.coefficient_interval:_moves": guards(
