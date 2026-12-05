@@ -167,7 +167,7 @@ def _attention():
 
 def _fresh():
     """`_attention`'s derivation with an empty memo, so a patched reading is read again."""
-    return replace(_attention(), orders_memo={})
+    return replace(_attention())
 
 
 @pytest.mark.parametrize("patched, reason", (("step_one_orders", "step-1 gradients are not derived"),

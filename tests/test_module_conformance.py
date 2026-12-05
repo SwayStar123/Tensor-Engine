@@ -70,7 +70,7 @@ EXAMPLE = lambda model: (torch.randn(8, 16),)  # noqa: E731
 @pytest.fixture(scope="module")
 def mlp_case():
     traced = trace(BiaslessMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -87,7 +87,7 @@ def gpt_case():
         return model
 
     traced = trace(build, GPT_EXAMPLE, None, {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return build, traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -159,7 +159,7 @@ class AuxiliaryObjective(nn.Module):
 
 def test_module_conformance_trains_objective_marked_outputs():
     traced = trace(AuxiliaryObjective, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(AuxiliaryObjective, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 seeds=1)["width"]
     assert expected_quantities(traced.graph) <= measured(checks)
@@ -293,7 +293,7 @@ def test_the_matmul_reference_equals_the_fused_op_and_broadcasts_its_second_oper
 
 def _conformance(cls, example, axes, **options):
     traced = trace(cls, example, (16, 32), axes)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, module_conformance(cls, example, traced, derivation, parameterize(derivation, ADAM), ADAM, **options)
 
 
@@ -673,7 +673,7 @@ def test_a_fused_sdpa_with_dropout_keeps_its_internals_unobservable():
     # compares the engine's graph with the module's outputs, and cannot replay the fused op's random draws
     traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     assert traced.internal_nodes == {}
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
         module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
@@ -708,7 +708,7 @@ def _wrong_reference_on_check(monkeypatch, wrong, index):
 @pytest.fixture(scope="module")
 def sdpa_case():
     traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -877,7 +877,7 @@ def _projection_values(cls, name):
         return model
 
     traced = trace(lambda width: made(width, False), SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     values, *_ = _module_measure(lambda width: made(width, True), SDPA_EXAMPLE, traced, derivation,
                                  parameterize(derivation, ADAM), ADAM, "width", (1, 2, 4), base_lr=1e-3,
                                  base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu",
@@ -922,7 +922,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     shifted = "cos_shift"
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     values, *_ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
@@ -1030,7 +1030,7 @@ def held_passes(draws, rules, ratios=3) -> list:
 def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measured_step(monkeypatch):
     example = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
     traced = trace(TopKAttention, example, (16, 32), {"x": "BTF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     draws = []
     mask = HeldSelection.mask
 
@@ -1278,7 +1278,7 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
             return multiplier(super().forward(x), "branch")
 
     traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
@@ -1333,7 +1333,7 @@ def test_keyword_width_build_convention_is_preserved():
         return BiaslessMLP(width)
 
     traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"width": (16, 32)})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 seeds=1, device="cpu")
     assert checks["width"]
@@ -1356,7 +1356,7 @@ def test_keyword_module_conformance_keeps_non_build_scale_axes_fixed():
         return original_ratios(scale, required)
 
     traced.ratios = MethodType(record_ratios, traced)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(build, EXAMPLE, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=1)
 
@@ -1369,7 +1369,7 @@ def test_keyword_module_conformance_keeps_non_build_scale_axes_fixed():
 
 def test_user_module_conformance_handles_dropout_with_eval_probes():
     traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS, steps=2)
     assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
@@ -1388,7 +1388,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=READOUT)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(GroupedConv, example, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(17))   # 17 needed at 12
     assert expected_quantities(traced.graph) <= measured(checks["width"])     # (the depthwise kernel's damped row)
@@ -1448,7 +1448,7 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
@@ -1470,10 +1470,9 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     marked = partial(ReluStack, block=MarkedReluBlock)
     axes = {"width": (8, 16), "depth": (1, 2)}
     traced = trace(marked, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY)
-    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes,
-                                      objective=CROSS_ENTROPY).graph),
-                       ADAM)
-    derivation = derive(traced.graph, init_independent_of=("depth",))
+    plain = parameterize(derive_for(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes,
+                                          objective=CROSS_ENTROPY).graph, ADAM), ADAM)
+    derivation = derive_for(traced.graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     factor, proj = derivation.factors["branch"], rules["blocks.0.proj.weight"]
     assert "depth" in factor.axes
@@ -1510,7 +1509,7 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
 
 def test_user_module_conformance_executes_rounded_integer_widths():
     traced = trace(BiaslessMLP, EXAMPLE, (7, 14), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     built = []
 
     def build(width):
@@ -1550,7 +1549,7 @@ PRENORM_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].up.in_feature
 def _prenorm_case():
     traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -1558,7 +1557,8 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(10))    # a gain's damped row
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(15))
+    # the gain's damped row: run at 13 seeds, the power rule asked for 15 on seed sets 0 and 1000, 14 on 2000
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1587,11 +1587,11 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=READOUT)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
-    derivation = derive(traced.graph)
-    # 13 seeds needed: the first-step update and own rows add tests, so each test's share of the level shrinks and its
-    # margin grows; at 12 the input layer's gradient check is underpowered
+    derivation = derive_for(traced.graph, ADAM)
+    # the power rule's need at 17 seeds: layer 0's damped gain and up rows (eps sized on the smallest layer's), 19 / 18
+    # on seed set 0, 33 / 23 and 31 / 25 on held-out sets 1000 and 2000: the largest
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(33))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1658,7 +1658,7 @@ class WindowAndTopKAttention(nn.Module):
 def test_module_conformance_measures_the_change_of_window_and_top_k_masked_scores():
     example = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
     traced = trace(WindowAndTopKAttention, example, (16, 32), {"x": "BTF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(WindowAndTopKAttention, example, traced, derivation, parameterize(derivation, ADAM),
                                 ADAM, seeds=MODULE_SEEDS)
     masked = {op.output.name for op in traced.graph.ops if op.kind == "keymask"}
@@ -1755,7 +1755,7 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
     monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
     monkeypatch.setattr(validate, "_corresponds", spy)
     traced = trace(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     data, _, unchecked, signal, _ = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
                                                  ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
@@ -1797,7 +1797,7 @@ def test_an_op_returning_its_input_has_its_own_gradient_measured_not_its_inputs(
     measured L^0 against the branch's derived L^-1."""
     example = lambda model: (torch.randn(2, 4, model.head.in_features),)  # noqa: E731
     traced = trace(LayerScaleDropoutStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(LayerScaleDropoutStack, example, traced, derivation, parameterize(derivation, ADAM),
                                 ADAM, ratios={"depth": (2, 4, 8)}, seeds=MODULE_SEEDS)
     dropped = {op.output.name for op in traced.graph.ops if op.kind == "dropout"}

@@ -33,6 +33,8 @@ SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_st
                "19 of input 0")
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
+    # the feed-forward's first projection: only an upper bound reaches its gradient (#484), its eps read from it
+    ("one_sided", tuple(f"model.transformer_blocks.0.ff.net.0.proj.{s}" for s in ("bias", "weight"))),
     # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
     # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
@@ -142,11 +144,17 @@ def sigmoid_routed(attention: tuple) -> list:
             *(f"self_attn.{p}.weight" for p in attention))))))), ROUTE_PLACEMENT]
 
 
-GLM_FINDINGS = sigmoid_routed(tuple(f"{p}_proj" for p in "koqv"))
+GLM_ATTENTION = tuple(f"{p}_proj" for p in "koqv")
+GLM_FINDINGS = sigmoid_routed(GLM_ATTENTION)
+# GLM-4-MoE's dense parameters: the shared expert's, no q / k norms
+GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
+    MOE_LAYER + p for p in ("input_layernorm.weight", "post_attention_layernorm.weight", *(
+        f"mlp.shared_experts.{q}_proj.weight" for q in ("down", "gate", "up")), *(
+        f"self_attn.{q}.weight" for q in GLM_ATTENTION))))))
 # sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
 SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *GLM_FINDINGS[2:],
-                   *undetermined(DENSE, (*EXPERTS, ROUTER))]
+                   *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],

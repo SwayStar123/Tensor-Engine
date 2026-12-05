@@ -25,7 +25,7 @@ from scipy.sparse import diags, identity
 from scipy.sparse.linalg import splu
 from scipy.stats import norm
 
-from experiments.fuzz.quadratic import Condition, Quadratic, Rendered, layout, path, render, variable
+from experiments.fuzz.quadratic import Condition, Quadratic, Rendered, on_seeds, path, render, variable
 from tensor_engine.calculus import Chain
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -105,7 +105,7 @@ def _sign_of_ema(rendered: Rendered, quad: Quadratic) -> None:
     expected = torch.randn((1, *quad.shape), generator=generator, dtype=torch.float64)
     p = expected.clone().requires_grad_(True)
     group = rendered.group
-    optimizer = EngineOptimizer([{**group, "params": [p], **layout(group["transform"].entrywise, quad, 1)}])
+    optimizer = EngineOptimizer([on_seeds(group, p, group["transform"].entrywise, quad, 1)])
     m = torch.zeros_like(expected)
     for _ in range(3):
         p.grad = torch.randn(expected.shape, generator=generator, dtype=torch.float64)

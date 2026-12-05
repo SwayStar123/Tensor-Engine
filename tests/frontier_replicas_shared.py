@@ -50,12 +50,13 @@ from tensor_engine.assumptions import Checked, NotDerived
 from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import upstream_ops, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
-from experiments.models.frontier import REDUCED, REPLICAS
+from experiments.models.frontier import REDUCED, REPLICAS, loaded_buffers
 from tests.cached import cache, copied, single
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, MOE_ISSUES, Issue
@@ -72,7 +73,7 @@ def traced(model, tier):
     rep = registry(tier)[model]
     torch.manual_seed(0)
     return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                 axes=rep.trace_axes)
+                 axes=rep.trace_axes, objective=CROSS_ENTROPY)        # the replicas' language-model loss
 
 
 @single
@@ -99,17 +100,6 @@ def module_names(model, tier):
     """The engine names of the replica module's parameters."""
     rep, t = registry(tier)[model], traced(model, tier)
     return frozenset(t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters())
-
-
-def _loaded_buffers(t, net) -> dict:
-    """The module buffers ``t``'s graph loads, as `liveness.executed` takes them: the replica ``net``'s own, each equal
-    across its layers."""
-    loaded = {op.attrs["buffer"] for op in t.graph.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
-    held = {}
-    for name, value in net.named_buffers():
-        if t.engine_name(name) in loaded:
-            assert torch.equal(held.setdefault(t.engine_name(name), value), value)
-    return {name: (value, tuple(value.shape)) for name, value in held.items()}
 
 
 def _layer_kinds(params):
@@ -187,6 +177,9 @@ ROUTER_DEGENERATE |= {(model, "dual") for model, optimizer in ROUTER_DEGENERATE 
 
 _ROUTER_RAY = "experts=1, width=1"
 _ROUTER_SCALE = "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))"
+# every case's selecting routes read their margin at the router's logits (`route.SELECTION_BIAS`), whose init falls
+# below their trained scale as the width grows: a diagnostic (`primitives.base.margin_reads`)
+_MARGIN_RAY = "width=1"
 
 # The degenerate reads of each case, in issue order: (kind, op, input, ray, read scale): the routers' scores under
 # orthogonalised updates (`ROUTER_DEGENERATE`). mHC's Sinkhorn reads are unknown, not vanishing (findings 2026-10-16).
@@ -331,7 +324,9 @@ def define_tests(namespace):
                        key=lambda row: order[row[1]])
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
-        assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
+        margins = [(route.output.name, logits, _MARGIN_RAY) for route, _, logits in router_reads(t.graph)
+                   if not route.attrs["selects_all"]]
+        assert vanishing == sorted([(op, tensor, ray) for _, op, tensor, ray, _ in known] + margins)
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
         # one refusal per route with an unsplit update upstream of its scores, naming exactly those parameters
         assert [set(i.params) for i in refused] == unsplit_score_params(d)
@@ -429,7 +424,7 @@ def define_tests(namespace):
         t, rep = traced(model, replica_tier), registry(replica_tier)[model]
         torch.manual_seed(0)
         net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
-        engine, inputs = executed(t.graph, t.base_sizes, depth=1, buffers=_loaded_buffers(t, net))
+        engine, inputs = executed(t.graph, t.base_sizes, depth=1, buffers=loaded_buffers(t, net))
         live = liveness(engine, inputs=inputs, roots={t.graph.return_inputs[0].name: True})
         with torch.no_grad():
             for p in net.parameters():
@@ -450,7 +445,7 @@ def define_tests(namespace):
         assert len(t.graph.loss_inputs) > len(t.graph.return_inputs)        # the indexers' objectives
         rep = registry(replica_tier)[model]
         net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
-        engine, inputs = executed(t.graph, t.base_sizes, depth=2, buffers=_loaded_buffers(t, net))
+        engine, inputs = executed(t.graph, t.base_sizes, depth=2, buffers=loaded_buffers(t, net))
         assert sorted(liveness(engine, inputs=inputs).dead) == []
 
     def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix, replica_tier):

@@ -52,7 +52,7 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     d = graph.dim("d")
     output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
     op = output.producer
-    op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+    op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square(), value_changing=True)
     graph.loss(output, CROSS_ENTROPY)
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
