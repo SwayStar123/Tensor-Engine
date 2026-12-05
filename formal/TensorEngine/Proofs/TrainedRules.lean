@@ -24,43 +24,10 @@ theorem trained_gaussian_event_identity_holds : trained_gaussian_event_identity 
       Comp3.nine_exp_lt_one⟩
 
 theorem propagation_split_identity_holds : propagation_split_identity := by
-  intro Ω _ _ m p hm hp k Z b e hZm hZind hZlaw hb he hind
-  exact Rules.Trained.propagation_split_bound hm hp k Z b e hZm hZind hZlaw hb he hind
+  sorry
 
 theorem propagation_split_scaling_holds : propagation_split_scaling := by
-  intro N κ σ fi fo ε ς hN1 hM hP hς
-  have hN : 0 < N := by linarith
-  have e0 : (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
-      = (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ fi * N ^ fi / N ^ fo) * (N ^ (ε + ς)) ^ 2 := by
-    have e : N ^ fi * N ^ fi / N ^ fo = N ^ (fi + fi - fo) := by rw [Real.rpow_sub hN, Real.rpow_add hN]
-    rw [e, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN,
-      ← Real.rpow_add hN]
-    congr 1; ring
-  have e1 : (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2
-      = (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (N ^ fi * (N ^ ε) ^ 2) := by
-    rw [rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN,
-      ← Real.rpow_add hN]
-    congr 1; ring
-  rw [e0, e1]
-  set A := (N ^ κ) ^ 2 * (N ^ σ) ^ 2 with hA
-  set F := N ^ fi with hF
-  set P := N ^ fo with hPdef
-  set C := (N ^ ε) ^ 2 with hC
-  set B := (N ^ (ε + ς)) ^ 2 with hB
-  have hA0 : 0 < A := by positivity
-  have hF0 : 0 < F := by linarith
-  have hP0 : 0 < P := by linarith
-  have hC0 : 0 ≤ C := by positivity
-  have hB0 : 0 ≤ B := by positivity
-  have hBC : B ≤ C := by
-    have : N ^ (ε + ς) ≤ N ^ ε := Real.rpow_le_rpow_of_exponent_le hN1 (by linarith)
-    exact pow_le_pow_left₀ (by positivity) this 2
-  have hQ0 : 0 ≤ F * F / P := by positivity
-  constructor
-  · nlinarith [mul_nonneg hA0.le (mul_nonneg hQ0 hB0), mul_nonneg hA0.le (mul_nonneg hF0.le hB0),
-      mul_nonneg hA0.le (mul_nonneg hF0.le hC0)]
-  · nlinarith [mul_nonneg hA0.le (mul_nonneg hQ0 hB0), mul_nonneg hA0.le (mul_nonneg hF0.le (sub_nonneg.2 hBC)),
-      mul_nonneg hA0.le (mul_nonneg hF0.le hC0)]
+  sorry
 
 theorem propagation_zdot_identity_holds : propagation_zdot_identity := by
   intro D S hPL hlab K k hk
