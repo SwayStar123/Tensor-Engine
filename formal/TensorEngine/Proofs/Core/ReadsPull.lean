@@ -128,6 +128,16 @@ structure PosCovers (r : Flat) (n : Nat) (ps : Set Nat) : Prop where
   lower : ∀ p, r.Certain n p → p ∈ ps
   nonempty : r.anyRead = true → r.unread = false → ps.Nonempty
 
+/-- The positional pipeline may defer an existential claim for a cofinite
+    read until `proven` checks that some certain position exists. -/
+structure PosReady (r : Flat) (n : Nat) (ps : Set Nat) : Prop where
+  upper : ∀ p ∈ ps, r.Possible n p
+  lower : ∀ p, r.Certain n p → p ∈ ps
+  listed : r.must.isSome → r.anyRead = true → r.unread = false → ps.Nonempty
+
+theorem PosCovers.ready {r : Flat} {n : Nat} {ps : Set Nat} (h : PosCovers r n ps) :
+    PosReady r n ps := ⟨h.upper, h.lower, fun _ => h.nonempty⟩
+
 /-- Preimage of a position set through an output-to-input relation. -/
 def posPull (R : Nat → Nat → Prop) (ps : Set Nat) : Set Nat :=
   {q | ∃ p ∈ ps, R p q}
@@ -423,11 +433,8 @@ theorem tabled_positions {supports : List (List Int)} {out : Flat} {n : Nat}
         simpa using hg.2
       obtain ⟨j, hj⟩ := List.exists_mem_of_ne_nil _ hne
       exact ⟨j.toNat, (lower hj).2⟩
-/-- The lag filter preserves the upper and certain positions of the
-    restricted read. Its listed lower certificate also preserves existence;
-    cofinite existence is checked separately by `proven`. -/
-theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
-    {r : Flat} {n : Nat} {ps : Set Nat} (hr : PosCovers r n ps)
+private theorem lagged_ready_bounds (C : Cmp Id) (extent : Span) (lag : Nat)
+    {r : Flat} {n : Nat} {ps : Set Nat} (hr : PosReady r n ps)
     (hu : r.unread = false)
     (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
     let l := lagged C r lag extent
@@ -441,7 +448,7 @@ theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
         (∀ q, r.Certain n q → q ∈ ps ∧ 0 ≤ q) ∧
         (r.must.isSome → r.anyRead = true → r.unread = false → ∃ q ∈ ps, 0 ≤ q) from
         ⟨fun q hq _ => hr.upper q hq, fun q hq => ⟨hr.lower q hq, Nat.zero_le _⟩,
-          fun _ ha hu => (hr.nonempty ha hu).elim fun q hq => ⟨q, hq, Nat.zero_le _⟩⟩)
+          fun hs ha hu => (hr.listed hs ha hu).elim fun q hq => ⟨q, hq, Nat.zero_le _⟩⟩)
   · have htest : (lag == 0 || r.unread) = false := by simp [hz, hu]
     simp only [lagged, htest, Bool.false_eq_true, ite_false, bind, pure, id_filterM_eq_filter]
     cases hm : r.must with
@@ -517,12 +524,12 @@ theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
         · rename_i hh
           apply build
           intro _
-          have ⟨⟨ha, hm⟩, hall⟩ : (r.anyRead = true ∧ r.may.isSome = true) ∧
+          have ⟨⟨ha, hmay⟩, hall⟩ : (r.anyRead = true ∧ r.may.isSome = true) ∧
               (r.may.getD []).all ((lag : Int) ≤ ·) = true := by
             simpa only [Bool.and_eq_true] using hh
-          obtain ⟨q, hq⟩ := hr.nonempty ha hu
+          obtain ⟨q, hq⟩ := hr.listed (by simp [hm]) ha hu
           cases he : r.may with
-          | none => simp [he] at hm
+          | none => simp [he] at hmay
           | some ks =>
             obtain ⟨k, hk, hkq⟩ := (hr.upper q hq).2 ks he
             have ha' : (lag : Int) ≤ k := by
@@ -533,6 +540,28 @@ theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
           intro hflag
           obtain ⟨k, hk, q, _, hq⟩ := exists_has_anchor C extent kept hCmp hflag
           exact ⟨q, lower k hk q hq⟩
+/-- The lag filter preserves the upper and certain positions of the
+    restricted read. Its listed lower certificate also preserves existence;
+    cofinite existence is checked separately by `proven`. -/
+theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
+    {r : Flat} {n : Nat} {ps : Set Nat} (hr : PosCovers r n ps)
+    (hu : r.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    let l := lagged C r lag extent
+    (∀ q ∈ ps, lag ≤ q → l.Possible n q) ∧
+    (∀ q, l.Certain n q → q ∈ ps ∧ lag ≤ q) ∧
+    (l.must.isSome → l.anyRead = true → l.unread = false → ∃ q ∈ ps, lag ≤ q) := by
+  exact lagged_ready_bounds C extent lag hr.ready hu hCmp
+
+/-- Positional coverage with deferred cofinite existence is stable under lag filtering. -/
+theorem lagged_ready (C : Cmp Id) (extent : Span) (lag : Nat)
+    {r : Flat} {n : Nat} {ps : Set Nat} (hr : PosReady r n ps)
+    (hu : r.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    PosReady (lagged C r lag extent) n {q | q ∈ ps ∧ lag ≤ q} := by
+  obtain ⟨hupper, hlower, hsome⟩ := lagged_ready_bounds C extent lag hr hu hCmp
+  exact ⟨fun q hq => hupper q hq.1 hq.2, hlower, hsome⟩
+
 private theorem pullSet_sUnion_cons (D : Dep) (E : Set Entry) (Es : List (Set Entry)) :
     pullSet D {e | ∃ B ∈ E :: Es, e ∈ B} = pullSet D E ∪ pullSet D {e | ∃ B ∈ Es, e ∈ B} := by
   ext e
