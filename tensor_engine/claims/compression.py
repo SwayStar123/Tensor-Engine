@@ -275,7 +275,8 @@ def _several_slots(op, init) -> bool:
     """More than one live slot at an output the loss reads (one slot's J is 0): several per block
     (`positivity.several`), or overlap (every output but the first adds the previous block's slots) over output
     positions growing on their axes, the loss certainly reading one past the first (`index_maps.reads`). A cotangent
-    zero by structure the index maps do not see (a read output multiplied by an explicit zero) is not detected."""
+    zero by structure the index maps do not see (a read output multiplied by an explicit zero) is not detected: the
+    premise stays charged (over-inclusive)."""
     from ..counts import absolute, position_counts     # counts -> lipschitz -> claims
     from ..index_maps import reads
     if several(op.attrs["block"]):

@@ -418,8 +418,8 @@ class Derivation(DesiderataReport):
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
-    # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
-    # the optimizer transform's assumptions (`derive_for`).
+    # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), the
+    # premises of the rows its rule reads (`_export_premises`), and the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
@@ -2710,13 +2710,14 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
 
 
 def _export_premises(d: Derivation, gradient_sized) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated`, under the derivation's zero set; ``gradient_sized``: the
-    parameters whose step reads its gradient's scale (`rests_on`)."""
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set;
+    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     with scoped(zero_set(d)):
         structure = _init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
         for name, stated in _premises_by_rule(d, structure, gradient_sized).items():
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
+            d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in stated if s.name not in HELD_KINDS)))
 
 
 class RowSource(NamedTuple):

@@ -49,6 +49,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import AVERAGED, Tensor, total_size
+from tensor_engine import solve
 from tensor_engine.solve import Infeasible, derive, resolve_assumptions
 from tensor_engine.primitives.base import entry_ceiling, entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -1179,13 +1180,17 @@ def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
 @pytest.mark.parametrize("entry", ["derive_for", "derive"])
 def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(entry):
     """On the grid's plain attention under Adam, the scores' contraction charges `CONTRACT_GRADIENT_INDEPENDENCE` on
-    its backward rows only; W_v's rule reads it through W_q's and W_k's steps, sized from their gradients (eps, the
-    `gradient_sized` edge of `rests_on`)."""
+    its backward rows only; W_v's rule reads it through the steps upstream of the scores, sized from their gradients
+    (eps, the `gradient_sized` edge of `rests_on`): without those edges it does not."""
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
     from tests.derivation_grid import GRAPHS
     g = GRAPHS["attn_plain"]()
-    found = parameterize(derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM), ADAM)
-    assert CONTRACT_GRADIENT_INDEPENDENCE in found["W_v"].assumes
+    d = derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM)
+    assert CONTRACT_GRADIENT_INDEPENDENCE in parameterize(d, ADAM)["W_v"].assumes
+    (scores,) = [op for op in g.ops if op.kind == "contract"]
+    gradient_sized = set(g.params) - solve.upstream_params(list(scores.inputs))
+    structure = solve._init_structure(g, set())
+    assert CONTRACT_GRADIENT_INDEPENDENCE not in solve._premises_by_rule(d, structure, gradient_sized)["W_v"]
 
 
 @pytest.mark.parametrize("entry", ENTRY_POINTS)

@@ -124,16 +124,18 @@ def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, place
     assert pulled(graph, op, reads) == placed
 
 
-
-
 @pytest.mark.parametrize("start, extent, read", [
-    (2, 3, Reads(None, None, True, missing=frozenset({0, 1}))),     # every position from the start on
-    (3, 3, NONE), (4, 3, NONE),         # past an exact extent: the slice is empty
-    (1, None, Reads(None, None, True, missing=frozenset({0})))])     # an extent not fixed: `_lagged`'s convention
+    (2, 4, exactly(frozenset({2, 3}))), (3, 3, NONE), (4, 3, NONE),        # an exact extent: the positions it keeps
+    (1, None, Reads(None, None, True, missing=frozenset({0}))),        # not fixed: every one from start on
+    (10 ** 12, None, SOME)])        # more positions than are listed: which, not determined
 def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(start, extent, read):
     assert _sliced(slice(start, None), ALL, extent) == read
-    assert _sliced(slice(start, None), Reads(None, None, True, missing=frozenset({0})), extent) == (
-        NONE if read == NONE else Reads(None, None, True, missing=read.missing | {start}))
+
+
+@pytest.mark.parametrize("extent, read", [(4, exactly(frozenset({3}))), (3, NONE),
+                                          (None, Reads(None, None, True, missing=frozenset({0, 1, 2})))])
+def test_an_open_slice_drops_the_positions_its_output_misses(extent, read):
+    assert _sliced(slice(2, None), Reads(None, None, True, missing=frozenset({0})), extent) == read
 
 
 class TwoHeads(nn.Module):

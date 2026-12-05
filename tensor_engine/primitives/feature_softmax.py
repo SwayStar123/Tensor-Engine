@@ -72,7 +72,7 @@ class FeatureSoftmax(Primitive):
         return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
-        # fixed group sizes (a fixed-extent axis): 1/N is Theta(1), so no spread or rate premise; only coupled_examples
+        # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
         if "groups" in op.attrs:
             return coupled_examples(op)
         joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
