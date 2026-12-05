@@ -6,7 +6,7 @@ each side takes. A disagreement is a bug on one side: the core's answers carry c
     python tools/core_differential.py release               DeepSeek-V4.1 and Kimi K3 (reduced replicas, Adam), Llama
 
 ``--route`` answers `_violation` from the core instead (a ray where the core finds one), to time a derivation with the
-order computed by the core; the shards' dumps are compared with their goldens either way."""
+order computed by the core, ``--plain`` runs without hooks; the shards' dumps are compared with their goldens either way."""
 from __future__ import annotations
 
 import argparse
@@ -144,10 +144,12 @@ def main() -> int:
     ap.add_argument("what", choices=("grid", "release"))
     ap.add_argument("shards", nargs="*")
     ap.add_argument("--route", action="store_true")
+    ap.add_argument("--plain", action="store_true", help="no hooks: the baseline timing")
     args = ap.parse_args()
     if not core.available():
         sys.exit("the verified core is not built (tools/build_core.py)")
-    install(args.route)
+    if not args.plain:
+        install(args.route)
     start = perf_counter()
     moved = grid(args.shards) if args.what == "grid" else release()
     seconds["total"] = perf_counter() - start
