@@ -3537,8 +3537,8 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     cancellation remainder (``remainders``, `UPPER_ONLY_EPS`), or a retraction, only lowers the step (upper bounds; a
     Stiefel one's excess stated, `SMALL_POLAR_RETRACTION`). A remainder's gradient against its eps is not derived, so
     whether its damping crosses over ``ratios`` is unresolved: its row is undetermined where a crossover is located or
-    its slope exceeds the bound beyond its margin at `ERROR_RATE`, so that no gate resolves the excess as a failure.
-    Undetermined where the first step's law is not derived."""
+    its slope exceeds the bound beyond its finite-size band at `SMALL_SIZES` plus its margin at `ERROR_RATE`, so that no
+    gate resolves the excess as a failure. Undetermined where the first step's law is not derived."""
     optimizer, x = executed.first_step, np.array(executed.x)
     rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
     if rows and optimizer is None:
@@ -3639,8 +3639,10 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         if not why:
             check = Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                           stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying)
-            # an excess beyond the margin of any gate's level (at most `ERROR_RATE`) is no resolved failure
-            if not (remainder and bound is not None and check.error > check.margin(ERROR_RATE)):
+            # an excess a gate would fail (beyond the finite-size band plus the margin at `ERROR_RATE`) is no resolved
+            # failure
+            if not (remainder and bound is not None
+                    and check.error > check.band(SMALL_SIZES)[1] + check.margin(ERROR_RATE)):
                 out.append(check)
                 continue
             why.append(f"its slope {f.slope:+.2f} exceeds its undamped {check.engine:+.2f}, which a weakening damping "
