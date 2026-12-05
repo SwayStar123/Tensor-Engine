@@ -2,7 +2,6 @@
    uniformly over a feedback family. Pathwise, P71 (4.19) (`moment_gap_le`) is solved by `rec_bound`; `local_defects`,
    `mean_gap` and `moment_tables` integrate it. -/
 import TensorEngine.Proofs.VardimPL.Scalars
-import TensorEngine.Proofs.Programs.ClipMom.FeedbackMoments
 
 open MeasureTheory Finset
 

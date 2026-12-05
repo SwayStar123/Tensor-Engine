@@ -2,8 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/VardimPL.lean. -/
 import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.VardimPL.MasterWitness
-import TensorEngine.Proofs.VardimPL.Transfer
-import TensorEngine.Proofs.VardimPL.ScalarsAS
+import TensorEngine.Proofs.VardimPL.Scalars
 open MeasureTheory
 open ProbabilityTheory
 open Filter
