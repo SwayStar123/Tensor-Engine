@@ -62,7 +62,7 @@ def _link_flags(prefix: Path, rt: Path) -> list[str]:
         return [init, rt, "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
     return ["-Wl,--start-group", init, rt, "-Wl,--end-group", "-static-libstdc++", "-static-libgcc",
             "-Wl,--as-needed", "-lgmp", "-luv", "-lpthread", "-ldl", "-lm", "-Wl,--gc-sections",
-            "-Wl,--exclude-libs,ALL"]
+            "-Wl,--exclude-libs,ALL", "-s"]
 
 
 def build(out: Path = OUT) -> Path:
