@@ -1166,7 +1166,7 @@ def test_a_doubled_graph_executed_otherwise_fails_every_ray():
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's beyond integer literals" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's beyond integer sizes" in traced.graph.extent_reasons[axis]
 
 
 class _Filled(_BatchPadded):
@@ -1253,26 +1253,30 @@ def test_the_mask_snapshots_are_released_once_certified(form):
 
 class _Switched(_BatchPadded):
     """Causal attention that changes only at batch 4 (``switch``): the hidden keys' fill from -inf to the dtype's lowest
-    value ("fill"), or SDPA's operands from (q, k, k) to (q, q, k), the same nodes in another multiplicity
-    ("operands")."""
+    value ("fill"), SDPA's operands from (q, k, k) to (q, q, k), the same nodes in another multiplicity ("operands"),
+    or the softmax's axis over a fixed 16 x 8 triangle from the keys' to the queries' ("axis")."""
     def __init__(self, width, switch):
         super().__init__(width, False)
         self.switch = switch
         self.register_buffer("hidden", torch.ones(16, 16, dtype=torch.bool).triu(1))
+        self.register_buffer("wide", torch.ones(16, 8, dtype=torch.bool).triu(1))
 
     def forward(self, idx):
         q, k, v = self.qkv(self.embed(idx)).chunk(3, dim=-1)
         at_four = idx.size(0) == 4
         if self.switch == "operands":
             return self.head(F.scaled_dot_product_attention(q, q if at_four else k, k, is_causal=True))
+        if self.switch == "axis":
+            scores = (q @ k[:, :8].transpose(-2, -1)).masked_fill(self.wide, -math.inf)
+            return self.head(scores.softmax(-2 if at_four else -1) @ v[:, :8])
         fill = torch.finfo(torch.float32).min if at_four else -math.inf
         return self.head((q @ k.transpose(-2, -1)).masked_fill(self.hidden, fill).softmax(-1) @ v)
 
 
-@pytest.mark.parametrize("switch", ["fill", "operands"])
-def test_a_doubled_graph_changing_a_fill_or_an_operand_fails_every_ray(switch):
-    """Twin matching compares a fill's kind and the operands by position and multiplicity: a change at twice the batch
-    fails the certificate, width included."""
+@pytest.mark.parametrize("switch", ["fill", "operands", "axis"])
+def test_a_doubled_graph_changing_a_fill_an_operand_or_an_axis_fails_every_ray(switch):
+    """Twin matching compares a fill's kind, the operands by position and multiplicity and an axis (an integer that is
+    no size): a change at twice the batch fails the certificate, width included."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.frontend import trace
     traced = trace(lambda width: _Switched(width, switch), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
@@ -1280,7 +1284,7 @@ def test_a_doubled_graph_changing_a_fill_or_an_operand_fails_every_ray(switch):
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's beyond integer literals" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's beyond integer sizes" in traced.graph.extent_reasons[axis]
 
 
 def test_a_ray_moving_no_axis_states_the_traced_calls():

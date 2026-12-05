@@ -6232,7 +6232,7 @@ def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode)
     (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
     (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
     buckets = [[min(abs(key - query), 3) for key in range(4)] for query in range(4)]
-    masked = mode in ("causal", "lowest")
+    masked = mode == "causal"
     assert op.param.name == "rel.weight" and [d.base_size for d in op.param.shape] == [4, 2]
     assert op.attrs["index_table"] == tuple(tuple(-1 if masked and key > query else row for key, row in enumerate(rows))
                                             for query, rows in enumerate(buckets))
