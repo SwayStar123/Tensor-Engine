@@ -124,11 +124,9 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 # scores, probs and merge reach their natural scale through their witnessed change (a tie under a max read at its
 # witnessed member, `bound_types.typed_run`): uncancelled, not open; ln_attn's own gain update beside the stream it
 # reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), likewise; an activation's change is
-# only its Lipschitz bound, and the attention's only attained term is the product of two inherited changes (no own
-# update): open
-LEFT_OPEN = {"deep_transformer": ({"act", "attn"}, {"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "k_norm", "ln_attn",
-                                                    "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores", "unembed"},
-                                  None),
+# only its Lipschitz bound: open
+LEFT_OPEN = {"deep_transformer": ({"act"}, {"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "attn", "k_norm", "ln_attn",
+                                            "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores", "unembed"}, None),
              "readout_stack": ({"gelu(mid.up)", "mid.norm", "mid.up", "tanh(W_a)", "tanh(W_in)", "tanh(split)"},
                                {"W_a", "W_out", "merge", "mid.down", "split"}, {"split (read by tanh(split))"})}
 # the members whose uncancelled change is a stream's start change beside its summed writes
@@ -756,10 +754,10 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert set(unmet) == {"non_lazy", "conflict"}
     assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
     assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
-    # the blocks' matrices keep their witnessed own terms beside upper_only ones (`PROPAGATION_ROWS`): unmet; the
-    # activation's change is only its Lipschitz bound and the attention's terms are inherited: stated failed, `exempt`
+    # the blocks' matrices and attention keep their witnessed own terms beside upper_only ones (`PROPAGATION_ROWS`, the
+    # attention's product): unmet; the activation's change is only its Lipschitz bound: stated failed, `exempt`
     blocks = {"W_q", "W_up", "act", "W_down", "attn"}
-    assert set(d.lazy()) >= blocks and blocks & set(d.exempt) == {"act", "attn"}
+    assert set(d.lazy()) >= blocks and blocks & set(d.exempt) == {"act"}
     assert unmet["non_lazy"] == {t: c for t, c in d.lazy().items() if t not in d.exempt}
     assert _listed(d, "non-lazy tensors")[1] == set(d.lazy())
     assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
@@ -1788,15 +1786,19 @@ def test_a_reshape_of_an_upper_only_change_certifies_no_non_lazy_row():
     assert "m's own change is not below its init scale" not in {x.why for x in d.desiderata if x.family == "non_lazy"}
 
 
-def test_plain_attention_under_independent_activations_leaves_attn_open():
-    """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
-    scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The
-    derived point keeps W_v and W_o at muP along seq and leaves attn and merge lazy, named unmet."""
+def test_plain_attention_under_independent_activations_is_non_lazy_through_the_attained_change_product():
+    """Under independent activations and value independence 1/2 the attention output reaches its natural scale through
+    the product of its probabilities' and values' attained changes (`mul_delta`'s mixed term, attained given the stated
+    `product change moments`: the matrices' own updates, not cancelling), so attn and merge are non-lazy, named under
+    "attained change not cancelled", not failed. That witness is a lower bound of a small term: it holds W_v at
+    seq^-1/2 and W_o at seq^1/4 (master's seq^-1/4 pair came from rows reading upper-only terms copied from attn)."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
-    assert "W_v" in d.unattained_delta
-    assert {name: d.params[name].sigma.get("seq") for name in ("W_v", "W_o")} == {"W_v": 0, "W_o": 0}
-    assert {"attn", "merge"} <= set(d.lazy()) and "merge" in d.unmet()["non_lazy"]
+    assert {name: d.params[name].sigma.get("seq") for name in ("W_v", "W_o")} == {"W_v": F(-1, 2), "W_o": F(1, 4)}
+    attended = {"attn", "merge"}
+    assert not attended & (set(d.lazy()) | set(d.exempt) | set(d.unmet().get("non_lazy", {})))
+    uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
+    assert attended <= {use.split(" (non-lazy")[0] for use in uses.split("; ") if " (non-lazy" in use}
 
 
 def _random_affine(rng, variables):

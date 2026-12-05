@@ -1912,21 +1912,16 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
             own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
-
-            def attained(carried: bool) -> dict:
-                return _attained_change(readings, op, operand_xs, change, live, frozen, partial, carried,
-                                        name not in weak_params, claims_ok, a, known, ctx,
-                                        exact if (with_desiderata or out in seeds) and None not in exact_inputs
-                                        else None)
-            attained_terms_of[out] = own_terms if whole else attained(_carries_attained(op, unattained))
-        # a term witnesses a lower bound only if every claim on its path from the parameter is attained: an op's row
-        # rests on its own update's terms (a matrix's, beside an upper-only propagated change), never on one inherited
-        # from an input whose change is partial, whatever its kind; with none, or an unattained forward reading, no
-        # desideratum applies
-        inherits = any(t in partial for t in rules.operands(op))
+            attained_terms_of[out] = own_terms if whole else _attained_change(
+                readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
+                name not in weak_params, claims_ok, a, known, ctx,
+                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
+        # a term witnesses a lower bound only through attained claims all the way from the parameter: an op keeps its row
+        # on its own channels' terms `_attained_change` re-reads (a matrix's own update beside an upper-only propagated
+        # change), never on one copied from an input whose change is upper-only; with none, or an unattained forward
+        # reading, no desideratum applies
         witnessed = [] if _in_stream(op) else [
-            t for c in (Channel.SHARED, Channel.LOCAL)
-            for t in (attained(False) if inherits else attained_terms_of[out]).get(c, [])]
+            t for c in (Channel.SHARED, Channel.LOCAL) for t in attained_terms_of[out].get(c, [])]
         learns = non_lazy and not _in_stream(op) and forward_ok and (claims_ok or bool(witnessed))
         if not forward_ok or not (claims_ok or learns):
             exempt.append(out.name)
