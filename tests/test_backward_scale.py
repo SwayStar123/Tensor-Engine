@@ -287,7 +287,11 @@ def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zer
     assumptions = Assumptions(gradient_scale=GradientScale.INIT)
     exported = []
     export = solve._export_premises
-    with mock.patch.object(solve, "_export_premises", lambda d, sized: (export(d, sized), exported.append(d))):
+
+    def recorded(d, sized):
+        exported.append(d)
+        return export(d, sized)
+    with mock.patch.object(solve, "_export_premises", recorded):
         derive(graph(True), assumptions, init={"W": "zero"})
     nested = [d for d in exported if d.graph.params["head"].trainable]
     alone = derive(graph(False), assumptions)

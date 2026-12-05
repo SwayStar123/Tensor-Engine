@@ -571,8 +571,8 @@ class Derivation(DesiderataReport):
     def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
         """By forward or change row, the crossovers along ``axis`` that move its slope and how (`_reach`)."""
         if axis not in self.reach:
-            from .provenance import zero_set     # cycle: provenance imports solve
-            with _scoped(zero_set(self)):       # every probe's sweep reads the same init provenance
+            from .provenance import scoped, zero_set     # cycle: provenance imports solve
+            with scoped(zero_set(self)):        # every probe's sweep reads the same init provenance
                 self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
 
@@ -6800,9 +6800,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
-    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     absorption.refresh(graph)
-    with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
+    with _scoped({}):   # the graph is unchanged from here
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
 
@@ -6905,10 +6904,10 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
 
 
 def _scoped(init: dict):
-    """`provenance.scoped`: an evaluation outside a derivation's scope reads its init provenance once (at ``init``),
-    not once per forward op."""
-    from .provenance import scoped     # cycle: provenance imports solve
-    return scoped(init)
+    """An evaluation's zero set: an enclosing derivation's, else ``init``, its init provenance read once, not once per
+    forward op."""
+    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
+    return nullcontext() if memoized_state() is not None else memoized(init)
 
 
 UNSETTLED_SHARES = "the built shares of the changes "

@@ -19,6 +19,7 @@ from . import dataflow
 from .graph import Dim, Graph, Op, Tensor, count_value, exact_count, least_count, selected_positions
 
 MAX_LISTED = 64     # positions a read set lists at most (beyond: which not determined)
+VALUES_SEARCHED = 4096      # leaf assignments `_values` tries at most (beyond: which values not determined)
 
 
 @dataclass(frozen=True)
@@ -352,7 +353,7 @@ def _lowest(leaf) -> int:
 
 def _leaves(expr) -> list:
     """The free leaves of a count expression (none fixed at every shape), each once."""
-    if isinstance(expr, int) or isinstance(expr, Dim) and expr.extent is not None:
+    if isinstance(expr, (int, float, Fraction)) or isinstance(expr, Dim) and expr.extent is not None:
         return []
     if not isinstance(expr, tuple) or expr[0] == "input":
         return [expr]
@@ -368,19 +369,16 @@ def _monotone(expr) -> bool:
     if not isinstance(expr, tuple) or expr[0] == "input":
         return True
     kind, *args = expr
-    fixed = all(arg is None or not _leaves(arg) for arg in args[1:])
+    fixed = all(not _leaves(arg) for arg in args[1:])      # None: the sequence (a slice's absent bound: below)
     if kind in ("add", "mul"):
         return all(_monotone(arg) for arg in args)
     if kind == "slice":
         start, stop, step = args[1:]
-        return (fixed and (step is None or step > 0) and not (start is not None and start < 0 and stop is not None
+        return (all(b is None or not _leaves(b) for b in args[1:]) and (step is None or step > 0) and not (start is not None and start < 0 and stop is not None
                                                               and stop >= 0) and _monotone(args[0]))
     if kind in ("floordiv", "resize", "conv", "pool"):
         return fixed and _monotone(args[0])
     return not _leaves(expr)
-
-
-VALUES_SEARCHED = 4096      # leaf assignments `_values` tries at most (beyond: which values not determined)
 
 
 def _values(expr, bound: int) -> frozenset | None:
@@ -441,7 +439,7 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
     if kind == "table":
         return _tabled(m.positions[1], out)
     if kind == "pick":
-        k = frozenset({m.positions[1]})
+        k = frozenset({m.positions[1]})     # exists wherever the op runs (an index past the extent raises)
         return exactly(k) if out.some else Reads(frozenset(), k, False)
     if kind == "slice":
         return _sliced(m.positions[1], out, extent)
@@ -615,9 +613,8 @@ def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
 
 
 def _spans(graph: Graph) -> tuple[dict, dict]:
-    """(per tensor, its position axis extent; the least count of positions it has at every shape, None with no position
-    axis: an underived axis has one where it keeps an input's positions (`Map.keeps`), regroups them or covers them
-    with windows, that input having one; a graph input has one on every axis)."""
+    """(per tensor, its position axis extent; its least position count at every shape, None without positions). An
+    underived axis has one where it keeps, regroups or covers with windows an input's that has one."""
     spans = {t: e.axis for t, e in extents(graph).items()}
 
     def floor(op, ins):

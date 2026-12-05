@@ -435,3 +435,22 @@ def test_shards_and_shard_files_are_the_same_set():
                 if mark.name == "parametrize":
                     ran[test].update(p.values if len(p.values) > 1 else p.values[0] for p in mark.args[1])
     assert ran == {test: Counter(values) for test, values in expected.items()}
+
+
+@pytest.mark.parametrize("model", sorted(m for m in REPLICAS if m.startswith("deepseek")))
+def test_deepseek_pools_gate_their_derivative_on_several_slots(model, replica_tier):
+    """Each compression pool's reading is conditional (a block of several slots), whatever the loss's read of its
+    output proves: the pooled output may be empty below one block (`floordiv`), so no read of it is certain."""
+    from tensor_engine.claims import attainment, compression
+    from tensor_engine.index_maps import reads
+    from tensor_engine.onset import zero_at_init
+    graph = traced(model, replica_tier).graph
+    init = attainment.InitStructure(graph, *zero_at_init(graph))
+    pools = [op for op in graph.ops if op.kind == "pool"]
+    found = reads(graph)[0]
+    assert pools
+    for op in pools:
+        assert not found[op.output].some, op.output.name
+        for key in compression.READINGS:
+            how, detail = compression.ATTAINS_ENTRIES[key].split(": ", 1)
+            assert attainment.gated(key, (how, detail), lambda: init.met(op))[0] == "conditional", (op.output.name, key)
