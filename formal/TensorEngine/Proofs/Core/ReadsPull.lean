@@ -2793,6 +2793,266 @@ theorem selected_relation {a b c : Bound} {r : PyRange} {ns : List Nat} {n nOut 
     refine ⟨fun q => ?_, fun h => (not_le.mpr h₀ h).elim⟩
     exact (exists_congr (fun p => hh p q)).trans (end_range_image n h₀ hb' q)
 
+private theorem anchored_pos_record {n : Nat} {ps : Set Nat} {ks : List Int} {flag : Bool}
+    (h : ∀ q, q ∈ ps ↔ ∃ k ∈ ks, anchor n k = some q)
+    (he : flag = true → ps.Nonempty) :
+    PosCovers ⟨some (norm ks), some (norm ks), flag, [], []⟩ n ps := by
+  refine ⟨?_, ?_, fun h _ => he h⟩
+  · intro q hq
+    obtain ⟨k,hk,ha⟩ := (h q).mp hq
+    exact ⟨anchor_bound ha, fun l hl => ⟨k,Option.some.inj hl ▸ norm_mem.mpr hk,ha⟩⟩
+  · intro q hq
+    obtain ⟨k,hk,ha⟩ := hq.2
+    exact (h q).mpr ⟨k,norm_mem.mp hk,ha⟩
+
+private theorem anchored_exactly {n : Nat} {ps : Set Nat} {ks : List Int}
+    (h : ∀ q, q ∈ ps ↔ ∃ k ∈ ks, anchor n k = some q)
+    (he : ∀ k ∈ ks, ∃ q, anchor n k = some q) :
+    PosCovers (exactly (some ks)) n ps := by
+  cases ks with
+  | nil =>
+    have h0 : ps = ∅ := by ext q; simp [h q]
+    simpa [exactly, h0] using posCovers_none n
+  | cons k ks =>
+    exact anchored_pos_record h (fun _ =>
+      (he k List.mem_cons_self).elim fun q hq => ⟨q,(h q).mpr ⟨k,List.mem_cons_self,hq⟩⟩)
+
+private def rangeClipped (r : PyRange) (n : Nat) : List Int :=
+  let m := min n r.len
+  if 0 ≤ r.start then (List.range m).map r.get
+  else if n = 0 then [] else (List.range m).map fun j => r.get (r.len - m + j)
+
+private theorem clipped_mem_range {r : PyRange} {n : Nat} {k : Int}
+    (hk : k ∈ rangeClipped r n) : k ∈ r.toList := by
+  unfold rangeClipped at hk
+  split at hk
+  · obtain ⟨j,hj,hget⟩ := List.mem_map.mp hk
+    exact toList_has_index.mpr ⟨j,lt_of_lt_of_le (List.mem_range.mp hj) (min_le_right _ _),hget⟩
+  · split at hk
+    · simp at hk
+    · obtain ⟨j,hj,hget⟩ := List.mem_map.mp hk
+      have hh := List.mem_range.mp hj
+      have hm : min n r.len ≤ r.len := min_le_right _ _
+      exact toList_has_index.mpr ⟨_,by omega,hget⟩
+
+private theorem range_mem_clipped {r : PyRange} {n q : Nat} {k : Int}
+    (hr : (0 ≤ r.start ∧ 0 < r.step) ∨ (r.start < 0 ∧ r.stop ≤ 0 ∧ r.step = 1))
+    (hk : k ∈ r.toList) (ha : anchor n k = some q) : k ∈ rangeClipped r n := by
+  obtain ⟨j,hj,hget⟩ := toList_has_index.mp hk
+  unfold rangeClipped
+  rcases hr with ⟨hstart,hstep⟩ | ⟨hstart,hstop,hstep⟩
+  · simp only [hstart, ite_true]
+    have hm : (j : Int) ≤ (j : Int) * r.step := by
+      have hs : 1 ≤ r.step := by omega
+      simpa only [mul_one] using mul_le_mul_of_nonneg_left hs (by omega : (0 : Int) ≤ j)
+    have hget' : r.start + (j : Int) * r.step = k := hget
+    have hk0 : 0 ≤ k := by omega
+    obtain ⟨hn,hq⟩ := (anchor_pos hk0).mp ha
+    exact List.mem_map.mpr ⟨j,List.mem_range.mpr (lt_min (by omega) hj),hget⟩
+  · have hnot : ¬ 0 ≤ r.start := by omega
+    have hn : n ≠ 0 := by have := anchor_bound ha; omega
+    simp only [hnot, hn, ite_false]
+    have hget' : r.start + (j : Int) = k := by simpa [PyRange.get,hstep] using hget
+    have hlt : k < r.stop := by rw [← hget]; exact (r.get_bounds (by omega) hj).2
+    have hkneg : k < 0 := by omega
+    have hvalid := ((anchor_neg hkneg).mp ha).2
+    have hdiff : 0 ≤ r.stop - r.start := by omega
+    have hlen : r.len = (r.stop - r.start).toNat := by simp [PyRange.len,hstep,max_eq_right hdiff]
+    have hh : ((r.len : Nat) : Int) = r.stop - r.start := by rw [hlen, Int.toNat_of_nonneg hdiff]
+    let m := min n r.len
+    have hm : r.len - m ≤ j := by dsimp [m]; omega
+    have hm' : r.len - m + (j - (r.len - m)) = j := by omega
+    exact List.mem_map.mpr ⟨j - (r.len - m), List.mem_range.mpr (by dsimp [m] at *; omega),by rwa [hm']⟩
+
+private theorem anchored_filter {r : PyRange} {n q : Nat}
+    (hr : (0 ≤ r.start ∧ 0 < r.step) ∨ (r.start < 0 ∧ r.stop ≤ 0 ∧ r.step = 1)) :
+    let kept := (rangeClipped r n).filter (fun k : Int => -(n : Int) ≤ k && k < (n : Int))
+    anchoredRange r n q ↔ ∃ k ∈ kept, anchor n k = some q := by
+  dsimp only
+  constructor
+  · rintro ⟨k,hk,ha⟩
+    obtain ⟨h0,h1,_⟩ := anchor_mod.mp ha
+    exact ⟨k,List.mem_filter.mpr ⟨range_mem_clipped hr hk ha,by simp [h0,h1]⟩,ha⟩
+  · rintro ⟨k,hk,ha⟩
+    exact ⟨k,clipped_mem_range (List.mem_filter.mp hk).1,ha⟩
+
+private theorem slice_whole_anchors {out : Flat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    {r : PyRange} {n nOut : Nat} (hout : PosCovers out nOut ps) (hm : out.must = none)
+    (hmis : out.missing = []) (hb : ∀ p q, R p q → p < nOut)
+    (himg : ∀ q, (∃ p < nOut, R p q) ↔ anchoredRange r n q) :
+    ∀ q, q ∈ posPull R ps ↔ anchoredRange r n q := by
+  intro q
+  exact (show q ∈ posPull R ps ↔ ∃ p < nOut, R p q from by
+    constructor
+    · rintro ⟨p,hp,hR⟩
+      exact ⟨p,hb p q hR,hR⟩
+    · rintro ⟨p,hp,hR⟩
+      exact ⟨p,hout.lower p ⟨hp,by simp [hm,hmis]⟩,hR⟩).trans (himg q)
+
+private theorem slice_whole_fixed_picks {out : Flat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    {r : PyRange} {n nOut : Nat} (hout : PosCovers out nOut ps) (hm : out.must = none)
+    (hmis : out.missing = []) (hb : ∀ p q, R p q → p < nOut)
+    (himg : ∀ q, (∃ p < nOut, R p q) ↔ anchoredRange r n q)
+    (hr : (0 ≤ r.start ∧ 0 < r.step) ∨ (r.start < 0 ∧ r.stop ≤ 0 ∧ r.step = 1)) :
+    PosCovers (exactly (some ((rangeClipped r n).filter (fun k : Int => -(n : Int) ≤ k && k < (n : Int)))))
+      n (posPull R ps) := by
+  apply anchored_exactly
+  · intro q
+    exact (slice_whole_anchors hout hm hmis hb himg q).trans (anchored_filter hr)
+  · intro k hk
+    have hh : -(n : Int) ≤ k ∧ k < (n : Int) := by
+      simpa only [Bool.and_eq_true, decide_eq_true_eq] using (List.mem_filter.mp hk).2
+    exact ⟨(k % (n : Int)).toNat, anchor_mod.mpr ⟨hh.1,hh.2,rfl⟩⟩
+private theorem slice_rel_total {a b c : Bound} {ns : List Nat} {n nOut : Nat} {R : Nat → Nat → Prop}
+    (h : Rel.Pos (.slice a b c) ns n nOut R) : ∀ p < nOut, ∃ q, R p q := by
+  intro p hp
+  have finish (hf : Functional nOut R) : ∃ q, R p q := by
+    obtain ⟨q,hq,_⟩ := hf p hp
+    exact ⟨q,hq⟩
+  cases ha : a.lit? with
+  | none => exact finish (by simpa only [Rel.Pos, ha] using h)
+  | some a' =>
+    cases hb : b.lit? with
+    | none => exact finish (by simpa only [Rel.Pos, ha, hb] using h)
+    | some b' =>
+      cases hc : c.lit? with
+      | none => exact finish (by simpa only [Rel.Pos, ha, hb, hc] using h)
+      | some c' =>
+        simp only [Rel.Pos, ha, hb, hc] at h
+        have hpp : (p : Int) < sliceLen n a' b' c' := by rw [← h.1]; omega
+        have he := (indices_at_position hpp).1
+        exact ⟨_,(h.2 p hp _).mpr (Int.toNat_of_nonneg he)⟩
+
+private def pickListed (r : PyRange) (must : List Int) : List Int :=
+  must.filterMap fun k => if k < (r.len : Int) then some (r.get k.toNat) else none
+
+private theorem listed_picks_positions {out : Flat} {r : PyRange} {ps : Set Nat} {R : Nat → Nat → Prop}
+    {n nOut : Nat} {must : List Int} (hout : PosCovers out nOut ps) (hu : out.unread = false)
+    (hm : out.must = some must) (hy : out.may = some must)
+    (hks : ∀ k ∈ must, 0 ≤ k)
+    (hstart : 0 ≤ r.start ∨ r.len = 0)
+    (hrel : ∀ p < nOut, ∃ q, R p q)
+    (hb : ∀ p q, R p q → p < nOut)
+    (hwhole : ∀ q, (∃ p < nOut, R p q) ↔ anchoredRange r n q)
+    (hmap : 0 ≤ r.start → ∀ p q, (p < nOut ∧ R p q) ↔ p < r.len ∧ anchor n (r.get p) = some q) :
+    let flag := out.anyRead && !(norm (pickListed r must)).isEmpty
+    PosCovers ⟨some (norm (pickListed r must)), some (norm (pickListed r must)), flag, [], []⟩ n (posPull R ps) := by
+  dsimp only
+  apply anchored_pos_record
+  · intro q
+    rcases hstart with hstart | hlen
+    · constructor
+      · rintro ⟨p,hp,hR⟩
+        obtain ⟨k,hk,hkp⟩ := (hout.upper _ hp).2 must hy
+        obtain ⟨_, he⟩ := (anchor_pos (hks k hk)).mp hkp
+        have hpt : k.toNat = p := by omega
+        obtain ⟨hp',ha⟩ := (hmap hstart p q).mp ⟨hb p q hR,hR⟩
+        refine ⟨r.get p,List.mem_filterMap.mpr ⟨k,hk,?_⟩,ha⟩
+        have hl : k < (r.len : Int) := by omega
+        simp [hl,hpt]
+      · rintro ⟨a,ha,haq⟩
+        obtain ⟨k,hk,h⟩ := List.mem_filterMap.mp ha
+        change (if k < (r.len : Int) then some (r.get k.toNat) else none) = some a at h
+        split at h
+        · rename_i hlen
+          cases h
+          have h0 := hks k hk
+          have hlt : k.toNat < r.len := by omega
+          obtain ⟨hp,hq⟩ := (hmap hstart k.toNat q).mpr ⟨hlt,haq⟩
+          refine ⟨k.toNat,hout.lower _ ⟨hp,?_⟩,hq⟩
+          rw [hm]
+          exact ⟨k,hk,(anchor_pos h0).mpr ⟨hp,by omega⟩⟩
+        · contradiction
+    · constructor
+      · rintro ⟨p,_,hq⟩
+        obtain ⟨a,ha,_⟩ := (hwhole q).mp ⟨p,hb p q hq,hq⟩
+        simp [PyRange.toList,hlen] at ha
+      · rintro ⟨a,ha,_⟩
+        obtain ⟨k,hk,h⟩ := List.mem_filterMap.mp ha
+        have h0 := hks k hk
+        simp [hlen,not_lt.mpr h0] at h
+  · intro ha
+    have hc : out.anyRead = true := by
+      exact (show out.anyRead = true ∧ (!(norm (pickListed r must)).isEmpty) = true from
+        by simpa only [Bool.and_eq_true] using ha).1
+    exact posPull_nonempty (hout.nonempty hc hu) fun p hp => hrel p (hout.upper _ hp).1
+
+private theorem slice_whole_unknown_picks (C : Cmp Id) (extent : Span)
+    {out : Flat} {r : PyRange} {ps : Set Nat} {R : Nat → Nat → Prop} {n nOut : Nat}
+    (hout : PosCovers out nOut ps) (hm : out.must = none) (hmis : out.missing = [])
+    (hb : ∀ p q, R p q → p < nOut ∧ q < n)
+    (himg : ∀ q, (∃ p < nOut, R p q) ↔ anchoredRange r n q)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    let some_ : Bool := exists_ C (if r.len == 0 then [] else [r.get 0, r.get (r.len - 1)]) extent
+    PosCovers (if r.len > maxListed.toNat then if some_ then SOME else TOP
+      else ⟨some (norm r.toList), some (norm r.toList), some_, [], []⟩ : Flat) n (posPull R ps) := by
+  dsimp only
+  have hall := slice_whole_anchors hout hm hmis (fun p q h => (hb p q h).1) himg
+  have ex (h : exists_ C (if r.len == 0 then [] else [r.get 0, r.get (r.len - 1)]) extent = true) :
+      (posPull R ps).Nonempty := by
+    obtain ⟨a,ha,q,_,hq⟩ := exists_has_anchor C extent _ hCmp h
+    by_cases hz : r.len = 0
+    · simp [hz] at ha
+    · simp only [beq_iff_eq,hz,ite_false,List.mem_cons,List.not_mem_nil,or_false] at ha
+      refine ⟨q,(hall q).mpr ⟨a,toList_has_index.mpr ?_,hq⟩⟩
+      rcases ha with rfl | rfl
+      · exact ⟨0,by omega,rfl⟩
+      · exact ⟨r.len-1,by omega,rfl⟩
+  split
+  · by_cases hs : exists_ C (if r.len == 0 then [] else [r.get 0, r.get (r.len - 1)]) extent = true
+    · simpa only [hs, ite_true] using posCovers_some
+        (posPull_bounded (ps := ps) fun p q h => (hb p q h).2) (ex hs)
+    · simpa only [hs, Bool.false_eq_true, ite_false] using posCovers_top (posPull_bounded (ps := ps) fun p q h => (hb p q h).2)
+  · exact anchored_pos_record hall ex
+
+/-- All selected-range and conservative branches of the slice transfer. -/
+theorem sliced_picks_positions (C : Cmp Id) (a b c : Bound) (extent : Span)
+    {out : Flat} {ps : Set Nat} {R : Nat → Nat → Prop} {ns : List Nat} {n nOut : Nat}
+    (hout : PosCovers out nOut ps) (hu : out.unread = false)
+    (hR : Rel.Pos (.slice a b c) ns n nOut R)
+    (hb : ∀ p q, R p q → p < nOut ∧ q < n)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hEx : ∀ v, extent.exact = some v → v = (n : Int)) :
+    PosCovers (sliced.picks C a b c out extent) n (posPull R ps) := by
+  have htotal := slice_rel_total hR
+  have hfall := posCovers_fallback hout hu htotal (fun p q h => (hb p q h).2)
+  cases hs : selected a b c with
+  | none => simpa only [sliced.picks, hs, pure] using hfall
+  | some r =>
+    by_cases hex : out.exact = true
+    · simp only [sliced.picks, hs, hex, Bool.not_true, Bool.false_eq_true, ite_false]
+      have ⟨hmay,hmis⟩ : out.must = out.may ∧ out.missing = [] := by simpa [Flat.exact, List.isEmpty_iff] using hex
+      obtain ⟨hwhole,hmap⟩ := selected_relation hs hR
+      have hr := selected_range hs
+      cases hm : out.must with
+      | none =>
+        cases hE : extent.exact with
+        | none =>
+          simp only [bind,pure]
+          exact slice_whole_unknown_picks C extent hout hm hmis hb hwhole hCmp
+        | some ex =>
+          rw [hEx ex hE]
+          simpa only [rangeClipped, Int.toNat_natCast, beq_iff_eq, Int.ofNat_eq_zero, ge_iff_le, pure] using
+            slice_whole_fixed_picks hout hm hmis (fun p q h => (hb p q h).1) hwhole
+              (hr.elim (fun h => Or.inl ⟨h.1,h.2.2⟩) Or.inr)
+      | some must =>
+        change PosCovers (if (must.any (· < 0)) || r.len > 0 && r.start < 0 then
+            (if out.anyRead then SOME else TOP)
+          else ⟨some (norm (pickListed r must)), some (norm (pickListed r must)),
+            out.anyRead && !(norm (pickListed r must)).isEmpty, [], []⟩) n (posPull R ps)
+        split
+        · exact hfall
+        · rename_i h
+          have hh : ¬ (∃ k ∈ must, k < 0) ∧ ¬ (0 < r.len ∧ r.start < 0) := by
+            simpa only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, not_or] using h
+          have hks : ∀ k ∈ must, 0 ≤ k := fun k hk => le_of_not_gt (fun h => hh.1 ⟨k,hk,h⟩)
+          have hstart : 0 ≤ r.start ∨ r.len = 0 := by
+            by_contra! h
+            exact hh.2 ⟨by omega,h.1⟩
+          exact listed_picks_positions hout hu hm (hmay.symm.trans hm) hks hstart htotal
+            (fun p q h => (hb p q h).1) hwhole hmap
+    · simpa only [sliced.picks, hs, Bool.eq_false_iff.mpr hex, Bool.not_false, ite_true, pure] using hfall
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
