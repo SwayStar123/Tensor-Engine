@@ -2293,3 +2293,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **R3 (task 136).** P71 Lemma 8 proved once in ClipMom (`ProfileRun.Executes.mean_square_gap_le`); `VardimPL/ClipGap`
   deleted, claim statements unchanged.
 - **VarDim⁺ a.s. and Ż (task 136, G2⁺/G3/G9, 2026-12-05).** VarDim⁺ a.s. with Gaussian 𝒱 on proportional schedules (`cdc_plus_initial_master_as`, `cdc_bplike_plus_master_as`); VarDim Ż for local feedback and 𝒱 (`local_feedback_zdot_identification`, `class_zdot_identification`).
+- **VarDim random initial scalars (task 136, G1, 2026-12-05).** `vardim_initial_scalars_as`: θ_m → c₀ a.s. gives a.s. VarDim class averages and moments on proportional schedules; one P71 Lemma 6 recursion (`outVec_outMoment_sub_le_with`).
