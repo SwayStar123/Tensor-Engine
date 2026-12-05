@@ -40,8 +40,9 @@ from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, GROWN_MAP_ATTAINMENT, UNIFORM_IDS, GradientScale,
-                                       bounded_input_range, nonpositive_input, positive_input_floor, subgaussian_input)
+from tensor_engine.assumptions import (CAUSE_TEXTS, FIRST_STEP_ALIGNMENT, GROWN_MAP_ATTAINMENT, UNIFORM_IDS, Cause,
+                                       GradientScale, bounded_input_range, nonpositive_input, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -769,7 +770,7 @@ def test_mlp_width_exp_of_a_nonpositive_input(opt):
     below = {name for name in graph.params if unattained_reasons(d, name) == ("act_softplus_backward",)}
     assert below == {name for i in range(2) for name in (f"W{i}", f"b{i}")}
     assert set(undetermined) == {("damped", name) for name in below if opt is ADAM}, undetermined
-    assert all(why.endswith("rests on the unattained `act_softplus_backward`") for why in undetermined.values())
+    assert all("rests on the unattained `act_softplus_backward`" in why for why in undetermined.values())
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
@@ -2116,7 +2117,7 @@ def test_primitive_case(kind, axis, opt):
     first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
     refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
     the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
-    unattained claims, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
+    unattained claims or the unplaced reads, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
     range: exactly those of `SHALLOW`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
@@ -2129,8 +2130,8 @@ def test_primitive_case(kind, axis, opt):
     shallow = {(c.quantity, c.name) for c in damped
                if c.undetermined.startswith("outside the asymptotic claim's depth range")}
     assert shallow == SHALLOW.get((kind, axis, opt), set())
-    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined
-               or (c.quantity, c.name) in shallow for c in damped)
+    assert all("rests on the unattained `" in c.undetermined or CAUSE_TEXTS[Cause.UNPLACED] in c.undetermined
+               or " under [" in c.undetermined or (c.quantity, c.name) in shallow for c in damped)
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
         crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
     gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
