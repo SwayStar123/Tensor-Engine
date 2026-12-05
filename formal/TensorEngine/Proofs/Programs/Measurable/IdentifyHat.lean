@@ -9,6 +9,7 @@
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
+import TensorEngine.Proofs.Programs.ClassIndep
 import TensorEngine.Proofs.Gaussian.Basic
 
 open Finset MeasureTheory ProbabilityTheory
@@ -52,9 +53,6 @@ def l2B (K : ℕ) : l2Fun K →ₗ[ℝ] l2Fun K →ₗ[ℝ] ℝ :=
 
 lemma l2B_apply {K : ℕ} (f g : l2Fun K) :
     l2B K f g = ∫ ξ, (f : (Fin K → ℝ) → ℝ) ξ * (g : (Fin K → ℝ) → ℝ) ξ ∂(stdPi K) := rfl
-
-lemma l2B_symm {K : ℕ} (f g : l2Fun K) : l2B K f g = l2B K g f := by
-  simp only [l2B_apply, mul_comm]
 
 /-- Every member of the span of generators B-orthogonal to g is B-orthogonal to g. -/
 lemma l2B_eq_zero_of_mem_span {K : ℕ} {s : Set (l2Fun K)} {f g : l2Fun K} (hf : f ∈ Submodule.span ℝ s)
@@ -115,39 +113,8 @@ omit hφm hφ in
 /-- **Ẑ is independent across classes**: the class-w coordinates read only the ξ_s of class w. -/
 theorem indepFun_zHat (K : ℕ) (w : Fin (2 * M)) :
     IndepFun (fun ξ (j : Fin K) => if cls mat tr j = w then zHat mat tr σ φ K j ξ else 0)
-      (fun ξ (j : Fin K) => if cls mat tr j = w then 0 else zHat mat tr σ φ K j ξ) (stdPi K) := by
-  classical
-  set S : Finset (Fin K) := univ.filter fun s => cls mat tr s = w
-  set T : Finset (Fin K) := univ.filter fun s => cls mat tr s ≠ w
-  have hST : Disjoint S T := disjoint_filter.2 fun s _ h1 h2 => h2 h1
-  have hI : iIndepFun (fun i (ξ : Fin K → ℝ) => ξ i) (stdPi K) := iIndepFun_pi (X := fun _ x => x) fun _ =>
-    aemeasurable_id
-  have hsub (P : Fin K → Prop) [DecidablePred P] (j : Fin K) (ξ : Fin K → ℝ)
-      (hP : ∀ s : Fin K, cls mat tr s = cls mat tr j → P s) :
-      zHat mat tr σ φ K j ξ = ∑ s : (univ.filter P : Finset (Fin K)), cholStar mat tr σ φ K j s * ξ s := by
-    rw [zHat, sum_coe_sort (univ.filter P) (fun s => cholStar mat tr σ φ K j s * ξ s), sum_filter]
-    refine sum_congr rfl fun s _ => ?_
-    by_cases hs : P s
-    · rw [ite_eq_left hs]
-    · rw [ite_eq_right hs, cholStar_of_ne (fun h => hs (hP s h)), zero_mul]
-  have e1 : (fun ξ (j : Fin K) => if cls mat tr j = w then zHat mat tr σ φ K j ξ else 0)
-      = (fun y (j : Fin K) => if cls mat tr j = w then ∑ s : S, cholStar mat tr σ φ K j s * y s else 0) ∘ fun ξ (i : S) => ξ i := by
-    funext ξ j
-    simp only [Function.comp_apply]
-    split_ifs with hj
-    · exact hsub _ j ξ fun s hs => hs.trans hj
-    · rfl
-  have e2 : (fun ξ (j : Fin K) => if cls mat tr j = w then 0 else zHat mat tr σ φ K j ξ)
-      = (fun y (j : Fin K) => if cls mat tr j = w then 0 else ∑ s : T, cholStar mat tr σ φ K j s * y s) ∘ fun ξ (i : T) => ξ i := by
-    funext ξ j
-    simp only [Function.comp_apply]
-    split_ifs with hj
-    · rfl
-    · exact hsub _ j ξ fun s hs => hs.trans_ne hj
-  rw [e1, e2]
-  exact (hI.indepFun_finset S T hST fun i => measurable_pi_apply i).comp
-    (measurable_pi_iff.2 fun j => Measurable.ite (MeasurableSet.const _) (by fun_prop) measurable_const)
-    (measurable_pi_iff.2 fun j => Measurable.ite (MeasurableSet.const _) measurable_const (by fun_prop))
+      (fun ξ (j : Fin K) => if cls mat tr j = w then 0 else zHat mat tr σ φ K j ξ) (stdPi K) :=
+  indepFun_class_linear (cls mat tr) (cholStar mat tr σ φ K) (fun _ _ h => cholStar_of_ne h) w
 
 /-! ### The regression step on the limit row -/
 

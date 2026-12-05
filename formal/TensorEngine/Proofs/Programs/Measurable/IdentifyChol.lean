@@ -2,9 +2,8 @@
 
    For a family in an inner product space, Σ_(s<K) L_as L_bs = Γ_ab within a class (`cholesky_inner_of_gram`). For the
    inputs in L²(ν) with Gram Γ = `popGram` and Cholesky factor L: the regression residual R = x_k − c_*ᵀX is
-   orthogonal to every earlier input of its class, retained or not (`inpL2_mem_orthogonal`), so L_ks = Σ_(t ∈ S) c*_t L_ts
-   for s < k (`cholRec_eq_sum_cStar`) and q_* = L_kk² (`qStar_eq_cholRec_sq`). A zero pivot zeroes its column
-   (`cholRec_of_pivot_zero`), and a triangular system in L vanishes on the nonzero pivots (`cholRec_tri_zero`). -/
+   orthogonal to every earlier input of its class, retained or not (`inpL2_mem_orthogonal`), so
+   L_ks = Σ_(t ∈ S) c*_t L_ts for s < k (`cholRec_eq_sum_cStar`) and q_* = L_kk² (`qStar_eq_cholRec_sq`). -/
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.Kernel
 
@@ -17,12 +16,8 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-section Algebra
-
-variable {N : ℕ} {c : ℕ → Fin N}
-
 /-- Σ_(s<K) L_as L_bs = Γ_ab for members a, b of one class with b < K. -/
-theorem cholesky_inner_of_gram {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (c : ℕ → Fin N)
+theorem cholesky_inner_of_gram {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {N : ℕ} (c : ℕ → Fin N)
     (X : ℕ → E) {a b K : ℕ} (hb : b < K) (hc : c a = c b) :
     ∑ s : Fin K, cholRec c (gramB (innerₗ E) X) a s * cholRec c (gramB (innerₗ E) X) b s =
       gramB (innerₗ E) X a b := by
@@ -67,36 +62,6 @@ theorem cholesky_inner_of_gram {E : Type*} [NormedAddCommGroup E] [InnerProductS
         inner_add_right, real_inner_smul_right, hd b le_rfl rfl, hP]
       ring
     _ = _ := congrArg (fun x => ⟪X a, x⟫) hX.symm
-
-/-- A zero pivot zeroes its column. -/
-lemma cholRec_of_pivot_zero {Γ : ℕ → ℕ → ℝ} {s : ℕ} (h0 : cholRec c Γ s s = 0) (a : ℕ) : cholRec c Γ a s = 0 := by
-  rcases lt_trichotomy s a with h | rfl | h
-  · by_cases hm : c s = c a
-    · rw [cholRec_lt_same c Γ h hm, h0, div_zero]
-    · exact cholRec_lt_ne c Γ h hm
-  · exact h0
-  · exact cholRec_gt c Γ h
-
-/-- A lower-triangular system in a Cholesky factor vanishes on its nonzero pivots. -/
-lemma cholRec_tri_zero {Γ : ℕ → ℕ → ℝ} {k : ℕ} {w : Fin N} {γ : ℕ → ℝ}
-    (h : ∀ t < k, c t = w → cholRec c Γ t t ≠ 0 → ∑ u ∈ range (t + 1), cholRec c Γ t u * γ u = 0) :
-    ∀ u < k, c u = w → cholRec c Γ u u ≠ 0 → γ u = 0 := by
-  intro u
-  induction u using Nat.strong_induction_on with
-  | _ u ih =>
-  intro hu hw hn
-  have h0 : ∑ u' ∈ range u, cholRec c Γ u u' * γ u' = 0 := sum_eq_zero fun u' hu' => by
-    have hlt := mem_range.1 hu'
-    by_cases hm : c u' = c u
-    · by_cases hn' : cholRec c Γ u' u' = 0
-      · rw [cholRec_of_pivot_zero hn', zero_mul]
-      · rw [ih u' hlt (hlt.trans hu) (hm.trans hw) hn', mul_zero]
-    · rw [cholRec_eq_zero_of_ne c Γ hm, zero_mul]
-  have := h u hu hw hn
-  rw [sum_range_succ, h0, zero_add] at this
-  exact (mul_eq_zero.1 this).resolve_left hn
-
-end Algebra
 
 section Pop
 

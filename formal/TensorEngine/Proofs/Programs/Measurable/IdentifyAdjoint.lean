@@ -77,7 +77,8 @@ lemma l2B_coordL_resL {K k : ℕ} (hk : k ≤ K) (s : Fin K) (hs : k ≤ s) :
   exact integral_coord_mul_restrRow hk s hs ((measurable_resStar hφm).comp (measurable_zRow hφm k))
 
 /-- d_* solves the normal equations on the retained opposite inputs: Σ_j d*_j E[x_t x_j] = E[Z_t R_k]. -/
-lemma normal_dStar {K k : ℕ} (hk : k ≤ K) {t : ℕ} (ht : t ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) :
+lemma normal_dStar {K k : ℕ} (hk : k ≤ K) {t : ℕ}
+    (ht : t ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) :
     ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k),
       dStar mat tr σ φ (limLaw mat tr σ φ k) j * l2B K (xL mat tr σ hφm hφ K t) (xL mat tr σ hφm hφ K j)
       = l2B K (zL mat tr σ hφm hφ K t) (resL mat tr σ hφm hφ K k) := by
@@ -166,7 +167,8 @@ theorem base {K k : ℕ} (hk : k < K) {a : ℕ} (ha : a < K) (hac : cls mat tr a
 
 /-- **The adjunction** E[x_a Ż_k] = E[Ẑ_a x_k] for every a of the class opposite to k (TP3 `lemma:DtrxAdjunction`). -/
 theorem adjoint {K : ℕ} : ∀ k < K, ∀ a < K, cls mat tr a = oppClass mat tr k →
-    l2B K (xL mat tr σ hφm hφ K a) (dotL mat tr σ hφm hφ K k) = l2B K (hatL mat tr σ φ K a) (xL mat tr σ hφm hφ K k) := by
+    l2B K (xL mat tr σ hφm hφ K a) (dotL mat tr σ hφm hφ K k)
+      = l2B K (hatL mat tr σ φ K a) (xL mat tr σ hφm hφ K k) := by
   intro k
   induction k using Nat.strong_induction_on with
   | _ k ih =>
@@ -197,7 +199,8 @@ lemma coe_dotL {K : ℕ} (k : Fin K) (ξ : Fin K → ℝ) :
 
 /-- **Ż_k is a combination of the earlier inputs of the opposite class**, at every row. -/
 theorem zRow_eq_zHat_add {K : ℕ} (k : Fin K) :
-    ∃ b : oppIdx mat tr k → ℝ, ∀ ξ, zRow mat tr σ φ K ξ k = zHat mat tr σ φ K k ξ + ∑ t, b t * xRow mat tr σ φ K t ξ := by
+    ∃ b : oppIdx mat tr k → ℝ, ∀ ξ,
+      zRow mat tr σ φ K ξ k = zHat mat tr σ φ K k ξ + ∑ t, b t * xRow mat tr σ φ K t ξ := by
   obtain ⟨b, hb⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1
     (dotL_mem_oppSpan (mat := mat) (tr := tr) (σ := σ) hφm hφ k k.isLt)
   refine ⟨b, fun ξ => ?_⟩
@@ -230,23 +233,32 @@ theorem dot_ae_eq_of_normal {K : ℕ} (k : Fin K) (a : oppIdx mat tr k → ℝ)
   simp only [Submodule.coe_smul, Pi.smul_apply, smul_eq_mul] at h
   exact sub_eq_zero.1 h
 
-/-- **TP3's a = C⁺b** (rem:ExpectationPartialDer [N:222-231], C⁺ the Moore–Penrose inverse) solves C a = b, so it gives
-    Ż_k = Σ_t a_t x_t a.s. -/
-theorem dot_ae_eq_pinv {K : ℕ} (k : Fin K) :
-    (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
-      fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
+/-- C⁺ = cfc (·⁻¹) C, the Moore–Penrose inverse of the symmetric PSD Gram matrix C, solves C a = b at a = C⁺b. -/
+theorem gram_mulVec_pinv {K : ℕ} (k : Fin K) :
+    (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
+      (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
         ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
-          fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) t
-        * xRow mat tr σ φ K t ξ := by
+          fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K))
+      = fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K) := by
   obtain ⟨w, hw⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1
     (dotL_mem_oppSpan (mat := mat) (tr := tr) (σ := σ) hφm hφ k k.isLt)
   have hC : IsSelfAdjoint (Matrix.of fun t t' : oppIdx mat tr k =>
       ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) := by
     ext t t'
     simp only [Matrix.star_apply, Matrix.of_apply, star_trivial, mul_comm]
-  refine dot_ae_eq_of_normal hφm hφ k _ ?_
-  have h := VardimReal.mulVec_cfc_inv_normal hC (b := fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K))
-    (w := w) (funext fun t => by rw [gram_mulVec hφm hφ, hw, adjoint hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2]; rfl) 1
+  have h := VardimReal.mulVec_cfc_inv_normal hC (b := fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ
+    * xRow mat tr σ φ K k ξ ∂(stdPi K)) (w := w) (funext fun t => by
+      rw [gram_mulVec hφm hφ, hw, adjoint hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2]
+      rfl) 1
   simpa only [one_smul] using h
+
+/-- **TP3's a = C⁺b** (rem:ExpectationPartialDer [N:222-231]) gives Ż_k = Σ_t a_t x_t a.s. -/
+theorem dot_ae_eq_pinv {K : ℕ} (k : Fin K) :
+    (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
+      fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
+        ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
+          fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) t
+        * xRow mat tr σ φ K t ξ :=
+  dot_ae_eq_of_normal hφm hφ k _ (gram_mulVec_pinv hφm hφ k)
 
 end TensorEngine.Programs.Measurable

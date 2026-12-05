@@ -1,11 +1,6 @@
-/- TP3's Z for Borel nonlinearities: the limit row of Theorem A as a map of a standard Gaussian row (gap G5a).
-
-   `zRow K ξ` reads the recursion (2.4) on ξ ~ N(0, I_K): Z_k = m_*(Z_<k) + √q_* ξ_k, so μ_K is the law of `zRow K`
-   (`limLaw_eq_map_zRow`) and the first k coordinates of `zRow K ξ` are `zRow k` of the first k coordinates of ξ
-   (`restrRow_zRow`). `xRow K a` is the input x_a = σ_a φ_a(Z_<a), `zHat K j` is Ẑ_j = Σ_s L_js ξ_s with L the
-   population Cholesky factor of the inputs at stage K (`cholStar`), and `oppIdx k` indexes the earlier uses of the
-   class opposite to k (TP3's W^⊤y^i introduced before x [N:222-231]). Stage-k population objects are read at stage K
-   (`integral_restrRow_zRow`, `popGram_eq_integral`, `cholRec_stage`, `mem_retained_stage`). -/
+/- Theorem A's limit row as a map of ξ ~ N(0, I_K) (gap G5a): `zRow` (Z_k = m_*(Z_<k) + √q_* ξ_k, law μ_K), the
+   inputs `xRow`, Yang's Ẑ (`zHat`, from the stage-K population Cholesky factor `cholStar`) and the earlier uses of the
+   opposite class (`oppIdx`); stage-k population objects read at stage K. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Programs.General.X.MCalc
 

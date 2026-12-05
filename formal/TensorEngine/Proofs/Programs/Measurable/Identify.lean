@@ -1,12 +1,6 @@
-/- TP3's Z for Borel polynomially bounded nonlinearities, any transposes (gap G5a): the limit of Theorem A is Yang's
-   Ẑ + Ż read through eq:ExpectationPartialDer [N:222-231], and the a.e.-derivative reading of ZDot is false.
-
-   `zdot_identification`: μ_K is the law of Z = `zRow K` ξ, ξ ~ N(0, I_K); Ẑ is a centred Gaussian vector with
-   Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j, independent across classes (ZHat [N:119]); Ż_k = Z_k − Ẑ_k is a
-   combination of the earlier inputs of the opposite class with E[x_t Ż_k] = E[Ẑ_t x_k], and every solution of
-   C a = b, in particular C⁺b, gives Ż_k a.s. `netsor_measurable_master_zRow`: Theorem A with this Z.
-   `zdot_ae_derivative_counterexample`: for g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n the a.e. derivative of 𝟏{u₀ > 0} is 0,
-   so the a.e. reading gives E Z^{g¹} = E Ẑ^{g¹} = 0, while the averages of g¹ converge to a positive limit. -/
+/- TP3's Z for Borel polynomially bounded φ, any transposes (gap G5a): Theorem A's limit is Ẑ + Ż read through
+   eq:ExpectationPartialDer [N:222-231] (`zdot_identification`, `netsor_measurable_master_zRow`); ZDot read with
+   a.e. derivatives is false (`zdot_ae_derivative_counterexample`). -/
 import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 
@@ -60,14 +54,19 @@ theorem zdot_identification (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, Poly
           = (fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) →
         (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
           fun ξ => ∑ t, a t * xRow mat tr σ φ K t ξ) ∧
+      (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
+          (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
+            ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
+              fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K))
+        = (fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) ∧
       (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
         fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
           ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
             fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) t
           * xRow mat tr σ φ K t ξ := by
-  refine ⟨limLaw_eq_map_zRow hφm K, fun _ _ => zRow_congr hφm hφ, isGaussian_zHat K, fun j => integral_zHat K j, integral_zHat_mul hφm hφ,
-    indepFun_zHat K, fun k => ⟨zRow_eq_zHat_add hφm hφ k, fun t => ?_, dot_ae_eq_of_normal hφm hφ k,
-      dot_ae_eq_pinv hφm hφ k⟩⟩
+  refine ⟨limLaw_eq_map_zRow hφm K, fun _ _ => zRow_congr hφm hφ, isGaussian_zHat K, fun j => integral_zHat K j,
+    integral_zHat_mul hφm hφ, indepFun_zHat K, fun k => ⟨zRow_eq_zHat_add hφm hφ k, fun t => ?_,
+      dot_ae_eq_of_normal hφm hφ k, gram_mulVec_pinv hφm hφ k, dot_ae_eq_pinv hφm hφ k⟩⟩
   have h := adjoint (σ := σ) hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2
   rw [l2B_apply, l2B_apply] at h
   refine (integral_congr_ae (ae_of_all _ fun ξ => ?_)).trans h

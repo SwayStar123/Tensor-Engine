@@ -45,9 +45,9 @@ def _rate(M: str, mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> st
             f"          - {_lim(mat, tr, sig, phi, psi, K)}|}} ≤ C / (n : ENNReal) ^ 2")
 
 
-def _as(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
-    return (f"(∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),\n"
-            f"      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →\n"
+def _as(M: str, mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
+    return (f"(∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx {M} n → ℝ),\n"
+            f"      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw {M} n) →\n"
             f"      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_avg(mat, tr, sig, phi, psi, K, '(W n ω)')}) Filter.atTop\n"
             f"        (nhds ({_lim(mat, tr, sig, phi, psi, K)})))")
 
@@ -78,7 +78,7 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
   ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
-    {_as("mat", "tr", "σ", "φ", "ψ", "K")}
+    {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
 """,
 )
 
@@ -106,7 +106,7 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
   ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_ctrl("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
-    {_as("mat", "tr", "σ", "φ", "ψ", "K")}
+    {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
 """,
 )
 
@@ -188,21 +188,29 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
     used_by=("No rule reads it: identifies the limit μ_K of `netsor_measurable_master_rate` with TP3's Z (defn:Z "
              "[N:108-134] read through eq:ExpectationPartialDer [N:222-231]) for Borel polynomially bounded φ, any "
              "transposes"),
-    statement=("TP3's Z for the hypotheses of thm:NetsorTMasterTheorem [N:186-200] (Borel polynomially bounded φ_k, "
-               "any transposes in any order, no nondegeneracy), every K. Z = `zRow K`(ξ), ξ ~ N(0, I_K), Z_k = "
-               "m_*(Z_<k) + √q_* ξ_k; x_a = `xRow K a` = σ_a φ_a(Z_<a) (TP3's σ_W Z^x when σ_a = σ_W); Ẑ_j = `zHat K j` "
-               "= Σ_s L_js ξ_s, L the population Cholesky factor of the inputs; classes are (matrix, orientation); "
-               "`oppIdx k` = the earlier uses of the class opposite to k (TP3's W^⊤y^i introduced before x). (0) μ_K "
-               "is the law of Z; Z is a function of Ẑ (equal Ẑ give equal Z, [N:125]). (1) Ẑ has a centred Gaussian "
-               "law with Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j (ZHat [N:119]); (2) the Ẑ of each class are "
-               "independent of the others. For each k: (3) Ż_k = Z_k − Ẑ_k = Σ_t b_t x_t at every row; (4) E[x_t Ż_k] "
-               "= E[Ẑ_t x_k] (lemma:DtrxAdjunction); (5) every a with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k) "
-               "gives Ż_k = Σ_t a_t x_t a.s., in particular TP3's a = C⁺b (C⁺ = cfc (x ↦ x⁻¹) C, the Moore–Penrose "
-               "inverse of the symmetric C). With x carrying σ_W, C, b, a are TP3's scaled by σ_W², σ_W, σ_W⁻¹ and "
-               "Σ_t a_t x_t is TP3's Ż^{Wx}. (0)–(5) at every k are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as "
-               "eq:ExpectationPartialDer (rem:ExpectationPartialDer: it agrees with the symbolic derivative where that "
-               "is defined); ZDot as printed is undefined for non-differentiable φ, and its a.e.-derivative reading is "
-               "false (`zdot_ae_derivative_counterexample`, tp3 9a#20). Initial vectors 𝒱 and LinComb: by encoding."),
+    statement=("Setting: Borel polynomially bounded φ_k, any transposes, no nondegeneracy, every K, programs without "
+               "initial vectors 𝒱 (𝒱 by the lead's follow-up). "
+               "Z = `zRow K`(ξ), ξ ~ N(0, I_K), with Z_k = m_*(Z_<k) + √q_* ξ_k. "
+               "x_a = `xRow K a` = σ_a φ_a(Z_<a) is TP3's σ_W Z^x when σ_a = σ_W(mat a); Lean allows per-use σ_a, "
+               "which is more general. "
+               "Ẑ_j = `zHat K j` = Σ_s L_js ξ_s, with L the population Cholesky factor of the inputs per class "
+               "(matrix, orientation). "
+               "`oppIdx k` is all earlier uses of the class opposite to k, a superset of TP3's \"W^⊤y introduced "
+               "before x\"; this is harmless because every solution of the normal equations gives the same Ż. "
+               "(0) μ_K is the law of Z, and Z is a function of Ẑ ([N:125]). "
+               "(1) Ẑ is centred Gaussian with Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j (ZHat [N:119]). "
+               "(2) The Ẑ of each class are independent of the others. "
+               "(3) Ż_k = Z_k − Ẑ_k = Σ_t b_t x_t at every row. "
+               "(4) E[x_t Ż_k] = E[Ẑ_t x_k] (lemma:DtrxAdjunction). "
+               "(5) Every a with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k) gives Ż_k = Σ_t a_t x_t a.s. "
+               "(6) C C⁺b = b, so TP3's a = C⁺b solves it, where C⁺ = cfc (x ↦ x⁻¹) C is the Moore–Penrose inverse "
+               "of the symmetric PSD C. "
+               "With x carrying σ_W, C, b and a are TP3's scaled by σ_W², σ_W and σ_W⁻¹, and Σ_t a_t x_t is TP3's "
+               "Ż^{Wx}. "
+               "(0)–(6) are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as eq:ExpectationPartialDer, which agrees with the "
+               "symbolic derivative where that is defined (rem:ExpectationPartialDer). "
+               "ZDot as printed is undefined for non-differentiable φ, and its a.e.-derivative reading is false "
+               "(`zdot_ae_derivative_counterexample`, tp3 9a#20)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -220,6 +228,7 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
       (∃ b : {_IDX} → ℝ, ∀ ξ, {_Z} ξ k = {_H} k ξ + ∑ t, b t * {_X} t ξ) ∧
       (∀ t : {_IDX}, ∫ ξ, {_X} t ξ * ({_Z} ξ k - {_H} k ξ) ∂{_G} = ∫ ξ, {_H} t ξ * {_X} k ξ ∂{_G}) ∧
       (∀ a : {_IDX} → ℝ, {_C} *ᵥ a = {_B} → {_DOT} =ᵐ[{_G}] fun ξ => ∑ t, a t * {_X} t ξ) ∧
+      {_C} *ᵥ (cfc (·⁻¹ : ℝ → ℝ) {_C} *ᵥ {_B}) = {_B} ∧
       {_DOT} =ᵐ[{_G}] fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) {_C} *ᵥ {_B}) t * {_X} t ξ
 """,
 )
@@ -228,14 +237,16 @@ _ZLIM = "∫ ξ, ψ (Programs.Measurable.zRow mat tr σ φ K ξ) ∂(Programs.st
 
 NETSOR_MEASURABLE_MASTER_TP3 = Claim(
     name="netsor_measurable_master_tp3",
-    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] as stated, with the "
-             "limit Z of `netsor_measurable_zdot_identification`"),
+    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] as stated for "
+             "programs without initial vectors (𝒱 by the lead's follow-up), with the limit Z of "
+             "`netsor_measurable_zdot_identification`"),
     statement=("thm:NetsorTMasterTheorem [N:186-200]: Borel polynomially bounded φ_k, any transposes, Gaussian n x n "
                "matrices; for every Borel polynomially bounded test ψ, ψ(Z) is integrable and for every ε > 0 there is "
                "C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, hence a.s. convergence under "
                "any coupling of the widths; Z = `zRow K`(ξ), ξ ~ N(0, I_K), is TP3's Z read through "
                "eq:ExpectationPartialDer (`netsor_measurable_zdot_identification`). Stronger than TP3: rate C/n², any "
-               "coupling. Tests of non-G vectors h = φ(g) are tests ψ∘φ; 𝒱 and LinComb by encoding."),
+               "coupling. Tests of non-G vectors h = φ(g) are tests ψ∘φ; LinComb by encoding. Programs without initial "
+               "vectors 𝒱; 𝒱 by the lead's follow-up."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -268,7 +279,7 @@ let ψ : (Fin 2 → ℝ) → ℝ := fun u => u 1
 (∀ v : Fin 1 → ℝ, v 0 ≠ 0 → HasFDerivAt (φ 1) (0 : (Fin 1 → ℝ) →L[ℝ] ℝ) v) ∧
   ∫ ξ, Programs.Measurable.zHat {_W_MAT} {_W_TR} {_W_SIG} φ 2 1 ξ ∂(Programs.stdPi 2) = 0 ∧
   ({_rate("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")}) ∧
-  {_as(_W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2").replace(" M n", " 1 n")} ∧
+  {_as("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")} ∧
   0 < ∫ u, ψ u ∂(Programs.Measurable.limLaw {_W_MAT} {_W_TR} {_W_SIG} φ 2)
 """,
 )
