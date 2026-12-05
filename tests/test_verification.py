@@ -53,7 +53,8 @@ def test_claims_read_while_rendering_are_charged(monkeypatch):
     with claims_computed() as read:
         rules = parameterize(d, ADAM)
     assert seen == [read] and read - set(d.claims_read)
-    assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c)}
+    assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read
+                                                                 if verification.credited(c, frozenset(v.stated))}
                for rule in rules.values() for v in rule.verification.values())
 
 
@@ -78,6 +79,7 @@ def test_the_record_does_not_depend_on_what_ran_before(mlp):
 def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
     d, _ = mlp
     monkeypatch.setattr(verification, "BRIDGES", {})
+    monkeypatch.setattr(verification, "CONDITIONS", {})
     assert set(verification.verified(d).uncredited) >= d.claims_read
 
 
