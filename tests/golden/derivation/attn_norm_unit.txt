@@ -239,7 +239,7 @@ verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'eps-damped onset', 'attainment step undetermined', 'readout coherence, generic constants']
+  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'attainment step undetermined', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -248,8 +248,8 @@ param    shape                       multiplier  init std  lr    eps            
 -------  --------------------------  ----------  --------  ----  ---------------  --  -------  -------
 embed    d_model x vocab             1           1         1     n^-1             1   1        1
 ln       d_model                     1           1         1     seq^(-1/2) n^-1  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1  n^-1             n   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1  n^-1             n   1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1  n   1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1  n   1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1  n   1        1
 W_o      d_model x d_model           1           n^(-1/2)  n^-1  n^-1             n   1        1
 ln_f     d_model                     1           1         1     n^-1             1   1        1
@@ -261,8 +261,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ---------------------  ------------------------  ------------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             B^(1/2) D^(-1/2)    B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             B^(1/2) D^(-1/2)    B D^-1   B D^-1
@@ -273,8 +273,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ---------------------  ------------------------  ------------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             B^(1/2) D^(-1/2)    B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             B^(1/2) D^(-1/2)    B D^-1   B D^-1
@@ -285,8 +285,8 @@ param    shape                       multiplier  init std  lr           eps     
 -------  --------------------------  ----------  --------  -----------  ------------------------  --  -------  -------
 embed    d_model x vocab             1           1         B D^-1       D^(-1/2) n^-1             1   B D^-1   B D^-1
 ln       d_model                     1           1         B D^-1       seq^(-1/2) D^(-1/2) n^-1  1   B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1             n   B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1             n   B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  seq^(-1/2) D^(-1/2) n^-1  n   B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  seq^(-1/2) D^(-1/2) n^-1  n   B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  seq^(-1/2) D^(-1/2) n^-1  n   B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1             n   B D^-1   B D^-1
 ln_f     d_model                     1           1         B D^-1       D^(-1/2) n^-1             1   B D^-1   B D^-1
@@ -297,8 +297,8 @@ param    shape                       multiplier  init std  lr        eps        
 -------  --------------------------  ----------  --------  --------  -------------------  -------  -------  -------
 embed    d_model x vocab             1           1         1         n^-1                 1        1        1
 ln       d_model                     1           1         1         seq^(-1/2) n^-1      1        1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  n^(-3/2)             n^(1/2)  1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  n^(-3/2)             n^(1/2)  1        1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  seq^(-1/2) n^(-3/2)  n^(1/2)  1        1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  seq^(-1/2) n^(-3/2)  n^(1/2)  1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  seq^(-1/2) n^(-3/2)  n^(1/2)  1        1
 W_o      d_model x d_model           n^(-1/2)    1         n^(-1/2)  n^(-3/2)             n^(1/2)  1        1
 ln_f     d_model                     1           1         1         n^-1                 1        1        1
@@ -309,8 +309,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  ------------------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)          B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)          B D^-1   B D^-1
@@ -321,8 +321,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  ------------------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)          B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)          B D^-1   B D^-1
@@ -333,8 +333,8 @@ param    shape                       multiplier  init std  lr               eps 
 -------  --------------------------  ----------  --------  ---------------  ----------------------------  -------  -------  -------
 embed    d_model x vocab             1           1         B D^-1           D^(-1/2) n^-1                 1        B D^-1   B D^-1
 ln       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^-1      1        B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)             n^(1/2)  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)             n^(1/2)  B D^-1   B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  seq^(-1/2) D^(-1/2) n^(-3/2)  n^(1/2)  B D^-1   B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  seq^(-1/2) D^(-1/2) n^(-3/2)  n^(1/2)  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  seq^(-1/2) D^(-1/2) n^(-3/2)  n^(1/2)  B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)             n^(1/2)  B D^-1   B D^-1
 ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^-1                 1        B D^-1   B D^-1
@@ -410,7 +410,7 @@ verified: 0 proved, 0 derived, 56 stated, 0 conformance-failed, 0 undetermined
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'attained step magnitude', 'eps below the trained gradient', 'eps-damped onset', 'attainment step undetermined', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
+  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'attained step magnitude', 'eps below the trained gradient', 'attainment step undetermined', 'row-space share', 'damped normalisation floor', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -419,8 +419,8 @@ param    shape                       multiplier  init std  lr        eps        
 -------  --------------------------  ----------  --------  --------  ---------------  --------  -------  -------
 embed    d_model x vocab             1           1         n^(1/2)   n^(-1/2)         n^(-1/2)  1        1
 ln       d_model                     1           1         1         seq^(-1/2) n^-1  1         1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  1         1                1         1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  1         1                1         1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  1         seq^(-1/2)       1         1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  1         seq^(-1/2)       1         1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  1         seq^(-1/2)       1         1        1
 W_o      d_model x d_model           1           n^(-1/2)  1         1                1         1        1
 ln_f     d_model                     1           1         1         n^-1             1         1        1
@@ -444,8 +444,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  -------------------------  ------------------------  -------------------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2) n^(1/2)   B^(-1/2) n^(-1/2)         B^(1/2) D^(-1/2) n^(-1/2)  1        1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2)           1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)                  B^(1/2) D^(-1/2)           1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)                  B^(1/2) D^(-1/2)           1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2)       B^(1/2) D^(-1/2)           1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2)       B^(1/2) D^(-1/2)           1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2)       B^(1/2) D^(-1/2)           1        1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)                  B^(1/2) D^(-1/2)           1        1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1             B^(1/2) D^(-1/2)           1        1
@@ -468,8 +468,8 @@ param    shape                       multiplier  init std  lr       eps         
 -------  --------------------------  ----------  --------  -------  -------------------  --------  -------  -------
 embed    d_model x vocab             1           1         n^(1/2)  n^(-1/2)             n^(-1/2)  1        1
 ln       d_model                     1           1         1        seq^(-1/2) n^-1      1         1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)  n^(-1/2)             n^(-1/2)  1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)  n^(-1/2)             n^(-1/2)  1        1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)  seq^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)  seq^(-1/2) n^(-1/2)  n^(-1/2)  1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)  seq^(-1/2) n^(-1/2)  n^(-1/2)  1        1
 W_o      d_model x d_model           n^(-1/2)    1         n^(1/2)  n^(-1/2)             n^(-1/2)  1        1
 ln_f     d_model                     1           1         1        n^-1                 1         1        1
@@ -492,8 +492,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ------------------------  ----------------------------  -------------------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2) n^(-1/2)  1        1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)          B^(-1/2) seq^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2) n^(-1/2)  1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2) n^(-1/2)  1        1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2) n^(-1/2)  1        1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1                 B^(1/2) D^(-1/2)           1        1
@@ -581,7 +581,7 @@ verified: 0 proved, 0 derived, 32 stated, 0 conformance-failed, 24 undetermined
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'tested-use noncancellation', 'declared P_eff', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'eps-damped onset', 'attainment step undetermined', 'readout coherence, generic constants']
+  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'tested-use noncancellation', 'declared P_eff', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'attainment step undetermined', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -590,8 +590,8 @@ param    shape                       multiplier  init std  lr  eps              
 -------  --------------------------  ----------  --------  --  ---------------  --  -------  -------
 embed    d_model x vocab             1           1         1   n^-1             1   1        1
 ln       d_model                     1           1         1   seq^(-1/2) n^-1  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  1   1                -   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  1   1                -   1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  1   seq^(-1/2)       -   1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  1   seq^(-1/2)       -   1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  1   seq^(-1/2)       -   1        1
 W_o      d_model x d_model           1           n^(-1/2)  1   1                -   1        1
 ln_f     d_model                     1           1         1   n^-1             1   1        1
@@ -615,8 +615,8 @@ param    shape                       multiplier  init std  lr                eps
 -------  --------------------------  ----------  --------  ----------------  ------------------------  ----------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1             B^(1/2) D^(-1/2)  B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)                  -                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)                  -                 1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2)       -                 1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2)       -                 1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2)       -                 1        1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)                  -                 1        1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1             B^(1/2) D^(-1/2)  1        1
@@ -639,8 +639,8 @@ param    shape                       multiplier  init std  lr  eps              
 -------  --------------------------  ----------  --------  --  -------------------  --  -------  -------
 embed    d_model x vocab             1           1         1   n^-1                 1   1        1
 ln       d_model                     1           1         1   seq^(-1/2) n^-1      1   1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         1   n^(-1/2)             -   1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         1   n^(-1/2)             -   1        1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         1   seq^(-1/2) n^(-1/2)  -   1        1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         1   seq^(-1/2) n^(-1/2)  -   1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         1   seq^(-1/2) n^(-1/2)  -   1        1
 W_o      d_model x d_model           n^(-1/2)    1         1   n^(-1/2)             -   1        1
 ln_f     d_model                     1           1         1   n^-1                 1   1        1
@@ -663,8 +663,8 @@ param    shape                       multiplier  init std  lr                eps
 -------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             -                 1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             -                 1        1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  -                 1        1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  -                 1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  -                 1        1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             -                 1        1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
@@ -752,7 +752,7 @@ verified: 0 proved, 0 derived, 35 stated, 0 conformance-failed, 16 undetermined
   grad embed: n^-1
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'eps-damped onset', 'attainment step undetermined', 'readout coherence, generic constants']
+  stated=['uniform ids', 'bounded radial share', 'bounded radial share beyond the sample', 'tested-use noncancellation', 'declared P_eff', 'product change moments', 'contraction forward moments', 'spread attention', 'spread attention beyond the sample', 'key-count score rate', 'head-averaged scores', 'score remainder', 'Gaussian score moment regime', 'correlated operands do not cancel', "a shared input's Gram across positions", 'coherent averages', 'activation alignment', 'canonical built part', 'unit crossover constant', 'attained divisors', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'consumer-sum noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'attainment step undetermined', 'readout coherence, generic constants']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -761,8 +761,8 @@ param    shape                       multiplier  init std  lr    eps            
 -------  --------------------------  ----------  --------  ----  ---------------  --  -------  -------
 embed    d_model x vocab             1           1         1     n^-1             -   1        1
 ln       d_model                     1           1         1     seq^(-1/2) n^-1  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1  n^-1             -   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1  n^-1             -   1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1  -   1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1  -   1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1  -   1        1
 W_o      d_model x d_model           1           n^(-1/2)  n^-1  n^-1             -   1        1
 ln_f     d_model                     1           1         1     n^-1             1   1        1
@@ -774,8 +774,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ---------------------  ------------------------  ----------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             -                 B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             -                 B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             -                 B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  -                 B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  -                 B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  -                 B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             -                 B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -786,8 +786,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ---------------------  ------------------------  ----------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             -                 B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) seq^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             -                 B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             -                 B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  -                 B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  -                 B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) seq^(-1/2) n^-1  -                 B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1             -                 B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1             B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -798,8 +798,8 @@ param    shape                       multiplier  init std  lr           eps     
 -------  --------------------------  ----------  --------  -----------  ------------------------  --  -------  -------
 embed    d_model x vocab             1           1         B D^-1       D^(-1/2) n^-1             -   B D^-1   B D^-1
 ln       d_model                     1           1         B D^-1       seq^(-1/2) D^(-1/2) n^-1  1   B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1             -   B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1             -   B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  seq^(-1/2) D^(-1/2) n^-1  -   B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  seq^(-1/2) D^(-1/2) n^-1  -   B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1  seq^(-1/2) D^(-1/2) n^-1  -   B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1             -   B D^-1   B D^-1
 ln_f     d_model                     1           1         B D^-1       D^(-1/2) n^-1             1   B D^-1   B D^-1
@@ -810,8 +810,8 @@ param    shape                       multiplier  init std  lr        eps        
 -------  --------------------------  ----------  --------  --------  -------------------  --  -------  -------
 embed    d_model x vocab             1           1         1         n^-1                 -   1        1
 ln       d_model                     1           1         1         seq^(-1/2) n^-1      1   1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  n^(-3/2)             -   1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  n^(-3/2)             -   1        1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  seq^(-1/2) n^(-3/2)  -   1        1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  seq^(-1/2) n^(-3/2)  -   1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)  seq^(-1/2) n^(-3/2)  -   1        1
 W_o      d_model x d_model           n^(-1/2)    1         n^(-1/2)  n^(-3/2)             -   1        1
 ln_f     d_model                     1           1         1         n^-1                 1   1        1
@@ -822,8 +822,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  ----------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 -                 B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             -                 B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             -                 B D^-1   B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             -                 B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -834,8 +834,8 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  ----------------  -------  -------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 -                 B D^-1   B D^-1
 ln       d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) seq^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             -                 B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             -                 B D^-1   B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) seq^(-1/2) n^(-3/2)  -                 B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)             -                 B D^-1   B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -846,8 +846,8 @@ param    shape                       multiplier  init std  lr               eps 
 -------  --------------------------  ----------  --------  ---------------  ----------------------------  --  -------  -------
 embed    d_model x vocab             1           1         B D^-1           D^(-1/2) n^-1                 -   B D^-1   B D^-1
 ln       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^-1      1   B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)             -   B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)             -   B D^-1   B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  seq^(-1/2) D^(-1/2) n^(-3/2)  -   B D^-1   B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  seq^(-1/2) D^(-1/2) n^(-3/2)  -   B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)  seq^(-1/2) D^(-1/2) n^(-3/2)  -   B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)             -   B D^-1   B D^-1
 ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^-1                 1   B D^-1   B D^-1

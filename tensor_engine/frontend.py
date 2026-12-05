@@ -4698,6 +4698,8 @@ class _Builder:
             name = f"{stem}_{i}"
         d = self.g.dim(name, base_size=sizes[0], **exps)
         self.dims[sizes] = d
+        if exps:
+            self.built(sizes)
         self.traced.base_sizes[name] = sizes[0]
         bounds = [(sizes[0] - 1, sizes[0] + 1)]
         for k, (axis, values_along) in enumerate(self.axes.items()):
@@ -4745,6 +4747,15 @@ class _Builder:
 
     def sizes(self, node, k: int) -> tuple[int, ...]:
         return tuple(s[k] for s in self.shapes(node))
+
+    def record_extent(self, key: tuple[str, int], sizes: tuple[int, ...]):
+        """Record a graph input axis's position extent (`extent`) and its least built size."""
+        self.g.position_extents[key] = self.extent(sizes)
+        self.built(sizes)
+
+    def built(self, sizes: tuple[int, ...]):
+        """Lower `Graph.least_built` to a free count's least size over the builds."""
+        self.g.least_built = min(sizes) if self.g.least_built is None else min(self.g.least_built, *sizes)
 
     def extent(self, sizes: tuple[int, ...]) -> tuple[int, Mono | None]:
         """A position count's base size (``sizes``: its size in each build) and scale (None: not a power law of the
@@ -4834,7 +4845,7 @@ class _Builder:
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
         for k, axis in enumerate(axes):
             if axis.role == "pos":
-                self.g.position_extents[(graph_input.name, k)] = self.extent(self.sizes(source, k))
+                self.record_extent((graph_input.name, k), self.sizes(source, k))
 
         def rewrite(value):
             if isinstance(value, slice):
@@ -6025,7 +6036,7 @@ class _Builder:
                 self.batch_extents.add(self.sizes(n, k)[0])
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
-                self.g.position_extents[(n.name, k)] = self.extent(self.sizes(n, k))
+                self.record_extent((n.name, k), self.sizes(n, k))
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -7972,7 +7983,7 @@ class _Builder:
         # the table's position count, as every other input records its own (a hand-built graph's default is a guess);
         # one read off the parameter itself (a concatenated token) is fixed: no run changes it
         extents = tuple(math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source))
-        self.g.position_extents[(ids.name, 1)] = self.extent(extents)
+        self.record_extent((ids.name, 1), extents)
         fixed = source is p_node and len(set(extents)) == 1
         ids.layout = ("batch", extents[0] if fixed else self.extent_entry(ids.name, 1), *ids.dims)
         feats = self.feat_dims(like.axes)

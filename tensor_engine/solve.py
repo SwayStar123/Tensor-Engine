@@ -8278,6 +8278,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
+    certified = index_maps.certified_from(graph, _branched(graph))
+    if graph.least_built is not None and graph.least_built < certified:
+        stated.append(_built_below_certified(graph.least_built, certified))
     return tuple(dict.fromkeys(stated))
 
 
@@ -8313,6 +8316,14 @@ def _bounds_grown_response(op: Op, required: dict) -> bool:
     """Whether the stream update's change rule met (``required``, `_EvalContext.required`) a near-identity check
     (`_near_identity_checks`)."""
     return bool(_near_identity_checks(op) & required.get((op.output.name, "delta"), set()))
+
+
+def _built_below_certified(least: int, certified: int) -> Stated:
+    """A traced build with a free count below the length the certain reads hold from."""
+    return Stated("build below certified reads",
+                  f"a traced build has a free count of {least}, below {certified}, the length from which the "
+                  "positions the loss certainly reads hold (`index_maps.certified_from`): there the rules read the "
+                  "longer builds' reads")
 
 
 def _grown_response_unchecked(updates: list[str]) -> Stated:
@@ -9812,7 +9823,12 @@ def position_reads(graph: Graph) -> tuple[dict, dict]:
     """(per tensor, what the loss reads of it through no stream's branch read, `_branch_reads`; per edge, what it
     reads: `index_maps.reads`). At a tensor's unread positions its gradient is what the branches send, summed over the
     blocks (`_backward_sweep`)."""
-    return index_maps.reads(graph, frozenset(key for _, keys in _branch_reads(graph) for key in keys))
+    return index_maps.reads(graph, _branched(graph))
+
+
+def _branched(graph: Graph) -> frozenset:
+    """The edges a stream's branch reads (`_branch_reads`), cut from `position_reads`."""
+    return frozenset(key for _, keys in _branch_reads(graph) for key in keys)
 
 
 def _partial(read) -> bool:

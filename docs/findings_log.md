@@ -3,18 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-05 — A read is certain only where position arithmetic proves it at every length: causal q/k eps loses seq^-1/2
+## 2026-12-05 — A read is certain from the length position arithmetic proves it on (L0), possible at every length
 
-`index_maps.Reads` was rebuilt sound by construction (review of 8edd71a): `may` widens to the whole part where an
-offset or extent is unknown; `must` and `some` hold only what exact arithmetic on the count expressions proves at
-every extent (each graph input axis at least 1). Before, `some` survived a missing first position whatever the length,
-and a concat part empty at every length still certified its reads. Now a causal softmax's constant first row leaves
-nothing certain at T = 1, so W_q, W_k, b_q and the q/k norms of every causal attention (Kimi K3's MLA wq/wk and KDA
-decay gates too) lose attainment: their Adam eps drops `seq^-1/2` and they state `eps-damped onset` (12 derivation
-shards). Pools lose it where `floor(T / block)` may be 0. DeepSeek's pooled reads still gate `conditional` (its block
-size); its parameters keep their reads. Enumerating slices, concat parts, lags and broadcasts against concrete
-extents (`test_unread_positions`) found two more overclaims, now fixed: a lag kept an unnamed read it may drop, and a
-causal read freed missing positions with no certain one after them.
+`index_maps.Reads` was rebuilt sound by construction (review of 8edd71a). `may` holds what is read at some length: it
+widens to the whole part where an offset or extent is unknown. `must` and `some` hold what exact count arithmetic
+proves at every length from L0 on (`certified_from`). Every free count is floored at L0, which is the least floor
+from which the certain reads stop changing. That is the quantifier the exponents carry: along the ray, eventually.
+Before, `some` survived a missing first position at any floor, and a concat part empty at every length certified its
+reads. Neither does now (a part empty at every length is also empty eventually). A part read only at T = 1 is
+possible, never certain.
+
+A causal softmax's constant first row and a pool's `floor(T / block) = 0` occur at short lengths only, so causal
+W_q, W_k, b_q and the q/k norms keep `seq^-1/2` in their Adam eps: L0 = 2 there. The derivation goldens are back to
+master's. Where a traced build has a free count below L0 (`Graph.least_built`), the derivation states `build below
+certified reads`. DeepSeek's pools gate `conditional` as before; their output is still not certain, because it is
+read only through the key concat, at no position placed in its part. Spatial reshapes have underived axes and read
+as possibly empty: 18 of 271 corpus graphs still certify less than 8edd71a.
+
+Enumerating slices, concat parts, lags and broadcasts against concrete extents at floors 1 to 3
+(`test_unread_positions`) found two more overclaims, both fixed. A lag kept an unnamed read it may drop. A causal
+read freed missing positions with no certain one after them.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

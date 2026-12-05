@@ -440,7 +440,8 @@ def test_shards_and_shard_files_are_the_same_set():
 @pytest.mark.parametrize("model", sorted(m for m in REPLICAS if m.startswith("deepseek")))
 def test_deepseek_pools_gate_their_derivative_on_several_slots(model, replica_tier):
     """Each compression pool's reading is conditional (a block of several slots), whatever the loss's read of its
-    output proves: the pooled output may be empty below one block (`floordiv`), so no read of it is certain."""
+    output proves: here none is certain (the keys it joins are certainly read, but at no position placed in its
+    part)."""
     from tensor_engine.claims import attainment, compression
     from tensor_engine.index_maps import reads
     from tensor_engine.onset import zero_at_init

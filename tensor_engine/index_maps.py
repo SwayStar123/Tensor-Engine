@@ -11,6 +11,8 @@ from __future__ import annotations
 import itertools
 import math
 import weakref
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import NamedTuple
@@ -20,6 +22,8 @@ from .graph import Dim, Graph, Op, Tensor, count_value, exact_count, least_count
 
 MAX_LISTED = 64     # positions a read set lists at most (beyond: which not determined)
 VALUES_SEARCHED = 4096      # leaf assignments `_values` tries at most (beyond: which values not determined)
+EVENTUAL = 2 ** 40          # the floor standing for every length large enough (`certified_from`)
+_FLOOR = ContextVar("count floor", default=1)    # the least value of a free count leaf (`_along`)
 
 
 @dataclass(frozen=True)
@@ -347,8 +351,19 @@ def _least(extent) -> int:
 
 def _lowest(leaf) -> int:
     """A count leaf's least value: a fixed dim's extent; a graph input's axis, the sequence, the batch and a growing dim
-    have at least one entry (`counts.raw_scale`: the executors clamp a traced axis to one at least)."""
-    return leaf.extent if isinstance(leaf, Dim) and leaf.extent is not None else 1
+    have at least one entry (`counts.raw_scale`: the executors clamp a traced axis to one at least), and within
+    `_along` at least its floor."""
+    return leaf.extent if isinstance(leaf, Dim) and leaf.extent is not None else _FLOOR.get()
+
+
+@contextmanager
+def _along(floor: int):
+    """Count arithmetic with every count the graph leaves free at least ``floor``."""
+    token = _FLOOR.set(floor)
+    try:
+        yield
+    finally:
+        _FLOOR.reset(token)
 
 
 def _leaves(expr) -> list:
@@ -609,25 +624,29 @@ def _partner(part: tuple) -> tuple:
 
 
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
-    """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``."""
-    return _pulled(op, out, *_spans(graph))
+    """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``, at every length."""
+    spans = _spans(graph)
+    return _pulled(op, out, spans, _floors(graph, spans, 1))
 
 
-def _spans(graph: Graph) -> tuple[dict, dict]:
-    """(per tensor, its position axis extent; its least position count at every shape, None without positions). An
-    underived axis has one where it keeps, regroups or covers with windows an input's that has one."""
-    spans = {t: e.axis for t, e in extents(graph).items()}
+def _spans(graph: Graph) -> dict:
+    """Per tensor, its position axis extent (`extents`, derived at every length)."""
+    return {t: e.axis for t, e in extents(graph).items()}
 
-    def floor(op, ins):
+
+def _floors(graph: Graph, spans: dict, floor: int) -> dict:
+    """Per tensor, its least position count with each free count at least ``floor`` (None: no positions). An
+    underived input's is a free count; an op's underived axis has an input's where it keeps its positions, one where it
+    regroups or covers with windows an input's that has one."""
+    def least(op, ins):
         from .primitives import of
         if spans[op.output] is not None:
             return None if spans[op.output] is FREE else _least(spans[op.output])
-        maps = of(op).index_map(op).inputs
-        return int(any((m.keeps or m.kind == "regroup" or m.positions == ("window", True)) and n is not None and n >= 1
-                       for m, n in zip(maps, ins)))
-    floors = dataflow.forward(graph, "position floors", lambda t: None if spans[t] is FREE else
-                              1 if spans[t] is None else _least(spans[t]), floor)
-    return spans, floors
+        return max((n if m.keeps else min(n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
+                    if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))), default=0)
+    with _along(floor):
+        return dataflow.forward(graph, f"position floors from {floor}", lambda t: None if spans[t] is FREE else
+                                floor if spans[t] is None else _least(spans[t]), least)
 
 
 def _pulled(op: Op, out: Reads, spans: dict, floors: dict) -> list[Reads]:
@@ -673,8 +692,38 @@ def _identity_at_first(read: Reads, extent) -> Reads:
 
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
-    edge."""
-    spans, floors = _spans(graph)
+    edge: possibly read at some length, certainly read at every length from `certified_from`'s on (the exponents
+    describe the ray as the lengths grow)."""
+    possible, certain = _reads_at(graph, cut, 1), _reads_at(graph, cut, certified_from(graph, cut))
+    return tuple({key: replace(certain[i][key], may=read.may, features=read.features) for key, read in found.items()}
+                 for i, found in enumerate(possible))
+
+
+def certified_from(graph: Graph, cut=frozenset()) -> int:
+    """L0: the least floor on every free count from which the certain reads (``must``, ``missing``, ``some``) are
+    those at every larger one (`EVENTUAL`'s). Each transfer's arithmetic is nondecreasing in the counts' least values,
+    so the certain reads only grow with the floor, and a doubling search and a bisection find it."""
+    from .rule_memo import once
+
+    def certain(floor: int) -> list:
+        return [(r.must, r.missing, r.some) for found in _reads_at(graph, cut, floor) for r in found.values()]
+
+    def search() -> int:
+        target, low, high = certain(EVENTUAL), 0, 1
+        while high < EVENTUAL and certain(high) != target:
+            low, high = high, 2 * high
+        while high - low > 1:
+            middle = (low + high) // 2
+            low, high = (low, middle) if certain(middle) == target else (middle, high)
+        return high
+    return once(("certified from", graph, cut), graph, search)
+
+
+def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
+    """`reads` with each free count at least ``floor``: sound at every such length."""
+    spans = _spans(graph)
+    floors = _floors(graph, spans, floor)
     seeds = {t: _proven(ALL, floors[t]) for t in graph.loss_inputs}
-    return dataflow.backward(graph, "index reads", seeds, lambda op, out: _pulled(op, out, spans, floors), join, NONE,
-                             cut)
+    with _along(floor):
+        return dataflow.backward(graph, f"index reads from {floor}", seeds,
+                                 lambda op, out: _pulled(op, out, spans, floors), join, NONE, cut)

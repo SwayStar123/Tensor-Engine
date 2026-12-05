@@ -634,6 +634,8 @@ ASSUMPTION_DISPOSITIONS = {
     "grown update operator: sign": "conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested)",
     "grown update operator: independent": "conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails",
     "grown update operator: fractional coherence": "conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved",
+    "build below certified reads": ("conditional modelling assumption — a traced build shorter than the length the "
+                                    "loss's certain position reads are proven from reads as the longer builds do"),
     "grown response unchecked": ("conditional modelling assumption — a stream update with no near-identity check "
                                  "(a depth stack's push) sums its blocks' grown-map changes linearly; a uniform "
                                  "mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, an "

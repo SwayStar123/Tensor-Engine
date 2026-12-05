@@ -6185,13 +6185,8 @@ def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode)
     assert op.attrs["index_table"] == tuple(tuple(-1 if masked and key > query else row for key, row in enumerate(rows))
                                             for query, rows in enumerate(buckets))
     assert softmax.inputs[0] is op.output and softmax.attrs["mask"] == ("causal" if masked else "none")
-    if masked:      # one position: its one score is constant through the softmax, so no read of the table is certain
-        assert (id(op), 0) in solve.unproven_edges(traced.graph)
-        d = derive(traced.graph)
-        rule = parameterize(d, ADAM)["rel.weight"]
-        assert rule.eps == d.params["rel.weight"].grad      # unsized (`size_eps`): its training reading alone
-    else:
-        rule = _score_bias_rule(traced.graph)
+    assert (id(op), 0) not in solve.unproven_edges(traced.graph)     # a causal first row is a short length only
+    rule = _score_bias_rule(traced.graph)
     assert (rule.init_std, rule.lr) == (Mono(), Mono())
 
 
