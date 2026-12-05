@@ -494,9 +494,9 @@ def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
   match start, stop, step with
   | .lit k, .none, .none | .lit k, .none, .lit 1 =>
     if 0 < k && k ≤ maxListed then
+      let moved (ks : List Int) := norm (ks.map fun q => if 0 ≤ q then q + k else q)
       match out.must with
       | some must =>
-          let moved (ks : List Int) := norm (ks.map fun q => if 0 ≤ q then q + k else q)
           let kept ← must.filterM fun q => if 0 ≤ q then pure true else C.atLeast extent.bound (k - q)
           return ⟨some (moved kept), out.may.map moved, out.anyRead, out.features, []⟩
       | none =>
@@ -508,8 +508,8 @@ def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
                 let kept := (List.range (ex - k).toNat).map fun (j : Nat) => (j : Int) + k
                 let certain := kept.filter fun q => !shifted.contains q.toNat
                 return ⟨some certain, some kept, out.anyRead && !certain.isEmpty, out.features, []⟩
-              return { out with missing := normNat ((List.range k.toNat) ++ shifted) }
-          | none => return { out with missing := normNat ((List.range k.toNat) ++ shifted) }
+              return { out with may := out.may.map moved, missing := normNat ((List.range k.toNat) ++ shifted) }
+          | none => return { out with may := out.may.map moved, missing := normNat ((List.range k.toNat) ++ shifted) }
     else picks
   | _, _, _ => picks
 where
@@ -631,7 +631,8 @@ def partner (part : Rat × Rat) : Parts :=
 
 /-- `_features`: the input's feature parts `mp` reads for the output's `out`. -/
 def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String × Parts) :=
-  let outParts (d : String) : Parts := ((featDict out.features).lookup d).getD [(0, 1)]
+  let outParts (d : String) : Parts := merged ((((featDict out.features).lookup d).getD [(0, 1)]).map fun (a, b) =>
+    (Max.max a 0, Min.min b 1))
   let found := mp.features.filterMap fun f =>
     let parts := outParts f.outDim
     if xDims.count f.inDim != 1 || yDims.count f.outDim != 1 then none else
@@ -649,6 +650,10 @@ def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String 
   let shared := out.features.filter fun (d, _) =>
     mp.passes && xDims.count d == 1 && yDims.count d == 1 && !related.contains d
   found ++ shared
+
+/-- The feature relations a map applies: those naming each of their dims once. -/
+def Map.active (mp : Map) (xDims yDims : List String) : List Feature :=
+  mp.features.filter fun f => xDims.count f.inDim == 1 && yDims.count f.outDim == 1
 
 /-- `_proven`: `read` claiming some position only where one is proven (a position-free tensor's one position). -/
 def proven (read : Flat) (least : Option CExpr) : m Flat := do
@@ -673,6 +678,10 @@ def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Fl
       let l ← lagged C reads 1 x.span
       reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
     reads ← proven C reads x.floor
+    -- an output dim both mapped by a feature and passed coordinate-wise: no product box holds the read
+    let crossed := mp.passes && (mp.active x.dims yDims).any fun f =>
+      x.dims.count f.outDim == 1 && yDims.count f.outDim == 1 && !mp.features.any (·.inDim == f.outDim)
+    if crossed && !reads.unread then reads := { reads with must := some [], anyRead := false, missing := [] }
     return if reads.unread then reads else { reads with features := features mp out x.dims yDims }
 
 /-- `_pulled`: per input what the op reads of it for the output's `out`, each product block pulled on its own. -/

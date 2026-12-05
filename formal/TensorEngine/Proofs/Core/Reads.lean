@@ -81,9 +81,9 @@ def Flat.Certain (r : Flat) (n q : Nat) : Prop :=
     | none => q ∉ r.missing
     | some ks => ∃ k ∈ ks, anchor n k = some q
 
-/-- A point of the dims `dims` (each fraction in [0, 1)) in every listed part. -/
+/-- A point of the dims `dims` and the listed ones (each a fraction in [0, 1)) in every listed part. -/
 def Flat.InBox (r : Flat) (dims : List String) (y : String → Rat) : Prop :=
-  (∀ d ∈ dims, 0 ≤ y d ∧ y d < 1) ∧ ∀ dp ∈ r.features, inParts dp.2 (y dp.1)
+  (∀ d ∈ dims, 0 ≤ y d ∧ y d < 1) ∧ ∀ dp ∈ r.features, inParts dp.2 (y dp.1) ∧ 0 ≤ y dp.1 ∧ y dp.1 < 1
 
 /-- The entry at position `q` and point `y` (on the tensor's dims) is read. -/
 def ReadAt (dims : List String) (E : Set Entry) (q : Nat) (y : String → Rat) : Prop :=
@@ -165,10 +165,6 @@ def Feature.Links (f : Feature) (p : Nat) (x y : String → Rat) : Prop :=
   else if f.kind = "prefix" then y f.inDim ≤ x f.outDim
   else if f.kind = "rotate" then y f.inDim = x f.outDim ∨ (p ≠ 0 ∧ y f.inDim = partnerPt (x f.outDim))
   else y f.inDim = f.lo + x f.outDim * (f.hi - f.lo)
-
-/-- The relations a map's features apply: those naming each of their dims once. -/
-def Map.active (mp : Map) (xDims yDims : List String) : List Feature :=
-  mp.features.filter fun f => xDims.count f.inDim == 1 && yDims.count f.outDim == 1
 
 /-- A dim both tensors name once, which an elementwise map reads coordinate by coordinate. -/
 def Map.Shared (mp : Map) (xDims yDims : List String) (d : String) : Prop :=
