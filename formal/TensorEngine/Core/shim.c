@@ -9,7 +9,7 @@ extern lean_object *initialize_TensorEngine_TensorEngine_Core_Api(uint8_t builti
 
 static _Thread_local int thread_ready = 0;
 
-int te_core_init(void) {
+LEAN_EXPORT int te_core_init(void) {
     lean_initialize_runtime_module();
     lean_object *res = initialize_TensorEngine_TensorEngine_Core_Api(1);
     if (!lean_io_result_is_ok(res)) {
@@ -23,7 +23,7 @@ int te_core_init(void) {
 }
 
 /* The reply to `request` (`Core/Api.lean`), allocated with malloc: release it with `te_core_free`. */
-char *te_core_request(const char *request, size_t size) {
+LEAN_EXPORT char *te_core_request(const char *request, size_t size) {
     if (!thread_ready) {
         lean_initialize_thread();
         thread_ready = 1;
@@ -36,4 +36,4 @@ char *te_core_request(const char *request, size_t size) {
     return out;
 }
 
-void te_core_free(char *reply) { free(reply); }
+LEAN_EXPORT void te_core_free(char *reply) { free(reply); }
