@@ -849,7 +849,7 @@ class StepRule:
     # its output's `Stat.along` is its `predict`'s and the rule derives its backward's along and radial; otherwise an
     # output or input gradient is independent along its fixed axes where all it computes from is, and not derived else
     structured: bool = False
-    along: Along | None = None          # an along `predict` leaves underived that the rule reads, stated (`sc.state`)
+    along: Along | None = None          # an along `predict` leaves underived that the rule derives, or reads stated
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
     random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
@@ -1832,8 +1832,10 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-    if rule.structured:
-        along = y.along if rule.along is None else flipped(rule.along, factor)
+    if rule.along is not None:
+        along = flipped(rule.along, factor)
+    elif rule.structured:
+        along = y.along
     else:       # no derived along: independent entries (mean not derived) only where certified (`Context.distinct`)
         fixed = [k for k, d in enumerate(op.output.dims) if not d.size.powers]
         apart = not any(structured(x.along) for x in xs) and ctx.distinct(op.output, fixed)

@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, Mono, UnitInit, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.along import UNDERIVED_MEAN, Along
+from tensor_engine.along import INDEPENDENT, UNDERIVED_MEAN, Along
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -216,6 +216,17 @@ def _paired() -> Graph:
     vocab, d, one, two = g.dim("vocab"), g.dim("d", width=1), g.dim("one"), g.dim("two")
     z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (one,), "W")
     g.loss(g.linear(g.concat([z, z], (two,), "pair"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _attended() -> Graph:
+    """Attention over a fixed head_dim: queries, keys and values of three fresh maps."""
+    g = Graph()
+    vocab, d, heads, head_dim = g.dim("vocab"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",)), "probs")
+    g.loss(g.linear(g.reshape(g.attend(probs, v, "attn"), (d,), "merge"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -517,6 +528,7 @@ CASES = {
     "copied_norm": (_copied_norm, BASE, {"width": 1.0}, {}),
     "reread_bias": (_reread_bias, BASE, {"width": 1.0}, {}),
     "paired": (_paired, BASE | {"one": 1, "two": 2}, {"width": 1.0}, {}),
+    "attended": (_attended, BASE | {"heads": 4, "head_dim": 8}, {"width": 1.0}, {}),
     "negated_read": (_negated_read, BASE, {"width": 1.0}, {}),
     "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
     "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
@@ -986,6 +998,22 @@ def test_a_first_step_reads_no_independent_entries_where_a_draw_repeats(monkeypa
     stat = pair()
     claims = {("pair", 0): Moments(stat.rms, stat.rho, stat.along)}
     assert _along_misses("paired", False, claims).keys() == {("pair", 0, COVARIANCE)}
+
+
+def test_a_first_step_reads_attended_values_independent_apart_from_their_probabilities(monkeypatch):
+    """An attend's output along a fixed head_dim reads the queries' and keys' maps at every coordinate, so nothing
+    certifies its entries distinct draws: its rule derives them independent and zero-mean from values that are and
+    probabilities reading none of their draws, as executed. Denied that certificate, it derives none."""
+    def attended():
+        return step_constants(_model("attended", False), ADAM, batch=BATCH, seq_len=SEQ,
+                              betas=DEFAULT_BETAS).forward["attn"][0]
+    model = _model("attended", False)
+    assert not model.ctx.distinct(model.graph.tensors["attn"], [1])
+    stat = attended()
+    assert stat.along == INDEPENDENT and stat.along.cov is None
+    assert not _along_misses("attended", False, {("attn", 0): Moments(stat.rms, stat.rho, stat.along)})
+    monkeypatch.setattr(Context, "disjoint", lambda self, a, b: False)
+    assert attended().along is None
 
 
 def test_a_norm_over_a_growing_group_of_shared_draws_states_its_reading():

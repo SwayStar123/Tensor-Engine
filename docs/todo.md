@@ -284,6 +284,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ratio (0.9231 against 0.9251 executed at width 32). An activation of probabilities (a NaN RMS) raises
     `ValueError`, not a refusal, as on master.
     `tests/test_init_along.py`'s entry check does not resolve the covariance of near-constant entries.
+    An attend's entries along fixed value axes read its probabilities' draws at every coordinate: its first step
+    derives them independent given probabilities disjoint from centred independent values; its init moment
+    derives no along.
     The certificates read lineage as it is: a use over a prefix axis of uncorrelated inputs counts its entries along
     it as distinct draws (uncorrelated, though dependent: no law of large numbers at a fixed fan-in), and two tied
     uses' prefix frames, like `lineage.read_overlap`'s blocks of different layouts in its callers other than

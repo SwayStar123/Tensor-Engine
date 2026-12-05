@@ -1213,26 +1213,29 @@ def _quarter(width):
     return width // 4
 
 
-@pytest.mark.parametrize("reduce, message", [
+@pytest.mark.parametrize("reduce, message, refusal", [
     (lambda m, x: x.unsqueeze(-1).expand(*x.shape, 4).sum(-1),
      "reads the entries of expand along f4 as uncorrelated at init, but they read 'a.weight' at more than one "
-     "coordinate along it"),
+     "coordinate along it", None),
     (lambda m, x: F.layer_norm(_groups(x), (4,)).sum(-1) + m.b(x),
      "reads the entries of layer_norm along f4 as uncorrelated at init, but they read 'a.weight' at more than one "
-     "coordinate along it"),
+     "coordinate along it",
+     "norm layer_norm: its centred mean square sums its input's entries along fixed axes, whose mean and covariance "
+     "along them no rule derives"),
     (lambda m, x: F.relu(_groups(x)).sum(-1),
      "reads the entries of relu along f4 as uncorrelated at init, but no flip of 'a.weight' makes them odd: they may "
-     "share a nonzero mean"),
+     "share a nonzero mean", None),
 ], ids=["copies", "centred_group", "shared_mean"])
-def test_a_sum_of_correlated_entries_over_a_fixed_dim_rejects_its_init_moment(reduce, message):
+def test_a_sum_of_correlated_entries_over_a_fixed_dim_rejects_its_init_moment(reduce, message, refusal):
     """sum over 4 copies (executed rms 4 r, CLT read 2 r), a layer-normed group (executed exactly 0, read 2), relu's 4
-    entries of mean E relu(z) (executed sqrt(4 E[relu^2] + 12 E[relu]^2)): the CLT moment rejects."""
+    entries of mean E relu(z) (executed sqrt(4 E[relu^2] + 12 E[relu]^2)): the CLT moment rejects. The layer norm,
+    ahead of its sum, refuses its own read of a group carved out of a growing axis (``refusal``: no along derived)."""
     traced = _reduced(reduce, (lambda width: width) if "expand" in message else _quarter)
     (found,) = correlated_operands(traced.graph)[0]
     assert (found.kind, found.reason) == ("feature_reduce", message)
     with pytest.raises(DerivationError) as error:
         _model(traced, derive_for(traced.graph, ADAM)).predicted_rms(8)
-    assert str(error.value) == f"{found}: its init moment has no rule for correlated operands"
+    assert str(error.value) == (refusal or f"{found}: its init moment has no rule for correlated operands")
 
 
 def test_a_sum_over_a_group_an_rms_norm_scales_keeps_its_clt_moment():
