@@ -13,7 +13,7 @@
    Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
    `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
-   `reads.atleast <F> <e> <c>` answers `true` / `false`. -/
+   `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`). -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.Protocol
 
@@ -159,7 +159,7 @@ def op : Parser String := do
       let ins ← repeatP input (← nat)
       let s ← span
       let ys ← repeatP token (← nat)
-      pure (showList showReads (pullAt ev F ins s ys (← reads)))
+      pure (showList showReads (pullAt ev (fun _ => F) ins s ys (← reads)))
   | "reads.pullev" =>
       let ins ← repeatP input (← nat)
       let s ← span
@@ -167,7 +167,8 @@ def op : Parser String := do
       let (rs, ts) := pullEventually ins s ys (← reads)
       pure (showList showReads rs ++ " " ++ showThresholds ts)
   | "reads.join" => do let a ← reads; pure (showReads (join a (← reads)))
-  | "reads.seed" => do let F ← nat; pure (showFlat (seedAt F (← floor)))
+  | "reads.seed" => do let F ← nat; pure (showFlat (seedAt (fun _ => F) (← floor)))
+  | "reads.combine" => do let p ← reads; pure (showReads (combine p (← reads)))
   | "reads.seedev" =>
       let (f, ts) := seedEventually (← floor)
       pure (showFlat f ++ " " ++ showThresholds ts)

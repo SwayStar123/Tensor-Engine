@@ -3,9 +3,9 @@
    walk stays in Python (`index_maps.reads`). Soundness: `Proofs/Core/Reads.lean`.
 
    Positions are anchored (k ≥ 0 from the start, k < 0 from the end); a feature dim's read parts are intervals of its
-   fraction [0, 1). The transfer asks its count comparisons of an oracle (`Cmp`): `floorCmp` decides them with every
-   free count at least a floor F (proved sound there); `eventualCmp` answers them for every large enough count and
-   records the floor each answer holds from (untrusted: it only proposes the floor `floorCmp` then runs at). -/
+   fraction [0, 1). The transfer asks its count comparisons of an oracle (`Cmp`): `floorCmp` decides them with each
+   free count at least its floor (proved sound there); `eventualCmp` answers them for every large enough count and
+   records the floor each answer holds from (untrusted: it only proposes the floors `floorCmp` then runs at). -/
 
 namespace TensorEngine.Core.Reads
 
@@ -175,17 +175,21 @@ def firstAbove (f : Int → Int) (b : Int) : Int → Nat → Option Int
   | _, 0 => none
   | x, fuel + 1 => if b < f x then some x else firstAbove f b (x + 1) fuel
 
-/-- `_values` at a floor: the values at most `b` that `e` takes with every free leaf at least `F` and the leaves
+/-- Each free count's floor (`_FLOOR`, per leaf: an eventual run's thresholds name the leaves they hold for). -/
+abbrev Floors := String → Nat
+
+/-- `_values` at floors: the values at most `b` that `e` takes with each free leaf at least its floor and the leaves
     independent; none where not determined (outside the class, or too many assignments). -/
-def valuesAt (F : Int) (e : CExpr) (b : Int) : Option (List Int) :=
+def valuesAt (fl : Floors) (e : CExpr) (b : Int) : Option (List Int) :=
   if !e.inClass then none else
   let ls := e.leaves
-  let at_ (assigned : List (String × Int)) : Int := e.valueWith fun i => (assigned.lookup i).getD F
-  let stops := ls.mapM fun l => firstAbove (fun v => at_ [(l, v)]) b F (valuesSearched + 1)
+  let at_ (assigned : List (String × Int)) : Int := e.valueWith fun i => (assigned.lookup i).getD (fl i)
+  let stops := ls.mapM fun l => firstAbove (fun v => at_ [(l, v)]) b (fl l) (valuesSearched + 1)
   match stops with
   | none => none
   | some ends =>
-      let ranges := ends.map fun stop => (List.range (stop - F).toNat).map fun (j : Nat) => (j : Int) + F
+      let ranges := (ls.zip ends).map fun (l, stop) =>
+        (List.range (stop - fl l).toNat).map fun (j : Nat) => (j : Int) + fl l
       if (ranges.map List.length).foldl (· * ·) 1 > valuesSearched then none else
       let assigns := ranges.foldr (fun r acc => r.flatMap fun v => acc.map (v :: ·)) [[]]
       some ((assigns.map fun vs => at_ (ls.zip vs)).filter (· ≤ b)).eraseDups
@@ -195,15 +199,15 @@ structure Cmp (m : Type → Type) where
   atLeast : CExpr → Int → m Bool
   values : CExpr → Int → m (Option (List Int))
 
-/-- At floor `F`: each comparison with every free count at least `F`. `ev`: `values` takes an expression's eventual
-    value where it holds from `F` on (as the eventual run does). -/
-def floorCmp (ev : Bool) (F : Nat) : Cmp Id where
-  atLeast e c := pure (decide (c ≤ (lower e).value F))
+/-- At floors `fl`: each comparison with every free count at least its floor. `ev`: `values` takes an expression's
+    eventual value where it holds from the floors on (as the eventual run does). -/
+def floorCmp (ev : Bool) (fl : Floors) : Cmp Id where
+  atLeast e c := pure (decide (c ≤ (lower e).valueWith fun i => fl i))
   values e b :=
     if !e.inClass then none
-    else if ev && e.limit.minInt (b + 1) ≤ e.value F then
+    else if ev && e.limit.minInt (b + 1) ≤ e.valueWith (fun i => fl i) then
       some (if e.limit.le b then match e.limit with | .fin n => [n] | .inf => [] else [])
-    else valuesAt F e b
+    else valuesAt fl e b
 
 /-- A recorded floor: the free leaves of a comparison and the floor its eventual answer holds from. -/
 abbrev Threshold := List String × Nat
@@ -300,9 +304,11 @@ def product (a b : Flat) : Flat :=
   | some om, none => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features,
       b.missing.filter fun k => !om.contains (k : Int)⟩
 
-/-- `_common`: two reads as one product certain only where both are. -/
+/-- `_common`: two reads as one product certain only where both are; nothing certain where their parts differ on two
+    dims (their union is no box). -/
 def common (a b : Flat) : Flat :=
   let features := featuresJoined a b
+  if differing a b > 1 then ⟨some [], unionPos a.may b.may, false, features, []⟩ else
   match a.must, b.must with
   | none, none => ⟨none, unionPos a.may b.may, a.anyRead && b.anyRead, features, normNat (a.missing ++ b.missing)⟩
   | some am, some bm => ⟨some (am.filter bm.contains), unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
@@ -311,11 +317,22 @@ def common (a b : Flat) : Flat :=
   | some listed, none => ⟨some (listed.filter fun k => 0 ≤ k && !b.missing.contains k.toNat),
       unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
 
-/-- Merge `block` into `blocks` while one reads its features or its certain positions (`join`'s inner loop). -/
+/-- A dim's read parts, all of it where not listed. -/
+def partsOf (fs : List (String × Parts)) (d : String) : Parts := merged (((featDict fs).lookup d).getD [(0, 1)])
+
+/-- The dims on which two reads' parts differ: their product's parts are the union of theirs (a box) only where at
+    most one does. -/
+def differing (a b : Flat) : Nat :=
+  (((featDict a.features).map (·.1) ++ (featDict b.features).map (·.1)).eraseDups.filter fun d =>
+    partsOf a.features d != partsOf b.features d).length
+
+/-- Merge `block` into `blocks` while one reads its features, or its certain positions with parts differing on one dim
+    at most (`join`'s inner loop; Python merged on any certain positions, over-claiming where two dims differ). -/
 def absorb : Nat → List Flat → Flat → List Flat
   | 0, blocks, block => blocks ++ [block]
   | fuel + 1, blocks, block =>
-      match blocks.findIdx? fun x => featEq x.features block.features || x.certain == block.certain with
+      match blocks.findIdx? fun x => featEq x.features block.features
+          || (x.certain == block.certain && differing x block ≤ 1) with
       | some i => absorb fuel (blocks.eraseIdx i) (product blocks[i]! block)
       | none => blocks ++ [block]
 
@@ -654,27 +671,42 @@ def pull (ins : List Input) (outSpan : Span) (yDims : List String) (out : Reads)
 
 end
 
-/-- The transfer at floor `F` (proved sound with every free count at least `F`). -/
-def pullAt (ev : Bool) (F : Nat) (ins : List Input) (outSpan : Span) (yDims : List String) (out : Reads) :
+/-- The transfer at floors `fl` (proved sound with every free count at least its floor). -/
+def pullAt (ev : Bool) (fl : Floors) (ins : List Input) (outSpan : Span) (yDims : List String) (out : Reads) :
     List Reads :=
-  Id.run (pull (floorCmp ev F) ins outSpan yDims out)
+  Id.run (pull (floorCmp ev fl) ins outSpan yDims out)
 
-/-- The transfer for every large enough count: the floor the eventual answers hold from (untrusted, recorded by
-    `eventualCmp`), and the transfer run at it. -/
+/-- The floors recorded thresholds propose: each leaf's largest threshold naming it, 1 elsewhere. -/
+def floorsOf (ts : List Threshold) : Floors :=
+  fun i => ts.foldl (fun m t => if t.1.contains i then Nat.max m t.2 else m) 1
+
+/-- The transfer for every large enough count: the thresholds the eventual answers hold from (untrusted, recorded by
+    `eventualCmp`), and the transfer run at the floors they propose. -/
 def pullEventually (ins : List Input) (outSpan : Span) (yDims : List String) (out : Reads) :
     List Reads × List Threshold :=
   let thresholds := ((pull eventualCmp ins outSpan yDims out).run []).2
-  let F := thresholds.foldl (fun m t => Nat.max m t.2) 1
-  (pullAt true F ins outSpan yDims out, thresholds)
+  (pullAt true (floorsOf thresholds) ins outSpan yDims out, thresholds)
 
-/-- `_proven` of a loss input's seed, at floor `F`. -/
-def seedAt (F : Nat) (least : Option CExpr) : Flat := Id.run (proven (floorCmp false F) ALL least)
+/-- `_proven` of a loss input's seed, at floors `fl`. -/
+def seedAt (fl : Floors) (least : Option CExpr) : Flat := Id.run (proven (floorCmp false fl) ALL least)
 
 def seedEventually (least : Option CExpr) : Flat × List Threshold :=
   let thresholds := ((proven eventualCmp ALL least).run []).2
-  (seedAt (thresholds.foldl (fun m t => Nat.max m t.2) 1) least, thresholds)
+  (seedAt (floorsOf thresholds) least, thresholds)
 
 /-- Whether `e` is at least `c` with every free count at least `F` (`_broadcast`'s comparisons). -/
-def atLeastAt (F : Nat) (e : CExpr) (c : Int) : Bool := Id.run ((floorCmp false F).atLeast e c)
+def atLeastAt (F : Nat) (e : CExpr) (c : Int) : Bool := Id.run ((floorCmp false fun _ => F).atLeast e c)
+
+/-- Whether every point of `p`'s parts lies in `c`'s, dim by dim. -/
+def within (p c : Flat) : Bool :=
+  ((featDict p.features).map (·.1) ++ (featDict c.features).map (·.1)).eraseDups.all fun d =>
+    (partsOf p.features d).all fun (lo, hi) => (partsOf c.features d).any fun (a, b) => a ≤ lo && hi ≤ b
+
+/-- `index_maps.reads`'s record of a tensor: what is possible from the run at every length (`p`), what is certain from
+    the eventual run (`c`), where `c`'s parts hold `p`'s (both unblocked); else `p` as it is. -/
+def combine (p c : Reads) : Reads :=
+  if p.blocks.isEmpty && c.blocks.isEmpty && within p.toFlat c.toFlat then
+    .ofFlat ⟨c.must, p.may, c.anyRead, p.features, c.missing⟩
+  else p
 
 end TensorEngine.Core.Reads
