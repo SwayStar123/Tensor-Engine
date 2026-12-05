@@ -223,7 +223,7 @@ private theorem lookup_mem {fs : List (String × Parts)} {d : String} {ps : Part
 
 private abbrev keysOK (f : Flat) := (f.features.map Prod.fst).Nodup
 private abbrev coord (f : Flat) (d : String) (v : Rat) : Prop :=
-  ∀ ps, (featDict f.features).lookup d = some ps → inParts ps v
+  ∀ ps, (featDict f.features).lookup d = some ps → inParts ps v ∧ 0 ≤ v ∧ v < 1
 
 private theorem box_of_coord {f : Flat} {dims : List String} {y : String → Rat}
     (hn : keysOK f) (hy : ∀ d ∈ dims, 0 ≤ y d ∧ y d < 1)
@@ -270,7 +270,11 @@ private theorem box_joined {a b f : Flat} {dims : List String} {y : String → R
   rw [hf] at hm
   obtain ⟨as, bs, ha, hb, rfl⟩ := joined_mem.mp hm
   rw [inParts_merged, inParts_append]
-  exact h.imp (fun h => box_coord h d _ ha) (fun h => box_coord h d _ hb)
+  rcases h with ha' | hb'
+  · obtain ⟨hp, hlo, hhi⟩ := box_coord ha' d _ ha
+    exact ⟨Or.inl hp, hlo, hhi⟩
+  · obtain ⟨hp, hlo, hhi⟩ := box_coord hb' d _ hb
+    exact ⟨Or.inr hp, hlo, hhi⟩
 
 private theorem joined_coord {a b f : Flat} {dims : List String} {y : String → Rat}
     (hf : f.features = featuresJoined a b) (h : f.InBox dims y) (d : String) :
@@ -282,9 +286,10 @@ private theorem joined_coord {a b f : Flat} {dims : List String} {y : String →
     | none => exact Or.inr (by simp [coord, hb])
     | some bs =>
       have hm : (d, merged (as ++ bs)) ∈ f.features := by rw [hf]; exact joined_mem.mpr ⟨as, bs, ha, hb, rfl⟩
-      have hh := h.2 _ hm
+      obtain ⟨hh, hlo, hhi⟩ := h.2 _ hm
       rw [inParts_merged, inParts_append] at hh
-      simpa [coord, ha, hb] using hh
+      exact hh.imp (fun hp ps he => ⟨Option.some.inj (ha.symm.trans he) ▸ hp, hlo, hhi⟩)
+        (fun hp ps he => ⟨Option.some.inj (hb.symm.trans he) ▸ hp, hlo, hhi⟩)
 
 private theorem featEq_dict_perm {a b : Flat} (he : featEq a.features b.features = true) :
     (featDict a.features).Perm (featDict b.features) := by
@@ -299,7 +304,7 @@ private theorem box_featEq {a b f : Flat} {dims : List String} {y : String → R
     a.InBox dims y ∧ b.InBox dims y := by
   have hp := featEq_dict_perm he
   have both (d : String) (ps : Parts)
-      (hm : (d, ps) ∈ featDict a.features) : inParts ps (y d) := by
+      (hm : (d, ps) ∈ featDict a.features) : inParts ps (y d) ∧ 0 ≤ y d ∧ y d < 1 := by
     have h₁ := lookup_nodup_of_mem (dict_nodup _) hm
     have h₂ := lookup_nodup_of_mem (dict_nodup _) (hp.mem_iff.mp hm)
     have hmem : (d, merged (ps ++ ps)) ∈ f.features := by
@@ -341,7 +346,8 @@ private theorem coord_same {a b : Flat} {d : String} {v : Rat}
   · simp [ha, hb] at hk
   · have he : inParts (merged _) v ↔ inParts (merged _) v :=
       Iff.of_eq (congrArg (fun ps => inParts ps v) hp)
-    simpa [coord, ha, hb, inParts_merged] using he
+    simp only [inParts_merged, ha, hb, Option.getD_some] at he
+    simp [coord, ha, hb, he]
 
 private theorem different_mem {a b : Flat} {d : String} (h : differentAt a b d = true) :
     d ∈ (((featDict a.features).map Prod.fst ++ (featDict b.features).map Prod.fst).eraseDups.filter
@@ -541,10 +547,12 @@ private theorem good_of_guards {f : Flat} {dims : List String}
           · exact Or.inl (Or.inl hlt)
         exact Bool.noConfusion (hbad.symm.trans hh)
       obtain ⟨⟨lo, hi⟩, hp, hlt, h₁, h₀⟩ := hex
-      refine ⟨max lo 0, ⟨le_max_right _ _, max_lt (by exact h₁) (by norm_num)⟩, ?_⟩
+      have hunit : 0 ≤ max lo 0 ∧ max lo 0 < 1 :=
+        ⟨le_max_right _ _, max_lt h₁ (by norm_num)⟩
+      refine ⟨max lo 0, hunit, ?_⟩
       intro vs he
       simp only [hl, Option.some.injEq] at he
-      exact ⟨(lo, hi), he ▸ hp, le_max_left _ _, max_lt hlt h₀⟩
+      exact ⟨⟨(lo, hi), he ▸ hp, le_max_left _ _, max_lt hlt h₀⟩, hunit⟩
   choose y hy using point
   exact ⟨y, box_of_coord hn (fun d _ => (hy d).1) (fun d => (hy d).2)⟩
 
@@ -691,7 +699,7 @@ private theorem upper_unread_empty {f : Flat} {dims : List String} {n : Nat} {E 
   · have ⟨k, hk, _⟩ := (h e he).1.2 [] (beq_iff_eq.mp hm)
     exact List.not_mem_nil hk
   · obtain ⟨⟨d, ps⟩, hdp, hps⟩ := List.any_eq_true.mp hf
-    obtain ⟨p, hp, _⟩ := (h e he).2.2 _ hdp
+    obtain ⟨p, hp, _⟩ := ((h e he).2.2 _ hdp).1
     exact List.not_mem_nil (List.isEmpty_iff.mp hps ▸ hp)
 
 private theorem covers_upper {r : Reads} {dims : List String} {n : Nat} {E : Set Entry}
@@ -962,20 +970,21 @@ private theorem within_inBox {p c : Flat} {dims : List String} {y : String → R
   have hkey : d ∈ (featDict c.features).map (·.1) := by
     obtain ⟨l₁, l₂, h, _⟩ := List.lookup_eq_some_iff.mp hl
     simp [h]
-  have hpart : inParts (partsOf p.features d) (z d) := by
+  have hpart : inParts (partsOf p.features d) (z d) ∧ 0 ≤ z d ∧ z d < 1 := by
     rw [partsOf, inParts_merged]
     cases hp : (featDict p.features).lookup d with
     | none =>
       rw [Option.getD_none]
-      refine ⟨(0, 1), by simp, ?_⟩
-      by_cases hd' : d ∈ dims
-      · rw [hz d hd']
-        exact hy.1 d hd'
-      · simp [z, hp, hd']
+      have hunit : 0 ≤ z d ∧ z d < 1 := by
+        by_cases hd' : d ∈ dims
+        · rw [hz d hd']
+          exact hy.1 d hd'
+        · simp [z, hp, hd']
+      exact ⟨⟨(0, 1), by simp, hunit⟩, hunit⟩
     | some qs =>
       simpa [z, hp] using hy.2 (d, qs) (lookup_featDict_mem hp)
   have hcpart : inParts (partsOf c.features d) (z d) := by
-    obtain ⟨⟨a, b⟩, hab, ha, hb⟩ := hpart
+    obtain ⟨⟨a, b⟩, hab, ha, hb⟩ := hpart.1
     have hd' : d ∈ (((featDict p.features).map (·.1) ++ (featDict c.features).map (·.1)).eraseDups) := by
       simp [hkey]
     have hseg := List.all_eq_true.mp (List.all_eq_true.mp hw d hd') (a, b) hab
@@ -983,7 +992,7 @@ private theorem within_inBox {p c : Flat} {dims : List String} {y : String → R
     have ⟨h₁, h₂⟩ : u ≤ a ∧ b ≤ v := by
       simpa only [Bool.and_eq_true, decide_eq_true_eq] using h
     exact ⟨(u, v), huv, h₁.trans ha, hb.trans_le h₂⟩
-  simpa [partsOf, hl, inParts_merged] using hcpart
+  exact ⟨by simpa [partsOf, hl, inParts_merged] using hcpart, hpart.2⟩
 
 
 /-- `index_maps.reads`'s record: the run at every length and the eventual run, both describing the read at a shape
