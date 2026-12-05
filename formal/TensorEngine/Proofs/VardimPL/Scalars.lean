@@ -160,7 +160,8 @@ theorem setScalars_clipped_gap (P : FeedbackPLProgram S T L p) {N : C → ℕ} {
     rowNorm N (S.outputClass k) (fun i => execute ((S.setScalars c).clipped U) N W T k i -
         execute ((S.setScalars c').clipped U) N W T k i) +
       Real.sqrt ν * |outMoment ((S.setScalars c).clipped U) N W k - outMoment ((S.setScalars c').clipped U) N W k| ≤
-      (k + 1) * (Real.sqrt ν * ∑ b, |c b - c' b|) * ((1 + J) * (1 + Real.sqrt R * (L * (1 + 2 * U) ^ p))) ^ (k : ℕ) := by
+      (k + 1) * (Real.sqrt ν * ∑ b, |c b - c' b|) *
+        ((1 + J) * (1 + Real.sqrt R * (L * (1 + 2 * U) ^ p))) ^ (k : ℕ) := by
   set S₁ := (S.setScalars c).clipped U
   set S₂ := (S.setScalars c').clipped U
   set Lu := L * (1 + 2 * U) ^ p
@@ -175,7 +176,8 @@ theorem setScalars_clipped_gap (P : FeedbackPLProgram S T L p) {N : C → ℕ} {
   have hs : 0 ≤ s := mul_nonneg hν.le (sum_nonneg fun _ _ => abs_nonneg _)
   have hQ1 : 1 ≤ Q := by nlinarith
   -- The gap of the `j`-th vectors, read off either execution's history.
-  let g (j : ℕ) := rowNorm N (S.outputClass j) fun i => next S₁ N W (execute S₁ N W j) i - next S₂ N W (execute S₂ N W j) i
+  let g (j : ℕ) :=
+    rowNorm N (S.outputClass j) fun i => next S₁ N W (execute S₁ N W j) i - next S₂ N W (execute S₂ N W j) i
   have hcol (m : ℕ) (a : C) (j : Fin m) :
       ‖(WithLp.toLp 2 fun i : Fin (N a) => history S₁ a (execute S₁ N W m) i j -
         history S₂ a (execute S₂ N W m) i j : Vec _)‖ ≤ g j := by
@@ -291,7 +293,8 @@ theorem avg_clipTest_sub_le (hf : Limits.PseudoLipschitz f Lf pf) {U : ℝ} (hU 
     |(∑ i : Fin (N cl), clipTest U f (Fin.append μ (history S cl H i))) / N cl -
         (∑ i : Fin (N cl), clipTest U f (Fin.append μ' (history S cl H' i))) / N cl| ≤
       |Lf| * (1 + 2 * U) ^ pf *
-        (∑ b, |μ b - μ' b| + ∑ j : Fin T, rowNorm N (S.outputClass j) (fun i => H j i - H' j i) / Real.sqrt (N cl)) := by
+        (∑ b, |μ b - μ' b| +
+          ∑ j : Fin T, rowNorm N (S.outputClass j) (fun i => H j i - H' j i) / Real.sqrt (N cl)) := by
   have hL : 0 ≤ |Lf| * (1 + 2 * U) ^ pf := by positivity
   refine (abs_rowMap_avg_sub_le (f := fun μ u => clipTest U f (Fin.append μ u)) hn hL
     (fun μ μ' u u' => (clipTest_sub_le hf hU _ _).trans_eq (by rw [sum_abs_append_sub])) μ μ' _ _).trans ?_
@@ -310,14 +313,16 @@ theorem clipAvg_sub_le (hf : Limits.PseudoLipschitz f Lf pf) {U : ℝ} (hU : 0 �
     |clipAvg S T cl f U c N W - clipAvg S T cl f U c' N W'| ≤ |Lf| * (1 + 2 * U) ^ pf / Real.sqrt ν *
       ∑ k : Fin T, (rowNorm N (S.outputClass k) (fun i => execute ((S.setScalars c).clipped U) N W T k i -
           execute ((S.setScalars c').clipped U) N W' T k i) +
-        Real.sqrt ν * |outMoment ((S.setScalars c).clipped U) N W k - outMoment ((S.setScalars c').clipped U) N W' k|) := by
+        Real.sqrt ν *
+          |outMoment ((S.setScalars c).clipped U) N W k - outMoment ((S.setScalars c').clipped U) N W' k|) := by
   have hν : 0 < Real.sqrt ν := Real.sqrt_pos.2 (by linarith [hB.one_le])
   have hsn : Real.sqrt ν ≤ Real.sqrt (N cl) := Real.sqrt_le_sqrt (hB.lower cl)
   have h := avg_clipTest_sub_le S hf hU (hB.pos cl) (fun b => outMoment ((S.setScalars c).clipped U) N W b)
     (fun b => outMoment ((S.setScalars c').clipped U) N W' b) (execute ((S.setScalars c).clipped U) N W T)
     (execute ((S.setScalars c').clipped U) N W' T)
   refine h.trans ?_
-  have key : ∑ b : Fin T, |outMoment ((S.setScalars c).clipped U) N W b - outMoment ((S.setScalars c').clipped U) N W' b| +
+  have key : ∑ b : Fin T,
+      |outMoment ((S.setScalars c).clipped U) N W b - outMoment ((S.setScalars c').clipped U) N W' b| +
       ∑ j : Fin T, rowNorm N (S.outputClass j) (fun i => execute ((S.setScalars c).clipped U) N W T j i -
         execute ((S.setScalars c').clipped U) N W' T j i) / Real.sqrt (N cl) ≤
       (∑ k : Fin T, (rowNorm N (S.outputClass k) (fun i => execute ((S.setScalars c).clipped U) N W T k i -
@@ -349,9 +354,9 @@ theorem clipTest_classRows_clipped {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {W :
   · -- The class mask selects either the executed coordinate or zero.
     by_cases hc : S.outputClass j = cl
     · have hi : (i : ℕ) < N (S.outputClass j) := by simpa only [hc] using i.isLt
-      simpa only [classRows, Fin.append_right, history, if_pos hc, execute_eq_outVec,
+      simpa only [classRows, Fin.append_right, history, ite_eq_left hc, execute_eq_outVec,
         Programs.eg, dite_eq_left hi] using (hW j).2 ⟨i, hi⟩
-    · simpa only [classRows, Fin.append_right, history, if_neg hc, abs_zero] using hU
+    · simpa only [classRows, Fin.append_right, history, ite_eq_right hc, abs_zero] using hU
 
 /-- In the clipping interval, the clipped class average is the original one. -/
 theorem avg_eq_clipAvg {U : ℝ} (hU : 0 ≤ U) {N : C → ℕ} {cl : C} (c : Fin r → ℝ) {W : WIdx S N → ℝ}
@@ -366,7 +371,8 @@ omit [DecidableEq C] in
 private theorem clipQ_pow_le {a J U : ℝ} (ha : 0 ≤ a) (hJ : 0 ≤ J) (hU : 1 ≤ U) (p : ℕ) {k T : ℕ} (hk : k ≤ T) :
     ((1 + J) * (1 + a * (1 + 2 * U) ^ p)) ^ k ≤ ((1 + J) * ((1 + a) * 3 ^ p)) ^ T * U ^ (p * T) := by
   have hβ : 1 ≤ (1 + J) * ((1 + a) * 3 ^ p) :=
-    one_le_mul_of_one_le_of_one_le (by linarith) (one_le_mul_of_one_le_of_one_le (by linarith) (one_le_pow₀ (by norm_num)))
+    one_le_mul_of_one_le_of_one_le (by linarith)
+      (one_le_mul_of_one_le_of_one_le (by linarith) (one_le_pow₀ (by norm_num)))
   have hb : (1 + J) * (1 + a * (1 + 2 * U) ^ p) ≤ (1 + J) * ((1 + a) * 3 ^ p) * U ^ p := by
     rw [mul_assoc]
     exact mul_le_mul_of_nonneg_left (one_add_clipLip_le ha p hU) (by linarith)
