@@ -423,6 +423,116 @@ theorem tabled_positions {supports : List (List Int)} {out : Flat} {n : Nat}
         simpa using hg.2
       obtain ⟨j, hj⟩ := List.exists_mem_of_ne_nil _ hne
       exact ⟨j.toNat, (lower hj).2⟩
+/-- The lag filter preserves the upper and certain positions of the
+    restricted read. Its listed lower certificate also preserves existence;
+    cofinite existence is checked separately by `proven`. -/
+theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
+    {r : Flat} {n : Nat} {ps : Set Nat} (hr : PosCovers r n ps)
+    (hu : r.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    let l := lagged C r lag extent
+    (∀ q ∈ ps, lag ≤ q → l.Possible n q) ∧
+    (∀ q, l.Certain n q → q ∈ ps ∧ lag ≤ q) ∧
+    (l.must.isSome → l.anyRead = true → l.unread = false → ∃ q ∈ ps, lag ≤ q) := by
+  by_cases hz : lag = 0
+  · subst lag
+    simpa [lagged, pure] using
+      (show (∀ q ∈ ps, 0 ≤ q → r.Possible n q) ∧
+        (∀ q, r.Certain n q → q ∈ ps ∧ 0 ≤ q) ∧
+        (r.must.isSome → r.anyRead = true → r.unread = false → ∃ q ∈ ps, 0 ≤ q) from
+        ⟨fun q hq _ => hr.upper q hq, fun q hq => ⟨hr.lower q hq, Nat.zero_le _⟩,
+          fun _ ha hu => (hr.nonempty ha hu).elim fun q hq => ⟨q, hq, Nat.zero_le _⟩⟩)
+  · have htest : (lag == 0 || r.unread) = false := by simp [hz, hu]
+    simp only [lagged, htest, Bool.false_eq_true, ite_false, bind, pure, id_filterM_eq_filter]
+    cases hm : r.must with
+    | none =>
+      simp only [Option.isSome_none, Bool.false_eq_true, false_implies, and_true]
+      refine ⟨fun q hq _ => hr.upper q hq, ?_⟩
+      intro q hq
+      have hqn : q ∉ normNat (r.missing ++ List.range lag) := by
+        simpa only [Flat.Certain, hm] using hq.2
+      have hq' := not_or.mp (by simpa only [normNat_mem, List.mem_append] using hqn)
+      exact ⟨hr.lower q ⟨hq.1, by simpa only [hm] using hq'.1⟩,
+        Nat.le_of_not_gt (fun hh => hq'.2 (List.mem_range.mpr hh))⟩
+    | some must =>
+      let keep : Int → Bool := fun q =>
+        if 0 ≤ q then decide ((lag : Int) ≤ q) else C.atLeast extent.bound (lag - q)
+      let may := r.may.map (·.filter fun q => q < 0 || (lag : Int) ≤ q)
+      let kept := must.filter keep
+      have upper : ∀ q ∈ ps, lag ≤ q → ∀ ks, may = some ks → ∃ k ∈ ks, anchor n k = some q := by
+        intro q hq hlag ks hks
+        cases hh : r.may with
+        | none => simp [may, hh] at hks
+        | some old =>
+          obtain ⟨k, hk, ha⟩ := (hr.upper q hq).2 old hh
+          have hmem : k ∈ old.filter (fun k : Int => k < 0 || (lag : Int) ≤ k) := by
+            refine List.mem_filter.mpr ⟨hk, ?_⟩
+            by_cases h0 : 0 ≤ k
+            · have he := ((anchor_pos h0).mp ha).2
+              simp [he, hlag]
+            · have hneg : k < 0 := by omega
+              simp [hneg]
+          exact ⟨k, (Option.some.inj (by simpa only [may, hh, Option.map_some] using hks)) ▸ hmem, ha⟩
+      have lower : ∀ k ∈ kept, ∀ q, anchor n k = some q → q ∈ ps ∧ lag ≤ q := by
+        intro k hk q ha
+        obtain ⟨hkm, hl⟩ := List.mem_filter.mp hk
+        refine ⟨hr.lower q ⟨anchor_bound ha, ?_⟩, ?_⟩
+        · rw [hm]
+          exact ⟨k, hkm, ha⟩
+        · by_cases h0 : 0 ≤ k
+          · have he := ((anchor_pos h0).mp ha).2
+            have hh : (lag : Int) ≤ k := by simpa only [keep, h0, ite_true, decide_eq_true_eq] using hl
+            omega
+          · have he := ((anchor_neg (by omega)).mp ha).2
+            have hc : C.atLeast extent.bound ((lag : Int) - k) = true := by
+              simpa only [keep, h0, ite_false] using hl
+            have hh := hCmp _ hc
+            omega
+      let written (b : Bool) : Flat := ⟨some kept, may, b, [], []⟩
+      change let l := if may == some [] then NONE else
+          if r.anyRead && r.may.isSome && (r.may.getD []).all ((lag : Int) ≤ ·)
+          then written true else written (exists_ C kept extent)
+        (∀ q ∈ ps, lag ≤ q → l.Possible n q) ∧
+        (∀ q, l.Certain n q → q ∈ ps ∧ lag ≤ q) ∧
+        (l.must.isSome → l.anyRead = true → l.unread = false → ∃ q ∈ ps, lag ≤ q)
+      dsimp only
+      split
+      · rename_i h
+        have hnone : may = some [] := beq_iff_eq.mp h
+        refine ⟨?_, ?_, by simp [NONE]⟩
+        · intro q hq hl
+          obtain ⟨k, hk, _⟩ := upper q hq hl [] hnone
+          simp at hk
+        · simp [NONE, Flat.Certain]
+      · have build (b : Bool) (h : b = true → ∃ q ∈ ps, lag ≤ q) :
+            (∀ q ∈ ps, lag ≤ q → (written b).Possible n q) ∧
+            (∀ q, (written b).Certain n q → q ∈ ps ∧ lag ≤ q) ∧
+            ((written b).must.isSome → (written b).anyRead = true →
+              (written b).unread = false → ∃ q ∈ ps, lag ≤ q) := by
+          refine ⟨fun q hq hl => ⟨(hr.upper q hq).1, upper q hq hl⟩, ?_, fun _ hb _ => h hb⟩
+          intro q hq
+          obtain ⟨k, hk, ha⟩ := hq.2
+          exact lower k hk q ha
+        split
+        · rename_i hh
+          apply build
+          intro _
+          have ⟨⟨ha, hm⟩, hall⟩ : (r.anyRead = true ∧ r.may.isSome = true) ∧
+              (r.may.getD []).all ((lag : Int) ≤ ·) = true := by
+            simpa only [Bool.and_eq_true] using hh
+          obtain ⟨q, hq⟩ := hr.nonempty ha hu
+          cases he : r.may with
+          | none => simp [he] at hm
+          | some ks =>
+            obtain ⟨k, hk, hkq⟩ := (hr.upper q hq).2 ks he
+            have ha' : (lag : Int) ≤ k := by
+              simpa only [decide_eq_true_eq] using (List.all_eq_true.mp hall) k (by simpa [he] using hk)
+            have := (anchor_pos (by omega)).mp hkq
+            exact ⟨q, hq, by omega⟩
+        · apply build
+          intro hflag
+          obtain ⟨k, hk, q, _, hq⟩ := exists_has_anchor C extent kept hCmp hflag
+          exact ⟨q, lower k hk q hq⟩
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
