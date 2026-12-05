@@ -1,6 +1,8 @@
 /- What the verified core's scale operations mean for functions of the axis sizes: a positive function is at most
    (at least) a scale when, on every ray along which axis `a` has size `t ^ r a` (rates `r ≥ 0`), it is `O` of
-   (`Ω` of) `t ^ sval`. `le`, `max` and `add` preserve those statements. -/
+   (`Ω` of) `t ^ sval`. `le`, `max` and `add` preserve those statements. The constants may differ between rays (power
+   rays only, not paths such as depth = log width), and `φ` is read along rays whose rates off `A` may be nonzero,
+   which `sval A` ignores: a statement over `A` constrains `φ` there too. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Proofs.Core.Scale
 
@@ -63,11 +65,16 @@ theorem AtLeast.of_le (h : le f g = .ok true) (hφ : AtLeast A φ g) : AtLeast A
   intro r hr
   exact (rpow_isBigO_of_le (le_true h hr)).trans (hφ r hr)
 
-/-- `le f g = false`: on some nonnegative ray `t ^ f` is not `O(t ^ g)`, so no function exactly `f` is at most `g`. -/
+/-- `le f g = false`: on some nonnegative ray `t ^ f` is not `O(t ^ g)`. -/
 theorem exceeds_of_le_false (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
     ∃ r : String → ℝ, (∀ a, 0 ≤ r a) ∧ ¬ (fun t : ℝ => t ^ sval A r f) =O[atTop] fun t => t ^ sval A r g := by
   obtain ⟨w, hw, hlt⟩ := le_false h hA
   exact ⟨fun a => (w.get a : ℝ), hw, rpow_not_isBigO_of_lt hlt⟩
+
+/-- `le f g = false`: no function at least `f` is at most `g` (the engine's refutation of a bound). -/
+theorem not_atMost_of_le_false (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A)
+    (hφ : AtLeast A φ f) : ¬ AtMost A φ g := by
+  sorry
 
 /-- A sum is at most the max of its terms' scales. -/
 theorem AtMost.add (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
@@ -77,14 +84,12 @@ theorem AtMost.add (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (
   exact ((hφ r hr).trans (rpow_isBigO_of_le (le_max_left _ _))).add
     ((hψ r hr).trans (rpow_isBigO_of_le (le_max_right _ _)))
 
-/-- A sum of positive functions is at least the max of its terms' scales. -/
-theorem AtLeast.add (hf : f.wf = true) (hg : g.wf = true) (hφ0 : ∀ N, 0 < φ N) (hψ0 : ∀ N, 0 < ψ N)
+/-- A sum of functions nonnegative far along every ray is at least the max of its terms' scales. -/
+theorem AtLeast.add (hf : f.wf = true) (hg : g.wf = true)
+    (hφ0 : ∀ r : String → ℝ, (∀ a, 0 ≤ r a) → ∀ᶠ t in atTop, 0 ≤ along r φ t)
+    (hψ0 : ∀ r : String → ℝ, (∀ a, 0 ≤ r a) → ∀ᶠ t in atTop, 0 ≤ along r ψ t)
     (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) : AtLeast A (φ + ψ) (Scale.max f g) := by
-  intro r hr
-  rw [sval_max hf hg]
-  refine (rpow_max_isBigO_add _ _).trans (((hφ r hr).add_add (hψ r hr)).congr_right ?_)
-  intro t
-  simp only [along, Pi.add_apply, Real.norm_of_nonneg (hφ0 _).le, Real.norm_of_nonneg (hψ0 _).le]
+  sorry
 
 /-- A product is at most the sum of its factors' scales. -/
 theorem AtMost.mul (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :

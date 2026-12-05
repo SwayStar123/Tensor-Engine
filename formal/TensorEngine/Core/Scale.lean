@@ -110,14 +110,14 @@ def propose (rows : List Exp) (fuel : Nat := 100000) : Option Found := Id.run do
   let duals := (List.range n).map fun j => table[n]![m + j]!
   let total := duals.foldl (· + ·) 0
   let w : Ray := (axes.zip duals).filterMap fun (a, x) => if x == 0 then none else some (a, mkRat x total.toNat)
-  if rows.all fun r => 0 < dotOn axes w r then return some (.ray w)
+  if total > 0 && rows.all fun r => 0 < dotOn axes w r then return some (.ray w)
   let y := (List.range m).map fun i =>
     match (List.range n).find? fun k => basis[k]! == i with
     | some k => ((table[k]![m + n]! : Int) : Rat)
     | none => 0
   return some (.cert y)
 
-/-- Every argument of `firstSome` until one answers a ray. -/
+/-- `k` on each argument in turn, until one answers a ray or fails. -/
 def firstSome {α : Type} (k : α → Except String (Option Ray)) : List α → Except String (Option Ray)
   | [] => .ok none
   | a :: as => match k a with

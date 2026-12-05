@@ -1,6 +1,7 @@
 /- Soundness of the verified core's scales (`TensorEngine/Core/Scale.lean`): the value of a scale on a ray of growth
-   rates (`sval`), and what `le`, `max` and `add` compute about it. `le` is exact both ways: `true` means at most on
-   every nonnegative ray, `false` exhibits one where it fails. -/
+   rates (`sval`), and what `le`, `violation`, `max` and `add` compute about it. Where `le` answers it is exact both
+   ways: `true` means at most on every nonnegative ray, `false` exhibits one where it fails. It can fail to answer
+   (`propose` is untrusted), on well-formed scales only through its search (`le_error`). -/
 import Mathlib.Data.Rat.BigOperators
 import TensorEngine.Core.Scale
 import TensorEngine.Proofs.RuleCheck.Exp
@@ -351,7 +352,26 @@ theorem le_false {f g : Scale} (h : le f g = .ok false) (hA : ∀ a ∈ f.axes +
     rw [← hd (fun _ ha => List.mem_append_right _ ha), ← hd (fun _ ha => List.mem_append_left _ ha)]
     exact_mod_cast hlt
 
-/-- `le` answers on every well-formed pair unless its search fails (it never answers on others). -/
+/-- `violation` answering no ray: `f ≤ g` on every nonnegative ray, over any axes. -/
+theorem violation_none {f g : Scale} (h : violation f g = .ok none) (hr : ∀ a, 0 ≤ r a) :
+    sval A r f ≤ sval A r g := by
+  sorry
+
+/-- `violation` answering a ray `w`: nonnegative, on the scales' axes, and `f > g` on it, over any axes containing
+    theirs. -/
+theorem violation_some {f g : Scale} {w : Ray} (h : violation f g = .ok (some w))
+    (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
+    (∀ a, 0 ≤ (w.get a : ℝ)) ∧ sval A (fun a => (w.get a : ℝ)) g < sval A (fun a => (w.get a : ℝ)) f := by
+  sorry
+
+/-- On well-formed scales `le` fails to answer only when its search does: no ray or certificate, or one failing its
+    check. -/
+theorem le_error {f g : Scale} {e : String} (hf : f.wf = true) (hg : g.wf = true) (h : le f g = .error e) :
+    e ∈ ["a certificate failed its check", "the ray search found neither a ray nor a certificate",
+      "a ray failed its check"] := by
+  sorry
+
+/-- `le` answers only on well-formed scales. -/
 theorem le_wf {f g : Scale} {b : Bool} (h : le f g = .ok b) : f.wf = true ∧ g.wf = true := by
   obtain ⟨o, ho, _⟩ := le_answer h
   exact violation_wf ho
