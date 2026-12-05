@@ -175,10 +175,12 @@ class Offset(Primitive):
         """x + c: the second moments along the entries and across positions add c^2 and the cross term 2 c E x (a
         mean of x not derived is read zero: `UNDERIVED_MEAN`); the constant is shared by every position."""
         (rms, rho), c = xs[0], _constant(op)
-        parts = _summands(xs[0].along, rms, c)
-        along = summed(parts, elementwise_size(op, (xs[0].along,), ctx))
         power = rms * rms + c * c
         orthogonal = math.sqrt(power), (rho * rms * rms + c * c) / power if power else 0.0
+        if not math.isfinite(c):
+            return orthogonal       # a mask's -inf: no finite moments along the entries to add
+        parts = _summands(xs[0].along, rms, c)
+        along = summed(parts, elementwise_size(op, (xs[0].along,), ctx))
         if xs[0].along is None or xs[0].along.mean is None:
             if c:
                 ctx.state(UNDERIVED_MEAN)

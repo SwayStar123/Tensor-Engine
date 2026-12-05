@@ -385,14 +385,19 @@ class Sinkhorn(Primitive):
 
     def _unread(self, op, z, ctx, jacobian: bool) -> str | None:
         """Why the quadrature does not read these logits (a `Moments` or `Stat`), for the output's moments or with
-        its ``jacobian``'s; None: it does."""
+        its ``jacobian``'s; None: it does. Refused: rows and cols of different sizes at the shape (the builder sees
+        only that they grow alike), which neither the quadrature nor the uniform 1 / n reads."""
+        rows, cols = (ctx.size(op.attrs[side]) for side in ("rows", "cols"))
+        if rows != cols:
+            raise DerivationError(f"sinkhorn {op.output.name}: a {rows} x {cols} matrix; its init moments are derived "
+                                  "for a square projection only")
         if fixed_dims(op.output.dims) != op.output.dims[-2:]:
             return ("fixed-size dims besides its (rows, cols): the matrices' joint moments along them are not "
                     "composed")
         if z.along is None or z.along.cov is not None or z.along.mean is None:
             return ("logits correlated along its (rows, cols), or their correlation or mean not derived: the "
                     "quadrature reads i.i.d. entries of a derived fluctuation")
-        n = ctx.size(op.attrs["rows"])
+        n = rows
         power = 8 if jacobian else 4
         if SAMPLES * n ** power > QUADRATURE_COST:
             return (f"{n} x {n} matrices: the quadrature's {'Jacobian' if jacobian else 'second'} moments cost SAMPLES "

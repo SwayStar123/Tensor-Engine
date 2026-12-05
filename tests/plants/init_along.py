@@ -67,8 +67,8 @@ def _hyper(case: str):
     return HyperResidual().predict(_op(case, "hyper_residual")[1], xs, ctx)
 
 
-def _sinkhorn_unread(logits: Along | None):
-    model, op = _op("hyper_residual", "sinkhorn")
+def _sinkhorn_unread(logits: Along | None, case: str = "hyper_residual"):
+    model, op = _op(case, "sinkhorn")
     return Sinkhorn()._unread(op, Moments(1.0, 0.0, logits), model.ctx, jacobian=False)
 
 
@@ -101,8 +101,11 @@ PLANTS = {
     # an orthogonal read of operands with derived nonzero means (their cross term)
     "tensor_engine.primitives.mix:Mix.predict": guards(_orthogonal_read, (Along(0.0),), [(Along(0.9),)],
                                                       raises=DerivationError),
-    "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": Plant(lambda: _sinkhorn_unread(None),
-                                                               lambda: _sinkhorn_unread(Along(0.0))),
+    # logits of an underived along; a rectangular matrix
+    "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": (
+        Plant(lambda: _sinkhorn_unread(None), lambda: _sinkhorn_unread(Along(0.0))),
+        Plant(lambda: _sinkhorn_unread(Along(0.0), "rectangular"), lambda: _sinkhorn_unread(Along(0.0)),
+              raises=DerivationError)),
     # a spread the mean ratio's rounding does not resolve; correlated entries in more than one group
     "tensor_engine.primitives.norm:_init_statistic": guards(
         _centred, (COPIES, 1), [(Along(1.0), 1), (COPIES, 2), (None, 1)], raises=DerivationError),

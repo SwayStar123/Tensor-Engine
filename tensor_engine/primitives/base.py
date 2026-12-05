@@ -2108,25 +2108,31 @@ def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
     return frozenset(op.param.out_dims) if kept else frozenset()
 
 
+def starts_constant(op: Op) -> bool:
+    """Whether op's parameter, with no traced law, starts at a constant (``constant_param``): decided by the use it is
+    initialised at (`Param.init_use`), which a tied use of another kind does not change."""
+    from . import of
+    use = op.param.init_use
+    return of(op if use is None else use).constant_param
+
+
 def sign_symmetric_draw(op: Op) -> bool:
     """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
     zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
-    `Traced.init_`) or, with no traced law, the primitive's own `draw` (every engine law is sign symmetric) rather than
-    its `constant_start` (``constant_param``)."""
-    from . import of
+    `Traced.init_`) or, with no traced law, its initialising primitive's `draw` (every engine law is sign symmetric)
+    rather than its `constant_start` (`starts_constant`)."""
     p = op.param
     return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
+            and (p.init_law == "normal" if p.init_law is not None else not starts_constant(op)))
 
 
 def unknown_value(op: Op) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
     law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
-    from . import of
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and starts_constant(op)):
         return None
     return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
 
@@ -2291,7 +2297,7 @@ def _draws(op: Op) -> frozenset:
     primitive, p = of(op), op.param
     own = set()
     if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
-            and (p.init_law is not None or not primitive.constant_param):
+            and (p.init_law is not None or not starts_constant(op)):
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))

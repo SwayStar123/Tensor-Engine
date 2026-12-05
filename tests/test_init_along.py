@@ -162,6 +162,38 @@ def _projection(n: int = 6, dropped: bool = False) -> Graph:
     return g
 
 
+def _rectangular() -> Graph:
+    """A Sinkhorn over (r, c) of different fixed sizes, which its builder cannot tell from a square one."""
+    g = Graph()
+    vocab, d, r, c = g.dim("vocab"), g.dim("d", width=1), g.dim("r"), g.dim("c")
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    g.loss(g.linear(g.sinkhorn(g.linear(x, (r, c), "W"), r, c, "B", eps=0.0), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _tied_gain() -> Graph:
+    """Gates reading n copies of the embedding through an RMSNorm over (n, d) whose gain is a bias's parameter, drawn at
+    random at the bias (its first use): the gain varies along n."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(e, "ln", gain=False)
+    biased = g.bias(g.linear(x, (n, d), "W_b"), "b", dims=(n, d), zero_init=False)
+    normed = g.norm(g.expand(e, (n, d), "copies", new=(0,)), "normed", over=(n, d), gain_dims=(n, d), param_name="b")
+    read = g.mix(g.act(g.linear(x, (n,), "W_gate"), "sigmoid", name="gate"), normed, n, "read")
+    g.loss(g.linear(g.add(read, g.linear(biased, d, "W_x"), "sum"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _masked() -> Graph:
+    """A fresh map's entries offset by -inf (a mask)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    g.loss(g.linear(g.offset(g.linear(x, d, "W"), "masked", value=-math.inf), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _fixed_features() -> Graph:
     """A hyper-residual over streams whose features have a fixed size: copies of a fixed-size embedding."""
     g = Graph()
@@ -307,6 +339,9 @@ CASES = {
     "dropped_linear_read": (lambda: _read("linear", dropped=True), BASE, {"width": 1.0}, {}),
     "flipped_read": (lambda: _read("flipped"), BASE, {"width": 1.0}, {}),
     "signed_read": (lambda: _read("sigmoid", signed=True), BASE, {"width": 1.0}, {}),
+    "tied_gain_read": (_tied_gain, BASE, {"width": 1.0}, {}),
+    "rectangular": (_rectangular, BASE | {"r": 3, "c": 5}, {"width": 1.0}, {}),
+    "masked": (_masked, BASE, {"width": 1.0}, {}),
     "balanced_read": (lambda: _read("balanced"), BASE | {"n": 2}, {"width": 1.0}, {}),
     "normed_read": (lambda: _read("normed"), BASE | {"n": 2}, {"width": 1.0}, {}),
     "projection": (_projection, BASE | {"n": 6}, {"width": 1.0}, {}),
@@ -555,6 +590,30 @@ def test_copies_scaled_by_a_loaded_table_derive_no_along(monkeypatch):
         _model("signed_read", False).predicted_rms(SEQ)
     monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
     assert ("read", 0) in _misses("signed_read", False)
+
+
+def test_a_gain_tied_to_a_random_draw_derives_no_along(monkeypatch):
+    """A norm's gain is known (ones) only where the norm initialises it: tied to a bias's parameter it is that bias's
+    random draw, which varies along the copies' axis, so the normed copies' along is not derived and their read is
+    refused. Read as known, the kept along (exact copies) misses the executed entries, independent along n."""
+    with pytest.raises(DerivationError, match="read: mix reads the entries of normed along n as uncorrelated"):
+        _model("tied_gain_read", False).predicted_rms(SEQ)
+    monkeypatch.setattr(norm, "unknown_value", lambda op: None)
+    assert ("normed", 0) in _along_misses("tied_gain_read", False)
+
+
+def test_a_rectangular_sinkhorn_is_refused():
+    """Neither the quadrature (of n x n matrices) nor the uniform 1 / n reads it."""
+    with pytest.raises(DerivationError, match="sinkhorn B: a 3 x 5 matrix"):
+        _model("rectangular", False).predicted_rms(SEQ)
+
+
+def test_an_offset_by_a_mask_s_infinity_derives_no_along():
+    """Its RMS is infinite, as before the along: no finite moments along the entries are summed."""
+    model = _model("masked", False)
+    op = model.graph.tensors["masked"].producer
+    assert math.isinf(model.predicted_rms(SEQ)["masked"][0])
+    assert of(op).moments(op, [Moments(1.0, 0.0, Along(0.0))], model.ctx).along is None
 
 
 def test_a_sliced_bias_gives_each_entry_its_own_draw():
