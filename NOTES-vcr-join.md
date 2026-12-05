@@ -93,3 +93,8 @@ new test; the join drops both and returns `NONE`.
 That test cannot certify an empty read for arbitrary `dims`, but it can detect
 a block for which the join cannot construct a box point uniformly. The existing
 void filter now removes only genuinely unread flats on the non-fallback path.
+
+Lean checked this counterexample without `sorryAx`. With the fix, `join_sound`
+is proved for the unchanged statement, including the block-cap fallback.
+On the integrated Count proofs, the join, combine, and both seed proofs
+depend only on `propext`, `Classical.choice`, and `Quot.sound`.
