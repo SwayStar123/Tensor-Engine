@@ -2117,8 +2117,8 @@ def test_primitive_case(kind, axis, opt):
     first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
     refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
     the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
-    unattained claims or the unplaced reads, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
-    range: exactly those of `SHALLOW`)."""
+    unattained claims or the unplaced reads, across an eps crossover, its premise, or on an earliest layer's reading
+    measured below its depth range: exactly those of `SHALLOW`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
