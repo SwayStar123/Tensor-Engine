@@ -2705,7 +2705,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
         fed = downstream(d.graph, [op.output for op in d.graph.ops if op.param is p])
         rows = [(quantity, t.name) for t in fed for quantity in ("forward", "delta")] + [("param", name)]
         if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows))):
-            found[name] = premises
+            found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
     return found
 
 
