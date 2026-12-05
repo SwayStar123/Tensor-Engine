@@ -403,7 +403,7 @@ def test_the_reach_states_its_probe():
     d = derive_for(head(), ADAM)
     stated = d.stated
     assert d.crossover_reach("width") and CROSSOVER_PROBE in d.reach_stated("width")
-    assert CROSSOVER_PROBE not in d.stated == stated
+    assert d.stated == stated and CROSSOVER_PROBE not in stated
 
 
 COPIES = {"copy.copy": copy.copy, "replace": replace, "deepcopy": copy.deepcopy}

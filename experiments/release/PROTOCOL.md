@@ -1169,7 +1169,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   raised sweep that does not settle diverges (~200 probes per sweep, linearly), so its side's slope is unknown and no
   coefficient is derived there either. The probe's premises (monotone between the probes, linear over the small ones,
   an unsettled raised sweep's sign) are a stated assumption (`crossover.CROSSOVER_PROBE`), recorded with the
-  derivation and on each reached row. The joint law omits the cross terms of crossovers acting multiplicatively
+  derivation's reach and on each reached row. The joint law omits the cross terms of crossovers acting multiplicatively
   (with them two gaps leave no fit to test at four widths): stated, it biases toward failing. `seeds.py` records the
   pilot's device in the count, and `coord.py --count` refuses a count from a pilot not on a GPU for the gate (a CPU
   chain still runs, as a CPU check). Arms, widths, levels and thresholds unchanged.
