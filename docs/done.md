@@ -2296,3 +2296,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the derivative's noncancellation a separate premise, withheld over one member or live slot. Premises go to the
   rules reading their rows (`rests_on`, over-inclusive: O32); `test_damped`'s W_z check passes. Now two-sided, the
   joint router's sharp-base change along the width is a listed miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).
+- **Read analysis in the verified core (2026-12-06).** `index_maps`' per-op transfer, join, seeds, count arithmetic
+  and the floor-1 / eventual combination run in executable Lean (`Core/Reads.lean`), proved sound against a model of
+  each index relation (`Proofs/Core/Reads*.lean`); the Python twin is deleted, the graph walk, extents and floors stay.
+  The proofs found Python soundness bugs, fixed in the core: a slice from k left a listed `may` unshifted, blocks
+  merged on equal certainty across two differing dims, a concat index past an exact out-of-class part was misplaced.
+  Side by side on 218 corpus models and the release models: 0 mismatches. Without the core every read is `TOP`.
