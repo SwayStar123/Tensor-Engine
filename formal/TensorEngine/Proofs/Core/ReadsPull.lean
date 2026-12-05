@@ -828,6 +828,42 @@ theorem positions_gather_block (C : Cmp Id) (extent outExtent : Span) (parts : L
   rw [hwrite]
   exact posCovers_fallback hout hu hR hb
 
+/-- For whole-input relations, any output position in the section witnesses
+    every input position. The nonzero premise is needed only for the raw
+    existential flag, before `proven` checks cofinite existence. -/
+theorem positions_all_across_reduce (C : Cmp Id) (extent outExtent : Span) (parts : List Span)
+    (alone : Bool) {mp : Map} {out : Flat} {n nOut : Nat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    (hrel : mp.rel = .all ∨ mp.rel = .across ∨ mp.rel = .reduce)
+    (hdet : mp.detached = false) (hu : out.unread = false) (hn : 0 < n)
+    (hout : PosCovers out nOut ps) (hR : ∀ p < nOut, ∀ q < n, R p q)
+    (hb : ∀ p q, R p q → q < n) :
+    PosCovers (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  have hp (ha : out.anyRead = true) : ∀ q, q ∈ posPull R ps ↔ q < n := by
+    intro q
+    refine ⟨posPull_bounded hb q, ?_⟩
+    intro hq
+    obtain ⟨p, hp⟩ := hout.nonempty ha hu
+    exact ⟨p, hp, hR _ (hout.upper _ hp).1 _ hq⟩
+  have hm (ha : out.anyRead = true) :
+      PosCovers { ALL with missing := out.missing } n (posPull R ps) := by
+    refine ⟨fun q hq => ⟨(hp ha q).mp hq, by simp [ALL]⟩,
+      fun q hq => (hp ha q).mpr hq.1, fun _ _ => ⟨0, (hp ha 0).mpr hn⟩⟩
+  have hs (ha : out.anyRead = true) : PosCovers SOME n (posPull R ps) :=
+    posCovers_some (posPull_bounded hb) ⟨0, (hp ha 0).mpr hn⟩
+  have ht := posCovers_top (ps := posPull R ps) (posPull_bounded hb)
+  rcases hrel with hrel | hrel | hrel
+  · by_cases ha : out.anyRead = true
+    · cases h : out.must <;> simp [positions, hu, hdet, hrel, ha, h, pure]
+      · exact hm ha
+      · exact hs ha
+    · simpa [positions, hu, hdet, hrel, Bool.eq_false_iff.mpr ha, pure] using ht
+  · by_cases ha : out.anyRead = true
+    · simpa [positions, hu, hdet, hrel, ha, pure] using hm ha
+    · simpa [positions, hu, hdet, hrel, Bool.eq_false_iff.mpr ha, pure] using ht
+  · by_cases ha : out.anyRead = true
+    · simpa [positions, hu, hdet, hrel, ha, pure] using hm ha
+    · simpa [positions, hu, hdet, hrel, Bool.eq_false_iff.mpr ha, pure] using ht
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
