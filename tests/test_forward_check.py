@@ -954,7 +954,7 @@ class ClassTabled(nn.Module):
 
 
 def test_a_class_level_buffer_family_carries_to_the_target(monkeypatch):
-    from tensor_engine import BufferFamily
+    from tensor_engine.buffers import BufferFamily
 
     family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))
     monkeypatch.setattr(ClassTabled, "tensor_engine_buffer_families", {"table": family})

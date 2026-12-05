@@ -412,6 +412,8 @@ def traced_section() -> list[str]:
 def model_section(frozen) -> list[str]:
     import torch
 
+    from tensor_engine.contract import update_contract
+    from tensor_engine.param_geometry import param_geometry
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
@@ -426,6 +428,9 @@ def model_section(frozen) -> list[str]:
                 entry = frozen[key]
                 out.append(f"--- {key}")
                 d, rules = entry
+                geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
+                rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
+                         for n, r in rules.items()}
                 shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
@@ -480,10 +485,12 @@ def _grads(params, step: int):
 
 def _engine_groups(cfg, betas=(0.9, 0.99)):
     """The matrices updated as ``cfg`` says, the vector by its transform's vector rule."""
+    from tensor_engine.calculus import Chain
     w, w3, b = _params()
-    groups = [{"betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
-              {"betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
-              {"betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1,
+    descriptor = Chain(cfg["transform"])
+    groups = [{"optimizer": descriptor, "betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
+              {"optimizer": descriptor, "betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
+              {"optimizer": descriptor, "betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1,
                "transform": cfg["transform"].vectors(),
                "sphere": False, "per": "matrix", "step": "raw"}]
     return (w, w3, b), groups
@@ -499,7 +506,7 @@ def optimizer_section() -> list[str]:
     import torch
 
     from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.calculus import Kronecker, transform_named
+    from tensor_engine.calculus import Chain, Kronecker, transform_named
     out = []
     transforms = _transforms()
     directions = {**transforms, "shampoo_asym": Kronecker("1/2", "1/4")}
@@ -539,9 +546,10 @@ def optimizer_section() -> list[str]:
             torch.manual_seed(0)
             w, w3, b = _params()
             transform = transform_named(kind, **{**default_settings, **settings})
-            groups = [{"betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
-                      {"betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
-                      {"betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
+            descriptor = Chain(transform)
+            groups = [{"optimizer": descriptor, "betas": betas, "params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
+                      {"optimizer": descriptor, "betas": betas, "params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
+                      {"optimizer": descriptor, "betas": betas, "params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
             opt = EngineOptimizer(groups, momentum=None)
             for s in range(5):
                 _grads((w, w3, b), s)

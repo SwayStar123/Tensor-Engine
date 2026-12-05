@@ -6,6 +6,7 @@ contribution is the use's whole forward, asserted for every measured use (`led`)
 group's the mean over its copies, a parameter's the least over its uses, as `step_shares` takes them. Stepping every
 group at once measures each one's own change exactly, since the re-run holds the use's inputs at the pre-step values.
 The log-log slope of the measured share along the axis is compared with the derived exponent along it."""
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -37,7 +38,10 @@ def shares(graph, base, base_depth, axes, ratios, seeds=SEEDS):
     """{parameter: array[seed, ratio]} of the measured step share; parameters with no use that carries a change are
     absent."""
     d = derive_for(graph, ADAM)
-    rules = parameterize(d, ADAM)
+    # a routed eps's selection tail is not what a step share reads: on a graph recording no positions per step it is
+    # unlocated (`route.SelectionTail`) and refuses any move of N, granularity's included
+    rules = {name: replace(rule, past_crossover=tuple(p for p in rule.past_crossover if p.tail is None))
+             for name, rule in parameterize(d, ADAM).items()}
     out = {}
     for j, ratio in enumerate(ratios):
         for seed in range(seeds):

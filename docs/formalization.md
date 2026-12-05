@@ -4,8 +4,7 @@ What each area verifies in the engine, and through which bridge (claims → rule
 in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
 says what is proved; the map says what the proofs are for.
 
-Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
-material"):
+Goal: what the engine implements is what is formally verified. Mechanism:
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:
@@ -1048,19 +1047,19 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 
 | Paper theorem | Lean (nearest) | Differences (Lean vs paper) | Paper errors | Status |
 |---|---|---|---|---|
-| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; Borel controlled φ, ψ of the G-vars, one orientation per matrix: `netsor_controlled_master_rate` (G5a; limit `limLaw`, its identification with N(μ, Σ) on paper, P76 (6.6); means by a shift); Gaussian inputs of any mean with the N(μ, Σ) limit: `netsor_bplike_inputs` (transpose-free programs are BP-like with no readouts) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: limit identification (G5a) |
+| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; Borel controlled φ, ψ of the G-vars, one orientation per matrix: `netsor_controlled_master_rate` (G5a; limit `limLaw`, = N(μ, Σ) by `forward_row_law` in `TPCor` (P76 (6.6), forward uses), stated by no master claim; means by a shift); Gaussian inputs of any mean with the N(μ, Σ) limit: `netsor_bplike_inputs` (transpose-free programs are BP-like with no readouts) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: limit identification (G5a) |
 | TP1 NETSOR⁺ / ∘⁺ / self-param. | `master_initial_ae`, `master_initial_vectors_ae` (forward only), `netsor_moment_master_rate`, `netsor_moment_master_stable_as` | Rank-free JointPL form with independent Gaussian initial vectors and matrices, random input C-vars and continuous parameter-only moments. Jointly PL reads of external Θ use extra scalar registers. General parameter control is G5b. The `StableLipAt` route covers deterministic initial scalars (`netsor_initial_scalars`). Conditional `assm:asRankStab` ⇒ `RankStableI SummableRate` under the product coupling (`netsor_asrankstab_bridge` (2)). | 9a#12: [L:2464] and [L:2650] are false under `assm:asRankStab` (P70 §1) | FALSE as printed. Square Gaussian PL form covered (G1). |
 | TP1 VarDim | `vardim_forward_rate`, `vardim_complete_of_summable`, `vardim_as_of_summable`, `vardim_as_balanced_profiles`, `GaussianInputs.forward_rate`, `GaussianInputs.as_of_summable`, `vardim_moment_free_modes` | moment-free, forward-only, PL inputs and tests, Gaussian initial rows by R2; tails O((min n)⁻ˢ) at every order and all positive profiles; complete and a.s. under every coupling on summable schedules; a.s. over each balanced box with one draw per profile; a.s. on proportional schedules (G6) | 9a#5 typo; 9a#11 proof omits rectangular bookkeeping; 9a#13: minimum-width growth alone gives a false a.s. statement on TP1’s own product space [L:4104] (`vardim_slow_min_not_as`, [L:3811]). The forward PL conclusion holds in probability and a.s. under shared innovations (P72 Prop 20) | PARTIAL: full controlled class and shared-innovation lattice result open (G5a, G9) |
-| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as`, `netsor_bplike_inputs` | PL maps and tests, Gaussian inputs, TP2 covariance, per-use σ, even forward inputs. The moment-free ⁺ case allows executed parity (G2). | 9a#2 typo; 9a#21 (ambiguity): read semantically; literal oddness rejects backprop, syntactic independence admits a false covariance | PARTIAL: Borel Gaussian identification (G5a) |
-| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | `netsor_bplike_plus_master_as`, `cdc_bplike_plus_master_real_ratios`; as TP1 NETSOR⁺; `vardim_balanced_as_of_summable` for moment-free PL VarDim | BP-like: jointly PL feedback and tests, Gaussian inputs, rank-free; square: O(n⁻²), a.s. under any coupling; VarDim: probability and integral Lʳ at positive real ratios. Balanced, summable schedules give a.s. tracking (see TP3 VarDim). `master_initial_vectors_ae` covers jointly PL tests with parameters at equal dimensions. TP2's conditional `assm:asRankStab` is bridged at equal dimensions; VarDim rank bridge open (G4) | typos; 9a#22: BP-like ⁺ part 1 [F:270-294] is false (P70 §1 plus an unused zero-mean independent readout), and the remark at [F:397] is wrong | part 1 FALSE as printed. Corrected PL form PARTIAL: G4, G9. |
+| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as`, `netsor_bplike_inputs` | PL maps and tests, Gaussian inputs, TP2 covariance, per-use σ, even forward inputs. The moment-free ⁺ case allows executed parity (G2). | 9a#2 typo; 9a#21 (ambiguity): read semantically; literal oddness rejects backprop, syntactic independence admits a false covariance | PARTIAL: the Borel Gaussian limit (`backprop_row_law`, `TPCor`) is stated by no master claim (G5a) |
+| TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | `netsor_bplike_plus_master_as`, `cdc_bplike_plus_master_real_ratios`; as TP1 NETSOR⁺; `vardim_balanced_as_of_summable` for moment-free PL VarDim | BP-like: jointly PL feedback and tests, Gaussian inputs, rank-free; square: O(n⁻²), a.s. under any coupling; VarDim: probability and integral Lʳ at positive real ratios. Balanced, summable schedules give a.s. tracking (see TP3 VarDim). `master_initial_vectors_ae` covers jointly PL tests with parameters at equal dimensions. TP2's conditional `assm:asRankStab` is bridged at equal dimensions; at VarDim the rank-free results make it unnecessary (G4) | typos; 9a#22: BP-like ⁺ part 1 [F:270-294] is false (P70 §1 plus an unused zero-mean independent readout), and the remark at [F:397] is wrong | part 1 FALSE as printed. Corrected PL form PARTIAL: G9. |
 | TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); Borel polynomially bounded φ, ψ [N:186-200]: `netsor_measurable_master_rate` (G5a, P76 Thm A), limit `limLaw` (population regression recursion), = Z for PL φ (`netsor_measurable_pl_limit`), on paper otherwise; 𝒱, LinComb by encoding; Z = Yang's (`netsor_zdot_identification`) | — | PARTIAL: limit identification for non-PL φ (G5a) |
 | TP3 modes | `netsor_general_modes`, `netsor_initial_vectors_modes`, `netsor_plus_modes`, `vardim_modes`, `vardim_moment_free_modes` (both with `_reindex` forms) | PL mean and conditional modes [X:11-32], [X:79-85], [X:148-161], exchangeability and iid limits for distinct rows [X:103-116]. The PL conditional L¹ and a.s. limits hold under any coupling. Allowing a sub-σ-algebra B_n at each width strengthens the fixed-field statement [X:24]. VarDim is classwise at positive real ratios, with a.s. on proportional schedules and conditional L¹ under arbitrary diverging reindexings. Open: non-PL tests, including bounded discontinuous and quadratically bounded tests, the paper's parameter-controlled ⁺ class (G5), and a.s. beyond proportional VarDim schedules (G9) | — | PARTIAL: G5, G9 |
 | TP3 rank stability | `netsor_rank_stability_general`, `netsor_rank_stability(_rate)` | stronger: exact at every n, NETSOR⊤⁺ under `DegMomentFree` (every executed row is a limit row); TP1/TP2 zero stability too (f ≥ 0 PL, averages → 0 in prob.); weaker: PL φ vs TP3's polynomially bounded φ, y, y^i continuous functions of the G-var row (G5); ⁺: moment-reading H-vars not covered; Yang's Z by `netsor_zdot_identification` | — | PARTIAL: G5 |
 | TP3 NETSOR⊤⁺ PL | `master_initial_ae`, `master_initial_vectors_ae`, `netsor_moment_master_theorem`, `netsor_moment_master_rate` | The corrected PL-test form follows from the rank-free result below. Yang's rank stability implies `RankStableG` under any coupling and `RankStableI SummableRate` under the product coupling (`netsor_asrankstab_bridge` (1)). | 9a#16: part (1) [A:73-86] is false with polynomially bounded ψ (P70 §1: PL φ 1, x, 1+θ, rank stable, bounded test 𝟏{x ≠ y}) | part (1) FALSE as printed. Corrected square Gaussian PL form covered. |
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | Jointly PL external parameters can use initial scalar registers (`master_initial_ae`), at every degree without a rank hypothesis. General parameter control is G5b. | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed. Lean covers PL and stable subclasses. |
 | TP3 NoRS = TP4 7.4 = TP2b | `master_initial_ae`, `master_initial_vectors_ae`, `master_initial_in_probability`, `master_initial_complete` | Rank-free at every PL degree. Square Gaussian matrices and independent iid Gaussian initial vector rows (singular covariance allowed). Random scalars may depend on both. A3(1) continuous parameter-only moments, all moments and finite vector tests through the terminal moment. The mode follows the scalar hypothesis: a.s. on the given space, in probability, or complete. Lean proves convergence to the IV recursion `Program.limit`. Its identification with TP4 Def 7.3 is open in Lean for this object (`netsor_zdot_identification` applies to GenX). `netsor_moment_master_complete` gives O(n⁻²) for JointPL without initial data. | TP3 proof gaps (tp3 9a#12, #13, #15). Complete convergence from only a.s. scalar convergence is false (P70 §4). | COVERED for convergence to the IV limit with independent Gaussian matrix/vector draws (G1). |
-| TP3 VarDim NETSOR⊤ / ⁺ | `vardim_balanced_rate`, `vardim_balanced_complete`, `vardim_balanced_as_of_summable`<br>`netsor_master_vardim_real_pl`, `cdc_zdot_identification` (moment-free), `cdc_plus_zdot_identification`, `cdc_plus_zdot_derivative`<br>`cdc_plus_master_real_ratios`, `local_feedback_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`)<br>`vardim_moment_free_modes`, `vardim_modes` (a.s. on positive proportional schedules, rank-free feedback) | Moment-free PL with constant initial vectors gives every-order tails to the moving expectation in a balanced box and complete and a.s. tracking under every coupling on summable schedules. At positive limiting ratios, every PL degree converges without rank stability. The moment-free and global joint PL cases give convergence in probability and Lʳ. Local joint PL gives convergence in probability, including ε-free norms with positive limiting denominators. Yang's Z with computed moments [A:321], including the expected-partial formula for differentiable frozen row maps (G3). Non-PL VarDim (G5), a.s. feedback (G9), initial scalars (G1) and the VarDim rank bridge (G4) remain open. | 9a#3, 9a#12b (variance /n vs /m) | PARTIAL: G1, G4, G5, G9 |
-| TP4b NE⊗OR⊤ scalars (Thm 2.6.10) | `nexort_ae`, `nexort_feedback_rate_as`, `nongaussian_master` (scalar feedback). Per readout: `nexort_in_probability`, `nexort_complete`, `nexort_ae_every_coupling`, `nexort_deterministic`, `nexort_tight_moments`, `nexort_scalar_rate_as`, `nexort_scalar_rate`, `nongaussian_scalar_in_probability`, `nongaussian_scalar_complete`, `nongaussian_scalar_rate` | Avg appends an executed coordinate average to the scalar tuple read by later kernels. Gaussian jointly PL prefixes give a.s. convergence and the conditional a.s. root rate on the given space. In Setup 2.6.4 the polynomially smooth prefixes give the same two conclusions without moment hypotheses, and every finite real L^p for p ≥ 1 when the initial scalars have uniform moments, which propagate through Avg. `PrimitiveProgram` also asks for a PL certificate, redundant on smooth executed lines. | 9a#7 undefined scalar arity, 9a#27 partial vs total derivative | All three Thm 2.6.10 conclusions with fixed-program scalar feedback. The other per-readout statements use external scalars. Constants uniform over program families (Lemmas 4.9.2–3) open. |
+| TP3 VarDim NETSOR⊤ / ⁺ | `vardim_balanced_rate`, `vardim_balanced_complete`, `vardim_balanced_as_of_summable`<br>`netsor_master_vardim_real_pl`, `cdc_zdot_identification` (moment-free), `cdc_plus_zdot_identification`, `cdc_plus_zdot_derivative`<br>`cdc_plus_master_real_ratios`, `local_feedback_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`)<br>`vardim_moment_free_modes`, `vardim_modes` (a.s. on positive proportional schedules, rank-free feedback) | Moment-free PL with constant initial vectors gives every-order tails to the moving expectation in a balanced box and complete and a.s. tracking under every coupling on summable schedules. At positive limiting ratios, every PL degree converges without rank stability. The moment-free and global joint PL cases give convergence in probability and Lʳ. Local joint PL gives convergence in probability, including ε-free norms with positive limiting denominators. Yang's Z with computed moments [A:321], including the expected-partial formula for differentiable frozen row maps (G3). Non-PL VarDim (G5), a.s. feedback beyond proportional schedules (G9) and initial scalars (G1) remain open. | 9a#3, 9a#12b (variance /n vs /m) | PARTIAL: G1, G5, G9 |
+| TP4b NE⊗OR⊤ scalars (Thm 2.6.10) | `nexort_ae`, `nexort_feedback_rate_as`, `nongaussian_master` (scalar feedback). Per readout: `nexort_in_probability`, `nexort_complete`, `nexort_ae_every_coupling`, `nexort_deterministic`, `nexort_tight_moments`, `nexort_scalar_rate_as`, `nexort_scalar_rate`, `nongaussian_scalar_in_probability`, `nongaussian_scalar_complete`, `nongaussian_scalar_rate` | Avg appends an executed coordinate average to the scalar tuple read by later kernels. Gaussian jointly PL prefixes give a.s. convergence and the conditional a.s. root rate on the given space. In Setup 2.6.4 the polynomially smooth prefixes give the same two conclusions without moment hypotheses, and every finite real L^p for p ≥ 1 when the initial scalars have uniform moments, which propagate through Avg. `PrimitiveProgram` also asks for a PL certificate, redundant on smooth executed lines. | 9a#7 undefined scalar arity, 9a#27 partial vs total derivative | Thm 2.6.10's conclusions (a.s. and Õ(n^-1/2) in both setups, L^p in Setup 2.6.4) with fixed-program scalar feedback and random initial scalars on the given space (any c₀, any coupling). Open (G10): the Def 2.6.1 syntax (a replay convention) and c̊ = Def 2.6.5's ket. Lemmas 4.9.2–3 with uniform constants are proof steps, not conclusions. |
 | TP4b vector comparison (Thm 4.7.2, Lemma 4.8.2) | `nexort_vector_rate_as`, `nexort_vector_rate`, `gaussian_empirical_*`, `nongaussian_empirical_*` | Gaussian normalized Frobenius error to iid joint ket rows inherits the input root rate, a.s. on an extension preserving the sample or completely under complete-rate inputs. With external scalars, both setups give population empirical W_q convergence in probability and completely for each fixed finite real q ≥ 1. The given-space a.s. form allows Avg feedback and works on one event for all such q | — | Gaussian vector comparison and both empirical extensions covered |
 
 ### Gaps, in dependency order
@@ -1082,7 +1081,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 - **G2 (L)** `netsor_bplike_master_as` gives vanishing Ż and TP2 covariance, including zero pivots.
   The moment-free ⁺ case covers executed parity. `netsor_bplike_inputs` retains the bound in every rate ideal
   for parity certified on the user's maps. `netsor_bplike_witness` goes beyond FwdThenBwd. For Borel maps,
-  `netsor_measurable_master_rate` gives convergence to `limLaw`; Gaussian identification remains open (G5a).
+  `netsor_measurable_master_rate` gives convergence to `limLaw`, Gaussian by `backprop_row_law` (`TPCor`); no master
+  claim states the composition (G5a).
 - **G3 (L)** `netsor_zdot_identification` identifies square Ż through zero pivots. In the real-ratio limit of
   `cdc_plus_master_real_ratios`, `cdc_plus_zdot_identification` gives TP3's [A:321] hat law and normal equations
   with a.s. uniqueness at singular Grams. `cdc_plus_zdot_derivative` gives [A:346] for differentiable frozen maps.
@@ -1090,14 +1090,16 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 - **G2⁺ (L)** The TP2 ⁺ results above assume executed parity with recomputed moments and give recursive Gaussian
   covariances and scalar limits. Witnesses `netsor_bplike_plus_witness` and `cdc_bplike_plus_witness`
   use a shared W and Wᵀ with transpose variance 18 at square widths and 36 at ratio 2. Initial scalars and external
-  parameters (G1), VarDim rank bridge (G4) and VarDim a.s. (G9) remain open.
+  parameters (G1) and VarDim a.s. (G9) remain open.
 - **G4 (L), closed for square programs** `netsor_rank_stability_general`: every executed row is a limit row
   (`DegMomentFree`), so rank and zero stability hold exactly at every n for continuous y, y^i of the G-var row
   (discontinuous: G5; moment-reading H-vars of ⁺ programs not covered). `netsor_asrankstab_bridge`:
   TP3's `assm:asRankStab` ⇒ `RankStableG` (any coupling), ⇒ `RankStableI SummableRate` (product coupling: the
   zero-pivot events are independent, second Borel–Cantelli); TP1/TP2's conditional form ⇒ `RankStableI SummableRate`
-  (product coupling, induction over the uses). Open: the bridge for VarDim (n, m → ∞, n/m → α; TP1/TP2's form) to
-  `cdc_plus_master_commensurate`'s `RankStableG`. Witness beyond `DegMomentFree` and `NonDegenerateG`:
+  (product coupling, induction over the uses). The VarDim bridge (TP1/TP2's form to `cdc_plus_master_commensurate`'s
+  `RankStableG`) is not needed: `cdc_plus_master_real_ratios` and `vardim_modes` prove the conclusions rank-free at
+  positive real ratios, commensurate profiles included (both with constant initial vectors, as
+  `cdc_plus_master_commensurate`). Witness beyond `DegMomentFree` and `NonDegenerateG`:
   `netsor_asrankstab_witness` (a zero-pivot use reading a random moment, used again; both forms hold exactly). It has
   P70 §1's structure (an input c_n 𝟏 with random c_n = 1 + m², m = avg (g⁰)²), so only its PL-test conclusion is
   true; P70's refutation for the test 𝟏{x ≠ y} is checked by hand (audit) but not formalised.
@@ -1106,8 +1108,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     Thm A): TP3 [N:186-200]'s hypotheses (Borel polynomially bounded φ, ψ, any transposes), C/n², a.s. under every
     coupling. `netsor_controlled_master_rate` (P76 Thm B): TP1's controlled class, one orientation per matrix, tests
     of the G-vars. Limits: the Lean limit is `limLaw` (population regression recursion); it is Z for PL φ
-    (`netsor_measurable_pl_limit`), its identification with TP3's Z / TP1's N(μ, Σ) for Borel φ is on paper (P76
-    (6.6)); C not explicit; 𝒱, LinComb and TP1's means by encoding only. Witnesses evaluate the limit (live Stein
+    (`netsor_measurable_pl_limit`), for Borel φ it is TP1's N(μ, Σ) on forward and BP-like programs (`forward_row_law`,
+    `backprop_row_law`, `TPCor`; no master claim states it) and TP3's Z with transposes on paper (P76 (6.6)); C not explicit; 𝒱, LinComb and TP1's means by encoding only. Witnesses evaluate the limit (live Stein
     term; q_* > 0). Controlled tests with transposes are refuted as an extension (P76 Prop 7.1, P69 Thm D); P76
     Prop 8.1 (a uniform L⁴ row envelope) is the sufficient replacement.
   - **G5b** Parameter-controlled ⁺ theorems: settled, refuted (P70 §1). TP1 [L:2464], [L:2650], TP3 [A:144-159],
@@ -1145,8 +1147,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     balanced box. `normalizationSpec_uniform_tight` instantiates the result for both ε-free norms, with 0/0 = 0
     for LayerNorm at class-false width one. P71 Props 15–16 refute uniform tightness from one ratio and general Lʳ convergence under local PL.
     `uniform_moments_feedback` uses `ClipMom.profile_moment_tables` on balanced profiles; truncation uses
-    `ClipMom.mean_square_col_gap`. `VardimPL/ClipGap` and `VardimPL/ClipError` supply the exact `clipErr` coefficient
-    for `prefix_clipping_error_from_predecessor_moments`.
+    `ClipMom.mean_square_col_gap`. ClipMom proves P71 Lemma 8 once (`ProfileRun.Executes.mean_square_gap_le` on
+    `GapRec`); `mean_square_col_gap` and, bias-free with the exact `clipErr`,
+    `prefix_clipping_error_from_predecessor_moments` (`ClipMom/FeedbackGap`) are its instances.
     `cdc_bplike_plus_master_real_ratios` adds BP-like Gaussian initial rows and classwise Gaussian limits at real
     ratios in probability and integral Lʳ (G2⁺).
   - **G9b (P72).** For moment-free PL, `vardim_forward_rate` gives every-order tails on all positive profiles.
@@ -1158,15 +1161,18 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     coupling of [L:4104] (stated there for equal dimensions), even with one draw per strictly increasing tested width (`vardim_slow_min_not_as`).
     The forward PL conclusion holds in probability and a.s. under shared innovations (P72 Prop 20).
     `vardim_unbalanced_transpose_not_prob` shows why TP3 [A:311] requires ratio control (CE 21).
-  - **Open.** Non-PL VarDim, Gaussian initial rows and Prop 19 with transposes, shared innovations on the full
-    profile lattice (P72 Prop 20), and complete feedback convergence under summable pivot failures (P72 Thm 15)
-    remain open in Lean. Rank-free a.s. feedback at real ratios remains open in mathematics.
+  - **Open.** Non-PL VarDim, Gaussian initial rows and Prop 19 with transposes, and shared innovations on the full
+    profile lattice (P72 Prop 20) remain open in Lean. Rank-free a.s. feedback is proved on proportional schedules
+    (`classAverage_complete`, `vardim_modes`: complete, so P72 Thm 15's pivot hypothesis is not needed there);
+    summable schedules and balanced boxes with feedback are open (every-order localization tails plus a
+    ratio-continuity lemma, not yet refereed).
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
 - **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master`
   thread every earlier Avg through the scalar arguments of later vector kernels on the same draw. Encoding Def
   2.6.1's interleaved program as a `ScalarHistory` is a convention, not a theorem (`replayPrefix_agrees` and
-  `replayPrefix_smooth` check one replay step). Both setups give a.s. convergence and the conditional a.s. root
+  `replayPrefix_smooth` check one replay step). Lean's c̊ is its own ket (`Outer.ket`, the Stein-form GenX
+  limit); its identification with Def 2.6.5's Hat / Dot kets [TP4b:1097-1130] is open. Both setups give a.s. convergence and the conditional a.s. root
   rate on the supplied space; the Gaussian rate recentres `nexort_scalar_rate_as` at each Avg's limit. Setup
   2.6.4 adds every finite real L^p for p ≥ 1 under uniform initial moments. The Rademacher witness feeds
   back Avg(1 + g²) → 2 into a reuse of its matrix and changes the limit from s² to 9s². `gaussian_feedback_rate_witness` runs the same program on
@@ -1219,7 +1225,7 @@ TP3's thm:FreeIndependencePrinciple. `bodyGram_trace_moments`, `mlp_body_gate_sp
 `mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates. The formula's
 identification with the free multiplicative convolution is not formalised (checked only at instances: `freeWishart_unit_mp`, moments 3 and 12).
 Each weak ESD limit holds on a single probability-one event for all compactly supported continuous tests.
-[TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
+TP3 §9a (docs/papers/tp3.md) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
 Each counterexample claim is stated on independent widths (`RectDraw.canonical`, `MLPDraw.canonical`, the product
 of the width laws), so it exhibits a failing draw; the Lean theorems hold for every coupling.
 
@@ -1277,7 +1283,7 @@ TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled pro
 for ε-free Adam under a first-gradient hypothesis (`adam_eps0_shallow_predictions`). Open: identification with the
 deep and general recursions (Thms 2.7.1, 2.7.3, 2.9.25, 2.9.30); an ε = 0 limit with a matrix beyond T = 1. The
 unconditional ε = 0 extension is false (`adam_eps0_two_step_counterexample`).
-See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the positivity, scalar update and damping corrections.
+See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and damping corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -2426,8 +2432,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
 - **Per-head concentration for growing heads.** The fourth-moment / union bound is proved and linked to the engine's
   `headSq`; open is a fourth-moment or stronger tail bound for the executed trained changes, and integration with the
   exact-exponent `Upper` theorem. The explicit `H=k^4`, threshold `k^3 B` corollary has failure at most `k^-2`. Parked
-  2026-10-10 after two astra rounds: an H-uniform bound for iid Gaussian rows is easy, but no executed growing-head
-  witness exists. Missing: a growing-H attention witness whose per-head projection is proved equal to the bounded row
+  2026-10-10 after two model-generated proof attempts: an H-uniform bound for iid Gaussian rows is easy, but no executed
+  growing-head witness exists. Missing: a growing-H attention witness whose per-head projection is proved equal to the bounded row
   (init and registered history). Related, "Round 5, the TRAINED attention block": whether the softmax rule survives an
   adversarial one-head concentration.
 - **The Gaussian attention witness** (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270, with H-free K_Z;
@@ -2540,8 +2546,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
     reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the gap),
     with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The
-    Adam target is a different integral (findings 2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra
-    rounds (2026-10-08/10) did not reach either;
+    Adam target is a different integral (findings 2026-10-10); state and prove it separately. Two model-generated
+    proof rounds (2026-10-08/10) did not reach either;
   - discharge the assumptions introduced specifically by readout composition: `init_independence`,
     `readout_mean_lower_bound`, and `readout_term_noncancellation`; the shift claims themselves are now cited.
 
@@ -2858,15 +2864,15 @@ growth", not as a long-training result.
   QK-normalised attention (the present witness proves only a conditional bound and nonzero parameter steps); a
   finite-size shipped-path uniformity regression (the former regression used a separate network implementation); Muon
   for the transformer's matrices; RoPE.
-- **A nonzero Muon-history witness** (the Muon theorems' only witness is the zero history; one astra attempt 2026-10-22
-  produced nothing): use the proved shipped rank-one formula/nonvanishing result to construct a deterministic
+- **A nonzero Muon-history witness** (the Muon theorems' only witness is the zero history; one model-generated attempt
+  2026-10-22 produced nothing): use the proved shipped rank-one formula/nonvanishing result to construct a deterministic
   non-gradient history satisfying `BSym` and `PNBase0`; a gradient history remains the separate HDEPTH question; mixed
   optimizers beyond Muon matrices + Adam gains; a model with a separate gain channel (P0.8.4).
 - **HPOS for t ≥ 1 of `prenorm_t_steps_eps0`** (positivity of the limit norm moments along training): a stated
   hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance.
 - **External Theorem 4's new parts** (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
-  2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates, horizon) ->
-  induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit dimension factors; then
+  2026-10-22 after two model-generated proof attempts: missing lemma = executed Adam history (`adamDir`, `adamCSMax`,
+  rates, horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit dimension factors; then
   compose with the block bound and give a nonzero growing-depth witness.
 - **Stream's init-map part (prop) at α = 1:** `prenorm_stream_init_part_one` bounds it by depth^-1/2 under the blocks'
   sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is

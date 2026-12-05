@@ -221,11 +221,11 @@ def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.HELD_OU
 
 
 # `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate_calibration.py.
-_POOL_ZERO = "delta W_in: unexpected zero RMS"
+_POOL_ZERO = "damped W_in: unexpected zero RMS"
 CONFIRMATION = OneSided(0.09, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
                                                                     "pool/compression/muon": _POOL_ZERO}),
                         frozenset({"depth", "experts", "groups", "width"}), optimizers=frozenset({"adam", "muon"}),
-                        over_tolerance=0.09)
+                        over_tolerance=0.08)
 
 
 class BudgetError(ValueError):

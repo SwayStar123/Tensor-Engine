@@ -23,7 +23,7 @@ import experiments.coord_check_axes as c
 import experiments.hdit_diffusion as hd
 import experiments.hf_transfer as hf
 import tensor_engine
-from tensor_engine import ADAM, Graph, Undetermined, derive, parameterize, validate
+from tensor_engine import ADAM, DerivationError, Graph, Undetermined, derive, parameterize, validate
 from tests import bands
 
 NO_CODE = {"commit": "0" * 40, "dirty": False}
@@ -262,6 +262,7 @@ def stub_analysis(monkeypatch):
     monkeypatch.setattr(c, "module_tensors", lambda traced, model: {})
     monkeypatch.setattr(validate, "expected_quantities", lambda graph: set())
     monkeypatch.setattr(c, "predict", lambda *args: prediction_of({"m": 0.0}))
+    monkeypatch.setattr(c, "refusals", lambda engine, conditions, ratios: {})
     return (None, types.SimpleNamespace(graph=None), None)
 
 
@@ -277,6 +278,19 @@ def test_analysis_reads_the_ratio_set_from_the_records(monkeypatch, ratios):
     assert ("slope per doubling" in text) == (len(ratios) > 4)
     with pytest.raises(ValueError, match="incomplete"):
         c.analysis_text([r for r in records if (r["arm"], r["ratio"], r["seed"]) != ("engine", ratios[-1], 1)], engine)
+
+
+def test_analysis_reports_a_refused_condition_and_refuses_engine_runs_there_or_missing_ones(monkeypatch):
+    engine = stub_analysis(monkeypatch)
+    delta = {"m": lambda r, s: 1.0}
+    standard, ran = records_of("standard", ("depth_mid",), delta), records_of("engine", ("depth_mid",), delta)
+    monkeypatch.setattr(c, "refusals", lambda engine, conditions, ratios: {("depth_mid",): "why"})
+    assert "engine   depth_mid  refused, not run: why" in c.analysis_text(standard, engine)
+    with pytest.raises(ValueError, match="engine runs where the engine refuses"):
+        c.analysis_text(standard + ran, engine)
+    monkeypatch.setattr(c, "refusals", lambda engine, conditions, ratios: {})
+    with pytest.raises(ValueError, match="no engine runs"):
+        c.analysis_text(standard, engine)
 
 
 def test_analysis_refuses_records_of_two_ratio_sets(monkeypatch):
@@ -377,17 +391,19 @@ def test_analysis_refuses_mixed_settings_mixed_trees_and_a_tree_other_than_the_c
         c.analysis_text(records_of("engine", ("depth_mid",), {"m": lambda r, s: 1.0}, tree="1" * 64), None)
 
 
-def test_sweep_runs_the_given_conditions_and_ratios_and_records_the_ratio_set(monkeypatch, tmp_path):
+def test_sweep_runs_the_given_conditions_and_ratios_but_refused_engine_ones_and_records_the_ratio_set(monkeypatch, tmp_path):
     monkeypatch.setattr(
         c, "run_one", lambda images, engine, arm, condition, ratio, seed, **options: records_of(
             arm, condition, {"m": lambda r, s: 1.0}, seeds=seed + 1, ratios=(ratio,),
             settings=c.settings_of(**options))[-1])
+    monkeypatch.setattr(c, "refusals", lambda engine, conditions, ratios: {("width_outer",): "why"})
     sweep = dict(conditions=[("width_outer",), ("width_outer", "width_mid")], seeds=1, log=lambda line: None)
     ratios = (1, 2, 4, 8, 16)
-    assert c.run_sweep(None, tmp_path, None, ratios=ratios, **sweep) == 2 * 2 * len(ratios)
+    assert c.run_sweep(None, tmp_path, None, ratios=ratios, **sweep) == 3 * len(ratios)
     records = c.load_records(tmp_path)
-    assert {(tuple(r["condition"]), r["ratio"]) for r in records} == \
-        {(cond, r) for cond in sweep["conditions"] for r in ratios}
+    assert {(r["arm"], tuple(r["condition"]), r["ratio"]) for r in records} == \
+        {(arm, cond, r) for arm in c.ARMS for cond in sweep["conditions"] for r in ratios
+         if (arm, cond) != ("engine", ("width_outer",))}
     assert all(r["settings"] == c.settings_of(ratios=ratios) for r in records)
     assert c.run_sweep(None, tmp_path, None, ratios=ratios, **sweep) == 0
     with pytest.raises(ValueError, match="settings"):
@@ -635,11 +651,15 @@ def test_conformance_report_focuses_merge_and_split_lists_unobservables_and_give
 
 # ---------------------------------------------------------------- the tiny real run
 
+WIDTHS = ("width_outer", "width_mid")          # a condition the engine arm runs at (both merge.proj branches move alike)
+OUTER = ("width_outer",)                       # one it refuses (`test_tiny_run_skips_the_engine_arm_where_it_refuses`)
+
+
 @pytest.fixture(scope="module")
 def tiny(engine, images, tmp_path_factory):
     out = tmp_path_factory.mktemp("coord")
     options = dict(seeds=1, steps=1, batch=2, probe_batch=2, log=lambda line: None)
-    done = c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options)
+    done = c.run_sweep(images, out, engine, conditions=[WIDTHS, OUTER], ratios=(1, 2), **options)
     done += c.run_sweep(images, out, engine, conditions=[("depth_mid",)], ratios=c.RATIOS, **options)
     return out, done, options
 
@@ -651,20 +671,20 @@ def tiny_record(out, arm, condition, ratio):
 @pytest.mark.slow
 def test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance(tiny):
     out, done, _ = tiny
-    assert done == len(list(out.glob("*.json"))) == 2 * 2 + 2 * 4
+    assert done == len(list(out.glob("*.json"))) == 2 * 2 + 2 + 2 * 4
     records = c.load_records(out)
     assert {(r["arm"], tuple(r["condition"]), r["ratio"]) for r in records} == \
-        {(a, ("width_outer",), r) for a in c.ARMS for r in (1, 2)} | \
+        {(a, WIDTHS, r) for a in c.ARMS for r in (1, 2)} | {("standard", OUTER, r) for r in (1, 2)} | \
         {(a, ("depth_mid",), r) for a in c.ARMS for r in c.RATIOS}
-    record = tiny_record(out, "engine", ["width_outer"], 2)
-    assert record["axes"] == {"width_outer": 64, "width_mid": 64, "depth_outer": 1, "depth_mid": 1}
+    record = tiny_record(out, "engine", list(WIDTHS), 2)
+    assert record["axes"] == {"width_outer": 64, "width_mid": 128, "depth_outer": 1, "depth_mid": 1}
     assert len(record["losses"]) == 1 and record["delta"].keys() == record["init_rms"].keys()
     assert all(math.isfinite(v) for v in record["delta"].values()) and any(v > 0 for v in record["delta"].values())
     assert all(r["settings"] == c.settings_of(steps=1, batch=2, probe_batch=2,
-                                              ratios=(1, 2) if r["condition"] == ["width_outer"] else c.RATIOS)
+                                              ratios=c.RATIOS if r["condition"] == ["depth_mid"] else (1, 2))
                for r in records)
     assert all(r["code"] == c.code_state() for r in records)
-    assert c.record_path(out, "engine", ("width_outer",), 2, 0).exists()
+    assert c.record_path(out, "engine", WIDTHS, 2, 0).exists()
     (out / "bad.json").write_text("{}")
     with pytest.raises(ValueError, match="not a schema"):
         c.load_records(out)
@@ -672,27 +692,42 @@ def test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance(tin
 
 
 @pytest.mark.slow
+def test_tiny_run_skips_the_engine_arm_where_it_refuses(tiny, engine, images, tmp_path):
+    with pytest.raises(DerivationError) as raised:
+        c.build_arm(engine, "engine", c.axes_at(OUTER, 2), 0)
+    reason = f"{type(raised.value).__name__} at ratio 2: {raised.value}"
+    assert c.refusals(engine, [WIDTHS, OUTER, ("depth_mid",)], (1, 2)) == {OUTER: reason}
+    out = tmp_path / "two_seeds"        # the slope check needs a standard error: a second seed beside the tiny run's
+    shutil.copytree(tiny[0], out)
+    options = {**tiny[2], "seeds": 2}
+    assert c.run_sweep(images, out, engine, conditions=[WIDTHS, OUTER], ratios=(1, 2), **options) == 2 * 2 + 2
+    text = c.analysis_text([r for r in c.load_records(out) if r["condition"] != ["depth_mid"]], engine)
+    assert f"engine   width_outer  refused, not run: {reason}" in text
+    assert "standard width_outer  (" in text and "engine   width_outer+width_mid  (" in text
+
+
+@pytest.mark.slow
 def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, images, monkeypatch, tmp_path):
     out, _, options = tiny
     before = {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")}
-    assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 0
+    assert c.run_sweep(images, out, engine, conditions=[WIDTHS], ratios=(1, 2), **options) == 0
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
     with pytest.raises(ValueError, match="settings"):
-        c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **{**options, "steps": 2})
+        c.run_sweep(images, out, engine, conditions=[WIDTHS], ratios=(1, 2), **{**options, "steps": 2})
     with pytest.raises(ValueError, match="settings"):
         c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2, 4), **options)
     monkeypatch.setattr(c, "tree_hash", lambda: "f" * 64)
     with pytest.raises(ValueError, match="tensor_engine tree"):
-        c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options)
+        c.run_sweep(images, out, engine, conditions=[WIDTHS], ratios=(1, 2), **options)
     monkeypatch.undo()
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
     resumed = tmp_path / "records"
     shutil.copytree(out, resumed)
-    original = tiny_record(resumed, "standard", ["width_outer"], 2)
-    victim = c.record_path(resumed, "standard", ("width_outer",), 2, 0)
+    original = tiny_record(resumed, "standard", list(WIDTHS), 2)
+    victim = c.record_path(resumed, "standard", WIDTHS, 2, 0)
     victim.unlink()
-    assert c.run_sweep(images, resumed, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 1
-    again = tiny_record(resumed, "standard", ["width_outer"], 2)
+    assert c.run_sweep(images, resumed, engine, conditions=[WIDTHS], ratios=(1, 2), **options) == 1
+    again = tiny_record(resumed, "standard", list(WIDTHS), 2)
     assert again["delta"] == original["delta"] and again["losses"] == original["losses"]
 
 
@@ -701,8 +736,8 @@ def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, im
 def test_a_run_is_deterministic_in_both_arms(tiny, engine, images, arm):
     out, _, options = tiny
     options = {k: v for k, v in options.items() if k not in ("seeds", "log")}
-    again = c.run_one(images, engine, arm, ("width_outer",), 2, 0, **options)
-    original = tiny_record(out, arm, ["width_outer"], 2)
+    again = c.run_one(images, engine, arm, WIDTHS, 2, 0, **options)
+    original = tiny_record(out, arm, list(WIDTHS), 2)
     for field in ("delta", "init_rms", "losses", "param_rms", "groups", "multipliers", "axes"):
         assert again[field] == original[field], field
 
@@ -711,8 +746,8 @@ def test_a_run_is_deterministic_in_both_arms(tiny, engine, images, arm):
 def test_engine_arm_holds_the_derived_lr_eps_betas_and_init_and_standard_does_not(tiny, engine):
     out, _, _ = tiny
     traced, derivation, rules = engine
-    engine_record = tiny_record(out, "engine", ["width_outer"], 2)
-    standard_record = tiny_record(out, "standard", ["width_outer"], 2)
+    engine_record = tiny_record(out, "engine", list(WIDTHS), 2)
+    standard_record = tiny_record(out, "standard", list(WIDTHS), 2)
     ratios = traced.ratios(engine_record["axes"])
     assert engine_record["groups"] and engine_record["groups"].keys() == standard_record["groups"].keys()
     for name, group in engine_record["groups"].items():
@@ -732,8 +767,7 @@ def test_engine_arm_holds_the_derived_lr_eps_betas_and_init_and_standard_does_no
 def test_engine_arm_initialises_parameters_at_the_rule_std_times_the_base_and_zero_init_stays_zero(tiny, engine):
     out, _, _ = tiny
     traced, _, rules = engine
-    engine_record = tiny_record(out, "engine", ["width_outer"], 2)
-    standard_record = tiny_record(out, "standard", ["width_outer"], 2)
+    engine_record = tiny_record(out, "engine", list(WIDTHS), 2)
     ratios = traced.ratios(engine_record["axes"])
     model = hd.build_hdit(**engine_record["axes"])
     checked = []
@@ -747,8 +781,8 @@ def test_engine_arm_initialises_parameters_at_the_rule_std_times_the_base_and_ze
             assert measured == pytest.approx(base * rules[engine_name].init_std.value(ratios), rel=0.1), name
             checked.append(name)
     assert "time_in.weight" in checked and "merge.proj.weight" in checked and len(checked) >= 5
-    assert engine_record["param_rms"]["merge.proj.weight"] != pytest.approx(
-        standard_record["param_rms"]["merge.proj.weight"], rel=0.1)
+    # a moved init checked (on this ray the standard init moves alike, 1/sqrt(fan_in): no comparison with it)
+    assert rules[traced.engine_name("merge.proj.weight")].init_std.value(ratios) == pytest.approx(2 ** -0.5)
 
 
 @pytest.mark.slow
