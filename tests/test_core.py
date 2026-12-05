@@ -8,8 +8,9 @@ from itertools import product
 
 import pytest
 
-from tensor_engine import core
+from tensor_engine import ADAM, core, derive_for
 from tensor_engine.exponents import Mono, mono_max, mono_min
+from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
@@ -69,7 +70,7 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError):
-        core.scale_max(Mono(), Mono.of(width=1)) and core._answer("nope", Mono(), Mono())
+        core._answer("nope", ((Mono(),),), ((Mono(),),))
 
 
 @needs_core
@@ -88,3 +89,34 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     tampered = reply.replace("true", "false") if "true" in reply else reply.replace("false", "true")
     log.write_text("\n".join([f"{request}\t{tampered}", *lines[1:]]) + "\n", encoding="utf-8")
     assert core.replay(log) == 1
+
+
+def test_every_core_function_falls_back_conservatively(monkeypatch):
+    """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
+    and a max or sum is its exact construction; with the core, the same meaning."""
+    assert set(core.FALLBACKS) == {"le", "witness", "scale_max", "scale_add"}
+    pairs = list(product(_scales()[4:], repeat=2))
+    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    for x, y in pairs:
+        assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
+        with pytest.raises(TypeError):
+            bool(core.le(x, y))
+    for (x, y), answers in zip(pairs, built or [None] * len(pairs)):
+        fell = core.scale_max(x, y), core.scale_add(x, y)
+        assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
+        assert answers is None or all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
+
+
+def test_a_derivation_without_the_core_only_states_more(monkeypatch):
+    """Without the core a derivation states `UNAVAILABLE` once beside what it states with it, and derives no stronger
+    coefficients (equal ones here: no rule reads the core yet)."""
+    graph = GRAPHS["mlp2_relu"]
+    with_core = derive_for(graph(), ADAM) if core.available() else None
+    monkeypatch.setattr(core, "_LIB", None)
+    fallback = derive_for(graph(), ADAM)
+    assert fallback.stated.count(core.UNAVAILABLE) == 1
+    if with_core is not None:
+        assert fallback.stated == with_core.stated + (core.UNAVAILABLE,)
+        assert (fallback.params, fallback.factors) == (with_core.params, with_core.factors)

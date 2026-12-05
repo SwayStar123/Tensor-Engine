@@ -3,25 +3,49 @@ into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs
 and `add` on parsed scales; the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
-platform. A request is text (`Core/Api.lean` gives the protocol). With ``TE_CORE_LOG`` set to a path, every call
-appends its request and reply to that file as a tab-separated line; ``python -m tensor_engine.core replay <log>``
-re-runs a log in the core and in `exponents`."""
+platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
+written (equal scales written differently are separate entries), and read at every call. With
+``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated line;
+``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
+
+Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
+at import): it proves less (an order is `UNKNOWN`), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
 import os
 import sys
+from collections.abc import Callable
 from fractions import Fraction
+from functools import lru_cache, wraps
 from pathlib import Path
 
-from .exponents import Mono, Scale, normal, representation
+from .assumptions import Stated
+from .exponents import Mono, Scale, _exact, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
+UNAVAILABLE = Stated("verified core unavailable",
+                     "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
+                     "conservative fallbacks, which prove less (an order between scales reads as unknown)")
+
 
 class CoreError(Exception):
     """The core refused a request (a malformed scale, or a search that found neither a ray nor a certificate)."""
+
+
+class Unknown:
+    """A fallback's answer to a question it cannot decide: neither proven nor refuted, so it has no truth value."""
+
+    def __bool__(self):
+        raise TypeError("an order the verified core did not decide is unknown: neither proven nor refuted")
+
+    def __repr__(self) -> str:
+        return "UNKNOWN"
+
+
+UNKNOWN = Unknown()
 
 
 def _load():
@@ -42,10 +66,23 @@ def _load():
 
 
 _LIB = _load()
+FALLBACKS: dict[str, Callable] = {}     # each core function's conservative fallback, by name
 
 
 def available() -> bool:
     return _LIB is not None
+
+
+def verified(fallback: Callable):
+    """The decorated function runs in the core, ``fallback`` (conservative by construction) where it is not built."""
+    def wrap(f):
+        FALLBACKS[f.__name__] = fallback
+
+        @wraps(f)
+        def run(*args):
+            return f(*args) if _LIB is not None else fallback(*args)
+        return run
+    return wrap
 
 
 def request(text: str) -> str:
@@ -104,34 +141,75 @@ def decode(text: str) -> Scale:
     return normal(read_groups(iter(text.split())))
 
 
-def _answer(op: str, x: Scale, y: Scale) -> str:
-    reply = request(f"{op} {encode(representation(x))} {encode(representation(y))}")
-    status, _, answer = reply.partition(" ")
-    if status != "ok":
-        raise CoreError(f"{op} {x}, {y}: {answer}")
-    return answer
-
-
-def le(x: Scale, y: Scale) -> bool:
-    """``x`` at most ``y`` on every ray (`Proofs/Core/Scale.lean`: `le_true`, `le_false`)."""
-    answer = _answer("le", x, y)
+def _truth(answer: str) -> bool:
     if answer not in ("true", "false"):
-        raise CoreError(f"le {x}, {y}: the reply {answer!r}")
+        raise CoreError(f"an order answered {answer!r}")
     return answer == "true"
 
 
-def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
-    """A ray on which ``x`` exceeds ``y`` (None: none)."""
-    answer = _answer("witness", x, y)
-    return None if answer == "none" else dict(read_mono(iter(answer.split()))._powers)
+def _ray(answer: str) -> tuple | None:
+    return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
+_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
+
+
+@lru_cache(maxsize=1 << 16)
+def _reply(op: str, fx, fy) -> str:
+    """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
+    status, _, answer = request(f"{op} {encode(fx)} {encode(fy)}").partition(" ")
+    if status != "ok":
+        raise CoreError(f"{op}: {answer}")
+    return answer
+
+
+_cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
+
+
+def _answer(op: str, fx, fy):
+    """The answer read at each call (`_READ`): a scale's normal form checks the caps and sweeps in force now."""
+    return _READ[op](_cached(op, fx, fy))
+
+
+def clear_cache() -> None:
+    _reply.cache_clear()
+
+
+def _unknown(x: Scale, y: Scale) -> Unknown:
+    return UNKNOWN
+
+
+@verified(_unknown)
+def le(x: Scale, y: Scale) -> bool | Unknown:
+    """``x`` at most ``y`` on every ray (`Proofs/Core/Scale.lean`: `le_true`, `le_false`)."""
+    return _answer("le", representation(x), representation(y))
+
+
+@verified(_unknown)
+def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None | Unknown:
+    """A ray on which ``x`` exceeds ``y`` (None: none, `violation_none` / `violation_some`)."""
+    ray = _answer("witness", representation(x), representation(y))
+    return None if ray is None else dict(ray)
+
+
+def _exact_max(x: Scale, y: Scale) -> Scale:
+    """`Scale.max`'s construction (both scales' groups), in normal form."""
+    return normal(representation(x) + representation(y))
+
+
+def _exact_sum(x: Scale, y: Scale) -> Scale:
+    """`Scale.add`'s construction (a group per pair of groups, of the pairwise sums), in normal form."""
+    return normal([[m + n for m in f for n in g] for f in representation(x) for g in representation(y)])
+
+
+@verified(_exact_max)
 def scale_max(x: Scale, y: Scale) -> Scale:
-    return decode(_answer("max", x, y))
+    return _answer("max", representation(x), representation(y))
 
 
+@verified(_exact_sum)
 def scale_add(x: Scale, y: Scale) -> Scale:
-    return decode(_answer("add", x, y))
+    return _answer("add", representation(x), representation(y))
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:

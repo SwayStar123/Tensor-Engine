@@ -34,3 +34,6 @@ error.log
 
 # the verified core's built library (tools/build_core.py)
 tensor_engine/_core/
+
+formal/core/.lake/
+formal/core/lake-manifest.json

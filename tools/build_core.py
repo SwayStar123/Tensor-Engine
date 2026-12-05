@@ -1,37 +1,58 @@
-"""Build the verified core's shared library (`tensor_engine/core.py`): the Lean modules of `formal/TensorEngine/Core`
-compiled to C by Lake, then with the C shim, Lean's `Init` and a position-independent Lean runtime into one library.
+"""Build the verified core's shared library (`tensor_engine/core.py`): the Lean modules of `formal/TensorEngine/Core`,
+compiled to C by the core-only Lake package `formal/core` (no Mathlib), with the C shim, Lean's `Init` and runtime.
 
-Lean's releases ship their runtime (`libleanrt.a`) with local-exec TLS, which no shared library can hold; `runtime`
-builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag (Linux, macOS: cmake, a C++ compiler,
-gmp and libuv headers). Windows is not supported yet."""
+Linux and macOS: Lean's releases ship their runtime (`libleanrt.a`) with local-exec TLS, which no shared library can
+hold, so `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
+compiler, gmp and libuv headers). Windows: the release's runtime links into a DLL as it is, with the toolchain's own
+clang and static MinGW libraries; the DLL needs only system DLLs (`icu.dll`: Windows 10 1903 or later).
+
+``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
+toolchain's clang.exe under Wine: the Windows path, checked off Windows."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
-# the core's modules and their local imports, in dependency order
+PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
+# the core's modules, in dependency order: they import only each other and Lean core (`_check_imports`)
 MODULES = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Api"]
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
 CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
 MIMALLOC = "v3.4.4"     # the tag Lean's CMakeLists.txt fetches at the pinned toolchain
+WINDOWS_LIBS = ["-Wl,--start-group", "-lInit", "-lleanrt", "-Wl,--end-group", "-static", "-lc++", "-lc++abi",
+                "-lunwind", "-lgmp", "-luv", "-lws2_32", "-liphlpapi", "-luserenv", "-lpsapi", "-ldbghelp", "-lbcrypt",
+                "-licu", "-ladvapi32", "-lshell32", "-lole32", "-luser32", "-lkernel32", "-Wl,--gc-sections", "-s"]
 
 
-def library_name() -> str:
-    return {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(sys.platform, "libtecore.so")
+def library_name(platform: str = sys.platform) -> str:
+    return {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(platform, "libtecore.so")
 
 
-def _run(*args: str | Path, cwd: Path = FORMAL) -> str:
+def _run(*args: str | Path, cwd: Path = PACKAGE) -> str:
     done = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True)
     if done.returncode:
         raise RuntimeError(f"{' '.join(map(str, args))} failed:\n{done.stdout}{done.stderr}")
     return done.stdout.strip()
+
+
+def _check_imports() -> None:
+    """Every import of a core module is another core module or Lean core's: the core builds without Mathlib."""
+    for module in MODULES:
+        source = (FORMAL / (module.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
+        for imported in re.findall(r"^import\s+(\S+)", source, re.M):
+            if imported not in MODULES and imported.split(".")[0] not in ("Init", "Std"):
+                raise RuntimeError(f"{module} imports {imported}, outside the core (tools/build_core.py MODULES)")
+    if (PACKAGE / "lean-toolchain").read_text().strip() != (FORMAL / "lean-toolchain").read_text().strip():
+        raise RuntimeError("formal/core/lean-toolchain differs from formal/lean-toolchain")
 
 
 def runtime() -> Path:
@@ -41,11 +62,13 @@ def runtime() -> Path:
     built = src / "build" / "release" / "runtime" / "libleanrt_initial-exec.a"
     if built.exists():
         return built
-    if not src.exists():
+    if not (src / "src" / "CMakeLists.txt").exists():
+        shutil.rmtree(src, ignore_errors=True)
         _run("git", "clone", "-q", "--depth", "1", "--branch", tag, "https://github.com/leanprover/lean4.git", src,
              cwd=ROOT)
     mimalloc = src / "build" / "mimalloc" / "src" / "mimalloc"
-    if not mimalloc.exists():
+    if not (mimalloc / "include" / "mimalloc.h").exists():
+        shutil.rmtree(mimalloc, ignore_errors=True)
         _run("git", "clone", "-q", "--depth", "1", "--branch", MIMALLOC, "https://github.com/microsoft/mimalloc",
              mimalloc, cwd=ROOT)
     release = src / "build" / "release"
@@ -55,9 +78,9 @@ def runtime() -> Path:
     return built
 
 
-def _link_flags(prefix: Path, rt: Path) -> list[str]:
-    """`Init` and the runtime statically, the C++ runtime too; gmp and libuv dynamically."""
-    init = prefix / "lib" / "lean" / "libInit.a"
+def _unix_link(prefix: Path) -> list[str | Path]:
+    """`Init` and the position-independent runtime statically, the C++ runtime too; gmp and libuv dynamically."""
+    init, rt = prefix / "lib" / "lean" / "libInit.a", runtime()
     if sys.platform == "darwin":
         return [init, rt, "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
     return ["-Wl,--start-group", init, rt, "-Wl,--end-group", "-static-libstdc++", "-static-libgcc",
@@ -65,28 +88,54 @@ def _link_flags(prefix: Path, rt: Path) -> list[str]:
             "-Wl,--exclude-libs,ALL", "-s"]
 
 
-def build(out: Path = OUT) -> Path:
-    if sys.platform == "win32":
-        raise NotImplementedError("the verified core does not build on Windows yet")
+def _windows_compiler(prefix: Path, cross: bool) -> tuple[list[str], Callable[[Path], str]]:
+    """The Windows toolchain's clang (under Wine when ``cross``) and the path spelling it reads."""
+    spell = (lambda p: f"Z:{p}") if cross else str
+    clang = [*(["wine"] if cross else []), str(prefix / "bin" / "clang.exe"), "--target=x86_64-w64-windows-gnu",
+             f"--sysroot={spell(prefix)}"]
+    return clang, spell
+
+
+def build(out: Path = OUT, windows: Path | None = None) -> Path:
+    """The library for this platform, or with ``windows`` (a Lean Windows toolchain) the DLL, cross-built here."""
+    _check_imports()
     lake = shutil.which("lake")
     if lake is None:
         raise FileNotFoundError("no `lake` on PATH: install elan to build the verified core")
     # the C files, wherever Lake's artifact cache keeps them
-    sources = [Path(line) for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
-    prefix = Path(_run("lean", "--print-prefix"))
-    rt = runtime()
+    sources = [(PACKAGE / line).resolve() for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
+    if len(sources) != len(MODULES):
+        raise RuntimeError(f"lake query gave {len(sources)} C files for {len(MODULES)} modules")
+    platform = "win32" if windows is not None else sys.platform
+    prefix = windows or Path(_run("lean", "--print-prefix"))
     out.mkdir(parents=True, exist_ok=True)
-    target = out / library_name()
+    target = out / library_name(platform)
     with tempfile.TemporaryDirectory() as objects:
         built = []
+        if platform == "win32":
+            clang, spell = _windows_compiler(prefix, windows is not None)
+            headers = ["-nostdinc", "-isystem", spell(prefix / "include" / "clang"), f"-I{spell(prefix / 'include')}"]
+            compile_ = [*clang, *headers, "-c", "-O3", "-DNDEBUG"]
+        else:
+            compile_ = ["leanc", "-c", "-O3", "-DNDEBUG", "-fPIC"]
         for name, src in zip([*MODULES, "shim"], [*sources, SHIM]):
             obj = Path(objects) / f"{name}.o"
             exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
-            _run("leanc", "-c", "-O3", "-DNDEBUG", *exported, "-fPIC", src, "-o", obj)
+            paths = [src, obj] if platform != "win32" else [spell(src), spell(obj)]
+            _run(*compile_, *exported, paths[0], "-o", paths[1])
             built.append(obj)
-        _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_link_flags(prefix, rt))
+        if platform == "win32":
+            lib = [f"-L{spell(prefix / 'lib')}", f"-L{spell(prefix / 'lib' / 'lean')}"]
+            _run(*clang, "-shared", "-fuse-ld=lld", "-o", spell(target), *map(spell, built), *lib, *WINDOWS_LIBS)
+        else:
+            _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_unix_link(prefix))
     return target
 
 
 if __name__ == "__main__":
-    print(build())
+    if sys.argv[1:2] == ["--windows"] and len(sys.argv) == 3:
+        print(build(windows=Path(sys.argv[2]).resolve()))
+    elif len(sys.argv) == 1:
+        print(build())
+    else:
+        sys.exit("usage: python tools/build_core.py [--windows <Lean Windows toolchain dir>]")
