@@ -465,6 +465,8 @@ class Derivation(DesiderataReport):
     # the keys do not read every field a copy may change
     orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
+    # by parameter, what `size_eps` stated for an eps at an attained floor (`attained_floor`), so a re-sizing drops it
+    floor_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict, repr=False, compare=False)
     # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
     # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:
     # derived without an optimizer's update reads
@@ -3608,18 +3610,21 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
                  ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
     """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
     damps no step; a falling step's, its sizing gradient. None for one that may still damp a step: a reading exactly
-    zero, a falling step's below its size, column blocks of a concat not read. With the backward regimes those readings
-    rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales (the split recurrence
-    reads those two), and the readings themselves. None where a reading is refused or not settled."""
+    zero, a falling step's below its size, column blocks of a concat not read. A zero lower bound (`bounds_nothing`)
+    is left out where `attained_floor` finds the derivation attaining the smallest other reading. With the backward
+    regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales
+    (the split recurrence reads those two), the readings themselves, and those floors. None where a reading is
+    refused or not settled."""
     read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
     if read is None:
         return None
     found, by_slice, per_entry, sliced_regimes = read
-    sizes = {}
+    sizes, floors = {}, {}
     for name in names:
         r = d.params[name]
-        readings = [reading.gradient for reading in found[name]
-                    if not (bounds_nothing(reading) and attained_floor(d, other, name, found[name]) is not None)]
+        if any(map(bounds_nothing, found[name])) and (at := attained_floor(d, other, name, found[name])) is not None:
+            floors[name] = at
+        readings = [reading.gradient for reading in found[name] if not (name in floors and bounds_nothing(reading))]
         size = r.eps_gradient or r.grad
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
@@ -3636,7 +3641,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     regimes = ReadRegimes(own).merged(regimes)
     for split in sliced_regimes if by_slice else ():
         regimes = split(by_slice).merged(regimes)
-    return sizes, ReadRegimes(regimes), found
+    return sizes, ReadRegimes(regimes), found, floors
 
 
 def bounds_nothing(reading: EpsReading) -> bool:
@@ -3647,15 +3652,16 @@ def bounds_nothing(reading: EpsReading) -> bool:
 def attained_floor(d: Derivation, other: Derivation | DerivationError, name: str,
                    readings: list[EpsReading]) -> Derivation | None:
     """The derivation whose gradient scale attains ``name``'s smallest reading but the zero lower bounds
-    (`bounds_nothing`; not `Derivation.unattained_grads`): a proven lower bound on its size, which eps may sit at
-    (`ATTAINED_EPS_FLOOR`); None where no scale does."""
+    (`bounds_nothing`): its whole gradient there, not in `Derivation.unattained_grads` (`ATTAINED_EPS_FLOOR`); None
+    where no scale's does (a step's, a slice's or a layer's reading the smallest)."""
     by_scale = {at.assumptions.gradient_scale.value: at for at in (d, other) if isinstance(at, Derivation)}
     rest = [reading for reading in readings if not bounds_nothing(reading)]
     if not rest or any(reading.gradient is None for reading in rest):
         return None
     least = mono_min([reading.gradient for reading in rest])
-    return next((by_scale[reading.scale] for reading in rest if reading.step is None and reading.scale in by_scale
-                 and reading.gradient.le(least) and name not in by_scale[reading.scale].unattained_grads[0]), None)
+    return next((at for reading in rest if reading.step is None and reading.slice is None and not reading.earliest
+                 and (at := by_scale.get(reading.scale)) is not None and reading.gradient == at.params[name].grad
+                 and reading.gradient.le(least) and name not in at.unattained_grads[0]), None)
 
 
 def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
@@ -3671,13 +3677,13 @@ def _other_scale(d: Derivation) -> GradientScale:
 
 def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
     """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
-    (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
-    damped recurrence those change."""
+    (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, sized at an attained floor
+    (`attained_floor`), or below their size in the damped recurrence those change."""
     d.eps_sized = optimizer
-    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
+    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {}, {})
     if read is None:
         return names
-    sizes, regimes, _ = read
+    sizes, regimes, _, floors = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
     for name, size in sizes.items():
@@ -3686,15 +3692,16 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-    floored = [name for name, size in sizes.items() if size is not None and any(map(bounds_nothing, read[2][name]))]
-    premises = {}       # by attaining derivation, its gradients' premises: what each floor's attainment rests on
-    for name in floored:        # eps at an attained reading below a zero lower bound: it may still damp
-        at = attained_floor(d, other, name, read[2][name])
-        if id(at) not in premises:
-            premises[id(at)] = gradient_premises(at.graph, at.assumptions, at.scales)
-        d.param_stated[name] = tuple(dict.fromkeys(
-            d.param_stated.get(name, ()) + (ATTAINED_EPS_FLOOR,) + premises[id(at)].get(name, ())))
-    found = [name for name, size in sizes.items() if size is None] + floored
+    # what each floor's attainment rests on, by the scale attaining it
+    premises = {scale: gradient_premises(at.graph, at.assumptions, at.scales)
+                for scale, at in {at.assumptions.gradient_scale: at for at in floors.values()}.items()}
+    for name, at in floors.items():     # eps at an attained reading over a zero lower bound: it may still damp
+        had = d.param_stated.get(name, ())
+        added = tuple(s for s in (ATTAINED_EPS_FLOOR, *premises[at.assumptions.gradient_scale].get(name, ()))
+                      if s not in had)
+        d.param_stated[name] = had + added
+        d.floor_stated[name] = added
+    found = [name for name, size in sizes.items() if size is None] + list(floors)
     if not found:
         return found
     from .onset import orders     # cycle: onset imports solve
@@ -3735,8 +3742,10 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
-    out.param_stated = {name: tuple(s for s in items if s not in (EPS_DAMPED_ONSET, ATTAINED_EPS_FLOOR))
+    out.param_stated = {name: tuple(s for s in items
+                                    if s is not EPS_DAMPED_ONSET and s not in d.floor_stated.get(name, ()))
                         for name, items in d.param_stated.items()}
+    out.floor_stated = {}
     _size_all_eps(out, optimizer)
     return out
 

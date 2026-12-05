@@ -35,11 +35,13 @@ def _update_args(measured) -> tuple:
     return spy.call_args.args
 
 
-def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = False, constrained: bool = False
-             ) -> list:
+def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = False, constrained: bool = False,
+             upper_only: frozenset | None = None) -> list:
     """`_update_checks` of ``measured``'s run, its data through ``edit``; with ``unstepped``, read as measured at no
-    first step; with ``constrained``, every class kept on a bare `Constraint` (a retraction no first step reads)."""
-    d, rules, axis, ratios, data, checks, grads, executed, upper_only = _update_args(measured)
+    first step; with ``constrained``, every class kept on a bare `Constraint` (a retraction no first step reads);
+    ``upper_only``: the parameters whose gradient is read upper-only (default: the run's)."""
+    d, rules, axis, ratios, data, checks, grads, executed, measured_upper = _update_args(measured)
+    upper_only = measured_upper if upper_only is None else upper_only
     if unstepped:
         executed = replace(executed, first_step=None)
     with mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: Constraint()) if constrained \
@@ -54,6 +56,7 @@ def _update_edit(edit):
 
 
 STEEPER_UPDATE = _update_edit(lambda i, r, v: tuple(x * r ** 0.5 for x in v))     # a displacement 1/2 steeper
+SHALLOWER_UPDATE = _update_edit(lambda i, r, v: tuple(x * r ** -0.5 for x in v))   # 1/2 shallower: as eps damps it
 ZERO_SEED = _update_edit(lambda i, r, v: (0.0, *v[1:]))                             # one seed's zero: no log-slope
 SAME = _update_edit(lambda i, r, v: v)
 
@@ -93,6 +96,11 @@ def _agrees(a, b) -> object:
 PLANTS = {
     "tensor_engine.validate:_update_checks": (
         Plant(lambda: _updated(STEEPER_UPDATE), _updated, fired=lambda out: bool(V.fired(out, MLP_SIZES)),
+              silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
+        # an eps sized on an upper-only gradient (`UPPER_ONLY_EPS`) may damp the step: a lower one passes
+        Plant(lambda: _updated(SHALLOWER_UPDATE, upper_only=frozenset()),
+              lambda: _updated(SHALLOWER_UPDATE, upper_only=frozenset({"W_h1"})),
+              fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
                                            (SAME, _cheap, False, True): ValueError})),

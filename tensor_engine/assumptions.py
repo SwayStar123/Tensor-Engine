@@ -928,11 +928,10 @@ EPS_DAMPED_ONSET = Stated(
 
 ATTAINED_EPS_FLOOR = Stated(
     "eps at an attained reading",
-    "a step whose reads are all unplaced has a zero lower bound, which sizes nothing (`solve.bounds_nothing`); its eps "
-    "sits at its smallest other reading only where that is a gradient its scale attains (`solve.attained_floor`: no "
-    "unattained claim or coherent copy sum cuts its paths, `Derivation.unattained_grads`), a proven lower bound on "
-    "the gradient's size resting on that reading's gradient premises (`provenance.gradient_premises`), so not a "
-    "residue; the gradient a step reads may still lie below it (`EPS_DAMPED_ONSET`)")
+    "a step whose reads are all unplaced (`solve.unproven_edges`) has only a zero lower bound, which sizes nothing; "
+    "its eps sits at its smallest whole gradient reading where that scale attains it (`solve.attained_floor`). That "
+    "reading takes the unplaced reads as sending their paths' gradient, and rests on its gradient premises (stated "
+    "beside it); it is not a proven lower bound, so a step may still be damped (`EPS_DAMPED_ONSET`)")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",

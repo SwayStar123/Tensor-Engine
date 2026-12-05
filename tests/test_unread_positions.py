@@ -3,6 +3,7 @@ stack's branches send, summed over the blocks. A class token prepended to embedd
 LayerScale, the head on the class token (first, appended last, between a prefix token and the patches, or as the mean
 of a one-position slice): the embedding's init gradient (its eps) carries L^-1/2, measured in plain torch at the
 engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
+import copy
 import math
 
 import pytest
@@ -10,7 +11,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, solve, trace
+from tensor_engine import ADAM, Mono, derive_for, parameterize, solve, trace
 from tensor_engine.assumptions import ATTAINED_EPS_FLOOR, EPS_DAMPED_ONSET
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
 from tensor_engine.primitives.keymask import keymask
@@ -464,3 +465,23 @@ def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(pl
                                 ratios={"width": (1, 2, 4, 8)})["width"]
     (damped,) = [c for c in checks if (c.quantity, c.name) == ("damped", "gain")]
     assert bool(fired([damped], SMALL_SIZES)) == planted, damped
+
+
+@pytest.mark.parametrize("fault", [None, "unattained", "a step's reading least"])
+def test_an_eps_floor_is_a_whole_gradient_its_scale_attains(fault):
+    """`solve.attained_floor` sits gain's eps at its smallest whole gradient reading only where that scale attains it:
+    none where its gradient is unattained there, or where a step's reading is the smallest."""
+    tokens = lambda m: (torch.randint(0, 64, (2, 8)),)       # noqa: E731
+    d = derive_for(trace(PooledKeys, tokens, None, {"idx": "BT"}, axes={"width": (32, 64)}).graph, ADAM)
+    other = solve._at_other_scale(d)
+    readings = solve.labelled_eps_readings(d, ADAM, ["gain"], other, solve._other_scale(d))[0]["gain"]
+    assert any(map(solve.bounds_nothing, readings))
+    if fault == "unattained":
+        d, other = (copy.copy(at) for at in (d, other))
+        for at in (d, other):
+            at.unattained_grads = (at.unattained_grads[0] | {"gain"}, at.unattained_grads[1])
+    elif fault is not None:
+        least = min((reading for reading in readings if reading.gradient is not None),
+                    key=lambda reading: reading.gradient.get("width"))
+        readings = [*readings, least._replace(gradient=least.gradient + Mono.of(width=-1), step=1, bracket="lower")]
+    assert (solve.attained_floor(d, other, "gain", readings) is None) == (fault is not None)

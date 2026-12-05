@@ -8,15 +8,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Replica misses along width: the decoder `base_res` updates (-0.93 / -0.85 against 0) and `enc_collapse.fn.weight`'s
 damped row (-0.97 against 0).
 - **Mixing.** G_jk = <g_k, X_j> = A + B_j + C_k + R_jk. Proved (row-shift invariance, permutation equivariance): at
-  copy-constant logits the Sinkhorn backward kills the gauge parts but the column-constant part's eps leak. Assumed
+  copy-constant logits the Sinkhorn backward kills every gauge part except the column-constant part's eps leak. Assumed
   (CLT): R ~ n^-3/2 against the un-cancelled U ~ n^-1/2. Float64 slopes (ratios 1-16): `base_res` -1.56 / -1.55 /
   -1.51, `alpha_res` -1.84 .. -2.32; float32 flattens at 8-32x (-0.80 / -0.59), its floor u U.
   - eps stays at U. The engine bounds the gradient only above, so eps may damp (`UPPER_ONLY_EPS`) and the update row
     is upper-only. Sizing eps at R, or predicting a damped regime from a gauge-free pass, is unsound: real leaks
     survive at eps = 0 (unbalanced streams), and eps below u U steps on rounding (miniature +0.72).
-- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, and eps takes the smallest other
-  reading (n^-1) where that is attained (`ATTAINED_EPS_FLOOR`). Six more replica parameters move with it; their
-  attainment rests on stated premises, `bounded radial share` among them (PR #587 lists them).
+- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, and eps takes the smallest whole
+  gradient reading (n^-1) where its scale attains it (`ATTAINED_EPS_FLOOR`), taking the unplaced reads as sending.
+  Six more replica parameters move with it, on stated premises (`bounded radial share` among them): not proven floors.
 - **Measured.** REPLICA_LINE
 - **Open.** A Sinkhorn / mixing backward keeping R (model code, todo O21).
 
