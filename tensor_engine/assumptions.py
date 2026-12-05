@@ -587,6 +587,15 @@ TRACED_CALLS = Stated(
     "neither substitute torch functionals nor change what they compute by batch, size or call count")
 
 
+FINITE_SCORES = Stated(
+    "finite scores",
+    "a causal count's hidden keys have exactly zero weight and derivative given finite pre-mask scores, as the "
+    "extended reals give: s + (-inf) and an overwrite with -inf are both -inf for finite s (an additive -inf mask, a "
+    "boolean mask, is_causal, masked_fill / where); a score overflowing to +inf is outside the real-number model and "
+    "gives NaN on an additive kernel (SDPA's math kernel, its boolean masks), a visible failure, not a wrong count",
+    consequence=("softmax_row_count",))
+
+
 def structural_depth(axis: str, witness: float | None = None) -> Stated:
     """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
     build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""

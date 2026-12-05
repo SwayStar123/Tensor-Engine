@@ -673,6 +673,18 @@ ASSUMPTION_DISPOSITIONS = {
                                 "layout reshapes; a ray along an axis the trace did not build along "
                                 "(`Graph.extent_axes`), or an extent left stale on the finished graph, refuses "
                                 "(`softmax.check_rows`)"),
+    "declared stack extents": ("conditional modelling assumption — a declared stack's copies execute at the traced "
+                               "block's shapes, a user-declared structural fact; a found stack's deeper build "
+                               "certifies it instead (`softmax.stacked_extents`)"),
+    "doubled …": ("conditional modelling assumption, checked not proved — a causal count's batch extents are those "
+                  "every causal call executed at the base example and it doubled (`frontend._batch_doubled`), one "
+                  "check, not a power law"),
+    "traced calls are the model's": ("conditional modelling assumption — the frontend's certificates read the torch "
+                                     "calls the trace executes, for an honest module whose hooks and patches neither "
+                                     "substitute torch functionals nor change them by batch, size or call count"),
+    "finite scores": ("numerical regime, outside the real-number model — a hidden key's zero weight and derivative is "
+                      "exact in the extended reals for finite pre-mask scores; a score overflowing to +inf gives NaN "
+                      "on an additive kernel, a visible failure, not a wrong count"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "sink logit range": ("conditional modelling assumption — given it claims.SOFTMAX_ROW_COUNT (viii), (ix), (xi) bound a "
                          "causal sink row's change and its sink gradient's parts at their aggregates; rows "

@@ -15,7 +15,8 @@ import torch.nn.functional as F
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.assumptions import SPREAD_ATTENTION, TRACED_CALLS, structural_depth, traced_power_law
+from tensor_engine.assumptions import (FINITE_SCORES, SPREAD_ATTENTION, TRACED_CALLS, structural_depth,
+                                       traced_power_law)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.primitives.softmax import ROW_LAW, doubled_batch, softmax, stacked_extents
@@ -1201,9 +1202,9 @@ class _Filled(_BatchPadded):
 @pytest.mark.parametrize("form, fill", [(form, fill) for form in ("sdpa", "masked_fill", "mha") for fill in
                                         ("lowest", "-inf", "bool") if (form, fill) != ("masked_fill", "bool")])
 def test_only_an_infinite_or_boolean_fill_hides_a_key(form, fill):
-    """A key hidden by -inf or a boolean mask has exactly zero weight and derivative in the executing backend, so its
-    causal count derives; a finite fill, the dtype's lowest value included, refuses: an fp16 score above its magnitude,
-    added in fp32, beats a visible key."""
+    """A key hidden by -inf (added or overwritten) or a boolean mask, MHA's included, has exactly zero weight and
+    derivative given finite scores, so its causal count derives and states `FINITE_SCORES`; a finite fill, the dtype's
+    lowest value included, refuses: an fp16 score above its magnitude, added in fp32, beats a visible key."""
     from tensor_engine.errors import FrontendError
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
@@ -1220,7 +1221,20 @@ def test_only_an_infinite_or_boolean_fill_hides_a_key(form, fill):
     graph = traced().graph
     assert [op.attrs["mask"] for op in graph.ops if "key_extent" in op.attrs] == ["causal"]
     for axis in ("width", "batch"):
-        derive(graph.along({axis: Fraction(1)}))
+        causal = [op for op in derive(graph.along({axis: Fraction(1)})).graph.ops if "key_extent" in op.attrs]
+        assert causal and all(FINITE_SCORES in of(op).stated(op) for op in causal)
+
+
+def test_the_release_llama_is_causal_attention_states_finite_scores():
+    """The release Llama's SDPA ``is_causal`` (with GQA) hides keys additively on the math kernel: its causal count
+    states `FINITE_SCORES`."""
+    from experiments.models.llama import Llama
+    from tensor_engine.solve import derive
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: Llama(width, 1, vocab=64, seq=8, head_dim=8),
+                   lambda m: (torch.randint(0, 64, (2, 8)),), (32, 64), {"idx": "BT"}, objective=CROSS_ENTROPY)
+    causal = [op for op in derive(traced.graph).graph.ops if "key_extent" in op.attrs]
+    assert causal and all(FINITE_SCORES in of(op).stated(op) for op in causal)
 
 
 def test_a_zero_rate_ray_respects_a_failed_certificate():

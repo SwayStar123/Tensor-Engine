@@ -2005,9 +2005,10 @@ _MHA_SIGNATURE = inspect.signature(F.multi_head_attention_forward)
 
 
 def _hidden(values: torch.Tensor) -> torch.Tensor:
-    """Where a score mask or fill hides a key: -inf alone, the executing backend's weight and derivative there exactly
-    zero. A finite fill (the dtype's lowest value included) hides one only by the gap it leaves after filling and the
-    backend's arithmetic, which nothing certifies (fp16 SDPA's math backend adds it in fp32)."""
+    """Where a score mask or fill hides a key: -inf alone, the weight and derivative there exactly zero given finite
+    scores (`assumptions.FINITE_SCORES`). A finite fill (the dtype's lowest value included) hides one only by the gap
+    it leaves after filling and the backend's arithmetic, which nothing certifies (fp16 SDPA's math backend adds it in
+    fp32)."""
     return torch.isneginf(values)
 
 

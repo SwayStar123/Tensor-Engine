@@ -11,7 +11,8 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, TRACED_CALLS, Coherence, Stated, structural_depth, traced_power_law
+from ..assumptions import (FINITE_SCORES, SPREAD_ATTENTION, TRACED_CALLS, Coherence, Stated, structural_depth,
+                           traced_power_law)
 from ..checks import Fired
 from ..claims import KEY_POSITION_NULL, SOFTMAX_DERIVATIVE, SOFTMAX_ROW_COUNT
 from ..errors import DerivationError, LimitRefusal
@@ -119,10 +120,11 @@ def scope_stated(scopes: tuple) -> tuple[Stated, ...]:
     """What a causal count's certified extents rest on beyond the probes, from the `Graph.extent_scopes` entries its
     derivation moves: ("traced", axis, sizes) the trace's `traced_power_law` over the sizes executed, ("doubled",
     "batch", sizes) `doubled_batch`, ("found", axis, depth) `structural_depth` at the deeper build executed,
-    ("declared", axis) `stacked_extents`, ("calls",) `TRACED_CALLS`."""
+    ("declared", axis) `stacked_extents`, ("calls",) the trace's hidden-key certificate: `TRACED_CALLS` and
+    `FINITE_SCORES`."""
     rendered = {"traced": traced_power_law, "found": structural_depth, "doubled": doubled_batch}
-    stated = dict.fromkeys(TRACED_CALLS if kind == "calls" else rendered[kind](*at)
-                           for kind, *at in scopes if kind != "declared")
+    stated = dict.fromkeys(s for kind, *at in scopes if kind != "declared"
+                           for s in ((TRACED_CALLS, FINITE_SCORES) if kind == "calls" else (rendered[kind](*at),)))
     declared = sorted(at[0] for kind, *at in scopes if kind == "declared")
     return (*stated, *((stacked_extents(tuple(declared)),) if declared else ()))
 
@@ -491,7 +493,7 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
     (`Graph.extent_axes`), the trace's certificate failed (`Graph.extent_failure`: on any ray, a zero rate's included),
     an extent derives to another scale (`base.pair_scale`), or its counts are not its extents' (`row_pairs`). Marks
     each with the probe scopes of the axes it moves along (`scope_stated`) and, on a traced graph whichever axes move
-    (none included), `TRACED_CALLS`."""
+    (none included), `TRACED_CALLS` and `FINITE_SCORES`."""
     moving = graph.scaling_axes | ({ray} if ray is not None else set())
     blind = set() if graph.extent_axes is None else moving - graph.extent_axes
     causal = []
