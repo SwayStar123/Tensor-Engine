@@ -131,14 +131,16 @@ def Functional (nOut : Nat) (R : Nat → Nat → Prop) : Prop := ∀ p < nOut, �
 def Onto (nIn nOut : Nat) (R : Nat → Nat → Prop) : Prop := ∀ q < nIn, ∃ p < nOut, R p q
 
 /-- The family of position relations `R` (output position, input position) each relation allows, for an input of
-    extent `nIn` among inputs of extents `ns`, an output of extent `nOut`. `pick` assumes its index exists (an index
+    extent `nIn` among inputs of extents `ns`, an output of extent `nOut`. `all` (a query reading every key) assumes
+    a key exists; `pick` assumes its index exists (an index
     past the extent raises); `part` takes the output as the parts' concat (an op with a position-free input among its
     parts satisfies no `part` family). -/
 def Rel.Pos (rel : Rel) (ns : List Nat) (nIn nOut : Nat) (R : Nat → Nat → Prop) : Prop :=
   match rel with
   | .identity => (nIn = nOut ∧ ∀ p < nOut, ∀ q, R p q ↔ q = p) ∨ Broadcast nIn nOut R
   | .pfx => (nIn = nOut ∧ ∀ p < nOut, ∀ q, R p q ↔ q ≤ p) ∨ Broadcast nIn nOut R
-  | .across | .reduce | .all => ∀ p < nOut, ∀ q < nIn, R p q
+  | .across | .reduce => ∀ p < nOut, ∀ q < nIn, R p q
+  | .all => 0 < nIn ∧ ∀ p < nOut, ∀ q < nIn, R p q
   | .permute => nIn = nOut ∧ Functional nOut R ∧ Onto nIn nOut R
   | .regroup => Functional nOut R ∧ Onto nIn nOut R
   | .gather => Functional nOut R
