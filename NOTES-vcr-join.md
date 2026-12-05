@@ -71,3 +71,10 @@ These two guards in `combine` are the only Core changes.
 that lemma's proof landing. The eventual seed's original declaration lives in
 `ReadsPull.lean`, outside this worker's file. Its body can be replaced with
 `exact seedEventually_sound_of_seedAt hF hl` when integrating this branch.
+
+The branch audit reports `sorryAx` on both seed proofs through the base Count
+stub. In an isolated rebuild with the Count worker's monotonicity proof
+(fixing one positive-step simplification in the scratch copy), both seeds,
+including the exact public eventual declaration, report only `propext`,
+`Classical.choice`, and `Quot.sound`. `combine_sound` has those axioms on the
+branch itself.
