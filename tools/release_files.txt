@@ -1691,6 +1691,7 @@ formal/TensorEngine/Proofs/Programs/BPLikePlus/SquareWitness.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDim.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimAS.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimMaster.lean
+formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimScalars.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimWitness.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/Widths.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/Yang.lean

@@ -2,7 +2,7 @@
    (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), and the executed–frozen
    gap of feedback programs (P71 Prop 12). -/
 import TensorEngine.Generated.VardimPL
-import TensorEngine.Proofs.VardimPL.ScalarsAS
+import TensorEngine.Proofs.Programs.BPLikePlus.VarDimScalars
 
 namespace TensorEngine
 
@@ -64,8 +64,6 @@ theorem executed_frozen_gap_identity_holds : executed_frozen_gap_identity :=
   fun _ _ _ _ P ρ hρ _ hn => VardimReal.executed_frozen_gap_tendsto P ρ hρ hn
 
 theorem vardim_initial_scalars_as_identity_holds : vardim_initial_scalars_as_identity.{u} :=
-  fun P _ _ hρ hn c₀ _ _ μ W hW hlaw θ hθ =>
-    ⟨fun cl _ _ _ hf => VardimReal.classAverage_random_scalars P hρ hn c₀ μ W hW hlaw θ hθ cl hf,
-      VardimReal.moment_random_scalars P hρ hn c₀ μ W hW hlaw θ hθ⟩
+  fun E ρ _ _ _ P hρ hn c₀ _ _ Pr W hW hlaw θ hθ => E.random_scalars_as ρ P hρ hn c₀ Pr W hW hlaw θ hθ
 
 end TensorEngine
