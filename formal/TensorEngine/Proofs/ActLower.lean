@@ -145,6 +145,32 @@ theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backw
   have := mul_le_mul_of_nonneg_left hc (sq_nonneg (N ^ γ))
   linarith
 
+/-! ### act_bounded_decay_change_lower -/
+
+theorem act_bounded_decay_change_lower_identity_holds : act_bounded_decay_change_lower_identity := by
+  intro n x d S f hwindow henergy
+  let c : ℝ := 5 * Real.exp (-5) / 11
+  let change (i : Fin n) := boundedDecay (x i + d i) - boundedDecay (x i)
+  have hsum : c ^ 2 * (f * ∑ i, d i ^ 2) ≤ ∑ i, change i ^ 2 := calc
+    _ ≤ c ^ 2 * ∑ i ∈ S, d i ^ 2 := mul_le_mul_of_nonneg_left henergy (sq_nonneg c)
+    _ = ∑ i ∈ S, c ^ 2 * d i ^ 2 := Finset.mul_sum ..
+    _ ≤ ∑ i ∈ S, change i ^ 2 := Finset.sum_le_sum fun i hi => by
+      obtain ⟨hxlo, hxhi, hdlo, hdhi⟩ := hwindow i hi
+      simpa only [add_sub_cancel_left] using
+        (ActLower.boundedDecay_change_sq_ge ⟨hxlo, hxhi⟩ ⟨hdlo, hdhi⟩)
+    _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun i _ _ => sq_nonneg (change i)
+  rw [Ops.meanSquare_eq, Ops.meanSquare_eq]
+  calc
+    _ = (c ^ 2 * (f * ∑ i, d i ^ 2)) / (n : ℝ) := by
+      dsimp [c]
+      ring
+    _ ≤ _ := div_le_div_of_nonneg_right hsum (Nat.cast_nonneg n)
+
+theorem act_bounded_decay_change_lower_scaling_holds : act_bounded_decay_change_lower_scaling := by
+  intro N δ f _ n x d S hwindow henergy hscale
+  rw [one_mul, ← hscale]
+  exact act_bounded_decay_change_lower_identity_holds n x d S f hwindow henergy
+
 /-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower -/
 
 theorem act_leaky_relu_backward_lower_identity_holds : act_leaky_relu_backward_lower_identity :=
