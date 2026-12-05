@@ -1188,7 +1188,8 @@ class _Filled(_BatchPadded):
         hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
         value = {"lowest": torch.finfo(torch.float32).min, "-inf": -math.inf}.get(fill)
         self.register_buffer("hidden", hidden)
-        self.register_buffer("mask", ~hidden if value is None else torch.zeros(16, 16).masked_fill(hidden, value))
+        flags = hidden if form == "mha" else ~hidden     # a boolean MHA mask marks hidden keys, SDPA's visible ones
+        self.register_buffer("mask", flags if value is None else torch.zeros(16, 16).masked_fill(hidden, value))
         self.fill = -math.inf if value is None else value
 
     def forward(self, idx):
@@ -1228,3 +1229,14 @@ def test_a_zero_rate_ray_respects_a_failed_certificate():
         traced.graph.along({"width": Fraction(0)})
     with pytest.raises(DerivationError, match="along which no trace established them"):
         derive(traced.graph)
+
+
+@pytest.mark.parametrize("form", ["sdpa", "mha"])
+def test_the_mask_snapshots_are_released_once_certified(form):
+    """A trace keeps no call-time copy of a mask on the probe graphs it retains: a shared mask copied at every
+    attention node would otherwise stay held for the trace's lifetime."""
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: _Filled(width, form, "bool"), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"}, check=False)
+    held = [node.name for gm in traced.forward.probes.gms for node in gm.graph.nodes if "executed_mask" in node.meta]
+    assert held == []
