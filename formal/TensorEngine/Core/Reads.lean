@@ -291,6 +291,15 @@ def featuresJoined (a b : Flat) : List (String × Parts) :=
   let theirs := featDict b.features
   (featDict a.features).filterMap fun (d, p) => (theirs.lookup d).map fun q => (d, merged (p ++ q))
 
+/-- A dim's read parts, all of it where not listed. -/
+def partsOf (fs : List (String × Parts)) (d : String) : Parts := merged (((featDict fs).lookup d).getD [(0, 1)])
+
+/-- The dims on which two reads' parts differ: their product's parts are the union of theirs (a box) only where at
+    most one does. -/
+def differing (a b : Flat) : Nat :=
+  (((featDict a.features).map (·.1) ++ (featDict b.features).map (·.1)).eraseDups.filter fun d =>
+    partsOf a.features d != partsOf b.features d).length
+
 def Flat.certain (r : Flat) : Option (List Int) × List Nat × Bool := (r.must, r.missing, r.anyRead)
 
 /-- `_product`: two product reads as one. -/
@@ -316,15 +325,6 @@ def common (a b : Flat) : Flat :=
       unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
   | some listed, none => ⟨some (listed.filter fun k => 0 ≤ k && !b.missing.contains k.toNat),
       unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
-
-/-- A dim's read parts, all of it where not listed. -/
-def partsOf (fs : List (String × Parts)) (d : String) : Parts := merged (((featDict fs).lookup d).getD [(0, 1)])
-
-/-- The dims on which two reads' parts differ: their product's parts are the union of theirs (a box) only where at
-    most one does. -/
-def differing (a b : Flat) : Nat :=
-  (((featDict a.features).map (·.1) ++ (featDict b.features).map (·.1)).eraseDups.filter fun d =>
-    partsOf a.features d != partsOf b.features d).length
 
 /-- Merge `block` into `blocks` while one reads its features, or its certain positions with parts differing on one dim
     at most (`join`'s inner loop; Python merged on any certain positions, over-claiming where two dims differ). -/
