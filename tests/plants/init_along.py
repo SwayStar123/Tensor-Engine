@@ -35,9 +35,9 @@ def _read_refusal(values: Along | None):
     return model._along_refusal(op, [Moments(0.5, 0.2, Along(0.9)), Moments(1.0, 0.0, values)])
 
 
-def _odd_read_refusal(case: str):
-    """`GraphModel._along_refusal` at ``case``'s read of copies (`_odd_read`), on the moments a pass with every
-    refusal waived gives it."""
+def _pass_read_refusal(case: str):
+    """`GraphModel._along_refusal` at ``case``'s read of copies, on the moments a pass with every refusal waived
+    gives it."""
     model, seen = _model(case, False), {}
 
     def waived(self, op, xs):
@@ -90,10 +90,12 @@ def _square_groups(axes: tuple[int, ...] | None):
 
 
 PLANTS = {
-    # copies of an underived along; weights of an odd activation of skewed centred entries (no mean derived)
+    # copies of an underived along; weights of an odd activation of skewed centred entries (no mean derived); copies
+    # scaled by a loaded table
     "tensor_engine.torch_model:GraphModel._along_refusal": (
         Plant(lambda: _read_refusal(None), lambda: _read_refusal(COPIES)),
-        Plant(lambda: _odd_read_refusal("skewed_odd_read"), lambda: _odd_read_refusal("symmetric_odd_read"))),
+        Plant(lambda: _pass_read_refusal("skewed_odd_read"), lambda: _pass_read_refusal("symmetric_odd_read")),
+        Plant(lambda: _pass_read_refusal("signed_read"), lambda: _pass_read_refusal("gated_read"))),
     "tensor_engine.primitives.hyper_residual:HyperResidual.predict": guards(
         _hyper, ("hyper_residual",), [("fixed_features",)], raises=DerivationError),
     # an orthogonal read of operands with derived nonzero means (their cross term)

@@ -26,6 +26,7 @@ from tensor_engine.primitives.mix import STREAM_MOMENTS, Mix
 from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
 from tensor_engine.primitives.reshape import Reshape, _function_of
 from tensor_engine.primitives.route import TYPICAL_ROUTE_WEIGHTS
+from tensor_engine.primitives.scale import Scale
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
 from tensor_engine.provenance import count_grows
 from tensor_engine.torch_model import GraphModel, Shape
@@ -38,6 +39,7 @@ RESOLUTION = 0.1        # the widest sampling band a comparison may have, relati
 ZERO = 1e-24            # a predicted zero's executed mean square: rounding squared, of unit-scale terms that cancel
 FIXED = 1e-11           # a normalised tensor is one number at every init: its eps (1e-12) times E[1 / m], and rounding
 SHARED_DRAW = 0.25      # the band of a mean square that one draw per init dominates (a bias every position shares)
+SIGNS = (1.0, -1.0, 1.0, -1.0)      # the loaded table of `_read`'s ``signed`` copies, along n: they cancel in pairs
 
 
 # the weights of a read from a fresh map's n outputs z (independent, zero mean)
@@ -62,16 +64,21 @@ GATES = {
 }
 
 
-def _read(weights: str, dropped: bool = False, normed: bool = True) -> Graph:
+def _read(weights: str, dropped: bool = False, normed: bool = True, signed: bool = False) -> Graph:
     """A weighted sum over n exact copies of the embedding, by ``weights`` (`GATES`) of a fresh map of it (``normed``:
     of its LayerNorm, so the weights' scale does not vary with the embedding's); ``dropped``: the copies pass through a
-    dropout, which derives no along."""
+    dropout, ``signed``: they are scaled by a loaded table (the buffer `_model` fills with `SIGNS`); neither derives
+    an along."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
     copies = g.expand(e, (n, d), "copies", new=(0,))
     w = GATES[weights](g, g.linear(g.norm(e, "ln", gain=False) if normed else e, (n,), "W_gate"), n)
-    read = g.mix(w, g.dropout(copies, 0.25, "dropped") if dropped else copies, n, "read")
+    values = g.dropout(copies, 0.25, "dropped") if dropped else copies
+    if signed:
+        values = g.scale(copies, Mono(), "signed")
+        values.producer.attrs.update(buffer="signs", buffer_axis=2, physical_rank=4)
+    read = g.mix(w, values, n, "read")
     g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
     return g
 
@@ -299,6 +306,7 @@ CASES = {
     "centred_read": (lambda: _read("centred"), BASE, {"width": 1.0}, {}),
     "dropped_linear_read": (lambda: _read("linear", dropped=True), BASE, {"width": 1.0}, {}),
     "flipped_read": (lambda: _read("flipped"), BASE, {"width": 1.0}, {}),
+    "signed_read": (lambda: _read("sigmoid", signed=True), BASE, {"width": 1.0}, {}),
     "balanced_read": (lambda: _read("balanced"), BASE | {"n": 2}, {"width": 1.0}, {}),
     "normed_read": (lambda: _read("normed"), BASE | {"n": 2}, {"width": 1.0}, {}),
     "projection": (_projection, BASE | {"n": 6}, {"width": 1.0}, {}),
@@ -363,13 +371,28 @@ def _derived(case: str):
 def _model(case: str, unit: bool) -> GraphModel:
     graph, d, rules = _derived(case)
     _, base, ratios, blocks = CASES[case]
-    return GraphModel(graph, d, rules[unit], Shape(base, ratios, blocks), unit=unit, seq_len=SEQ if unit else None)
+    model = GraphModel(graph, d, rules[unit], Shape(base, ratios, blocks), unit=unit, seq_len=SEQ if unit else None)
+    for storage in model._fixed_buffer_names.values():
+        setattr(model, storage, torch.tensor(SIGNS))
+    return model
+
+
+def _fixed_rows(value: torch.Tensor, dims) -> torch.Tensor:
+    """``value``'s entries over its fixed-size feature axes (flattened in ``dims`` order), a row per batch entry,
+    position and coordinate of its other feature axes."""
+    lead = value.dim() - len(dims)
+    fixed = [lead + k for k, d in enumerate(dims) if not d.size.powers]
+    rest = [k for k in range(value.dim()) if k not in fixed]
+    return value.permute(*rest, *fixed).reshape(-1, math.prod(value.shape[k] for k in fixed))
 
 
 @cache
-def _executed(case: str, unit: bool) -> dict:
-    """(tensor, layer) -> each init's mean square over the batch, the positions and the entries."""
-    found: dict = {}
+def _recorded(case: str, unit: bool) -> tuple[dict, dict]:
+    """Each init's executed moments by (tensor, layer): its mean square over the batch, the positions and the entries;
+    and (E[y_a y_b], E y_a) over its fixed entries (`_fixed_rows`), means over the rows."""
+    tensors = _derived(case)[0].tensors
+    squares: dict = {}
+    entries: dict = {}
     for seed in range(INITS):
         torch.manual_seed(seed)
         model = _model(case, unit).double()
@@ -377,8 +400,16 @@ def _executed(case: str, unit: bool) -> dict:
             _, recorded = model(torch.randint(0, CASES[case][1]["vocab"], (BATCH, SEQ)), record=True)
         for name, layers in recorded.items():
             for layer, value in enumerate(layers):
-                found.setdefault((name, layer), []).append(value.pow(2).mean().item())
-    return found
+                squares.setdefault((name, layer), []).append(value.pow(2).mean().item())
+                rows = _fixed_rows(value, tensors[name].dims)
+                entries.setdefault((name, layer), []).append(((rows.T @ rows / len(rows)).numpy(),
+                                                              rows.mean(0).numpy()))
+    return squares, entries
+
+
+def _executed(case: str, unit: bool) -> dict:
+    """(tensor, layer) -> each init's mean square over the batch, the positions and the entries."""
+    return _recorded(case, unit)[0]
 
 
 def _misses(case: str, unit: bool) -> dict:
@@ -402,12 +433,62 @@ def _misses(case: str, unit: bool) -> dict:
     return out
 
 
-@pytest.mark.parametrize("case, unit", [(case, unit) for case in (*EXACT, *STACKS)
-                                        for unit in (False, True) if not unit or case in (*STACKS, "projection")])
+def _along_misses(case: str, unit: bool) -> dict:
+    """The tensors whose derived along (`Moments.along`) the executed entries miss, entry by entry: (tensor, layer) ->
+    the largest miss of E y_a (per RMS) or E[y_a y_b] (per mean square) beyond its band over the inits (Student's t,
+    Bonferroni over every entry compared). Independent entries of a mean not derived are compared off the diagonal:
+    E[y_a y_b] against E y_a E y_b, each from one of two inits (a covariance about such a mean claims no moment)."""
+    derived = {(name, layer): y for name, layers in _model(case, unit).predicted_rms(SEQ, with_rho=True).items()
+               for layer, y in enumerate(layers) if y.along is not None and y[0] > 0}
+    executed = _recorded(case, unit)[1]
+    contrasts = {}      # (tensor, layer) -> (each init's entries, their expectation, the scale a miss is relative to)
+    for key, y in derived.items():
+        seconds, means = (np.array(part) for part in zip(*executed[key]))
+        size, ms = seconds.shape[1], y[0] ** 2
+        if y.along.mean is not None:
+            contrasts[key] = [(seconds.reshape(INITS, -1), ms * y.along.second(size).ravel(), ms),
+                              (means, y[0] * y.along.mean, y[0])]
+        elif y.along.cov is None:
+            a, b = means[0::2], means[1::2]
+            products = (a[:, :, None] * b[:, None, :] + b[:, :, None] * a[:, None, :]) / 2
+            apart = ~np.eye(size, dtype=bool)
+            contrasts[key] = [(((seconds[0::2] + seconds[1::2]) / 2 - products)[:, apart], 0.0, ms)]
+    compared = sum(draws.shape[1] for parts in contrasts.values() for draws, _, _ in parts)
+    assert compared, case
+    out = {}
+    for key, parts in contrasts.items():
+        for draws, expected, scale in parts:
+            band = bands.t(len(draws) - 1, tests=compared) * draws.std(0, ddof=1) / math.sqrt(len(draws))
+            miss = (np.abs(draws.mean(0) - expected) - band).max(initial=-math.inf) / scale
+            if miss > FIXED:
+                out[key] = max(out.get(key, 0.0), miss)
+    return out
+
+
+MODELS = [(case, unit) for case in (*EXACT, *STACKS) for unit in (False, True)
+          if not unit or case in (*STACKS, "projection")]
+
+
+@pytest.mark.parametrize("case, unit", MODELS)
 def test_predicted_init_moments_match_the_executed_model(case, unit):
     """Under the mup gauge, and on the mHC and AttnRes stacks and the Sinkhorn product under unit scaling's op
     constants too."""
     assert not _misses(case, unit)
+
+
+@pytest.mark.parametrize("case, unit", MODELS)
+def test_every_derived_along_matches_the_executed_entries(case, unit):
+    """Each tensor's derived mean and second moments along its fixed axes, entry by entry (`_along_misses`): what a
+    rule keeps or computes along them is what the model executes. The one reading that misses is stated: the relu of
+    `projection`'s Sinkhorn-scaled product, not a Gaussian, has the mean `GAUSSIAN_INPUT` reads."""
+    assert _along_misses(case, unit).keys() == ({("act", 0)} if case == "projection" else set())
+
+
+def test_an_along_kept_through_a_loaded_table_misses_the_executed_entries(monkeypatch):
+    """The planted fault: a scale by a loaded table keeps its input's along, the copies' all-ones covariance against
+    the executed entries' alternating one (`SIGNS`)."""
+    monkeypatch.setattr(Scale, "predict", lambda self, op, xs, ctx: xs[0].scaled(ctx.factor(op)))
+    assert ("signed", 0) in _along_misses("signed_read", False)
 
 
 @pytest.mark.parametrize("case", STACKS)
@@ -464,6 +545,16 @@ def test_a_refused_read_s_orthogonal_reading_misses_the_executed_model(case, mon
     """With the refusal waived (the balanced weights' read is identically zero)."""
     monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
     assert ("read", 0) in _misses(case, False)
+
+
+def test_copies_scaled_by_a_loaded_table_derive_no_along(monkeypatch):
+    """A loaded table's entries vary along the copies' axis (`SIGNS`: the copies cancel in pairs), so the scaled
+    copies' moments along it are not the copies': the read is refused; waived, its orthogonal reading misses the
+    executed read. One multiplier for every entry keeps them (`flipped_read` in `EXACT`)."""
+    with pytest.raises(DerivationError, match="read: mix reads the entries of signed along n as uncorrelated"):
+        _model("signed_read", False).predicted_rms(SEQ)
+    monkeypatch.setattr(GraphModel, "_along_refusal", lambda self, op, xs: None)
+    assert ("read", 0) in _misses("signed_read", False)
 
 
 def test_a_sliced_bias_gives_each_entry_its_own_draw():

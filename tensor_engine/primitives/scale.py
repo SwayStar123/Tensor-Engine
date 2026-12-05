@@ -13,9 +13,8 @@ from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, BaseValue, Dependence, InitRows,
-                   OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
-                   multiplied_ceiling, passes, rescaled,
-                   same_axes)
+                   Moments, OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated,
+                   loaded_table_tail, multiplied_ceiling, passes, rescaled, same_axes)
 from .offset import _constant, table_rows
 
 
@@ -23,6 +22,11 @@ def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
     import torch
     return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
+
+
+def _one_multiplier(op) -> bool:
+    """Whether every entry is multiplied by one number (the factor): no table, recorded or loaded."""
+    return set(op.attrs) <= {"factor", "free_axes", "base_factor"}
 
 
 def _nonzero_finite(c: float) -> bool:
@@ -71,7 +75,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums = Sums.NONE  # a multiplier
 
     def index_map(self, op):
-        return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        return position_wise(op, 1 if _one_multiplier(op) else table_rows(op))
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -115,8 +119,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return multiplied_ceiling(_multiplier_sign(op), floors[0], ceilings[0])
 
     def row_multiple(self, op, over):
-        # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+        return _one_multiplier(op) and _known_scale(op)        # nonzero
 
     def init_rows(self, op, over, rows):
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
@@ -211,7 +214,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0].scaled(ctx.factor(op))
+        y = xs[0].scaled(ctx.factor(op))
+        # one multiplier keeps the second moments along fixed axes; a loaded table's entries vary along them
+        return y if _one_multiplier(op) else Moments(*y)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
