@@ -362,15 +362,15 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
 
 
 def test_a_coupling_read_from_an_upper_only_gradient_is_stated_one_sided():
-    """A pair whose training-state gradient is only an upper bound (`solve.GradReading`; the deep MLP's hidden pair) has
-    its coupling stated `one_sided_gradient_coefficients`, by `blocks` and the escape; an attained one (the linear
+    """A pair whose training-state gradient is only an upper bound (`solve.GradReading`; the tanh neuron's) has its
+    coupling stated `one_sided_gradient_coefficients`, by `blocks` and the escape; an attained one (the linear
     chain's) states nothing."""
     from tensor_engine.assumptions import ONE_SIDED
 
-    d = derive_for(mlp(depth=3, biases=False), SGD)
-    (one_sided,) = blocks(d, SGD, "W_h1", "W_h2")[2]
+    d = curved.derived("tanh")[1]
+    (one_sided,) = blocks(d, SGD, "W_1", "W_2")[2]
     assert one_sided.name == ONE_SIDED and "seeded coupling" in one_sided.statement
-    assert one_sided in escape_scaling(d, SGD, "W_h1", "W_h2", decayed=False).stated
+    assert one_sided in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
     assert blocks(derive_for(_linear_chain(), SGD), SGD, "W_1", "W_2")[2] == ()
 
 
