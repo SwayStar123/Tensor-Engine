@@ -22,8 +22,7 @@ def library_name() -> str:
 def _run(*args: str | Path, cwd: Path = FORMAL) -> str:
     done = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True)
     if done.returncode:
-        raise RuntimeError(f"{' '.join(map(str, args))} failed:
-{done.stdout}{done.stderr}")
+        raise RuntimeError(f"{' '.join(map(str, args))} failed:\n{done.stdout}{done.stderr}")
     return done.stdout.strip()
 
 
