@@ -29,7 +29,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
-from .exponents import Mono, moved
+from .exponents import AxisRatios, Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
@@ -53,12 +53,6 @@ class MissingBaseDepth(KeyError):
     def __init__(self, stream: str):
         super().__init__(stream)
         self.stream = stream
-
-
-class AxisRatios(dict):
-    """Scaling-axis ratios (`Shape.ratios`), 1 for axes not given."""
-    def __missing__(self, key):
-        return 1.0
 
 
 @dataclass

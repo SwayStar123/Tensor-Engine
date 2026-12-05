@@ -1924,7 +1924,8 @@ def test_traced_rotary_preserves_declared_frequency_family(declared_base):
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 @pytest.mark.parametrize("positions", [2, 4])
 def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     from tensor_engine.tp.program import LimitModel
 
@@ -3534,7 +3535,8 @@ def _alibi_table(heads, positions):
 
 @pytest.mark.parametrize("ratio", [1, 4, 16])
 def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio):
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 
     graph = _alibi_attention()
     derivation = derive_for(graph, SGD)
@@ -3549,7 +3551,8 @@ def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio):
 
 
 def test_loaded_buffer_must_equal_its_declared_family_at_the_current_sizes():
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape
 
     graph = _alibi_attention()
     derivation = derive_for(graph, SGD)

@@ -13,7 +13,8 @@ from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp import kappa
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel

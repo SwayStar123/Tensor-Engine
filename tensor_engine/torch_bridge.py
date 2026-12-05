@@ -14,9 +14,9 @@ import torch
 
 from . import certified
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
-from .coefficient_interval import Factor, Rendered, base_build, render, why as transfer_why
+from .coefficient_interval import Factor, Rendered, render, why as transfer_why
 from .contract import mismatch, stock_mismatch
-from .exponents import Envelope, Mono, Scale, is_envelope, joint
+from .exponents import AxisRatios, Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
@@ -100,7 +100,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
         rendered: dict[str, Rendered] = {}     # the step coefficients rendered (a decay follows the lr's)
         builds = (ratios if branch_ratios is None else branch_ratios,
-                  base_build() if branch_reference is None else branch_reference)
+                  AxisRatios() if branch_reference is None else branch_reference)
 
         def read(coefficient: str) -> Scale | Factor:
             value = getattr(rule, coefficient)

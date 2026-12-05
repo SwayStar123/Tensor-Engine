@@ -23,7 +23,7 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.exponents import AxisRatios, ONE, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
@@ -530,7 +530,7 @@ def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     none."""
     from tensor_engine.input_set import further_uses
     from tensor_engine.primitives import of
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape
     g, base = build()
     measured_graph = validate.at_measurement(g, base, {}, batch=_BATCH, seq=_SEQ)
     d = derive_for(measured_graph, ADAM)

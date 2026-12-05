@@ -11,11 +11,11 @@ import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import AxisRatios, Mono
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import NONPOSITIVE, POSITIVE, Primitive, rescaled
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
 from tests.first_step_mhc_cases import _gated_mix

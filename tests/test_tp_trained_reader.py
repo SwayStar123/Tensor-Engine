@@ -11,7 +11,8 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import mean_loss

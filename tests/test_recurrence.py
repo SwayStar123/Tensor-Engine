@@ -25,7 +25,7 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
-from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.exponents import AxisRatios, ONE, mono_min
 from tensor_engine.graph import AVERAGED
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
@@ -868,7 +868,7 @@ def _executed_uses(graph, seq):
     """Each trained parameter's executed uses per example at base sequence length ``seq``: the entries its first input
     holds per feature slot when `GraphModel` runs the measured graph (batch 1)."""
     from tensor_engine import validate
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape
     base = SEQUENCE_KWARGS["base"]
     measured = validate.at_measurement(graph, base, {}, batch=1, seq=seq)
     d = derive_for(measured, ADAM)

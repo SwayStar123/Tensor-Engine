@@ -23,7 +23,7 @@ import torch.nn.functional as F
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules,
                            rulelang)
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import AxisRatios, mono_max
 from tensor_engine.validate import off
 from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION
 from tensor_engine.errors import DerivationError
@@ -729,7 +729,7 @@ def query_gradient_ratios(sets: int, first: int = 0) -> dict[str, dict[str, Mean
     `validate.measure`) over each reading's from the same pass's tensors, g isotropic in the read's complement over
     near-orthogonal keys: "writes", sum_pos |g|^2 sum_s |P v_s|^2 / (n^2 (N - 1)) with P off the state
     (`depth_read.STATE_DIRECTION`); "state", sum_pos |g|^2 |S|^2 / (n^2 N)."""
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import mean_loss
     g, d = attnres_adam()
     rules_ = parameterize(d, ADAM)
@@ -773,7 +773,7 @@ def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_stat
     The keys' 1 / N term is below this check's resolution: `tests/test_depth_read_moment.py` covers it.
     Null: seeds 0-7; the window was chosen on `query_gradient_ratios(16, first=100)`."""
     from tensor_engine.primitives.depth_read import query_moments
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape
     from tests.slope_null import SETS
     g, d = attnres_adam()
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]),

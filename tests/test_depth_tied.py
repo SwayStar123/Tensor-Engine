@@ -272,7 +272,8 @@ def _stream_slope(g: Graph, derivation, coincide: bool | None = None) -> float:
     import math
     import torch
     from tensor_engine import parameterize
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs
     rms = []
     for depth in (16, 256):
@@ -336,7 +337,8 @@ def _buffered_sum_slope(g: Graph, d, coincide: bool, seed: int = 0) -> float:
     import math
     import torch
     from tensor_engine import parameterize
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs
     rms = []
     for depth in (16, 256):
@@ -398,7 +400,8 @@ def _scaled_sum_slope(g: Graph, d, correlated: bool) -> float:
     import math
     import torch
     from tensor_engine import parameterize
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs
     rms = []
     for depth in (16, 256):
@@ -464,7 +467,8 @@ def _weighed_sum_slopes(g: Graph, d, coincide: bool, seeds) -> list[float]:
     import math
     import torch
     from tensor_engine import parameterize
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs
     slopes = []
     for seed in seeds:
@@ -847,7 +851,8 @@ def _drawn_parameters(law, init_law):
     ``law`` (None: none)."""
     import torch
     from tensor_engine import parameterize
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.exponents import AxisRatios
+    from tensor_engine.torch_model import GraphModel, Shape
     g = Graph()
     d = g.dim("d", width=1)
     if law is not None:

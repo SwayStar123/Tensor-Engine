@@ -311,6 +311,12 @@ def _cached_hash(cls):
     return cls
 
 
+class AxisRatios(dict):
+    """Scaling-axis ratios (`torch_model.Shape.ratios`), 1 for axes not given (the base build's)."""
+    def __missing__(self, key):
+        return 1.0
+
+
 @_cached_hash
 @dataclass(frozen=True)
 class Mono:
@@ -670,7 +676,7 @@ def joint(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> Mono:
     compared in exact arithmetic (a common factor pulls through every min and max). Refused (`OpenBranchConstants`)
     where two differ."""
     exact = {}
-    for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`torch_model.AxisRatios`)
+    for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`AxisRatios`)
         try:
             exact[axis] = Fraction(ratios[axis])
         except KeyError:

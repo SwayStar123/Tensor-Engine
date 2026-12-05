@@ -19,7 +19,7 @@ from itertools import product
 from . import certified
 from .assumptions import DECAY_STEP_STATIONARITY, SAFE_END, Stated
 from .errors import OpenBranchConstants
-from .exponents import Envelope, Mono, Scale, joint
+from .exponents import AxisRatios, Envelope, Mono, Scale, joint
 
 FIELDS = ("lr", "eps", "weight_decay")
 PROBE = "lr_probe"      # an axis no graph has: a probe of how a rule moves with the lr or a count
@@ -97,12 +97,6 @@ def monomials(x: Scale) -> tuple[Mono, ...]:
     return (x,) if isinstance(x, Mono) else tuple(dict.fromkeys(m for g in x.groups for m in g))
 
 
-def base_build():
-    """The derivation's base build: every axis at ratio 1."""
-    from .torch_model import AxisRatios
-    return AxisRatios()
-
-
 def _below(a: Factor, b: Factor, ratios: Mapping[str, Fraction]) -> int:
     """The sign of ln(a's factor / b's) at ``ratios``, exactly (`certified.sign_of_log`)."""
     return certified.sign_of_log(a.terms(ratios) + [(x, -g) for x, g in b.terms(ratios)])
@@ -157,7 +151,7 @@ def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what:
     (`OpenBranchConstants`) where they move apart or where the lr's interval is not one point (and a decay at its
     step-stationary equilibrium, which follows it)."""
     value = getattr(rule, coefficient)
-    builds = builds or (ratios, base_build())
+    builds = builds or (ratios, AxisRatios())
     if strict:
         m = joint(value, ratios, what)
         follows = coefficient == "lr" or coefficient == "weight_decay" and DECAY_STEP_STATIONARITY in rule.assumes
@@ -291,6 +285,6 @@ def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
 def variants(rule, branch: Mono, ratios, builds=None) -> tuple[Factor, ...]:
     """``branch`` of ``rule``'s lr at ``ratios`` moved by each count law it rests on (`CountLaw.factors`), or itself."""
     exact = _exact(rule.lr, (branch, *(m for law in rule.count_laws for m in law.scales)), ratios, f"{rule.param}.lr")
-    builds = builds or (ratios, base_build())
+    builds = builds or (ratios, AxisRatios())
     return tuple(f for law in rule.count_laws if law.branch == branch for f in law.factors(exact, builds)) or (
         Factor(branch),)

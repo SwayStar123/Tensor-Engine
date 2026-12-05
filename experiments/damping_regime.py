@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.step_damping import damping
 from tensor_engine.tp.compare import width_exp
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import mean_loss
 from experiments._context import default_dtype

@@ -57,7 +57,7 @@ from .checks import Fired, Passed
 from .coefficient_interval import FIELDS, Factor, limit, render, variants, why as transfer_why
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR
-from .exponents import ONE, Mono, is_mono, joint, mono_max, mono_min
+from .exponents import AxisRatios, ONE, Mono, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
@@ -82,7 +82,7 @@ from .sde import Undetermined
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
                     executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
-from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
+from .torch_model import GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import (_MULTIPLIERS, canonical_graph, child_path, node_block, original_parameter_name,
