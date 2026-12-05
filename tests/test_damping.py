@@ -439,8 +439,8 @@ def test_structural_zeros_stay_the_onsets():
     assert r.damped == {}
     assert [s.deficit for s in r.steps["W_h1"]] == [None, ONE, ONE]
     assert r.steps["W_h1"][1].built
-    assert r.derivation.params["W_h1"].grad_bound is Bounds.UPPER
     assert r.steps["W_h1"][1].status == "upper_bound"
+    assert r.derivation.params["W_h1"].grad_bound is Bounds.UPPER
     assert r.change[0]["h1"] is None and r.change[1]["h1"] is not None
 
 
