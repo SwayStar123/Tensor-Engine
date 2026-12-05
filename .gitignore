@@ -31,3 +31,6 @@ formal/.lake/
 error.log
 
 .env
+
+# the verified core's built library (tools/build_core.py)
+tensor_engine/_core/

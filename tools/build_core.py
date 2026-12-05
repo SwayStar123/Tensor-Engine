@@ -1,7 +1,12 @@
 """Build the verified core's shared library (`tensor_engine/core.py`): the Lean modules of `formal/TensorEngine/Core`
-compiled to C by Lake, then with the C shim and Lean's static runtime into one self-contained library."""
+compiled to C by Lake, then with the C shim, Lean's `Init` and a position-independent Lean runtime into one library.
+
+Lean's releases ship their runtime (`libleanrt.a`) with local-exec TLS, which no shared library can hold; `runtime`
+builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag (Linux, macOS: cmake, a C++ compiler,
+gmp and libuv headers). Windows is not supported yet."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +18,8 @@ FORMAL = ROOT / "formal"
 MODULES = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Api"]
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
+CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
+MIMALLOC = "v3.4.4"     # the tag Lean's CMakeLists.txt fetches at the pinned toolchain
 
 
 def library_name() -> str:
@@ -26,37 +33,57 @@ def _run(*args: str | Path, cwd: Path = FORMAL) -> str:
     return done.stdout.strip()
 
 
-def _link_flags(prefix: Path) -> list[str]:
-    """Lean's runtime statically (Init, leanrt, libc++), the system libraries it calls dynamically."""
-    lib = prefix / "lib" / "lean"
+def runtime() -> Path:
+    """Lean's `leanrt_initial-exec` for the pinned toolchain, built once into the cache."""
+    tag = (FORMAL / "lean-toolchain").read_text().strip().split(":")[1]
+    src = CACHE / f"lean4-{tag}"
+    built = src / "build" / "release" / "runtime" / "libleanrt_initial-exec.a"
+    if built.exists():
+        return built
+    if not src.exists():
+        _run("git", "clone", "-q", "--depth", "1", "--branch", tag, "https://github.com/leanprover/lean4.git", src,
+             cwd=ROOT)
+    mimalloc = src / "build" / "mimalloc" / "src" / "mimalloc"
+    if not mimalloc.exists():
+        _run("git", "clone", "-q", "--depth", "1", "--branch", MIMALLOC, "https://github.com/microsoft/mimalloc",
+             mimalloc, cwd=ROOT)
+    release = src / "build" / "release"
+    release.mkdir(parents=True, exist_ok=True)
+    _run("cmake", "../../src", "-DCMAKE_BUILD_TYPE=Release", "-DSTAGE=1", cwd=release)
+    _run("make", f"-j{os.cpu_count()}", "leanrt_initial-exec", cwd=release)
+    return built
+
+
+def _link_flags(prefix: Path, rt: Path) -> list[str]:
+    """`Init` and the runtime statically, the C++ runtime too; gmp and libuv dynamically."""
+    init = prefix / "lib" / "lean" / "libInit.a"
     if sys.platform == "darwin":
-        return [f"-L{lib}", "-lInit", "-lleanrt", "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
-    if sys.platform == "win32":
-        return [f"-L{lib}", "-Wl,--start-group", "-lInit", "-lleanrt", "-Wl,--end-group", "-lgmp", "-luv", "-lws2_32",
-                "-liphlpapi", "-luserenv", "-lpsapi", "-ldbghelp", "-Wl,--gc-sections"]
-    return [f"-L{lib}", "-Wl,--start-group", "-lInit", "-lleanrt", "-Wl,--end-group", "-Wl,-Bstatic", "-lc++",
-            "-lc++abi", "-Wl,-Bdynamic", "-Wl,--as-needed", "-lgmp", "-luv", "-lpthread", "-ldl", "-lrt",
-            "-Wl,--no-as-needed", "-lm", "-Wl,--gc-sections", "-Wl,--exclude-libs,ALL"]
+        return [init, rt, "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
+    return ["-Wl,--start-group", init, rt, "-Wl,--end-group", "-static-libstdc++", "-static-libgcc",
+            "-Wl,--as-needed", "-lgmp", "-luv", "-lpthread", "-ldl", "-lm", "-Wl,--gc-sections",
+            "-Wl,--exclude-libs,ALL"]
 
 
 def build(out: Path = OUT) -> Path:
+    if sys.platform == "win32":
+        raise NotImplementedError("the verified core does not build on Windows yet")
     lake = shutil.which("lake")
     if lake is None:
         raise FileNotFoundError("no `lake` on PATH: install elan to build the verified core")
     _run(lake, "build", *(f"{m}:c" for m in MODULES))
     prefix = Path(_run("lean", "--print-prefix"))
+    rt = runtime()
     objects = out / "obj"
     objects.mkdir(parents=True, exist_ok=True)
-    sources = [FORMAL / ".lake" / "build" / "ir" / (m.replace(".", "/") + ".c") for m in MODULES] + [SHIM]
+    ir = FORMAL / ".lake" / "build" / "ir"
     built = []
-    for src in sources:
-        obj = objects / (src.stem if src == SHIM else src.relative_to(FORMAL / ".lake" / "build" / "ir")
-                         .with_suffix("").as_posix().replace("/", "_"))
-        obj = obj.with_suffix(".o")
-        _run("leanc", "-c", "-O3", "-DNDEBUG", "-fPIC", "-fvisibility=hidden", src, "-o", obj)
+    for src in [ir / (m.replace(".", "/") + ".c") for m in MODULES] + [SHIM]:
+        obj = objects / f"{src.stem if src == SHIM else src.relative_to(ir).with_suffix('').as_posix().replace('/', '_')}.o"
+        exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
+        _run("leanc", "-c", "-O3", "-DNDEBUG", *exported, "-fPIC", src, "-o", obj)
         built.append(obj)
     target = out / library_name()
-    _run("leanc", "-shared", "-o", target, *built, *_link_flags(prefix))
+    _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_link_flags(prefix, rt))
     shutil.rmtree(objects)
     return target
 

@@ -78,8 +78,8 @@ def _mono(m: Mono) -> str:
     return " ".join([str(len(m._powers)), *(f"{_name(a)} {p.numerator} {p.denominator}" for a, p in m._powers)])
 
 
-def encode(x: Scale) -> str:
-    groups = representation(x)
+def encode(groups) -> str:
+    """A scale given by its groups (`exponents.representation`)."""
     return " ".join([str(len(groups)), *(" ".join([str(len(g)), *map(_mono, g)]) for g in groups)])
 
 
@@ -95,7 +95,7 @@ def decode(text: str) -> Scale:
 
 
 def _answer(op: str, x: Scale, y: Scale) -> str:
-    reply = request(f"{op} {encode(x)} {encode(y)}")
+    reply = request(f"{op} {encode(representation(x))} {encode(representation(y))}")
     status, _, answer = reply.partition(" ")
     if status != "ok":
         raise CoreError(f"{op} {x}, {y}: {answer}")
