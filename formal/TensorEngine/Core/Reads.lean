@@ -26,7 +26,7 @@ inductive CExpr where
   | max (args : List CExpr)
   | min (args : List CExpr)
   | other (kind : String) (exact : Option Int) (args : List CExpr)
-  deriving Repr, Inhabited, BEq
+  deriving Repr, Inhabited, DecidableEq
 
 /-- Python's `slice(start, stop, step).indices(n)` (n clamped to 0; step 0 reads as 1). -/
 def indices (n : Int) (start stop step : Option Int) : Int × Int × Int :=
@@ -368,7 +368,7 @@ inductive Span where
   | free
   | none
   | expr (e : CExpr)
-  deriving Repr, Inhabited, BEq
+  deriving Repr, Inhabited, DecidableEq
 
 /-- A span's extent where it reads no free count. -/
 def Span.exact : Span → Option Int | .expr e => if e.free then .none else e.exact | _ => .none
