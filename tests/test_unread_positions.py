@@ -393,7 +393,8 @@ def _joined_reads(module, *args):
     """Per concat part: whether the derivation reads it at no feature part, the positions it reads it at certainly
     (None: every one), and the positions autograd reaches it at."""
     from tensor_engine.index_maps import reads
-    traced = trace(lambda width: module(width, *args), lambda m: (torch.randn(2, 4, FEATURES),), (4, 4), {"x": "BTF"})
+    traced = trace(lambda width: module(width, *args), lambda m: (torch.randn(2, 4, FEATURES),), None, {"x": "BTF"},
+                   axes={"width": (4, 4)})     # one build: the width held fixed
     built = module(4, *args)
     (concat,) = [op for op in traced.graph.ops if op.kind == "concat"]
     edges = reads(traced.graph)[1]

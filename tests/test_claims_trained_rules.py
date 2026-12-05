@@ -150,7 +150,7 @@ class _Net:
         return W["W_out"] @ h2 + p["b_out"], h1, h2
 
     def train(self, steps):
-        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.rules[k][1], "eps": self.rules[k][2],
+        groups = [{"optimizer": MUON if self.opt == "muon" else ADAM, "betas": BETAS, "params": [self.p[k]], "lr": self.rules[k][1], "eps": self.rules[k][2],
                    "direction": "muon" if self.opt == "muon" and k.startswith("W_") else "adam"} for k in self.p]
         opt = EngineOptimizer(groups)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
