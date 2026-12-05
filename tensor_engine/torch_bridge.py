@@ -14,7 +14,7 @@ import torch
 
 from . import certified
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
-from .coefficient_interval import Factor, Rendered, render, why as transfer_why
+from .coefficient_interval import Builds, Factor, Rendered, render, why as transfer_why
 from .contract import mismatch, stock_mismatch
 from .exponents import AxisRatios, Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
@@ -38,7 +38,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
                  branch_reference: Mapping[str, float] | None = None, stock: bool = False,
-                 strict: bool = False) -> list[dict]:
+                 strict: bool = False,
+                 sizes: tuple[Mapping[str, frozenset[int]], Mapping[str, frozenset[int]]] = ({}, {})) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
@@ -71,7 +72,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     carried with its statement under "transfer". The betas render from ``moving``'s scale (`exponents.joint`: one
     branch). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the build's sizes over
     the derivation's base build where each branch is selected (default ``ratios``); ``branch_reference``: the base
-    values' build over it (default: the base build itself).
+    values' build over it (default: the base build itself). ``sizes``: each dim's possible executed sizes at the
+    build and at the base values' (`coefficient_interval.Builds`), which a count law reads.
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
@@ -99,8 +101,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise ValueError(f"{name}: {why}")
 
         rendered: dict[str, Rendered] = {}     # the step coefficients rendered (a decay follows the lr's)
-        builds = (ratios if branch_ratios is None else branch_ratios,
-                  AxisRatios() if branch_reference is None else branch_reference)
+        builds = Builds(ratios if branch_ratios is None else branch_ratios,
+                        AxisRatios() if branch_reference is None else branch_reference, *sizes)
 
         def read(coefficient: str) -> Scale | Factor:
             value = getattr(rule, coefficient)

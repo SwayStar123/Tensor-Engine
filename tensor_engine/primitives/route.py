@@ -532,7 +532,8 @@ class Route(Primitive):
         sizes = [d.base_size for d in values]
         top = top_base(op)
         return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
-                          int(top) if top.denominator == 1 else None),
+                          int(top) if top.denominator == 1 else None,
+                          dim=None if op.attrs["top_dim"] is None else op.attrs["top_dim"].name),
                 BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
                           None if None in sizes else math.prod(sizes)))
 
@@ -814,7 +815,7 @@ class Route(Primitive):
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
+ROUTED_ATTRS = ("support_over", "support", "support_dim", "exposure_scale", "exposure_constant", "support_spreads")
 SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
@@ -868,8 +869,8 @@ def refresh_routed_support(graph: Graph) -> None:
             if "support_over" in op.attrs:
                 raise DerivationError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                       f"and {over}: nested routing is not derived")
-            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"],
+            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["top_dim"],
+                                               route.attrs["exposure_scale"], route.attrs["exposure_constant"],
                                                spreads(route))))   # Mono attrs: `Graph.along` maps them
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
     for op in graph.ops:

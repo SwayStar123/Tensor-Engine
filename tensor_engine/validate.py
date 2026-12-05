@@ -54,7 +54,7 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .coefficient_interval import FIELDS, Factor, limit, render, variants, why as transfer_why
+from .coefficient_interval import FIELDS, Builds, Factor, limit, render, variants, why as transfer_why
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR
 from .exponents import AxisRatios, ONE, Mono, is_mono, joint, mono_max, mono_min
@@ -295,6 +295,18 @@ class Check:
             slack = self.bound.slack if dev is None and self.bound is not None else 0.0
             low, high = (-math.inf if self.side == UPPER else -allowance - slack,
                          math.inf if self.side == LOWER else allowance + raised + slack)
+        return low + self.spread[0], high + self.spread[1]
+
+    def unfaulted(self) -> tuple[float, float]:
+        """The errors a correct row may hold, noise aside: a deviation's offset, or up to its cap on its side, or up to
+        an upper bound's raising lift (`band`'s), else 0; widened by its ``spread``."""
+        dev = self.expected
+        if dev is not None and dev.offset is not None:
+            low = high = dev.offset
+        elif dev is not None and dev.cap is not None:
+            low, high = (-dev.cap, 0.0) if dev.side == UPPER else (0.0, dev.cap)
+        else:
+            low, high = 0.0, max(self.bound.lift or 0, 0) if self.side == UPPER and self.bound is not None else 0.0
         return low + self.spread[0], high + self.spread[1]
 
     def margin(self, level: float, seeds: int | None = None) -> float:
@@ -1104,12 +1116,13 @@ def _held_at_base(opened: dict[tuple[str, str], str]) -> Callable:
     return moving
 
 
-def _executed_rules(rules: Mapping[str, Rule], ratios, at: float, opened: dict[tuple[str, str], str],
+def _executed_rules(rules: Mapping[str, Rule], builds: Builds, at: float, opened: dict[tuple[str, str], str],
                     transfers: dict[tuple[str, str], dict]) -> dict[str, Rule]:
-    """``rules`` as a first step executes them at the build ``ratios`` (the measured axis at ``at``): a step
-    coefficient `coefficient_interval.render` refuses held at its base value (recorded in ``opened``, as
-    `_held_at_base`), one it renders at its interval's safe end recorded in ``transfers`` by (class, coefficient) and
-    ``at``, with ``ratios``."""
+    """``rules`` as a first step executes them at ``builds``' target over the base build (the measured axis at
+    ``at``): a step coefficient `coefficient_interval.render` refuses held at its base value (recorded in ``opened``,
+    as `_held_at_base`), one it renders at its interval's safe end recorded in ``transfers`` by (class, coefficient)
+    and ``at``, with ``builds``."""
+    ratios = builds.target
     out = {}
     for name, rule in rules.items():
         held, rendered = {}, {}
@@ -1119,13 +1132,13 @@ def _executed_rules(rules: Mapping[str, Rule], ratios, at: float, opened: dict[t
                 continue
             try:
                 found = rendered[coefficient] = render(rule, coefficient, ratios, f"{name}.{coefficient}",
-                                                       lr=rendered.get("lr"))
-            except OpenBranchConstants as error:     # only a decay off its equilibrium refuses: held, it follows none
+                                                       builds=builds, lr=rendered.get("lr"))
+            except OpenBranchConstants as error:     # held at its base value: a decay held follows no lr
                 opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
                 held[coefficient] = ONE
                 continue
             if found.stated:
-                transfers.setdefault((name, coefficient), {})[at] = ratios, found
+                transfers.setdefault((name, coefficient), {})[at] = builds, found
         kept = tuple(a for a in rule.assumes if a is not DECAY_STEP_STATIONARITY)     # a held decay follows no lr
         out[name] = replace(rule, **held, assumes=kept) if held else rule
     return out
@@ -1136,13 +1149,12 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
                      steps: int) -> dict[tuple[str, str], tuple[float, float, tuple[Stated, ...]]]:
     """Per row a safe-end lr reaches (`_rows_reached`; past step 1, as predicted), its slope's shift range and what it
     rests on. At each build (``ratios``, fitted at ``x``) the lr executed sits below the one that holds by a log-factor
-    in [lo_i, hi_i], and a row moves by at most that log-factor (an update is at most linear in its lr, a change's max
-    over contributions no more), so a least-squares slope (weights w_i) shifts within [sum w lo|hi, sum w hi|lo] (the
-    end by the weight's sign); past step 1 at leading order. [lo_i, hi_i] is [-a_i, 0], a_i its interval's log width
-    (`SAFE_END`), unless at step 1 a declared P_eff places every build on one side of its sign-coherence crossover
-    (`finite_width.placed`): then the log-factors to that branch, its count variants and the limit's branch (the rows'
-    exponents are derived at the limit's lr; an update row reads the lr alone), `PLACED` with the declaration's. A
-    safe-end eps leaves its rows determined (the undamped side), and a decay keeps lr wd: neither shifts a row."""
+    in [lo_i, hi_i] ([-a_i, 0], a_i its interval's log width, `SAFE_END`; at step 1 where a declared P_eff places every
+    build on one side of its sign crossover, `finite_width.placed`, the log-factors to that branch, its count laws' and
+    the limit's, `PLACED`). A row moves by at most that log-factor (an update is at most linear in its lr), its decay
+    row by (1 + the decay's slope in the lr, `Rule.decay_slope`) times it (none for a decay that follows no lr: its
+    rule's); so a least-squares slope (weights w_i) shifts within [sum w lo|hi, sum w hi|lo]; past step 1 at leading
+    order. A safe-end eps leaves its rows determined (the undamped side)."""
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     shifts: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, tuple[Stated, ...]]] = {}
     for (name, coefficient), found in transfers.items():
@@ -1152,22 +1164,27 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
         place = finite_width.placed(d, name, rule.lr, axis, ratios) if steps == 1 else None
         ends = []
         for r in ratios:
-            at, rendered = found.get(r, (None, None))
+            builds, rendered = found.get(r, (None, None))
             if rendered is None:
                 ends.append((0.0, 0.0))
                 continue
             # placed: the branch that holds there and its count variants, or the limit's, which the rows derive at
+            at = builds.target
             values = () if place is None else [
-                f.value(at) for f in (*variants(rule, place[0], at), Factor(limit(rule.lr, at)))]
+                f.value(at) for f in (*variants(rule, place[0], at, builds), Factor(limit(rule.lr, at)))]
             low, high = (min(values), max(values)) if values else rendered.bounds(at)
             executed = float(rendered.value.value(at))
             ends.append((math.log(executed / high), math.log(executed / low)))
         lo, hi = map(np.array, zip(*ends))
         stated = (SAFE_END,) if place is None else (PLACED, *place[1])
+        follows = DECAY_STEP_STATIONARITY in rule.assumes and rule.decay_slope is not None
         for row in _rows_reached(d, {name: ""}, steps > 1):
-            if row[0] != "decay":
-                was = shifts.get(row, (lo, hi, ()))
-                shifts[row] = np.minimum(was[0], lo), np.maximum(was[1], hi), tuple(dict.fromkeys(was[2] + stated))
+            k = 1 + rule.decay_slope if row[0] == "decay" and follows else 1
+            if k:
+                moved = (k * lo, k * hi) if k > 0 else (k * hi, k * lo)
+                was = shifts.get(row, (*moved, ()))
+                shifts[row] = (np.minimum(was[0], moved[0]), np.maximum(was[1], moved[1]),
+                               tuple(dict.fromkeys(was[2] + stated)))
     up, down = weights.clip(min=0), weights.clip(max=0)
     return {row: (float(up @ lo + down @ hi), float(up @ hi + down @ lo), stated)
             for row, (lo, hi, stated) in shifts.items()}
@@ -1438,7 +1455,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
-        _executed_rules(rules, shape.ratios, ratio, {}, transfers)      # recorded only: its groups refuse an open one
+        _executed_rules(rules, Builds(shape.ratios, AxisRatios(), *shape.executed(graph)), ratio, {},
+                        transfers)      # recorded only: its groups refuse an open one
         accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
         for seed in range(seed_offset, seed_offset + seeds):
             single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
@@ -3092,8 +3110,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     # past the first step every row rests on every class's steps: an open coefficient is refused
                     moving = _held_at_base(opened) if steps == 1 else joint
                     if ratio not in executing:
-                        executing[ratio] = (_executed_rules(rules, traced.ratios(scale), ratio, opened, transfers)
-                                            if steps == 1 else rules)
+                        executing[ratio] = (_executed_rules(rules, traced.builds(model, scale, traced.bases), ratio,
+                                                            opened, transfers) if steps == 1 else rules)
                     groups = traced.param_groups(model, executing[ratio], scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving,
                                                  strict=steps > 1)

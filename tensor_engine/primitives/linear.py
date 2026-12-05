@@ -463,8 +463,10 @@ class MatrixUse(Primitive):
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
             top = None if over.base_size is None else routed_share(over.base_size, op.attrs["exposure_constant"],
                                                                    f"members selected of {over.name}")
-            counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
+            selected = op.attrs.get("support_dim")
+            counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size, dim=over.name),
+                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top,
+                                 dim=None if selected is None else selected.name)]
         return tuple(counts)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------

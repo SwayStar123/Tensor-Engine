@@ -6,14 +6,14 @@ from functools import cache
 
 import pytest
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize, torch_model
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, SAFE_END
-from tensor_engine.coefficient_interval import Factor, render
+from tensor_engine.coefficient_interval import Builds, Count, CountLaw, Factor, render
 from tensor_engine.errors import OpenBranchConstants
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import AxisRatios, Mono
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives.route import MOE_BASE, moe_block
-from tensor_engine.torch_model import Shape
+from tensor_engine.torch_model import GraphModel, Shape
 
 BASE = {"width": 1, "experts": 1, "granularity": 1}
 
@@ -112,3 +112,46 @@ def test_an_init_radius_decay_follows_its_rule_at_the_lr_executed():
         assert rule.decay_slope == slope and executed == pytest.approx(0.25) and lr.stated == (SAFE_END,)
         expected = executed / sigma.value(wide) ** 2 if radius == "init" else 1 / executed
         assert decay.value.value(wide) == pytest.approx(expected) and decay.stated == lr.stated, radius
+
+
+def _routed(base_positions: int, members: int):
+    """W_up with one routed count law of P positions (base ``base_positions``, along `positions`) and k = 2 of N
+    (base ``members``, along `experts`): its lr branch n^-1 times its reading's P^1/2."""
+    count = (Count("positions", Mono.of(positions=1), base_positions, None), Count("top", Mono(), 2, None),
+             Count("members", Mono.of(experts=1), members, None))
+    branch = Mono.of(width=-1, positions=Fraction(1, 2))
+    law = CountLaw(branch, Fraction(1, 2), (("routed_effective_positions", Mono.of(positions=1), count),))
+    return replace(_rules()["W_up"], lr=branch, count_laws=(law,))
+
+
+def test_a_routed_count_moves_by_its_claims_exact_count():
+    """Regression: from (P, N, k) = (2, 8, 2) to (1, 4, 2) P q stays 1/2, but the count M = 1 + (P - 1) q falls from
+    5/4 to 1, so the coherent lr moves by (4/5)^1/2: one point (it rendered [1, 1], reading n = P)."""
+    rule, ratios = _routed(2, 8), {**BASE, "experts": Fraction(1, 2), "positions": Fraction(1, 2)}
+    found = render(rule, "lr", ratios, "W_up.lr")
+    assert found.stated == () and found.bounds(ratios) == pytest.approx((math.sqrt(4 / 5),) * 2, rel=1e-12)
+
+
+def test_strict_keeps_the_count_correction_of_a_point():
+    """Regression: along positions x6/5 from one position both builds execute one, so M stays 1 and the lr's nominal
+    (6/5)^1/2 cancels: strict renders the same corrected point as the default (it rendered (6/5)^1/2)."""
+    rule, ratios = _routed(1, 4), {**BASE, "positions": Fraction(6, 5)}
+    default, strict = (render(rule, "lr", ratios, "W_up.lr", strict=s) for s in (False, True))
+    assert default == strict and strict.value.value(ratios) == pytest.approx(1.0, rel=1e-12)
+
+
+def test_a_routed_members_interval_reads_the_sizes_its_shape_executes(monkeypatch):
+    """Regression: rules derived at (N, k) = (4, 2) on a `Shape` based at (5, 3) execute (6, 4) along granularity x6/5,
+    so q = k / N rises by 10/9 and the coherent lr by up to (10/9)^1/2: the interval its `Shape.executed` sizes give is
+    [1, (10/9)^1/2] (the derivation's base counts gave [(4/5)^1/2, 1]); the `GraphModel` groups pass those sizes."""
+    d, rules = _derived()
+    ratios = {**BASE, "granularity": Fraction(6, 5)}
+    shape = Shape({**MOE_BASE, "experts": 5, "topk": 3}, ratios, {})
+    assert [shape.size(d.graph, dim) for dim in ("topk", "experts")] == [4, 6]
+    found = render(rules["W_up"], "lr", ratios, "W_up.lr", builds=Builds(ratios, AxisRatios(),
+                                                                          *shape.executed(d.graph)))
+    assert found.bounds(ratios) == pytest.approx((1.0, math.sqrt(10 / 9)), rel=1e-12)
+    passed = {}
+    monkeypatch.setattr(torch_model, "bridge_param_groups", lambda *args, **kwargs: passed.update(kwargs))
+    torch_model.param_groups(GraphModel(d.graph, d, rules, shape), 1.0, 1e-8, ADAM, base_betas=(0.9, 0.95))
+    assert passed["sizes"] == shape.executed(d.graph)

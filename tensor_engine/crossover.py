@@ -41,12 +41,14 @@ class BaseCount:
     """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
     in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown; a float: a declared
     count, `finite_width.declare`, inf for none; a Fraction: an exact mean, a routed member's terms per step).
-    ``bound``: the claim reads a quantity at most this count (a P_eff bounded by the hard use count)."""
+    ``bound``: the claim reads a quantity at most this count (a P_eff bounded by the hard use count); ``dim``: the
+    graph dim whose executed size it is (None: none)."""
     input: str
     what: str
     size: Mono
     base: float | Fraction | None
     bound: bool = False
+    dim: str | None = None
 
     def reads(self, name: str, value) -> bool:
         """Whether the claim argument ``name`` of exponent ``value`` is this count (or, for a bound, at most it)."""

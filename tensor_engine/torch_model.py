@@ -69,6 +69,11 @@ class Shape:
     def dim_size(self, graph: Graph, d) -> int:
         return self.size(graph, d.name)
 
+    def executed(self, graph: Graph) -> tuple[dict[str, frozenset[int]], dict[str, frozenset[int]]]:
+        """Each dim's executed size here and at its base (`coefficient_interval.Builds`' sizes)."""
+        return ({name: frozenset({self.size(graph, name)}) for name in self.base},
+                {name: frozenset({self.base[name]}) for name in self.base})
+
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
@@ -617,7 +622,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock,
-                               strict=strict)
+                               strict=strict, sizes=model.shape.executed(model.graph))
 
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,

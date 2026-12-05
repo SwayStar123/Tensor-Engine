@@ -19,11 +19,12 @@ from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
 from tensor_engine import contract, parameterize, rules, rules_data
 from tensor_engine import coefficient_interval
-from tensor_engine.coefficient_interval import _exact, count_laws, render
+from tensor_engine.coefficient_interval import Builds, Count, _exact, _moves, count_laws, render
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
@@ -838,10 +839,22 @@ def _gain_off_p_eff(mixed: bool):
 
 
 def _loaded_count(base):
-    """W_up's exported count law with its last term's first count base replaced by ``base``."""
+    """W_up's exported count law with its first claim's last count base replaced by ``base``."""
     data = rules_data._count_law(parameterize(_moe(), ADAM)["W_up"].count_laws[0])
-    data["claims"][0]["terms"][-1][0]["base"] = base
+    data["claims"][0]["counts"][-1]["base"] = base
     return rules_data._load_count_law(data, "W_up.count_laws[0]")
+
+
+def _routed_moves(positions: Mono, base: int | None, claim=ROUTED_EFFECTIVE_POSITIONS):
+    """The factors ``claim``'s count moves by from 4 experts to 8, choosing 2, at ``positions`` read from ``base``."""
+    counts = (Count("positions", positions, base, None), Count("top", Mono(), 2, None),
+              Count("members", Mono.of(experts=1), 4, None))
+    ratios = {"experts": Fraction(2)}
+    return _moves(claim, counts, ratios, Builds(ratios), "a plant's routed count")
+
+
+# a claim whose held positions add to its members, so its term moves with them
+UNCANCELLED = SimpleNamespace(name="uncancelled", evaluate=lambda positions, top, members: (positions + members,))
 
 
 def _strict_routed_lr(experts: int):
@@ -875,6 +888,10 @@ FINITE_WIDTH = {"tensor_engine.coefficient_interval:render": guards(_strict_rout
                                                                    OpenBranchConstants)
                 # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
                 + guards(_decay_off_its_lr, (Fraction(-1),), [(None,)], OpenBranchConstants),
+                # fault: positions moving with no executed size, or held but not cancelling; clean: all known
+                "tensor_engine.coefficient_interval:_moves": guards(
+                    _routed_moves, (Mono(), 2), [(Mono.of(experts=1), None), (Mono(), None, UNCANCELLED)],
+                    OpenBranchConstants),
                 # fault: an update gain moving off P_eff's own power; clean: the rule's
                 "tensor_engine.coefficient_interval:count_laws": guards(_gain_off_p_eff, (False,), [(True,)]),
                 # fault: a non-integer count base; clean: the exported one

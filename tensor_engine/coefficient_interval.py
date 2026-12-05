@@ -1,18 +1,18 @@
 """A step coefficient's transfer between two builds: its interval and the safe end rendered.
 
 An lr or eps that is a min / max of powers moves, between the base build and another, by a factor its branches' O(1)
-constants decide. For positive constants that factor lies between the smallest and the largest of the monomials'
-factors (the envelope is monotone and positively homogeneous), and both ends occur. Where a branch's constant rests
-on a count law (a power-1 claim whose terms add, e.g. a routed member's P_eff = 1 + n q), its count moves between its
-terms' factors at the two builds' executed counts (rounded as the builds round them), so the branch moves by its
-power of each (`CountLaw`). The safe end is the smallest factor: for an lr the stable side (a step no larger than the
-one that keeps the update Theta(1)), for an eps the undamped side (no larger than the smallest gradient reading it is
-sized at). An eps has no count law: it is sized on a gradient reading, which reads no P_eff. A decay at its
-step-stationary equilibrium is its rule's function of the lr (`decay_slope`), evaluated at the lr executed."""
+constants decide. For positive constants that factor lies between the smallest and the largest of the monomials' factors
+(the envelope is monotone and positively homogeneous), and both ends occur. Where a branch's constant rests on a count
+law (a power-1 claim whose terms add, e.g. a routed member's P_eff = 1 + n q), the branch moves by its power of the
+claim's exact count at the two builds' executed sizes (`CountLaw`). The safe end is the smallest factor: for an lr the
+stable side (a step no larger than the one that keeps the update Theta(1)), for an eps the undamped side (no larger than
+the smallest gradient reading it is sized at). An eps has no count law: it is sized on a gradient reading, which reads
+no P_eff. A decay at its step-stationary equilibrium is its rule's function of the lr (`decay_slope`), evaluated at the
+lr executed."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import product
 
@@ -22,8 +22,7 @@ from .errors import OpenBranchConstants
 from .exponents import AxisRatios, Envelope, Mono, Scale, joint
 
 FIELDS = ("lr", "eps", "weight_decay")
-PROBE = "lr_probe"      # an axis no graph has: a probe of how a rule moves with the lr or a count
-Count = tuple[Mono, int | None, Fraction]       # a claim argument: its scale, base count (None: unknown), exponent
+PROBE = ":lr_probe"     # a probe of how a rule moves with the lr or a count (`RESERVED_AXIS_PREFIXES`: no user axis)
 
 
 @dataclass(frozen=True)
@@ -62,35 +61,83 @@ class Rendered:
 
 
 @dataclass(frozen=True)
+class Builds:
+    """The two builds a coefficient moves between: each one's sizes over the derivation's base build and its dims'
+    possible executed sizes (one where the build pins it, each rounding its builder may take where not)."""
+    target: Mapping[str, float | Fraction]
+    reference: Mapping[str, float | Fraction] = field(default_factory=AxisRatios)
+    target_sizes: Mapping[str, frozenset[int]] = field(default_factory=dict)
+    reference_sizes: Mapping[str, frozenset[int]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Count:
+    """A count claim's argument ``name``: its ``scale``, its count at the derivation's base build (``base``, None:
+    unknown) and the graph dim it executes as (``dim``, None: none)."""
+    name: str
+    scale: Mono
+    base: int | None
+    dim: str | None
+
+    def executed(self, ratios: Mapping[str, float | Fraction], sizes: Mapping[str, frozenset[int]]):
+        """The sizes it may execute at in a build (``ratios``, ``sizes``: as `Builds`'), None where unknown."""
+        if self.dim is not None and self.dim in sizes:
+            return frozenset(sizes[self.dim])
+        return None if self.base is None else frozenset({max(1, self.scale.count(ratios, self.base))})
+
+
+@dataclass(frozen=True)
 class CountLaw:
-    """An lr ``branch`` that moves as the ``power``-th power of the counts its constant rests on: per count claim its
-    exponent reading (the rule's, per axis its leading term's) and its terms, each a product of `Count`s."""
+    """An lr ``branch`` that moves as the ``power``-th power of the count claims its constant rests on: per claim its
+    name, its exponent reading (the rule's, per axis its leading term's) and its arguments."""
     branch: Mono
     power: Fraction
-    claims: tuple[tuple[Mono, tuple[tuple[Count, ...], ...]], ...]
+    claims: tuple[tuple[str, Mono, tuple[Count, ...]], ...]
 
-    def factors(self, ratios: Mapping[str, Fraction], builds) -> list[Factor]:
-        """The branch with each choice of one term per claim in place of the claim's reading, the terms read at the
-        executed counts of ``builds`` (target, reference: sizes over the derivation's base build); a count of unknown
-        base at its exponent."""
-        target, reference = builds
-        out = []
-        for chosen in product(*(terms for _, terms in self.claims)):
-            counts = []
-            for (reading, _), term in zip(self.claims, chosen):
-                for value, base, exponent in term:
-                    if base is None:
-                        counts += [(ratios[a], exponent * self.power * value.get(a)) for a in value.axes]
-                    else:
-                        counts.append((Fraction(max(1, value.count(target, base)),
-                                                max(1, value.count(reference, base))), exponent * self.power))
-                counts += [(ratios[a], -self.power * reading.get(a)) for a in reading.axes]
-            out.append(Factor(self.branch, tuple((x, g) for x, g in counts if x != 1 and g != 0)))
-        return out
+    def factors(self, ratios: Mapping[str, Fraction], builds: Builds, what: str) -> list[Factor]:
+        """The branch with each claim's reading replaced by each factor its exact count may move by (`_moves`)."""
+        from .claims import CLAIMS
+        moves = [_moves(CLAIMS[claim], counts, ratios, builds, what) for claim, _, counts in self.claims]
+        readings = [(ratios[a], -self.power * reading.get(a)) for _, reading, _ in self.claims for a in reading.axes]
+        return [Factor(self.branch, tuple((x, g) for x, g in [*((m, self.power) for m in chosen), *readings]
+                                          if x != 1 and g != 0)) for chosen in product(*moves)]
 
     @property
     def scales(self) -> tuple[Mono, ...]:
-        return tuple(m for reading, terms in self.claims for m in (reading, *(v for t in terms for v, _, _ in t)))
+        return tuple(m for _, reading, counts in self.claims for m in (reading, *(c.scale for c in counts)))
+
+
+HELD = (2, 3)       # values a held count of unknown size is read at: its terms' factors must not depend on it
+
+
+def _moves(claim, counts: tuple[Count, ...], ratios, builds: Builds, what: str) -> list[Fraction]:
+    """The factors a count claim's exact value (`Claim.evaluate`'s terms, summed) may move by between ``builds``: at
+    every pair of sizes its arguments may execute at. An argument of unknown size must be held between them (else
+    refused); its claim's sum then moves between its terms' own factors, which must not depend on the held value."""
+    ends = [(c, c.executed(builds.target, builds.target_sizes), c.executed(builds.reference, builds.reference_sizes))
+            for c in counts]
+    held = [c for c, t, r in ends if t is None or r is None]
+    if moved := [c.name for c in held if any(ratios[a] != 1 for a in c.scale.axes)]:
+        raise OpenBranchConstants(f"{what}: its {claim.name} count reads {moved}, moving at {dict(ratios)} with no "
+                                  "executed size known at both builds, so the factor it moves by is open")
+    known = [(c, t, r) for c, t, r in ends if c not in held]
+
+    def terms(sizes, value) -> tuple[Fraction, ...]:
+        return claim.evaluate(**{c.name: n for (c, _, _), n in zip(known, sizes)}, **{c.name: value for c in held})
+    found = set()
+    for target, reference in product(product(*(t for _, t, _ in known)), product(*(r for _, _, r in known))):
+        if not held:
+            found.add(sum(terms(target, None)) / sum(terms(reference, None)))
+            continue
+        moves = {tuple(None if a == b == 0 else a / b if b else None for a, b in zip(terms(target, v),
+                                                                                    terms(reference, v)))
+                 for v in HELD}
+        if len(moves) != 1 or any(t != 0 and r == 0 for v in HELD for t, r in zip(terms(target, v),
+                                                                                   terms(reference, v))):
+            raise OpenBranchConstants(f"{what}: its {claim.name} count's terms move with the held {held[0].name}, "
+                                      "whose executed size is unknown, so the factor it moves by is open")
+        found.update(m for m in moves.pop() if m is not None)
+    return sorted(found)
 
 
 def monomials(x: Scale) -> tuple[Mono, ...]:
@@ -129,13 +176,13 @@ def _exact(x: Scale, monos, ratios, what: str) -> dict[str, Fraction]:
         raise ValueError(f"missing scaling axis {error.args[0]!r}: {what} = {x} reads it") from None
 
 
-def interval(x: Scale, laws: tuple[CountLaw, ...], ratios, builds, what: str) -> Rendered:
-    """``x`` (an lr or eps) with its count ``laws`` at ``ratios`` (``builds``: as `CountLaw.factors`): each branch
-    a law moves by its law's factors, any other at its own; their safe end and interval."""
+def interval(x: Scale, laws: tuple[CountLaw, ...], ratios, builds: Builds, what: str) -> Rendered:
+    """``x`` (an lr or eps) with its count ``laws`` at ``ratios`` between ``builds``: each branch a law moves by its
+    law's factors, any other at its own; their safe end and interval."""
     monos = monomials(x)
     exact = _exact(x, monos + tuple(m for law in laws for m in law.scales), ratios, what)
     candidates = list(dict.fromkeys(f for m in monos for f in (
-        [f for law in laws if law.branch == m for f in law.factors(exact, builds)] or [Factor(m)])))
+        [f for law in laws if law.branch == m for f in law.factors(exact, builds, what)] or [Factor(m)])))
     low, high = _extreme(candidates, exact, -1), _extreme(candidates, exact, 1)
     if _below(low, high, exact) == 0:
         return Rendered(low, low, high, (), True)
@@ -143,22 +190,20 @@ def interval(x: Scale, laws: tuple[CountLaw, ...], ratios, builds, what: str) ->
 
 
 def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what: str, strict: bool = False,
-           builds=None, lr: Rendered | None = None) -> Rendered:
-    """``rule``'s ``coefficient`` (`FIELDS`) at ``ratios`` (``builds``: the target and reference sizes over the
-    derivation's base build, default ``ratios`` and the base): an lr or eps at its safe end (`interval`, with the lr's
-    `Rule.count_laws`), a decay following its lr (`Rule.decay_slope`) at the lr executed (``lr``: rendered already),
-    any other decay as one branch (`exponents.joint`). ``strict``: the one branch every monomial moves by, refused
-    (`OpenBranchConstants`) where they move apart or where the lr's interval is not one point (and a decay at its
-    step-stationary equilibrium, which follows it)."""
+           builds: Builds | None = None, lr: Rendered | None = None) -> Rendered:
+    """``rule``'s ``coefficient`` (`FIELDS`) at ``ratios`` between ``builds`` (default: ``ratios``' build and the base
+    one): an lr or eps at its safe end (`interval`, with the lr's `Rule.count_laws`), a decay following its lr
+    (`Rule.decay_slope`) at the lr executed (``lr``: rendered already), any other decay as one branch
+    (`exponents.joint`). ``strict``: refused (`OpenBranchConstants`) where that is not one point."""
+    found = _rendered(rule, coefficient, ratios, what, builds or Builds(ratios), lr)
+    if strict and found.stated:
+        raise OpenBranchConstants(f"{what} = {getattr(rule, coefficient)}: it moves within [{found.low}, "
+                                  f"{found.high}] at {dict(ratios)}, which the theory leaves open")
+    return found
+
+
+def _rendered(rule, coefficient: str, ratios, what: str, builds: Builds, lr: Rendered | None) -> Rendered:
     value = getattr(rule, coefficient)
-    builds = builds or (ratios, AxisRatios())
-    if strict:
-        m = joint(value, ratios, what)
-        follows = coefficient == "lr" or coefficient == "weight_decay" and DECAY_STEP_STATIONARITY in rule.assumes
-        if follows and (found := lr or interval(rule.lr, rule.count_laws, ratios, builds, what)).stated:
-            raise OpenBranchConstants(f"{what} = {value}: its lr moves within [{found.low}, {found.high}] at "
-                                      f"{dict(ratios)}, which the theory leaves open")
-        return Rendered(Factor(m), Factor(m), Factor(m), (), True)
     if coefficient != "weight_decay":
         return interval(value, rule.count_laws if coefficient == "lr" else (), ratios, builds, what)
     lr = lr or interval(rule.lr, rule.count_laws, ratios, builds, what)
@@ -218,18 +263,21 @@ def _translation(derived: Scale, lr: Scale) -> Mono | None:
     return offset if len(ds) == len(ls) and {m + offset for m in ds} == set(ls) else None
 
 
-def _claim_terms(claim, inputs, counts) -> tuple[Mono, tuple[tuple[Count, ...], ...]]:
-    """A count claim read at ``inputs`` as (its reading: per axis its terms' largest exponent, its terms' `Count`s,
-    each count's base the op's ``counts``' integer one)."""
+def _claim_counts(claim, inputs, counts) -> tuple[str, Mono, tuple[Count, ...]]:
+    """A count claim read at ``inputs`` as (its name, its reading: per axis its terms' largest exponent, its
+    arguments), each argument's base and dim the op's ``counts``' (`BaseCount`: a bound's base only where it is the
+    count itself)."""
     args = dict(inputs)
 
-    def base(name, value):
-        found = next((b.base for b in counts if b.reads(name, value)), None)
-        return found if isinstance(found, int) and not isinstance(found, bool) else None
-    terms = tuple(tuple((args[n], base(n, args[n]), Fraction(c)) for n, c in term) for term in claim.terms)
-    exponents = [sum((v * c for v, _, c in term), Mono()) for term in terms]
+    def count(name):
+        b = next((b for b in counts if b.reads(name, args[name])), None)
+        exact = b is not None and (not b.bound or b.size == args[name])
+        base = b.base if exact and isinstance(b.base, int) and not isinstance(b.base, bool) else None
+        return Count(name, args[name], base, None if b is None else b.dim)
+    exponents = [sum((args[n] * c for n, c in term), Mono()) for term in claim.terms]
     axes = sorted({a for m in exponents for a in m.axes})
-    return Mono.from_dict({a: max(m.get(a) for m in exponents) for a in axes}), terms
+    return (claim.name, Mono.from_dict({a: max(m.get(a) for m in exponents) for a in axes}),
+            tuple(count(name) for name in claim.counts))
 
 
 def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
@@ -261,7 +309,7 @@ def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
     laws = []
     for op, reads in uses:
         counts = primitives.of(op).base_counts(op, d.graph)
-        claims = tuple(dict.fromkeys(_claim_terms(CLAIMS[claim], inputs, counts) for claim, inputs in reads))
+        claims = tuple(dict.fromkeys(_claim_counts(CLAIMS[claim], inputs, counts) for claim, inputs in reads))
         positions = op.attrs.get("action_positions", op.attrs.get("positions")) or Mono()
         whole = update_gains(fi, fo, how, positions=positions, rank=rank)
         powers = {}
@@ -282,9 +330,9 @@ def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
     return tuple(dict.fromkeys(laws))
 
 
-def variants(rule, branch: Mono, ratios, builds=None) -> tuple[Factor, ...]:
+def variants(rule, branch: Mono, ratios, builds: Builds | None = None) -> tuple[Factor, ...]:
     """``branch`` of ``rule``'s lr at ``ratios`` moved by each count law it rests on (`CountLaw.factors`), or itself."""
-    exact = _exact(rule.lr, (branch, *(m for law in rule.count_laws for m in law.scales)), ratios, f"{rule.param}.lr")
-    builds = builds or (ratios, AxisRatios())
-    return tuple(f for law in rule.count_laws if law.branch == branch for f in law.factors(exact, builds)) or (
-        Factor(branch),)
+    what = f"{rule.param}.lr"
+    exact = _exact(rule.lr, (branch, *(m for law in rule.count_laws for m in law.scales)), ratios, what)
+    return tuple(f for law in rule.count_laws if law.branch == branch
+                 for f in law.factors(exact, builds or Builds(ratios), what)) or (Factor(branch),)

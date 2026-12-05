@@ -15,7 +15,7 @@ from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
-from .coefficient_interval import CountLaw
+from .coefficient_interval import Count, CountLaw
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
@@ -64,22 +64,21 @@ def _mono_data(value: Mono) -> dict:
 
 def _count_law(law: CountLaw) -> dict:
     return {"branch": _mono_data(law.branch), "power": str(law.power),
-            "claims": [{"reading": _mono_data(reading), "terms": [[
-                {"scale": _mono_data(scale), "base": base, "exponent": str(exponent)} for scale, base, exponent in term]
-                for term in terms]} for reading, terms in law.claims]}
+            "claims": [{"claim": claim, "reading": _mono_data(reading), "counts": [
+                {"name": c.name, "scale": _mono_data(c.scale), "base": c.base, "dim": c.dim} for c in counts]}
+                for claim, reading, counts in law.claims]}
 
 
 def _load_count_law(data, field: str) -> CountLaw:
     def count(item, at):
         if item["base"] is not None and (isinstance(item["base"], bool) or not isinstance(item["base"], int)):
             raise ValueError(f"{at}.base: expected an integer count or null")
-        return (_decode_monomial_expression(item["scale"], f"{at}.scale"), item["base"],
-                _rational(item["exponent"], f"{at}.exponent"))
+        return Count(item["name"], _decode_monomial_expression(item["scale"], f"{at}.scale"), item["base"],
+                     item["dim"])
     return CountLaw(_decode_monomial_expression(data["branch"], f"{field}.branch"),
                     _rational(data["power"], f"{field}.power"),
-                    tuple((_decode_monomial_expression(c["reading"], f"{field}.claims[{i}].reading"),
-                           tuple(tuple(count(item, f"{field}.claims[{i}].terms[{j}][{k}]")
-                                       for k, item in enumerate(term)) for j, term in enumerate(c["terms"])))
+                    tuple((c["claim"], _decode_monomial_expression(c["reading"], f"{field}.claims[{i}].reading"),
+                           tuple(count(item, f"{field}.claims[{i}].counts[{j}]") for j, item in enumerate(c["counts"])))
                           for i, c in enumerate(data["claims"])))
 
 
@@ -392,7 +391,7 @@ def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
             "leading": str(c.leading), "dropped": str(c.dropped),
             "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _count_data(b.base),
-                      "bound": b.bound} for b in c.base],
+                      "bound": b.bound, "dim": b.dim} for b in c.base],
             "crossover": _infinite(c.crossover),
             "power": c.power, "constant": None if c.constant is None else _rational_data(c.constant),
             "unit": list(c.unit),
@@ -410,7 +409,7 @@ def _load_crossover(c) -> Crossover:
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
-                       _load_count(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
+                       _load_count(b["base"], "crossovers.base.base"), b["bound"], b["dim"]) for b in c["base"]),
         _load_infinite(c["crossover"], "crossovers.crossover"), c["power"],
         None if c["constant"] is None else _load_rational_data(c["constant"], "crossovers.constant"), tuple(c["unit"]),
         c["conservative"],

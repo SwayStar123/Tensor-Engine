@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 An envelope's factor between two builds lies between its monomials' factors (positive constants). A routed member's
 lr also rests on P_eff = 1 + n q, whose tokens per expert move within [1/e, 1] as experts scale by e: its coherent
 branch (lr ∝ P_eff^1/2) moves within [e^-1/2, 1], yet it rendered 1. lr and eps now render at the smallest factor
-(`coefficient_interval`, count variants in `Rule.lr_variants`); a step-stationary decay follows the lr; groups carry
+(`coefficient_interval`, count laws in `Rule.count_laws`); a step-stationary decay follows the lr; groups carry
 the interval and `SAFE_END`; `strict=True` refuses. Validation reads lr-reached rows against the interval
 (`Check.spread`), or, where a declared P_eff places every build on one side of the sign meeting, at that branch
 (`finite_width.placed`, stating the declaration): a count sets no coefficient. That interval is as wide as a half-power

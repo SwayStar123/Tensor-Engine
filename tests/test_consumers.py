@@ -13,7 +13,8 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
-from tensor_engine.coefficient_interval import CountLaw
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
+from tensor_engine.coefficient_interval import Count, CountLaw
 from tensor_engine.contract import Contract, item
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
@@ -50,8 +51,11 @@ def _wider(coefficient):
 
 
 def _narrowing(rule, d):
-    """``rule`` with a count law moving its one-monomial lr by width^-1."""
-    return replace(rule, count_laws=(CountLaw(rule.lr, Fraction(1), ((Mono(), (((WIDE, None, Fraction(-1)),),)),)),))
+    """``rule`` with a count law moving its one-monomial lr by width^-1: a routed count read along width, its own
+    sizes held."""
+    held = tuple(Count(name, Mono(), None, None) for name in ROUTED_EFFECTIVE_POSITIONS.counts)
+    return replace(rule, count_laws=(CountLaw(rule.lr, Fraction(1),
+                                              ((ROUTED_EFFECTIVE_POSITIONS.name, WIDE, held),)),))
 
 
 def _run_chosen(rule, d):

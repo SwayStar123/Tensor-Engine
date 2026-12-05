@@ -120,6 +120,7 @@ from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_mem
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
+from .coefficient_interval import Builds
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -1103,12 +1104,30 @@ class Traced:
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
+        builds = self._builds(built, at, tuned)
         return param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
-                            branch_reference=tuned, stock=spec.stock, strict=spec.strict)
+                            branch_reference=tuned, stock=spec.stock, strict=spec.strict,
+                            sizes=(builds.target_sizes, builds.reference_sizes))
+
+    def builds(self, model: nn.Module, scale: Mapping[str, float], reference: Mapping[str, float]) -> Builds:
+        """``model``, the traced model built at ``scale``, and the build at ``reference`` as a step coefficient moves
+        between them (`coefficient_interval.Builds`)."""
+        built, at = self._check_built_at(model, scale, frozenset())
+        return self._builds(built, at, self.ratios(reference, set()))
+
+    def _builds(self, built: Mapping[str, Mapping[str, int]], at, tuned) -> Builds:
+        """The builds at ``at`` and ``tuned``: each dim at its size as built (``built``: by parameter), else at every
+        size a builder may round it to there (`_built_sizes`' options); at the trace's own build, its sizes."""
+        def options(ratios):
+            def sizes(dim):
+                return self._extent_options(dim, ratios) | (self._rounded_base_sizes(dim, ratios) or set())
+            return {name: frozenset(sizes(dim)) for name, dim in self.graph.dims.items() if name in self.base_sizes}
+        executed = {name: frozenset({size}) for sizes in built.values() for name, size in sizes.items()}
+        return Builds(at, tuned, {**options(at), **executed}, options(tuned))
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
