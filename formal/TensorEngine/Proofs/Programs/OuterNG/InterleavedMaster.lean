@@ -14,21 +14,25 @@ open OuterAS OuterRate
 variable {M V d a b : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
     {X : ∀ n, S → PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
 
-/-- TP4b Thm 2.6.10 [TP4b:1219-1239] for a Def 2.6.1 program on any coupling of the widths, with θ → c₀ a.s.
-    and c̊ the compiled limit. The Gaussian rate clause needs a.e.-measurable θ; L^p holds at positive widths. -/
-theorem nexort_master_theorem (N : Nexort M V d a b) (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
+/-- TP4b Thm 2.6.10 [TP4b:1219-1239] for a Def 2.6.1 program; c̊ is the compiled limit. -/
+theorem nexort_master_theorem (N : Nexort M V d a b)
+    (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
     (∀ hN : N.PL, (∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) →
-      (∀ᵐ ω ∂μ, Tendsto (fun n => (N.exec (X n ω) (θ n ω)).2) atTop (𝓝 ((N.hist hN).limit c₀))) ∧
+      (∀ᵐ ω ∂μ, Tendsto (fun n => (N.exec (X n ω) (θ n ω)).2) atTop
+        (𝓝 ((N.hist hN).limit c₀))) ∧
       ((∀ n, AEMeasurable (θ n) μ) → ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
         ASRootRate μ (fun n ω => ‖(N.exec (X n ω) (θ n ω)).2 - (N.hist hN).limit c₀‖))) ∧
-    (∀ (E : EntryLaws M) (hS : N.Smooth), (∀ n, MeasurePreserving (X n) μ (drawLaw E V n)) →
-      (∀ᵐ ω ∂μ, Tendsto (fun n => (N.exec (X n ω) (θ n ω)).2) atTop (𝓝 ((N.hist hS.pl).limit c₀))) ∧
+    (∀ (E : EntryLaws M) (hS : N.Smooth),
+      (∀ n, MeasurePreserving (X n) μ (drawLaw E V n)) →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => (N.exec (X n ω) (θ n ω)).2) atTop
+        (𝓝 ((N.hist hS.pl).limit c₀))) ∧
       (ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
         ASRootRate μ (fun n ω => ‖(N.exec (X n ω) (θ n ω)).2 - (N.hist hS.pl).limit c₀‖)) ∧
       ((∀ n, AEMeasurable (θ n) μ) → ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p → ∀ i : Fin b,
         (∀ n, 0 < n → MemLp (fun ω => (N.exec (X n ω) (θ n ω)).2 i) (ENNReal.ofReal p) μ) ∧
-          Tendsto (fun n => eLpNorm (fun ω => (N.exec (X n ω) (θ n ω)).2 i - (N.hist hS.pl).limit c₀ i)
-            (ENNReal.ofReal p) μ) atTop (𝓝 0))) := by
+          Tendsto (fun n =>
+            eLpNorm (fun ω => (N.exec (X n ω) (θ n ω)).2 i - (N.hist hS.pl).limit c₀ i) (ENNReal.ofReal p) μ)
+            atTop (𝓝 0))) := by
   have hscal (h : N.PL) (n : ℕ) (ω : S) : (N.exec (X n ω) (θ n ω)).2 = (N.hist h).eval (X n ω) (θ n ω) :=
     (Nexort.compile_exec N h _ _).1
   refine ⟨fun hN hX => ?_, fun E hS hX => ?_⟩

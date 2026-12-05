@@ -27,10 +27,7 @@ namespace TensorEngine.Programs.OuterNG
 
 open OuterAS
 
-/-- A Def 2.6.1 program [TP4b:1020-1046] with `a` vectors (the V initial ones, then one per MatMul or OuterNonlin)
-    and `b` scalars (each Avg is consed in front, the d initial ones are last). ψ reads the r + 1 rows
-    x_α, x_β₁, …, x_β_r of all current vectors and then all current scalars: the arity |x|(r + 1) + |c|
-    (tp4b 9a#7). -/
+/-- A Def 2.6.1 program [TP4b:1020-1046]: `a` vectors, `b` scalars (newest first), ψ of arity |x|(r + 1) + |c|. -/
 inductive Nexort (M V d : ℕ) : ℕ → ℕ → Type where
   | init : Nexort M V d V d
   | avg {a b : ℕ} (N : Nexort M V d a b) (x : Fin a) : Nexort M V d a (b + 1)
@@ -47,8 +44,7 @@ def outerArg (rows : Fin (r + 1) → Fin a → ℝ) (c : Fin b → ℝ) : Fin ((
 
 namespace Nexort
 
-/-- Def 2.6.1 at width n: rows of all vectors and the scalar tuple, with matrices G/√n and initial vectors read
-    from the draw and initial scalars c. -/
+/-- Def 2.6.1 at width n: all vector rows and the scalars, from the draw and initial scalars c. -/
 def exec {n : ℕ} (x : PrimitiveDraw M V n) (c : Fin d → ℝ) :
     {a b : ℕ} → Nexort M V d a b → (Fin n → Fin a → ℝ) × (Fin b → ℝ)
   | _, _, .init => (x.1, c)
@@ -114,7 +110,8 @@ lemma gather_apply (col : Fin a → Fin (k + k)) (z : (Fin b → ℝ) × Slots k
     gather col z = outerArg (fun t j => Fin.cons (α := fun _ => Fin (k + k) → ℝ) z.2.1 z.2.2 t (col j)) z.1 :=
   rfl
 
-lemma norm_gather_le (col : Fin a → Fin (k + k)) (z : (Fin b → ℝ) × Slots k r) : ‖gather col z‖ ≤ ‖z‖ := by
+lemma norm_gather_le (col : Fin a → Fin (k + k)) (z : (Fin b → ℝ) × Slots k r) :
+    ‖gather col z‖ ≤ ‖z‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun i => ?_
   refine Fin.addCases (fun t => ?_) (fun i => ?_) i
   · simp only [gather_apply, outerArg, Fin.append_left]
@@ -162,8 +159,10 @@ def hist : {a b : ℕ} → (N : Nexort M V d a b) → N.PL → ScalarHistory M V
   | _, _, .outer N _ _, h => N.hist h.1
 
 /-- The first k lines read the first k initial vectors. -/
-lemma init_rows (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ) (hk : k ≤ V) (α : Fin n) (j : Fin k) :
-    (ofLines (initLines (M := M) (V := V) (d := d))).rows k c x α (Fin.castAdd k j) = x.1 α (Fin.castLE hk j) := by
+lemma init_rows (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ) (hk : k ≤ V) (α : Fin n)
+    (j : Fin k) :
+    (ofLines (initLines (M := M) (V := V) (d := d))).rows k c x α (Fin.castAdd k j) =
+      x.1 α (Fin.castLE hk j) := by
   induction k with
   | zero => exact Fin.elim0 j
   | succ k ih =>

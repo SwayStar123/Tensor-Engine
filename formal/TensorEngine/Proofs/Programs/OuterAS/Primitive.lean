@@ -32,7 +32,8 @@ variable {M V d : ℕ} (P : PrimitiveProgram M V d)
   | .matMul _ _ _ => κ
   | .input _ => fun _ _ => 1
 
-def PrimitiveProgram.lineKernel (c : Fin d → ℝ) : Outer.Kern P.order := fun k => stepKernel (P.step k) (P.kernel c k)
+def PrimitiveProgram.lineKernel (c : Fin d → ℝ) : Outer.Kern P.order := fun k =>
+  stepKernel (P.step k) (P.kernel c k)
 
 /-- The extra matrix has scale zero on register-only lines. -/
 def PrimitiveProgram.encoded : ScalarProgram ((M + 1) + V) d where
@@ -115,8 +116,10 @@ lemma setLine_line_of_ne {a k : ℕ} (ℓ : Line M V d a) (h : k ≠ a) : (P.set
   dite_eq_right h
 
 /-- `Outer.reg` at a line's own stage, read from the rows before it (`reg_line`). -/
-def Line.reg {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (X : Fin n → Fin (k + k) → ℝ) (α : Fin n) : ℝ :=
-  (∑ β : Fin ℓ.order → Fin n, stepKernel ℓ.step (ℓ.kernel c) (X α) fun l => X (β l)) / (n : ℝ) ^ ℓ.order
+def Line.reg {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (X : Fin n → Fin (k + k) → ℝ)
+    (α : Fin n) : ℝ :=
+  (∑ β : Fin ℓ.order → Fin n, stepKernel ℓ.step (ℓ.kernel c) (X α) fun l => X (β l)) /
+    (n : ℝ) ^ ℓ.order
 
 lemma reg_line (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ) :
     Outer.reg P.order (P.lineKernel c) (P.gvars c x k) k = (P.line k).reg c (P.rows k c x) :=

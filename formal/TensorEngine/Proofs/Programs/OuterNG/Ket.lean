@@ -13,8 +13,7 @@ namespace TensorEngine.Programs.OuterAS
 
 variable {M V d : ℕ}
 
-/-- The symbol a line multiplies by (TP4b's 1(W = U), Wᵀ distinct from W): matrix and orientation, an initial
-    vector's label, none on a register line. -/
+/-- The symbol a line multiplies by (TP4b's 1(W = U), Wᵀ distinct from W); none on a register line. -/
 def PrimitiveStep.symbol : PrimitiveStep M V → Option ((Fin M × Bool) ⊕ Fin V)
   | .register => none
   | .matMul w t _ => some (.inl (w, t))
@@ -26,7 +25,8 @@ variable (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {K : ℕ}
 def PrimitiveProgram.Opp (t k : ℕ) : Prop :=
   ∃ w b, (P.step k).symbol = some (.inl (w, b)) ∧ (P.step t).symbol = some (.inl (w, !b))
 
-/-- eqn:hatketcovar: ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃ⁱ x̃ʲ, independent across symbols. -/
+/-- eqn:hatketcovar: ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃ⁱ x̃ʲ, independent across
+    symbols. -/
 def PrimitiveProgram.HatKet (zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ)) : Prop :=
   HasGaussianLaw zHat (stdPi K) ∧ (∀ k, ∫ ξ, zHat ξ k ∂stdPi K = 0) ∧
     (∀ i j : Fin K, ∫ ξ, zHat ξ i * zHat ξ j ∂stdPi K = if (P.step i).symbol = (P.step j).symbol then
@@ -34,8 +34,7 @@ def PrimitiveProgram.HatKet (zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ)) :
     ∀ k : Fin K, IndepFun (fun ξ (j : Fin K) => if (P.step j).symbol = (P.step k).symbol then zHat ξ j else 0)
       (fun ξ (j : Fin K) => if (P.step j).symbol = (P.step k).symbol then 0 else zHat ξ j) (stdPi K)
 
-/-- Rem 2.6.6's normal equations C a = b over the earlier transposed uses of line k: C_tt' = E x̃ᵗ x̃ᵗ',
-    b_t = E ẑ_t x̃ᵏ. -/
+/-- Rem 2.6.6: normal equations C a = b on line k's transposed uses, C_tt' = E x̃ᵗ x̃ᵗ', b_t = E ẑ_t x̃ᵏ. -/
 def PrimitiveProgram.NormalEq (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin K) (a : Fin k → ℝ) : Prop :=
   ∀ t : Fin k, P.Opp t k → ∑ t' : Fin k, (if P.Opp t' k then a t' *
       ∫ ξ, P.encoded.ketIn c ξ (t.castLE k.isLt.le) * P.encoded.ketIn c ξ (t'.castLE k.isLt.le) ∂stdPi K
@@ -51,7 +50,8 @@ def PrimitiveProgram.DotKet (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin 
   (∃ a, P.NormalEq c zHat k a) ∧ ∀ a, P.NormalEq c zHat k a → P.DotSum c zHat k a
 
 /-- A differentiable pseudo-Lipschitz unwinding x̃ᵏ = Φ(ẑ_<k) of line k's input through the earlier hats. -/
-def PrimitiveProgram.Unwinding (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) : Prop :=
+def PrimitiveProgram.Unwinding (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) :
+    Prop :=
   Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
     ∀ ξ, P.encoded.ketIn c ξ k = Φ (fun j => zHat ξ (j.castLE k.isLt.le))
 
@@ -62,7 +62,8 @@ def PrimitiveProgram.DotDeriv (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fi
 
 /-- Init: an input line multiplies 1, and its G-var ket is its hat, of law N(0, 1). -/
 def PrimitiveProgram.InitKet (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin K) : Prop :=
-  ∀ v, P.step k = .input v → (∀ ξ, P.encoded.ketIn c ξ k = 1) ∧ (∀ ξ, P.encoded.ketZ c ξ k = zHat ξ k) ∧
+  ∀ v, P.step k = .input v → (∀ ξ, P.encoded.ketIn c ξ k = 1) ∧
+    (∀ ξ, P.encoded.ketZ c ξ k = zHat ξ k) ∧
     (stdPi K).map (fun ξ => zHat ξ k) = gaussianReal 0 1
 
 variable {N : ℕ} (Q : ScalarProgram N d) (K)
@@ -183,7 +184,8 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
     refine if_congr (cls_encoded P i j) ?_ rfl
     simp only [hX]
     rfl
-  refine ⟨⟨zHat, ⟨hgauss, hmean, hcov', fun k => ?_⟩, fun k => ?_⟩, fun k ξ j => ⟨?_, ?_⟩, fun k ξ => ?_⟩
+  refine ⟨⟨zHat, ⟨hgauss, hmean, hcov', fun k => ?_⟩, fun k => ?_⟩, fun k ξ j => ⟨?_, ?_⟩,
+    fun k ξ => ?_⟩
   · convert hind (cls P.encoded.mat P.encoded.tr k) using 1
     · funext ξ j
       exact if_congr (cls_encoded P j k).symm (hZh ξ j) rfl
@@ -206,7 +208,9 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
       · refine (hZ ξ k).trans (h.trans ?_)
         rw [hZh]
         congr 1
-        exact sum_opp P k fun t _ => by rw [dite_eq_left t.isLt, hX]; rfl
+        exact sum_opp P k fun t _ => by
+          rw [dite_eq_left t.isLt, hX]
+          rfl
       · refine (sum_opp P k fun t' _ => ?_).trans ((ha ⟨t, ht⟩ ((opp_encoded P t k).1 htc)).trans ?_)
         · rw [dite_eq_left t'.isLt]
           simp only [hX]
@@ -218,7 +222,9 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
       refine (hZ ξ k).trans (h.trans ?_)
       rw [hZh]
       congr 1
-      exact sum_opp P k fun t _ => by simp only [hZh, hX]; rfl
+      exact sum_opp P k fun t _ => by
+        simp only [hZh, hX]
+        rfl
     · -- Unwind the program truncated after line k: up to line k it is P.
       have hagree : ∀ a < (k : ℕ), Fz a = Outer.trunc Fz (k + 1) a := fun a ha => (Outer.trunc_eq (by omega)).symm
       have hφ' : GenX.JointPL (Outer.phiH (Outer.trunc Fz (k + 1))) :=
