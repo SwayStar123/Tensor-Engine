@@ -4,7 +4,7 @@ on the derivation with every sign read's P_eff declared (`tests.coverage_replica
 assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
 the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why
 (`_gate`, `Cell.lost`; a planted miss shows the gate fires). The routed down-projections' lr executes the safe end of
-its interval, and the rows it reaches read against that interval (`Check.spread`)."""
+its interval; the rows its update acts on read against that interval (`Check.spread`), its update row its rule's lr."""
 import dataclasses
 import functools
 import math
@@ -151,14 +151,17 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
     cells = coverage(declared(), {name: rules[name]}, result, ("width",))
     problems = _gate(name, cells, result)
     assert not problems, "\n".join(problems)
-    if name in W_DOWN:     # its lr executes the safe end of its interval; its update row reads at the branch the
-        # declared P_eff places its builds at (`finite_width.placed`), else against that interval
+    if name in W_DOWN:     # its lr executes the safe end of its interval; the rows its update acts on read at the
+        # branch the declared P_eff places its builds at (`finite_width.placed`), else against that interval; its update
+        # row reads its rule's lr
         reason = cells[name]["lr"]["width"].reason
         assert "the safe end of its interval" in reason, reason
-        (update,) = (c for c in result["width"] if isinstance(c, Check) and (c.quantity, c.name) == ("update", name))
         placed = finite_width.placed(declared(), name, rules[name].lr, "width", result.ratios["width"])
         mark = SAFE_END if placed is None else PLACED
-        assert mark in update.stated and (placed is not None or update.spread[0] < 0), update
+        checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+        acted = [c for key, c in checks.items() if mark in c.stated]
+        assert acted and all(mark not in checks[q, name].stated for q in ("update", "decay") if (q, name) in checks)
+        assert placed is not None or any(c.spread[0] < 0 for c in acted), acted
 
 
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):
