@@ -1241,10 +1241,11 @@ def cancelling_reasons(d: Derivation, name: str) -> tuple[str, ...]:
 
 
 def eps_remainders(d: Derivation, optimizer, geometry) -> frozenset[str]:
-    """The parameters whose eps is sized on a possible cancellation remainder (`UPPER_ONLY_EPS`): an upper-only
-    gradient with `cancelling_reasons`, damped by an eps (``geometry``: each parameter's)."""
-    return frozenset(name for name in d.unattained_grads[0]
-                     if optimizer.has_eps(d.graph.params[name], geometry[name]) and cancelling_reasons(d, name))
+    """The trainable parameters whose eps is sized on a possible cancellation remainder (`UPPER_ONLY_EPS`): an
+    upper-only gradient with `cancelling_reasons`, damped by an eps (``geometry``: each parameter's)."""
+    params = d.graph.params
+    return frozenset(name for name in d.unattained_grads[0] if params[name].trainable
+                     and optimizer.has_eps(params[name], geometry[name]) and cancelling_reasons(d, name))
 
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
@@ -3955,7 +3956,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         r = d.params.get(name)
         if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
-    for name in eps_remainders(d, optimizer, geometry) & by_param.keys():
+    for name in eps_remainders(d, optimizer, geometry):
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (UPPER_ONLY_EPS,)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
