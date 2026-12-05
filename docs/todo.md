@@ -275,8 +275,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     The decoder `base_res` eps misses are settled (findings 2026-12-04). Open: a Sinkhorn / mixing backward in the
     model code that keeps the mixing gradient's remainder R ~ n^-3/2 instead of losing it to float32 cancellation;
     the mixing's trained exponent (n^0 or n^-1 by stream symmetry); and `enc_collapse.fn.weight`'s damped row (listed
-    miss): its zero lower bound sizes eps only once a per-primitive radial reading says the smallest other reading
-    rests on no radial share its own direction can break.
+    miss). Opportunity: derive that the mHC streams differ, a lower bound on their copy deviation (`copies.py`'s is an
+    upper reading); the collapse weights' centered gradient (`Mix.copy_backward`) would then floor.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

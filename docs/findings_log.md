@@ -15,13 +15,14 @@ damped row (-0.97 against 0).
     is upper-only. Sizing eps at R, or predicting a damped regime from a gauge-free pass, is unsound: real leaks
     survive at eps = 0 (unbalanced streams), and eps below u U steps on rounding (miniature +0.72).
 - **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, so eps falls back (n^0 here) and
-  the damped row reads -0.97 against 0. Sizing eps on the smallest attained reading (n^-1) moves it, but also moves six
-  more parameters whose readings rest on `bounded radial share`, checked only on sampled statistics; for
-  `enc_collapse.base` / `.alpha` nearly identical streams (how mHC starts) break it, so a smaller eps is unsafe there.
-  No graph-level filter separates them: listed miss until a per-primitive radial reading does.
+  the damped row reads -0.97 against 0. Its other reading is radial-aware already: behind a norm the collapse
+  weights get only the centered gradient <g, X_s - mean X> (`Mix.copy_backward`), first order in the streams' copy
+  deviation, zero for identical streams. A blind derivation agrees for fn.weight, base and alpha alike (fn's input
+  dependence moves p, not the factor |e|). The deviation is an upper reading (`COPY_DEVIATION`), so no floor: listed
+  miss until the streams are derived to differ.
 - **Measured.** Replica (8 seeds, ratios 1/2/4): `base_res` updates -0.93 / -0.85 / -0.92 / -0.56 pass upper-only
   (at most 0); `enc_collapse.fn.weight`'s damped row -0.97 ± 0.086 against 0 (listed).
-- **Open.** A Sinkhorn / mixing backward keeping R (model code); the radial reading (todo O21).
+- **Open.** A Sinkhorn / mixing backward keeping R (model code); a lower bound on the streams' deviation (todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

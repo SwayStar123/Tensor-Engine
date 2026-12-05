@@ -641,8 +641,10 @@ MISSES: tuple[Miss, ...] = (
           ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
     Miss("deepseek_v41 replica width coverage", ("enc_collapse.fn.weight", "eps"), "damped -0.97 ± 0.086 (derived 0)",
-         "no read placed: the zero lower bound sizes no eps, which falls back; the smallest other reading's radial "
-         "premise is not derived per parameter", "todo O21; findings 2026-12-04", model="deepseek_v41"),
+         "no read placed, so eps falls back; its other reading is the weights' centered gradient "
+         "(`primitives/mix.py:365-369`), first order in the streams' copy deviation, an upper reading "
+         "(`copies.py:20` COPY_DEVIATION): no floor until the streams are derived to differ",
+         "todo O21; findings 2026-12-04", model="deepseek_v41"),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),
