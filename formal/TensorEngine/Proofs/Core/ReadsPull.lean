@@ -2462,6 +2462,337 @@ theorem part_positions (C : Cmp Id) (parts : List Span) (sizes : Nat → Nat) (i
         (posPull_bounded fun p q h => h.1)).ready
       simpa only [part, hm, Bool.eq_false_iff.mpr h, Bool.not_false, ite_true, pure] using ht
 
+private def sliceStride (c : Option Int) : Int :=
+  match c with | some 0 | none => 1 | some s => s
+
+private theorem sliceStride_ne_zero (c : Option Int) : sliceStride c ≠ 0 := by
+  cases c with
+  | none => decide
+  | some s =>
+    cases s with
+    | ofNat n =>
+      cases n with
+      | zero => decide
+      | succ n => change (Int.ofNat (n + 1)) ≠ 0; exact Int.ofNat_ne_zero.mpr (Nat.succ_ne_zero n)
+    | negSucc n => simp [sliceStride]
+
+private theorem indices_bounds (n : Nat) (a b c : Option Int) :
+    let t := indices n a b c
+    (0 < t.2.2 ∧ 0 ≤ t.1 ∧ t.2.1 ≤ (n : Int)) ∨
+    (t.2.2 < 0 ∧ t.1 < (n : Int) ∧ -1 ≤ t.2.1) := by
+  have hn : (0 : Int) ≤ n := by omega
+  have hposA (x : Int) : 0 ≤ (if x < 0 then max (x + (n : Int)) 0 else min x n) := by
+    split
+    · exact le_max_right _ _
+    · apply le_min <;> omega
+  have hposB (x : Int) : (if x < 0 then max (x + (n : Int)) 0 else min x n) ≤ n := by
+    split
+    · apply max_le <;> omega
+    · exact min_le_right _ _
+  have hnegA (x : Int) : (if x < 0 then max (x + (n : Int)) (-1) else min x ((n : Int) - 1)) < (n : Int) := by
+    split
+    · apply max_lt <;> omega
+    · exact (min_le_right _ _).trans_lt (by omega)
+  have hnegB (x : Int) : -1 ≤ (if x < 0 then max (x + (n : Int)) (-1) else min x ((n : Int) - 1)) := by
+    split
+    · exact le_max_right _ _
+    · apply le_min <;> omega
+  change let t := if sliceStride c > 0 then
+    ((a.map (fun x => if x < 0 then max (x + max (n : Int) 0) 0 else min x (max (n : Int) 0))).getD 0,
+    (b.map (fun x => if x < 0 then max (x + max (n : Int) 0) 0 else min x (max (n : Int) 0))).getD (max (n : Int) 0),
+    sliceStride c)
+    else
+    ((a.map (fun x => if x < 0 then max (x + max (n : Int) 0) (-1) else min x (max (n : Int) 0 - 1))).getD (max (n : Int) 0 - 1),
+    (b.map (fun x => if x < 0 then max (x + max (n : Int) 0) (-1) else min x (max (n : Int) 0 - 1))).getD (-1),
+    sliceStride c)
+    (0 < t.2.2 ∧ 0 ≤ t.1 ∧ t.2.1 ≤ (n : Int)) ∨
+    (t.2.2 < 0 ∧ t.1 < (n : Int) ∧ -1 ≤ t.2.1)
+  simp only [max_eq_left hn]
+  split
+  · rename_i h
+    refine Or.inl ⟨h, ?_, ?_⟩
+    · cases a
+      · exact le_rfl
+      · exact hposA _
+    · cases b
+      · exact le_rfl
+      · exact hposB _
+  · rename_i h
+    refine Or.inr ⟨by change sliceStride c < 0; have := sliceStride_ne_zero c; omega, ?_, ?_⟩
+    · cases a
+      · dsimp; omega
+      · exact hnegA _
+    · cases b
+      · exact le_rfl
+      · exact hnegB _
+
+/-- Every in-range output index of a literal Python slice has an in-range
+    input index, for either sign of the stride. -/
+theorem indices_at_position {n p : Nat} {a b c : Option Int}
+    (hp : (p : Int) < sliceLen n a b c) :
+    let k := (indices n a b c).1 + (p : Int) * (indices n a b c).2.2
+    0 ≤ k ∧ k < (n : Int) := by
+  have hb := indices_bounds n a b c
+  generalize ht : indices n a b c = t at hb ⊢
+  obtain ⟨lo, hi, s⟩ := t
+  change 0 ≤ lo + (p : Int) * s ∧ lo + (p : Int) * s < (n : Int)
+  rw [sliceLen, ht] at hp
+  dsimp only at hb hp
+  rcases hb with ⟨hs, hlo, hhi⟩ | ⟨hs, hlo, hhi⟩
+  · simp only [hs, ite_true] at hp
+    have hh : (p : Int) + 1 ≤ (hi - lo + s - 1) / s := by omega
+    have hh := (Int.le_ediv_iff_mul_le hs).mp hh
+    rw [add_mul, one_mul] at hh
+    have hs' : 0 ≤ (p : Int) * s := mul_nonneg (by omega) hs.le
+    omega
+  · have hs' : 0 < -s := by omega
+    have hs0 : ¬ 0 < s := by omega
+    simp only [hs0, ite_false] at hp
+    have hh : (p : Int) + 1 ≤ (lo - hi - s - 1) / (-s) := by omega
+    have hh := (Int.le_ediv_iff_mul_le hs').mp hh
+    rw [add_mul, one_mul, mul_neg] at hh
+    have hmul : (p : Int) * s ≤ 0 := mul_nonpos_of_nonneg_of_nonpos (by omega) hs.le
+    omega
+theorem PyRange.get_lt_stop_iff (r : PyRange) (hstep : 0 < r.step) {j : Nat} :
+    r.get j < r.stop ↔ j < r.len := by
+  refine ⟨?_, fun h => (r.get_bounds hstep h).2⟩
+  intro h
+  have hh : ((j : Int) + 1) * r.step ≤ r.stop - r.start + r.step - 1 := by
+    unfold PyRange.get at h
+    rw [add_mul, one_mul]
+    omega
+  have hh := (Int.le_ediv_iff_mul_le hstep).mpr hh
+  unfold PyRange.len
+  omega
+
+private def RangeReads (r : PyRange) (p q : Nat) : Prop :=
+  p < r.len ∧ r.get p = (q : Int)
+
+private def anchoredRange (r : PyRange) (n : Nat) (q : Nat) : Prop :=
+  ∃ k ∈ r.toList, anchor n k = some q
+
+private theorem toList_has_index {r : PyRange} {k : Int} :
+    k ∈ r.toList ↔ ∃ p < r.len, r.get p = k := by
+  simp [PyRange.toList, List.mem_map, List.mem_range]
+
+private theorem absolute_range_matches {a b s : Int} (n : Nat) (ha : 0 ≤ a) (hs : 0 < s) :
+    let r : PyRange := ⟨a,b,s⟩
+    let clip : PyRange := ⟨min a (n : Int), min b (n : Int), s⟩
+    ∀ p q, RangeReads clip p q ↔ p < r.len ∧ anchor n (r.get p) = some q := by
+  dsimp only
+  intro p q
+  let r : PyRange := ⟨a,b,s⟩
+  let clip : PyRange := ⟨min a (n : Int), min b (n : Int),s⟩
+  have h0 : 0 ≤ (p : Int) * s := mul_nonneg (by omega) hs.le
+  change RangeReads clip p q ↔ p < r.len ∧ anchor n (r.get p) = some q
+  have hl (h : a < (n : Int)) : clip.get p = r.get p := by simp [clip, r, PyRange.get, min_eq_left h.le]
+  have hR : 0 ≤ r.get p := by change 0 ≤ a + (p : Int) * s; omega
+  constructor
+  · rintro ⟨hp, he⟩
+    have hh := (clip.get_bounds hs hp).2
+    have hcl : min a (n : Int) + (p : Int) * s < min b (n : Int) := hh
+    have hana : a < (n : Int) := by
+      by_contra! h
+      rw [min_eq_right h] at hcl
+      have := (lt_min_iff.mp hcl).2
+      omega
+    rw [hl hana] at hh he
+    have hbound : r.get p < min b (n : Int) := hh
+    exact ⟨(r.get_lt_stop_iff hs).mp (lt_min_iff.mp hbound).1,
+      (anchor_pos hR).mpr ⟨by have := (lt_min_iff.mp hbound).2; omega, he⟩⟩
+  · rintro ⟨hp, hq⟩
+    obtain ⟨hq,he⟩ := (anchor_pos hR).mp hq
+    have hget : a ≤ r.get p := by change a ≤ a + (p : Int) * s; omega
+    have hana : a < (n : Int) := by omega
+    have hstop : clip.get p < clip.stop := by
+      rw [hl hana]
+      exact lt_min (r.get_lt_stop_iff hs |>.mpr hp) (by omega)
+    exact ⟨(clip.get_lt_stop_iff hs).mp hstop, (hl hana).trans he⟩
+
+private theorem end_range_image {a b : Int} (n : Nat) (_ha : a < 0) (hb : b ≤ 0) :
+    let r : PyRange := ⟨a,b,1⟩
+    let clip : PyRange := ⟨max (a + (n : Int)) 0, max (b + (n : Int)) 0,1⟩
+    ∀ q, (∃ p, RangeReads clip p q) ↔ anchoredRange r n q := by
+  dsimp only
+  intro q
+  let r : PyRange := ⟨a,b,1⟩
+  let clip : PyRange := ⟨max (a + (n : Int)) 0, max (b + (n : Int)) 0,1⟩
+  change (∃ p, RangeReads clip p q) ↔ anchoredRange r n q
+  have hs : (0 : Int) < 1 := by decide
+  constructor
+  · rintro ⟨p,hp,he⟩
+    have hhi := (clip.get_bounds hs hp).2
+    have heq : max (a + (n : Int)) 0 + (p : Int) = q := by simpa [clip,PyRange.get] using he
+    have hstop : (q : Int) < max (b + (n : Int)) 0 := by simpa only [he] using hhi
+    have hlt : (q : Int) < b + (n : Int) := by
+      rcases lt_max_iff.mp hstop with h | h <;> omega
+    have hlo := le_max_left (a + (n : Int)) (0 : Int)
+    let k : Int := (q : Int) - (n : Int)
+    have hq : q < n := by omega
+    have hk : k < 0 := by dsimp [k]; omega
+    have hka : a ≤ k := by dsimp [k]; omega
+    have hkb : k < b := by dsimp [k]; omega
+    let j := (k - a).toNat
+    have hget : r.get j = k := by simp only [r,j,PyRange.get,mul_one]; omega
+    have hlen : j < r.len := (r.get_lt_stop_iff hs).mp (by rwa [hget])
+    exact ⟨k,toList_has_index.mpr ⟨j,hlen,hget⟩,(anchor_neg hk).mpr ⟨hq,by dsimp [k]; omega⟩⟩
+  · rintro ⟨k,hk,hq⟩
+    obtain ⟨j,hj,hget⟩ := toList_has_index.mp hk
+    have ⟨hka,hkb⟩ := r.get_bounds hs hj
+    rw [hget] at hka hkb
+    have hneg : k < 0 := by change k < b at hkb; omega
+    have heq := (anchor_neg hneg).mp hq
+    have hlo : max (a + (n : Int)) 0 ≤ (q : Int) := by
+      change a ≤ k at hka
+      exact max_le (by omega) (by omega)
+    have hhi : (q : Int) < max (b + (n : Int)) 0 := by
+      change k < b at hkb
+      exact lt_of_lt_of_le (by omega) (le_max_left _ _)
+    let p := ((q : Int) - max (a + (n : Int)) 0).toNat
+    have hget : clip.get p = q := by
+      simp only [clip,p,PyRange.get,mul_one]
+      omega
+    exact ⟨p,(clip.get_lt_stop_iff hs).mp (by rwa [hget]),hget⟩
+private theorem selected_cases {a b c : Bound} {r : PyRange} (h : selected a b c = some r) :
+    ∃ a₀ b₀ c₀ : Option Int, a.lit? = some a₀ ∧ b.lit? = some b₀ ∧ c.lit? = some c₀ ∧
+    ((∃ t, b₀ = some t ∧ 0 ≤ a₀.getD 0 ∧ 0 ≤ t ∧ 0 < c₀.getD 1 ∧
+        r = ⟨a₀.getD 0, t, c₀.getD 1⟩) ∨
+     (∃ t, a₀ = some t ∧ t < 0 ∧ (∀ b, b₀ = some b → b < 0) ∧ c₀.getD 1 = 1 ∧
+        r = ⟨t, b₀.getD 0, 1⟩)) := by
+  unfold selected at h
+  cases ha : a.lit? with
+  | none => simp [ha, bind] at h
+  | some start =>
+    cases hb : b.lit? with
+    | none => simp [ha, hb, bind] at h
+    | some stop =>
+      cases hc : c.lit? with
+      | none => simp [ha, hb, hc, bind] at h
+      | some step =>
+        refine ⟨start,stop,step,rfl,rfl,rfl,?_⟩
+        simp only [ha,hb,hc,bind,Option.bind_some] at h
+        cases stop with
+        | none =>
+          change (if step.getD 1 == 1 && start.any (· < 0)
+            then some ⟨start.getD 0, 0, 1⟩ else none) = some r at h
+          split at h
+          · rename_i htest
+            have hh : step.getD 1 = 1 ∧ start.any (· < 0) = true := by
+              simpa only [Bool.and_eq_true, beq_iff_eq] using htest
+            obtain ⟨x, hx, hlt⟩ := (Option.any_eq_true _ _).mp hh.2
+            exact Or.inr ⟨x,hx,of_decide_eq_true hlt,by simp,hh.1,by simpa [hx] using (Option.some.inj h).symm⟩
+          · contradiction
+        | some stop =>
+          change (if step.getD 1 > 0 && start.all (0 ≤ ·) && 0 ≤ stop
+              then some ⟨start.getD 0, stop, step.getD 1⟩
+            else if step.getD 1 == 1 && start.any (· < 0) && stop < 0
+              then some ⟨start.getD 0, stop, 1⟩ else none) = some r at h
+          split at h
+          · rename_i htest
+            have hh : (0 < step.getD 1 ∧ start.all (0 ≤ ·) = true) ∧ 0 ≤ stop := by
+              simpa only [Bool.and_eq_true, decide_eq_true_eq] using htest
+            have h0 : 0 ≤ start.getD 0 := by
+              cases start with
+              | none => exact le_rfl
+              | some x => simpa using hh.1.2
+            exact Or.inl ⟨stop,rfl,h0,hh.2,hh.1.1,(Option.some.inj h).symm⟩
+          · split at h
+            · rename_i htest
+              have hh : (step.getD 1 = 1 ∧ start.any (· < 0) = true) ∧ stop < 0 := by
+                simpa only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] using htest
+              obtain ⟨x, hx, hlt⟩ := (Option.any_eq_true _ _).mp hh.1.2
+              exact Or.inr ⟨x,hx,of_decide_eq_true hlt,
+                fun y hy => Option.some.inj hy ▸ hh.2,hh.1.1,by simpa [hx] using (Option.some.inj h).symm⟩
+            · contradiction
+
+private theorem sliceStride_of_pos {c : Option Int} (h : 0 < c.getD 1) :
+    sliceStride c = c.getD 1 := by
+  cases c with
+  | none => rfl
+  | some s =>
+    cases s with
+    | ofNat n =>
+      cases n with
+      | zero => simp at h
+      | succ _ => rfl
+    | negSucc _ => rfl
+
+private theorem abs_indices (n : Nat) (a c : Option Int) (b : Int)
+    (ha : 0 ≤ a.getD 0) (hb : 0 ≤ b) (hs : 0 < c.getD 1) :
+    indices n a (some b) c = (min (a.getD 0) (n : Int), min b (n : Int), c.getD 1) := by
+  have hn : (0 : Int) ≤ n := by omega
+  have h : sliceStride c = c.getD 1 := sliceStride_of_pos hs
+  unfold indices
+  change
+    (if sliceStride c > 0 then _ else _) = _
+  rw [h, ite_eq_left hs, max_eq_left hn]
+  cases a with
+  | none => simp [not_lt.mpr hb]; exact h
+  | some a => simp [not_lt.mpr (show 0 ≤ a from ha), not_lt.mpr hb]; exact h
+
+private theorem end_indices (n : Nat) (a : Int) (b c : Option Int)
+    (ha : a < 0) (hb : ∀ t, b = some t → t < 0) (hc : c.getD 1 = 1) :
+    indices n (some a) b c = (max (a + (n : Int)) 0, max (b.getD 0 + (n : Int)) 0, 1) := by
+  have hn : (0 : Int) ≤ n := by omega
+  have h : sliceStride c = 1 := (sliceStride_of_pos (by rw [hc]; decide)).trans hc
+  unfold indices
+  change (if sliceStride c > 0 then _ else _) = _
+  rw [h, ite_eq_left (by decide : (0 : Int) < 1), max_eq_left hn]
+  cases b with
+  | none => simp [ha]; exact h
+  | some b => simp [ha, hb b rfl]; exact h
+
+private theorem reads_range_of_indices {a b c : Option Int} {n nOut : Nat}
+    {R : Nat → Nat → Prop} {r : PyRange} (hr : 0 < r.step)
+    (he : indices n a b c = (r.start,r.stop,r.step))
+    (hR : (nOut : Int) = sliceLen n a b c ∧
+      ∀ p < nOut, ∀ q, R p q ↔ (q : Int) = (indices n a b c).1 + (p : Int) * (indices n a b c).2.2) :
+    nOut = r.len ∧ ∀ p q, (p < nOut ∧ R p q) ↔ RangeReads r p q := by
+  have hlen : nOut = r.len := by
+    have hh := hR.1
+    rw [sliceLen, he] at hh
+    simp only [hr, ite_true] at hh
+    unfold PyRange.len
+    omega
+  refine ⟨hlen, fun p q => ?_⟩
+  constructor
+  · intro ⟨hp,hq⟩
+    exact ⟨hlen ▸ hp, by simpa only [he, PyRange.get] using ((hR.2 p hp q).mp hq).symm⟩
+  · intro ⟨hp,hq⟩
+    have hp' : p < nOut := hlen.symm ▸ hp
+    exact ⟨hp',(hR.2 p hp' q).mpr (by simpa only [he, PyRange.get] using hq.symm)⟩
+
+/-- A selected slice denotes all its anchored positions that fit the input.
+    For start-relative ranges the output index is the range index itself. -/
+theorem selected_relation {a b c : Bound} {r : PyRange} {ns : List Nat} {n nOut : Nat}
+    {R : Nat → Nat → Prop} (hsel : selected a b c = some r) (hR : Rel.Pos (.slice a b c) ns n nOut R) :
+    (∀ q, (∃ p < nOut, R p q) ↔ anchoredRange r n q) ∧
+    (0 ≤ r.start → ∀ p q, (p < nOut ∧ R p q) ↔ p < r.len ∧ anchor n (r.get p) = some q) := by
+  obtain ⟨a₀,b₀,c₀,ha,hb,hc,h⟩ := selected_cases hsel
+  have hpos : (nOut : Int) = sliceLen n a₀ b₀ c₀ ∧
+      ∀ p < nOut, ∀ q, R p q ↔ (q : Int) = (indices n a₀ b₀ c₀).1 + (p : Int) * (indices n a₀ b₀ c₀).2.2 := by
+    simpa only [Rel.Pos, ha, hb, hc] using hR
+  rcases h with ⟨t,rfl,h₀,ht,hs,rfl⟩ | ⟨t,rfl,h₀,hb₀,hs,rfl⟩
+  · have hh := (reads_range_of_indices (r := ⟨min (a₀.getD 0) n, min t n, c₀.getD 1⟩) hs (abs_indices n a₀ c₀ t h₀ ht hs) hpos).2
+    have hn (p q : Nat) := (hh p q).trans (absolute_range_matches n h₀ hs p q)
+    refine ⟨fun q => ?_, fun _ => hn⟩
+    constructor
+    · rintro ⟨p,hp,hq⟩
+      obtain ⟨hp',ha⟩ := (hn p q).mp ⟨hp,hq⟩
+      exact ⟨_,toList_has_index.mpr ⟨p,hp',rfl⟩,ha⟩
+    · rintro ⟨k,hk,hq⟩
+      obtain ⟨p,hp,rfl⟩ := toList_has_index.mp hk
+      obtain ⟨hp',hR⟩ := (hn p q).mpr ⟨hp,hq⟩
+      exact ⟨p,hp',hR⟩
+  · have hb' : b₀.getD 0 ≤ 0 := by
+      cases h : b₀ with
+      | none => exact le_rfl
+      | some x => exact (hb₀ x h).le
+    have hi := end_indices n t b₀ c₀ h₀ hb₀ hs
+    have hh := (reads_range_of_indices (r := ⟨max (t + (n : Int)) 0, max (b₀.getD 0 + (n : Int)) 0, 1⟩) (by decide : (0 : Int) < 1) hi hpos).2
+    refine ⟨fun q => ?_, fun h => (not_le.mpr h₀ h).elim⟩
+    exact (exists_congr (fun p => hh p q)).trans (end_range_image n h₀ hb' q)
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
