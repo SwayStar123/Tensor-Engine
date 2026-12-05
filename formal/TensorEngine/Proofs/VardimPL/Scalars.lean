@@ -54,57 +54,11 @@ theorem setScalars_bias {c : Fin r → ℝ} {R : ℝ} (hc : ‖c‖ ≤ R) : ∀
 /-! ### Agreement of the clipped and original executions -/
 
 variable (S) in
-/-- While the original reads before `j` lie in `[-U, U]`, the clipped program executes every instruction up to `j`
-    and its moment exactly as the original. -/
-theorem clipped_agree {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) (W : WIdx S N → ℝ) : ∀ k : ℕ,
-    (∀ j, j + 1 < k → |outMoment S N W j| ≤ U ∧ ∀ i, |outVec S N W j i| ≤ U) →
-      execute (S.clipped U) N W k = execute S N W k ∧
-        ∀ b < k, outMoment (S.clipped U) N W b = outMoment S N W b := by
-  intro k
-  induction k with
-  | zero => exact fun _ => ⟨rfl, fun b hb => absurd hb (Nat.not_lt_zero b)⟩
-  | succ k ih =>
-    intro hb
-    obtain ⟨he, hm⟩ := ih fun j hj => hb j (by omega)
-    have hμ : (fun b : Fin k => clip U (outMoment (S.clipped U) N W b)) = fun b : Fin k => outMoment S N W b := by
-      funext b
-      rw [hm b b.isLt]
-      exact clip_of_abs_le (hb b (by omega)).1
-    have hh (a : C) (i : ℕ) :
-        (fun j => clip U (history (S.clipped U) a (execute (S.clipped U) N W k) i j)) =
-          history S a (execute S N W k) i := by
-      rw [he]
-      funext j
-      refine clip_of_abs_le (x := history S a (execute S N W k) i j) ?_
-      -- Off-class reads and coordinates beyond the output width both read zero.
-      unfold history
-      split_ifs
-      · rw [execute_eq_outVec S (N := N) W j]
-        unfold Programs.eg
-        split_ifs with hi
-        · exact (hb j (by omega)).2 ⟨i, hi⟩
-        · simpa only [abs_zero] using hU
-      · simpa only [abs_zero] using hU
-    have hx : input (S.clipped U) N (execute (S.clipped U) N W k) = input S N (execute S N W k) := by
-      funext i
-      rw [input_execute (S.clipped U) N W k i, input_execute S N W k i]
-      exact congrArg₂ (fun μ u => S.σ k * S.φ k μ u) hμ (hh (S.inputClass k) i)
-    have hk : outMoment (S.clipped U) N W k = outMoment S N W k := by
-      rw [outMoment_eq (S.clipped U) N W k, outMoment_eq S N W k]
-      apply congrArg (fun z : ℝ => z / N (S.momentClass k))
-      exact Finset.sum_congr rfl fun i _ => congrArg₂ (S.ψ k) hμ (hh (S.momentClass k) i)
-    refine ⟨congrArg₂ (Fin.snoc (α := fun _ : Fin (k + 1) => ℕ → ℝ)) he (congrArg (applyOp S N W k) hx),
-      fun b hb' => ?_⟩
-    rcases Nat.lt_succ_iff_lt_or_eq.1 hb' with hb' | rfl
-    · exact hm b hb'
-    · exact hk
-
-variable (S) in
 /-- While the original reads before `j` lie in `[-U, U]`, the clipped program's `j`-th read is the original's. -/
 theorem clipped_read_eq {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) (W : WIdx S N → ℝ) {j : ℕ}
     (hb : ∀ a < j, |outMoment S N W a| ≤ U ∧ ∀ i, |outVec S N W a i| ≤ U) :
     outMoment (S.clipped U) N W j = outMoment S N W j ∧ outVec (S.clipped U) N W j = outVec S N W j := by
-  obtain ⟨he, hm⟩ := clipped_agree S hU W (j + 1) fun a ha => hb a (by omega)
+  obtain ⟨he, hm⟩ := ProgramsModes.clipped_agree S hU W (j + 1) fun a ha => hb a (by omega)
   refine ⟨hm j (Nat.lt_succ_self j), ?_⟩
   have e1 := execute_at (S.clipped U) N W (Fin.last j)
   have e2 := execute_at S N W (Fin.last j)

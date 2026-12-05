@@ -38,39 +38,6 @@ open Programs.NoRank (gridPt exists_gridPt norm_gridPt_le grid_card_le)
 
 variable {C : Type} [DecidableEq C] {r : ℕ} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
 
-omit [DecidableEq C] in
-open ProbabilityTheory Metric in
-/-- P68 (27) at order `2k`: seeds `ε`-separated from a half-mass set have mass `≤ (k + √2)^{2k} / ε^{2k}`. -/
-theorem measureReal_le_of_separated {N : C → ℕ} {A B : Set (WIdx S N → ℝ)} (k : ℕ) {ε : ℝ} (hε : 0 < ε)
-    (hA : 1 / 2 ≤ (law S N).real A) (hsep : ∀ V ∈ B, ∀ W ∈ A, ε ≤ Real.sqrt (∑ i, (V i - W i) ^ 2)) :
-    (law S N).real B ≤ (k + Real.sqrt 2) ^ (2 * k) / ε ^ (2 * k) := by
-  let e := MeasurableEquiv.toLp 2 (WIdx S N → ℝ)
-  let A' := e.symm ⁻¹' A
-  have hmap (s : Set (EuclideanSpace ℝ (WIdx S N))) :
-      (stdGaussian _).real s = (law S N).real (e ⁻¹' s) := by
-    rw [← map_law_toLp S (N := N)]
-    exact congrArg ENNReal.toReal (e.map_apply (μ := law S N) s)
-  have hpre : e ⁻¹' A' = A := by
-    ext W
-    change e.symm (e W) ∈ A ↔ W ∈ A
-    rw [e.symm_apply_apply]
-  have hA' : 1 / 2 ≤ (stdGaussian _).real A' := by simpa only [hmap, hpre] using hA
-  have hne : A'.Nonempty := Set.nonempty_iff_ne_empty.2 fun h0 => by
-    rw [h0, measureReal_empty] at hA'
-    norm_num at hA'
-  let F := {y : EuclideanSpace ℝ (WIdx S N) | ε ≤ infDist y A'}
-  have hsub : B ⊆ e ⁻¹' F := by
-    intro V hV
-    apply (le_infDist hne).2
-    intro y hy
-    simpa only [e, EuclideanSpace.dist_eq, MeasurableEquiv.toLp_apply,
-      MeasurableEquiv.toLp_symm_apply, PiLp.toLp_apply, Real.dist_eq, sq_abs] using
-      hsep V hV (e.symm y) hy
-  calc
-    (law S N).real B ≤ (law S N).real (e ⁻¹' F) := measureReal_mono hsub
-    _ = (stdGaussian _).real F := (hmap F).symm
-    _ ≤ _ := ProgramsAS.measureReal_le_infDist_le hA' k hε
-
 variable (S) in
 /-- With continuous maps, a class average of a continuous test is measurable in the seed. -/
 theorem measurable_classAvg {N : C → ℕ}
@@ -118,7 +85,6 @@ theorem boundedReads_compl_case {J : ℕ} {B R₀ : ℝ} (q : ℕ) :
   let Y (W : WIdx z.spec z.width → ℝ) := ∑ k, X k W
   have hx (k : Fin T) (W : WIdx z.spec z.width → ℝ) : 0 ≤ X k W :=
     add_nonneg (pow_nonneg (abs_nonneg _) _) (empMoment_nonneg z.width W k q)
-  have hy (W : WIdx z.spec z.width → ℝ) : 0 ≤ Y W := sum_nonneg fun k _ => hx k W
   have hXm (k : Fin T) : Measurable (X k) :=
     ((continuous_outMoment_of z.width hφ hψ k.isLt).abs.pow q).measurable.add
       (measurable_empMoment_of z.width hφ hψ k.isLt q)
@@ -130,33 +96,11 @@ theorem boundedReads_compl_case {J : ℕ} {B R₀ : ℝ} (q : ℕ) :
           (fun W => pow_nonneg (abs_nonneg _) q) (fun W => empMoment_nonneg z.width W k q) (abs_nonneg _)
           (abs_nonneg _) ((hM z k k.isLt q).2.trans (ENNReal.ofReal_le_ofReal (le_abs_self _)))
           ((hM z k k.isLt q).1.trans (ENNReal.ofReal_le_ofReal (le_abs_self _)))
-  have hB := z.balanced
-  have hwidth : 1 ≤ R₀ * z.floor := one_le_mul_of_one_le_of_one_le hB.R_one_le hB.one_le
-  have hw0 : 0 ≤ R₀ * z.floor := zero_le_one.trans hwidth
-  -- A failed read contributes its full power after multiplying by the width bound.
+  have hw0 : 0 ≤ R₀ * z.floor :=
+    zero_le_one.trans (one_le_mul_of_one_le_of_one_le z.balanced.R_one_le z.balanced.one_le)
   have hsub : (boundedReads z.spec T z.width U)ᶜ ⊆
-      {W | ENNReal.ofReal (U ^ q) ≤ ENNReal.ofReal (R₀ * z.floor * Y W)} := by
-    intro W hW
-    by_contra hnW
-    have hsmall : R₀ * z.floor * Y W < U ^ q := by
-      by_contra h
-      exact hnW (ENNReal.ofReal_le_ofReal (le_of_not_gt h))
-    apply hW
-    intro k
-    have hk : X k W ≤ Y W := single_le_sum (fun j _ => hx j W) (mem_univ k)
-    have bound (x : ℝ) (h : |x| ^ q ≤ R₀ * z.floor * Y W) : |x| ≤ U := by
-      by_contra! hgt
-      exact (not_lt_of_ge (pow_le_pow_left₀ hU.le hgt.le q)) (h.trans_lt hsmall)
-    refine ⟨bound _ (((le_add_of_nonneg_right (empMoment_nonneg z.width W k q)).trans hk).trans
-      (le_mul_of_one_le_left (hy W) hwidth)), fun i => bound _ ?_⟩
-    calc
-      |outVec z.spec z.width W k i| ^ q ≤ ∑ j, |outVec z.spec z.width W k j| ^ q :=
-        single_le_sum (f := fun j : Fin (z.width (z.spec.outputClass k)) => |outVec z.spec z.width W k j| ^ q)
-          (fun j _ => pow_nonneg (abs_nonneg _) q) (mem_univ i)
-      _ = (z.width (z.spec.outputClass k) : ℝ) * empMoment z.spec z.width W k q := by
-        rw [empMoment, mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr (hB.pos _).ne')]
-      _ ≤ R₀ * z.floor * Y W := mul_le_mul (hB.upper _)
-        ((le_add_of_nonneg_left (pow_nonneg (abs_nonneg _) q)).trans hk) (empMoment_nonneg z.width W k q) hw0
+      {W | ENNReal.ofReal (U ^ q) ≤ ENNReal.ofReal (R₀ * z.floor * Y W)} := fun W hW =>
+    ENNReal.ofReal_le_ofReal (ProgramsModes.boundedReads_compl_subset z.balanced hU q hW)
   have hq : 0 < U ^ q := pow_pos hU q
   refine (measure_mono hsub).trans ((meas_ge_le_lintegral_div (hYm.const_mul _).ennreal_ofReal.aemeasurable
     (ENNReal.ofReal_pos.2 hq).ne' ENNReal.ofReal_ne_top).trans ?_)
@@ -196,7 +140,7 @@ theorem concentration_of_typical {N : C → ℕ} {X : (WIdx S N → ℝ) → ℝ
       linarith [abs_sub_abs_le_abs_sub (X V) (X W)]
     exact hgap.trans (hlip V hV.1 W hW.1)
   rw [← ofReal_measureReal]
-  exact ENNReal.ofReal_le_ofReal (measureReal_le_of_separated k (div_pos hε hΛ) hA hsep)
+  exact ENNReal.ofReal_le_ofReal (ProgramsModes.measureReal_le_of_separated_seeds k (div_pos hε hΛ) hA hsep)
 
 /-- Reads of `S_{c'}` within `U / 2` and a register gap below `U / 2` after the clipped growth make the class average
     at `c` its `U`-clipped one. -/
