@@ -1,5 +1,107 @@
 # ReadsPull soundness blockers
 
+## Follow-up on 8a936b727
+
+No further executable Core or model changes in this worker's follow-up.
+`pullAt_length` and `seedEventually_sound` are proved. The two pull-soundness
+statements still have counterexamples with the merged guards.
+
+### Positive-start slice keeps an upper bound in output coordinates
+
+Use floors constant 1 and a shape with `ρ := fun _ => 3`,
+`E e := (e.eval ρ).getD 0`. Use the single input
+`⟨{rel := .slice (.lit 1) .none .none}, .none, some (.const 3), []⟩`,
+`outSpan := .none`, `yDims := []`, `ns = [3]`, and `nOut = 2`.
+The dependence is exactly the literal slice,
+`D o e := o.1 < 2 ∧ e.1 = o.1 + 1`.
+
+Use `out := Reads.ofFlat {ALL with may := some [0], missing := [1],
+anyRead := false}` and `Eout := {o | o.1 = 0}`. Its only certain and
+possible position is 0, and all points there are read. Input floor 3
+and both spans agree with the shape. The positive-start fast path sees
+`must = none` and no exact extent. It shifts `missing` to `[0,2]`
+but leaves `may = some [0]`. The pulled set reads position 1, which
+the reported `may` excludes. This happens for `pullAt false` and
+`pullEventually`; the latter returns no thresholds. Checked in Lean
+without using the soundness statements.
+
+**Local Core fix:** In both fast-path branches returning
+`{out with missing := ...}`, also set `may := out.may.map moved`,
+using the same map as the listed-`must` branch (positive anchors shift
+by `k`, negative anchors stay unchanged). Clearing `may` to `none`
+would be a more conservative fix.
+
+### The new void guard drops a valid read on an untracked dim
+
+Use floors constant 1, `ρ := fun _ => 1`,
+`E e := (e.eval ρ).getD 0`, input
+`⟨{rel := .identity}, .none, some (.const 1), []⟩`, `outSpan := .none`,
+`yDims := []`, `ns = [1]`, `nOut = 1`,
+and `D o e := o.1 = 0 ∧ e.1 = 0`.
+Use `out := Reads.ofFlat {ALL with features := [("z", [(1,2)])]}` and
+`Eout := {o | o.1 = 0 ∧ 1 ≤ o.2 "z" ∧ o.2 "z" < 2}`.
+`Flat.InBox` checks the listed interval, but since `"z" ∉ yDims` it
+does not impose the unit interval. The output covers this nonempty
+product. `Flat.void` returns true anyway and both transfers return NONE.
+The entry at input position 0 with all coordinates zero is read, e.g.
+for the output with all coordinates one. Checked in Lean without using
+the soundness statements.
+
+**Local Core fix:** Make the `pullFlat` void check depend on `yDims`:
+a feature interval can be discarded unconditionally if `hi ≤ lo`, and
+for `d ∈ yDims` also if `hi ≤ 0` or `1 ≤ lo`. Keep the unread test.
+Alternatively, return TOP rather than NONE for a box that is only
+identified as void by the unit-interval test.
+
+The same issue still refutes `join_sound`: use `dims = []`, `n = 1`,
+`a = out` and `Ea = Eout` from this example, with
+`b := Reads.ofFlat {TOP with features := [("z", [(0,1)])]}` and
+`Eb := ∅`. Filtering drops `a` and returns `b`, whose upper bound
+excludes the actual reads of `a`. Since `join` does not know `dims`,
+do not drop non-unread blocks merely on the unit-interval test. A
+conservative fix is TOP in that ambiguous case, keeping NONE or
+dropping the block only when certainly empty for all dim lists.
+
+### A feature and a passed dim can depend on the same output coordinate
+
+Use `ns = [1]`, `nOut = 1`, both spans `.none`, input floor
+`some (.const 1)`, and the same shape and floors as the void example.
+Input dims are `["x","d"]`, output dims are `["d"]`, and the map is
+`{rel := .identity, passes := true, features := [⟨"take", "d", "x", 0, 1⟩]}`.
+Use output ALL for `Eout := {o | o.1 = 0 ∧ 0 ≤ o.2 "d" ∧ o.2 "d" < 1}`.
+Choose the exact permitted dependence: both positions are 0, both input
+coordinates lie in `[0,1)`, and the two input coordinates equal the
+output's `"d"` coordinate. The single feature is well formed, and
+`Map.Shared` includes `"d"` as it is not a feature input key.
+
+The transfer lists the whole unit interval for `"x"` and leaves
+`"d"` unrestricted, with position 0 certain. Its box includes
+`y "x" = 0`, `y "d" = 1/2`, which is not read. This uses a canonical
+output box and only valid feature bounds.
+
+**Local Core fix:** If an active feature's output dim also passes
+through (`Map.Shared`), preserve the upper bound but clear `must` and
+`anyRead`. A product box cannot in general express these read constraints.
+
+### An active feature projects parts outside the output dim's domain
+
+Use the same shape, floors, spans and extents as the previous example.
+Input dims are `["x"]`, output dims `["d"]`; use identity with feature
+`⟨"take", "d", "x", 0, 1/2⟩` and `passes = false`. Use
+`out := Reads.ofFlat {ALL with features := [("d", [(0,2)])]}` for
+`Eout := {o | o.1 = 0 ∧ 0 ≤ o.2 "d" ∧ o.2 "d" < 1}`.
+The exact allowed dependence has both positions 0 and
+`e.2 "x" = o.2 "d" / 2`, with valid input points.
+The reported input feature is `("x", [(0,1)])` and position 0 is certain.
+But the point with `x = 3/4` is not read.
+
+**Local Core fix:** Clip the output parts of each active feature to
+`[0,1)` before transforming them. The output dimension is tracked by
+definition of an active feature. The void guard alone only rejects
+intervals *disjoint* from the domain, not those crossing its boundary.
+
+## Historical counterexamples (before 8a936b727)
+
 No changes to executable Core or the semantic definitions. The statements of
 `pullAt_sound` and `pullEventually_sound` are false as written. Neither the prefix nor the table counterexample below depends on the count
 theorems or joins.
