@@ -265,13 +265,13 @@ def _translation(derived: Scale, lr: Scale) -> Mono | None:
 
 def _claim_counts(claim, inputs, counts) -> tuple[str, Mono, tuple[Count, ...]]:
     """A count claim read at ``inputs`` as (its name, its reading: per axis its terms' largest exponent, its
-    arguments), each argument's base and dim the op's ``counts``' (`BaseCount`: a bound's base only where it is the
-    count itself)."""
+    arguments), each argument's base and dim the op's ``counts``' (`BaseCount`; a bound, a cap on the count, gives
+    neither: the count is unknown below it)."""
     args = dict(inputs)
 
     def count(name):
         b = next((b for b in counts if b.reads(name, args[name])), None)
-        exact = b is not None and (not b.bound or b.size == args[name])
+        exact = b is not None and not b.bound
         base = b.base if exact and isinstance(b.base, int) and not isinstance(b.base, bool) else None
         return Count(name, args[name], base, b.dim if exact else None)
     exponents = [sum((args[n] * c for n, c in term), Mono()) for term in claim.terms]

@@ -297,16 +297,34 @@ class Check:
                          math.inf if self.side == LOWER else allowance + raised + slack)
         return low + self.spread[0], high + self.spread[1]
 
+    def acceptance(self, allowance: float) -> tuple[float, float]:
+        """The errors its gate accepts before the margin (`failure`): its band cut by an upper bound's attained floor
+        and a lower bound's ceiling, each at the allowance and its spread."""
+        low, high = self.band(allowance)
+        if self.floor is not None:
+            low = max(low, self.floor - self.engine + self.spread[0] - allowance)
+        if self.ceiling is not None:
+            high = min(high, self.ceiling - self.engine + self.spread[1] + allowance)
+        return low, high
+
     def unfaulted(self) -> tuple[float, float]:
-        """The errors a correct row may hold, noise aside: a deviation's offset, or up to its cap on its side, or up to
-        an upper bound's raising lift (`band`'s), else 0; widened by its ``spread``."""
+        """The true errors the theory lets a correct row hold, noise aside: a deviation's offset, up to its cap on its
+        side, or its whole side if unbounded; a bound's whole open side down to its floor (up to its ceiling) and up to
+        its raising lift and slack on its closed one; else 0; widened by its ``spread``."""
         dev = self.expected
         if dev is not None and dev.offset is not None:
             low = high = dev.offset
         elif dev is not None and dev.cap is not None:
             low, high = (-dev.cap, 0.0) if dev.side == UPPER else (0.0, dev.cap)
+        elif dev is not None:
+            low, high = (-math.inf, 0.0) if dev.side == UPPER else (0.0, math.inf)
+        elif self.side == UPPER:
+            low = -math.inf if self.floor is None else self.floor - self.engine
+            high = max(self.bound.lift or 0, 0) + self.bound.slack
+        elif self.side == LOWER:
+            low, high = -self.bound.slack, math.inf if self.ceiling is None else self.ceiling - self.engine
         else:
-            low, high = 0.0, max(self.bound.lift or 0, 0) if self.side == UPPER and self.bound is not None else 0.0
+            low = high = 0.0
         return low + self.spread[0], high + self.spread[1]
 
     def margin(self, level: float, seeds: int | None = None) -> float:
@@ -388,9 +406,10 @@ class Check:
         low, high = self.band(allowance)
         if self.error < low - margin or self.error > high + margin:
             return str(self)
-        if self.floor is not None and self.measured < self.floor + self.spread[0] - allowance - margin:
+        low, high = self.acceptance(allowance)
+        if self.error < low - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
-        if self.ceiling is not None and self.measured > self.ceiling + self.spread[1] + allowance + margin:
+        if self.error > high + margin:
             return f"{self}: above its ceiling {self.ceiling:+.2f}"
         return None
 
@@ -432,7 +451,6 @@ class Finding:
     unexpected_zero: bool = False
     floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = None
     unresolved = frozenset()
-    spread = (0.0, 0.0)
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
@@ -1120,8 +1138,8 @@ def _executed_rules(rules: Mapping[str, Rule], builds: Builds, at: float, opened
                     transfers: dict[tuple[str, str], dict]) -> dict[str, Rule]:
     """``rules`` as a first step executes them at ``builds``' target over the base build (the measured axis at
     ``at``): a step coefficient `coefficient_interval.render` refuses held at its base value (recorded in ``opened``,
-    as `_held_at_base`), one it renders at its interval's safe end recorded in ``transfers`` by (class, coefficient)
-    and ``at``, with ``builds``."""
+    as `_held_at_base`), every other one as rendered (`Rendered`: an interval's safe end, or a corrected point) recorded
+    in ``transfers`` by (class, coefficient) and ``at``, with ``builds``."""
     ratios = builds.target
     out = {}
     for name, rule in rules.items():
@@ -1137,8 +1155,7 @@ def _executed_rules(rules: Mapping[str, Rule], builds: Builds, at: float, opened
                 opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
                 held[coefficient] = ONE
                 continue
-            if found.stated:
-                transfers.setdefault((name, coefficient), {})[at] = builds, found
+            transfers.setdefault((name, coefficient), {})[at] = builds, found
         kept = tuple(a for a in rule.assumes if a is not DECAY_STEP_STATIONARITY)     # a held decay follows no lr
         out[name] = replace(rule, **held, assumes=kept) if held else rule
     return out
@@ -1147,26 +1164,30 @@ def _executed_rules(rules: Mapping[str, Rule], builds: Builds, at: float, opened
 def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
                      transfers: Mapping[tuple[str, str], Mapping], ratios: Sequence[float], x: np.ndarray,
                      steps: int) -> dict[tuple[str, str], tuple[float, float, tuple[Stated, ...]]]:
-    """Per row a safe-end lr reaches (`_rows_reached`; past step 1, as predicted), its slope's shift range and what it
-    rests on. At each build (``ratios``, fitted at ``x``) the lr executed sits below the one that holds by a log-factor
-    in [lo_i, hi_i] ([-a_i, 0], a_i its interval's log width, `SAFE_END`; at step 1 where a declared P_eff places every
-    build on one side of its sign crossover, `finite_width.placed`, the log-factors to that branch, its count laws' and
-    the limit's, `PLACED`). A row moves by at most that log-factor (an update is at most linear in its lr), its decay
-    row by (1 + the decay's slope in the lr, `Rule.decay_slope`) times it (by the log-factor itself for a decay that
-    follows no lr); so a least-squares slope (weights w_i) shifts within [sum w lo|hi, sum w hi|lo]; past step 1 at
-    leading order. A safe-end eps leaves its rows determined (the undamped side)."""
+    """Per row an lr executed off its rule reaches (`_rows_reached`), its slope's shift range and what it rests on. Its
+    class's update and decay rows read the rule's lr (and decay): they move by the log of executed over rule, exactly.
+    Every other row reads the update's action: it moves by the log of executed over the lr that holds, in its interval
+    (`SAFE_END`) or at the branch a declared P_eff places (`finite_width.placed`, `PLACED`). Past step 1, at leading
+    order. An eps executed off its rule leaves its rows determined (the undamped side)."""
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     shifts: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, tuple[Stated, ...]]] = {}
+
+    def add(row, lo, hi, stated):
+        if lo.any() or hi.any():
+            was = shifts.get(row, (lo, hi, ()))
+            shifts[row] = (np.minimum(was[0], lo), np.maximum(was[1], hi), tuple(dict.fromkeys(was[2] + stated)))
     for (name, coefficient), found in transfers.items():
         if coefficient != "lr":
             continue
-        rule = rules[name]
+        rule, decays = rules[name], transfers.get((name, "weight_decay"), {})
         place = finite_width.placed(d, name, rule.lr, axis, ratios) if steps == 1 else None
-        ends = []
+        action, direct, decay = [], [], []
         for r in ratios:
             builds, rendered = found.get(r, (None, None))
             if rendered is None:
-                ends.append((0.0, 0.0))
+                action.append((0.0, 0.0))
+                direct.append(0.0)
+                decay.append(0.0)
                 continue
             # placed: the branch that holds there and its count variants, or the limit's, which the rows derive at
             at = builds.target
@@ -1174,17 +1195,19 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
                 f.value(at) for f in (*variants(rule, place[0], at, builds), Factor(limit(rule.lr, at)))]
             low, high = (min(values), max(values)) if values else rendered.bounds(at)
             executed = float(rendered.value.value(at))
-            ends.append((math.log(executed / high), math.log(executed / low)))
-        lo, hi = map(np.array, zip(*ends))
+            action.append((math.log(executed / high), math.log(executed / low)))
+            direct.append(math.log(executed / rule.lr.value(at)))
+            wd = decays.get(r, (None, None))[1]
+            decay.append(direct[-1] + (0.0 if wd is None else math.log(wd.value.value(at) / rule.weight_decay.value(at))))
+        lo, hi = map(np.array, zip(*action))
         stated = (SAFE_END,) if place is None else (PLACED, *place[1])
-        follows = DECAY_STEP_STATIONARITY in rule.assumes and rule.decay_slope is not None
         for row in _rows_reached(d, {name: ""}, steps > 1):
-            k = 1 + rule.decay_slope if row[0] == "decay" and follows else 1
-            if k:
-                moved = (k * lo, k * hi) if k > 0 else (k * hi, k * lo)
-                was = shifts.get(row, (*moved, ()))
-                shifts[row] = (np.minimum(was[0], moved[0]), np.maximum(was[1], moved[1]),
-                               tuple(dict.fromkeys(was[2] + stated)))
+            if row == ("update", name):
+                add(row, np.array(direct), np.array(direct), ())
+            elif row == ("decay", name):
+                add(row, np.array(decay), np.array(decay), ())
+            else:
+                add(row, lo, hi, stated if any(found[r][1].stated for r in found) else ())
     up, down = weights.clip(min=0), weights.clip(max=0)
     return {row: (float(up @ lo + down @ hi), float(up @ hi + down @ lo), stated)
             for row, (lo, hi, stated) in shifts.items()}
@@ -1194,7 +1217,8 @@ def _transfer_notes(transfers: Mapping[tuple[str, str], Mapping]) -> Mapping[tup
     """Per (class, coefficient) rendered at its interval's safe end, how it executed at the build farthest from the
     base (`coefficient_interval.why`)."""
     return MappingProxyType({(name, c): transfer_why(found[max(found, key=lambda r: abs(math.log(r)))][1],
-                                                     f"{name}.{c}") for (name, c), found in transfers.items()})
+                                                     f"{name}.{c}") for (name, c), found in transfers.items()
+                             if any(rendered.stated for _, rendered in found.values())})
 
 
 def _opened_rows(d: Derivation, opened: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], str]:
@@ -1451,7 +1475,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     # per measured step, the floored divisors' evidence (`_evidence`: off, below, unread) and its class probes'
     evidence = {s: (set(), set(), set()) for s in steps}
     class_off: dict[int, dict[tuple[str, str], set[str]]] = {s: {} for s in steps}
-    transfers: dict[tuple[str, str], dict] = {}     # the step coefficients executed at a safe end (`_executed_rules`)
+    transfers: dict[tuple[str, str], dict] = {}     # the step coefficients as rendered (`_executed_rules`)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -3039,7 +3063,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_held_at_base`)
-    transfers: dict[tuple[str, str], dict] = {}     # (class, coefficient) -> its safe ends by ratio (`_executed_rules`)
+    transfers: dict[tuple[str, str], dict] = {}     # (class, coefficient) -> its renders by ratio (`_executed_rules`)
     executing: dict[float, dict] = {}       # per ratio, the rules its first steps execute (`_executed_rules`)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}

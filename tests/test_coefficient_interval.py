@@ -5,15 +5,19 @@ from fractions import Fraction
 from functools import cache
 
 import pytest
+import torch
+from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_model
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, SAFE_END
 from tensor_engine.coefficient_interval import Builds, Count, CountLaw, Factor, render
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import AxisRatios, Mono
+from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.test_frontend_moe import TOKENS, _MoE
 
 BASE = {"width": 1, "experts": 1, "granularity": 1}
 
@@ -157,3 +161,47 @@ def test_a_routed_members_interval_reads_the_sizes_its_shape_executes(monkeypatc
         monkeypatch.setattr(torch_model, "bridge_param_groups", lambda *args, **kwargs: passed.update(kwargs))
         groups(GraphModel(d.graph, d, rules, shape), 1.0, 1e-8, ADAM, base_betas=(0.9, 0.95))
         assert passed["sizes"] == shape.executed(d.graph), groups
+
+
+def test_a_use_cap_is_no_effective_count():
+    """Regression: W_up's 32 hard uses per step only cap its effective positions P_eff, which may be 1. From 2 of 4 to
+    2 of 8 members, the coherent lr moves by sqrt(35/66) at P_eff = 32 and by 1 at P_eff = 1: the interval spans both
+    (the cap was read as P_eff, a point at sqrt(35/66))."""
+    graph = moe_block()
+    for op in graph.ops:
+        if op.param is not None and op.param.name == "W_up":
+            graph.base_uses[op.output.name] = 32
+    rule = parameterize(derive_for(graph, ADAM), ADAM)["W_up"]
+    ratios = {**BASE, "experts": Fraction(2)}
+    low, high = render(rule, "lr", ratios, "W_up.lr").bounds(ratios)
+    assert low <= math.sqrt(35 / 66) < 1 <= high, (low, high)
+
+
+class _Diverging(_MoE):
+    """A top-k MoE whose k = ceil(2 g) of N = ceil(4 g) members shares its traced dim with a side MLP's width floor(2 g):
+    the two agree at every probe (g = 1, 2) and part at g = 6/5 (k 3, width 2)."""
+
+    def __init__(self, width=8, granularity=1):
+        super().__init__(width, members=math.ceil(4 * granularity), k=math.ceil(2 * granularity), gated=False)
+        self.side = nn.Linear(width, int(2 * granularity), bias=False)
+        self.back = nn.Linear(int(2 * granularity), width, bias=False)
+
+    def forward(self, tokens):
+        return super().forward(tokens) + self.head(self.back(torch.relu(self.side(self.embed(tokens)))))
+
+
+def test_a_traced_route_counts_are_the_k_and_n_it_executes():
+    """Regression: at g = 6/5 the route executes 3 of 5 members while the side width sharing k's dim is built at 2: the
+    builds read k = 3 (they read the stored 2), so the experts' coherent lr may rise by up to (3/5 / (2/4))^1/2 =
+    (6/5)^1/2, the interval's high end (it capped the factor at 1)."""
+    traced = trace(_Diverging, TOKENS, None, {"tokens": "BT"}, axes={"width": (8, 16), "granularity": (1, 2)})
+    (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
+    top, members = routed.attrs["top_dim"].name, routed.inputs[0].dims[0].name
+    assert traced.graph.params["side.weight"].shape[0].name == top        # the shared dim
+    scale = {"width": 8, "granularity": 1.2}
+    builds = traced.builds(_Diverging(**scale), scale, traced.bases)
+    assert (builds.target_sizes[top], builds.target_sizes[members]) == ({3}, {5})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    for name in ("up", "down"):
+        low, high = render(rules[name], "lr", builds.target, name, builds=builds).bounds(builds.target)
+        assert (low, high) == pytest.approx((1.0, math.sqrt(6 / 5)), rel=1e-12), name

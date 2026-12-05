@@ -76,15 +76,20 @@ def _outcome(check, level: float) -> Outcome:
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
+def cleared(sits: tuple[float, float], accepts: tuple[float, float], move: float) -> bool:
+    """Whether ``move`` takes every true error a correct row may hold (``sits``, `Check.unfaulted`) out of what its gate
+    accepts (``accepts``, `Check.acceptance`) by `DEPARTURE`, what the powered gate fails at `POWER`."""
+    past = sits[0] + move - accepts[1] if move > 0 else accepts[0] - sits[1] - move
+    return past >= DEPARTURE - SLOPE_ROUNDING
+
+
 def identified(check, moved: Mapping[int, float | None]) -> set[str]:
     """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
     by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where that
-    move takes every error a correct row may hold (`Check.unfaulted`) past its gate band at the allowance
-    (`Check.band`: open on an open side) by `DEPARTURE`, what the powered gate fails at `POWER`."""
-    low, high = check.band(SMALL_SIZES)
-    sits = check.unfaulted()
-    return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items() if move is not None
-            and (sits[0] + move - high if move > 0 else low - sits[1] - move) >= DEPARTURE - SLOPE_ROUNDING}
+    move is `cleared` from every error a correct row may hold against its gate at the allowance."""
+    sits, accepts = check.unfaulted(), check.acceptance(SMALL_SIZES)
+    return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
+            if move is not None and cleared(sits, accepts, move)}
 
 
 class _Shifts:

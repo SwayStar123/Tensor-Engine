@@ -27,7 +27,8 @@ from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.codegen import generate
-from tensor_engine.coefficient_interval import Builds
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
+from tensor_engine.coefficient_interval import Builds, Count, CountLaw
 from tensor_engine.parameterization import COEFFICIENTS, coefficient_premises, format_table
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_model import param_groups as graph_param_groups
@@ -396,35 +397,41 @@ def _mlp_cells(planted=None, coefficient=None, exponent=0, optimizer=ADAM):
 def test_a_side_counts_only_where_the_declared_alternative_separates():
     """A derived slope max(p, -3/16) at p = 0: the coefficient `ALTERNATIVE` larger moves it by 1/2, the allowance plus
     the departure; `ALTERNATIVE` smaller moves it by 3/16 only, which no powered gate is shown to fail: one side. An
-    upper bound closes only the larger side."""
-    two_sided, upper = Check("forward", "y", 0.0, 0.0, 0.05, 8), Check("own", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
+    upper bound with no floor lets a correct row sit anywhere below: it closes no side; at its attained floor, gated
+    from below too, it closes both."""
+    two_sided = Check("forward", "y", 0.0, 0.0, 0.05, 8)
+    upper, floored = (Check("own", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""), floor=f) for f in (None, 0.0))
     assert identified(two_sided, {1: ALTERNATIVE, -1: -3 / 16}) == {"larger"}
     assert identified(two_sided, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger", "smaller"}
-    assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger"}
+    assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == set()
+    assert identified(floored, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger", "smaller"}
     # a one-for-one move read off fitted slopes (`engine_slope`) can round just below 1/2, as here or at that rounding
     fitted = engine_slope(Mono.of(width=1.5), "width", (1, 2, 4)) - engine_slope(Mono.of(width=1), "width", (1, 2, 4))
     for move in (fitted, ALTERNATIVE - 1e-12):
         assert identified(two_sided, {1: move, -1: -move}) == {"larger", "smaller"}, move
 
 
-@pytest.mark.parametrize("widened", ["spread", "cap", "lift"])
+@pytest.mark.parametrize("widened", ["point", "spread", "cap", "lift", "upper", "floored"])
 def test_a_credited_side_is_one_the_gate_rejects_wherever_a_correct_row_sits(widened):
-    """Regression: a correct row may sit anywhere in a safe-end spread [-1/2, 0], up to a known miss's cap 1/2 below,
-    or up to a raising lift 1/2 above its upper bound (`Check.unfaulted`). Shifted by `ALTERNATIVE` from its far end it
-    still passes, so neither side is credited there (each was); a side is credited only where the shifted row fails
-    from every end, and the far shift is credited on every closed side."""
+    """Regression: a side is credited only where the gate rejects the moved row from every error a correct row may hold
+    (`Check.unfaulted`): with no floor an upper bound's correct row may sit at -1/2, which a +1/2 fault moves to 0,
+    accepted (it was credited); so may a row within a safe-end spread, a known miss's cap or a raising lift. A
+    credited move fails the gate from every such error; an uncredited one passes from one of them."""
     check = Check("update", "w", -1.0, -1.0, 0.01, 8, **{
-        "spread": {"spread": (-ALTERNATIVE, 0.0)},
+        "point": {}, "spread": {"spread": (-ALTERNATIVE, 0.0)},
         "cap": {"expected": Deviation("update", "w", UPPER, "a known miss", cap=ALTERNATIVE)},
-        "lift": {"bound": Bound(UPPER, "a rank-one first step", lift=Fraction(1, 2))}}[widened])
-    far = 2 * ALTERNATIVE + SMALL_SIZES + DEPARTURE
-    for move in (ALTERNATIVE, -ALTERNATIVE, far, -far):
+        "lift": {"bound": Bound(UPPER, "a rank-one first step", lift=Fraction(1, 2)), "floor": -1.0},
+        "upper": {"bound": Bound(UPPER, "a first step at most its derived size")},
+        "floored": {"bound": Bound(UPPER, "a first step at most its derived size"), "floor": -1.0}}[widened])
+    low, high = check.unfaulted()
+    sits = [max(low, -2 * ALTERNATIVE), high]       # a correct row's errors, the open side's taken far enough
+    for move in (ALTERNATIVE, -ALTERNATIVE):
         credited = identified(check, {1 if move > 0 else -1: move})
-        fails = [replace(check, measured=check.engine + end + move).failure(SMALL_SIZES, ERROR_RATE) is not None
-                 for end in check.unfaulted()]
-        assert (not credited if abs(move) == ALTERNATIVE else bool(credited) == (move > 0 or check.side is None))
-        assert not credited or all(fails), (move, fails)
-        assert credited or abs(move) == far or not all(fails), (move, fails)
+        fails = [replace(check, measured=check.engine + v + move).failure(SMALL_SIZES, ERROR_RATE) is not None
+                 for v in sits]
+        expected = widened in ("point", "floored")
+        assert bool(credited) == expected, (move, credited)
+        assert all(fails) if credited else not all(fails), (move, fails)
 
 
 def test_own_carries_its_leading_uses_bound(monkeypatch):
@@ -831,24 +838,50 @@ def test_a_declared_p_eff_places_the_rows_a_safe_end_lr_reaches_at_its_branch():
 
 
 def test_a_safe_end_lrs_spread_widens_only_the_safe_side():
-    """`_transfer_spread` on a synthetic interval of log-width log(r) / 2 at ratios (1, 2, 4): every row the lr
-    reaches but its decay row shifts by [-0.5, 0] (an eps or decay transfer shifts none), so a slope at the safe end
-    passes and one as far on the unsafe side fails; no P_eff is declared."""
+    """`_transfer_spread` on a synthetic lr and decay executed at 1 within an interval of log-width log(r) / 2 at ratios
+    (1, 2, 4): every row the lr's action reaches shifts by [-0.5, 0] (`SAFE_END`), so a slope at the safe end passes
+    and one as far on the unsafe side fails; its update and decay rows, which read the rule's lr and decay, shift by
+    exactly the executed over the rule's; no P_eff is declared."""
     _, _, d, rules = _narrow()
-    low = Mono()
+    rule, low = rules["down.weight"], Mono()
     rendered = coefficient_interval.Rendered(low, low, Mono.of(width=Fraction(1, 2)), (SAFE_END,), True)
     transfers = {("down.weight", c): {r: (Builds({"width": r, "granularity": 1}), rendered) for r in RATIOS[1:]}
                  for c in coefficient_interval.FIELDS}
-    spread = _transfer_spread(d, rules, "width", transfers, RATIOS, np.log(np.array(RATIOS, dtype=float)), 1)
-    assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys() - {("decay", "down.weight")}
+    x = np.log(np.array(RATIOS, dtype=float))
+    spread = _transfer_spread(d, rules, "width", transfers, RATIOS, x, 1)
+    assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys()
+    for q, read in (("update", (rule.lr,)), ("decay", (rule.lr, rule.weight_decay))):
+        exact = np.polyfit(x, [-sum(math.log(c.value({"width": r, "granularity": 1})) for c in read) for r in RATIOS],
+                           1)[0]
+        assert spread.pop((q, "down.weight")) == (pytest.approx(exact, abs=1e-12),) * 2 + ((),), q
     assert all(s[:2] == pytest.approx((-0.5, 0.0), abs=1e-12) and s[2] == (SAFE_END,) for s in spread.values()), spread
 
-    def check(error, shift=spread["update", "down.weight"][:2]):
-        return Check("update", "down.weight", -1.0, -1.0 + error, 0.01, 8, spread=shift)
+    def check(error, shift=spread["own", "down.weight"][:2]):
+        return Check("own", "down.weight", -1.0, -1.0 + error, 0.01, 8, spread=shift)
     assert check(-0.5).failure(SMALL_SIZES, ERROR_RATE) is None
     assert check(-0.5, (0.0, 0.0)).failure(SMALL_SIZES, ERROR_RATE) is not None
     unsafe = check(0.5)
     assert unsafe.error > unsafe.band(SMALL_SIZES)[1] and unsafe.failure(SMALL_SIZES, ERROR_RATE) is not None
+
+
+def test_an_lr_executed_at_its_corrected_point_passes_its_update_row():
+    """Regression: fc2's lr given a routed count law of known counts (65 positions, 1 of 2 width members: M = 33, 17, 9
+    at widths x1, x2, x4) renders one corrected point per build, sqrt(M / 33) below its rule's (`render`). Its update
+    row reads the rule's lr, so it shifts by exactly that log-factor's slope and a correct execution passes; read
+    unshifted (the point was not recorded, its update row failed) it fails."""
+    traced, d, rules = _mlp()
+    rule = rules["fc2.weight"]
+    counts = (Count("positions", Mono(), 65, None), Count("top", Mono(), 1, None),
+              Count("members", Mono.of(width=1), 2, None))
+    law = CountLaw(rule.lr, Fraction(1, 2), ((ROUTED_EFFECTIVE_POSITIONS.name, Mono(), counts),))
+    moved = {**rules, "fc2.weight": replace(rule, count_laws=(law,))}
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, d, moved, ADAM, seeds=MLP_SEEDS)
+    update = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "fc2.weight"]
+    x = np.log(np.array(result.ratios["width"], dtype=float))
+    shift = np.polyfit(x, [0.5 * math.log((1 + 64 / (2 * r)) / 33) for r in result.ratios["width"]], 1)[0]
+    assert update.spread == pytest.approx((shift, shift), abs=1e-9) and shift < -0.4, update
+    assert update.failure(SMALL_SIZES, result.level) is None, update
+    assert replace(update, spread=(0.0, 0.0)).failure(SMALL_SIZES, result.level) is not None, update
 
 
 def test_strict_param_groups_refuse_what_the_default_renders_at_its_safe_end():
