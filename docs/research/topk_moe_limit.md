@@ -9,8 +9,8 @@ of `docs/papers/moe_mss.md`) unless stated.
   replica (`experiments/models/kimi.py`, sigmoid scores) both have a single `nn.Linear(d, N)` router over the full
   width on a normed stream. Both are normalised top-k with a zero `balance` buffer that no replica updates. The engine
   gives both routers init std n^-1 and Adam lr n^-1 (`tests/golden/propagation_preregistered.json`). The init is held
-  (`HELD_INIT_ISSUE` / `UNCERTIFIED_INIT_ISSUE`), not derived. So the logits are Θ(n^-1/2) at init and the per-step
-  change is Θ(1). This is the readout-like router of μP-for-MoE (`docs/papers/mup_moe.md`, router as an output weight)
+  (`HELD_INIT_ISSUE` / `UNCERTIFIED_INIT_ISSUE`), not derived. So the logits are Θ(n^-1/2) at init. The engine reads
+  the per-step change as Θ(1) (`ROUTER_MAXIMALITY`), but the first step moves them only by Θ(n^-1/2) (item 2). This is the readout-like router of μP-for-MoE (`docs/papers/mup_moe.md`, router as an output weight)
   and of the μP column of MSS Regime I (init std N^-1). It is **not** the "nondegenerate Θ(1) Gaussian logits" case.
 - **Axes.** Along width at fixed N and k, this is Regime I. The experts axis (N grows, k fixed) and the granularity
   axis (N and k grow) are fine-grained regimes. Nothing below covers them.
@@ -28,9 +28,17 @@ of `docs/papers/moe_mss.md`) unless stated.
    The real single-router layer is not in Lean: `block_moe_topk` has a router per block, and `block_moe_shared_router`
    fixes d and leaves d → ∞ open.
 2. **After a step, the coarse limit ties by symmetry.** In a NETSOR⊤ limit, scalars (logits, a 1/n readout) are
-   deterministic given the frozen selection history. Two experts with the same history are exchangeable in the frozen
-   program, so their coarse logits are *equal*. Ties therefore have positive probability: the k selected experts form
-   one class and the never-selected experts another. A tie matters only where the k-th cutoff splits a class.
+   deterministic given the frozen selection history. Two experts with the same history (membership pattern over
+   tokens and steps) are exchangeable in the frozen program, so their coarse logits are *equal*: ties have positive
+   probability. A tie matters only where the k-th cutoff splits a class.
+   - **Every expert ties at step 1.** The router's gradient at init is the readout's fresh readout of the expert
+     outputs, Θ(n^-1/2) (the readout is independent of them). SGD and ε-Adam (fixed ε at the coherent gradient scale)
+     therefore move the logits by Θ(n^-1/2), and the coarse limit ties all N experts at step 1 (B4). A sign step
+     (ε → 0) would move them by a random Θ(1). Consistent with the engine's listed router miss (todo O21: measured
+     n^-0.43 against 0), not yet shown to explain it.
+   - **A class selected alone stays tied.** Exchangeable selected experts with normalised gates have equal r_e, so
+     their coarse router gradient φ'/D (r_e − Σ g r) is 0. With one token, or one subset selected at every token,
+     the coarse limit never moves (MSS: without symmetry breaking the router stays uniform).
    - **Never-selected class.** These rows get no gradient (a zero-state optimizer keeps them at init). The class is
      resolved by fresh Gaussian readouts of the current stream: p34 Theorem 8, "protected unused-block transfer".
      Unverified gpt-pro; the engine states it as `TWO_SCALE_SELECTION`. **Provable** given frozen-program convergence.
@@ -40,10 +48,16 @@ of `docs/papers/moe_mss.md`) unless stated.
      **Open.** The engine states it inside `BOUNDARY_AVOIDANCE`.
 3. **The Θ(1)-logit router is not the μP router at fixed N.** This is heuristic arithmetic. Through a router of init
    std n^-1/2, the stream gradient is n^-1/2 ⟨g, v_e⟩, against μP's n^-1, so once training correlates g with the
-   expert outputs it dominates. Regime I "with nondegenerate logits" therefore has a clean limit only at init, or with
-   width-independent random router biases (MSSP's footnote).
-   - With deterministic coarse limits, the strict-margin hypothesis of p22 Theorem 14 can hold after step 0. Example:
-     one token, with the selected class's coarse logit c_1 ≠ 0.
+   expert outputs it dominates. Regime I "with nondegenerate ranking keys" therefore has a clean limit at init, or with
+   width-independent selection noise per token (noisy top-k with frozen noise; B2/B3). A token-shared noise does not
+   do: it selects one subset everywhere, which then stays tied (item 2). MSS's footnote asks for routing randomness
+   only with a zero router init.
+
+## Targets (`formal/TensorEngine/Proofs/TopKLimit/Statements.lean`)
+
+A1 coarse transfer, A2 two-scale transfer, A3 fresh readouts (probability on `Ops.routeSel`); B1 the init forward
+pass for any router scale; B2/B3 T SGD / Adam steps with per-token selection noise; B4 the step-1 tie; B5 transfer
+under the fluctuation CLT (`MoeFluctuationCLT`, open for T ≥ 1); B6 the step-1 fluctuation field's convergence.
 
 ## Provable with the existing machinery
 

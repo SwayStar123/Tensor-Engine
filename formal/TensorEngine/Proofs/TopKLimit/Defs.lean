@@ -1,7 +1,7 @@
 /- Width limits of top-k mixture-of-experts layers: definitions (`docs/research/topk_moe_limit.md`).
    Selection histories and their recursion, the lexicographic (two-scale) selection, convergence in probability and
    in law over a width-indexed family of probability spaces, and a one-layer MoE with ONE router over the full width
-   (the release models' router; the per-block router of `Blocks.moeTopSpec` is a different layer), executed with
+   (as the release models; the per-block router of `Blocks.moeTopSpec` is a different layer), executed with
    `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -34,10 +34,6 @@ def histUpTo (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) : ℕ → H
 
 /-- The causal history of a selection rule `F` (`F A t b` reads `A` before `t` only). -/
 def histRec (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) : Hist T B N := histUpTo F T
-
-/-- The members selected at some token before step `t` (those whose router rows have had a gradient). -/
-def used (A : Hist T B N) (t : Fin T) : Finset (Fin N) :=
-  Finset.univ.filter fun e => ∃ t' < t, ∃ b, e ∈ A t' b
 
 /-! ### Two-scale selection -/
 
@@ -77,35 +73,49 @@ def gaussField {I : Type*} [Fintype I] (N : ℕ) (R : I → I → ℝ) : Measure
 
 /-! ### A one-layer MoE with a single router over the full width
 
-Weights at width `n`: `U : n × 2` (input layer), `Q : N × n` (router rows), `W e : n × n` (member `e`), `v : n`
-(readout), all entries iid N(0, 1) at init (`moeLaw`). Input `x ∈ ℝ²`. Forward:
-`h = act(Ops.linear 1 U x)`, logits `ψ_e = cR Σ_i Q_ei h_i` (`cR = 1/n`: the release models' router, init std
-n^-1; `cR = 1/√n`: Θ(1) logits), scores `φ(ψ_e)`, member outputs `u_e = act(Ops.linear (1/√n) (W e) h)`, routed
-output `y = Ops.route (φ ∘ ψ) u k true 1 bias` (normalised top-k, optional selection-only bias), readout
-`f = (1/n) Σ_i v_i y_i`. -/
+Weights at width `n`: `U : n × 2` (input layer), `Q : N × n` (router rows), `W e, W2 e : n × n` (member `e`'s input
+and output projections), `v : n` (readout), all entries iid N(0, 1) at init (`moeLaw`). Input `x ∈ ℝ²`. Forward:
+`h = act(Ops.linear 1 U x)`, logits `ψ_e = cR Σ_i Q_ei h_i`, scores `φ(ψ_e)`, member outputs
+`u_e = Ops.linear (1/√n) (W2 e) (act (Ops.linear (1/√n) (W e) h))`, routed output
+`y = Ops.route (φ ∘ ψ) u k true 1 bias` (normalised top-k, optional selection-only bias), readout
+`f = (1/n) Σ_i v_i y_i`. With `cR = 1/n` the router has the release routers' init (std n^-1, logits Θ(n^-1/2));
+`cR = 1/√n` gives Θ(1) logits. Unlike the release MoEs (DeepSeek-V4.1, the Kimi K3 replica) the layer has no shared
+expert, no gated (SwiGLU) member, route scale 1, no norm before the router and no residual stream. -/
 
-/-- The weights (U, Q, W, v). -/
+/-- The weights (U, Q, W, W2, v). -/
 abbrev MoeW (N n : ℕ) :=
-  (Fin n → Fin 2 → ℝ) × (Fin N → Fin n → ℝ) × (Fin N → Fin n → Fin n → ℝ) × (Fin n → ℝ)
+  (Fin n → Fin 2 → ℝ) × (Fin N → Fin n → ℝ) × (Fin N → Fin n → Fin n → ℝ) × (Fin N → Fin n → Fin n → ℝ) ×
+    (Fin n → ℝ)
+
+/-- The input layer `U`. -/
+def wU {n : ℕ} (θ : MoeW N n) : Fin n → Fin 2 → ℝ := θ.1
+/-- The router rows `Q`. -/
+def wQ {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → ℝ := θ.2.1
+/-- The members' input projections `W`. -/
+def wW {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.1
+/-- The members' output projections `W2`. -/
+def wW2 {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.2.1
+/-- The readout `v`. -/
+def wv {n : ℕ} (θ : MoeW N n) : Fin n → ℝ := θ.2.2.2.2
 
 /-- Every entry iid N(0, 1). -/
 def moeLaw (N n : ℕ) : Measure (MoeW N n) :=
-  (Limits.weightLaw n 2).prod
-    ((Limits.weightLaw N n).prod ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n)))
+  (Limits.weightLaw n 2).prod ((Limits.weightLaw N n).prod ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod
+    ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n))))
 
 section Moe
 
 variable (act dact φ dφ : ℝ → ℝ) (k : ℕ) (cR : ℝ) {n : ℕ}
 
 /-- First-layer pre-activation. -/
-def moeH1 (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ := Ops.linear 1 θ.1 x
+def moeH1 (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ := Ops.linear 1 (wU θ) x
 
 /-- The router's input, the stream `h = act(h1)`. -/
 def moeH (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ := fun i => act (moeH1 θ x i)
 
 /-- The router logits `ψ_e = cR Σ_i Q_ei h_i`. -/
 def moeLogit (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin N → ℝ :=
-  fun e => cR * ∑ i, θ.2.1 e i * moeH act θ x i
+  fun e => cR * ∑ i, wQ θ e i * moeH act θ x i
 
 /-- The executed selection: `Ops.routeSel` of the scores `φ(ψ)` with a selection-only bias. -/
 def moeSel (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : Finset (Fin N) :=
@@ -113,10 +123,11 @@ def moeSel (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) :
 
 /-- Member `e`'s hidden pre-activation `Ops.linear (1/√n) (W e) h`. -/
 def moeH2 (θ : MoeW N n) (x : Fin 2 → ℝ) (e : Fin N) : Fin n → ℝ :=
-  Ops.linear (1 / Real.sqrt n) (θ.2.2.1 e) (moeH act θ x)
+  Ops.linear (1 / Real.sqrt n) (wW θ e) (moeH act θ x)
 
-/-- Member `e`'s output `u_e = act(h2_e)`. -/
-def moeU (θ : MoeW N n) (x : Fin 2 → ℝ) (e : Fin N) : Fin n → ℝ := fun i => act (moeH2 act θ x e i)
+/-- Member `e`'s output `u_e = Ops.linear (1/√n) (W2 e) act(h2_e)`. -/
+def moeU (θ : MoeW N n) (x : Fin 2 → ℝ) (e : Fin N) : Fin n → ℝ :=
+  Ops.linear (1 / Real.sqrt n) (wW2 θ e) fun j => act (moeH2 act θ x e j)
 
 /-- The normalised gate of member `e` under the selection `S`: `φ(ψ_e) / Σ_S φ(ψ)` on `S`, 0 off it. -/
 def moeGate (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) (e : Fin N) : ℝ :=
@@ -128,57 +139,64 @@ def moeY (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → �
 
 /-- The readout under the selection `S`. -/
 def moeOut (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) : ℝ :=
-  Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => θ.2.2.2) (moeY act φ cR S θ x) 0
+  Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => wv θ) (moeY act φ cR S θ x) 0
+
+/-- The executed routed output `Ops.route`. -/
+def moeRouteExec (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ :=
+  Ops.route (fun e => φ (moeLogit act cR θ x e)) (moeU act θ x) k true 1 bias
 
 /-- The executed output: the readout of `Ops.route`. -/
 def moeOutExec (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : ℝ :=
-  Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => θ.2.2.2)
-    (Ops.route (fun e => φ (moeLogit act cR θ x e)) (moeU act θ x) k true 1 bias) 0
+  Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => wv θ) (moeRouteExec act φ k cR bias θ x) 0
 
 /-! Backward pass with the selection `S` held and loss derivative `χ = ℓ'(f)`. With
 `r_e = (1/n) Σ_i v_i u_ei`, `D = Σ_S φ(ψ)` and `g` the gates: ∂f/∂ψ_e = φ'(ψ_e)/D (r_e − Σ_S g r) on `S`, 0 off it;
-∂L/∂v_i = χ y_i / n; ∂L/∂h2_ei = δ2_ei / n with δ2_ei = χ g_e v_i act'(h2_ei); ∂L/∂W_eij = δ2_ei h_j / (n √n);
-∂L/∂Q_ei = χ ∂f/∂ψ_e cR h_i; ∂L/∂h_j = δh_j / n with δh = Σ_e (n cR χ ∂f/∂ψ_e Q_e + Ops.linearT (1/√n) (W e) δ2_e);
+∂L/∂v_i = χ y_i / n; ∂L/∂W2_eij = χ g_e v_i act(h2_ej) / (n √n); ∂L/∂h2_ej = δ2_ej / n with
+δ2_e = Ops.linearT (1/√n) (W2 e) (χ g_e v) ⊙ act'(h2_e); ∂L/∂W_eij = δ2_ei h_j / (n √n); ∂L/∂Q_ei = χ ∂f/∂ψ_e cR h_i;
+∂L/∂h_j = δh_j / n with δh = Σ_e (n cR χ ∂f/∂ψ_e Q_e + Ops.linearT (1/√n) (W e) δ2_e);
 ∂L/∂U_jl = δh_j act'(h1_j) x_l / n. -/
 
 /-- `∂f/∂ψ_e` with the selection held. -/
 def moeDLogit (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) (e : Fin N) : ℝ :=
-  let r := fun e' => (1 / (n : ℝ)) * ∑ i, θ.2.2.2 i * moeU act θ x e' i
+  let r := fun e' => (1 / (n : ℝ)) * ∑ i, wv θ i * moeU act θ x e' i
   if e ∈ S then
     dφ (moeLogit act cR θ x e) / (∑ e' ∈ S, φ (moeLogit act cR θ x e'))
       * (r e - ∑ e' ∈ S, moeGate act φ cR S θ x e' * r e')
   else 0
 
-/-- `δ2_e`, n times the gradient at member `e`'s pre-activation. -/
+/-- `δ2_e`, n times the gradient at member `e`'s hidden pre-activation. -/
 def moeDelta2 (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) (χ : ℝ) (e : Fin N) : Fin n → ℝ :=
-  fun i => χ * moeGate act φ cR S θ x e * θ.2.2.2 i * dact (moeH2 act θ x e i)
+  fun j => Ops.linearT (1 / Real.sqrt n) (wW2 θ e) (fun i => χ * moeGate act φ cR S θ x e * wv θ i) j
+    * dact (moeH2 act θ x e j)
 
 /-- `δh`, n times the gradient at the stream. -/
 def moeDeltaH (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) (χ : ℝ) : Fin n → ℝ :=
-  fun j => ∑ e, (n * cR * χ * moeDLogit act φ dφ cR S θ x e * θ.2.1 e j
-    + Ops.linearT (1 / Real.sqrt n) (θ.2.2.1 e) (moeDelta2 act dact φ cR S θ x χ e) j)
+  fun j => ∑ e, (n * cR * χ * moeDLogit act φ dφ cR S θ x e * wQ θ e j
+    + Ops.linearT (1 / Real.sqrt n) (wW θ e) (moeDelta2 act dact φ cR S θ x χ e) j)
 
-/-- The gradient of the loss at one token, as weights (U, Q, W, v). -/
+/-- The gradient of the loss at one token, as weights (U, Q, W, W2, v). -/
 def moeGrad (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) (χ : ℝ) : MoeW N n :=
   (fun j l => moeDeltaH act dact φ dφ cR S θ x χ j * dact (moeH1 θ x j) * x l / n,
    fun e i => χ * moeDLogit act φ dφ cR S θ x e * cR * moeH act θ x i,
    fun e i j => moeDelta2 act dact φ cR S θ x χ e i * moeH act θ x j / (n * Real.sqrt n),
+   fun e i j => χ * moeGate act φ cR S θ x e * wv θ i * act (moeH2 act θ x e j) / (n * Real.sqrt n),
    fun i => χ * moeY act φ cR S θ x i / n)
 
 /-- The batch gradient over tokens `xs` with selections `sel` and per-token loss derivatives `dl`. -/
 def moeBatchGrad (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (sel : Fin B → Finset (Fin N))
     (θ : MoeW N n) : MoeW N n :=
   let g := fun b => moeGrad act dact φ dφ cR (sel b) θ (xs b) (dl b (moeOut act φ cR (sel b) θ (xs b)))
-  (fun j l => ∑ b, (g b).1 j l, fun e i => ∑ b, (g b).2.1 e i, fun e i j => ∑ b, (g b).2.2.1 e i j,
-   fun i => ∑ b, (g b).2.2.2 i)
+  (fun j l => ∑ b, wU (g b) j l, fun e i => ∑ b, wQ (g b) e i, fun e i j => ∑ b, wW (g b) e i j,
+   fun e i j => ∑ b, wW2 (g b) e i j, fun i => ∑ b, wv (g b) i)
 
-/-- One SGD step, learning rate `η n` on every weight (the μP rates of this layer: each step moves the logits,
-    member outputs, stream and readout by Θ(1)). -/
+/-- One SGD step, learning rate `η n` on every weight: a gradient aligned with the weights' inputs moves the
+    logits, member outputs, stream and readout by Θ(1) (the router's first step is Θ(n^-1/2): B4). -/
 def moeSgdStep (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (sel : Fin B → Finset (Fin N))
     (θ : MoeW N n) : MoeW N n :=
   let g := moeBatchGrad act dact φ dφ cR dl xs sel θ
-  (fun j l => θ.1 j l - η * n * g.1 j l, fun e i => θ.2.1 e i - η * n * g.2.1 e i,
-   fun e i j => θ.2.2.1 e i j - η * n * g.2.2.1 e i j, fun i => θ.2.2.2 i - η * n * g.2.2.2 i)
+  (fun j l => wU θ j l - η * n * wU g j l, fun e i => wQ θ e i - η * n * wQ g e i,
+   fun e i j => wW θ e i j - η * n * wW g e i j, fun e i j => wW2 θ e i j - η * n * wW2 g e i j,
+   fun i => wv θ i - η * n * wv g i)
 
 /-- SGD along a frozen selection history `A` (step `t` uses `A t`). -/
 def moeSgdFrozen (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (A : Hist (T + 1) B N)
@@ -187,22 +205,25 @@ def moeSgdFrozen (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 �
   | t + 1 => moeSgdStep act dact φ dφ cR η dl xs
       (fun b => if h : t < T + 1 then A ⟨t, h⟩ b else ∅) (moeSgdFrozen η dl xs A θ t)
 
-/-- The executed SGD run: every step routes by the executed selection of its current weights. -/
-def moeSgdRun (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Option (Fin N → ℝ))
+/-- The executed SGD run: every step routes by the executed selection of its current weights, with a per-token
+    selection-only bias. -/
+def moeSgdRun (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Fin B → Option (Fin N → ℝ))
     (θ : MoeW N n) : ℕ → MoeW N n
   | 0 => θ
   | t + 1 =>
       let θt := moeSgdRun η dl xs bias θ t
-      moeSgdStep act dact φ dφ cR η dl xs (fun b => moeSel act φ k cR bias θt (xs b)) θt
+      moeSgdStep act dact φ dφ cR η dl xs (fun b => moeSel act φ k cR (bias b) θt (xs b)) θt
 
 /-- The executed selection history of the SGD run over steps `0..T`. -/
-def moeSgdHist (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Option (Fin N → ℝ))
+def moeSgdHist (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Fin B → Option (Fin N → ℝ))
     (θ : MoeW N n) : Hist (T + 1) B N :=
-  fun t b => moeSel act φ k cR bias (moeSgdRun act dact φ dφ k cR η dl xs bias θ t) (xs b)
+  fun t b => moeSel act φ k cR (bias b) (moeSgdRun act dact φ dφ k cR η dl xs bias θ t) (xs b)
 
 /-! Adam (torch's, with bias correction), entrywise on each tensor's rescaled gradient: the gradients of U, Q, v
-times `n` and of W times `n √n` (each Θ(1) per entry, so a fixed ε is ε at the gradient's scale), learning rates
-`η` on U, Q, v and `η / √n` on W (each step moves the logits, member outputs, stream and readout by Θ(1)). -/
+times `n` and of W, W2 times `n √n` (Θ(1) per entry for a gradient aligned with the weights' inputs), learning rates
+`η` on U, Q, v and `η / √n` on W, W2. A fixed ε therefore sits at that coherent scale: it is √n above the router's
+first gradient (Θ(n^-1/2), B4), so Adam's first router step is ε-dominated (SGD-like, Θ(n^-1/2)); as ε → 0 it would be
+a sign step and move the logits by Θ(1). -/
 
 /-- One entry of Adam at step `t + 1`: new first and second moments and the step `lr m̂ / (√v̂ + ε)`. -/
 def adamEntry (β1 β2 ε lr : ℝ) (t : ℕ) (m v g : ℝ) : ℝ × ℝ × ℝ :=
@@ -218,14 +239,18 @@ def moeAdamStep (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
     (sel : Fin B → Finset (Fin N)) (t : ℕ) (s : MoeAdam N n) : MoeAdam N n :=
   let g := moeBatchGrad act dact φ dφ cR dl xs sel s.1
   let sn : ℝ := Real.sqrt n
-  let aU := fun j l => adamEntry β1 β2 ε η t (s.2.1.1 j l) (s.2.2.1 j l) (n * g.1 j l)
-  let aQ := fun e i => adamEntry β1 β2 ε η t (s.2.1.2.1 e i) (s.2.2.2.1 e i) (n * g.2.1 e i)
-  let aW := fun e i j => adamEntry β1 β2 ε (η / sn) t (s.2.1.2.2.1 e i j) (s.2.2.2.2.1 e i j) (n * sn * g.2.2.1 e i j)
-  let av := fun i => adamEntry β1 β2 ε η t (s.2.1.2.2.2 i) (s.2.2.2.2.2 i) (n * g.2.2.2 i)
-  ((fun j l => s.1.1 j l - (aU j l).2.2, fun e i => s.1.2.1 e i - (aQ e i).2.2,
-    fun e i j => s.1.2.2.1 e i j - (aW e i j).2.2, fun i => s.1.2.2.2 i - (av i).2.2),
-   (fun j l => (aU j l).1, fun e i => (aQ e i).1, fun e i j => (aW e i j).1, fun i => (av i).1),
-   (fun j l => (aU j l).2.1, fun e i => (aQ e i).2.1, fun e i j => (aW e i j).2.1, fun i => (av i).2.1))
+  let aU := fun j l => adamEntry β1 β2 ε η t (wU s.2.1 j l) (wU s.2.2 j l) (n * wU g j l)
+  let aQ := fun e i => adamEntry β1 β2 ε η t (wQ s.2.1 e i) (wQ s.2.2 e i) (n * wQ g e i)
+  let aW := fun e i j => adamEntry β1 β2 ε (η / sn) t (wW s.2.1 e i j) (wW s.2.2 e i j) (n * sn * wW g e i j)
+  let aW2 := fun e i j => adamEntry β1 β2 ε (η / sn) t (wW2 s.2.1 e i j) (wW2 s.2.2 e i j) (n * sn * wW2 g e i j)
+  let av := fun i => adamEntry β1 β2 ε η t (wv s.2.1 i) (wv s.2.2 i) (n * wv g i)
+  ((fun j l => wU s.1 j l - (aU j l).2.2, fun e i => wQ s.1 e i - (aQ e i).2.2,
+    fun e i j => wW s.1 e i j - (aW e i j).2.2, fun e i j => wW2 s.1 e i j - (aW2 e i j).2.2,
+    fun i => wv s.1 i - (av i).2.2),
+   (fun j l => (aU j l).1, fun e i => (aQ e i).1, fun e i j => (aW e i j).1, fun e i j => (aW2 e i j).1,
+    fun i => (av i).1),
+   (fun j l => (aU j l).2.1, fun e i => (aQ e i).2.1, fun e i j => (aW e i j).2.1, fun e i j => (aW2 e i j).2.1,
+    fun i => (av i).2.1))
 
 /-- Zero moments. -/
 def moeAdamInit (θ : MoeW N n) : MoeAdam N n := (θ, 0, 0)
@@ -237,18 +262,18 @@ def moeAdamFrozen (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B
   | t + 1 => moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs
       (fun b => if h : t < T + 1 then A ⟨t, h⟩ b else ∅) t (moeAdamFrozen η β1 β2 ε dl xs A θ t)
 
-/-- The executed Adam run. -/
-def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Option (Fin N → ℝ))
-    (θ : MoeW N n) : ℕ → MoeAdam N n
+/-- The executed Adam run, with a per-token selection-only bias. -/
+def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (bias : Fin B → Option (Fin N → ℝ)) (θ : MoeW N n) : ℕ → MoeAdam N n
   | 0 => moeAdamInit θ
   | t + 1 =>
       let s := moeAdamRun η β1 β2 ε dl xs bias θ t
-      moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs (fun b => moeSel act φ k cR bias s.1 (xs b)) t s
+      moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs (fun b => moeSel act φ k cR (bias b) s.1 (xs b)) t s
 
 /-- The executed selection history of the Adam run over steps `0..T`. -/
 def moeAdamHist (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (bias : Option (Fin N → ℝ)) (θ : MoeW N n) : Hist (T + 1) B N :=
-  fun t b => moeSel act φ k cR bias (moeAdamRun act dact φ dφ k cR η β1 β2 ε dl xs bias θ t).1 (xs b)
+    (bias : Fin B → Option (Fin N → ℝ)) (θ : MoeW N n) : Hist (T + 1) B N :=
+  fun t b => moeSel act φ k cR (bias b) (moeAdamRun act dact φ dφ k cR η β1 β2 ε dl xs bias θ t).1 (xs b)
 
 end Moe
 
