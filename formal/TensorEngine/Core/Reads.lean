@@ -703,9 +703,10 @@ def within (p c : Flat) : Bool :=
     (partsOf p.features d).all fun (lo, hi) => (partsOf c.features d).any fun (a, b) => a ≤ lo && hi ≤ b
 
 /-- `index_maps.reads`'s record of a tensor: what is possible from the run at every length (`p`), what is certain from
-    the eventual run (`c`), where `c`'s parts hold `p`'s (both unblocked); else `p` as it is. -/
+    a non-unread eventual run (`c`) with distinct feature keys whose parts hold `p`'s (both unblocked); else `p`. -/
 def combine (p c : Reads) : Reads :=
-  if p.blocks.isEmpty && c.blocks.isEmpty && within p.toFlat c.toFlat then
+  if p.blocks.isEmpty && c.blocks.isEmpty && !c.unread &&
+      decide (c.features.map (·.1)).Nodup && within p.toFlat c.toFlat then
     .ofFlat ⟨c.must, p.may, c.anyRead, p.features, c.missing⟩
   else p
 
