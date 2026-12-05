@@ -176,7 +176,7 @@ theorem concentration_of_typical {N : C → ℕ} {X : (WIdx S N → ℝ) → ℝ
     have hsub : Aᶜ ⊆ Gᶜ ∪ {W | t ≤ |X W|} := by
       intro W hW
       by_contra h
-      simp only [Set.mem_union, Set.mem_compl_iff, Set.mem_setOf_eq, not_or, not_le] at h
+      simp only [Set.mem_union, Set.mem_compl_iff, Set.mem_ofPred_eq, not_or, not_le] at h
       exact hW ⟨not_not.1 h.1, h.2⟩
     refine (measure_mono hsub).trans ((measure_union_le _ _).trans ((add_le_add hG hX).trans_eq ?_))
     rw [← ENNReal.ofReal_add (by norm_num) (by norm_num)]
@@ -236,5 +236,265 @@ theorem avg_eq_clipAvg_of_near (P : FeedbackPLProgram S T L p) (R₀ J : ℝ) (h
     rw [hex ((S.setScalars c).clipped U) W k i, hex ((S.setScalars c').clipped U) W k i] at hi
     linarith [abs_sub_abs_le_abs_sub (outVec ((S.setScalars c).clipped U) N W k i)
       (outVec ((S.setScalars c').clipped U) N W k i)]
+
+omit [DecidableEq C] in
+/-- With `m = x^{4E}`, `x ≥ 1` and `e ≤ E`: `M x^e √(a m) / m ≤ M √a / x`. -/
+private theorem scale_sqrt_le {x a M : ℝ} (hx : 1 ≤ x) (ha : 0 < a) (hM : 0 ≤ M) {E e : ℕ} (hE : 1 ≤ E)
+    (he : e ≤ E) : M * x ^ e * (Real.sqrt (a * x ^ (4 * E)) / x ^ (4 * E)) ≤ M * Real.sqrt a / x := by
+  have hy : x ≤ x ^ E := le_self_pow₀ hx (by omega)
+  have hxe : x ^ e ≤ x ^ E := pow_le_pow_right₀ hx he
+  have h4 : x ^ (4 * E) = (x ^ E) ^ 4 := by rw [← pow_mul, mul_comm]
+  have hs : Real.sqrt (a * (x ^ E) ^ 4) = Real.sqrt a * (x ^ E) ^ 2 := by
+    rw [Real.sqrt_mul ha.le, show (x ^ E) ^ 4 = ((x ^ E) ^ 2) ^ 2 by ring, Real.sqrt_sq (by positivity)]
+  rw [h4, hs]
+  have hy0 : 0 < x ^ E := by linarith
+  calc M * x ^ e * (Real.sqrt a * (x ^ E) ^ 2 / (x ^ E) ^ 4)
+      ≤ M * x ^ E * (Real.sqrt a * (x ^ E) ^ 2 / (x ^ E) ^ 4) := by gcongr
+    _ = M * Real.sqrt a / x ^ E := by field_simp
+    _ ≤ _ := div_le_div_of_nonneg_left (by positivity) (by linarith) hy
+
+omit [DecidableEq C] in
+/-- With `x ≥ 1` and `e ≤ E`: `M x^e / x^{4E} ≤ M / x`. -/
+private theorem scale_le {x M : ℝ} (hx : 1 ≤ x) (hM : 0 ≤ M) {E e : ℕ} (hE : 1 ≤ E) (he : e ≤ E) :
+    M * x ^ e / x ^ (4 * E) ≤ M / x := by
+  have hx0 : 0 < x := by linarith
+  have hxe : x ^ e ≤ x ^ (4 * E - 1) := pow_le_pow_right₀ hx (by omega)
+  have h4 : x ^ (4 * E) = x ^ (4 * E - 1) * x := by rw [← pow_succ, Nat.sub_add_cancel (by omega)]
+  rw [h4, div_le_div_iff₀ (by positivity) hx0]
+  nlinarith [mul_le_mul_of_nonneg_left hxe hM, pow_pos hx0 (4 * E - 1)]
+
+variable [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ}
+
+/-- The step write-up's (5): under any coupling, a.s. eventually and uniformly over registers in a ball, the class
+    average is within `D / K` of its `K`-clipped version. -/
+theorem clip_error_uniform (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf) (cl : C)
+    (hρ : ∀ a, 0 < ρ a) (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) {Rc : ℝ} (hRc : 0 ≤ Rc)
+    {Ω : Type*} [MeasurableSpace Ω] (ℙ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ)
+    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, ℙ.map (W m) = law S (n m)) :
+    ∃ D : ℝ, ∀ K : ℝ, 1 ≤ K → ∀ᵐ ω ∂ℙ, ∀ᶠ m in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ Rc →
+      |(∑ i : Fin (n m cl), f (classRows (S.setScalars c) T cl (n m) (W m ω) i)) / n m cl -
+        clipAvg S T cl f K c (n m) (W m ω)| ≤ D / K := by
+  obtain ⟨a, R₀, J, ha, hJ, hbal, htail⟩ := ProgramsModes.classReads_localization P hρ hn
+  set Rad := Rc + 2
+  set Bc := ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) + Rad
+  obtain ⟨D, hD, hl1⟩ := classAverage_clip_l1 (J := S.M) (B := Bc) (R₀ := R₀) (L := L) (p := p) hf cl
+  obtain ⟨Hs, hHs, hseed⟩ := clipAvg_seed_poly P hf cl R₀ J Rad hJ (r := r)
+  obtain ⟨Hc, hHc, hscal⟩ := clipAvg_scalars_poly P hf cl R₀ J hJ (r := r)
+  obtain ⟨Hn, hHn, hnear⟩ := avg_eq_clipAvg_of_near P R₀ J hJ (r := r) (f := f)
+  set E := pf + p * T + 1
+  set q := 4 * E * (r + 3) with hq
+  set k := 2 * (r + 2)
+  obtain ⟨Hq, hHq, hBR⟩ := boundedReads_compl_case (C := C) (T := T) (J := S.M) (p := p) (L := L) (B := Bc)
+    (R₀ := R₀) q
+  refine ⟨8 * D + 3, fun K hK => ?_⟩
+  have hK0 : 0 < K := by linarith
+  have hE : 1 ≤ E := by omega
+  have hR₀ : 1 ≤ R₀ := hbal.exists.choose_spec.R_one_le
+  set t := (8 * D + 1) / K
+  set ε := 1 / K
+  have hε : 0 < ε := by positivity
+  have ht : 0 < t := by positivity
+  -- Each register in the enlarged ball gives a member of the feedback family.
+  have hl1' {N : C → ℕ} {ν : ℝ} (hB : Balanced N R₀ ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) (U : ℝ) (hU : 1 ≤ U) :
+      ∫⁻ V, ENNReal.ofReal |(∑ i : Fin (N cl), f (classRows (S.setScalars c) T cl N V i)) / N cl -
+        clipAvg S T cl f U c N V| ∂law S N ≤ ENNReal.ofReal (D / U) :=
+    hl1 ⟨S.setScalars c, N, ν, hB, le_rfl, P.setScalars c, setScalars_bias hc⟩ U hU
+  have hBR' {N : C → ℕ} {ν : ℝ} (hB : Balanced N R₀ ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) (U : ℝ) (hU : 0 < U) :
+      law S N (boundedReads (S.setScalars c) T N U)ᶜ ≤ ENNReal.ofReal (R₀ * ν * Hq / U ^ q) :=
+    hBR ⟨S.setScalars c, N, ν, hB, le_rfl, P.setScalars c, setScalars_bias hc⟩ U hU
+  -- Markov: the gap of two clipped averages exceeds `t` with probability at most `1/4`.
+  have hmarkov {N : C → ℕ} {ν : ℝ} (hB : Balanced N R₀ ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) {U : ℝ}
+      (hKU : K ≤ U) : law S N {V | t ≤ |clipAvg S T cl f U c N V - clipAvg S T cl f K c N V|} ≤
+        ENNReal.ofReal (1 / 4) := by
+    have hU : 1 ≤ U := hK.trans hKU
+    obtain ⟨hA, hAU⟩ := measurable_avg_clipAvg P hf N cl c (zero_le_one.trans hU)
+    have hAK := (measurable_avg_clipAvg P hf N cl c hK0.le).2
+    let A := fun V : WIdx S N → ℝ => (∑ i : Fin (N cl), f (classRows (S.setScalars c) T cl N V i)) / N cl
+    have h1 : ∫⁻ V, ENNReal.ofReal (|A V - clipAvg S T cl f U c N V| + |A V - clipAvg S T cl f K c N V|)
+        ∂law S N ≤ ENNReal.ofReal (D / U + D / K) :=
+      lintegral_ofReal_add_le (hA.sub hAU).abs (fun _ => abs_nonneg _) (fun _ => abs_nonneg _) (by positivity)
+        (by positivity) (hl1' hB c hc U hU) (hl1' hB c hc K hK)
+    have h2 : ∫⁻ V, ENNReal.ofReal |clipAvg S T cl f U c N V - clipAvg S T cl f K c N V| ∂law S N ≤
+        ENNReal.ofReal (2 * D / K) := by
+      refine (lintegral_mono fun V => ENNReal.ofReal_le_ofReal ?_).trans (h1.trans (ENNReal.ofReal_le_ofReal ?_))
+      · rw [abs_sub_comm (A V)]
+        exact abs_sub_le _ _ _
+      · rw [two_mul, add_div]
+        exact add_le_add (div_le_div_of_nonneg_left hD hK0 hKU) le_rfl
+    have hsub : {V | t ≤ |clipAvg S T cl f U c N V - clipAvg S T cl f K c N V|} ⊆
+        {V | ENNReal.ofReal t ≤ ENNReal.ofReal |clipAvg S T cl f U c N V - clipAvg S T cl f K c N V|} :=
+      fun V hV => ENNReal.ofReal_le_ofReal hV
+    refine (measure_mono hsub).trans ((meas_ge_le_lintegral_div (hAU.sub hAK).abs.ennreal_ofReal.aemeasurable
+      (ENNReal.ofReal_pos.2 ht).ne' ENNReal.ofReal_ne_top).trans ?_)
+    refine (ENNReal.div_le_div_right h2 _).trans ?_
+    rw [← ENNReal.ofReal_div_of_pos ht]
+    refine ENNReal.ofReal_le_ofReal ?_
+    rw [div_le_iff₀ ht]
+    calc 2 * D / K ≤ (2 * D + 1 / 4) / K := div_le_div_of_nonneg_right (by linarith) hK0.le
+      _ = 1 / 4 * ((8 * D + 1) / K) := by ring
+  -- The cutoff `s_m = m^{1/(4E)}`, with `s_m^{4E} = m`.
+  let s (m : ℕ) : ℝ := (m : ℝ) ^ (1 / ((4 * E : ℕ) : ℝ))
+  have hs4 (m : ℕ) : s m ^ (4 * E) = m := by
+    rw [← Real.rpow_mul_natCast (Nat.cast_nonneg m), one_div_mul_cancel (by positivity), Real.rpow_one]
+  have hstend : Tendsto s atTop atTop :=
+    (tendsto_rpow_atTop (by positivity)).comp tendsto_natCast_atTop_atTop
+  let op (m : ℕ) := operatorEvent S (n m) J
+  let X (m : ℕ) (c : Fin r → ℝ) (V : WIdx S (n m) → ℝ) :=
+    clipAvg S T cl f (s m) c (n m) V - clipAvg S T cl f K c (n m) V
+  let Bad (m : ℕ) : Set (WIdx S (n m) → ℝ) := (op m)ᶜ ∪ ⋃ z : Fin r → Fin (2 * ⌈(m : ℝ) * Rc⌉₊ + 1),
+    ((boundedReads (S.setScalars (gridPt m Rc z)) T (n m) (s m / 2))ᶜ ∪
+      (op m ∩ {V | t + ε ≤ |X m (gridPt m Rc z) V|}))
+  have hop : Rate.InvSqRate fun m => law S (n m) (op m)ᶜ :=
+    Rate.rateIdeal_invSqRate.mono (fun m => measure_mono (Set.compl_subset_compl.2 Set.inter_subset_left))
+      (htail 1 one_pos)
+  have hop4 : ∀ᶠ m in atTop, law S (n m) (op m)ᶜ ≤ ENNReal.ofReal (1 / 4) :=
+    (Rate.rateIdeal_invSqRate.null hop).eventually (Iic_mem_nhds (ENNReal.ofReal_pos.2 (by norm_num)))
+  set C₂ := (k + Real.sqrt 2) ^ (2 * k) * (K * (2 * Hs + 1)) ^ (2 * k) / a ^ k
+  set y := R₀ * a * Hq * 2 ^ q + C₂
+  have hy0 : 0 ≤ y := by positivity
+  -- Each grid point's two bad events have mass `O(m^{-(r+2)})`.
+  have hpt : ∀ᶠ m : ℕ in atTop, ∀ z : Fin r → Fin (2 * ⌈(m : ℝ) * Rc⌉₊ + 1),
+      law S (n m) ((boundedReads (S.setScalars (gridPt m Rc z)) T (n m) (s m / 2))ᶜ ∪
+        (op m ∩ {V | t + ε ≤ |X m (gridPt m Rc z) V|})) ≤ ENNReal.ofReal (y / (m : ℝ) ^ (r + 2)) := by
+    filter_upwards [hbal, hop4, hstend.eventually_ge_atTop K, eventually_ge_atTop 1] with m hB hop4 hKs hm1 z
+    have hs1 : 1 ≤ s m := hK.trans hKs
+    have hs0 : 0 < s m := by linarith
+    have hcz := norm_gridPt_le hm1 hRc z
+    set cz := gridPt m Rc z
+    have hm0 : (0 : ℝ) < m := by exact_mod_cast hm1
+    have hsq : Real.sqrt (a * m) = Real.sqrt a * s m ^ (2 * E) := by
+      rw [← hs4 m, Real.sqrt_mul ha.le, show 4 * E = 2 * E * 2 by ring, pow_mul, Real.sqrt_sq (by positivity)]
+    have hν : 0 < Real.sqrt (a * m) := Real.sqrt_pos.2 (by positivity)
+    set Λ := (2 * Hs + 1) * s m ^ E / Real.sqrt (a * m) with hΛdef
+    have hΛ : 0 < Λ := by positivity
+    have hlip : ∀ V ∈ op m, ∀ V' ∈ op m, |X m cz V - X m cz V'| ≤ Λ * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by
+      intro V hV V' hV'
+      have h1 := hseed hB hs1 V hV V' hV' cz hcz
+      have h2 := hseed hB hK V hV V' hV' cz hcz
+      have hpow1 : s m ^ (pf + p * T) ≤ s m ^ E := pow_le_pow_right₀ hs1 (by omega)
+      have hpow2 : K ^ (pf + p * T) ≤ s m ^ E := (pow_le_pow_left₀ hK0.le hKs _).trans hpow1
+      have hd := Real.sqrt_nonneg (∑ x, (V x - V' x) ^ 2)
+      have hX : X m cz V - X m cz V' = (clipAvg S T cl f (s m) cz (n m) V - clipAvg S T cl f (s m) cz (n m) V') -
+          (clipAvg S T cl f K cz (n m) V - clipAvg S T cl f K cz (n m) V') := by
+        simp only [X]
+        ring
+      rw [hX]
+      calc _ ≤ |clipAvg S T cl f (s m) cz (n m) V - clipAvg S T cl f (s m) cz (n m) V'| +
+            |clipAvg S T cl f K cz (n m) V - clipAvg S T cl f K cz (n m) V'| := abs_sub _ _
+        _ ≤ Hs * s m ^ (pf + p * T) / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) +
+            Hs * K ^ (pf + p * T) / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) := add_le_add h1 h2
+        _ ≤ Hs * s m ^ E / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) +
+            Hs * s m ^ E / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by gcongr
+        _ = 2 * Hs * s m ^ E / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by ring
+        _ ≤ _ := by
+            rw [hΛdef]
+            gcongr
+            linarith
+    have hconc := concentration_of_typical (X := X m cz) hε hΛ hop4 (hmarkov hB cz hcz hKs) hlip k
+    have hbr := hBR' hB cz hcz (s m / 2) (by positivity)
+    have e1 : R₀ * (a * m) * Hq / (s m / 2) ^ q = R₀ * a * Hq * 2 ^ q / (m : ℝ) ^ (r + 2) := by
+      rw [← hs4 m, div_pow, hq]
+      field_simp
+      ring
+    have hratio : ε / Λ = Real.sqrt a * s m ^ E / (K * (2 * Hs + 1)) := by
+      simp only [ε, Λ]
+      rw [hsq]
+      field_simp
+      ring
+    have e2 : (k + Real.sqrt 2) ^ (2 * k) / (ε / Λ) ^ (2 * k) = C₂ / (m : ℝ) ^ (r + 2) := by
+      rw [hratio, div_pow, mul_pow, pow_mul (Real.sqrt a), Real.sq_sqrt ha.le, ← hs4 m]
+      simp only [C₂, k]
+      field_simp
+      ring
+    refine (measure_union_le _ _).trans ((add_le_add hbr hconc).trans_eq ?_)
+    rw [e1, e2, ← ENNReal.ofReal_add (by positivity) (by positivity), ← add_div]
+  have hbad : ∀ᶠ m in atTop,
+      law S (n m) (Bad m) ≤ law S (n m) (op m)ᶜ + ENNReal.ofReal ((2 * Rc + 3) ^ r * y / (m : ℝ) ^ 2) := by
+    filter_upwards [hpt, eventually_ge_atTop 1] with m hm hm1
+    have hm0 : (0 : ℝ) < m := by exact_mod_cast hm1
+    refine (measure_union_le _ _).trans (add_le_add le_rfl ((measure_iUnion_fintype_le _ _).trans
+      ((sum_le_sum fun z _ => hm z).trans ?_)))
+    rw [sum_const, card_univ, nsmul_eq_mul, Fintype.card_fun, Fintype.card_fin, Fintype.card_fin,
+      ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg _)]
+    refine ENNReal.ofReal_le_ofReal ?_
+    have hg := grid_card_le hm1 hRc (r := r) (div_nonneg hy0 hm0.le)
+    calc _ = (((2 * ⌈(m : ℝ) * Rc⌉₊ + 1 : ℕ) : ℝ)) ^ r * (y / m / (m : ℝ) ^ (r + 1)) := by
+          push_cast
+          rw [div_div, ← pow_succ']
+      _ ≤ _ := hg
+      _ = _ := by
+          rw [mul_div_assoc', div_div, ← sq]
+  have hsum : ∑' m, law S (n m) (Bad m) ≠ ∞ :=
+    Rate.invSq_summable (fun _ => prob_le_one) (Rate.rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one)
+      hbad (Rate.rateIdeal_invSqRate.add hop ⟨ENNReal.ofReal ((2 * Rc + 3) ^ r * y), ENNReal.ofReal_ne_top,
+        fun m hm => (Rate.ofReal_div_sq _ (Nat.one_le_iff_ne_zero.1 hm)).le⟩))
+  -- The cutoffs are small against `√m` and `m` eventually.
+  have hd2 : ∀ᶠ m in atTop, Hn * s m ^ (p * T) * (Real.sqrt (a * m) * (r / m)) ≤ 1 / 2 := by
+    filter_upwards [hstend.eventually_ge_atTop (max 1 (2 * (Hn * r * Real.sqrt a) + 1))] with m hsm
+    have hx1 : 1 ≤ s m := (le_max_left _ _).trans hsm
+    have hb := (le_max_right _ _).trans hsm
+    rw [← hs4 m]
+    calc _ = Hn * r * s m ^ (p * T) * (Real.sqrt (a * s m ^ (4 * E)) / s m ^ (4 * E)) := by ring
+      _ ≤ Hn * r * Real.sqrt a / s m := scale_sqrt_le hx1 ha (by positivity) hE (by omega)
+      _ ≤ 1 / 2 := by
+          rw [div_le_iff₀ (by linarith)]
+          nlinarith
+  have hd3 : ∀ᶠ m in atTop, Hc * s m ^ (pf + p * T) * (r / m) + Hc * K ^ (pf + p * T) * (r / m) ≤ ε := by
+    filter_upwards [hstend.eventually_ge_atTop (max K (2 * Hc * r * K + 1))] with m hsm
+    have hKs : K ≤ s m := (le_max_left _ _).trans hsm
+    have hx1 : 1 ≤ s m := hK.trans hKs
+    have hb := (le_max_right _ _).trans hsm
+    have hpow : K ^ (pf + p * T) ≤ s m ^ (pf + p * T) := pow_le_pow_left₀ hK0.le hKs _
+    rw [← hs4 m]
+    calc _ ≤ 2 * Hc * r * s m ^ (pf + p * T) / s m ^ (4 * E) := by
+          rw [mul_div_assoc', mul_div_assoc', ← add_div]
+          gcongr
+          nlinarith [mul_le_mul_of_nonneg_left hpow (show 0 ≤ Hc * r by positivity)]
+      _ ≤ 2 * Hc * r / s m := scale_le hx1 (by positivity) hE (by omega)
+      _ ≤ ε := by
+          rw [div_le_div_iff₀ (by linarith) hK0]
+          nlinarith
+  filter_upwards [ProgramsAS.ae_eventually_of_summable hsum ℙ W hW hlaw] with ω hω
+  filter_upwards [hω, hbal, eventually_ge_atTop 1, hstend.eventually_ge_atTop K, hd2, hd3] with
+    m hm hB hm1 hKs hd2 hd3 c hc
+  obtain ⟨z, hz⟩ := exists_gridPt hm1 hc
+  have hcz := norm_gridPt_le hm1 hRc z
+  set cz := gridPt m Rc z
+  have hs1 : 1 ≤ s m := hK.trans hKs
+  have hWop : W m ω ∈ op m := by
+    by_contra h
+    exact hm (Or.inl h)
+  have hWz : W m ω ∉ (boundedReads (S.setScalars cz) T (n m) (s m / 2))ᶜ ∪
+      (op m ∩ {V | t + ε ≤ |X m cz V|}) := fun h => hm (Or.inr (Set.mem_iUnion.2 ⟨z, h⟩))
+  have hBRz : W m ω ∈ boundedReads (S.setScalars cz) T (n m) (s m / 2) := by
+    by_contra h
+    exact hWz (Or.inl h)
+  have hXz : |clipAvg S T cl f (s m) cz (n m) (W m ω) - clipAvg S T cl f K cz (n m) (W m ω)| < t + ε := by
+    by_contra h
+    exact hWz (Or.inr ⟨hWop, not_lt.1 h⟩)
+  have hsc : ∑ b, |c b - cz b| ≤ r / m := by
+    have hb (b : Fin r) : |c b - cz b| ≤ 1 / m := by
+      simpa only [Pi.sub_apply, Real.norm_eq_abs] using (norm_le_pi_norm (c - cz) b).trans hz
+    calc _ ≤ ∑ _b : Fin r, 1 / (m : ℝ) := sum_le_sum fun b _ => hb b
+      _ = r / m := by
+          rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+          ring
+  have hcond : Hn * s m ^ (p * T) * (Real.sqrt (a * m) * ∑ b, |c b - cz b|) ≤ s m / 2 :=
+    (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hsc (Real.sqrt_nonneg _)) (by positivity)).trans
+      (hd2.trans (by linarith))
+  rw [hnear hB hs1 (W m ω) hWop c cz hBRz hcond cl]
+  have h1 := hscal hB hs1 (W m ω) hWop c cz
+  have h2 := hscal hB hK (W m ω) hWop c cz
+  have h12 := (add_le_add (h1.trans (mul_le_mul_of_nonneg_left hsc (by positivity)))
+    (h2.trans (mul_le_mul_of_nonneg_left hsc (by positivity)))).trans hd3
+  have key := abs_add_three (clipAvg S T cl f (s m) cz (n m) (W m ω) - clipAvg S T cl f K cz (n m) (W m ω))
+    (clipAvg S T cl f (s m) c (n m) (W m ω) - clipAvg S T cl f (s m) cz (n m) (W m ω))
+    (clipAvg S T cl f K cz (n m) (W m ω) - clipAvg S T cl f K c (n m) (W m ω))
+  rw [abs_sub_comm (clipAvg S T cl f K cz (n m) (W m ω))] at key
+  calc _ = |(clipAvg S T cl f (s m) cz (n m) (W m ω) - clipAvg S T cl f K cz (n m) (W m ω)) +
+        (clipAvg S T cl f (s m) c (n m) (W m ω) - clipAvg S T cl f (s m) cz (n m) (W m ω)) +
+        (clipAvg S T cl f K cz (n m) (W m ω) - clipAvg S T cl f K c (n m) (W m ω))| := congrArg abs (by ring)
+    _ ≤ t + ε + ε := by linarith
+    _ = (8 * D + 3) / K := by ring
 
 end TensorEngine.VardimReal
