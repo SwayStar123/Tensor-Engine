@@ -3447,6 +3447,38 @@ private theorem floor_input_cmp {ev : Bool} {fl : Floors} {sh : Shape} {ins : Li
     have hBound : (lower l).valueWith sh.ρ ≤ (ns[j]'(by rw [hx.length]; exact hj) : Int) := by simpa [Floored,hf] using hh
     exact (floorCmp_atLeast (by simpa only [hf,Option.getD_some] using hc) hF).trans hBound
 
+private def stripUncertainty (r : Flat) : Flat :=
+  ⟨some [], r.may, false, [], []⟩
+
+private def pullOneFlat (C : Cmp Id) (x : Input) (outSpan : Span) (yd : List String)
+    (out : Flat) (parts : List Span) (alone : Bool) : Flat := Id.run do
+  let mp := x.map
+  let mut reads ← lagged C (← positions C mp out x.span outSpan parts alone) mp.lag x.span
+  if mp.unsure && !reads.unread then reads := ⟨some [], reads.may, false, [], []⟩
+  let rotated := rotatedMay out
+  if !reads.unread && mp.features.any (·.kind == "rotate") && rotated then
+    let l ← lagged C reads 1 x.span
+    reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
+  reads ← proven C reads x.floor
+  let crossed := crossedMap mp x.dims yd
+  if crossed && !reads.unread then reads := clearPositions reads
+  return if reads.unread then reads else { reads with features := features mp out x.dims yd }
+
+/-- Indexing the unguarded flat transfer amounts to running the single-input
+    lag, uncertainty, rotation, existence and feature steps. -/
+theorem pullFlat_getD_one (C : Cmp Id) (ins : List Input) (outSpan : Span) (yd : List String) (out : Flat)
+    (hn : out.repeats = false) (hv : out.void = false) (j : Nat) (hj : j < ins.length) :
+    (pullFlat C ins outSpan yd out).getD j NONE =
+      pullOneFlat C ins[j] outSpan yd out (ins.map (·.span)) ((ins.filter (·.span != .free)).length == 1) := by
+  let f (x : Input) := pullOneFlat C x outSpan yd out (ins.map (·.span)) ((ins.filter (·.span != .free)).length == 1)
+  have he : pullFlat C ins outSpan yd out = (ins.map f : List Flat) := by
+    simp only [pullFlat, hn, hv, Bool.false_eq_true, ite_false, id_mapM_eq_map, bind, pure]
+    rfl
+  rw [he]
+  change (ins.map f).getD j NONE = _
+  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
+  rfl
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
