@@ -14,6 +14,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TopKLimit.Defs",)
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology", "TensorEngine.TopKLimit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
+MODEL = ("The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members "
+         "W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout, ideal "
+         "scores (torch's sqrt-softplus thresholds softplus at 20 and jumps there, so DeepSeek's executed keys match "
+         "only while the logits stay below 20). Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): ")
+
 ROUTE_HISTORY_TRANSFER = Claim(
     name="route_history_transfer",
     used_by="primitives.route (`BOUNDARY_AVOIDANCE`'s consequence: the transfer it licenses, p22 Theorem 14)",
@@ -142,7 +147,7 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
                "init is the readout's fresh readout of the members' outputs, O(n^-1/2), and Adam's first router step "
                "is eps-dominated. So the engine's `ROUTER_MAXIMALITY` (each step moves the logits by Theta(1)) fails "
                "at step 0, the coarse limit ties all N members at step 1, and the step-1 selection is decided at the "
-               "n^-1/2 scale (`moe_router_step1`). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a "
+               "n^-1/2 scale (`moe_frozen_gaussian_clt`). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a "
                "random Theta(1); at k = 1 the router has no gradient. The model (`TopKLimit.moeLaw`, `Defs.lean`) is "
                "one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k "
                "by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the "
@@ -163,60 +168,95 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
 """,
 )
 
+GAUSSIAN_CONTRAST_NULL = Claim(
+    name="gaussian_contrast_null",
+    used_by="primitives.route (`BOUNDARY_AVOIDANCE` in the two-scale regime: a fine tie between members whose "
+            "contrast has positive variance has probability 0)",
+    statement=("A nonzero linear functional on the support of a centred Gaussian has null level sets: under "
+               "`gaussLaw R` (covariance R R^T on a finite index set), {x | sum_i w_i x_i = c} has measure 0 whenever "
+               "R^T w is nonzero, i.e. the contrast w has positive variance. A subset of such a set (the same tie on a "
+               "positive-probability prefix event) is null too."),
+    terms=(),
+    lean_identity="""
+∀ {I : Type} [Fintype I] (R : I → I → ℝ) (w : I → ℝ) (c : ℝ), (∃ j, ∑ i, w i * R i j ≠ 0) →
+  gaussLaw R {x | ∑ i, w i * x i = c} = 0
+""",
+)
+
+NO_REACHABLE_SPLIT_IFF = Claim(
+    name="no_reachable_split_iff",
+    used_by="primitives.route (`BOUNDARY_AVOIDANCE` / `TWO_SCALE_SELECTION`: the exact strictness test for a "
+            "Gaussian fine field, P423 eq. 9, P424 §3)",
+    statement=("The exact strictness criterion for a centred Gaussian fine field (P420 sol eq. 4, astra eq. 9, refereed "
+               "by P423 and P424 §3). For coarse keys a and the fine law `gaussLaw R`, with k <= N: the lexicographic "
+               "cutoff is almost surely strict at every decision of the lexicographic history iff, at every decision, "
+               "with probability 0 the cutoff cuts a tie group holding two members of equal coarse key whose contrast "
+               "has zero variance (`NoReachableSplit`: no L^2 class is split on a reachable prefix). Members whose "
+               "contrasts have positive variance never tie (`gaussian_contrast_null`), so only L^2 classes can be "
+               "split; a split class straddles the cutoff with probability 1 on its prefix event."),
+    terms=(),
+    lean_identity="""
+∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
+  (R : Hist T B N × Fin T × Fin B × Fin N → Hist T B N × Fin T × Fin B × Fin N → ℝ),
+  NoReachableSplit k a R ↔ gaussLaw R {x | ¬ LexStrictHist k a x} = 0
+""",
+)
+
 MOE_TOPK_SGD_TWO_SCALE = Claim(
     name="moe_topk_sgd_two_scale",
     used_by="primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer)",
-    statement=("B5, transfer under the fluctuation CLT. If the frozen-history logits of the unbiased SGD run "
-               "(`frozenLogit`) have coarse keys a whose n^-1/2 fluctuation field (`fluctField`) converges in law to "
-               "nu with an almost surely strict lexicographic cutoff (`MoeFluctuationCLT`), the executed selection "
-               "history converges in law to the lexicographic history of (a, nu). At T = 0 with positive stream "
-               "kernels the hypothesis holds. `MoeFluctuationCLT` is proved for T <= 1 (`moe_router_step1`) and open "
-               "for T >= 2: it needs a CLT for fluctuations of trained Tensor-Program quantities, and the cutoff can "
-               "tie at exceptional rates (p34 Counterexample 3). The model (`TopKLimit.moeLaw`, `Defs.lean`) is one "
-               "layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by "
-               "`Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the Kimi "
-               "K3 replica): as `moe_topk_init`."),
+    statement=("B5, the executed selection of the single-router layer under its Gaussian fluctuation CLT. If the "
+               "frozen-history logits of the unbiased SGD run (`frozenLogit`) have coarse keys a whose n^-1/2 "
+               "fluctuation field (`fluctField`) converges in law to `gaussLaw R` (`MoeGaussianCLT`, proved on paper "
+               "for weighted C^{1,1} maps: `moe_frozen_gaussian_clt`), and no L^2 class is split on a reachable "
+               "prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history "
+               "converges in law to the lexicographic history of (a, R). The split hypothesis is necessary: the "
+               "stronger conjecture that the cutoff is always strict is false (P420 sol §3: T = 2, a Lipschitz but "
+               "non-differentiable loss derivative with an oscillating cusp gives two subsequential limits; P420 "
+               "astra §5: T = 6, all maps smooth, the cutoff splits two members equal at both scales; both confirmed "
+               "by P422 / P423). " + MODEL + "as `moe_topk_init`."),
     terms=(),
-    conditional_on=("MoeFluctuationCLT for T >= 2",),
+    conditional_on=("frozen-field Gaussian CLT", "no reachable split of an L^2 class"),
     lean_identity="""
-∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N) 
-  (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ),
-  (∀ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-        (ν : Measure (Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ)) [IsProbabilityMeasure ν],
-        InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ η dl xs a) ν →
-        ν {x | ¬ LexStrictHist k a x} = 0 →
-        ∀ H, Tendsto (fun n => moeLaw N n
-          {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
-          atTop (𝓝 (ν {x | lexHist k a x = H}))) ∧
-    (T = 0 → (∀ b, 0 < streamKer act xs b b) → MoeFluctuationCLT (T := T) (N := N) act dact φ dφ k η dl xs)
+∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
+  (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ)
+  (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+  (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+  MoeGaussianCLT act dact φ dφ η dl xs a R → NoReachableSplit k a R →
+  ∀ H, Tendsto (fun n => moeLaw N n
+    {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
+    atTop (𝓝 (gaussLaw R {x | lexHist k a x = H}))
 """,
 )
 
-MOE_ROUTER_STEP1 = Claim(
-    name="moe_router_step1",
-    used_by="primitives.route (`TWO_SCALE_SELECTION` and `BOUNDARY_AVOIDANCE` at step 1 on the single-router layer)",
-    statement=("B6, the step-1 selection at the release routers' init. At T = 1 with positive stream kernels "
-               "`MoeFluctuationCLT` holds: the coarse logits are 0 at both decisions (B4), and for every frozen "
-               "history the fluctuation field is jointly Gaussian in the limit (the fresh readout of the router's "
-               "init row against the updated stream, the router step driven by the readout's fresh readout of the "
-               "members, the stream's response to the router's backward, with deterministic coefficients), each pair "
-               "of members' logit difference with positive variance; so the cutoff is strict almost surely and, by "
-               "`moe_topk_sgd_two_scale`, the executed selections at steps 0 and 1 converge in law. A special case "
-               "of `TWO_SCALE_SELECTION` (the selection decided at the fine scale) at T <= 1. The model "
-               "(`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h "
-               "/ sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout. Against the "
-               "release routers (DeepSeek-V4.1, the Kimi K3 replica): as `moe_topk_init`; the step-1 coefficients "
-               "differ with a residual stream and SwiGLU members, the structure (Gaussian per frozen history) is the "
-               "special case proved."),
+MOE_FROZEN_GAUSSIAN_CLT = Claim(
+    name="moe_frozen_gaussian_clt",
+    used_by="primitives.route (`TWO_SCALE_SELECTION`: the fine field of the single-router layer at every horizon)",
+    statement=("B6, the frozen-field CLT of the single-router layer at the release routers' init (P420, refereed by "
+               "P422 §2 and P423 §1). For SGD at the muP rates over T steps, with weighted C^{1,1} activation, scores, "
+               "their derivatives and the loss derivatives (`MoeSmooth`, `C11W`), the frozen-history logits converge "
+               "to deterministic coarse keys a and their n^-1/2 fluctuation field converges in law, jointly over every "
+               "frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; "
+               "singular covariances allowed). The coarse keys vanish at steps 0 and 1 (B4). With positive stream "
+               "kernels, distinct members' init contrasts have positive variance (nondegenerate). With B5 this "
+               "certifies the executed selection history wherever `NoReachableSplit` holds. Fixed-eps Adam needs a "
+               "recursive retained-span condition (P422) and is not stated here. " + MODEL + "as `moe_topk_init`; the "
+               "frozen-field structure (a centred Gaussian per frozen history about deterministic coarse keys) is the "
+               "special case of `TWO_SCALE_SELECTION`'s fine-field hypothesis proved."),
     terms=(),
     lean_identity="""
-∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N) 
-  (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ) 
+∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
+  (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ)
   (hpos : ∀ b, 0 < streamKer act xs b b),
-  MoeFluctuationCLT (T := 1) (N := N) act dact φ dφ k η dl xs
+  ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+    MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+    (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
+    (∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
 """,
 )
 
-CLAIMS = (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, FRESH_READOUT_CLT, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_TOPK_SGD_TWO_SCALE, MOE_ROUTER_STEP1)
+CLAIMS = (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, FRESH_READOUT_CLT, GAUSSIAN_CONTRAST_NULL,
+          NO_REACHABLE_SPLIT_IFF, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_TOPK_SGD_TWO_SCALE, MOE_FROZEN_GAUSSIAN_CLT)
 
 __all__ = claim_exports(globals())

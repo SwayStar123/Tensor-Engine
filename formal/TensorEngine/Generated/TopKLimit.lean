@@ -54,6 +54,19 @@ def fresh_readout_clt_identity : Prop :=
         (fun n p => ((fun e j => (1 / Real.sqrt n) * ∑ i, p.2 e i * h n p.1 j i), Y n p.1))
         ((gaussField N R).prod μY)
 
+/-- A nonzero linear functional on the support of a centred Gaussian has null level sets: under `gaussLaw R` (covariance R R^T on a finite index set), {x | sum_i w_i x_i = c} has measure 0 whenever R^T w is nonzero, i.e. the contrast w has positive variance. A subset of such a set (the same tie on a positive-probability prefix event) is null too.
+    Used by: primitives.route (`BOUNDARY_AVOIDANCE` in the two-scale regime: a fine tie between members whose contrast has positive variance has probability 0). -/
+def gaussian_contrast_null_identity : Prop :=
+  ∀ {I : Type} [Fintype I] (R : I → I → ℝ) (w : I → ℝ) (c : ℝ), (∃ j, ∑ i, w i * R i j ≠ 0) →
+    gaussLaw R {x | ∑ i, w i * x i = c} = 0
+
+/-- The exact strictness criterion for a centred Gaussian fine field (P420 sol eq. 4, astra eq. 9, refereed by P423 and P424 §3). For coarse keys a and the fine law `gaussLaw R`, with k <= N: the lexicographic cutoff is almost surely strict at every decision of the lexicographic history iff, at every decision, with probability 0 the cutoff cuts a tie group holding two members of equal coarse key whose contrast has zero variance (`NoReachableSplit`: no L^2 class is split on a reachable prefix). Members whose contrasts have positive variance never tie (`gaussian_contrast_null`), so only L^2 classes can be split; a split class straddles the cutoff with probability 1 on its prefix event.
+    Used by: primitives.route (`BOUNDARY_AVOIDANCE` / `TWO_SCALE_SELECTION`: the exact strictness test for a Gaussian fine field, P423 eq. 9, P424 §3). -/
+def no_reachable_split_iff_identity : Prop :=
+  ∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
+    (R : Hist T B N × Fin T × Fin B × Fin N → Hist T B N × Fin T × Fin B × Fin N → ℝ),
+    NoReachableSplit k a R ↔ gaussLaw R {x | ¬ LexStrictHist k a x} = 0
+
 /-- B1, the single-router MoE at init, executed through `Ops.route`. Router scale cR_n > 0 eventually with sqrt(n) cR_n -> c0 >= 0 (cR = 1/n, the release routers' init std n^-1: c0 = 0, logits Theta(n^-1/2); cR = n^-1/2: Theta(1) logits). The executed selections at B tokens converge in law to the top-k of N independent Gaussian vectors of covariance the stream kernel K = R R^T (`streamKer`), at any logit scale (top-k reads the order); the routed outputs' Gram converges in law to `routedGram`, V(b, b') sum over S_b and S_b' of w w, distinct members uncorrelated; at c0 = 0 the gates are 1/k and the output energy converges in probability to V(b, b) / k. So in the limit, at init: ROUTE_FORWARD's second moment c^2 sum w^2 E v^2 with ROUTE_NORMALIZER's weights 1/k, and `uncorrelated selected members`. The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): a shared expert adds a selection-independent output (the routed part is unchanged); SwiGLU members keep the argument (it uses only that each member's output is a fresh linear projection, as `w_down`), with another kernel V; route scale c multiplies the Gram by c^2 (verified at c = 1 only, literally); the router reads act(U x), not a normed residual stream (the proof needs only a converging stream Gram). A special case of the engine's claims, at init.
     Used by: primitives.route (`uncorrelated selected members`, claims.ROUTE_FORWARD and ROUTE_NORMALIZER at init). -/
 def moe_topk_init_identity : Prop :=
@@ -70,7 +83,7 @@ def moe_topk_init_identity : Prop :=
       (c0 = 0 → ∀ b, InProbTo (fun n => moeLaw N n)
           (fun n θ => (1 / (n : ℝ)) * ∑ i, execY act φ k (cR n) θ (xs b) i ^ 2) (memberKer act R b b / k))
 
-/-- B4, the router at the release routers' init (std n^-1) still ties after one step. Without a selection bias, after one SGD step at the muP rate, and after one Adam step with fixed eps > 0 at the coherent gradient scale, every logit converges in probability to 0: the router's gradient at init is the readout's fresh readout of the members' outputs, O(n^-1/2), and Adam's first router step is eps-dominated. So the engine's `ROUTER_MAXIMALITY` (each step moves the logits by Theta(1)) fails at step 0, the coarse limit ties all N members at step 1, and the step-1 selection is decided at the n^-1/2 scale (`moe_router_step1`). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a random Theta(1); at k = 1 the router has no gradient. The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): the mechanism (a readout independent of the members at init) also holds with a residual stream, a shared expert and SwiGLU members, but the theorem covers this layer only: a special case of the failure.
+/-- B4, the router at the release routers' init (std n^-1) still ties after one step. Without a selection bias, after one SGD step at the muP rate, and after one Adam step with fixed eps > 0 at the coherent gradient scale, every logit converges in probability to 0: the router's gradient at init is the readout's fresh readout of the members' outputs, O(n^-1/2), and Adam's first router step is eps-dominated. So the engine's `ROUTER_MAXIMALITY` (each step moves the logits by Theta(1)) fails at step 0, the coarse limit ties all N members at step 1, and the step-1 selection is decided at the n^-1/2 scale (`moe_frozen_gaussian_clt`). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a random Theta(1); at k = 1 the router has no gradient. The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): the mechanism (a readout independent of the members at init) also holds with a residual stream, a shared expert and SwiGLU members, but the theorem covers this layer only: a special case of the failure.
     Used by: primitives.route (`ROUTER_MAXIMALITY`: its Theta(1) step fails at step 0; findings 2026-12-05). -/
 def moe_router_first_step_tie_identity : Prop :=
   ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) 
@@ -83,26 +96,28 @@ def moe_router_first_step_tie_identity : Prop :=
         (fun n θ => moeLogit act (1 / (n : ℝ))
           (moeAdamRun act dact φ dφ k (1 / (n : ℝ)) η β1 β2 ε dl xs (fun _ => none) θ 1).1 (xs b') e) 0
 
-/-- B5, transfer under the fluctuation CLT. If the frozen-history logits of the unbiased SGD run (`frozenLogit`) have coarse keys a whose n^-1/2 fluctuation field (`fluctField`) converges in law to nu with an almost surely strict lexicographic cutoff (`MoeFluctuationCLT`), the executed selection history converges in law to the lexicographic history of (a, nu). At T = 0 with positive stream kernels the hypothesis holds. `MoeFluctuationCLT` is proved for T <= 1 (`moe_router_step1`) and open for T >= 2: it needs a CLT for fluctuations of trained Tensor-Program quantities, and the cutoff can tie at exceptional rates (p34 Counterexample 3). The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): as `moe_topk_init`.
+/-- B5, the executed selection of the single-router layer under its Gaussian fluctuation CLT. If the frozen-history logits of the unbiased SGD run (`frozenLogit`) have coarse keys a whose n^-1/2 fluctuation field (`fluctField`) converges in law to `gaussLaw R` (`MoeGaussianCLT`, proved on paper for weighted C^{1,1} maps: `moe_frozen_gaussian_clt`), and no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history converges in law to the lexicographic history of (a, R). The split hypothesis is necessary: the stronger conjecture that the cutoff is always strict is false (P420 sol §3: T = 2, a Lipschitz but non-differentiable loss derivative with an oscillating cusp gives two subsequential limits; P420 astra §5: T = 6, all maps smooth, the cutoff splits two members equal at both scales; both confirmed by P422 / P423). The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout, ideal scores (torch's sqrt-softplus thresholds softplus at 20 and jumps there, so DeepSeek's executed keys match only while the logits stay below 20). Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): as `moe_topk_init`.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer). -/
 def moe_topk_sgd_two_scale_identity : Prop :=
-  ∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N) 
-    (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ),
-    (∀ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-          (ν : Measure (Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ)) [IsProbabilityMeasure ν],
-          InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ η dl xs a) ν →
-          ν {x | ¬ LexStrictHist k a x} = 0 →
-          ∀ H, Tendsto (fun n => moeLaw N n
-            {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
-            atTop (𝓝 (ν {x | lexHist k a x = H}))) ∧
-      (T = 0 → (∀ b, 0 < streamKer act xs b b) → MoeFluctuationCLT (T := T) (N := N) act dact φ dφ k η dl xs)
+  ∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
+    (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ)
+    (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+    MoeGaussianCLT act dact φ dφ η dl xs a R → NoReachableSplit k a R →
+    ∀ H, Tendsto (fun n => moeLaw N n
+      {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
+      atTop (𝓝 (gaussLaw R {x | lexHist k a x = H}))
 
-/-- B6, the step-1 selection at the release routers' init. At T = 1 with positive stream kernels `MoeFluctuationCLT` holds: the coarse logits are 0 at both decisions (B4), and for every frozen history the fluctuation field is jointly Gaussian in the limit (the fresh readout of the router's init row against the updated stream, the router step driven by the readout's fresh readout of the members, the stream's response to the router's backward, with deterministic coefficients), each pair of members' logit difference with positive variance; so the cutoff is strict almost surely and, by `moe_topk_sgd_two_scale`, the executed selections at steps 0 and 1 converge in law. A special case of `TWO_SCALE_SELECTION` (the selection decided at the fine scale) at T <= 1. The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): as `moe_topk_init`; the step-1 coefficients differ with a residual stream and SwiGLU members, the structure (Gaussian per frozen history) is the special case proved.
-    Used by: primitives.route (`TWO_SCALE_SELECTION` and `BOUNDARY_AVOIDANCE` at step 1 on the single-router layer). -/
-def moe_router_step1_identity : Prop :=
-  ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N) 
-    (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ) 
+/-- B6, the frozen-field CLT of the single-router layer at the release routers' init (P420, refereed by P422 §2 and P423 §1). For SGD at the muP rates over T steps, with weighted C^{1,1} activation, scores, their derivatives and the loss derivatives (`MoeSmooth`, `C11W`), the frozen-history logits converge to deterministic coarse keys a and their n^-1/2 fluctuation field converges in law, jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; singular covariances allowed). The coarse keys vanish at steps 0 and 1 (B4). With positive stream kernels, distinct members' init contrasts have positive variance (nondegenerate). With B5 this certifies the executed selection history wherever `NoReachableSplit` holds. Fixed-eps Adam needs a recursive retained-span condition (P422) and is not stated here. The model (`TopKLimit.moeLaw`, `Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by `Ops.route` with route scale 1, a 1/n readout, ideal scores (torch's sqrt-softplus thresholds softplus at 20 and jumps there, so DeepSeek's executed keys match only while the logits stay below 20). Against the release routers (DeepSeek-V4.1, the Kimi K3 replica): as `moe_topk_init`; the frozen-field structure (a centred Gaussian per frozen history about deterministic coarse keys) is the special case of `TWO_SCALE_SELECTION`'s fine-field hypothesis proved.
+    Used by: primitives.route (`TWO_SCALE_SELECTION`: the fine field of the single-router layer at every horizon). -/
+def moe_frozen_gaussian_clt_identity : Prop :=
+  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
+    (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ)
     (hpos : ∀ b, 0 < streamKer act xs b b),
-    MoeFluctuationCLT (T := 1) (N := N) act dact φ dφ k η dl xs
+    ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+      (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+      MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+      (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
+      (∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
 
 end TensorEngine

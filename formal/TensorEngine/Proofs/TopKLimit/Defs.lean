@@ -338,17 +338,49 @@ def fluctField (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ �
     Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ :=
   fun i => Real.sqrt n * (frozenLogit act dact φ dφ η dl xs θ i - a i.1 i.2.1 i.2.2.1 i.2.2.2)
 
-/-- **Open: the fluctuation CLT of the router at the release routers' scaling** (target c). For some coarse keys
-    `a`, the frozen-history logits' fluctuation field converges in law to `ν` (so the logits converge to `a`), and `ν`
-    almost surely has a strict lexicographic cutoff at every decision of its lexicographic history. At `T = 0` and
-    `T = 1` it holds when every token's stream kernel is positive (`moe_topk_sgd_two_scale`, `moe_router_step1`;
-    `a = 0`, `ν` Gaussian per frozen history). Open for `T ≥ 2`: it needs a fluctuation CLT for trained Tensor-Program quantities, and the strict cutoff can fail at
-    exceptional rates (p34 Counterexample 3: a d^-1 scale is then needed). -/
-def MoeFluctuationCLT (act dact φ dφ : ℝ → ℝ) (k : ℕ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) :
+/-- The centred Gaussian law on a finite index set with covariance `R Rᵀ`. -/
+def gaussLaw {I : Type*} [Fintype I] (R : I → I → ℝ) : Measure (I → ℝ) :=
+  (Programs.stdG I).map fun ξ i => ∑ j, R i j * ξ j
+
+/-- The variance `E (x_i − x_i')²` of a contrast under `gaussLaw R`. -/
+def contrastVar {I : Type*} [Fintype I] (R : I → I → ℝ) (i i' : I) : ℝ := ∑ j, (R i j - R i' j) ^ 2
+
+/-- The cutoff of a top-k by (coarse `c`, fine `f`) falls inside `e`'s tie group: fewer than `k` members beat `e`
+    lexicographically, and more than `k` beat or tie it. -/
+def CutsTieGroup (k : ℕ) (c f : Fin N → ℝ) (e : Fin N) : Prop :=
+  (Finset.univ.filter fun g => c e < c g ∨ (c g = c e ∧ f e < f g)).card < k ∧
+    k < (Finset.univ.filter fun g => c e < c g ∨ (c g = c e ∧ f e ≤ f g)).card
+
+/-- No reachable split of an L² class (P423, P424 §3): at every decision, with probability 0 under `gaussLaw R`, the
+    cutoff of the lexicographic history cuts a tie group holding two members with equal coarse keys and a
+    zero-variance contrast (an L² class of the fine field). -/
+def NoReachableSplit (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
+    (R : Hist T B N × Fin T × Fin B × Fin N → Hist T B N × Fin T × Fin B × Fin N → ℝ) : Prop :=
+  ∀ t b, gaussLaw R {x | ∃ e f, e ≠ f ∧ a (prefixH (lexHist k a x) t) t b e = a (prefixH (lexHist k a x) t) t b f ∧
+    contrastVar R (prefixH (lexHist k a x) t, t, b, e) (prefixH (lexHist k a x) t, t, b, f) = 0 ∧
+    x (prefixH (lexHist k a x) t, t, b, e) = x (prefixH (lexHist k a x) t, t, b, f) ∧
+    CutsTieGroup k (a (prefixH (lexHist k a x) t) t b) (fun g => x (prefixH (lexHist k a x) t, t, b, g)) e} = 0
+
+/-- `g` is C¹ with derivative `dg`, and `dg` is Lipschitz with a polynomial weight (a weighted C^{1,1} bound). -/
+def C11W (g dg : ℝ → ℝ) : Prop :=
+  (∀ z, HasDerivAt g (dg z) z) ∧ ∃ L : ℝ, ∃ p : ℕ, ∀ x y, |dg x - dg y| ≤ L * (1 + |x| + |y|) ^ p * |x - y|
+
+/-- The smoothness of the frozen-field CLT (P422 §2, P423 item 1): weighted C^{1,1} activation, derivative, scores
+    and score derivative, with strictly increasing positive scores. -/
+structure MoeSmooth (act dact ddact φ dφ ddφ : ℝ → ℝ) : Prop where
+  act_c11 : C11W act dact
+  dact_c11 : C11W dact ddact
+  φ_c11 : C11W φ dφ
+  dφ_c11 : C11W dφ ddφ
+  φ_mono : StrictMono φ
+  φ_pos : ∀ z, 0 < φ z
+
+/-- The frozen-history logits' fluctuation field about coarse keys `a` converges in law to the centred Gaussian of
+    covariance `R Rᵀ`, jointly over every frozen history, step, token and member. -/
+def MoeGaussianCLT (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ) :
     Prop :=
-  ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-    (ν : Measure (Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ)),
-    IsProbabilityMeasure ν ∧ InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ η dl xs a) ν ∧
-    ν {x | ¬ LexStrictHist k a x} = 0
+  InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ η dl xs a) (gaussLaw R)
 
 end TensorEngine.TopKLimit

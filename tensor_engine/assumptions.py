@@ -1674,7 +1674,7 @@ TWO_SCALE_SELECTION = Stated(
     "ball, a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict coarse cutoff where a trained row ties; a "
     "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
     consequence=("route_two_scale", "route_lex_history_transfer", "moe_topk_sgd_two_scale"),
-    special_cases=("fresh_readout_clt", "moe_topk_init", "moe_router_step1"))
+    special_cases=("fresh_readout_clt", "moe_topk_init", "moe_frozen_gaussian_clt"))
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
