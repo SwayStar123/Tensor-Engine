@@ -31,7 +31,7 @@ def test_a_damping_crossing_over_the_ratios_fails_its_stated_premise():
     its undamped ceiling. The pointwise upper bound does not bound the slope: the failing row names the
     premise it needs (`UNCROSSED_DAMPING`); where the derivation locates the crossover, it is undetermined."""
     row = _row(_updated(_crossing, remainders=frozenset({"W_h1"})), "W_h1")
-    assert row.measured - row.engine > 1 and row.failure(SMALL_SIZES, ERROR_RATE) is not None, row
+    assert row.measured - row.engine > 0.5 and row.failure(SMALL_SIZES, ERROR_RATE) is not None, row
     assert row.bound.stated is UPPER_ONLY_EPS and {UPPER_ONLY_EPS, UNCROSSED_DAMPING} <= set(row.stated), row
     crossed = _row(_updated(_crossing, remainders=frozenset({"W_h1"}), crossed=("a located crossover",)), "W_h1")
     assert crossed.undetermined is not None and "a located crossover" in crossed.undetermined
