@@ -1555,7 +1555,7 @@ private theorem mapsFeature_link {f : Feature} {p : Nat} {x y : String → Rat} 
   · simpa only [mapsFeature, Feature.Links, h₁, h₂, h₃, ite_false] using h
 
 private theorem links_mapsFeature {f : Feature} {p : Nat} {x y : String → Rat} {r : Bool}
-    (h : mapsFeature f r (x f.outDim) (y f.inDim)) (hp : r = true → p ≠ 0) :
+    (h : mapsFeature f r (x f.outDim) (y f.inDim)) (hp : f.kind = "rotate" → r = true → p ≠ 0) :
     f.Links p x y := by
   by_cases h₁ : f.kind = "place"
   · simpa only [mapsFeature, Feature.Links, h₁, ite_true] using h
@@ -1564,7 +1564,7 @@ private theorem links_mapsFeature {f : Feature} {p : Nat} {x y : String → Rat}
   by_cases h₃ : f.kind = "rotate"
   · have hh : y f.inDim = x f.outDim ∨ (r = true ∧ y f.inDim = partnerPt (x f.outDim)) := by
       simpa [mapsFeature, h₁, h₂, h₃] using h
-    simpa [Feature.Links, h₁, h₂, h₃] using hh.imp id (fun hh => ⟨hp hh.1, hh.2⟩)
+    simpa [Feature.Links, h₁, h₂, h₃] using hh.imp id (fun hh => ⟨hp h₃ hh.1, hh.2⟩)
   · simpa only [mapsFeature, Feature.Links, h₁, h₂, h₃, ite_false] using h
 
 private def projectedFeature (out : Flat) (xd yd : List String) (f : Feature) :
@@ -1661,7 +1661,9 @@ theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : Stri
     (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
     (hc : ∀ f ∈ mp.active xd yd, ¬ mp.Shared xd yd f.outDim)
     (hy : r.InBox xd y) :
-    ∃ x, out.InBox yd x ∧ ∀ p : Nat, (rotatedMay out = true → p ≠ 0) → mp.Feat xd yd p x y := by
+    ∃ x, out.InBox yd x ∧ ∀ p : Nat,
+      (rotatedMay out = true → mp.features.any (·.kind == "rotate") = true → p ≠ 0) →
+      mp.Feat xd yd p x y := by
   classical
   have one (d : String) : ∃ v, inParts (outFeatureParts out d) v ∧
       (∀ f ∈ mp.active xd yd, f.outDim = d → mapsFeature f (rotatedMay out) v (y f.inDim)) ∧
@@ -1684,7 +1686,58 @@ theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : Stri
   have hx (d : String) := Classical.choose_spec (one d)
   refine ⟨x, box_of_outFeatureParts hkeys (fun d => (hx d).1), ?_⟩
   intro p hp
-  exact ⟨fun f hf => links_mapsFeature ((hx f.outDim).2.1 f hf rfl) hp, fun d hd => ((hx d).2.2 hd).symm⟩
+  refine ⟨?_, fun d hd => ((hx d).2.2 hd).symm⟩
+  intro f hf
+  apply links_mapsFeature ((hx f.outDim).2.1 f hf rfl)
+  intro hkind hr
+  exact hp hr (List.any_eq_true.mpr ⟨f, (active_counts hf).1, by simp [hkind]⟩)
+
+private def readSection (yd : List String) (E : Set Entry) (x : String → Rat) : Set Nat :=
+  {p | ReadAt yd E p x}
+
+private def lagRel (mp : Map) (R : Nat → Nat → Prop) (p q : Nat) : Prop :=
+  R p q ∧ mp.lag ≤ q
+
+private def safeRotationRel (out : Flat) (mp : Map) (R : Nat → Nat → Prop) (p q : Nat) : Prop :=
+  lagRel mp R p q ∧ (rotatedMay out = true → mp.features.any (·.kind == "rotate") = true → p ≠ 0)
+
+/-- Combine the positional transfer on each output readSection with the feature
+    box projection. Untrusted lower claims can be discarded independently. -/
+theorem flat_covers_of_sections {mp : Map} {out r : Flat} {xd yd : List String} {R : Nat → Nat → Prop}
+    {D : Dep} {n nOut : Nat} {E : Set Entry} (hout : out.Covers yd nOut E) (hw : mp.WF)
+    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
+    (hfeat : r.features = features mp out xd yd)
+    (hdu : ∀ p x q y, D (p,x) (q,y) → lagRel mp R p q ∧
+      (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) ∧ mp.Feat xd yd p x y)
+    (hpu : ∀ x, out.InBox yd x → ∀ q ∈ posPull (lagRel mp R) (readSection yd E x), r.Possible n q)
+    (hpl : (r.must = some [] ∧ r.anyRead = false) ∨
+      ((∀ f ∈ mp.active xd yd, ¬ mp.Shared xd yd f.outDim) ∧
+       (∀ p x q, R p q → mp.lag ≤ q → ∀ y, (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) →
+          mp.Feat xd yd p x y → ∃ z, (∀ d ∈ xd, z d = y d) ∧ D (p,x) (q,z)) ∧
+       ∀ x, out.InBox yd x →
+         (∀ q, r.Certain n q → q ∈ posPull (safeRotationRel out mp R) (readSection yd E x)) ∧
+         (r.anyRead = true → r.unread = false →
+           (posPull (safeRotationRel out mp R) (readSection yd E x)).Nonempty))) :
+    r.Covers xd n (pullSet D E) := by
+  refine ⟨?_, ?_⟩
+  · intro e he
+    obtain ⟨⟨p,x⟩, ho, hd⟩ := he
+    obtain ⟨hp, hx⟩ := hout.1 (p,x) ho
+    obtain ⟨hpos, hu, hf⟩ := hdu p x e.1 e.2 hd
+    exact ⟨hpu x hx _ ⟨p, ⟨x, fun _ _ => rfl, ho⟩, hpos⟩, features_upper hfeat hw hp hx hu hf⟩
+  · rcases hpl with ⟨hm, ha⟩ | ⟨hc, hdl, hpos⟩
+    · simp [Flat.Lower, Flat.Certain, hm, ha]
+    · have usingSection (y : String → Rat) (hy : r.InBox xd y) :
+          (∀ q, r.Certain n q → ReadAt xd (pullSet D E) q y) ∧
+          (r.anyRead = true → r.unread = false → ∃ q, ReadAt xd (pullSet D E) q y) := by
+        obtain ⟨x, hx, hlinks⟩ := features_lower hfeat hw hkeys hv hc hy
+        have hread : ∀ q ∈ posPull (safeRotationRel out mp R) (readSection yd E x),
+            ReadAt xd (pullSet D E) q y := by
+          rintro q ⟨p, hp, ⟨⟨hR, hl⟩, hrot⟩⟩
+          exact readAt_pull_of_section hdl hR hl hp hy.1 (hlinks p hrot)
+        exact ⟨fun q hq => hread q ((hpos x hx).1 q hq),
+          fun ha hu => ((hpos x hx).2 ha hu).elim (fun q hq => ⟨q, hread q hq⟩)⟩
+      exact ⟨fun q hq y hy => (usingSection y hy).1 q hq, fun ha hu y hy => (usingSection y hy).2 ha hu⟩
 
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
