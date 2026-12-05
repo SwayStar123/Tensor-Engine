@@ -243,6 +243,31 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
             derive_for(g, ADAM)
 
 
+def test_a_pool_read_at_its_first_output_beside_another_part_read_later_is_not_charged():
+    """cat([p, q]) along the features, p (block 1, overlap) read at position 0 through its half, q at position 1 through
+    its own: no position past the first reaches p (its logits' and bias gradients are zero), so its derivative premise
+    is not charged; joined positions and features never pair q's position with p's half."""
+    from tensor_engine.assumptions import SPREAD_POOLING_DERIVATIVE
+    from tensor_engine.claims import attainment
+    from tensor_engine.index_maps import reads
+    from tensor_engine.onset import zero_at_init
+    g = Graph(seq=Mono.of(seq=1))
+    d, half = g.dim("d", width=1), g.dim("half", width=1, base_size=8)
+    h = g.linear(g.input("h", g.dim("vocab")), d, "W_h")
+    p = g.pool(*(g.linear(h, d, f"W_{m}") for m in "vz"), g.dim("block", base_size=1), "pooled", overlap=True,
+               out=half)
+    cat = g.concat([p, g.linear(h, g.dim("other", width=1, base_size=8), "W_q")],
+                   (g.dim("both", width=1, base_size=16),), "cat")
+    for name, k, lo in (("p", 0, Fraction(0)), ("q", 1, Fraction(1, 2))):
+        part = g.slice(cat, (g.dim(f"{name}_half", width=1, base_size=8),), f"{name}_part",
+                       select={0: (lo, lo + Fraction(1, 2))})
+        g.loss(g.linear(g.slice(part, part.dims, f"{name}_at", position_index=(1, k)), g.dim(f"{name}_classes"),
+                        f"W_{name}_out"), CROSS_ENTROPY)
+    assert reads(g)[0][p].must == frozenset({0})
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    assert p.producer not in {op for _, op in init.charged().get(SPREAD_POOLING_DERIVATIVE, ())}
+
+
 @pytest.mark.parametrize("positions", [1, 4, 16])
 def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
     """The control for the withheld overlap cases: r = 1 with overlap, the shipped pool's first output pools one live

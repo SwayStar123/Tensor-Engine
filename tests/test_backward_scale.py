@@ -297,3 +297,20 @@ def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zer
     alone = derive(graph(False), assumptions)
     assert len(nested) == 1 and PRODUCT_SCALE_COEFFICIENT.name in regimes(alone)["V"]
     assert regimes(nested[0])["V"] == regimes(alone)["V"]
+
+
+def test_eps_sizing_reads_its_own_zero_set_inside_another_scope():
+    """`parameterize` sizing a training-scale derivation's eps inside a scope zeroing W: the init-scale pass still draws
+    W at random, so V's regimes are those sized outside any scope."""
+    from tensor_engine import provenance, solve
+
+    g = Graph()
+    d_in, n, o = g.dim("in", base_size=8), g.dim("hidden", width=1, base_size=256), g.dim("out", base_size=16)
+    a = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
+    g.loss(g.add(g.linear(a, o, "W", base_uses=USES), g.linear(a, o, "head", base_uses=USES), "y"))
+    d = derive(g, Assumptions())
+    alone = solve.eps_sized_for(d, ADAM)
+    with provenance.memoized({"W": "zero"}):
+        inside = solve.eps_sized_for(d, ADAM)
+    assert RANDOM_BACKWARD_INDEPENDENCE.name not in regimes(alone)["V"]
+    assert regimes(inside)["V"] == regimes(alone)["V"]

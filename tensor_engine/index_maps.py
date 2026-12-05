@@ -8,6 +8,7 @@ as a proven one (`solve.unproven_edges`). Positions are anchored indices (k >= 0
 one past the extent reading nothing; a feature dim's read parts are intervals of its fraction [0, 1)."""
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 import weakref
@@ -18,12 +19,13 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from . import dataflow
-from .graph import Dim, Graph, Op, Tensor, count_value, exact_count, least_count, selected_positions
+from .graph import Dim, Graph, Op, Tensor, count_value, exact_count, selected_positions
 
 MAX_LISTED = 64     # positions a read set lists at most (beyond: which not determined)
 VALUES_SEARCHED = 4096      # leaf assignments `_values` tries at most (beyond: which values not determined)
-EVENTUAL = 2 ** 40          # the floor standing for every length large enough (`certified_from`)
+EVENTUALLY = None           # the floor `_along` takes for every length large enough (`certified_from`)
 _FLOOR = ContextVar("count floor", default=1)    # the least value of a free count leaf (`_along`)
+_THRESHOLDS: ContextVar[list | None] = ContextVar("count thresholds", default=None)    # `_at_least`'s, eventually
 
 
 @dataclass(frozen=True)
@@ -31,12 +33,15 @@ class Reads:
     """What the loss reads of a tensor, sound at every shape: ``may`` holds every position possibly read (None: any);
     ``must`` only positions proven read wherever they exist (None: every existing one but the ``missing``, each
     nonnegative); ``some``: at every shape an existing position is proven read. Per feature dim the parts of it read
-    (absent: all of it), as ((dim, ((lo, hi), ...)), ...). What is not proven is left out of ``must`` and ``some``."""
+    (absent: all of it), as ((dim, ((lo, hi), ...)), ...). What is not proven is left out of ``must`` and ``some``.
+    ``blocks``: where readers pair different positions with different features, the product reads whose union it is
+    (`join`), pulled each on its own; itself what some block reads: a position at some of its features."""
     must: frozenset | None
     may: frozenset | None
     some: bool
     features: tuple = ()
     missing: frozenset = frozenset()
+    blocks: tuple = ()
 
     @property
     def unread(self) -> bool:
@@ -78,11 +83,36 @@ def _merged(parts) -> tuple:
 
 
 def join(a: Reads, b: Reads) -> Reads:
-    """Two readers' reads of one tensor: a feature dim's parts are joined where both read parts of it, else all."""
+    """Two readers' reads of one tensor: the union of their product blocks, two merged where they read the same
+    features or certainly the same positions (their product is then exact), else kept apart (`Reads.blocks`)."""
     if a.unread or b.unread:
         return b if a.unread else a
+    blocks = list(a.blocks or (a,))
+    for block in b.blocks or (b,):
+        while merged := next((x for x in blocks if dict(x.features) == dict(block.features)
+                              or _certain(x) == _certain(block)), None):
+            blocks.remove(merged)
+            block = _product(merged, block)
+        blocks.append(block)
+    if len(blocks) == 1:
+        return blocks[0]
+    return replace(functools.reduce(_product, blocks), blocks=tuple(blocks))
+
+
+def _certain(read: Reads) -> tuple:
+    return read.must, read.missing, read.some
+
+
+def _features_joined(a: Reads, b: Reads) -> tuple:
+    """A feature dim's parts joined where both read parts of it, else all."""
     ours, theirs = dict(a.features), dict(b.features)
-    features = tuple((d, _merged(ours[d] + theirs[d])) for d in ours if d in theirs)
+    return tuple((d, _merged(ours[d] + theirs[d])) for d in ours if d in theirs)
+
+
+def _product(a: Reads, b: Reads) -> Reads:
+    """Two product reads as one: their positions' union with their features' (exact for the same features, or the
+    same certain positions; else a position certain at some feature)."""
+    features = _features_joined(a, b)
     if a.must is not None and b.must is not None:
         return Reads(a.must | b.must, _union(a.may, b.may), a.some or b.some, features)
     if a.must is None and b.must is None:
@@ -331,7 +361,7 @@ def _broadcast(axes: list):
     placed = [a for a in axes if a is not FREE]
     if not placed:
         return FREE
-    if wide := [a for a in placed if a is not None and _least(a) >= 2]:
+    if wide := [a for a in placed if a is not None and _value(_bound(a), 1) >= 2]:
         return wide[0]
     found = {a for a in placed if not _one(a)} or set(placed)
     return found.pop() if len(found) == 1 and None not in found else None
@@ -341,12 +371,10 @@ def _one(extent) -> bool:
     return extent is not FREE and extent is not None and exact_count(extent) == 1
 
 
-def _least(extent) -> int:
-    """A lower bound on ``extent`` at every shape: its value with each free leaf at its least where it grows with them
-    (`_monotone`), else `graph.least_count`'s; none for a position-free or underived one."""
-    if extent is FREE or extent is None:
-        return 0
-    return count_value(extent, _lowest) if _monotone(extent) else least_count(extent)
+def _bound(extent):
+    """A lower bound on ``extent`` at every shape, as a count expression (`_value`): itself where `_in_class`, else 0
+    (none proven); 0 for a position-free or underived one."""
+    return extent if extent is not FREE and extent is not None and _in_class(extent) else 0
 
 
 def _lowest(leaf) -> int:
@@ -357,8 +385,9 @@ def _lowest(leaf) -> int:
 
 
 @contextmanager
-def _along(floor: int):
-    """Count arithmetic with every count the graph leaves free at least ``floor``."""
+def _along(floor: int | None):
+    """Count arithmetic with every count the graph leaves free at least ``floor`` (`EVENTUALLY`: any large enough,
+    each comparison's threshold recorded)."""
     token = _FLOOR.set(floor)
     try:
         yield
@@ -378,32 +407,110 @@ def _leaves(expr) -> list:
     return found
 
 
-def _monotone(expr) -> bool:
-    """Whether a count expression is nondecreasing in each free leaf: sums, products, a numerator, a source's slice of
-    positive step not from the end to a fixed stop, a resize, a convolution's or pool's source (`graph.count_value`)."""
-    if not isinstance(expr, tuple) or expr[0] == "input":
+def _in_class(expr) -> bool:
+    """Whether certainty is derived over a count expression: affine in the free counts with nonnegative coefficients, a
+    floor by a positive constant of one, or its slice by literal bounds of positive step not from the end to a fixed
+    stop; each nondecreasing in every free count, so its least at counts of at least F is its value at F."""
+    if isinstance(expr, (bool, float, Fraction)):
+        return False
+    if isinstance(expr, (int, Dim)) or not isinstance(expr, tuple) or expr[0] == "input":
         return True
     kind, *args = expr
-    fixed = all(not _leaves(arg) for arg in args[1:])      # a None operand is the sequence length
-    if kind in ("add", "mul"):
-        return all(_monotone(arg) for arg in args)
+    if kind == "add":
+        return all(_in_class(arg) for arg in args)
+    if kind == "mul":
+        free = [arg for arg in args if _leaves(arg)]
+        return len(free) <= 1 and all(_in_class(arg) for arg in free) and all(
+            (value := exact_count(arg)) is not None and value >= 0 for arg in args if not _leaves(arg))
+    if kind == "floordiv":
+        return _in_class(args[0]) and not _leaves(args[1]) and (exact_count(args[1]) or 0) > 0
     if kind == "slice":
         start, stop, step = args[1:]
-        bounds = all(b is None or not _leaves(b) for b in args[1:])     # here a None bound is absent
-        from_end = start is not None and start < 0 and stop is not None and stop >= 0
-        return bounds and (step is None or step > 0) and not from_end and _monotone(args[0])
-    if kind in ("floordiv", "resize", "conv", "pool"):
-        return fixed and _monotone(args[0])
-    return not _leaves(expr)
+        literal = all(b is None or type(b) is int for b in args[1:])
+        from_end = literal and start is not None and start < 0 and stop is not None and stop >= 0
+        return literal and (step is None or step > 0) and not from_end and _in_class(args[0])
+    return False
+
+
+def _value(expr, floor: int) -> int:
+    """A lower-bound expression's value (`_bound`, or `_floors`' maxima and minima of them) with every free count at
+    ``floor``."""
+    if isinstance(expr, tuple) and expr[0] in ("max", "min"):
+        return (max if expr[0] == "max" else min)(_value(arg, floor) for arg in expr[1:])
+    return count_value(expr, lambda leaf: leaf.extent if isinstance(leaf, Dim) and leaf.extent is not None else floor)
+
+
+def _limit(expr):
+    """The value `_value` tends to as the floor grows (math.inf: unbounded), reached at a finite floor."""
+    if not _leaves(expr):
+        return _value(expr, 1)
+    if not isinstance(expr, tuple) or expr[0] == "input":
+        return math.inf
+    kind, *args = expr
+    if kind in ("max", "min"):
+        return (max if kind == "max" else min)(_limit(arg) for arg in args)
+    if kind == "add":
+        return sum(_limit(arg) for arg in args)
+    if kind == "mul":
+        constant = math.prod(_value(arg, 1) for arg in args if not _leaves(arg))
+        return 0 if constant == 0 else constant * _limit(next(arg for arg in args if _leaves(arg)))
+    if kind == "floordiv":
+        source = _limit(args[0])
+        return source if source == math.inf else source // _value(args[1], 1)
+    start, stop, step = args[1:]        # a slice: constant once its source covers its bounds, unbounded if open
+    source = _limit(args[0])
+    if source == math.inf and stop is None and (start is None or start >= 0):
+        return math.inf
+    covered = 1 + max(abs(b) for b in (start, stop) if b is not None) if source == math.inf else source
+    return len(range(covered)[slice(start, stop, step)])
+
+
+def _from(expr, c: int) -> int:
+    """The least floor from which ``expr`` is at least ``c`` (its `_limit` is): nondecreasing, found by doubling then
+    bisection."""
+    high = 1
+    while _value(expr, high) < c:
+        high *= 2
+    low = high // 2
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (low, middle) if _value(expr, middle) >= c else (middle, high)
+    return high
+
+
+def _at_least(extent, c: int) -> bool:
+    """Whether ``extent`` is at least ``c`` at every shape (`_bound`; a `_floors` expression as is) with each free count
+    at least the floor; `EVENTUALLY`, its value at every large enough floor, recording the floor from which it holds
+    that value (`certified_from`)."""
+    expr = extent if isinstance(extent, tuple) and extent[0] in ("max", "min") else _bound(extent)
+    if (floor := _FLOOR.get()) is not EVENTUALLY:
+        return _value(expr, floor) >= c
+    holds = _limit(expr) >= c
+    if holds and (start := _from(expr, c)) > 1:     # one false eventually is false at every floor
+        _THRESHOLDS.get().append((expr, start))
+    return holds
+
+
+def _run(missing: frozenset, q: int) -> int:
+    """How many consecutive positions from ``q`` on are ``missing``."""
+    n = 0
+    while q + n in missing:
+        n += 1
+    return n
 
 
 def _values(expr, bound: int) -> frozenset | None:
     """The values at most ``bound`` a count expression takes at some shape, its free leaves independent; None where not
-    determined (not `_monotone`, or more assignments than `VALUES_SEARCHED`). Nondecreasing in each leaf, it exceeds
-    ``bound`` at every assignment past a leaf's first value that does with the others at their least."""
+    determined (not `_in_class`, or more assignments than `VALUES_SEARCHED`). Nondecreasing in each leaf, it exceeds
+    ``bound`` at every assignment past a leaf's first value that does with the others at their least. `EVENTUALLY`:
+    every assignment gives its limit or exceeds ``bound`` once its value at the floor does."""
     leaves = _leaves(expr)
-    if not _monotone(expr):
+    if not _in_class(expr):
         return None
+    if _FLOOR.get() is EVENTUALLY:
+        limit = _limit(expr)
+        _at_least(expr, min(limit, bound + 1))
+        return frozenset({limit}) if limit <= bound else frozenset()
 
     def at(assigned: dict) -> int:
         return count_value(expr, lambda leaf: assigned[leaf] if leaf in assigned else _lowest(leaf))
@@ -421,10 +528,10 @@ def _values(expr, bound: int) -> frozenset | None:
 
 
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
-def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Reads:
+def _positions(m: Map, out: Reads, extent, out_extent, parts, alone: bool) -> Reads:
     """The input positions ``m`` reads for the output's ``out``, from the input's and the output's extents (None: not
-    derived, `FREE`: no position axis; ``same``: its extent proven the output's, it the op's only positioned input or
-    one of at least two positions, which cannot be the broadcast one) and a positions concat's part extents."""
+    derived, `FREE`: no position axis; ``alone``: the op's only positioned input, so of the output's extent, as one of
+    at least two positions is, which cannot be the broadcast one) and a positions concat's part extents."""
     kind = m.kind
     if out.unread or m.detached:
         return NONE
@@ -437,7 +544,7 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
     if extent is FREE or kind in ("identity", "prefix") and _one(extent) and not _one(out_extent):
         return ALL if out.some else TOP         # its entries read wherever the output is: all, if any is
     if kind in ("identity", "prefix"):
-        if same or extent is not None and extent == out_extent:
+        if alone or extent is not None and (extent == out_extent or _at_least(extent, 2)):
             found = out
         else:
             # read whether it broadcasts (its one position: anchors 0 and -1 alike, read only where some output one
@@ -446,7 +553,7 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
             may = _union(out.may, one)
             found = (Reads(None if out.must is None else out.must & {0, -1}, may, True, missing=out.missing)
                      if out.some else Reads(frozenset(), may, False))
-        return found if kind == "identity" else _caused(found, _least(extent))
+        return found if kind == "identity" else _caused(found, extent)
     if out.must is None and not out.missing and (kind in ("permute", "regroup") or kind == "window"
                                                  and m.positions[1]):
         return ALL
@@ -462,13 +569,12 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
     return _part(m.positions[1], out, parts)
 
 
-def _caused(found: Reads, least: int) -> Reads:
+def _caused(found: Reads, extent) -> Reads:
     """A causal read of ``found``: each position at or before one read, certain where a certain one is at or after it
-    at every extent (one of at least ``least`` positions holding it)."""
+    at every extent (``extent`` past the missing run from it)."""
     if found.must is not None or not found.missing:
         return Reads(found.must, _before(found.may), found.some)
-    missing = frozenset(q for q in found.missing if (end := max(q + 1, least)) - q <= len(found.missing)
-                        and all(p in found.missing for p in range(q, end)))
+    missing = frozenset(q for q in found.missing if not _at_least(extent, q + _run(found.missing, q) + 1))
     return Reads(None, _before(found.may), found.some, missing=missing)
 
 
@@ -504,7 +610,7 @@ def _sliced(index: slice, out: Reads, extent) -> Reads:
         if out.must is not None:    # one from the end is the input's only where the output is never empty
             def moved(ks):
                 return None if ks is None else frozenset(k + start if k >= 0 else k for k in ks)
-            kept = frozenset(k for k in out.must if k >= 0 or _least(extent) >= start - k)
+            kept = frozenset(k for k in out.must if k >= 0 or _at_least(extent, start - k))
             return Reads(moved(kept), moved(out.may), out.some, out.features)    # an output position's is the input's
         exact = None if extent is None else exact_count(extent)
         shifted = frozenset(k + start for k in out.missing)
@@ -539,8 +645,7 @@ def _lagged(read: Reads, lag: int, extent) -> Reads:
         return read
     if read.must is None:
         return replace(read, missing=read.missing | frozenset(range(lag)))
-    least = _least(extent)
-    must = frozenset(k for k in read.must if (k if k >= 0 else least + k) >= lag)
+    must = frozenset(k for k in read.must if (k >= lag if k >= 0 else _at_least(extent, lag - k)))
     may = None if read.may is None else frozenset(k for k in read.may if k < 0 or k >= lag)
     kept = read.some and read.may is not None and all(k >= lag for k in read.may)
     return NONE if may == frozenset() else Reads(must, may, kept or _exists(must, extent))
@@ -553,8 +658,8 @@ def _place(k: int, parts) -> tuple | None:
     side = list(range(len(parts))) if k >= 0 else list(reversed(range(len(parts))))
     local = k if k >= 0 else -k - 1         # its index counted from its side
     for j in side:
-        if local < _least(parts[j]) or j == side[-1]:
-            return j, local if k >= 0 else -local - 1, local < _least(parts[j])
+        if (inside := _at_least(parts[j], local + 1)) or j == side[-1]:
+            return j, local if k >= 0 else -local - 1, inside
         if (exact := exact_count(parts[j])) is None:
             return None
         local -= exact
@@ -627,7 +732,7 @@ def _partner(part: tuple) -> tuple:
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
     """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``, at every length."""
     spans = _spans(graph)
-    return _pulled(op, out, spans, _floors(graph, spans, 1))
+    return _pulled(op, out, spans, _floors(graph, spans))
 
 
 def _spans(graph: Graph) -> dict:
@@ -635,32 +740,37 @@ def _spans(graph: Graph) -> dict:
     return {t: e.axis for t, e in extents(graph).items()}
 
 
-def _floors(graph: Graph, spans: dict, floor: int) -> dict:
-    """Per tensor, its least position count with each free count at least ``floor`` (None: no positions). An
-    underived input's is a free count; an op's underived axis has an input's where it keeps its positions, one where it
-    regroups or covers with windows an input's that has one."""
+@dataclass(frozen=True)
+class _Count:
+    """An underived input's position count: a free count (`_floors`)."""
+    tensor: str
+
+
+def _floors(graph: Graph, spans: dict) -> dict:
+    """Per tensor, a lower bound on its position count, as an expression in the free counts (`_value`; None: no
+    positions). An underived input's is a free count; an op's underived axis has an input's where it keeps its
+    positions, one where it regroups or covers with windows an input's that has one."""
     def least(op, ins):
         from .primitives import of
         if spans[op.output] is not None:
-            return None if spans[op.output] is FREE else _least(spans[op.output])
+            return None if spans[op.output] is FREE else _bound(spans[op.output])
         # a kept input's positions are the output's; a regroup or covering windows leave at least one
-        return max((n if m.keeps else min(n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
-                    if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))), default=0)
-    with _along(floor):
-        return dataflow.forward(graph, f"position floors from {floor}", lambda t: None if spans[t] is FREE else
-                                floor if spans[t] is None else _least(spans[t]), least)
+        found = [n if m.keeps else ("min", n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
+                 if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))]
+        return 0 if not found else found[0] if len(found) == 1 else ("max", *found)
+    return dataflow.forward(graph, "position floors", lambda t: None if spans[t] is FREE else _Count(t.name)
+                            if spans[t] is None else _bound(spans[t]), least)
 
 
 def _pulled(op: Op, out: Reads, spans: dict, floors: dict) -> list[Reads]:
     from .primitives import of
+    if out.blocks:              # each product block pulled on its own
+        return [functools.reduce(join, read) for read in zip(*(_pulled(op, b, spans, floors) for b in out.blocks))]
     found = []
     positioned = [x for x in op.inputs if spans[x] is not FREE]
     parts = [spans[x] for x in op.inputs]
     for x, m in zip(op.inputs, of(op).index_map(op).inputs):
-        # its extent is the output's where it is the only positioned input, or it has at least two positions (not
-        # the one-position side of a broadcast)
-        same = len(positioned) == 1 or spans[x] not in (None, FREE) and _least(spans[x]) >= 2
-        reads = _lagged(_positions(m, out, spans[x], spans[op.output], parts, same), m.lag, spans[x])
+        reads = _lagged(_positions(m, out, spans[x], spans[op.output], parts, len(positioned) == 1), m.lag, spans[x])
         if m.unsure and not reads.unread:
             reads = Reads(frozenset(), reads.may, False)
         if not reads.unread and any(kind == "rotate" for kind, *_ in m.features) and (out.may is None or out.may - {0}):
@@ -670,18 +780,17 @@ def _pulled(op: Op, out: Reads, spans: dict, floors: dict) -> list[Reads]:
     return found
 
 
-def _proven(read: Reads, least: int | None) -> Reads:
-    """``read`` claiming some position only where one is proven: under ``must`` None, one of the ``least`` the tensor
-    has at every shape not missing (None: no position axis, its entries read)."""
+def _proven(read: Reads, least) -> Reads:
+    """``read`` claiming some position only where one is proven: under ``must`` None, one of the at least ``least`` (a
+    `_floors` bound) the tensor has at every shape not missing (None: no position axis, its entries read)."""
     if read.must is not None or not read.some or least is None:
         return read
-    return read if sum(1 for k in read.missing if k < least) < least else replace(read, some=False)
+    return read if _at_least(least, _run(read.missing, 0) + 1) else replace(read, some=False)
 
 
 def _exists(must: frozenset, extent) -> bool:
-    """Whether a listed position exists at every shape (within the extent's least, from its side)."""
-    least = _least(extent)
-    return any(k < least if k >= 0 else -k <= least for k in must)
+    """Whether a listed position exists at every shape (within the extent's least, from its side): the nearest does."""
+    return bool(must) and _at_least(extent, min(k + 1 if k >= 0 else -k for k in must))
 
 
 def _identity_at_first(read: Reads, extent) -> Reads:
@@ -696,44 +805,59 @@ def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
     edge: ``may`` and features at every length (floor 1), ``must``, ``missing`` and ``some`` at every length from
     `certified_from`'s on."""
-    possible, certain = _reads_at(graph, cut, 1), _reads_at(graph, cut, certified_from(graph, cut))
-    return tuple({key: replace(certain[i][key], may=read.may, features=read.features) for key, read in found.items()}
-                 for i, found in enumerate(possible))
+    possible, (certain, _) = _reads_at(graph, cut, 1), _eventually(graph, cut)
+    return tuple({key: replace(certain[i][key], may=read.may, features=read.features, blocks=())
+                  for key, read in found.items()} for i, found in enumerate(possible))
 
 
 def certified_from(graph: Graph, cut=frozenset()) -> int:
-    """L0: the least floor on every free count from which the certain reads (``must``, ``missing``, ``some``) are
-    those at every larger one (`EVENTUAL`'s). Each transfer's arithmetic is nondecreasing in the counts' least values,
-    so the certain reads only grow with the floor, and a doubling search and a bisection find it."""
-    from .rule_memo import once
-
-    def certain(floor: int) -> list:
-        return [(r.must, r.missing, r.some) for found in _reads_at(graph, cut, floor) for r in found.values()]
-
-    def search() -> int:
-        target, low, high = certain(EVENTUAL), 0, 1
-        while high < EVENTUAL and certain(high) != target:
-            low, high = high, 2 * high
-        while high - low > 1:
-            middle = (low + high) // 2
-            low, high = (low, middle) if certain(middle) == target else (middle, high)
-        return high
-    return once(("certified from", graph, cut), graph, search)
+    """L0: the least floor on every free count from which the certain reads (``must``, ``missing``, ``some``) are the
+    eventual ones: the largest threshold `_at_least` recorded."""
+    return max((start for _, start in _eventually(graph, cut)[1]), default=1)
 
 
-def least_built(graph: Graph) -> int | None:
-    """The least size over the traced builds (`Graph.least_built`) of a count the position extents read (None: none
-    recorded)."""
-    read = {leaf.name if isinstance(leaf, Dim) else leaf for extent in _spans(graph).values()
-            if extent is not None and extent is not FREE for leaf in _leaves(extent)}
-    return min((n for leaf, n in graph.least_built.items() if leaf in read), default=None)
+def uncertified_builds(graph: Graph, cut=frozenset()) -> tuple:
+    """(count leaf, its least traced size or None where not recorded, threshold) for each free count a threshold of
+    the certain reads reads (`certified_from`) that some traced build (`Graph.least_built`) may hold below it; none for
+    a graph with no traced build."""
+    found = {}
+    if not graph.least_built:
+        return ()
+    for expr, start in _eventually(graph, cut)[1]:
+        for leaf in _leaves(expr):
+            key = leaf.name if isinstance(leaf, Dim) else leaf
+            built = graph.least_built.get(key)
+            if built is None or built < start:
+                found[key] = (key, built, max(start, found.get(key, (None, None, 0))[2]))
+    return tuple(found.values())
+
+
+def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple]:
+    """(`reads` at every large enough floor, the (expression, threshold) pairs its comparisons recorded): each
+    comparison holds its eventual value from its threshold on, so from the largest every transfer runs as it does."""
+    from .rule_memo import once, suspended
+
+    def compute():
+        spans = _spans(graph)
+        floors, thresholds = _floors(graph, spans), []
+        token = _THRESHOLDS.set(thresholds)
+        try:
+            with _along(EVENTUALLY), suspended():       # every comparison runs, none replayed from a memo
+                found = _backward(graph, cut, spans, floors, "eventually")
+        finally:
+            _THRESHOLDS.reset(token)
+        return found, tuple(dict.fromkeys(thresholds))
+    return once(("eventual index reads", graph, cut), graph, compute)
 
 
 def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
     """`reads` with each free count at least ``floor``: sound at every such length."""
     spans = _spans(graph)
-    floors = _floors(graph, spans, floor)
-    seeds = {t: _proven(ALL, floors[t]) for t in graph.loss_inputs}
     with _along(floor):
-        return dataflow.backward(graph, f"index reads from {floor}", seeds,
-                                 lambda op, out: _pulled(op, out, spans, floors), join, NONE, cut)
+        return _backward(graph, cut, spans, _floors(graph, spans), f"from {floor}")
+
+
+def _backward(graph: Graph, cut, spans: dict, floors: dict, at: str) -> tuple[dict, dict]:
+    seeds = {t: _proven(ALL, floors[t]) for t in graph.loss_inputs}
+    return dataflow.backward(graph, f"index reads {at}", seeds, lambda op, out: _pulled(op, out, spans, floors),
+                             join, NONE, cut)

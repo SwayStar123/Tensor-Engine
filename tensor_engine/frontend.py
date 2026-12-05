@@ -9301,6 +9301,9 @@ class _Builder:
         input_shape = tuple("batch" if axis.role == "batch" else
                             self.dim(*self.sizes(n.args[0], k)).size if axis.role == "pos" else
                             self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
+        for k, axis in enumerate(x.axes):       # its position scale is a count leaf of its layout from here on
+            if axis.role == "pos":
+                self.built(input_shape[k], self.sizes(n.args[0], k))
         x.tensor.layout = input_shape
         if roles == {"pos"}:
             try:
@@ -10099,6 +10102,7 @@ class _Builder:
         """The executed shape of ``node`` laid out as ``axes``: the batch, fixed position counts, feature dims."""
         return tuple("batch" if axis.role == "batch" else self.dim(*self.sizes(node, k)).size if axis.role == "pos"
                      else axis.dim for k, axis in enumerate(axes))
+
 
     def tuple_value(self, n):
         target = getattr(n.target, "__name__", str(n.target))

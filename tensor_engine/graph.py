@@ -118,15 +118,6 @@ def exact_count(expr: CountExpr) -> int | None:
         return None
 
 
-def least_count(expr: CountExpr) -> int:
-    """A lower bound on ``expr`` at every shape: its sums and products of fixed values, any other leaf a count >= 0."""
-    if isinstance(expr, tuple) and expr[0] in ("add", "mul"):
-        bounds = [least_count(arg) for arg in expr[1:]]
-        return sum(bounds) if expr[0] == "add" else math.prod(bounds)
-    exact = exact_count(expr)
-    return 0 if exact is None else exact
-
-
 def selected_positions(selector) -> range | None:
     """The positions an integer or slice ``selector`` picks out of an axis of unknown extent, a negative one counted
     from the end, those past the extent included (a slice clamps them away); None where the extent can move them (a
@@ -469,8 +460,8 @@ class Graph:
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
-        # count leaf (("input", name, axis), a growing dim's name, "batch") -> its least size over the traced builds
-        # (base, probes, targets); the certain reads hold from `index_maps.certified_from` on
+        # count leaf (("input", name, axis), a growing dim's name, "batch", a layout's position scale) -> its least size
+        # over the traced builds (base, probes, targets), checked against `index_maps.uncertified_builds`
         self.least_built: dict[object, int] = {}
         # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build; residual
         # stream (its start tensor's name) -> its blocks there

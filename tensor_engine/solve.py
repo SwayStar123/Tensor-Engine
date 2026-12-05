@@ -3779,8 +3779,10 @@ def _state_eps_damped(d: Derivation, names: list[str]) -> None:
 
 
 def _size_all_eps(d: Derivation, optimizer) -> None:
+    from .provenance import scoped, zero_set     # cycle: provenance imports solve
     names = eps_params(d, optimizer)
-    _state_eps_damped(d, size_eps(d, optimizer, names, _at_other_scale(d) if names else None))
+    with scoped(zero_set(d)):       # its own zero set, not an enclosing scope's (`parameterize` inside another)
+        _state_eps_damped(d, size_eps(d, optimizer, names, _at_other_scale(d) if names else None))
 
 
 def eps_sized_for(d: Derivation, optimizer) -> Derivation:
@@ -8278,9 +8280,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
-    certified, built = index_maps.certified_from(graph, _branched(graph)), index_maps.least_built(graph)
-    if built is not None and built < certified:
-        stated.append(_built_below_certified(built, certified))
+    if below := index_maps.uncertified_builds(graph, _branched(graph)):
+        stated.append(_built_below_certified(below))
     return tuple(dict.fromkeys(stated))
 
 
@@ -8318,12 +8319,14 @@ def _bounds_grown_response(op: Op, required: dict) -> bool:
     return bool(_near_identity_checks(op) & required.get((op.output.name, "delta"), set()))
 
 
-def _built_below_certified(least: int, certified: int) -> Stated:
-    """A traced build with a free count below the length the certain reads hold from."""
+def _built_below_certified(below: tuple) -> Stated:
+    """Traced builds whose free counts may lie below the lengths the certain reads hold from."""
+    counts = "; ".join(f"{leaf}: {'not recorded' if built is None else built} (from {start})"
+                       for leaf, built, start in below)
     return Stated("build below certified reads",
-                  f"a traced build has a free count of {least}, below {certified}, the length from which the "
-                  "positions the loss certainly reads hold (`index_maps.certified_from`): there the rules read the "
-                  "longer builds' reads")
+                  f"a traced build's free count may lie below the length from which the positions the loss certainly "
+                  f"reads hold (`index_maps.uncertified_builds`: {counts}): there the rules read the longer builds' "
+                  "reads")
 
 
 def _grown_response_unchecked(updates: list[str]) -> Stated:
