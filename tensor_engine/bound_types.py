@@ -5,7 +5,7 @@ what a consumer needs of its readings' kinds (`unmet`: eps sizing needs `SIZING`
 `Lowered`)."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -330,7 +330,7 @@ def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
     return tuple(counts)
 
 
-def unmet(states: Mapping[object, Iterable[Bounds]], need: frozenset[Bounds], use: str) -> str | None:
+def unmet(states: Mapping[object, Collection[Bounds]], need: frozenset[Bounds], use: str) -> str | None:
     """Why ``use``'s readings fall short of its ``need``: the states (key -> the kinds of its readings, `Bounds`) none
     of whose readings ``need`` admits; None where each has one."""
     short = [state for state, kinds in states.items() if not need & set(kinds)]
@@ -338,4 +338,3 @@ def unmet(states: Mapping[object, Iterable[Bounds]], need: frozenset[Bounds], us
         return None
     return (f"{use}: no {' or '.join(sorted(k.value for k in need))} reading at {', '.join(map(str, short))} (only "
             f"{' or '.join(sorted({k.value for state in short for k in states[state]}))})")
-

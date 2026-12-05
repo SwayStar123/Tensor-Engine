@@ -2404,13 +2404,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # its eps sized on an upper-only gradient: along this axis (`bounds`), or at a state the derivation sizes it
         # at (`EPS_UPPER_READING`, `solve.size_eps`)
         above = one_sided.get(("param", name))
-        if quantity == "damped" and (above is not None and above.side == UPPER
-                                     or EPS_UPPER_READING in d.param_stated.get(name, ())):
+        above = above.why if above is not None and above.side == UPPER else None
+        if quantity == "damped" and (above is not None or EPS_UPPER_READING in d.param_stated.get(name, ())):
             reasons = unattained_reasons(grads, name)
-            checks.append(undetermined(
-                f"{UPPER_ONLY_EPS}, so it may damp every step: "
-                + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons
-                   else above.why if above is not None and above.side == UPPER else EPS_UPPER_READING.statement)))
+            why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons
+                   else above or EPS_UPPER_READING.statement)
+            checks.append(undetermined(f"{UPPER_ONLY_EPS}, so it may damp every step: {why}"))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
@@ -3449,6 +3448,11 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
                 skipped["eps", c.name] = f"open on both sides: {bound.why}; its gradient's check is {c.side}-sided"
                 continue
             bound = bound or Bound(side, f"its gradient's check is one-sided ({c.side})")
+        if EPS_UPPER_READING in d.param_stated.get(c.name, ()):    # sized above the gradient it may meet: emitted above
+            if bound is not None and bound.side != UPPER:
+                skipped["eps", c.name] = f"open on both sides: {bound.why}; {EPS_UPPER_READING.name}"
+                continue
+            bound = bound or Bound(UPPER, EPS_UPPER_READING.name)
         out.append(Check("eps", c.name, engine_slope(rule.eps, axis, ratios), tracking + rate * c.error,
                          abs(rate) * c.se, c.seeds, bound, stated=c.stated, share=c.share, pooled=c.pooled))
     return out, skipped

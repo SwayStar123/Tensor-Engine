@@ -3571,6 +3571,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     scales = (d.assumptions.gradient_scale.value, scale.value)
     upper = {at_scale: at.unattained_grads[0] | sliced
              for at, at_scale, sliced in zip((d, other), scales, sliced_upper)}
+    ops = {op.output.name: op for op in d.graph.ops}
+    cut = frozenset(upstream_params([ops[o].inputs[i] for at in (d, other) for o, i in at.unattained_cuts]))
+    unproven = frozenset(n for at in (d, other) for n, r in at.params.items() if r.unproven)
     for name in names:
         r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
@@ -3609,21 +3612,27 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # step's (`EpsReading.open_mean`): the fewest groups its terms are merged into (`merged_counts`)
         shrinking = [scale for scale in merged.get(name, ()) if not ONE.le(scale)]
         open_mean = next((s for s in shrinking if all(s.le(t) for t in shrinking)), shrinking[0]) if shrinking else None
-        found[name] = [reading._replace(open_mean=open_mean, bound=_reading_bound(reading, name, upper))
+        found[name] = [reading._replace(open_mean=open_mean,
+                                        bound=_reading_bound(reading, name, upper, cut, unproven))
                        for reading in readings]
     return found, by_slice, per_entry_names, sliced_regimes
 
 
-def _reading_bound(reading: EpsReading, name: str, upper: Mapping[str, frozenset]) -> Bounds:
-    """``reading``'s kind: given (LOWER: the placed reads' alone), else UPPER where its scale's gradient of ``name``
-    (of its slice: a (name, reader) pair) is only an upper bound (``upper``, by scale: `Derivation.unattained_grads`,
-    `parts.slice_gradients`), an onset step's where either scale's is (it reads the same backward rules, untyped);
-    else EXACT."""
-    if reading.bound is not Bounds.EXACT:
-        return reading.bound
+def _reading_bound(reading: EpsReading, name: str, upper: Mapping[str, frozenset], cut: frozenset[str],
+                   unproven: frozenset[str]) -> Bounds:
+    """``reading``'s kind: UPPER where its scale's gradient of ``name`` (of its slice: a (name, reader) pair) is only an
+    upper bound (``upper``, by scale: `Derivation.unattained_grads`, `parts.slice_gradients`); an onset step's or an
+    earliest layer's, whose attainment no evaluation types, where an unattained backward cut reaches ``name``
+    (``cut``); a reading counting reads that may send nothing (``unproven``: `ParamResult.unproven`) but the placed
+    reads' own (LOWER); else EXACT."""
     key = name if reading.slice is None else (name, reading.slice)
-    at = upper.values() if reading.scale is None else (upper[reading.scale],)
-    return Bounds.UPPER if any(key in u for u in at) else Bounds.EXACT
+    if reading.scale is not None and key in upper[reading.scale]:
+        return Bounds.UPPER
+    if reading.bound is Bounds.LOWER:
+        return Bounds.LOWER
+    if name in unproven or ((reading.scale is None or reading.earliest) and name in cut):
+        return Bounds.UPPER
+    return Bounds.EXACT
 
 
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3674,7 +3683,8 @@ def _other_scale(d: Derivation) -> GradientScale:
 
 def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
     """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
-    (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
+    (`Derivation.eps_sized`), stating `EPS_UPPER_READING` where a state it reads has no attained or lower reading
+    (`bound_types.SIZING`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
     damped recurrence those change."""
     d.eps_sized = optimizer
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
@@ -3725,6 +3735,7 @@ def _reading_kinds(readings: Iterable[EpsReading]) -> dict[tuple, list[Bounds]]:
 
 
 def _state_eps(d: Derivation, names: list[str], stated: Stated) -> None:
+    """``stated`` added to each of ``names``' eps premises (`Derivation.param_stated`)."""
     for name in names:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
 
@@ -3777,12 +3788,14 @@ def eps_mismatch(d: Derivation, optimizer) -> str | None:
         return None
     fresh, names = eps_sized_for(d, optimizer), eps_params(d, optimizer)
     differ = [name for name in sorted(names) if d.params[name].eps_gradient != fresh.params[name].eps_gradient]
-    held, found = ({name for name in names if EPS_DAMPED_ONSET in x.param_stated.get(name, ())} for x in (d, fresh))
-    if found == held and not differ:
+    stated = {s: [{name for name in names if s in x.param_stated.get(name, ())} for x in (fresh, d)]
+              for s in (EPS_DAMPED_ONSET, EPS_UPPER_READING)}
+    moved = {s: (found, held) for s, (found, held) in stated.items() if found != held}
+    if not moved and not differ:
         return None
     return (f"its eps are sized for {d.eps_sized.name}, not {optimizer.name}"
             + (f": {', '.join(differ)} sized otherwise" if differ else "")
-            + (f"; eps-damped onsets {sorted(found)} vs {sorted(held)}" if found != held else ""))
+            + "".join(f"; {s.name} {sorted(found)} vs {sorted(held)}" for s, (found, held) in moved.items()))
 
 
 def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
