@@ -377,12 +377,13 @@ def _unpassed(rows: list[dict]) -> bool:
 
 def _decided(**row) -> dict:
     """A judged row of `coord.decide`, passing unless ``row`` says otherwise."""
-    return {"arm": "engine", "quantity": "forward", "tensor": "t", "reported": False, "undetermined": None,
-            "seed_limited": False, "slope_failure": None, "low_side": [], "passed": True, **row}
+    return {"arm": "engine", "design": coord.REGISTERED, "quantity": "forward", "tensor": "t", "reported": False,
+            "undetermined": None, "seed_limited": False, "slope_failure": None, "low_side": [], "passed": True, **row}
 
 
 def _decide(*rows: dict, gated=None, missing=(), conformance=([], []), last: bool = False) -> tuple:
-    return coord.decide(list(rows) or [_decided()], gated or {"engine": ["t"]}, list(missing), conformance, last)
+    gated = gated or {"engine": [(coord.REGISTERED, "forward", "t")]}
+    return coord.decide(list(rows) or [_decided()], gated, list(missing), conformance, last)
 
 
 def _verdict_of(name: str):
@@ -1135,7 +1136,7 @@ PLANTS = {
     "experiments.release.coord:decide": (
         Plant(lambda: _decide(gated={"engine": []}), lambda: _decide(), fired=_verdict_of("FAIL"),
               silent=_verdict_of("PASS")),
-        Plant(lambda: _decide(missing=[("engine", "delta", "t")]), lambda: _decide(), fired=_verdict_of("FAIL"),
+        Plant(lambda: _decide(missing=[("engine", coord.REGISTERED, "delta", "t")]), lambda: _decide(), fired=_verdict_of("FAIL"),
               silent=_verdict_of("PASS")),
         Plant(lambda: _decide(_decided(undetermined="structural", passed=False)),
               lambda: _decide(_decided(undetermined="structural", passed=False, reported=True)),

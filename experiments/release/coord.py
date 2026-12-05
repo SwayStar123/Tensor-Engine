@@ -1526,7 +1526,7 @@ def probe_rules_refusal(args, widths) -> str | None:
     """Why a probe would not test the registered arm's coefficients: the engine derives, at its layout, an executed
     coefficient other than the registered one (a probe runs the registered model and coefficients, `run_sample`, and
     reads its rows off its own trace at its layout and steps)."""
-    def rules(layout, steps):
+    def rules(layout, steps) -> dict:
         engine_args = argparse.Namespace(**{**vars(args), "log2_lr": LOG2_LR["engine"], "steps": steps})
         return engine(_config(engine_args, args.arch, "engine", widths[0], 1, widths, layout))[2]
     registered = rules(None, args.steps)
