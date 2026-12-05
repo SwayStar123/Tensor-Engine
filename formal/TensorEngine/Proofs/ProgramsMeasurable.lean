@@ -4,9 +4,8 @@
    limit (`PLLimit.lean`), the witnesses (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z
    (`Identify.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.Identify
-import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
+import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.TPCor.BorelMaster
 
 namespace TensorEngine

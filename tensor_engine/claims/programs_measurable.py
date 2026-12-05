@@ -18,7 +18,6 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.IdentifyRow",
-                                 "TensorEngine.Proofs.Programs.Measurable.Limit",
                                  "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
                                  "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
@@ -191,7 +190,7 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
              "[N:108-134] read through eq:ExpectationPartialDer [N:222-231]) for Borel polynomially bounded φ, any "
              "transposes"),
     statement=("Setting: Borel polynomially bounded φ_k, any transposes, no nondegeneracy, every K, programs without "
-               "initial vectors 𝒱 (𝒱 by the lead's follow-up). "
+               "initial vectors 𝒱 (TP3's ZInit is not covered, so this identifies Z only for 𝒱-free programs). "
                "Z = `zRow K`(ξ), ξ ~ N(0, I_K), with Z_k = m_*(Z_<k) + √q_* ξ_k. "
                "x_a = `xRow K a` = σ_a φ_a(Z_<a) is TP3's σ_W Z^x when σ_a = σ_W(mat a); Lean allows per-use σ_a, "
                "which is more general. "
@@ -211,8 +210,8 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
                "Ż^{Wx}. "
                "(0)–(6) are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as eq:ExpectationPartialDer, which agrees with the "
                "symbolic derivative where that is defined (rem:ExpectationPartialDer). "
-               "ZDot as printed is undefined for non-differentiable φ, and its a.e.-derivative reading is false "
-               "(`zdot_ae_derivative_counterexample`, tp3 9a#20)."),
+               "ZDot as printed is undefined for non-differentiable φ; reading it with a.e. derivatives (not the paper's "
+               "text) is false for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -239,16 +238,14 @@ _ZLIM = "∫ ξ, ψ (Programs.Measurable.zRow mat tr σ φ K ξ) ∂(Programs.st
 
 NETSOR_MEASURABLE_MASTER_TP3 = Claim(
     name="netsor_measurable_master_tp3",
-    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] as stated for "
-             "programs without initial vectors (𝒱 by the lead's follow-up), with the limit Z of "
-             "`netsor_measurable_zdot_identification`"),
-    statement=("thm:NetsorTMasterTheorem [N:186-200]: Borel polynomially bounded φ_k, any transposes, Gaussian n x n "
+    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] for programs "
+             "without initial vectors, with the limit Z of `netsor_measurable_zdot_identification`"),
+    statement=("thm:NetsorTMasterTheorem [N:186-200] without initial vectors 𝒱: Borel polynomially bounded φ_k, any transposes, Gaussian n x n "
                "matrices; for every Borel polynomially bounded test ψ, ψ(Z) is integrable and for every ε > 0 there is "
                "C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, hence a.s. convergence under "
-               "any coupling of the widths; Z = `zRow K`(ξ), ξ ~ N(0, I_K), is TP3's Z read through "
-               "eq:ExpectationPartialDer (`netsor_measurable_zdot_identification`). Stronger than TP3: rate C/n², any "
-               "coupling. Tests of non-G vectors h = φ(g) are tests ψ∘φ; LinComb by encoding. Programs without initial "
-               "vectors 𝒱; 𝒱 by the lead's follow-up."),
+               "any coupling of the widths, for Z = `zRow K`(ξ), ξ ~ N(0, I_K); that this Z is TP3's Z read through "
+               "eq:ExpectationPartialDer is `netsor_measurable_zdot_identification`, not this statement. Stronger than TP3: rate C/n², any "
+               "coupling. Tests of non-G vectors h = φ(g) are tests ψ∘φ; LinComb by encoding."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -266,7 +263,8 @@ NETSOR_MEASURABLE_MASTER_TP3 = Claim(
 
 ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE = Claim(
     name="zdot_ae_derivative_counterexample",
-    used_by="tp3 9a#20: TP3's ZDot [N:125-131] read with a.e. derivatives is false for non-differentiable φ",
+    used_by=("tp3 9a#20: TP3's ZDot [N:125-131] read with a.e. derivatives (a reading the paper does not print) "
+             "is false for a discontinuous φ"),
     statement=("The program of `netsor_measurable_witness` (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n, φ_1 = 𝟏{u_0 > 0}, "
                "Borel and bounded, so admitted by thm:NetsorTMasterTheorem [N:186-200]). φ_1 has derivative 0 at every "
                "u with u_0 ≠ 0 (all but a Ẑ^{g⁰}-null set), so ZDot read with a.e. derivatives gives Ż^{g¹} = "
@@ -332,7 +330,8 @@ NETSOR_CONTROLLED_GAUSSIAN_LIMIT = Claim(
              "tests (the controlled counterpart of `netsor_bplike_inputs`)"),
     statement=("TP1 `thm:netsorMasterTheorem` [L:490] with `eqn:extendedMuSigma` [L:466] for Borel controlled φ "
                "and ψ (|f(u)| <= A e^{B‖u‖^β}, 0 < β < 2: `defn:controlled` [L:479]): " + _GAUSS_INPUTS
-               + "each matrix in one orientation (all forward is TP1's NETSOR); φ_k Borel, controlled for k < K. "
+               + "each matrix in one orientation (all forward is TP1's NETSOR); φ_k Borel, controlled for k < K; the orientation and measurability hypotheses range over all indices, which "
+               "loses nothing since uses from K on are free. "
                + _GAUSS_ROW + "for two uses of one matrix, else 0" + _GAUSS_TEST + _GAUSS_DIFFS
                + "; a matrix used only transposed goes beyond TP1."),
     terms=(),
@@ -355,8 +354,8 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
                "across the readout partition, and `IV.BPLikeV` (negating the readouts and the transposed uses "
                "negates φ_k of a transposed use and fixes φ_k of a forward use, on all of ℝ^(d+k)); φ_k Borel, "
                "polynomially bounded for k < K. " + _GAUSS_ROW + "for uses of one matrix in one orientation, else 0"
-               + _GAUSS_TEST + _GAUSS_DIFFS + "; BP-like as that sufficient parity form of the semantic reading "
-               "(tp2 9a#21)."),
+               + _GAUSS_TEST + _GAUSS_DIFFS + "; `IV.BPLikeV` and the paper's defn:BPlike are incomparable (tp2 9a#21), so this is not TP2's theorem "
+               "for every BP-like program."),
     terms=(),
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
