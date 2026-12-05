@@ -44,7 +44,7 @@ from fractions import Fraction
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, WEIGHTED_PRODUCT_MOMENT,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
@@ -374,7 +374,8 @@ OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES))
 MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
 # the routed sum at init: the selected members' outputs uncorrelated (claims.ROUTE_FORWARD), or aligned where the
 # average is coherent (the Cauchy-Schwarz bound over the top k, `rules.average_coherence`)
-FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
+FORWARD = If(COHERENT_AVERAGE, Under((WEIGHTED_PRODUCT_MOMENT,),
+                                     claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K), TOP),
              claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES))
 # a re-selection (claims.ROUTE_FLIP): the routed sum over the members that swap (the forward's when all do) times the
 # root of the fraction that do, min(1, (step / margin)^beta) at the ranking tensor (operand 2: `rules.operands`; beta

@@ -27,7 +27,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
-                           Coherence, Stated)
+                           WEIGHTED_PRODUCT_MOMENT, Coherence, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -237,7 +237,8 @@ class Mix(Primitive):
         # `provenance`): a law-of-large-numbers sum over those (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest;
         # otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
         forward=If(INIT_COHERENT,
-                   Sum(claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X, x=VALUES, factor=K),
+                   Sum(Under((WEIGHTED_PRODUCT_MOMENT,), claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X,
+                                                               x=VALUES, factor=K), COHERENT_SIZE),
                        SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
                    claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K)),
         # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are

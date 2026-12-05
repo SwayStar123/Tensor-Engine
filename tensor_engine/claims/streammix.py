@@ -1,7 +1,6 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
-from ..assumptions import WEIGHTED_PRODUCT_MOMENT
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, TIES_CONDITIONAL
 
@@ -17,7 +16,6 @@ WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
     bounds=Bounds.UPPER,
     terms_kind="bound",
-    regime=WEIGHTED_PRODUCT_MOMENT,
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
              "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
              "read coherent (`Assumptions.init_coherent`, its averaged count), and the multi-stream residual's branch "
