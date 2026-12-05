@@ -202,6 +202,13 @@ def _adam_transformer():
     return derive_for(transformer(), ADAM)
 
 
+@cache
+def _adam_moe():
+    """The grid's MoE under Adam: its routed gradients size Shampoo's eps otherwise, SOAP's alike."""
+    from tests.derivation_grid import GRAPHS
+    return derive_for(GRAPHS["moe"](), ADAM)
+
+
 def _adam_contract() -> tuple[str, ...]:
     """The update of Adam's contract on a transformer's hidden matrix."""
     d = _adam_transformer()
@@ -394,8 +401,7 @@ SOLVE = {
               lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono.of(width=-1), "b": Mono.of(width=-1)}},
                                                   True), raises=RuntimeError)),
     "tensor_engine.solve:eps_mismatch": (
-        Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
-              lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
+        Plant(lambda: solve.eps_mismatch(_adam_moe(), SHAMPOO2), lambda: solve.eps_mismatch(_adam_moe(), SOAP)),
         Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
     "tensor_engine.solve:under_read": Plant(lambda: _under_read(True), lambda: _under_read(False), fired=_bounded,
                                             silent=lambda v: bool(v) and not _bounded(v)),
