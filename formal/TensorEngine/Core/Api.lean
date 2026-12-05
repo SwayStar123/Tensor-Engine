@@ -53,8 +53,8 @@ def escape (s : String) : String :=
     if b ≤ 32 || b == 37 || b ≥ 127 then out ++ "%" ++ hex2 b.toNat else out.push (Char.ofNat b.toNat)) ""
 where
   hex2 (n : Nat) : String :=
-    let d := fun k => "0123456789ABCDEF".get ⟨k⟩
-    (d (n / 16)).toString ++ (d (n % 16)).toString
+    let d := fun k => ("0123456789ABCDEF".toList.getD k '0').toString
+    d (n / 16) ++ d (n % 16)
 
 def repeatP {α : Type} (p : Parser α) : Nat → Parser (List α)
   | 0 => pure []

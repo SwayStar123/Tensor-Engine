@@ -20,7 +20,11 @@ def library_name() -> str:
 
 
 def _run(*args: str | Path, cwd: Path = FORMAL) -> str:
-    return subprocess.run([str(a) for a in args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    done = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True)
+    if done.returncode:
+        raise RuntimeError(f"{' '.join(map(str, args))} failed:
+{done.stdout}{done.stderr}")
+    return done.stdout.strip()
 
 
 def _link_flags(prefix: Path) -> list[str]:
