@@ -1,5 +1,30 @@
 # ReadsPull soundness blockers
 
+## Proof blocker on f6616653e: partial derived count comparison
+
+This is **not a runtime counterexample**. Lean derives the comparison
+`instBEqCExpr.beq` as a partial definition because `CExpr` is nested.
+The imported declaration is opaque and has no kernel equations;
+even the test `(CExpr.const 1 == CExpr.const 1) = true` does not close
+by kernel reduction. `Span.expr` comparison calls this function.
+
+The proof needs the comparison's soundness, not just a rewrite tactic.
+For example, use the identity input with span `.expr (.leaf "n")` and
+floor `.const 1`, a second positioned (detached) input of span `.none`,
+`ns = [1,1]`, `nOut = 2`, `outSpan := .expr (.const 2)`, and
+`ρ := fun _ => 1`, `E e := (e.eval ρ).getD 0`. Use no dims and read
+only output position 1, with `must = may = some [1]` and `anyRead = true`.
+The identity input broadcasts position 0. If the leaf/constant equality
+test were true, both inputs being positioned leaves `alone = false` but
+the equality shortcut copies output anchor 1, omitting the actual input
+position 0. The conditional failure is checked in Lean without
+`sorryAx`; the compiled comparison itself correctly returns false.
+
+A behavior-preserving remedy is to replace the derived comparison
+with explicit terminating structural recursion on `CExpr` and its child
+lists and prove `a == b = true → a = b`. This was not applied: it is
+a proof-facing Core refactor, not a confirmed executable soundness bug.
+
 ## Follow-up after the feature and slice fixes
 
 ### `.all` asserts existence for an empty input
