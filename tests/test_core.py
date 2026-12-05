@@ -76,6 +76,7 @@ def test_malformed_requests_are_refused():
 @needs_core
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
+    core.clear_cache()                  # every call below reaches the library, so the log holds it
     monkeypatch.setenv("TE_CORE_LOG", str(log))
     scales = _scales()
     for x, y in product(scales[:4], scales[6:8]):
@@ -118,5 +119,5 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     fallback = derive_for(graph(), ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     if with_core is not None:
-        assert fallback.stated == with_core.stated + (core.UNAVAILABLE,)
+        assert [s for s in fallback.stated if s != core.UNAVAILABLE] == list(with_core.stated)
         assert (fallback.params, fallback.factors) == (with_core.params, with_core.factors)

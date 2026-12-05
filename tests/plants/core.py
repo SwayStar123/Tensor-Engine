@@ -47,9 +47,6 @@ def _answered(reply: str):
         core.clear_cache()
 
 
-NOT_CHECKS = {"tensor_engine.core:Unknown.__bool__": "always raises: an undecided order has no truth value, so no "
-                                                     "clean case returns"}
-
 PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
