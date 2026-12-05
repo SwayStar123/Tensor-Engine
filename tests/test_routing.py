@@ -35,10 +35,10 @@ from scipy.stats import binom, poisson
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
-from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
+from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
-                                       POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
+                                       ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
@@ -1470,6 +1470,21 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
             "aligned members"} <= names
 
 
+@pytest.mark.parametrize("router", ["sigmoid", "sqrt_softplus"])
+def test_a_ranking_through_an_order_bound_states_the_ordered_score_range(router):
+    """A route ranking through a map whose executed order holds only below a bound (`Activation.ordered_below`) states
+    `ORDERED_SCORE_RANGE`; the bound is the executed function's: strictly increasing below it, a downward step across."""
+    bound = ACTIVATIONS[router].ordered_below
+    d, _ = _moe_derived(router)
+    assert (ORDERED_SCORE_RANGE in d.stated) == (bound is not None)
+    phi = resolve(ACTIVATIONS[router].torch)
+    below = phi(torch.linspace(-30.0, 20.0, 50001, dtype=torch.float64))
+    assert (below.diff() > 0).all()
+    if bound is not None:
+        step = phi(torch.tensor([bound, bound + 1e-9], dtype=torch.float64))
+        assert step[1] < step[0]
+
+
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
 def test_a_route_selecting_every_member_has_no_flip_term(every):
     """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's
@@ -1832,8 +1847,8 @@ def _replaced(d):
 @pytest.mark.parametrize("pinned", [False, True], ids=["engine router", "pinned gap"])
 def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
-    member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
-    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded failed); pinned to a
+    member never selected keeps coarse score 0 and the derivation states the lexicographic selection beside boundary
+    avoidance, which stays (the strictness criterion is not formalised: its replacement is recorded failed); pinned to a
     Theta(1) gap the init does not vanish and boundary avoidance is stated alone. The trigger is the derivation's own
     forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
@@ -1846,7 +1861,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
             {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else set())
     assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
-                                                 "(p34 Theorem 8, not formalised)"] if vanishing else [])
+                                                 "(the strictness criterion, not formalised)"] if vanishing else [])
 
 
 class _AbsRouterMoE(route_flips.MoE):
@@ -2002,7 +2017,7 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
     for name, expected in (("shared", premises), ("excluded", premises), ("read", set()), ("independent", set())):
         assert premises & set(d.param_stated.get(name, ())) == expected
     assert [o.reason for o in _replaced(d)] == ["excluded_route: two-scale selection would order its vanishing "
-                                                "margin's ties (p34 Theorem 8, not formalised)"]
+                                                "margin's ties (the strictness criterion, not formalised)"]
 
 
 def test_a_schedule_keeps_both_selection_premises():

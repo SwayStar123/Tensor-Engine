@@ -43,7 +43,7 @@ from collections.abc import Callable, Iterator
 from fractions import Fraction
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, ORDERED_SCORE_RANGE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -222,6 +222,12 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
             and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
             and sum(o.param is p.param for o in graph.ops) == 1)
     return p if kept else None
+
+
+def _order_bounded(op: Op) -> bool:
+    """Whether a map on the route's ranking chain keeps the order only below a bound (`Primitive.order_bound`)."""
+    from . import of                    # cycle: the registry imports this module
+    return any(of(p).order_bound(p) is not None for p in rules.ranking_maps(rules.ranked(op)))
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -473,7 +479,7 @@ class Route(Primitive):
         (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
         that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
+        replacement there is recorded failed: the strictness criterion deciding it is not formalised."""
         shrinking = self.eps_refused(op, d)
         reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
@@ -484,7 +490,7 @@ class Route(Primitive):
             return shrinking
         replaced = () if op.attrs["selection_bias"] else (Decided(
             BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+            "vanishing margin's ties (the strictness criterion, not formalised)"),)
         return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
     @staticmethod
@@ -522,6 +528,7 @@ class Route(Primitive):
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
+                + ((ORDERED_SCORE_RANGE,) if rules.reselects(op) and _order_bounded(op) else ())
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())

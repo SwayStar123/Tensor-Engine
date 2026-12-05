@@ -20,6 +20,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``monotone`` / ``one_signed``: phi is monotone / never changes sign, which keeps a readout's coherence coefficient
   (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
   ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
+  ``ordered_below``: the input above which the executed function no longer keeps that order (torch's softplus is x
+  above its threshold 20, a downward jump of log(1 + e^-20)); None: none (`Act.order_bound`).
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero``: phi(0) == 0 for the executed function, which the structural-zero analysis reads (`onset`).
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
@@ -256,6 +258,7 @@ class Activation:
     odd: bool = False
     monotone: bool = False
     strictly_monotone: bool = False
+    ordered_below: float | None = None       # the executed order fails above this input (None: nowhere)
     one_signed: bool = False
     nonnegative: bool = False
     forward_claim: str | None = None
@@ -504,14 +507,14 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
-                           one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
+                           ordered_below=20.0, one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
                            gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
-                                strictly_monotone=True, one_signed=True, nonnegative=True,
+                                strictly_monotone=True, ordered_below=20.0, one_signed=True, nonnegative=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",

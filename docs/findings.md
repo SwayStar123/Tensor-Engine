@@ -4,7 +4,9 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-19)
+## Current beliefs (summary; updated 2026-12-05)
+
+The release MoE routers tie every coarse logit, so selection is decided at the n^-1/2 fluctuation scale. Lean `MoeFluctuationCLT` is false as stated. For smooth programs the frozen logit field has a Gaussian limit at each finite T. The cutoff is strict iff no equal-coarse, zero-contrast-variance class is split, and it is strict at every step for the release scores under smooth acts with spanning tokens. These are refereed paper proofs, not formalised. Open: the pre-norm input at a second routed layer, and the replicas ([log](findings_log.md#2026-12-05--the-router-fluctuation-clt-is-false-as-stated-strictness-has-an-exact-criterion-and-holds-pointwise-for-the-release-scores)).
 
 A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
 Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
@@ -695,6 +697,7 @@ before they are relied on.
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 
 ## Index of entries (newest first; full text in `findings_log.md`)
+- [The router fluctuation CLT is false as stated; strictness has an exact criterion and holds pointwise for the release scores](findings_log.md#2026-12-05--the-router-fluctuation-clt-is-false-as-stated-strictness-has-an-exact-criterion-and-holds-pointwise-for-the-release-scores)
 
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.

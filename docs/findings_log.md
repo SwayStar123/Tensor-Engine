@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-05 — The router fluctuation CLT is false as stated; strictness has an exact criterion and holds pointwise for the release scores
+
+The release routers (init std and Adam lr n^-1, normalised top-k, 1 < k < N, phi'(0) > 0) have Θ(n^-1/2) logits that
+stay o(1): every coarse logit ties, and selection is decided at the fluctuation scale at every step. Four paper
+answers (gpt-6.2-astra and gpt-6.2-sol, each refereed by the other; not formalised):
+1. Lean `MoeFluctuationCLT` (branch ccpool/7f00e5df) is false as stated: a Lipschitz non-differentiable loss
+   derivative gives two subsequential limits at T = 2; an all-smooth construction at T = 6 makes the cutoff split two
+   experts equal at both scales.
+2. For smooth programs (C^1, polynomially weighted Lipschitz derivatives) the causal frozen logit field over all
+   selection histories has a joint Gaussian fluctuation limit at every finite T, under SGD and fixed-eps Adam (with a
+   retained-query span).
+3. The cutoff is a.s. strict iff, on every strictly reached positive-probability prefix, no class of equal-coarse
+   experts with L2-equal influences (zero contrast variance) is split. Then the executed history converges to the
+   lexicographic (coarse, fine) top-k. Coarse ties are allowed; no margin exponent is needed.
+4. Strictness holds at every step for sigmoid and sqrt(softplus) scores under SGD and fixed-eps Adam, with no
+   exceptional hyperparameters, when act is nonaffine real-analytic with {1, act(<u, x_b>)} independent on span{x_b}
+   and the tokens with nonempty selection and nonzero loss derivative span the input space at each update. A zero
+   token under SiLU (every logit 0) refutes the unrestricted claim.
+
+Engine: `TWO_SCALE_SELECTION` dropped its "strict coarse cutoff where a trained row ties" hypothesis, which excluded
+exactly the release case, and now states the fine-field premise. `BOUNDARY_AVOIDANCE` states the strict cutoff at the
+comparison scale: one scale, the gap bounded away from zero; two scales, the lexicographic cutoff and criterion 3. The
+replacement stays recorded failed until the criterion is formalised. torch's softplus is x above 20, a drop of up to
+log(1 + e^-20), so sqrt(softplus) as executed is not globally increasing. A route ranking through such a map now
+states `ORDERED_SCORE_RANGE` (`Activation.ordered_below`). Open: the actual pre-norm residual input at a second
+routed layer (4's spanning and independence hypotheses on it), and the full release replicas.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

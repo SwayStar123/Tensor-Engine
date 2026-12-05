@@ -715,6 +715,11 @@ class Primitive:
         Top: the ranking walk stops at the op and ranks its output itself."""
         return False
 
+    def order_bound(self, op: Op) -> float | None:
+        """Where `order_preserving`: the input entry above which the executed map no longer keeps the order (the
+        ideal map does), or None: nowhere (a route ranking through it states `assumptions.ORDERED_SCORE_RANGE`)."""
+        return None
+
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
