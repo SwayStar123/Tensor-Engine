@@ -432,6 +432,39 @@ def _shared_block() -> Graph:
     return g
 
 
+def _kv_block(seq: Mono, shared: bool) -> Graph:
+    """`_block` over ``seq`` positions with values a projection of their own or the keys themselves (``shared``)."""
+    g = Graph(seq=seq)
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
+    v = k if shared else g.linear(a, (heads, head_dim), "W_v")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    h = g.add(h, g.linear(o, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_weights_fixed_given_the_values_are_derived_from_structure_or_stated():
+    """claims.ATTEND_MEAN_PLUS_NOISE reads the weights fixed given the values' noise: derived where the values keep a
+    draw of their own (`measurable.values_drawn_apart`), stated where they are the keys (a shared kv) and the average
+    is read as the identity (a fixed count), and not read where it is read coherent (a growing count)."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import WEIGHTS_APART
+    from tensor_engine.provenance import COHERENT_AVERAGE
+    apart = derive_for(_kv_block(Mono(), shared=False), ADAM)
+    assert WEIGHTS_APART not in apart.stated
+    assert (WEIGHTS_APART.name, "derived") in {(d.name, d.outcome) for d in apart.decided}
+    shared = derive_for(_kv_block(Mono(), shared=True), ADAM)
+    assert WEIGHTS_APART in shared.stated
+    assert WEIGHTS_APART.name not in {d.name for d in shared.decided}
+    coherent = derive_for(_kv_block(Mono.of(seq=1), shared=True), ADAM)
+    assert COHERENT_AVERAGE in coherent.stated and WEIGHTS_APART not in coherent.stated
+
+
 def test_shared_projection_scores_are_derived_coherent():
     from tensor_engine.provenance import init_coherence
     assert {c.op for c in init_coherence(_shared_block()) if c.coherent == c.over} == {"scores"}

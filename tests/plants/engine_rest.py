@@ -9,7 +9,7 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, lint, lp, parameterize, provenance, solve
-from tensor_engine import exchange, linting, min_width, own_rows
+from tensor_engine import exchange, linting, measurable, min_width, own_rows
 from tensor_engine.calculus import ADAM_MINI, MUON, SHAMPOO, Chain, Identity
 from tensor_engine.claims import coefficient_certificates as cc, solver_certificates as sc
 from tensor_engine.claims.coefficient_certificates import _unsupported_norm
@@ -864,4 +864,22 @@ REST_AND_REPLAY = {
 }
 
 
-PLANTS |= CERTIFICATES | PARAMETRIC | REST_AND_REPLAY
+
+def _attended_values(shared: bool) -> bool:
+    """`measurable.values_drawn_apart` of an attention whose values are its keys (``shared``) or a projection of their
+    own."""
+    g = Graph()
+    d, heads, head_dim = g.dim("d", width=1), g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
+    v = k if shared else g.linear(a, (heads, head_dim), "W_v")
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), v, "attn")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), g.dim("classes"), "W_out"))
+    return measurable.drawn_apart(values=1)(measurable.analyse(g), o.producer)
+
+
+VALUES_APART = {"tensor_engine.measurable:drawn_apart.<locals>.values_drawn_apart":
+                Plant(lambda: _attended_values(shared=True), lambda: _attended_values(shared=False))}
+
+
+PLANTS |= CERTIFICATES | PARAMETRIC | REST_AND_REPLAY | VALUES_APART

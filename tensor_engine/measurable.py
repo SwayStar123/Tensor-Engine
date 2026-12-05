@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
+from .checks import Passed
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
@@ -264,6 +265,68 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
 def independent_of_weight(facts: Facts, op: Op) -> bool:
     """A use's weight is a random draw its input is independent of: W x is exactly the CLT product."""
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
+
+
+def distinct_sources(facts: Facts, op: Op) -> bool:
+    """Whether the two operands' rows share no random source beyond their common upstream: every op reached from one
+    operand only whose weight is unknown at init (`primitives.base.unknown_value`: drawn, traced or pretrained) uses a
+    random draw its input is independent of (`independent_of_weight`) and the other operand is independent of too
+    (through a stream, say)."""
+    from .primitives.base import unknown_value
+    sides = [{id(u): u for u in producers(t)} for t in op.inputs]
+    common = sides[0].keys() & sides[1].keys()
+    return all(independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
+               for i, side in enumerate(sides) for key, u in side.items()
+               if key not in common and u.param is not None and unknown_value(u) is not None)
+
+
+def drawn_apart(values: int):
+    """`values_drawn_apart` for an average of two inputs whose input ``values`` holds its values, the other its
+    weights."""
+    def values_drawn_apart(facts: Facts, op: Op) -> Passed:
+        """Whether the weights are fixed given the values' noise: every path from the values back to a tensor the
+        weights are computed from passes through the main input of a use of a random draw (`independent_of_weight`)
+        the weights are independent of, so given all the weights read the values keep that draw's noise, and each
+        side's own draws are independent of the other (`distinct_sources`). A tensor both read (one tensor the keys and
+        the values) fails it."""
+        from .primitives.base import unknown_value
+        weights, pending, seen = op.inputs[1 - values], [op.inputs[values]], set()
+        upstream = {id(t) for t in _tensors(weights)}
+        while pending:
+            t = pending.pop()
+            if id(t) in seen:
+                continue
+            seen.add(id(t))
+            if id(t) in upstream:
+                return False
+            u = t.producer
+            if u is None:
+                continue
+            drawn = (u.param is not None and unknown_value(u) is not None and independent_of_weight(facts, u)
+                     and facts.independent(weights, u.param.name))
+            pending.extend(u.inputs[1:] if drawn else u.inputs)
+        return distinct_sources(facts, op)
+    return values_drawn_apart
+
+
+def producers(tensor: Tensor):
+    """The ops ``tensor`` is computed from (its producer chain, without stream writes), each once."""
+    for t in _tensors(tensor):
+        if t.producer is not None:
+            yield t.producer
+
+
+def _tensors(tensor: Tensor):
+    """``tensor`` and the tensors it is computed from, each once."""
+    pending, seen = [tensor], set()
+    while pending:
+        t = pending.pop()
+        if id(t) in seen:
+            continue
+        seen.add(id(t))
+        yield t
+        if t.producer is not None:
+            pending.extend(t.producer.inputs)
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:

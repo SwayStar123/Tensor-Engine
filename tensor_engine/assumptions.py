@@ -862,9 +862,18 @@ CONTRACT_FORWARD_PRODUCT_LAW = Stated(
     "where the common input x and the two sources p and w are mutually independent. All dependence between the "
     "rows runs through x. Noncoherent sign parity does not establish it. Derived where each operand's own weights "
     "(off their common upstream, unknown at init) are random draws independent of their inputs and of the other "
-    "operand (`contract._distinct_sources`); stated elsewhere.",
+    "operand (`measurable.distinct_sources`); stated elsewhere.",
     consequence=("contract_init_forward",),
 )
+
+WEIGHTS_APART = Stated(
+    "weights independent of the values' noise",
+    "an average's weights (attention's probabilities, a softmax pooling's) are read as fixed given its values' noise "
+    "(claims.ATTEND_MEAN_PLUS_NOISE, CONVEX_MEAN_PLUS_NOISE): given everything the weights read, the values keep a "
+    "random draw of their own. Derived where every path from the values to the weights' upstream passes through such a "
+    "draw (`measurable.values_drawn_apart`); stated elsewhere, as where one tensor is both the keys and the values. "
+    "Not read where the average is read coherent (`coherent averages`)",
+    consequence=("attend_mean_plus_noise", "convex_mean_plus_noise"))
 
 CONTRACT_FORWARD_MOMENTS = Stated(
     "contraction forward moments",

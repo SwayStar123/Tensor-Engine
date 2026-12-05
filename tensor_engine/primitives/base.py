@@ -68,8 +68,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
-                           beside, floor_attained, floor_branch)
+                           TRAINED_GAIN_READING, WEIGHTS_APART, Assumptions, Coherence, Decided, Decision,
+                           GradientScale, Stated, beside, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -1502,6 +1502,13 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
     from ..graph import Reduction           # graph imports the primitives
     coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
     return (BATCH_COUPLED_STATISTICS,) if coupled else ()
+
+
+def fixed_weights(op: Op, assumptions=None) -> tuple[Stated, ...]:
+    """`WEIGHTS_APART` where ``op``'s forward reads its average as the identity, not coherent (`rules.average_coherence`;
+    no ``assumptions``: undecided, stated)."""
+    coherent = assumptions is not None and rules.average_coherence(op, assumptions, None) == Coherence.ALIGNED
+    return () if coherent else (WEIGHTS_APART,)
 
 
 def couples_slots(op: Op) -> bool:

@@ -361,7 +361,7 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     a, b = parameterize(mha, optimizer), parameterize(fused, optimizer)
     assert {names.get(n, n): _coefficients(rule) for n, rule in a.items()} == {
         n: _coefficients(rule) for n, rule in b.items()}
-    # its q and k are two uses of one tensor, not two slices of one use: `contract._distinct_sources` keeps their
+    # its q and k are two uses of one tensor, not two slices of one use: `measurable.distinct_sources` keeps their
     # product law stated
     assert {s.name for s in mha.stated} - {s.name for s in fused.stated} == {"contraction forward product law"}
     assert {s.name for s in fused.stated} <= {s.name for s in mha.stated}
