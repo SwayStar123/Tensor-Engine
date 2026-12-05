@@ -1166,7 +1166,7 @@ def test_a_doubled_graph_executed_otherwise_fails_every_ray():
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's (`_operands`)" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's in an operand, literal or axis" in traced.graph.extent_reasons[axis]
 
 
 class _Filled(_BatchPadded):
@@ -1284,7 +1284,7 @@ def test_a_doubled_graph_changing_a_fill_an_operand_or_an_axis_fails_every_ray(s
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's (`_operands`)" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's in an operand, literal or axis" in traced.graph.extent_reasons[axis]
 
 
 def test_a_ray_moving_no_axis_states_the_traced_calls():

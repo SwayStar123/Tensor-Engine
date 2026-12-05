@@ -1885,7 +1885,7 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
             scopes["batch"] = frozenset({("doubled", "batch", sizes)})
             if twins is None:           # executed, and not as the base build: every axis refuses
                 failed.append("the graph executed at twice the batch differs from the base "
-                              "build's (`_operands`)")
+                              "build's in an operand, literal or axis")
             else:
                 _twins_differ(calls, base, twins, (gm, record), "batch", failed)
     failure = "; ".join(dict.fromkeys(failed)) or None
@@ -2005,9 +2005,9 @@ _MHA_SIGNATURE = inspect.signature(F.multi_head_attention_forward)
 
 
 def _hidden(values: torch.Tensor) -> torch.Tensor:
-    """Where an additive score mask or fill hides a key: -inf alone, where the executing backend's weight and derivative
-    are exactly zero. A finite fill (the dtype's lowest value included) hides one only while every score stays below
-    its magnitude, which nothing certifies (fp16 SDPA's math backend adds it in fp32)."""
+    """Where a score mask or fill hides a key: -inf alone, the executing backend's weight and derivative there exactly
+    zero. A finite fill (the dtype's lowest value included) hides one only by the gap it leaves after filling and the
+    backend's arithmetic, which nothing certifies (fp16 SDPA's math backend adds it in fp32)."""
     return torch.isneginf(values)
 
 
@@ -2043,8 +2043,8 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
 
 def _operands(node: fx.Node, index: Mapping) -> tuple:
     """``node``'s arguments by position and keyword: each operand node's place in its graph (``index``), with its
-    multiplicity, and each literal as it is, integers included (an axis as written, not normalised; an offset); both
-    traces keep sizes as nodes, and tensor constants are `get_attr` operands."""
+    multiplicity, and each literal as it is (a fill's kind, an axis, an offset): both traces keep sizes as nodes, and
+    tensor constants are `get_attr` operands."""
     return fx.node.map_aggregate((node.args, node.kwargs),
                                  lambda a: ("node", index[a]) if isinstance(a, fx.Node) else a)
 

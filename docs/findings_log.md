@@ -5,14 +5,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-05 — Only -inf or a boolean mask hides a key
 
-A finite fill's zero weight rests on the gap it leaves between hidden and visible scores after filling and on the
-backend's arithmetic, not on the fill exceeding every score: fp16 SDPA's math backend adds the fill in fp32, so a
-hidden logit of 40000 plus -65504 (-25504) beats a visible -40000 though both scores sit below the fill's magnitude.
-The frontend now certifies a hidden key only at -inf or a boolean mask, where the backend's weight and derivative
-are exactly zero; any finite fill refuses, the dtype's lowest value included (supersedes the 2026-12-02 round-8 note
-that it hides as -inf does). The certificate's twin matching compares operands by position and multiplicity and
-every literal, integers included (both traces keep sizes as nodes), so a fill, an operand or an axis that changes at
-twice the batch refuses every axis; `TRACED_CALLS` is stated on every traced causal count, on any ray.
+A finite fill's zero weight rests on the gap it leaves after filling and the backend's arithmetic: fp16 SDPA's math
+backend adds it in fp32, so a hidden 40000 - 65504 beats a visible -40000, both below the fill's magnitude. Only
+-inf or a boolean mask now hides a key; any finite fill refuses, the dtype's lowest value included (supersedes the
+2026-12-02 round-8 note). Twin matching compares operands by position and multiplicity and every literal (sizes are
+nodes in both traces), so a fill, operand or axis changed at twice the batch refuses every axis; `TRACED_CALLS` is
+stated on every traced causal count, on any ray.
 
 ## 2026-12-02 — A causal softmax's rows read as their aggregate: K^2 = sum K_q / sum 1/K_q
 
