@@ -257,7 +257,35 @@ theorem sink_softmax_normalisation_identity_holds : sink_softmax_normalisation_i
     have := (hD s b).ne'
     field_simp
     ring
-  refine ⟨fun n s b => hnorm s b, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have hrange (n : ℕ) (s : Fin n → ℝ) (b z M : ℝ)
+      (hs : ∀ j, z - 2 * M ≤ s j ∧ s j ≤ z + 2 * M)
+      (hb : z - 2 * M ≤ b ∧ b ≤ z + 2 * M) :
+      Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp z / (∑ j, Real.exp (s j) + Real.exp b) ∧
+        Real.exp z / (∑ j, Real.exp (s j) + Real.exp b) ≤ Real.exp (2 * M) / ((n : ℝ) + 1) := by
+    have hn1 : (0 : ℝ) < (n : ℝ) + 1 := by positivity
+    have hS := hD s b
+    have hup : ∑ j, Real.exp (s j) + Real.exp b ≤ ((n : ℝ) + 1) * Real.exp (z + 2 * M) := by
+      have h1 := sum_le_of_range s (z + 2 * M) fun j => (hs j).2
+      have h2 : Real.exp b ≤ Real.exp (z + 2 * M) := Real.exp_le_exp.mpr hb.2
+      linarith
+    have hlo : ((n : ℝ) + 1) * Real.exp (z - 2 * M) ≤ ∑ j, Real.exp (s j) + Real.exp b := by
+      have h1 := le_sum_of_range s (z - 2 * M) fun j => (hs j).1
+      have h2 : Real.exp (z - 2 * M) ≤ Real.exp b := Real.exp_le_exp.mpr hb.1
+      linarith
+    rw [Real.exp_add] at hup
+    rw [Real.exp_sub] at hlo
+    have e2 := Real.exp_pos (2 * M)
+    constructor
+    · rw [div_le_div_iff₀ hn1 hS, Real.exp_neg]
+      calc (Real.exp (2 * M))⁻¹ * (∑ j, Real.exp (s j) + Real.exp b)
+          ≤ (Real.exp (2 * M))⁻¹ * (((n : ℝ) + 1) * (Real.exp z * Real.exp (2 * M))) :=
+            mul_le_mul_of_nonneg_left hup (inv_nonneg.mpr e2.le)
+        _ = Real.exp z * ((n : ℝ) + 1) := by field_simp
+    · rw [div_le_div_iff₀ hS hn1]
+      calc Real.exp z * ((n : ℝ) + 1)
+          = Real.exp (2 * M) * (((n : ℝ) + 1) * (Real.exp z / Real.exp (2 * M))) := by field_simp
+        _ ≤ Real.exp (2 * M) * (∑ j, Real.exp (s j) + Real.exp b) := mul_le_mul_of_nonneg_left hlo e2.le
+  refine ⟨fun n s b => hnorm s b, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro n s b
     refine ⟨div_pos (Real.exp_pos b) (hD s b), ?_⟩
     rw [div_le_one (hD s b)]
@@ -290,30 +318,13 @@ theorem sink_softmax_normalisation_identity_holds : sink_softmax_normalisation_i
     have := Real.exp_pos c
     field_simp
   · intro n s b M h hb k
-    have hn1 : (0 : ℝ) < (n : ℝ) + 1 := by positivity
-    have hS := hD s b
-    have hup : ∑ j, Real.exp (s j) + Real.exp b ≤ ((n : ℝ) + 1) * Real.exp (s k + 2 * M) := by
-      have h1 := sum_le_of_range s (s k + 2 * M) fun j => by linarith [h j k]
-      have h2 : Real.exp b ≤ Real.exp (s k + 2 * M) := Real.exp_le_exp.mpr (by linarith [(hb k).2])
-      linarith
-    have hlo : ((n : ℝ) + 1) * Real.exp (s k - 2 * M) ≤ ∑ j, Real.exp (s j) + Real.exp b := by
-      have h1 := le_sum_of_range s (s k - 2 * M) fun j => by linarith [h k j]
-      have h2 : Real.exp (s k - 2 * M) ≤ Real.exp b := Real.exp_le_exp.mpr (by linarith [(hb k).1])
-      linarith
-    rw [Real.exp_add] at hup
-    rw [Real.exp_sub] at hlo
-    have e2 := Real.exp_pos (2 * M)
-    have ek := Real.exp_pos (s k)
-    constructor
-    · rw [div_le_div_iff₀ hn1 hS, Real.exp_neg]
-      calc (Real.exp (2 * M))⁻¹ * (∑ j, Real.exp (s j) + Real.exp b)
-          ≤ (Real.exp (2 * M))⁻¹ * (((n : ℝ) + 1) * (Real.exp (s k) * Real.exp (2 * M))) :=
-            mul_le_mul_of_nonneg_left hup (inv_nonneg.mpr e2.le)
-        _ = Real.exp (s k) * ((n : ℝ) + 1) := by field_simp
-    · rw [div_le_div_iff₀ hS hn1]
-      calc Real.exp (s k) * ((n : ℝ) + 1)
-          = Real.exp (2 * M) * (((n : ℝ) + 1) * (Real.exp (s k) / Real.exp (2 * M))) := by field_simp
-        _ ≤ Real.exp (2 * M) * (∑ j, Real.exp (s j) + Real.exp b) := mul_le_mul_of_nonneg_left hlo e2.le
+    exact hrange n s b (s k) M
+      (fun j => ⟨by linarith [h k j], by linarith [h j k]⟩)
+      ⟨by linarith [(hb k).1], by linarith [(hb k).2]⟩
+  · intro n s b M hM hb
+    exact hrange n s b b M
+      (fun j => ⟨by linarith [(hb j).2], by linarith [(hb j).1]⟩)
+      ⟨by linarith, by linarith⟩
 
 theorem sink_softmax_normalisation_scaling_holds : sink_softmax_normalisation_scaling := by
   intro N t hN

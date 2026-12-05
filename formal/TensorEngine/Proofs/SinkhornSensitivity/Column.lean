@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.StreamMix
+import TensorEngine.Proofs.SinkhornSoftmax
 
 
 open scoped BigOperators

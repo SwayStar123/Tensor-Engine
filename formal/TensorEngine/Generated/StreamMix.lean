@@ -5,6 +5,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.HyperResidual
 import TensorEngine.Ops.Sinkhorn
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.SinkhornSensitivity.Constants
 open MeasureTheory
 open ProbabilityTheory
 
@@ -79,18 +80,23 @@ def weighted_sum_vjp_scaling : Prop :=
   ∀ (N κ a γ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ γ) ^ 2) = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * a + (1 : ℝ) * κ)) ^ 2
 
-/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt); eps = 0 gives y_i (w_i - m), m = sum_k y_k w_k. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
+/-- For the executed T-iteration Sinkhorn with T >= 1, n >= 1, |Z_ij| <= H, eps >= 0 and 4 exp(8H) eps <= 1, there is a Jacobian J giving the directional derivative of every output entry along Z + t dZ at t = 0. J and its transpose have Frobenius-norm gain at most C(H,T)/n, where C(H,T) = 2 exp(8H) (2 (1 + 8 exp(16H)))^T. The squared power-law factor reads as v - size.
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
     Read by (generated): primitives.sinkhorn.Sinkhorn.rule_set.delta, primitives.sinkhorn.Sinkhorn.rule_set.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
-  (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
-      0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
-      HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
-        ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
-    ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
-      (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
-      ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
-        ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2)
+  ∀ (n T : ℕ) (ε H : ℝ) (Z : Fin n → Fin n → ℝ),
+    1 ≤ n → 1 ≤ T → 0 ≤ ε → (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+    let C := 2 * Real.exp (8 * H) * (2 * (1 + 8 * Real.exp (16 * H))) ^ T
+    ∃ J : Fin n → Fin n → Fin n → Fin n → ℝ,
+      (∀ (dZ : Fin n → Fin n → ℝ) i j,
+        HasDerivAt (fun t : ℝ => Ops.sinkhorn T ε (fun a b => Z a b + t * dZ a b) i j)
+          (∑ a, ∑ b, J i j a b * dZ a b) 0) ∧
+      (∀ dZ : Fin n → Fin n → ℝ,
+        ∑ i, ∑ j, (∑ a, ∑ b, J i j a b * dZ a b) ^ 2
+          ≤ (C / n) ^ 2 * ∑ a, ∑ b, dZ a b ^ 2) ∧
+      ∀ G : Fin n → Fin n → ℝ,
+        ∑ a, ∑ b, (∑ i, ∑ j, J i j a b * G i j) ^ 2
+          ≤ (C / n) ^ 2 * ∑ i, ∑ j, G i j ^ 2
 
 /-- Exponent reading of `sinkhorn_step_derivative_identity` (coefficients generated from the engine). -/
 def sinkhorn_step_derivative_scaling : Prop :=
@@ -190,16 +196,26 @@ def fixed_sum_annihilation_scaling : Prop :=
   ∀ (N c v : ℝ), 0 < N →
     (N ^ c * N ^ v) ^ 2 = (N ^ ((1 : ℝ) * c + (1 : ℝ) * v)) ^ 2
 
-/-- A nonnegative M (n x n, [source, target]) with entries >= delta >= 0 and column sums in [1 - eta_hi, 1 - eta_lo] contracts the transpose action modulo copy-constant vectors by 1 - n delta - eta_lo and forces it from the mean by the spread of the column sums: if |v_j - m| <= R, every coordinate of M^T v differs from the copy-constant delta sum_j v_j + (1 - n delta - eta_lo) m by at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m|. A change dM acts on the mean only through its column sums. Conditional exponent reading: eps + change + mean; it is zero for exact column sums.
+/-- If M has entry floor delta >= 0 and column sums in [1 - eta_hi, 1 - eta_lo], the transpose action on inputs within R of a copy-constant m differs from delta sum_j v_j + (1 - n delta - eta_lo) m by at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m| per coordinate. For any two mixers, the change acting on a copy-constant m equals their column-sum change times m. For two executed Sinkhorn mixers at the same eps and T >= 1, n >= 1, with 0 <= eps <= 1/2 and bounded logits (|Z_ij|, |Z'_ij| <= H), a pointwise logit difference <= v gives a bound eps C(H) rho(H)^(T-1) v |m| on this action, using the constants of sinkhorn_column_sensitivity. The action is zero at eps = 0. Exponent reading eps + change + mean, change the mixer's change as the sinkhorn delta rule bounds it (v - size): at a fixed stream count, the logit change's exponent.
     Used by: the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' variation times the mean, not a sum over depth; a mixing change reaches the mean only through its column sums.
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def hyper_stream_deviation_identity : Prop :=
-  ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+  (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
       0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
       (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
       (∀ j r, |v j r - m r| ≤ R) →
       ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
-        ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|
+        ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|) ∧
+    (∀ (n d : ℕ) (M M' : Fin n → Fin n → ℝ) (m : Fin d → ℝ) (k : Fin n) (r : Fin d),
+      ∑ j, (M' j k - M j k) * m r = ((∑ j, M' j k) - ∑ j, M j k) * m r) ∧
+    ∀ (n d T : ℕ) (ε H v : ℝ) (Z Z' : Fin n → Fin n → ℝ) (m : Fin d → ℝ),
+      1 ≤ n → 1 ≤ T → 0 ≤ ε → ε ≤ 1 / 2 →
+      (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) → (∀ i j, |Z' i j - Z i j| ≤ v) →
+      let M := Ops.sinkhorn T ε Z
+      let M' := Ops.sinkhorn T ε Z'
+      let ρ := 1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5
+      ∀ k r, |∑ j, (M' j k - M j k) * m r|
+        ≤ ε * SinkhornSensitivity.sinkC1Bar H * ρ ^ (T - 1) * v * |m r|
 
 /-- Exponent reading of `hyper_stream_deviation_identity` (coefficients generated from the engine). -/
 def hyper_stream_deviation_scaling : Prop :=
@@ -225,14 +241,37 @@ def column_substochastic_transport_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 (orthogonal across blocks, each transported without expansion: `column_substochastic_transport`), the writes' share of the stream's second moment is at most n L (c L^-alpha)^2 s0^2 = n L^(1 - 2 alpha) c^2 s0^2: for alpha >= 1/2 and L >= 1 it is <= n c^2 s0^2 (bounded uniformly in depth), and for alpha < 1/2 and c s0 != 0 the bound L (c L^-alpha)^2 s0^2 exceeds every constant from some depth on. Real arithmetic. The reading is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (the stream is not dominated by the writes).
+/-- With fixed nonnegative column-substochastic mixers, compare an executed Ops.hyperUpdate stack with the same stack with writes disabled. For L >= 1, writes with square-integrable, mean-zero coordinates, uncorrelated in every pair of coordinates across distinct blocks, and total second moment at most s0^2 per block, the expected squared Frobenius deviation is at most n L (c L^-alpha)^2 s0^2, hence at most n c^2 s0^2 for alpha >= 1/2. For the one-stream one-feature stack with the exact Sinkhorn mixer at zero logits, zero initial stream, and orthogonal centered scalar writes of second moment s0^2, the executed output's second moment exceeds every constant for all sufficiently large L if alpha < 1/2 and c s0 is nonzero. The upper write-to-stream RMS gap reads as factor + depth/2 + write + branch - stream.
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_bound_identity : Prop :=
-  (∀ (L : ℕ) (c α s : ℝ), 1 ≤ L → 1 / 2 ≤ α →
-      (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
-    ∀ (c α s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
-      M < (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)],
+    (∀ (L n d : ℕ) (c α s₀ : ℝ) (M : ℕ → Fin n → Fin n → ℝ)
+        (w : ℕ → Ω → Fin n → ℝ) (b : ℕ → Ω → Fin d → ℝ) (X Y : ℕ → Ω → Fin n → Fin d → ℝ),
+      1 ≤ L →
+      (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) →
+      (∀ l < L, ∀ k r, MemLp (fun ω => w l ω k * b l ω r) 2) →
+      (∀ l < L, ∀ k r, ∫ ω, w l ω k * b l ω r = 0) →
+      (∀ l < L, ∀ i < L, l ≠ i → ∀ k j r q,
+        ∫ ω, (w l ω k * b l ω r) * (w i ω j * b i ω q) = 0) →
+      (∀ l < L, (∫ ω, ∑ k, ∑ r, (w l ω k * b l ω r) ^ 2) ≤ s₀ ^ 2) →
+      Y 0 = X 0 →
+      let s := c * (L : ℝ) ^ (-α)
+      (∀ l < L, ∀ ω, X (l + 1) ω = Ops.hyperUpdate s (X l ω) (M l) (w l ω) (b l ω)) →
+      (∀ l < L, ∀ ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (w l ω) (b l ω)) →
+      let D := fun ω => ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
+      Integrable D ∧ (∫ ω, D ω) ≤ (n : ℝ) * L * s ^ 2 * s₀ ^ 2 ∧
+        (1 / 2 ≤ α → (∫ ω, D ω) ≤ (n : ℝ) * c ^ 2 * s₀ ^ 2)) ∧
+    ∀ (c α s₀ B : ℝ) (u : ℕ → Ω → ℝ),
+      α < 1 / 2 → c * s₀ ≠ 0 →
+      (∀ l, MemLp (u l) 2) → (∀ l, ∫ ω, u l ω = 0) →
+      (∀ l i, l ≠ i → ∫ ω, u l ω * u i ω = 0) →
+      (∀ l, ∫ ω, (u l ω) ^ 2 = s₀ ^ 2) →
+      let M := Ops.sinkhorn (n := 1) 1 (0 : ℝ) (fun _ _ => 0)
+      let X : ℝ → ℕ → Ω → Fin 1 → Fin 1 → ℝ := fun s =>
+        Nat.rec (fun _ _ _ => 0) (fun l Xl ω => Ops.hyperUpdate s (Xl ω) M (fun _ => 1) (fun _ => u l ω))
+      ∃ L₀ : ℕ, ∀ L : ℕ, L₀ ≤ L →
+        B < ∫ ω, (X (c * (L : ℝ) ^ (-α)) L ω 0 0) ^ 2
 
 /-- Exponent reading of `hyper_depth_bound_identity` (coefficients generated from the engine). -/
 def hyper_depth_bound_scaling : Prop :=

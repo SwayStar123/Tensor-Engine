@@ -165,7 +165,10 @@ LINEAR_LOOKUP_ROWS = Claim(
                "C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). "
                "Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the "
                "stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log "
-               "factor, balls into bins); a position index's share is 1/U by the injective case."),
+               "factor, balls into bins); a position index's share is 1/U by the injective case. A row held by "
+               "one use is exactly that use's share: ms(row t) = (1/U)^2 k^2 ms(g_u), so the floor is attained "
+               "where typical rows are read once (`uniform ids` at uses <= size); rows read c_t >= 2 times can "
+               "cancel below it."),
     terms=((("share", F(1)),), (("uses", F(-1)),)),
     counts=("uses",),
     terms_kind="alternatives",
@@ -181,7 +184,11 @@ LINEAR_LOOKUP_ROWS = Claim(
     ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
   (∑ t, c t) = U ∧
   (∀ t, 0 < c t → 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
-  (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
+  (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ)) ∧
+  ∀ (t : Fin V) (u : Fin U), (∀ u', ids u' = t ↔ u' = u) →
+    (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
+      (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) =
+    (1 / (U : ℝ)) ^ 2 * (k ^ 2 * ((∑ i, g u i ^ 2) / (m : ℝ)))
 """,
     lean_scaling="""
 ∀ (N s u C ρ : ℝ), 1 ≤ N → 0 ≤ ρ →

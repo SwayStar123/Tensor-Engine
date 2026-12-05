@@ -430,8 +430,9 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
     W W^T dy is a coherent sum over fan_in). The built part has the relative size ``share`` (<= 0; 0: the whole change
     is built, the operator-norm bound, ||W||_op ~ sqrt(fi) + sqrt(fo), RMS gain ||W||_op sqrt(fi / fo); None: nothing is
     built). The gain exponent is the max of the two terms, so exponent(W dx) = max(CLT gain + |dx|, coherent gain +
-    |built part|) (claims.PROPAGATION_SPLIT: proved sound for any dependence of the built part on W, by the operator norm,
-    and independence of the rest). ``part``: "whole", or one of the two terms: "built" (needs a share) or "clt"."""
+    |built part|) (claims.PROPAGATION_SPLIT: an upper bound for any built part in L^4 of bounded kurtosis, whatever its
+    dependence on W, by the operator norm's fourth moment and independence of the rest; the canonical built part's
+    kurtosis is at most 3). ``part``: "whole", or one of the two terms: "built" (needs a share) or "clt"."""
     # claims.PROPAGATION_SPLIT: term 0 for the built part (attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION; for
     # any other built part an operator-norm upper bound), term 1 the CLT term of the rest
     if part not in ("whole", "built", "clt"):

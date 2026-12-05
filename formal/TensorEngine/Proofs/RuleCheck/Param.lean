@@ -97,7 +97,7 @@ theorem param_activation_lookup_injective_sound (op : OpInfo) (hk : op.kind = "l
     Upper A r q (g.add m) := by
   refine param_activation_lookup_sound op hk hsel a x k g xr s m s' h q qg qx kk _ hg hx hkk hs
     ⟨h0.1, h0.2.1, h0.2.2, fun N _ => sq_nonneg _⟩ nm nV nU fk ids dy t hq hdy hfk hx1 1 fun N _ => ?_
-  obtain ⟨-, -, -, -, hi⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) 0 (ids N) (dy N)
+  obtain ⟨-, -, -, -, hi, -⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) 0 (ids N) (dy N)
     (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
   rw [one_mul]
   exact pow_le_pow_left₀ (by positivity) (hi (hinj N) (t N)) 2

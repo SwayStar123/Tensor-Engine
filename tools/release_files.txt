@@ -2448,6 +2448,7 @@ formal/TensorEngine/Proofs/SinkhornSensitivity/Main.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Oscillation.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Potential.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Readout.lean
+formal/TensorEngine/Proofs/SinkhornSensitivity/RowFloor.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Scalar.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Segment.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/SweepDeriv.lean
@@ -2456,6 +2457,7 @@ formal/TensorEngine/Proofs/SinkhornSensitivity/SweepJacobian.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Taylor.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Uniform.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/UniformMain.lean
+formal/TensorEngine/Proofs/SinkhornSoftmax.lean
 formal/TensorEngine/Proofs/SoftmaxMeasurable.lean
 formal/TensorEngine/Proofs/Solver.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam.lean
@@ -2654,6 +2656,7 @@ formal/TensorEngine/Proofs/StepShare/RankFraction.lean
 formal/TensorEngine/Proofs/StepShare/RankWindow.lean
 formal/TensorEngine/Proofs/Steps.lean
 formal/TensorEngine/Proofs/StreamMix.lean
+formal/TensorEngine/Proofs/StreamMixDepth.lean
 formal/TensorEngine/Proofs/StreamTransport.lean
 formal/TensorEngine/Proofs/StreamTransport/BlockFrame.lean
 formal/TensorEngine/Proofs/StreamTransport/Doob.lean
@@ -2879,6 +2882,9 @@ formal/TensorEngine/Proofs/TrainedRules/NaturalThmBasic.lean
 formal/TensorEngine/Proofs/TrainedRules/Node.lean
 formal/TensorEngine/Proofs/TrainedRules/NodeModelClaims.lean
 formal/TensorEngine/Proofs/TrainedRules/OpNorm.lean
+formal/TensorEngine/Proofs/TrainedRules/PropagationKurtosis.lean
+formal/TensorEngine/Proofs/TrainedRules/PropagationSpectral.lean
+formal/TensorEngine/Proofs/TrainedRules/PropagationSplit.lean
 formal/TensorEngine/Proofs/TrainedRules/Split.lean
 formal/TensorEngine/Proofs/TrainedRules/SplitBasic.lean
 formal/TensorEngine/Proofs/TrainedRules/SplitModelClaims.lean

@@ -68,7 +68,8 @@ UNCORRELATED_SCORES = Stated(
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
-    "whose features grow")
+    "whose features grow",
+    consequence=("delta_rule_readout_moment",))
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",

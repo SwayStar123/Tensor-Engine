@@ -97,6 +97,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
+from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.core import TERMS_BOUNDS, History
 from tensor_engine.verification import CREDITED
 
@@ -1972,9 +1973,21 @@ def _sites(calls) -> dict[str, dict]:
     return dict(sites)
 
 
-def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
-    """Claim -> the `Stated`s it rests on: those naming it in ``consequence``, and its own ``regime`` /
-    ``identity_under``. None is discharged: a `Stated`'s evidence (`Stated.rung`) is at best claims it references,
+def attained_premises(table) -> dict[str, tuple[str, ...]]:
+    """Claim -> the premises of the conditional rows of ``table`` (`attainment.attains_table`) citing it as their
+    lower-bound claim ("<claim> given <premise>; ..."): its reading is attained only under them."""
+    out: dict[str, list[str]] = defaultdict(list)
+    for how, detail in table.values():
+        cited, given, premises = detail.partition(" given ")
+        if how == "conditional" and given:
+            out[cited.strip()] += [premise.strip() for premise in premises.split(";")]
+    return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
+
+
+def _stated_conditions(sites: dict[str, dict], claims, attained: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    """Claim -> the `Stated`s it rests on: those naming it in ``consequence``, the premises of the conditional
+    attainment rows citing it (``attained``: `attained_premises`), and its own ``regime`` / ``identity_under``. None is
+    discharged: a `Stated`'s evidence (`Stated.rung`) is at best claims it references,
     whose setting is not checked to cover the use; a check is empirical and an irreducible input a user's fact.
     Per claim, not per read: a premise some use states makes the claim conditional, even where other uses decide it
     (`Decided` DERIVED, recorded on the derivation, e.g. vanishing Z-dot on a weight independent of its input)."""
@@ -1983,14 +1996,15 @@ def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, .
         for claim in info["consequence"]:
             out[claim].append(name)
     for claim in claims:
-        out[claim.name] += [s.name for s in (claim.regime, claim.identity_under) if s is not None]
+        out[claim.name] += [*attained.get(claim.name, ()),
+                            *(s.name for s in (claim.regime, claim.identity_under) if s is not None)]
     return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
 
 
 @cache
 def stated_conditions() -> dict[str, tuple[str, ...]]:
     """`_stated_conditions` of the engine's Stateds (`stated_sites`) and claims."""
-    return _stated_conditions(stated_sites()[0], CLAIMS.values())
+    return _stated_conditions(stated_sites()[0], CLAIMS.values(), attained_premises(attains_table()))
 
 
 def conditions(claim) -> tuple[str, ...]:

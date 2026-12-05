@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -400,9 +401,15 @@ def test_lean_templates_fill(claim):
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
     # the executed-map claims read the Lean executed ops checked against `torch_ops` (`Ops.sinkhorn`, `Ops.hyperUpdate`)
-    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate"}
-    assert ("Ops." in claim.lean_identity) == (claim in executed)
-    assert "Ops." not in claim.lean_identity.replace(executed.get(claim, "Ops."), "")
+    executed = {
+        SINKHORN_EXECUTED: {"Ops.sinkhorn", "Ops.sinkhornRows", "Ops.sinkhornCols", "Ops.sinkhornRounds",
+                            "Ops.sinkhornSoftmax"},
+        SINKHORN_STEP_DERIVATIVE: {"Ops.sinkhorn"},
+        HYPER_STREAM_DEVIATION: {"Ops.sinkhorn"},
+        HYPER_DEPTH_BOUND: {"Ops.hyperUpdate", "Ops.sinkhorn"},
+        HYPER_DEPTH_SUM_COHERENT: {"Ops.hyperUpdate"},
+    }
+    assert set(re.findall(r"Ops\.\w+", claim.lean_identity)) == executed.get(claim, set())
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):

@@ -18,6 +18,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.GaussianAttn
 import TensorEngine.Proofs.Composition3.GaussianExact
+import TensorEngine.Proofs.Elementwise
 
 open MeasureTheory ProbabilityTheory
 
@@ -163,40 +164,49 @@ theorem residual_depth_bound_scaling_holds : residual_depth_bound_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring
 
-/-- The depth-scaled stack's second moment: x0² + L^(1-2α) c² s² for L ≥ 1. -/
-theorem residual_depth_stack_eq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (L : ℕ) (c α x0 s : ℝ) (b : Fin L → Ω → ℝ) (hL2 : ∀ l, MemLp (b l) 2) (hind : iIndepFun b)
-    (hmean : ∀ l, ∫ ω, b l ω = 0) (hvar : ∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) (hL : 1 ≤ L) :
-    ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
-      = x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) := by
+private theorem residual_depth_mass (L : ℕ) (c α s : ℝ) (hL : 1 ≤ L) :
+    (c * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l : Fin L, s ^ 2
+      = (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) := by
   have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
-  rw [residual_stack_second_moment L (c * (L : ℝ) ^ (-α)) x0 s b hL2 hind hmean hvar, mul_pow,
-    rpow_sq_eq hLpos, show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring, Real.rpow_add hLpos, Real.rpow_one]
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_pow]
+  rw [rpow_sq_eq hLpos, show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring,
+    Real.rpow_add hLpos, Real.rpow_one]
   ring
 
 theorem residual_depth_bound_identity_holds : residual_depth_bound_identity := by
-  refine ⟨?_, ?_⟩
-  · intro Ω _ _ L c α x0 s b hL2 hind hmean hvar hL
-    have hE := residual_depth_stack_eq L c α x0 s b hL2 hind hmean hvar hL
-    refine ⟨hE, fun hα => ?_⟩
-    rw [hE]
+  refine ⟨?_, ?_, ?_⟩
+  · intro Ω _ _ L a x0 s b hL2 horth hmean hvar
+    rw [residual_forward_identity_holds L a x0 b hL2 horth hmean]
+    simp only [hvar]
+  · intro Ω _ _ L c α x0 s b hL2 horth hmean hvar hL
+    have hE := residual_forward_identity_holds L (c * (L : ℝ) ^ (-α)) x0 b hL2 horth hmean
+    have hub : _ ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) := calc
+      _ = _ := hE
+      _ ≤ x0 ^ 2 + (c * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l : Fin L, s ^ 2 :=
+        add_le_add le_rfl (mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ => hvar l) (sq_nonneg _))
+      _ = _ := by rw [residual_depth_mass L c α s hL]
+    refine ⟨hub, fun hα => hub.trans ?_⟩
     have h1 : (L : ℝ) ^ (1 - 2 * α) ≤ 1 :=
       Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hL) (by linarith)
-    have h2 : 0 ≤ c ^ 2 * s ^ 2 := by positivity
-    nlinarith
-  · -- α < 1/2: the stack's second moment exceeds every bound from some depth on
-    intro c α x0 s M hα hcs
+    simpa only [one_mul] using
+      add_le_add (le_refl (x0 ^ 2)) (mul_le_mul_of_nonneg_right h1 (by positivity : 0 ≤ c ^ 2 * s ^ 2))
+  · intro c α x0 s M hα hcs
     have hcs2 : 0 < c ^ 2 * s ^ 2 := by
-      rw [← mul_pow]; exact lt_of_le_of_ne (sq_nonneg _) (Ne.symm (pow_ne_zero 2 hcs))
+      rw [← mul_pow]
+      exact sq_pos_of_ne_zero hcs
     have ht := (tendsto_rpow_atTop (show (0 : ℝ) < 1 - 2 * α by linarith)).comp tendsto_natCast_atTop_atTop
     obtain ⟨L0, hL0⟩ := Filter.eventually_atTop.mp (ht.eventually_gt_atTop ((M - x0 ^ 2) / (c ^ 2 * s ^ 2)))
     refine ⟨max L0 1, ?_⟩
-    intro Ω _ _ L b hL2 hind hmean hvar hL
-    rw [residual_depth_stack_eq L c α x0 s b hL2 hind hmean hvar (le_of_max_le_right hL)]
+    intro Ω _ _ L b hL2 horth hmean hvar hL
     have h := hL0 L (le_of_max_le_left hL)
-    simp only [Function.comp] at h
+    change (M - x0 ^ 2) / (c ^ 2 * s ^ 2) < (L : ℝ) ^ (1 - 2 * α) at h
     rw [div_lt_iff₀ hcs2] at h
-    linarith
+    calc M < x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) := by linarith
+      _ = x0 ^ 2 + (c * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l : Fin L, s ^ 2 := by
+        rw [residual_depth_mass L c α s (le_of_max_le_right hL)]
+      _ ≤ x0 ^ 2 + (c * (L : ℝ) ^ (-α)) ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2 :=
+        add_le_add le_rfl (mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ => hvar l) (sq_nonneg _))
+      _ = _ := (residual_forward_identity_holds L _ x0 b hL2 horth hmean).symm
 
 theorem residual_stream_filtration_scaling_holds : residual_stream_filtration_scaling := by
   intro N ς φ D κ σ f g hN

@@ -1,8 +1,7 @@
-import TensorEngine.Generated.SinkhornSensitivity
 import TensorEngine.Proofs.SinkhornSensitivity.Column
 import TensorEngine.Proofs.SinkhornSensitivity.ColumnValue
 import TensorEngine.Proofs.SinkhornSensitivity.Divisors
-import TensorEngine.Proofs.SinkhornSensitivity.UniformMain
+import TensorEngine.Proofs.SinkhornSensitivity.RowFloor
 /-! Proofs of the SinkhornSensitivity claims (`tensor_engine/claims/sinkhorn_sensitivity.py`): the executed `Ops.sinkhorn`'s log-sensitivity, column-sum value and column-sum sensitivity. -/
 
 namespace TensorEngine
