@@ -304,9 +304,9 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     stays Theta(1): lambda then hangs on the curvature's sign. Without a curved op there is no such block."""
     d = curved.derived("tanh")[1]
     rules = parameterize(d, SGD)
-    assert blocks(d, SGD, "W_1", "W_2", rules) == (Mono(), Mono())
+    assert blocks(d, SGD, "W_1", "W_2", rules)[:2] == (Mono(), Mono())
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
-    assert blocks(d, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), Mono())
+    assert blocks(d, SGD, "W_1", "W_2", slow)[:2] == (Mono.of(width=Fraction(-1, 2)), Mono())
     with pytest.raises(DerivationError, match="curvature block y ~ 1 outgrows the cross block"):
         coupling(d, SGD, "W_1", "W_2", slow)
     with pytest.raises(DerivationError, match="curvature block"):
@@ -314,7 +314,7 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
     linear = derive_for(_copied_pair(), SGD)
     rules = parameterize(linear, SGD)
     slow = dict(rules, W_2=dataclasses.replace(rules["W_2"], lr=rules["W_2"].lr + Mono.of(width=-1)))
-    assert blocks(linear, SGD, "W_1", "W_2", slow) == (Mono.of(width=Fraction(-1, 2)), None)
+    assert blocks(linear, SGD, "W_1", "W_2", slow)[:2] == (Mono.of(width=Fraction(-1, 2)), None)
     for between in ("dropout", "rope"):          # linear in the path input, though not affine: no curvature block
         assert blocks(derive_for(_curved_pair(between), SGD), SGD, "W_1", "W_2")[1] is None, between
 
@@ -337,7 +337,7 @@ def test_coupling_exponents_follow_the_derivation():
     with pytest.raises(DerivationError, match="undetermined"):
         coupling(derive_for(_linear_chain(), ADAM), ADAM, "W_1", "W_2")
     # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
-    assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2") == (Mono(), Mono())
+    assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2")[:2] == (Mono(), Mono())
     half = derive_for(_residual_pair(Mono.of(depth=Fraction(-1, 2))), SGD)
     assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
@@ -362,13 +362,16 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
 
 
 def test_a_coupling_read_from_an_upper_only_gradient_is_stated_one_sided():
-    """The chain's factors start at its saddle, so their training-state gradients pass the zero-init partner and are
-    only upper bounds (`solve.GradReading`): the coupling read from them states `one_sided_gradient_coefficients`."""
+    """A pair whose training-state gradient is only an upper bound (`solve.GradReading`; the deep MLP's hidden pair) has
+    its coupling stated `one_sided_gradient_coefficients`, by `blocks` and the escape; an attained one (the linear
+    chain's) states nothing."""
     from tensor_engine.assumptions import ONE_SIDED
 
-    d = derive_for(_linear_chain(), SGD)
-    (one_sided,) = [s for s in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated if s.name == ONE_SIDED]
-    assert "W_1: seeded coupling; W_2: seeded coupling" in one_sided.statement
+    d = derive_for(mlp(depth=3, biases=False), SGD)
+    (one_sided,) = blocks(d, SGD, "W_h1", "W_h2")[2]
+    assert one_sided.name == ONE_SIDED and "seeded coupling" in one_sided.statement
+    assert one_sided in escape_scaling(d, SGD, "W_h1", "W_h2", decayed=False).stated
+    assert blocks(derive_for(_linear_chain(), SGD), SGD, "W_1", "W_2")[2] == ()
 
 
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
@@ -799,7 +802,7 @@ def test_curved_pair_escape_on_the_shipped_path_is_width_free_and_the_null_never
     `curved.predicted_steps` gives from x = -lambda_min(M) read off the shipped Hessian, Theta(1) in width as the
     engine's blocks say (cross and curvature both Theta(1)), within about one step: measured, the curved escapes run
     systematically about one step late (findings 2026-10-29), inside the derived tolerance."""
-    assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2") == (Mono(), Mono())
+    assert blocks(curved.derived("tanh")[1], SGD, "W_1", "W_2")[:2] == (Mono(), Mono())
     seeds, widths = range(10), (64, 256, 1024)
     for width in widths:
         assert curved.run(curved.saddle("tanh", width, 0), 60) == (None, True)
