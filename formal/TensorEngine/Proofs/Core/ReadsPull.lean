@@ -3507,6 +3507,196 @@ theorem CExpr.beq_eq (a b : CExpr) (h : a.beq b = true) : a = b := by
       intro a ha b hb
       exact ih a (by have := List.sizeOf_lt_of_mem ha; simp_wf; omega) b hb
 
+private def partSizes (ns : List Nat) (i : Nat) : Nat := ns.getD i 0
+
+private theorem length_partSizes {ns : List Nat} {i : Nat} (hi : i ≤ ns.length) :
+    partLength (partSizes ns) (List.range i) = (ns.take i).sum := by
+  induction i with
+  | zero => rfl
+  | succ i ih =>
+    rw [partLength_range_succ, ih (by omega), List.take_add_one, List.sum_append,
+      List.getElem?_eq_getElem (by omega : i < ns.length)]
+    simp [partSizes, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega : i < ns.length)]
+
+private def spanExpr : Span → Option CExpr
+  | .expr e => some e
+  | _ => none
+
+private theorem span_prefix_pair {sh : Shape} {as : List Span} {ns : List Nat}
+    (h : List.Forall₂ sh.Has as ns) (i : Nat) : List.Forall₂ sh.Has (as.take i) (ns.take i) := by
+  induction h generalizing i with
+  | nil => simp
+  | cons h ht ih =>
+    cases i
+    · exact List.Forall₂.nil
+    · exact List.Forall₂.cons h (ih _)
+
+private theorem known_span_values {sh : Shape} {spans : List Span} {ns : List Nat}
+    (h : List.Forall₂ sh.Has spans ns)
+    (hlen : (spans.filterMap spanExpr).length = spans.length)
+    (hc : ∀ e ∈ spans.filterMap spanExpr, e.inClass = true) :
+    ((spans.filterMap spanExpr).map (CExpr.valueWith sh.ρ)).sum = (ns.sum : Int) := by
+  induction h with
+  | nil => rfl
+  | @cons s n ss ns h ht ih =>
+    cases s with
+    | free =>
+      simp only [List.filterMap_cons, spanExpr, List.length_cons] at hlen
+      have := List.length_filterMap_le spanExpr ss
+      omega
+    | none =>
+      simp only [List.filterMap_cons, spanExpr, List.length_cons] at hlen
+      have := List.length_filterMap_le spanExpr ss
+      omega
+    | expr e =>
+      simp only [List.filterMap_cons, spanExpr, List.length_cons] at hlen hc ⊢
+      have hf := hc e List.mem_cons_self
+      have hs := sh.agrees e _ (eval_of_inClass hf sh.ρ)
+      have hh : (n : Int) = sh.E e := h
+      rw [List.map_cons, List.sum_cons, List.sum_cons, Nat.cast_add]
+      congr 1
+      · exact hs.symm.trans hh.symm
+      · apply ih (by omega)
+        intro x hx
+        exact hc x (List.mem_cons_of_mem _ hx)
+
+private theorem floorCmp_values_inClass {ev : Bool} {fl : Floors} {e : CExpr} {b : Int} {vs : List Int}
+    (h : (floorCmp ev fl).values e b = some vs) : e.inClass = true := by
+  cases he : e.inClass
+  · simp [floorCmp, he] at h
+  · rfl
+
+private theorem certified_concat_offsets {ev : Bool} {fl : Floors} {sh : Shape} {spans : List Span}
+    {ns : List Nat} (hF : AtLeast fl sh.ρ) (hs : List.Forall₂ sh.Has spans ns)
+    {i : Nat} {b : Int} {vs : List Int}
+    (hlen : ((spans.take i).filterMap spanExpr).length = (spans.take i).length)
+    (hval : (floorCmp ev fl).values (.add (.const 0 :: (spans.take i).filterMap spanExpr)) b = some vs)
+    (hb : (ns.take i).sum ≤ b) : ((ns.take i).sum : Int) ∈ vs := by
+  have hins := floorCmp_values_inClass hval
+  have hci : ∀ e ∈ (spans.take i).filterMap spanExpr, e.inClass = true := by
+    intro e he
+    let es := (spans.take i).filterMap spanExpr
+    have hh : ((es.map CExpr.inClass).all id) = true := by
+      have h0 : (((CExpr.const 0 :: es).map CExpr.inClass).all id) = true := by
+        rw [CExpr.inClass] at hins
+        exact hins
+      have h := List.all_eq_true.mp h0
+      exact List.all_eq_true.mpr (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    exact List.all_eq_true.mp hh _ (List.mem_map.mpr ⟨e,he,rfl⟩)
+  have hs' := known_span_values (span_prefix_pair hs i) hlen hci
+  have heq : (CExpr.add (.const 0 :: (spans.take i).filterMap spanExpr)).valueWith sh.ρ =
+      ((ns.take i).sum : Int) := by
+    simpa [CExpr.valueWith] using hs'
+  have hv := floorCmp_values hval hF (heq ▸ hb)
+  simpa only [heq] using hv
+
+private theorem span_pairs_of_extents {sh : Shape} {ins : List Input} {outSpan : Span} {ns : List Nat} {nOut : Nat}
+    (hx : Extents sh ins outSpan ns nOut) : List.Forall₂ sh.Has (ins.map (·.span)) ns := by
+  apply List.forall₂_iff_get.mpr
+  refine ⟨by simpa using hx.length.symm, ?_⟩
+  intro i h₁ h₂
+  have hi : i < ins.length := by simpa using h₁
+  simpa using (hx.span i hi).1
+
+private theorem concat_ready_of_extents {ev : Bool} {fl : Floors} {sh : Shape} {ins : List Input}
+    {outSpan : Span} {ns : List Nat} {n nOut : Nat} {R : Nat → Nat → Prop} {out : Flat} {ps : Set Nat}
+    {i : Nat} (hF : AtLeast fl sh.ρ) (hx : Extents sh ins outSpan ns nOut)
+    (hR : Rel.Pos (.part i) ns n nOut R) (hout : PosCovers out nOut ps) :
+    PosReady (part (floorCmp ev fl) i out (ins.map (·.span))) n (posPull R ps) := by
+  obtain ⟨hi,hOut,hR⟩ := hR
+  let spans := ins.map (·.span)
+  have hl : spans.length = ns.length := by simp [spans,hx.length]
+  have hi' : i < ns.length := (List.getElem?_eq_some_iff.mp hi).choose
+  have hi'' : i < spans.length := by rwa [hl]
+  let sizes := partSizes ns
+  have hn : sizes i = n := by simp [sizes,partSizes,List.getD_eq_getElem?_getD,hi]
+  have htot : partLength sizes (List.range spans.length) = nOut := by
+    rw [hl, length_partSizes le_rfl]
+    simpa using hOut.symm
+  have hoff : partLength sizes (List.range i) = (ns.take i).sum := length_partSizes hi'.le
+  have hlocal (j : Nat) (hj : j < ns.length) :
+      spans.getD j .none = (ins[j]'(by rw [← hx.length]; exact hj)).span ∧
+        sizes j = ns[j] := by
+    have hJ : j < ins.length := by rwa [← hx.length]
+    exact ⟨by simp [spans,List.getD_eq_getElem?_getD,List.getElem?_eq_getElem hJ],
+      by simp [sizes,partSizes,List.getD_eq_getElem?_getD,List.getElem?_eq_getElem hj]⟩
+  have houtside (j : Nat) (hj : ns.length ≤ j) :
+      spans.getD j .none = .none ∧ sizes j = 0 := by
+    exact ⟨by simp [List.getD_eq_getElem?_getD,List.getElem?_eq_none (show spans.length ≤ j by rwa [hl])],
+      by simp [sizes,partSizes,List.getD_eq_getElem?_getD,List.getElem?_eq_none hj]⟩
+  have hc : ∀ j c, (floorCmp ev fl).atLeast (spans.getD j .none).bound c = true → c ≤ (sizes j : Int) := by
+    intro j c hc
+    by_cases hj : j < ns.length
+    · have hJ : j < ins.length := by rwa [← hx.length]
+      obtain ⟨hs,hn⟩ := hlocal j hj
+      rw [hs] at hc
+      rw [hn]
+      exact span_cmp hF (hx.span j hJ).1 (hx.span j hJ).2 hc
+    · obtain ⟨hs,hn⟩ := houtside j (Nat.le_of_not_gt hj)
+      rw [hs] at hc
+      rw [hn]
+      exact span_cmp (s := .none) (n := 0) hF trivial trivial hc
+  have he : ∀ j e, (spans.getD j .none).exact = some e → e = (sizes j : Int) := by
+    intro j e he
+    by_cases hj : j < ns.length
+    · have hJ : j < ins.length := by rwa [← hx.length]
+      obtain ⟨hs,hn⟩ := hlocal j hj
+      rw [hs] at he
+      rw [hn]
+      exact span_exact (hx.span j hJ).1 he
+    · have hh := (houtside j (Nat.le_of_not_gt hj)).1
+      rw [hh] at he
+      simp [Span.exact] at he
+  have heq : posPull R ps = posPull (concatPartRel sizes i) ps :=
+    posPull_eq_on_positions (fun p hp => (hout.upper p hp).1) (by simpa [concatPartRel,hn,hoff] using hR)
+  rw [← hn,heq]
+  change PosReady (part (floorCmp ev fl) i out spans) (sizes i) (posPull (concatPartRel sizes i) ps)
+  have hout' : PosCovers out (partLength sizes (List.range spans.length)) ps := htot.symm ▸ hout
+  by_cases hlen : ((spans.take i).filterMap spanExpr).length = (spans.take i).length
+  · apply part_positions _ spans sizes i hi'' hout' hc he
+    intro b vs hv hOff
+    rw [hoff] at hOff ⊢
+    exact certified_concat_offsets hF (span_pairs_of_extents hx) hlen hv hOff
+  · cases hm : out.must with
+    | some ks =>
+      by_cases hex : out.exact = true
+      · have hmay : out.may = some ks := by
+          have hh : out.must = out.may ∧ out.missing = [] := by simpa [Flat.exact, List.isEmpty_iff] using hex
+          exact hh.1.symm.trans hm
+        exact (part_listed_positions _ spans sizes i hm hmay hex hout' hc he).ready
+      · have htop : PosReady TOP (sizes i) (posPull (concatPartRel sizes i) ps) :=
+          top_ready (fun p q h => h.1)
+        simpa [part, hm, Bool.eq_false_iff.mpr hex, pure] using htop
+    | none =>
+      have hlim : partLength sizes (List.range i) + sizes i ≤ partLength sizes (List.range spans.length) := by
+        rw [← partLength_range_succ]
+        exact partLength_mono _ (Nat.succ_le_of_lt hi'')
+      simp only [part,hm]
+      by_cases hnone : out.missing = []
+      · have hh : PosReady (partWhole (floorCmp ev fl) i out.missing spans) (sizes i)
+            (posPull (concatPartRel sizes i) ps) := by
+          rw [show partWhole (floorCmp ev fl) i out.missing spans = ALL by simp [partWhole,hnone,pure]]
+          refine ⟨?_, ?_, by simp [ALL]⟩
+          · rintro q ⟨p,hp,hR⟩
+            exact ⟨hR.1,by simp [ALL]⟩
+          · intro q hq
+            let p := partLength sizes (List.range i) + q
+            have hh := hq.1
+            refine ⟨p,hout'.lower _ ⟨by dsimp [p]; omega, ?_⟩,hq.1,rfl⟩
+            simp [hm,hnone]
+        exact hh
+      · have htop : PosReady TOP (sizes i) (posPull (concatPartRel sizes i) ps) :=
+          top_ready (fun p q h => h.1)
+        have hbad : (((spans.take i).filterMap (fun | .expr e => some e | _ => none)).length ==
+            (spans.take i).length) = false :=
+          Bool.eq_false_iff.mpr (fun h => hlen (beq_iff_eq.mp h))
+        have hnone' : out.missing.isEmpty = false := by simpa [List.isEmpty_iff] using hnone
+        simp only [partWhole, hnone', Bool.false_eq_true, ite_false, pure, bind]
+        split
+        · rename_i h
+          exact (Bool.eq_false_iff.mp hbad h).elim
+        · exact htop
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
