@@ -171,7 +171,8 @@ def _apart_blocks() -> Graph:
 
 def _tied_uses() -> Graph:
     """One map W read by two uses laid out differently: ``za`` over the two uncorrelated rows of its input (a prefix
-    axis h) and ``zb`` over the first row alone, so ``b = zb[1]`` is the entry ``a[0, 1]`` of ``a = za[0]``."""
+    axis h) and ``zb`` over the first row alone, so ``b = zb[1]`` is the entry ``a[0, 1]`` of ``a = za[0]``; the
+    same two with the selected axis dropped (``row``, ``entry``: their frames' blocks narrowed instead)."""
     g = Graph()
     vocab, d, h, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("h", base_size=2), g.dim("d2", base_size=4)
     three, one = g.dim("three", base_size=2), g.dim("one", base_size=1)
@@ -181,6 +182,8 @@ def _tied_uses() -> Graph:
     zb = g.linear(first, (three,), "zb", shared="W", over=(d2,))
     g.slice(za, (one, three), "a", select={0: (Fraction(0), Fraction(1, 2))})
     g.slice(zb, (one,), "b", select={0: (Fraction(1, 2), Fraction(1))})
+    g.slice(za, (three,), "row", select={0: (Fraction(0), Fraction(1, 2))})
+    g.slice(zb, (), "entry", select={0: (Fraction(1, 2), Fraction(1))})
     g.loss(g.linear(zb, vocab, "head"), CROSS_ENTROPY)
     return g
 
@@ -938,9 +941,10 @@ def test_a_sum_of_copies_of_overlapping_slices_derives_no_covariance(monkeypatch
 def test_two_uses_of_one_map_laid_out_differently_are_not_certified_disjoint():
     """`_tied_uses`: ``a`` reads the first half of its use's leading axis (the input's rows) and ``b`` the second half
     of its own (the map's rows), yet ``b`` is an entry of ``a``: blocks of frames of different layouts are no one
-    coordinate (`lineage.spans_apart`), where `_apart_blocks`' two frames, one regrouped from the other's, are."""
+    coordinate (`lineage.shares`), where `_apart_blocks`' two frames, one regrouped from the other's, are."""
     tied, apart = _model("tied_uses", False), _model("apart_blocks", False)
-    assert not tied.ctx.disjoint(tied.graph.tensors["a"], tied.graph.tensors["b"])
+    for a, b in (("a", "b"), ("row", "entry")):
+        assert not tied.ctx.disjoint(tied.graph.tensors[a], tied.graph.tensors[b])
     assert apart.ctx.disjoint(apart.graph.tensors["copies"], apart.graph.tensors["square"])
 
 

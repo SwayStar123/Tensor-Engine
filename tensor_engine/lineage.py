@@ -268,11 +268,13 @@ def read_span(p: Piece) -> tuple:
     return lo + first * (hi - lo), lo + last * (hi - lo)
 
 
-def spans_apart(p: Piece, q: Piece) -> bool:
-    """Whether two pieces of one source read disjoint entries by their `read_span`s: compared only between frames of
-    one layout (`Frame.layout`), whose blocks are one coordinate."""
-    alike = (p.frame.layout or p.frame.dims) == (q.frame.layout or q.frame.dims)
-    return alike and not overlaps(read_span(p), read_span(q))
+def shares(p: Piece, q: Piece) -> bool:
+    """Whether two pieces of one source may read a common entry, at any coordinates. Frames of different layouts
+    (`Frame.layout`) are not compared, their blocks being no one coordinate; of one layout, overlapping `read_span`s
+    that `read_overlap`."""
+    if (p.frame.layout or p.frame.dims) != (q.frame.layout or q.frame.dims):
+        return True
+    return overlaps(read_span(p), read_span(q)) and read_overlap(p, q)
 
 
 def read_overlap(p: Piece, q: Piece) -> bool:
