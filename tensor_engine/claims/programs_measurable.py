@@ -18,9 +18,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.IdentifyRow",
-                                 "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
-                                 "TensorEngine.Proofs.Programs.Initial.ZDefs",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
 EXTRA_THEOREMS: tuple[str, ...] = ()
