@@ -21,15 +21,25 @@ def mlp():
 
 def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(mlp):
     d, rules = mlp
-    uncredited = {c for c in d.claims_read if not verification.credited(c)}
     stated = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
                                *(s for r in rules.values() for s in r.assumes))}
+    uncredited = {c for c in d.claims_read if not verification.credited(c, frozenset(stated))}
     assert uncredited and stated
     assert any(stated - {s.name for s in rule.assumes} for rule in rules.values())     # the union reaches beyond each
     for rule in rules.values():
         assert set(rule.verification) == {c for c in COEFFICIENTS if getattr(rule, c) is not None}
         for v in rule.verification.values():
             assert uncredited <= set(v.uncredited) and set(v.stated) == stated and v.level is Level.STATED
+
+
+def test_a_claim_demoted_by_stated_conditions_alone_is_credited_where_none_is_stated(monkeypatch):
+    """Per ray: a conditional claim is credited on a derivation stating none of its `Stated` conditions, never where
+    one is stated, and a claim with any other condition is not in `CONDITIONS`."""
+    monkeypatch.setattr(verification, "BRIDGES", {"c": "conditional", "free": "conditional"})
+    monkeypatch.setattr(verification, "CONDITIONS", {"c": ("p", "q")})
+    assert verification.credited("c", frozenset({"r"}))
+    assert not verification.credited("c", frozenset({"q"}))
+    assert not verification.credited("free", frozenset())
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):

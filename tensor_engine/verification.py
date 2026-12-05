@@ -5,7 +5,9 @@ so every coefficient of a derivation is charged with every claim it and the rend
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
 assumption the derivation and its rendering state (`charged`) and its unresolved issues.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
-bridges of `tools/formalization_map.py`); a claim without a credit record is not.
+bridges of `tools/formalization_map.py`), or when only `Stated` conditions demote it and the derivation states none of
+them (per ray: a premise that binds on none of the derivation's rays is not stated); a claim without a credit record is
+not.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from .checks import Passed
-from .claims.credit import BRIDGES
+from .claims.credit import BRIDGES, CONDITIONS
 
 CREDITED = ("rule", "executor")
 
@@ -53,8 +55,11 @@ class Verification:
     conformance: tuple[tuple[str, Outcome, str], ...] = ()     # (axis, outcome, why) on a measured model (`conformed`)
 
 
-def credited(claim: str) -> bool:
-    return BRIDGES.get(claim) in CREDITED
+def credited(claim: str, stated: frozenset[str]) -> bool:
+    """Whether Lean proves what the engine computes from ``claim`` on a derivation stating ``stated``: a claim demoted
+    only by `Stated` conditions (`claims.credit.CONDITIONS`) is credited where the derivation states none of them, as
+    a premise that binds on no ray of it is not stated (`claims.core.read_under`)."""
+    return BRIDGES.get(claim) in CREDITED or (claim in CONDITIONS and stated.isdisjoint(CONDITIONS[claim]))
 
 
 def charged(d, rules: Mapping) -> tuple:
@@ -69,9 +74,9 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
     claims = d.claims_read | set(rendered)
-    uncredited = (*sorted(c for c in claims if not credited(c)),
-                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
+    uncredited = (*sorted(c for c in claims if not credited(c, frozenset(stated))),
+                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     issues = tuple(str(issue) for issue in d.unresolved)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
     return Verification(level, uncredited, stated, issues)

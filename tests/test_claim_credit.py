@@ -12,6 +12,16 @@ def test_the_credit_file_is_current():
         "stale: python -m tools.formalization_map --credit")
 
 
+def test_only_a_claim_demoted_by_stated_conditions_alone_is_credited_per_ray(monkeypatch):
+    """`CONDITIONS` lists a conditional claim's `Stated` conditions; a free-text condition (no derivation states it)
+    takes the claim out, so no derivation credits it."""
+    name = next(iter(credit.CONDITIONS))
+    assert credit.BRIDGES[name] == "conditional" and set(credit.CONDITIONS[name]) <= set(fmap.stated_sites()[0])
+    monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], conditional_on=("a hypothesis no derivation states",)))
+    bridges, _, conditions = fmap.credit_text(credit.TOTAL).partition("CONDITIONS = {")
+    assert f"    {name!r}: 'conditional'," in bridges and f"    {name!r}: " not in conditions
+
+
 def test_a_changed_statement_loses_its_totality_verdict_and_its_credit(monkeypatch):
     name = next(n for n in credit.TOTAL if credit.BRIDGES.get(n) in CREDITED and CLAIMS[n].bounds is None)
     changed = replace(CLAIMS[name], lean_identity=CLAIMS[name].lean_identity + " ∧ True")

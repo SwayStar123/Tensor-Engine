@@ -198,7 +198,7 @@ def _sgd_mlp():
 def _credited():
     """`_sgd_mlp` with every link proved: credited claims only, nothing stated, assumed or unresolved."""
     d, rules = _sgd_mlp()
-    return (replace(d, claims_read=frozenset(filter(verification.credited, d.claims_read)), stated=(),
+    return (replace(d, claims_read=frozenset(c for c in d.claims_read if verification.credited(c, frozenset())), stated=(),
                     param_stated={}, issues=[]),
             {name: replace(rule, assumes=()) for name, rule in rules.items()})
 
@@ -440,5 +440,5 @@ NOT_CHECKS = {
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
-    "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",
+    "tensor_engine.verification:credited": "a claim's credit lookup on a derivation's stated set (`claims.credit`)",
 }
