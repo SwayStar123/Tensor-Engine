@@ -620,7 +620,7 @@ MASTER_INITIAL_IDENTIFICATION = Claim(
                "scalar limit c, Z = `P.limitRow μ S K c` on ξ ~ N(0, I_(d+K)) and θ̊ = `P.starMoment μ S K c` satisfy "
                "TP4 Def 7.3 [TP4:1473-1508] with Remark F.2 [TP4:2456-2466]. x̃^k = σ_k φ_k(c, θ̊_(<k); Z_(<d+k)) is "
                "the limit input; Yang's σ_W² sits in x̃, with σ per use. Z^v is the initial-vector block. (ZNonlin⁺) "
-               "Every readout limit is E h(c, θ̊; Z) or θ̊_b. (ZInit) Z^v ~ N(μ, S); Ẑ^v := Z^v is definitional. "
+               "Every readout limit is E h(c, θ̊; Z) or θ̊_b, by definition. (ZInit) Z^v has law `ivRow μ S` (N(μ, S) when S ⪰ 0); Ẑ^v := Z^v is definitional. "
                "(ZMoment) For b ≤ K, θ̊_b = E ψ_b(c, θ̊_(<b); Z_(<d+b)), with an integrable integrand. (ZHat) "
                "Some family Ẑ_k = Σ_s L_ks ξ_s is jointly Gaussian with mean zero. It has Cov(Ẑ_i, Ẑ_j) = "
                "[same matrix and orientation] E x̃^i x̃^j. Each class is independent of Z^v and of the other classes. "

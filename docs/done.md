@@ -2290,3 +2290,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **R3 G1 (task 136).** `Program.limit` is TP4 Def 7.3's Z and θ̊ (`master_initial_identification`); Setup 7.2's
+  missing 𝒱 ⟂ 𝒲 is needed (`master_initial_dependent_witness`, tp4 9a#20).
