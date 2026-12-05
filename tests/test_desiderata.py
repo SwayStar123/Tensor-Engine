@@ -124,9 +124,11 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 # scores, probs and merge reach their natural scale through their witnessed change (a tie under a max read at its
 # witnessed member, `bound_types.typed_run`): uncancelled, not open; ln_attn's own gain update beside the stream it
 # reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), likewise; an activation's change is
-# only its Lipschitz bound: open
-LEFT_OPEN = {"deep_transformer": ({"act"}, {"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "attn", "k_norm", "ln_attn",
-                                            "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores", "unembed"}, None),
+# only its Lipschitz bound, and the attention's only attained term is the product of two inherited changes (no own
+# update): open
+LEFT_OPEN = {"deep_transformer": ({"act", "attn"}, {"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "k_norm", "ln_attn",
+                                                    "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores", "unembed"},
+                                  None),
              "readout_stack": ({"gelu(mid.up)", "mid.norm", "mid.up", "tanh(W_a)", "tanh(W_in)", "tanh(split)"},
                                {"W_a", "W_out", "merge", "mid.down", "split"}, {"split (read by tanh(split))"})}
 # the members whose uncancelled change is a stream's start change beside its summed writes
@@ -754,10 +756,10 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert set(unmet) == {"non_lazy", "conflict"}
     assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
     assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
-    # the blocks' matrices and attention keep their witnessed own terms beside upper_only ones (`PROPAGATION_ROWS`, the
-    # attention's product): unmet; the activation's change is only its Lipschitz bound: stated failed, `exempt`
+    # the blocks' matrices keep their witnessed own terms beside upper_only ones (`PROPAGATION_ROWS`): unmet; the
+    # activation's change is only its Lipschitz bound and the attention's terms are inherited: stated failed, `exempt`
     blocks = {"W_q", "W_up", "act", "W_down", "attn"}
-    assert set(d.lazy()) >= blocks and blocks & set(d.exempt) == {"act"}
+    assert set(d.lazy()) >= blocks and blocks & set(d.exempt) == {"act", "attn"}
     assert unmet["non_lazy"] == {t: c for t, c in d.lazy().items() if t not in d.exempt}
     assert _listed(d, "non-lazy tensors")[1] == set(d.lazy())
     assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
@@ -1011,16 +1013,10 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
-    # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
-    # upper bound: no witnessed term, no row)
+    # through the unit gains the scores' own change has no witnessed term (q_norm's own row reads its update, whose
+    # gradient is only an upper bound; the scores' terms read only changes inherited through it): no row, no conflict
     assert "q_norm" in unit_gains.unattained_grads[0]
-    assert unit_gains.unmet()["conflict"]["depth=1"] == (
-        f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
-        "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
-        "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
-        "term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
-        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); scores's own "
-        "change is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
+    assert "conflict" not in unit_gains.unmet()
     # the matrices, the attention product and the activation read upper_only terms: lazy, but `exempt`
     assert unit_gains.unmet()["non_lazy"] == {t: c for t, c in unit_gains.lazy().items() if t not in unit_gains.exempt}
     assert {"W_q", "W_k", "W_v", "attn", "W_o", "W_up", "act", "W_down"} <= set(unit_gains.exempt)
@@ -1055,7 +1051,6 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
     assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
-    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
     assert set(built.frozen_splits) < set(built.splits)
 
 
@@ -1793,9 +1788,6 @@ def test_a_reshape_of_an_upper_only_change_certifies_no_non_lazy_row():
     assert "m's own change is not below its init scale" not in {x.why for x in d.desiderata if x.family == "non_lazy"}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
-                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
 def test_plain_attention_under_independent_activations_leaves_attn_open():
     """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
     scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The
