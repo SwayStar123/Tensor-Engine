@@ -124,17 +124,22 @@ def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, place
     assert pulled(graph, op, reads) == placed
 
 
-@pytest.mark.parametrize("start, extent, read", [
-    (2, 4, exactly(frozenset({2, 3}))), (3, 3, NONE), (4, 3, NONE),        # an exact extent: the positions it keeps
-    (1, None, Reads(None, None, True, missing=frozenset({0}))),        # not fixed: every one from start on
-    (10 ** 12, None, SOME)])        # more positions than are listed: which, not determined
-def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(start, extent, read):
-    assert _sliced(slice(start, None), ALL, extent) == read
+@pytest.mark.parametrize("index, extent, read", [
+    (slice(2, None), 4, exactly(frozenset({2, 3}))), (slice(2, None, 1), 4, exactly(frozenset({2, 3}))),
+    (slice(3, None), 3, NONE), (slice(4, None), 3, NONE),       # an exact extent: the positions it keeps
+    (slice(1, None), None, Reads(None, None, True, missing=frozenset({0}))),       # not fixed: every one from start on
+    (slice(1, None), 100, Reads(None, None, True, missing=frozenset({0}))),        # exact, more than are listed
+    (slice(10 ** 12, None), None, SOME),        # a start past the listed ones: which, not determined
+    (slice(True, None), None, SOME), (slice(1, None, True), None, SOME)])      # a bool bound is not an index
+def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(index, extent, read):
+    assert _sliced(index, ALL, extent) == read
 
 
-@pytest.mark.parametrize("extent, read", [(4, exactly(frozenset({3}))), (3, NONE),
+@pytest.mark.parametrize("extent, read", [(4, Reads(frozenset({3}), frozenset({2, 3}), True)),
+                                          (3, Reads(frozenset(), frozenset({2}), True)),
                                           (None, Reads(None, None, True, missing=frozenset({0, 1, 2})))])
-def test_an_open_slice_drops_the_positions_its_output_misses(extent, read):
+def test_an_open_slice_keeps_the_positions_its_output_misses_possible(extent, read):
+    """`missing` only weakens what is certain: those positions stay possibly read."""
     assert _sliced(slice(2, None), Reads(None, None, True, missing=frozenset({0})), extent) == read
 
 

@@ -415,8 +415,9 @@ class Derivation(DesiderataReport):
     under_read: dict[str, Verdict] = field(default_factory=dict)
     # use -> the change of its input, for every contraction (`provenance.derive_propagation`)
     built_changes: dict[str, Mono | Envelope | None] = field(default_factory=dict)
-    # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
-    # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
+    # Graph.stated plus the primitives' assumptions, each once in graph order, the backward regimes (`derive`) and the
+    # exported rule premises (`_export_premises`); `derive_for` appends those of the transforms the trained parameters
+    # run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), the
     # premises of the rows its rule reads (`_export_premises`), and the optimizer transform's assumptions (`derive_for`).
@@ -4600,11 +4601,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _decide_grown_operators(d, set())
         if optimizer is not None:
             _size_all_eps(d, optimizer)
-        # the premises its rows rest on: with no optimizer, every step read as sized from its gradient (over-inclusive)
-        trained = [name for name, p in d.graph.params.items() if p.trainable]
-        geometry = None if optimizer is None else param_geometry(d.graph)
-        _export_premises(d, frozenset(name for name in trained
-                                      if optimizer is None or _gradient_sized(d, optimizer, geometry, name)))
+        # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
+        # optimizer (over-inclusive)
+        _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
         _decide_product_scales(d)
     d.claims_read = frozenset(read)
     return d

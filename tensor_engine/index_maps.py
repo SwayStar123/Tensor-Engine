@@ -392,7 +392,8 @@ def _before(may):
 def _sliced(index: slice, out: Reads, extent) -> Reads:
     """The positions a slice of the position axis reads for the output's ``out``: placed where the extent cannot shift
     them (a clamp at an exact extent, a stride from the end over an extent below it; an open slice from a start, of
-    an output read whole, every position from it), else some or unknown."""
+    an output read whole: the positions from it, none past an exact extent, an inexact one's `_lagged` convention
+    covering a fixed axis too), else some or unknown."""
     if index in (slice(None), slice(0, None)):
         return out
     start, step = index.start, index.step
@@ -402,9 +403,9 @@ def _sliced(index: slice, out: Reads, extent) -> Reads:
         shifted = frozenset(k + start for k in out.missing)
         if exact is not None and exact <= start:
             return NONE
-        if exact is not None and exact <= MAX_LISTED:       # each from start on but the output's missing ones there
-            found = exactly(frozenset(range(start, exact)) - shifted)
-            return replace(found, features=out.features) if found.some else found
+        if exact is not None and exact <= MAX_LISTED:   # each from start on, certain but where the output's missing
+            kept = frozenset(range(start, exact))
+            return Reads(kept - shifted, kept, out.some, out.features)
         return replace(out, missing=frozenset(range(start)) | shifted)     # `_lagged`'s convention: some still read
     picked = selected_positions(index)
     if not out.exact or picked is None:

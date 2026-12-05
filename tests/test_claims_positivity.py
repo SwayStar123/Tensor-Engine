@@ -1188,8 +1188,8 @@ def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(e
     d = derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM)
     assert CONTRACT_GRADIENT_INDEPENDENCE in parameterize(d, ADAM)["W_v"].assumes
     (scores,) = [op for op in g.ops if op.kind == "contract"]
-    gradient_sized = set(g.params) - solve.upstream_params(list(scores.inputs))
-    structure = solve._init_structure(g, set())
+    gradient_sized = set(d.graph.params) - solve.upstream_params(list(scores.inputs))
+    structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
     assert CONTRACT_GRADIENT_INDEPENDENCE not in solve._premises_by_rule(d, structure, gradient_sized)["W_v"]
 
 
