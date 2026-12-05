@@ -2682,7 +2682,7 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     return not token.startswith("dx") or d.delta[rules.operands(op)[names.index(token[2:])].name] is not None
 
 
-def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tuple[Stated, ...]]:
+def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads, the forward and change rows its uses feed
     and its gradient row (`rests_on` at the training gradient scale, a superset of the init one's reads): the charged
     entries' readings (`InitStructure.charged`), and each op's readings its certificates leave undischarged at the use
@@ -2699,7 +2699,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
             rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]
             for row in rows + ([] if op.param is None else [("param", op.param.name)]):
                 own[row] = _union(own.get(row, ()), stated)
-    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), d.gradient_sized)
+    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), gradient_sized)
     found = {}
     for name, p in d.graph.params.items():
         fed = downstream(d.graph, [op.output for op in d.graph.ops if op.param is p])
@@ -2707,6 +2707,16 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
         if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows))):
             found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
     return found
+
+
+def _export_premises(d: Derivation, gradient_sized) -> None:
+    """Adds each rule's `_premises_by_rule` to `param_stated`, under the derivation's zero set; ``gradient_sized``: the
+    parameters whose step reads its gradient's scale (`rests_on`)."""
+    from .provenance import scoped, zero_set     # cycle: provenance imports solve
+    with scoped(zero_set(d)):
+        structure = _init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
+        for name, stated in _premises_by_rule(d, structure, gradient_sized).items():
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
 
 
 class RowSource(NamedTuple):
@@ -3911,6 +3921,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
+    _export_premises(d, d.gradient_sized)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
@@ -4588,6 +4599,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _decide_grown_operators(d, set())
         if optimizer is not None:
             _size_all_eps(d, optimizer)
+        # the premises its rows rest on: with no optimizer, every step read as sized from its gradient (over-inclusive)
+        trained = [name for name, p in d.graph.params.items() if p.trainable]
+        geometry = None if optimizer is None else param_geometry(d.graph)
+        _export_premises(d, frozenset(name for name in trained
+                                      if optimizer is None or _gradient_sized(d, optimizer, geometry, name)))
         _decide_product_scales(d)
     d.claims_read = frozenset(read)
     return d
@@ -4639,9 +4655,6 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
-        structure = _init_structure(graph, {name for name, s in derivation.scales.items() if s.sigma is None})
-        for name, stated in _premises_by_rule(derivation, structure).items():     # the premises its rule's rows rest on
-            derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + stated))
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",

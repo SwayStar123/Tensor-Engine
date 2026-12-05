@@ -11,7 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
-from tensor_engine.index_maps import ALL, SOME, exactly, pulled
+from tensor_engine.index_maps import ALL, NONE, SOME, Reads, _sliced, exactly, pulled
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
@@ -123,6 +123,17 @@ def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, place
     (op,) = [op for op in graph.ops if op.attrs.get("position_index") == (1, selector)]
     assert pulled(graph, op, reads) == placed
 
+
+
+
+@pytest.mark.parametrize("start, extent, read", [
+    (2, 3, Reads(None, None, True, missing=frozenset({0, 1}))),     # every position from the start on
+    (3, 3, NONE), (4, 3, NONE),         # past an exact extent: the slice is empty
+    (1, None, Reads(None, None, True, missing=frozenset({0})))])     # an extent not fixed: `_lagged`'s convention
+def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(start, extent, read):
+    assert _sliced(slice(start, None), ALL, extent) == read
+    assert _sliced(slice(start, None), Reads(None, None, True, missing=frozenset({0})), extent) == (
+        NONE if read == NONE else Reads(None, None, True, missing=read.missing | {start}))
 
 
 class TwoHeads(nn.Module):

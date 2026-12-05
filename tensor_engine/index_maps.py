@@ -23,9 +23,9 @@ MAX_LISTED = 64     # positions a read set lists at most (beyond: which not dete
 @dataclass(frozen=True)
 class Reads:
     """Positions certainly read (``must``) and possibly read (``may``; None: every one, a ``must`` but the ``missing``
-    ones from the start), whether some is certainly read, and per feature dim the parts of it read (absent: all of it),
-    as ((dim, ((lo, hi), ...)), ...). Excluding positions from ``must`` only weakens it: every op may carry
-    ``missing`` on."""
+    ones from the start, each nonnegative), whether some is certainly read, and per feature dim the parts of it read
+    (absent: all of it), as ((dim, ((lo, hi), ...)), ...). Excluding positions from ``must`` only weakens it: every op
+    may carry ``missing`` on."""
     must: frozenset | None
     may: frozenset | None
     some: bool
@@ -395,7 +395,11 @@ def _sliced(index: slice, out: Reads, extent) -> Reads:
     if index in (slice(None), slice(0, None)):
         return out
     start = index.start
-    if out.must is None and isinstance(start, int) and start > 0 and index.stop is None and index.step in (None, 1):
+    if (out.must is None and isinstance(start, int) and not isinstance(start, bool) and start > 0
+            and index.stop is None and index.step in (None, 1)):
+        exact = None if extent is None else exact_count(extent)
+        if exact is not None and exact <= start:
+            return NONE
         # every position from start on but the output's missing ones there (`_lagged`'s convention, some still read)
         return replace(out, missing=frozenset(range(start)) | {k + start for k in out.missing})
     picked = selected_positions(index)

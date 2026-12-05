@@ -1110,8 +1110,8 @@ ENTRY_POINTS = {"derive_for": lambda g, init: derive_for(g, ADAM, init=init),
 @pytest.mark.parametrize("entry", ENTRY_POINTS)
 def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation(entry):
     """Two zero-init branches summed: the sum's change charges `NONCANCELLING_CHANGE_TERMS`, and the readout W_out's
-    gradient (its eps sized from it) reads that change, so its rule carries the premise as the branches' do, through
-    either entry point."""
+    rows read that change (its input's), so its rule carries the premise as the branches' do, through either entry
+    point."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
@@ -1174,6 +1174,18 @@ def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
                 assert set(regimes) <= set(found[name].assumes), (op.param.name, name)
                 checked += 1
     assert checked, "no gradient-sized parameter with an own reading upstream of a stepped rule"
+
+
+@pytest.mark.parametrize("entry", ["derive_for", "derive"])
+def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(entry):
+    """On the grid's plain attention under Adam, the scores' contraction charges `CONTRACT_GRADIENT_INDEPENDENCE` on
+    its backward rows only; W_v's rule reads it through W_q's and W_k's steps, sized from their gradients (eps, the
+    `gradient_sized` edge of `rests_on`)."""
+    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
+    from tests.derivation_grid import GRAPHS
+    g = GRAPHS["attn_plain"]()
+    found = parameterize(derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM), ADAM)
+    assert CONTRACT_GRADIENT_INDEPENDENCE in found["W_v"].assumes
 
 
 @pytest.mark.parametrize("entry", ENTRY_POINTS)
