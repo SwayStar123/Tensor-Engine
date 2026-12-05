@@ -2100,6 +2100,211 @@ theorem part_listed_positions (C : Cmp Id) (parts : List Span) (sizes : Nat → 
     obtain ⟨k, hk, hanc⟩ := (hout.upper _ hp).2 ks hmay
     exact Or.inr ⟨k, hk, p, hanc, hR⟩
 
+private def addBroadcast (may : Option (List Int)) : Option (List Int) :=
+  unionPos may (some (match may with
+    | none => []
+    | some ks => if ks.contains 0 || ks.contains (-1) then [] else [0]))
+
+private def relaxIdentity (out : Flat) : Flat :=
+  if out.anyRead then
+    ⟨out.must.map (·.filter fun k => k == 0 || k == -1), addBroadcast out.may, true, [], out.missing⟩
+  else ⟨some [], addBroadcast out.may, false, [], []⟩
+
+private theorem addBroadcast_old {n p : Nat} {out : Flat}
+    (hp : out.Possible n p) (ks : List Int) (hk : addBroadcast out.may = some ks) :
+    ∃ k ∈ ks, anchor n k = some p := by
+  cases hmay : out.may with
+  | none => simp [addBroadcast, unionPos, hmay] at hk
+  | some js =>
+    have hks : norm (js ++ if js.contains 0 || js.contains (-1) then [] else [0]) = ks := by
+      simpa only [addBroadcast, hmay, unionPos, Option.some.injEq] using hk
+    obtain ⟨k, hm, ha⟩ := hp.2 js hmay
+    exact ⟨k, hks ▸ norm_mem.mpr (List.mem_append_left _ hm), ha⟩
+
+private theorem addBroadcast_zero (out : Flat) (ks : List Int) (h : addBroadcast out.may = some ks) :
+    ∃ k ∈ ks, anchor 1 k = some 0 := by
+  cases hmay : out.may with
+  | none => simp [addBroadcast, unionPos, hmay] at h
+  | some js =>
+    have hh : norm (js ++ if js.contains 0 || js.contains (-1) then [] else [0]) = ks := by
+      simpa only [addBroadcast, hmay, unionPos, Option.some.injEq] using h
+    subst ks
+    by_cases h0 : (0 : Int) ∈ js
+    · exact ⟨0, norm_mem.mpr (List.mem_append_left _ h0), rfl⟩
+    · by_cases h1 : (-1 : Int) ∈ js
+      · exact ⟨-1, norm_mem.mpr (List.mem_append_left _ h1), rfl⟩
+      · exact ⟨0, norm_mem.mpr (by simp [h0, h1]), rfl⟩
+
+private theorem relaxIdentity_may (out : Flat) : (relaxIdentity out).may = addBroadcast out.may := by
+  simp [relaxIdentity, apply_ite]
+
+private theorem relaxIdentity_any (out : Flat) : (relaxIdentity out).anyRead = out.anyRead := by
+  cases h : out.anyRead <;> simp [relaxIdentity, h]
+
+private theorem relaxIdentity_unread (out : Flat) : (relaxIdentity out).unread = false := by
+  have hn : addBroadcast out.may ≠ some [] := by
+    intro he
+    obtain ⟨k, hk, _⟩ := addBroadcast_zero out [] he
+    simp at hk
+  cases h : out.anyRead <;> simp [relaxIdentity, h, Flat.unread, hn]
+
+private theorem relaxIdentity_same {out : Flat} {n : Nat} {ps : Set Nat}
+    (hout : PosCovers out n ps) (hu : out.unread = false) : PosCovers (relaxIdentity out) n ps := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro p hp
+    exact ⟨(hout.upper p hp).1, fun _ hk => addBroadcast_old (hout.upper p hp) _ ((relaxIdentity_may out).symm.trans hk)⟩
+  · intro q hq
+    apply hout.lower q
+    refine ⟨hq.1, ?_⟩
+    have hh := hq.2
+    cases ha : out.anyRead with
+    | false => simp [relaxIdentity, ha] at hh
+    | true =>
+      cases hm : out.must with
+      | none => simpa [relaxIdentity, ha, hm] using hh
+      | some ks =>
+        simp only [relaxIdentity, ha, ite_true, hm, Option.map_some] at hh ⊢
+        obtain ⟨i, hi, hanchor⟩ := hh
+        exact ⟨i, (List.mem_filter.mp hi).1, hanchor⟩
+  · intro ha _
+    exact hout.nonempty ((relaxIdentity_any out).symm.trans ha) hu
+
+private theorem relaxIdentity_broadcast {out : Flat} {nOut : Nat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    (hout : PosCovers out nOut ps) (hu : out.unread = false) (hb : Broadcast 1 nOut R) :
+    PosCovers (relaxIdentity out) 1 (posPull R ps) := by
+  have hq : ∀ q ∈ posPull R ps, q = 0 := by
+    rintro q ⟨p, hp, hpq⟩
+    exact (hb.2 p (hout.upper p hp).1 q).mp hpq
+  have ex (ha : out.anyRead = true) : 0 ∈ posPull R ps := by
+    obtain ⟨p, hp⟩ := hout.nonempty ha hu
+    exact ⟨p, hp, (hb.2 p (hout.upper p hp).1 0).mpr rfl⟩
+  constructor
+  · intro q h
+    have hh := hq q h; subst q
+    exact ⟨by decide, fun ks h => addBroadcast_zero out ks ((relaxIdentity_may out).symm.trans h)⟩
+  · intro q h
+    have hx : q = 0 := by have := h.1; omega
+    subst q
+    cases ha : out.anyRead with
+    | false => have hh := h.2; simp [relaxIdentity, ha] at hh
+    | true => exact ex ha
+  · intro ha _
+    exact ⟨0, ex ((relaxIdentity_any out).symm.trans ha)⟩
+private def matchingSpans (C : Cmp Id) (extent outExtent : Span) (alone : Bool) : Bool :=
+  if alone then true else if extent == .none then false
+  else if extent == outExtent then true else C.atLeast extent.bound 2
+
+private def causalBase (C : Cmp Id) (extent outExtent : Span) (alone : Bool) (out : Flat) : Flat :=
+  if matchingSpans C extent outExtent alone then out else relaxIdentity out
+
+private theorem positions_causal_compute (C : Cmp Id) (mp : Map) (out : Flat)
+    (extent outExtent : Span) (parts : List Span) (alone : Bool)
+    (hr : mp.rel = .identity ∨ mp.rel = .pfx)
+    (hs : (extent == .free || extent.one && !outExtent.one) = false)
+    (hd : mp.detached = false) (hu : out.unread = false) :
+    positions C mp out extent outExtent parts alone =
+      let found := causalBase C extent outExtent alone out
+      if mp.rel == .identity then found else caused C found extent := by
+  have hp : ((.pfx : Rel) == .identity) = false := rfl
+  have hi : ((.identity : Rel) == .identity) = true := rfl
+  have hpp : ((.pfx : Rel) == .pfx) = true := rfl
+  rcases hr with hr | hr
+  all_goals
+    cases alone
+    · by_cases hnone : (extent == .none) = true
+      · simp [positions, hr, hp, hi, hpp, hs, hd, hu, hnone, pure, bind, causalBase,
+          matchingSpans, relaxIdentity, addBroadcast]; rfl
+      · by_cases he : (extent == outExtent) = true
+        · simp [positions, hr, hp, hi, hpp, hs, hd, hu, hnone, he, pure, bind, causalBase, matchingSpans]
+        · simp [positions, hr, hp, hi, hpp, hs, hd, hu, hnone, he, pure, bind, causalBase,
+            matchingSpans, relaxIdentity, addBroadcast]; rfl
+    · simp [positions, hr, hp, hi, hpp, hs, hd, hu, pure, bind, causalBase, matchingSpans]
+
+
+private theorem posPull_eq_on_positions {R S : Nat → Nat → Prop} {ps : Set Nat} {n : Nat}
+    (hps : ∀ p ∈ ps, p < n) (hR : ∀ p < n, ∀ q, R p q ↔ S p q) :
+    posPull R ps = posPull S ps := by
+  ext q
+  exact ⟨fun ⟨p,hp,h⟩ => ⟨p,hp,(hR p (hps p hp) q).mp h⟩,
+    fun ⟨p,hp,h⟩ => ⟨p,hp,(hR p (hps p hp) q).mpr h⟩⟩
+
+private theorem diagonal_pull {ps : Set Nat} : posPull (fun p q => q = p) ps = ps := by
+  ext q
+  exact ⟨fun ⟨_, hp, rfl⟩ => hp, fun h => ⟨q,h,rfl⟩⟩
+
+private theorem caused_singleton {ps : Set Nat} {R : Nat → Nat → Prop} {nOut : Nat}
+    (hp : ∀ p ∈ ps, p < nOut) (hB : Broadcast 1 nOut R) :
+    posPull (fun p q => q ≤ p) (posPull R ps) = posPull R ps := by
+  ext q
+  constructor
+  · rintro ⟨p, ⟨x, hx, hr⟩, hle⟩
+    have hh := (hB.2 x (hp x hx) p).mp hr
+    have he : q = p := by omega
+    exact he.symm ▸ (show p ∈ posPull R ps from ⟨x,hx,hr⟩)
+  · intro h
+    exact ⟨q,h,le_rfl⟩
+
+/-- The non-shortcut identity/prefix computation preserves the read section
+    whether the two extents match or the input broadcasts. -/
+theorem positions_causal {C : Cmp Id} {mp : Map} {out : Flat}
+    {extent outExtent : Span} {parts : List Span} {alone : Bool}
+    {ps : Set Nat} {n nOut : Nat} {R : Nat → Nat → Prop}
+    (hr : mp.rel = .identity ∨ mp.rel = .pfx)
+    (hs : (extent == .free || extent.one && !outExtent.one) = false)
+    (hd : mp.detached = false) (hu : out.unread = false)
+    (hout : PosCovers out nOut ps)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hmatch : matchingSpans C extent outExtent alone = true → n = nOut)
+    (hR : (n = nOut ∧ ∀ p < nOut, ∀ q, R p q ↔ if mp.rel == .identity then q = p else q ≤ p)
+      ∨ Broadcast n nOut R) :
+    PosCovers (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  rw [positions_causal_compute C mp out extent outExtent parts alone hr hs hd hu]
+  dsimp only
+  let base := causalBase C extent outExtent alone out
+  have bounded : ∀ p ∈ ps, p < nOut := fun p hp => (hout.upper p hp).1
+  have hw (he : n = nOut) : PosCovers base n ps ∧ base.unread = false := by
+    subst n
+    by_cases h : matchingSpans C extent outExtent alone = true
+    · simpa only [base, causalBase, h, ite_true] using And.intro hout hu
+    · simpa only [base, causalBase, h, Bool.false_eq_true, ite_false] using
+        And.intro (relaxIdentity_same hout hu) (relaxIdentity_unread out)
+  have matched (he : n = nOut)
+      (hm : ∀ p < nOut, ∀ q, R p q ↔ if mp.rel == .identity then q = p else q ≤ p) :
+      PosCovers (if mp.rel == .identity then base else caused C base extent) n (posPull R ps) := by
+    obtain ⟨hbase, hub⟩ := hw he
+    rcases hr with hi | hp
+    · have htest : (mp.rel == .identity) = true := by rw [hi]; rfl
+      have hr' : ∀ p < nOut, ∀ q, R p q ↔ q = p := by
+        intro p hp q
+        simpa [htest] using hm p hp q
+      simpa only [htest, ite_true, posPull_eq_on_positions bounded hr', diagonal_pull] using hbase
+    · have htest : (mp.rel == .identity) = false := by rw [hp]; rfl
+      have hr' : ∀ p < nOut, ∀ q, R p q ↔ q ≤ p := by
+        intro p hp q
+        simpa [htest] using hm p hp q
+      simpa only [htest, Bool.false_eq_true, ite_false, posPull_eq_on_positions bounded hr'] using
+        caused_positions C extent hCmp hbase hub
+  rcases hR with ⟨he, hR⟩ | hB
+  · exact matched he hR
+  · by_cases he : n = nOut
+    · have hN := hB.1
+      apply matched he
+      intro p hp q
+      rw [hB.2 p hp q]
+      have hp0 : p = 0 := by omega
+      subst p
+      split <;> omega
+    · have hm : ¬ matchingSpans C extent outExtent alone = true := fun h => he (hmatch h)
+      have hN := hB.1
+      subst n
+      have hbase : PosCovers base 1 (posPull R ps) := by
+        simpa only [base, causalBase, hm, Bool.false_eq_true, ite_false] using relaxIdentity_broadcast hout hu hB
+      have hbu : base.unread = false := by simp [base, causalBase, hm, relaxIdentity_unread]
+      split
+      · exact hbase
+      · rw [← caused_singleton bounded hB]
+        exact caused_positions C extent hCmp hbase hbu
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
