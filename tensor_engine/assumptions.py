@@ -862,17 +862,18 @@ CONTRACT_FORWARD_PRODUCT_LAW = Stated(
     "where the common input x and the two sources p and w are mutually independent. All dependence between the "
     "rows runs through x. Noncoherent sign parity does not establish it. Derived where each operand's own weights "
     "(off their common upstream, unknown at init) are random draws independent of their inputs and of the other "
-    "operand (`measurable.distinct_sources`); stated elsewhere.",
+    "operand (`contract._distinct_sources`); stated elsewhere.",
     consequence=("contract_init_forward",),
 )
 
 WEIGHTS_APART = Stated(
     "weights independent of the values' noise",
     "an average's weights (attention's probabilities, a softmax pooling's) are read as fixed given its values' noise "
-    "(claims.ATTEND_MEAN_PLUS_NOISE, CONVEX_MEAN_PLUS_NOISE): given everything the weights read, the values keep a "
-    "random draw of their own. Derived where every path from the values to the weights' upstream passes through such a "
-    "draw (`measurable.values_drawn_apart`); stated elsewhere, as where one tensor is both the keys and the values. "
-    "Not read where the average is read coherent (`coherent averages`)",
+    "(claims.ATTEND_MEAN_PLUS_NOISE, CONVEX_MEAN_PLUS_NOISE): the values are centred given the weights. Derived where "
+    "the values are odd under a law-preserving flip of a draw the weights are independent of "
+    "(`measurable.values_drawn_apart`); stated elsewhere, as where one tensor is both the keys and the values. Their "
+    "cross moments over positions given the weights (a shared input's Gram and norms) are the value independence "
+    "premise's. Not read where the average is read coherent (`coherent averages`)",
     consequence=("attend_mean_plus_noise", "convex_mean_plus_noise"))
 
 CONTRACT_FORWARD_MOMENTS = Stated(
@@ -964,10 +965,10 @@ AUXILIARY_SELECTOR_OBJECTIVE = Stated(
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
-    "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
-    "queries) is read with the gradients independent of the weights at init (attention: a common part per "
-    "value_independence) and completely aligned with them in training",
-    consequence=("attend_backward_values",))
+    "a weighted sum of gradients sum_k w_k g_k over a growing number of them (the values' over a mix's targets or "
+    "attention's queries, a sink logit's over the keys) is read with the gradients independent of the weights at init "
+    "(attention: a common part per value_independence) and completely aligned with them in training",
+    consequence=("attend_backward_values", "convex_mean_plus_noise"))
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",

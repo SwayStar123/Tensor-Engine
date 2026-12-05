@@ -450,7 +450,7 @@ def _kv_block(seq: Mono, shared: bool) -> Graph:
 
 def test_weights_fixed_given_the_values_are_derived_from_structure_or_stated():
     """claims.ATTEND_MEAN_PLUS_NOISE reads the weights fixed given the values' noise: derived where the values keep a
-    draw of their own (`measurable.values_drawn_apart`), stated where they are the keys (a shared kv) and the average
+    draw the weights do not read (`measurable.values_drawn_apart`), stated where they are the keys (a shared kv) and the average
     is read as the identity (a fixed count), and not read where it is read coherent (a growing count)."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import WEIGHTS_APART

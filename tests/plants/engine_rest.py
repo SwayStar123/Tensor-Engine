@@ -865,21 +865,25 @@ REST_AND_REPLAY = {
 
 
 
-def _attended_values(shared: bool) -> bool:
-    """`measurable.values_drawn_apart` of an attention whose values are its keys (``shared``) or a projection of their
-    own."""
+def _attended_values(values: str) -> bool:
+    """`measurable.values_drawn_apart` of an attention whose values are a projection of their own ("own"), its keys
+    ("keys"), a graph input beside the tokens ("input": one data atom) or their projection plus what the weights read
+    ("sum": not odd in the projection)."""
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads"), g.dim("head_dim", width=1)
     a = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
     q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
-    v = k if shared else g.linear(a, (heads, head_dim), "W_v")
+    v = {"own": lambda: g.linear(a, (heads, head_dim), "W_v"), "keys": lambda: k,
+         "input": lambda: g.input("v", (heads, head_dim), encoding="dense"),
+         "sum": lambda: g.add(g.linear(a, (heads, head_dim), "W_v"), k, "v")}[values]()
     o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), v, "attn")
     g.loss(g.linear(g.reshape(o, (d,), "merge"), g.dim("classes"), "W_out"))
     return measurable.drawn_apart(values=1)(measurable.analyse(g), o.producer)
 
 
 VALUES_APART = {"tensor_engine.measurable:drawn_apart.<locals>.values_drawn_apart":
-                Plant(lambda: _attended_values(shared=True), lambda: _attended_values(shared=False))}
+                tuple(Plant(lambda f=fault: _attended_values(f), lambda: _attended_values("own"))
+                      for fault in ("keys", "input", "sum"))}
 
 
 PLANTS |= CERTIFICATES | PARAMETRIC | REST_AND_REPLAY | VALUES_APART

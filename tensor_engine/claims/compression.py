@@ -102,6 +102,7 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
 CONVEX_MEAN_PLUS_NOISE = Claim(
     name="convex_mean_plus_noise",
     bounds=Bounds.EXACT,
+    conditional_on=("value independence (the engine's beta)",),
     used_by=("the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per "
              "channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink "
              "times the weighted mean of the weights' gradient over the keys)"),

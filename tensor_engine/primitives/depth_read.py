@@ -69,7 +69,8 @@ QUERY_UPDATE = Stated(
     "query update as a readout",
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
-    "diluted action, including its independent fluctuation term; the weights' change re-weights the sources, whose "
+    "diluted action, including its independent fluctuation term, and its grown part's trained logits likewise, every "
+    "source's at that reading (a key aligned with the grown query beyond it is not covered); the weights' change re-weights the sources, whose "
     "sum is read at the stack's state's trained scale: the softmax ignores the keys' common mode (a logit shift equal "
     "at every source moves no weight), so over their incoherent parts and at most a width's worth of sources the "
     "logit changes have O(1) l2 norm, and by Cauchy-Schwarz the init entries' re-weighting is within their "

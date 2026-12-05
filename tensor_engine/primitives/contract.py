@@ -20,7 +20,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation)
+                   forward_accumulation, unknown_value)
 from .base import ForwardSum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
@@ -31,6 +31,30 @@ def _coherent(op, assumptions) -> bool:
     """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
     return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions)
                                             and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
+
+
+def _distinct_sources(facts, op) -> bool:
+    """Whether the operands' rows share no random source beyond their common upstream (else
+    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): every op reached from one operand only whose weight is unknown at
+    init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of
+    (`measurable.independent_of_weight`) and the other operand is independent of too (through a stream, say)."""
+    sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
+    common = sides[0].keys() & sides[1].keys()
+    return all(measurable.independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
+               for i, side in enumerate(sides) for key, u in side.items()
+               if key not in common and u.param is not None and unknown_value(u) is not None)
+
+
+def _producers(tensor: Tensor):
+    """The ops ``tensor`` is computed from (its producer chain, without stream writes), each once."""
+    pending, seen = [tensor], set()
+    while pending:
+        t = pending.pop()
+        if id(t) in seen or t.producer is None:
+            continue
+        seen.add(id(t))
+        yield t.producer
+        pending.extend(t.producer.inputs)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -139,7 +163,7 @@ class Contract(Primitive):
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: measurable.distinct_sources}
+        return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
