@@ -501,7 +501,7 @@ where
       | some must =>
           if must.any (· < 0) || (picked.len > 0 && picked.start < 0) then
             return if out.anyRead then SOME else TOP
-          let found := norm (must.filterMap fun q => if q < picked.len then some (picked.get q.toNat) else none)
+          let found := norm (must.filterMap fun (q : Int) => if q < (picked.len : Int) then some (picked.get q.toNat) else none)
           return ⟨some found, some found, out.anyRead && !found.isEmpty, [], []⟩
 
 /-- `_lagged`: `read` without its positions before `lag`. -/
@@ -537,11 +537,11 @@ def partWhole (i : Nat) (missing : List Nat) (parts : List Span) : m Flat := do
   let before := parts.take i
   let exprs := before.filterMap fun | .expr e => some e | _ => none
   let offsets ← if exprs.length == before.length then
-      C.values (.add (.const 0 :: exprs)) (missing.foldl Max.max 0) else pure none
+      C.values (.add (.const 0 :: exprs)) ((missing.foldl Max.max 0 : Nat) : Int) else pure none
   match offsets with
   | none => return TOP
   | some os => return ⟨none, none, true, [],
-      normNat (missing.flatMap fun k => os.filterMap fun o => if o ≤ k then some (k - o).toNat else none)⟩
+      normNat (missing.flatMap fun (k : Nat) => os.filterMap fun o => if o ≤ (k : Int) then some ((k : Int) - o).toNat else none)⟩
 
 /-- `_part`: part `i`'s positions of a positions concat read for the output's `out`. -/
 def part (i : Nat) (out : Flat) (parts : List Span) : m Flat := do
@@ -577,7 +577,8 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
         let may := unionPos out.may (some one)
         if out.anyRead then ⟨out.must.map (·.filter fun q => q == 0 || q == -1), may, true, [], out.missing⟩
         else ⟨some [], may, false, [], []⟩
-      return if rel == .identity then found else ← caused C found extent
+      if rel == .identity then return found
+      caused C found extent
     let covers := match rel with | .permute | .regroup | .window true => true | _ => false
     if out.must.isNone && out.missing.isEmpty && covers then return ALL
     match rel with
