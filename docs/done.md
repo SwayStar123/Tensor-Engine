@@ -2290,3 +2290,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **VarDim⁺ a.s. and Ż (task 136, G2⁺/G3/G9, 2026-12-05).** VarDim⁺ a.s. with Gaussian 𝒱 on proportional schedules (`cdc_plus_initial_master_as`, `cdc_bplike_plus_master_as`); VarDim Ż for local feedback and 𝒱 (`local_feedback_zdot_identification`, `class_zdot_identification`).
