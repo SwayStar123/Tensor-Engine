@@ -13,8 +13,8 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine.graph import count_value
-from tensor_engine.index_maps import (ALL, NONE, SOME, TOP, Map, Reads, _along, _lagged, _least, _part, _positions,
-                                      _proven, _sliced, certified_from, exactly, pulled, reads)
+from tensor_engine.index_maps import (ALL, EVENTUAL, NONE, SOME, TOP, Map, Reads, _along, _caused, _lagged, _least, _part,
+                                      _positions, _proven, _reads_at, _sliced, certified_from, exactly, pulled, reads)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
@@ -150,12 +150,12 @@ def test_an_open_slice_keeps_the_positions_its_output_misses_possible(extent, re
 
 def test_an_open_slice_maps_each_listed_read_to_its_position_from_the_start():
     """Output position p of x[:, 2:] is x's p + 2 at any extent; one from the end is x's own only where the output is
-    never empty (x has at least 3), else possible only."""
+    never empty (x has at least 3), else possible only; a certain output position is a certain input one."""
     assert _sliced(slice(2, None), exactly(frozenset({0, 3})), None) == exactly(frozenset({2, 5}))
     assert _sliced(slice(2, None), Reads(frozenset({0}), None, True), None) == Reads(frozenset({2}), None, True)
-    assert _sliced(slice(2, None), exactly(frozenset({-1})), None) == Reads(frozenset(), frozenset({-1}), False)
+    assert _sliced(slice(2, None), exactly(frozenset({-1})), None) == Reads(frozenset(), frozenset({-1}), True)
     assert _sliced(slice(2, None), exactly(frozenset({0, -1})), ("input", "x", 1)) == Reads(
-        frozenset({2}), frozenset({2, -1}), False)
+        frozenset({2}), frozenset({2, -1}), True)
     assert _sliced(slice(2, None), exactly(frozenset({-1})), 3) == exactly(frozenset({-1}))
 
 
@@ -209,12 +209,47 @@ def test_a_concat_part_at_an_offset_the_reads_always_cover_is_read():
 def test_a_part_read_only_at_one_position_is_not_certified():
     """cat([o, z.mean(1, keepdim=True)])[:, 1]: the mean is read only where o has one position, a short length, so it
     is possible, never certain; o's position 1 is certain once it exists (`certified_from`)."""
-    g, z, o, mean = _cat_graph()
-    cat = g.concat([o, mean], z.dims, "cat", along="positions")
-    g.loss(g.slice(cat, cat.dims, "second", position_index=(1, 1)), CROSS_ENTROPY)
+    g, o, mean = _second_read()
     found = reads(g)[0]
     assert found[mean].unknown
     assert found[o].must == frozenset({1}) and found[o].some and certified_from(g) == 2
+
+
+def _second_read():
+    g, z, o, mean = _cat_graph()
+    cat = g.concat([o, mean], z.dims, "cat", along="positions")
+    g.loss(g.slice(cat, cat.dims, "second", position_index=(1, 1)), CROSS_ENTROPY)
+    return g, o, mean
+
+
+def _tail_read():
+    g = Graph(seq=Mono.of(seq=1))
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    tail = g.slice(x, x.dims, "tail", position_index=(1, slice(1, None)))
+    for name, index in (("first", 0), ("last", -1)):
+        g.loss(g.slice(tail, tail.dims, name, position_index=(1, index)), CROSS_ENTROPY)
+    return g, x
+
+
+def _certain(g, floor: int) -> list:
+    return [(r.must, r.missing, r.some) for found in _reads_at(g, frozenset(), floor) for r in found.values()]
+
+
+@pytest.mark.parametrize("graph", ["cat", "tail", "causal"])
+def test_the_certified_length_is_the_least_floor_the_certain_reads_stay_at(graph):
+    """Below `certified_from` the certain reads differ from the eventual ones; from it on, at every floor, they agree."""
+    g = {"cat": lambda: _second_read()[0], "tail": lambda: _tail_read()[0], "causal": lambda: _causal((4, 8))}[graph]()
+    start, target = certified_from(g), _certain(g, EVENTUAL)
+    assert start > 1 and _certain(g, start - 1) != target
+    assert all(_certain(g, floor) == target for floor in range(start, start + 6))
+
+
+def test_a_causal_read_past_missing_positions_stays_arithmetic_at_the_eventual_floor():
+    """`_caused` decides which missing positions stay missing without listing the eventual extent's positions."""
+    with _along(EVENTUAL):
+        found = _caused(Reads(None, None, True, missing=frozenset({0, 1, 3})), _least(LEAF))
+    assert found == Reads(None, None, True, missing=frozenset())
+    assert _caused(Reads(None, None, True, missing=frozenset({0, 1, 3})), 3).missing == frozenset({3})
 
 
 class Causal(nn.Module):
@@ -238,7 +273,7 @@ def test_a_causal_first_row_does_not_block_certification():
     """The first query attends to itself alone, its scores constant through the softmax: a length of one only, so
     from two positions on q and k are certainly read and no edge is unproven."""
     g = _causal((4, 8))
-    assert not solve.unproven_edges(g) and certified_from(g, solve._branched(g)) > 1
+    assert not solve.unproven_edges(g) and certified_from(g, solve._branched(g)) == 2
 
 
 def test_a_build_below_the_certified_length_states_it():
@@ -252,11 +287,7 @@ def test_a_build_below_the_certified_length_states_it():
 def test_an_open_slice_keeps_the_known_position_beside_an_unplaced_one():
     """tail = x[:, 1:] read at tail[:, 0] and tail[:, -1]: empty at one position only, so from two on x's position 1
     and its last are certainly read."""
-    g = Graph(seq=Mono.of(seq=1))
-    x = g.input("x", g.dim("d", width=1), encoding="dense")
-    tail = g.slice(x, x.dims, "tail", position_index=(1, slice(1, None)))
-    for name, index in (("first", 0), ("last", -1)):
-        g.loss(g.slice(tail, tail.dims, name, position_index=(1, index)), CROSS_ENTROPY)
+    g, x = _tail_read()
     assert reads(g)[0][x] == Reads(frozenset({1, -1}), frozenset({1, -1}), True) and certified_from(g) == 2
 
 
@@ -462,6 +493,7 @@ def test_a_joined_index_is_placed_at_no_part_its_runtime_extents_can_move(length
         read = edges[(id(concat), i)]
         assert not (hit and read.unread), (i, hit, read)
         certain = min(lengths) >= certified_from(traced.graph)
+        assert certain or lengths != (3, 4)         # the containment below runs there
         assert read.must is not None and (not certain or {k % part.shape[1] for k in read.must} <= hit), (i, hit, read)
 
 

@@ -8278,9 +8278,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     # an evaluation does not see which readings take the buffered writes' coherent sum as attained: any may
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
-    certified = index_maps.certified_from(graph, _branched(graph))
-    if graph.least_built is not None and graph.least_built < certified:
-        stated.append(_built_below_certified(graph.least_built, certified))
+    certified, built = index_maps.certified_from(graph, _branched(graph)), index_maps.least_built(graph)
+    if built is not None and built < certified:
+        stated.append(_built_below_certified(built, certified))
     return tuple(dict.fromkeys(stated))
 
 

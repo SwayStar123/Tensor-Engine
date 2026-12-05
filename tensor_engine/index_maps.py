@@ -467,7 +467,8 @@ def _caused(found: Reads, least: int) -> Reads:
     at every extent (one of at least ``least`` positions holding it)."""
     if found.must is not None or not found.missing:
         return Reads(found.must, _before(found.may), found.some)
-    missing = frozenset(q for q in found.missing if found.missing >= set(range(q, max(q + 1, least))))
+    missing = frozenset(q for q in found.missing if (end := max(q + 1, least)) - q <= len(found.missing)
+                        and all(p in found.missing for p in range(q, end)))
     return Reads(None, _before(found.may), found.some, missing=missing)
 
 
@@ -504,7 +505,7 @@ def _sliced(index: slice, out: Reads, extent) -> Reads:
             def moved(ks):
                 return None if ks is None else frozenset(k + start if k >= 0 else k for k in ks)
             kept = frozenset(k for k in out.must if k >= 0 or _least(extent) >= start - k)
-            return Reads(moved(kept), moved(out.may), out.some and kept == out.must, out.features)
+            return Reads(moved(kept), moved(out.may), out.some, out.features)    # an output position's is the input's
         exact = None if extent is None else exact_count(extent)
         shifted = frozenset(k + start for k in out.missing)
         if exact is not None and exact <= start:
@@ -642,6 +643,7 @@ def _floors(graph: Graph, spans: dict, floor: int) -> dict:
         from .primitives import of
         if spans[op.output] is not None:
             return None if spans[op.output] is FREE else _least(spans[op.output])
+        # a kept input's positions are the output's; a regroup or covering windows leave at least one
         return max((n if m.keeps else min(n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
                     if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))), default=0)
     with _along(floor):
@@ -692,8 +694,8 @@ def _identity_at_first(read: Reads, extent) -> Reads:
 
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
-    edge: possibly read at some length, certainly read at every length from `certified_from`'s on (the exponents
-    describe the ray as the lengths grow)."""
+    edge: ``may`` and features at every length (floor 1), ``must``, ``missing`` and ``some`` at every length from
+    `certified_from`'s on."""
     possible, certain = _reads_at(graph, cut, 1), _reads_at(graph, cut, certified_from(graph, cut))
     return tuple({key: replace(certain[i][key], may=read.may, features=read.features) for key, read in found.items()}
                  for i, found in enumerate(possible))
@@ -717,6 +719,14 @@ def certified_from(graph: Graph, cut=frozenset()) -> int:
             low, high = (low, middle) if certain(middle) == target else (middle, high)
         return high
     return once(("certified from", graph, cut), graph, search)
+
+
+def least_built(graph: Graph) -> int | None:
+    """The least size over the traced builds (`Graph.least_built`) of a count the position extents read (None: none
+    recorded)."""
+    read = {leaf.name if isinstance(leaf, Dim) else leaf for extent in _spans(graph).values()
+            if extent is not None and extent is not FREE for leaf in _leaves(extent)}
+    return min((n for leaf, n in graph.least_built.items() if leaf in read), default=None)
 
 
 def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:

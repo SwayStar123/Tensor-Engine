@@ -4699,7 +4699,7 @@ class _Builder:
         d = self.g.dim(name, base_size=sizes[0], **exps)
         self.dims[sizes] = d
         if exps:
-            self.built(sizes)
+            self.built(name, sizes)
         self.traced.base_sizes[name] = sizes[0]
         bounds = [(sizes[0] - 1, sizes[0] + 1)]
         for k, (axis, values_along) in enumerate(self.axes.items()):
@@ -4751,11 +4751,11 @@ class _Builder:
     def record_extent(self, key: tuple[str, int], sizes: tuple[int, ...]):
         """Record a graph input axis's position extent (`extent`) and its least built size."""
         self.g.position_extents[key] = self.extent(sizes)
-        self.built(sizes)
+        self.built(("input", *key), sizes)
 
-    def built(self, sizes: tuple[int, ...]):
-        """Lower `Graph.least_built` to a free count's least size over the builds."""
-        self.g.least_built = min(sizes) if self.g.least_built is None else min(self.g.least_built, *sizes)
+    def built(self, leaf, sizes: tuple[int, ...]):
+        """Lower a count leaf's `Graph.least_built` to its least size over these builds."""
+        self.g.least_built[leaf] = min(self.g.least_built.get(leaf, min(sizes)), *sizes)
 
     def extent(self, sizes: tuple[int, ...]) -> tuple[int, Mono | None]:
         """A position count's base size (``sizes``: its size in each build) and scale (None: not a power law of the
@@ -6034,6 +6034,7 @@ class _Builder:
             self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             if role == "batch":
                 self.batch_extents.add(self.sizes(n, k)[0])
+                self.built("batch", self.sizes(n, k))
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
                 self.record_extent((n.name, k), self.sizes(n, k))
