@@ -10,8 +10,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, trace
-from tensor_engine.index_maps import ALL, NONE, SOME, Reads, _sliced, exactly, pulled
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, trace
+from tensor_engine.index_maps import ALL, NONE, SOME, Reads, _part, _sliced, exactly, pulled, reads
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
@@ -142,6 +143,38 @@ def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(index
 def test_an_open_slice_keeps_the_positions_its_output_misses_possible(extent, read):
     """`missing` only weakens what is certain: those positions stay possibly read."""
     assert _sliced(slice(2, None), Reads(None, None, True, missing=frozenset({0})), extent) == read
+
+
+def test_an_open_slice_maps_each_listed_read_to_its_position_from_the_start():
+    """Output position p of x[:, 2:] is x's p + 2; a position counted from the end is not placed (some)."""
+    assert _sliced(slice(2, None), exactly(frozenset({0, 3})), None) == exactly(frozenset({2, 5}))
+    assert _sliced(slice(2, None), Reads(frozenset({0}), None, True), None) == Reads(frozenset({2}), None, True)
+    assert _sliced(slice(2, None), exactly(frozenset({-1})), None) == SOME
+
+
+def test_a_tail_slice_certifies_reads_only_through_the_concat_parts_it_keeps():
+    """cat([x.mean(1, keepdim=True), o])[:, 1:] with x[:, 0]: the tail drops the mean's one position, so of x only
+    position 0 is certain; o, past it, is read at every position."""
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    x, o = (g.input(name, d, encoding="dense") for name in "xo")
+    mean = g.position_reduce(x, "mean", keepdim=True)
+    cat = g.concat([mean, o], x.dims, "cat", along="positions")
+    g.loss(g.slice(cat, cat.dims, "tail", position_index=(1, slice(1, None))), CROSS_ENTROPY)
+    g.loss(g.slice(x, x.dims, "first", position_index=(1, 0)), CROSS_ENTROPY)
+    found = reads(g)[0]
+    assert found[x] == Reads(frozenset({0}), None, True)
+    assert not found[mean].some and found[o] == ALL
+
+
+def test_a_concat_part_past_an_inexact_part_keeps_possible_what_the_missing_may_reach():
+    """Positions 0 and 1 missing: past a part of at least one position (not exact) they may cover the next part's
+    first; past one of exactly one, its own first, certain only where it has another."""
+    whole = Reads(None, None, True, missing=frozenset({0, 1}))
+    assert _part(1, whole, (("input", "x", 1), Mono.of(seq=1))) == Reads(None, None, False, missing=frozenset({0}))
+    assert _part(1, Reads(None, None, True, missing=frozenset({0})), (("input", "x", 1), Mono.of(seq=1))) == ALL
+    assert _part(0, whole, (1, Mono.of(seq=1))) == Reads(None, None, False, missing=frozenset({0, 1}))
+    assert _part(1, whole, (1, 3)) == Reads(None, None, True, missing=frozenset({0}))
 
 
 class TwoHeads(nn.Module):

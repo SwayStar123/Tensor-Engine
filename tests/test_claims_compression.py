@@ -188,7 +188,8 @@ def test_the_pools_spread_derivative_centres_on_its_live_slots():
 def _pool_graph(block: dict, overlap: bool, seq=Mono(), compressed: bool = False, read=None):
     """h -> W_v (values), W_z (logits) pooled over ``block`` (``overlap``: the output halves its channels), read out by
     W_out, over a sequence growing as ``seq``; ``compressed``: h first pooled over blocks growing with the sequence;
-    ``read``: the output positions the loss reads (an index or slice; None: every one)."""
+    ``read``: the output positions the loss reads (an index or slice, or a tuple of them taken in turn; None: every
+    one)."""
     g = Graph(seq=seq)
     d = g.dim("d", width=1)
     h = g.linear(g.input("h", g.dim("vocab")), d, "W_h")
@@ -197,7 +198,9 @@ def _pool_graph(block: dict, overlap: bool, seq=Mono(), compressed: bool = False
     values, logits = (g.linear(h, d, f"W_{m}") for m in "vz")
     out = g.pool(values, logits, g.dim("block", **block), "pooled", overlap=overlap,
                  out=g.dim("half", width=1) if overlap else None)
-    read_out = out if read is None else g.slice(out, out.dims, "read", position_index=(1, read))
+    read_out = out
+    for k, index in enumerate(() if read is None else read if isinstance(read, tuple) else (read,)):
+        read_out = g.slice(read_out, read_out.dims, f"read{k}", position_index=(1, index))
     g.loss(g.linear(read_out, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g, out
 
@@ -208,6 +211,8 @@ SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
               "overlap, first output read": ({"base_size": 1}, True, Mono.of(seq=1), False, 0, False),
               "overlap, outputs past the first read": ({"base_size": 1}, True, Mono.of(seq=1), False, slice(1, None),
                                                        True),
+              "overlap, first output past the first read": ({"base_size": 1}, True, Mono.of(seq=1), False,
+                                                            (slice(1, None), 0), True),
               "overlap, fixed sequence": ({"base_size": 1}, True, Mono(), False, None, False),
               "overlap, fixed output count": ({"base_size": 1}, True, Mono.of(seq=1), True, None, False),
               "one slot": ({"base_size": 1}, False, Mono(), False, None, False),
@@ -242,12 +247,16 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
 def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
     """The control for the withheld overlap cases: r = 1 with overlap, the shipped pool's first output pools one live
     slot (its previous half is padding), so a loss reading it alone gives the logits no gradient (J = 0); reading the
-    last output, or every output past the first (two live slots each), gives them one."""
+    last output, every output past the first, or the first of those (two live slots each), gives them one."""
     from tensor_engine.primitives.pool import pool
     values = torch.randn(1, positions, 2, dtype=DT, generator=torch.Generator().manual_seed(0))
-    for read, live in ((0, False), (-1, positions > 1), (slice(1, None), positions > 1)):
+    for read, live in ((0, False), (-1, positions > 1), (slice(1, None), positions > 1),
+                       ((slice(1, None), slice(0, 1)), positions > 1)):
         logits = torch.zeros(1, positions, 2, dtype=DT, requires_grad=True)
-        pool(values, logits, 1, overlap=True)[:, read].sum().backward()
+        out = pool(values, logits, 1, overlap=True)
+        for index in read if isinstance(read, tuple) else (read,):
+            out = out[:, index]
+        out.sum().backward()
         assert bool(logits.grad.abs().max() > 1e-6) is live, read
 
 

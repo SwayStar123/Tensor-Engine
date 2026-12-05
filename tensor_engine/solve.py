@@ -2711,10 +2711,12 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
 
 
 def _export_premises(d: Derivation, gradient_sized) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set;
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's own zero set;
     ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`)."""
-    from .provenance import scoped, zero_set     # cycle: provenance imports solve
-    with scoped(zero_set(d)):
+    from .provenance import memoized, memoized_state, zero_set     # cycle: provenance imports solve
+    init = zero_set(d)
+    # its own zero set, not an enclosing derive's (a nested pretraining solve excludes the outer zero inits)
+    with nullcontext() if (memoized_state() or {}).get("init") == init else memoized(init):
         structure = _init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
         for name, stated in _premises_by_rule(d, structure, gradient_sized).items():
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))

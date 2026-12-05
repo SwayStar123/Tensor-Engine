@@ -1206,6 +1206,31 @@ def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellatio
         assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
 
 
+def test_a_nested_pretraining_solve_exports_under_its_own_zero_set():
+    """A tied W(h + W(h)) feeding a pretrained head, W zero-init outside: the head's pretraining solve draws W at
+    random (the outer init is not its), so its export states W's `RANDOM_FORWARD_INDEPENDENCE` (the reused weight
+    leaves it undischarged), as the same graph derived on its own does."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+
+    def graph(pretrained):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+        z = g.add(h, g.linear(h, d, "W"), "z")
+        g.loss(g.linear(g.linear(z, d, "W2", shared="W"), g.dim("classes"), "head"), CROSS_ENTROPY)
+        if pretrained:
+            g.freeze("head", pretrained=True)
+        return g
+    exported = []
+    export = solve._export_premises
+    with mock.patch.object(solve, "_export_premises", lambda d, sized: (export(d, sized), exported.append(d))):
+        derive(graph(True), init={"W": "zero"})
+    nested = [d for d in exported if d.graph.params["head"].trainable]
+    alone = derive(graph(False)).param_stated["W"]
+    assert len(nested) == 1 and RANDOM_FORWARD_INDEPENDENCE in alone
+    assert nested[0].param_stated["W"] == alone
+
+
 @pytest.mark.parametrize("bounded", [True, False])
 def test_exp_terms_read_the_claims_of_its_input_law(bounded):
     """exp's terms read its range claims (e^-R lower bounds, |x| <= R) on a tanh's bounded output

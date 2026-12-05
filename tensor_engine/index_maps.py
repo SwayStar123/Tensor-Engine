@@ -390,23 +390,27 @@ def _before(may):
 
 
 def _sliced(index: slice, out: Reads, extent) -> Reads:
-    """The positions a slice of the position axis reads for the output's ``out``: placed where the extent cannot shift
-    them (a clamp at an exact extent, a stride from the end over an extent below it; an open slice from a start, of
-    an output read whole: the positions from it, none where an exact extent is at most the start, `_lagged`'s
-    convention where they are not listed), else some or unknown."""
+    """The input positions a slice of the position axis reads for the output's ``out``. An open slice from k maps output
+    position p to p + k: listed where the extent is exact, else the output's uncertain positions shifted into
+    ``missing`` (`_lagged`'s convention). Others are placed where the extent cannot shift them, else some or unknown."""
     if index in (slice(None), slice(0, None)):
         return out
     start, step = index.start, index.step
-    if (out.must is None and type(start) is int and 0 < start <= MAX_LISTED and index.stop is None
+    if (type(start) is int and 0 < start <= MAX_LISTED and index.stop is None
             and (step is None or type(step) is int and step == 1)):
-        exact = None if extent is None else exact_count(extent)
-        shifted = frozenset(k + start for k in out.missing)
-        if exact is not None and exact <= start:
-            return NONE
-        if exact is not None and exact <= MAX_LISTED:   # each from start on, certain but where the output's missing
-            kept = frozenset(range(start, exact))
-            return Reads(kept - shifted, kept, out.some and bool(kept - shifted), out.features)
-        return replace(out, missing=frozenset(range(start)) | shifted)     # `_lagged`'s convention: some still read
+        if out.must is None:
+            exact = None if extent is None else exact_count(extent)
+            shifted = frozenset(k + start for k in out.missing)
+            if exact is not None and exact <= start:
+                return NONE
+            if exact is not None and exact <= MAX_LISTED:   # each from start on, certain but where the output's missing
+                kept = frozenset(range(start, exact))
+                return Reads(kept - shifted, kept, out.some and bool(kept - shifted), out.features)
+            return replace(out, missing=frozenset(range(start)) | shifted)
+        if all(k >= 0 for k in out.must | (out.may or frozenset())):
+            def moved(ks):
+                return None if ks is None else frozenset(k + start for k in ks)
+            return Reads(moved(out.must), moved(out.may), out.some, out.features)
     picked = selected_positions(index)
     if not out.exact or picked is None:
         return SOME if out.some else TOP
@@ -458,7 +462,7 @@ def _place(k: int, parts) -> tuple | None:
 def _part(i: int, out: Reads, parts) -> Reads:
     """Part ``i``'s positions of a positions concat read for the output's ``out``; one not placed: unknown."""
     if out.must is None:
-        return replace(ALL, missing=out.missing)
+        return _part_whole(i, out.missing, parts)
     if not out.exact:
         return TOP
     found, some = set(), False
@@ -470,6 +474,20 @@ def _part(i: int, out: Reads, parts) -> Reads:
             found.add(placed[1])
             some |= placed[2]
     return Reads(frozenset(found), frozenset(found), some) if found else NONE
+
+
+def _part_whole(i: int, missing: frozenset, parts) -> Reads:
+    """Part ``i``'s positions of a concat read at every position but ``missing``: certain only through a position of
+    the part outside them (at an offset not exact, each within the least offset's reach of them is possibly one)."""
+    least_offset = sum(_least(p) for p in parts[:i])
+    if not missing or max(missing) < least_offset:
+        return ALL
+    if None in (exact := [exact_count(p) for p in parts[:i]]):
+        local = frozenset(range(max(missing) - least_offset + 1))
+    else:
+        local = frozenset(k - sum(exact) for k in missing if k >= sum(exact))
+    least = _least(parts[i])
+    return Reads(None, None, sum(1 for k in local if k < least) < least, missing=local)
 
 
 def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
