@@ -1,13 +1,5 @@
-/- The adjunction and TP3's eq:ExpectationPartialDer for the Borel limit row (gap G5a).
-
-   With R_k = x_k − Σ_(t ∈ S) c*_t x_t (`resL`): E[x_t R_k] = 0 for the earlier inputs of k's class (`l2B_xL_resL`), d_*
-   solves E[x_t D] = E[Z_t R_k] on the retained opposite inputs (`normal_dStar`), and E[ξ_s R_k] = 0 for s ≥ k
-   (`l2B_coordL_resL`: R_k reads ξ_<k). These give Σ_(t ∈ O) d*_t E[x_a x_t] = E[Ẑ_a R_k] for every a of the opposite
-   class (`base`): with γ_s = Σ_t d*_t L_ts − E[ξ_s R_k] both sides differ by Σ_s L_as γ_s, which vanishes for a ∈ O
-   (Ż_a is a combination of inputs orthogonal to R_k), so γ vanishes on the nonzero pivots (`cholRec_tri_zero`), and the
-   other columns of L are zero. By induction over k through `dotL_rec` this is the adjunction E[x_a Ż_k] = E[Ẑ_a x_k]
-   for every a of the opposite class (`adjoint`). Every solution of the normal equations C a = b gives Ż_k a.s.
-   (`dot_ae_eq_of_normal`), and C⁺b is one (`dot_ae_eq_pinv`). -/
+/- The adjunction E[x_a Ż_k] = E[Ẑ_a x_k] over the opposite class (`adjoint`, by induction through `dotL_rec`) and
+   TP3's eq:ExpectationPartialDer: every solution of the normal equations, C⁺b among them, gives Ż_k a.s. (gap G5a). -/
 import TensorEngine.Proofs.Programs.Measurable.IdentifyHat
 import TensorEngine.Proofs.VardimReal.CfcPinv
 

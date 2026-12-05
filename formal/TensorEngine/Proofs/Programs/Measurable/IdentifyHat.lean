@@ -1,11 +1,5 @@
-/- Yang's Ẑ / Ż split of the Borel limit row (TP3 ZHat [N:119], ZDot [N:125-131]; gap G5a).
-
-   On ξ ~ N(0, I_K): Ẑ_j = Σ_s L_js ξ_s (`zHat`) is a centred Gaussian vector (`isGaussian_zHat`, `integral_zHat`) with
-   Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j (`integral_zHat_mul`, the population Cholesky identity), independent across
-   classes (`indepFun_zHat`). The regression step reads Ẑ_j = Σ_(t ∈ S) c*_t Ẑ_t + L_jj ξ_j (`zHat_rec`) and
-   Z_j = Σ_(t ∈ S) c*_t Z_t + Σ_(t ∈ O) d*_t x_t + L_jj ξ_j (`zRow_rec`), so Ż_j = Z_j − Ẑ_j satisfies
-   Ż_j = Σ_(t ∈ S) c*_t Ż_t + Σ_(t ∈ O) d*_t x_t (`dotL_rec`) and lies in the span of the earlier inputs of the
-   opposite class (`dotL_mem_oppSpan`). Functions of ξ in L² carry B(f, g) = E[f g] (`l2Fun`, `l2B`). -/
+/- Yang's Ẑ / Ż split of the Borel limit row (TP3 ZHat [N:119], ZDot [N:125-131]; gap G5a): Ẑ is centred Gaussian
+   with the class covariance, independent across classes; Ż lies in the span of the opposite class's earlier inputs. -/
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
 import TensorEngine.Proofs.Programs.Measurable.PolyClass

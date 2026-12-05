@@ -1,9 +1,5 @@
-/- Population Cholesky identities of one regression step (P76 (2.2)–(2.3); gap G5a).
-
-   For a family in an inner product space, Σ_(s<K) L_as L_bs = Γ_ab within a class (`cholesky_inner_of_gram`). For the
-   inputs in L²(ν) with Gram Γ = `popGram` and Cholesky factor L: the regression residual R = x_k − c_*ᵀX is
-   orthogonal to every earlier input of its class, retained or not (`inpL2_mem_orthogonal`), so
-   L_ks = Σ_(t ∈ S) c*_t L_ts for s < k (`cholRec_eq_sum_cStar`) and q_* = L_kk² (`qStar_eq_cholRec_sq`). -/
+/- Population Cholesky identities of one regression step (P76 (2.2)–(2.3); gap G5a): L_ks = Σ_(t ∈ S) c*_t L_ts and
+   q_* = L_kk² (`cholRec_eq_sum_cStar`, `qStar_eq_cholRec_sq`). -/
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.Kernel
 
