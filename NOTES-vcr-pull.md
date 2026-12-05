@@ -1,5 +1,13 @@
 # ReadsPull soundness blockers
 
+## Resolution
+
+The counterexamples below describe earlier revisions. The model change in
+`f6616653e` excludes zero-position inputs to `.all`. The transparent
+comparison in `c5c9cb3f0` removes the kernel opacity; its equality law
+and both end-to-end pull soundness proofs now live in `ReadsPull.lean`.
+No additional executable Core changes were made on this branch.
+
 ## Proof blocker on f6616653e: partial derived count comparison
 
 This is **not a runtime counterexample**. Lean derives the comparison
