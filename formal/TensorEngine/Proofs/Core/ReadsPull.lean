@@ -1739,6 +1739,198 @@ theorem flat_covers_of_sections {mp : Map} {out r : Flat} {xd yd : List String} 
           fun ha hu => ((hpos x hx).2 ha hu).elim (fun q hq => ⟨q, hread q hq⟩)⟩
       exact ⟨fun q hq y hy => (usingSection y hy).1 q hq, fun ha hu y hy => (usingSection y hy).2 ha hu⟩
 
+private def partLength (sizes : Nat → Nat) (js : List Nat) : Nat := (js.map sizes).sum
+
+private theorem place_go_spec (C : Cmp Id) (k : Int) (parts : List Span) (sizes : Nat → Nat)
+    (hc : ∀ j c, C.atLeast (parts.getD j .none).bound c = true → c ≤ (sizes j : Int))
+    (he : ∀ j e, (parts.getD j .none).exact = some e → e = (sizes j : Int))
+    {side : List Nat} {d q : Int} {j : Nat} {inside : Bool}
+    (hd : 0 ≤ d) (h : place.go C k parts side d = some (j, q, inside)) :
+    ∃ before after local_,
+      side = before ++ j :: after ∧ d = partLength sizes before + local_ ∧ 0 ≤ local_ ∧
+      q = (if 0 ≤ k then local_ else -local_ - 1) ∧
+      (inside = true → local_ < (sizes j : Int)) ∧
+      (local_ < (sizes j : Int) ↔ d < (partLength sizes side : Int)) := by
+  induction side generalizing d with
+  | nil => simp [place.go.eq_1, pure] at h
+  | cons i is ih =>
+    rw [place.go.eq_2] at h
+    let atLeast := C.atLeast (parts.getD i .none).bound (d + 1)
+    let inside' := atLeast || ((parts.getD i .none).exact.any (d < ·))
+    have hinside : inside' = true → d < (sizes i : Int) := by
+      intro hi
+      have hh : atLeast = true ∨ ((parts.getD i .none).exact.any (d < ·)) = true := by
+        simpa only [inside', Bool.or_eq_true] using hi
+      rcases hh with hh | hh
+      · have := hc i (d + 1) hh
+        omega
+      · obtain ⟨x, hx, ht⟩ := (Option.any_eq_true _ _).mp hh
+        simpa only [he i x hx, decide_eq_true_eq] using ht
+    change (if inside' || is.isEmpty then some (i, if 0 ≤ k then d else -d - 1, inside')
+      else match (parts.getD i .none).exact with
+        | none => none
+        | some ex => place.go C k parts is (d - ex)) = some (j,q,inside) at h
+    split at h
+    · rename_i hstop
+      have ht := Option.some.inj h
+      obtain ⟨hj, hpair⟩ := Prod.mk.inj ht
+      obtain ⟨hq, hi⟩ := Prod.mk.inj hpair
+      subst j
+      subst q
+      subst inside
+      refine ⟨[], is, d, rfl, by simp [partLength], hd, rfl, hinside, ?_⟩
+      change d < (sizes i : Int) ↔ d < ((sizes i + partLength sizes is : Nat) : Int)
+      constructor
+      · omega
+      · intro hh
+        have hn : inside' = true ∨ is = [] := by simpa [List.isEmpty_iff] using hstop
+        rcases hn with hn | rfl
+        · exact hinside hn
+        · simpa [partLength] using hh
+    · rename_i hcont
+      cases hx : (parts.getD i .none).exact with
+      | none => rw [hx] at h; contradiction
+      | some ex =>
+        have hremain : 0 ≤ d - ex := by
+          by_contra! hneg
+          have htrue : inside' = true := by
+            change (atLeast || (parts.getD i .none).exact.any (d < ·)) = true
+            rw [hx, Bool.or_eq_true]
+            exact Or.inr (by simpa only [Option.any_some, decide_eq_true_eq] using sub_neg.mp hneg)
+          exact hcont (by simp [htrue])
+        obtain ⟨before, after, local_, hs, hl, h0, hq, ht, iff⟩ := ih hremain (by simpa only [hx] using h)
+        have hex := he i ex hx
+        refine ⟨i :: before, after, local_, congrArg (i :: ·) hs, ?_, h0, hq, ht, ?_⟩
+        · change d = ((sizes i + partLength sizes before : Nat) : Int) + local_
+          omega
+        · change local_ < (sizes j : Int) ↔ d < ((sizes i + partLength sizes is : Nat) : Int)
+          rw [iff]
+          omega
+
+private def scanSide (k : Int) (len : Nat) : List Nat :=
+  if 0 ≤ k then List.range len else (List.range len).reverse
+
+private def anchorDistance (k : Int) : Int := if 0 ≤ k then k else -k-1
+
+/-- A returned placement accounts for every preceding part on its side.
+    An unconfirmed placement is valid exactly when the original anchor is. -/
+theorem place_distance (C : Cmp Id) (k : Int) (parts : List Span) (sizes : Nat → Nat)
+    (hc : ∀ j c, C.atLeast (parts.getD j .none).bound c = true → c ≤ (sizes j : Int))
+    (he : ∀ j e, (parts.getD j .none).exact = some e → e = (sizes j : Int))
+    {j : Nat} {q : Int} {inside : Bool} (h : place C k parts = some (j,q,inside)) :
+    ∃ before after, scanSide k parts.length = before ++ j :: after ∧
+      anchorDistance k = (partLength sizes before : Int) + anchorDistance q ∧
+      (inside = true → anchorDistance q < (sizes j : Int)) ∧
+      (anchorDistance q < (sizes j : Int) ↔
+        anchorDistance k < (partLength sizes (List.range parts.length) : Int)) ∧
+      (0 ≤ k ↔ 0 ≤ q) := by
+  have hd : 0 ≤ anchorDistance k := by unfold anchorDistance; split <;> omega
+  obtain ⟨before, after, a, hs, hd', ha, hq, hi, iff⟩ :=
+    place_go_spec C k parts sizes hc he hd
+      (show place.go C k parts (scanSide k parts.length) (anchorDistance k) = some (j,q,inside) from h)
+  have heq : anchorDistance q = a ∧ (0 ≤ k ↔ 0 ≤ q) := by
+    unfold anchorDistance
+    by_cases hz : 0 ≤ k
+    · simp [hz] at hq
+      simp [hq, ha, hz]
+    · simp [hz] at hq
+      have hneg : ¬ 0 ≤ q := by omega
+      simp [hneg, hz]
+      omega
+  refine ⟨before, after, hs, heq.1.symm ▸ hd', ?_, ?_, heq.2⟩
+  · simpa only [heq.1] using hi
+  · rw [heq.1, iff]
+    unfold scanSide
+    split <;> simp [partLength, List.map_reverse, List.sum_reverse]
+private theorem split_range {len j : Nat} {pre post : List Nat}
+    (h : List.range len = pre ++ j :: post) : pre = List.range j ∧ j < len := by
+  have hj : pre.length < len := by
+    have hh := congrArg List.length h
+    simp at hh
+    omega
+  have he : pre.length = j := by
+    have hh := List.getElem?_range hj
+    rw [h, List.getElem?_append_right le_rfl, Nat.sub_self] at hh
+    exact (Option.some.inj hh).symm
+  have hpre : (List.range len).take pre.length = pre := by rw [h, List.take_left]
+  rw [List.take_range, min_eq_left hj.le, he] at hpre
+  exact ⟨hpre.symm, by omega⟩
+
+private theorem anchorDistance_nonneg (k : Int) : 0 ≤ anchorDistance k := by
+  unfold anchorDistance
+  split <;> omega
+
+private theorem anchorDistance_spec {k : Int} {n p : Nat} :
+    anchor n k = some p ↔ anchorDistance k < (n : Int) ∧
+      (p : Int) = if 0 ≤ k then anchorDistance k else (n : Int) - anchorDistance k - 1 := by
+  by_cases hk : 0 ≤ k
+  · rw [anchor_pos hk]
+    simp only [anchorDistance, hk, ite_true]
+    omega
+  · rw [anchor_neg (by omega)]
+    simp only [anchorDistance, hk, ite_false]
+    omega
+
+private theorem anchorDistance_exists {k : Int} {n : Nat}
+    (hk : anchorDistance k < (n : Int)) : ∃ p, anchor n k = some p := by
+  have h0 := anchorDistance_nonneg k
+  by_cases h : 0 ≤ k
+  · exact ⟨(anchorDistance k).toNat, anchorDistance_spec.mpr ⟨hk, by simp only [h, ite_true]; omega⟩⟩
+  · exact ⟨((n : Int) - anchorDistance k - 1).toNat,
+      anchorDistance_spec.mpr ⟨hk, by simp only [h, ite_false]; omega⟩⟩
+
+/-- An anchored concat index located in part `j` is usable exactly when
+    its reported local anchor is usable, and the two positions differ by
+    the cumulative part offset. -/
+theorem place_positions (C : Cmp Id) (k : Int) (parts : List Span) (sizes : Nat → Nat)
+    (hc : ∀ j c, C.atLeast (parts.getD j .none).bound c = true → c ≤ (sizes j : Int))
+    (he : ∀ j e, (parts.getD j .none).exact = some e → e = (sizes j : Int))
+    {j : Nat} {q : Int} {inside : Bool} (h : place C k parts = some (j,q,inside)) :
+    j < parts.length ∧ (inside = true → ∃ p, anchor (sizes j) q = some p) ∧
+    ∀ p : Nat, anchor (partLength sizes (List.range parts.length)) k = some p ↔
+      ∃ local_, anchor (sizes j) q = some local_ ∧
+        p = partLength sizes (List.range j) + local_ := by
+  obtain ⟨before, after, hs, hd, hi, hvalid, hsign⟩ := place_distance C k parts sizes hc he h
+  let total := partLength sizes (List.range parts.length)
+  let off := partLength sizes (List.range j)
+  have of_valid (h : anchorDistance q < (sizes j : Int)) : ∃ x, anchor (sizes j) q = some x :=
+    anchorDistance_exists h
+  have hcompose
+      (hoff : (0 ≤ k → partLength sizes before = off) ∧
+        (¬ 0 ≤ k → total = off + sizes j + partLength sizes before)) :
+      ∀ p, anchor total k = some p ↔ ∃ x, anchor (sizes j) q = some x ∧ p = off + x := by
+    intro p
+    have heq (x : Nat) (hx : anchor (sizes j) q = some x) :
+        (if 0 ≤ k then anchorDistance k else (total : Int) - anchorDistance k - 1) = ((off + x : Nat) : Int) := by
+      have hh := (anchorDistance_spec.mp hx).2
+      by_cases hz : 0 ≤ k
+      · have hq := hsign.mp hz
+        have hpre := hoff.1 hz
+        simp only [hz, hq, ite_true] at hh ⊢
+        omega
+      · have hq : ¬ 0 ≤ q := fun h => hz (hsign.mpr h)
+        have hsum := hoff.2 hz
+        simp only [hz, hq, ite_false] at hh ⊢
+        omega
+    constructor
+    · intro hp
+      have ⟨hd', hp'⟩ := anchorDistance_spec.mp hp
+      obtain ⟨x, hx⟩ := of_valid (hvalid.mpr hd')
+      exact ⟨x, hx, by have := heq x hx; omega⟩
+    · rintro ⟨x, hx, rfl⟩
+      exact anchorDistance_spec.mpr ⟨hvalid.mp (anchorDistance_spec.mp hx).1, (heq x hx).symm⟩
+  by_cases hz : 0 ≤ k
+  · have hsplit : List.range parts.length = before ++ j :: after := by simpa [scanSide, hz] using hs
+    obtain ⟨hpre, hj⟩ := split_range hsplit
+    exact ⟨hj, fun h => of_valid (hi h), hcompose ⟨fun _ => congrArg (partLength sizes) hpre, fun h => (h hz).elim⟩⟩
+  · have hsplit : List.range parts.length = after.reverse ++ j :: before.reverse := by
+      simpa [scanSide, hz, List.reverse_append, List.reverse_cons, List.append_assoc] using congrArg List.reverse hs
+    obtain ⟨hpre, hj⟩ := split_range hsplit
+    refine ⟨hj, fun h => of_valid (hi h), hcompose ⟨fun h => (hz h).elim, fun _ => ?_⟩⟩
+    have hsum := congrArg (partLength sizes) hsplit
+    rw [hpre] at hsum
+    simpa [total, off, partLength, List.map_reverse, List.sum_reverse, add_assoc] using hsum
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
