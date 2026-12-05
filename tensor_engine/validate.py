@@ -47,8 +47,8 @@ from scipy import stats
 from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
-                          Stated, Structure)
+                          SPREAD_ATTENTION, UNCROSSED_DAMPING, UNIFORM_IDS, UPPER_ONLY_EPS, USE_SUM_NONCANCELLATION,
+                          DataLaw, GradientScale, SpectralProbe, Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
@@ -1606,6 +1606,41 @@ def damped_sizes(opt: EngineOptimizer, engine_name: Callable[[str], str]) -> dic
     return found
 
 
+RENDERED = "built"      # `rendered_eps`'s quantity: the optimizer's eps against the rendered rule's
+
+
+def _built_eps(groups: list[dict], engine_name: Callable[[str], str]) -> dict[str, tuple[float, ...]]:
+    """Each parameter's eps as the optimizer's ``groups`` hold it, one per group, by engine name."""
+    found: dict[str, list[float]] = {}
+    for group in groups:
+        if "eps" in group:
+            found.setdefault(engine_name(group["name"]), []).append(group["eps"])
+    return {name: tuple(values) for name, values in found.items()}
+
+
+def rendered_eps(built: Mapping[float, Mapping[str, tuple[float, ...]]], rules, axis: str, ratios) \
+        -> tuple[list[Finding], dict]:
+    """The eps the module's optimizer built at each ratio (``built``, `Executed.built_eps`) against its rendered rule: a
+    `Finding` per parameter holding one, failing unless at every ratio each group's over its first ratio's is the
+    rule's eps's ratio there (`Rule.eps`, evaluated along ``axis``), its groups the same at every ratio and its rule
+    giving an eps. With why each other rule with an eps has none (no optimizer group holds it)."""
+    out = []
+    for name in sorted({n for by_name in built.values() for n in by_name}):
+        rule = rules[name].eps
+        held = [built.get(r, {}).get(name) for r in ratios]
+        if rule is None or None in held or len(set(map(len, held))) != 1:
+            out.append(Finding(RENDERED, name, f"built eps {dict(zip(ratios, held))}", f"its rendered eps is {rule}"))
+            continue
+        want = [rule.value(_ratios(axis, r)) / rule.value(_ratios(axis, ratios[0])) for r in ratios]
+        off = [(r, [x / x0 for x, x0 in zip(found, held[0])], w) for r, found, w in zip(ratios, held, want)
+               if not all(math.isclose(x / x0, w, rel_tol=1e-9) for x, x0 in zip(found, held[0]))]
+        out.append(Finding(RENDERED, name, f"built eps over its first ratio's at ratios {tuple(ratios)}", None if not off
+                           else f"{off[0][1]} at ratio {off[0][0]}, its rendered eps {rule} giving {off[0][2]:.6g}"))
+    unbuilt = {(RENDERED, name): "no optimizer group holds its eps" for name, rule in rules.items()
+               if rule.eps is not None and not any(name in by_name for by_name in built.values())}
+    return out, unbuilt
+
+
 def _unit_rows(uses, engine_rows: bool, blocks) -> list:
     """Each use's row masks: its row slices' where it keeps the parameter's rows and they are the engine's, else the
     whole use (None)."""
@@ -1850,6 +1885,8 @@ class Executed:
     stepped: Optimizer | None = None
     probed: Optimizer | None = None
     probed_first: Optimizer | None = None
+    # per ratio, each parameter's eps as the module's optimizer built holds it, one per group (`rendered_eps`)
+    built_eps: Mapping[float, Mapping[str, tuple[float, ...]]] = field(default_factory=lambda: MappingProxyType({}))
     # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.Branch`)
     branches: Mapping[tuple[str, str], finite_width.Branch] = field(default_factory=lambda: MappingProxyType({}))
     # the rows a decided branch's class's first update reaches, with that branch's premises (`Branch.premises`)
@@ -2227,7 +2264,7 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
                                  d.evaluated_factors), regimes
 
 
-UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # a damped row left open
+UPPER_ONLY_DAMPED = "its eps is sized on a gradient the derivation only bounds above"     # a damped row left open
 
 
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
@@ -2404,7 +2441,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
             reasons = unattained_reasons(grads, name)
             checks.append(undetermined(
-                f"{UPPER_ONLY_EPS}, so it may damp every step: "
+                f"{UPPER_ONLY_DAMPED}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
@@ -2450,9 +2487,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
-    upper_only = frozenset(name for (quantity, name), bound in one_sided.items()
-                           if quantity == "param" and bound.side == UPPER)
-    checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed, upper_only)
+    remainders = frozenset(name for (quantity, name), bound in one_sided.items() if quantity == "param"
+                           and bound.side == UPPER and UPPER_ONLY_EPS in rules[name].assumes)
+    checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed, remainders)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
@@ -2959,6 +2996,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
     class_off: dict[tuple[str, str], set[str]] = {}
+    built: dict[float, dict[str, tuple[float, ...]]] = {}      # per ratio, the optimizer's eps (`rendered_eps`)
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
     run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
@@ -3021,6 +3059,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                             pasts, d, axis, straddled) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
+                    built.setdefault(ratio, _built_eps(groups, traced.engine_name))
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3221,7 +3260,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           on_branch=_floored(d.graph) - off - unread_divisors,
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
-                          branches=MappingProxyType(branched), premised=MappingProxyType(premised),
+                          built_eps=MappingProxyType(built), branches=MappingProxyType(branched), premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),
                           pasts=MappingProxyType(pasts), lost=MappingProxyType(lost)),
             unchecked, signal, unverified), residues
@@ -3474,14 +3513,15 @@ def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: s
 
 
 def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
-                   executed: Executed, upper_only: frozenset[str]) -> list:
+                   executed: Executed, remainders: frozenset[str]) -> list:
     """Each stepped class's first stored displacement, made effective by its multiplier (shared by the lr and multiplier
     cells, `coverage.READS`), against `first_update` at ``grads``' first gradient. Premises: a step of gradient degree e
     (`calculus.step_degree`) is read net of e times its "param" check's measured error, seed by seed, exact for an
     entry homogeneous in the gradient (so that check's bound, a reading of the gradient, does not carry over); an eps
-    outgrowing what it damps at the first gradient, an eps sized on a gradient only bounded above (``upper_only``:
-    `UPPER_ONLY_EPS`), or a retraction, only lowers the step (upper bounds; a Stiefel one's excess stated,
-    `SMALL_POLAR_RETRACTION`). Undetermined where the first step's law is not derived."""
+    outgrowing what it damps at the first gradient, an eps sized on a possible cancellation remainder (``remainders``:
+    `UPPER_ONLY_EPS`, bounded under `UNCROSSED_DAMPING` where no crossover of its damping is located over ``ratios``),
+    or a retraction, only lowers the step (upper bounds; a Stiefel one's excess stated, `SMALL_POLAR_RETRACTION`).
+    Undetermined where the first step's law is not derived."""
     optimizer, x = executed.first_step, np.array(executed.x)
     rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
     if rows and optimizer is None:
@@ -3543,8 +3583,15 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
             bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the step "
                                  "falls below its undamped size")
-        elif eps is not None and name in upper_only:
-            bound = Bound(UPPER, f"{UPPER_ONLY_EPS}, so it may damp the step below its undamped size")
+        elif eps is not None and name in remainders:
+            if crossed := damped_crossings(d, name, optimizer, axis, ratios):
+                why.append(f"{Unresolved.CROSSOVER.value}: its damping (`{UPPER_ONLY_EPS.name}`) crosses over "
+                           f"ratios {tuple(ratios)}: {'; '.join(map(str, crossed))}")
+                unresolved.add(Unresolved.CROSSOVER)
+            else:
+                bound = Bound(UPPER, f"`{UPPER_ONLY_EPS.name}`: it may damp the step below its undamped size",
+                              UPPER_ONLY_EPS)
+                stated = (*stated, UPPER_ONLY_EPS, UNCROSSED_DAMPING)
         # each retraction bounds the displacement pointwise, at every ratio; its slope bound, like the convex one's, rests
         # on the deficit below the step keeping its asymptotic order along the axis (no lower bound where w_i < 0)
         if manifold is not None and manifold.step != "tangent":
@@ -3700,10 +3747,11 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
-        result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
+        built, unbuilt = rendered_eps(executed.built_eps, rules, axis, executed_ratios)
+        result[axis] += eps + built + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
             f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
-        result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
+        result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps, **unbuilt,
                                   **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
         # a first-step row may be unchecked with its reason (a later step, no node recording its uses)

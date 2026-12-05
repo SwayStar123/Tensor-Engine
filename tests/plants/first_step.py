@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -16,6 +17,7 @@ import torch
 from tensor_engine import validate as V
 from tensor_engine.calculus import ADAM, Constraint
 from tensor_engine.damped import Sizes
+from tensor_engine.exponents import Mono
 from tensor_engine.errors import UnsupportedMeasurementError as U
 from tensor_engine.validate import AtRoundoff, Check, Executed, ShippedModel, gate
 from tests.plants import Plant, guards
@@ -36,17 +38,24 @@ def _update_args(measured) -> tuple:
 
 
 def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = False, constrained: bool = False,
-             upper_only: frozenset | None = None) -> list:
+             remainders: frozenset | None = None, crossed: tuple = ()) -> list:
     """`_update_checks` of ``measured``'s run, its data through ``edit``; with ``unstepped``, read as measured at no
     first step; with ``constrained``, every class kept on a bare `Constraint` (a retraction no first step reads);
-    ``upper_only``: the parameters whose gradient is read upper-only (default: the run's)."""
-    d, rules, axis, ratios, data, checks, grads, executed, measured_upper = _update_args(measured)
-    upper_only = measured_upper if upper_only is None else upper_only
+    ``remainders``: the parameters whose eps is sized on a cancellation remainder (default: the run's); ``crossed``:
+    the damping crossovers located (default: none)."""
+    d, rules, axis, ratios, data, checks, grads, executed, measured_remainders = _update_args(measured)
+    remainders = measured_remainders if remainders is None else remainders
     if unstepped:
         executed = replace(executed, first_step=None)
-    with mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: Constraint()) if constrained \
-            else nullcontext():
-        return V._update_checks(d, rules, axis, ratios, edit(data), checks, grads, executed, upper_only)
+    with (mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: Constraint()) if constrained
+          else nullcontext()), mock.patch.object(V, "damped_crossings", lambda *args: list(crossed)):
+        return V._update_checks(d, rules, axis, ratios, edit(data), checks, grads, executed, remainders)
+
+
+def _row(checks, name: str):
+    """``name``'s update row."""
+    (row,) = (c for c in checks if (c.quantity, c.name) == ("update", name))
+    return row
 
 
 def _update_edit(edit):
@@ -59,6 +68,15 @@ STEEPER_UPDATE = _update_edit(lambda i, r, v: tuple(x * r ** 0.5 for x in v))   
 SHALLOWER_UPDATE = _update_edit(lambda i, r, v: tuple(x * r ** -0.5 for x in v))   # 1/2 shallower: as eps damps it
 ZERO_SEED = _update_edit(lambda i, r, v: (0.0, *v[1:]))                             # one seed's zero: no log-slope
 SAME = _update_edit(lambda i, r, v: v)
+
+
+def _damping(r: float) -> float:
+    """An Adam step's share of its undamped size at |g| / eps = 1 - 0.99 / r: a damping regime crossing over."""
+    x = 1 - 0.99 / r
+    return x / (1 + x)
+
+
+CROSSING_DAMPING = _update_edit(lambda i, r, v: tuple(y * _damping(r) for y in v))     # a slope near +2.7
 
 
 def _aligned(slope: float) -> tuple:
@@ -83,6 +101,14 @@ def _first_inputs(model) -> object:
         return V.first_step_alignment(model(_derived(4), ADAM, batch=4, seq=1))
 
 
+EPS_RULES = {"W": SimpleNamespace(eps=Mono.of(width=-1))}
+
+
+def _rendered(power: float) -> tuple:
+    """`rendered_eps` of W's eps built as width^power at ratios 1, 2, 4 against its rule's width^-1."""
+    return V.rendered_eps({r: {"W": (1e-8 * r ** power,)} for r in (1, 2, 4)}, EPS_RULES, "width", (1, 2, 4))
+
+
 ROWS = Sizes(torch.ones(4), torch.ones(4), True, 1e-7)        # a use keyed by its 4 stored rows
 WHOLE = Sizes(torch.ones(4), torch.ones(4), False, 1e-7)
 HALVES = [(Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1))]
@@ -97,13 +123,21 @@ PLANTS = {
     "tensor_engine.validate:_update_checks": (
         Plant(lambda: _updated(STEEPER_UPDATE), _updated, fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
-        # an eps sized on an upper-only gradient (`UPPER_ONLY_EPS`) may damp the step: a lower one passes
-        Plant(lambda: _updated(SHALLOWER_UPDATE, upper_only=frozenset()),
-              lambda: _updated(SHALLOWER_UPDATE, upper_only=frozenset({"W_h1"})),
+        # an eps sized on a cancellation remainder (`UPPER_ONLY_EPS`) may damp the step: a lower one passes
+        Plant(lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset()),
+              lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset({"W_h1"})),
               fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
+        # ... unless its damping crosses over the ratios (`UNCROSSED_DAMPING`): then the row is undetermined
+        Plant(lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset({"W_h1"}), crossed=("a located crossover",)),
+              lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset({"W_h1"})),
+              fired=lambda out: _row(out, "W_h1").undetermined is not None,
+              silent=lambda out: _row(out, "W_h1").undetermined is None and gate(out, MLP_SIZES) == ([], [])),
         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
                                            (SAME, _cheap, False, True): ValueError})),
+    "tensor_engine.validate:rendered_eps": Plant(lambda: _rendered(-0.5), lambda: _rendered(-1),
+                                                 fired=lambda out: out[0][0].failed is not None,
+                                                 silent=lambda out: out[0][0].failed is None and not out[1]),
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),
                                                  silent=lambda out: out[1].confirmed and not out[0][0].undetermined),

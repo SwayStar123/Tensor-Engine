@@ -81,7 +81,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, compare, conformance,
+from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_DAMPED, Check, Executed, _unrefused, compare, conformance,
                                     expected_quantities, gate, held_reading, measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
@@ -2277,7 +2277,7 @@ def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     assert all(ROUTED_SELECTION.name in c.undetermined for (quantity, _), c in crossed.items() if quantity != "damped")
     # a damped row is open across its eps operand's selection tail, or first where an upper-only gradient sizes its eps
     # (`_checks`)
-    assert all(LIMITING_MEMBER_TAIL.name in c.undetermined or c.undetermined.startswith(UPPER_ONLY_EPS)
+    assert all(LIMITING_MEMBER_TAIL.name in c.undetermined or c.undetermined.startswith(UPPER_ONLY_DAMPED)
                for (quantity, _), c in crossed.items() if quantity == "damped")
     assert all(crossed["delta", name].measured < -case.allowance for name in routed)
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
@@ -3717,7 +3717,7 @@ def test_granularity_conformance_muon():
     # upper-only gradient sizes its eps
     damped = damped_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
     open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
-    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
+    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_DAMPED)
                                                 for key, why in open_damped.items())
     checks = {key: c for key, c in checks.items() if c.undetermined is None}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
@@ -3747,7 +3747,7 @@ def test_granularity_conformance_muon_with_every_member_selected():
     # a damped row is open where it crosses (`damped_crossed`) or an upper-only gradient sizes its eps (`_checks`)
     damped = damped_crossed(d, MUON, "granularity", kwargs["ratios"])
     open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
-    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
+    assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_DAMPED)
                                                 for key, why in open_damped.items())
     rows = [c for key, c in checks.items() if key in unverified]
     assert {(c.quantity, c.name) for c in rows} == unverified

@@ -2290,6 +2290,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **mHC and collapse eps along width (2026-12-04).** An update row whose eps is sized on an upper-only gradient
-  (`UPPER_ONLY_EPS`) is an upper bound: the mixing's `base_res` updates pass one-sided, eps as on master.
-  `enc_collapse.fn.weight`'s damped row is a listed miss (findings 2026-12-04).
+- **mHC and collapse eps along width (2026-12-04).** An eps sized on a possible cancellation remainder
+  (`UPPER_ONLY_EPS`, from `Claim.cancels` and coherent copy sums) makes its update row an upper bound under
+  `UNCROSSED_DAMPING` and its eps cell not exercised; the mixing's `base_res` updates pass one-sided, eps as on master.
+  `validate.rendered_eps` checks the built optimizer's eps against the rendered rule. `enc_collapse.fn.weight`'s
+  damped row is a listed miss, pinned to that row (findings 2026-12-04).

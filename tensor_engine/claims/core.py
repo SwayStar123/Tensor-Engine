@@ -365,6 +365,9 @@ class Claim:
     reads an unattained claim supports none (`solve.build`) and its attained change leaves the claim's terms out
     (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`). An
     UPPER claim without it is unattained where its ATTAINS entries say so (`attainment.Unattained`).
+    ``cancels``: why its upper reading sums equal-order terms whose leading parts can cancel, so what is attained may
+    be a cancellation remainder (`solve.cancelling_reasons`); empty where a shortfall is not a cancellation (a factor
+    below its bound).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
@@ -398,6 +401,7 @@ class Claim:
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
+    cancels: str = ""
     regime: Stated | None = None
     over: str | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim

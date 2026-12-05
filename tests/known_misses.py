@@ -644,7 +644,7 @@ MISSES: tuple[Miss, ...] = (
          "no read placed, so eps falls back; its other reading is the weights' centered gradient "
          "(`primitives/mix.py:365-369`), first order in the streams' copy deviation, an upper reading "
          "(`copies.py:20` COPY_DEVIATION): no floor until the streams are derived to differ",
-         "todo O21; findings 2026-12-04", model="deepseek_v41"),
+         "todo O21; findings 2026-12-04", ("damped", "below"), model="deepseek_v41"),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),

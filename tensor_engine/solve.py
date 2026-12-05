@@ -89,11 +89,11 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
-                          Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
-                          Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
-                          beside, consumer_sum_noncancellation, entry_name, floor_rows_above_eps, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
+                          UPPER_ONLY_EPS, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
+                          ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank, GradientScale,
+                          NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
+                          attained_divisors, beside, consumer_sum_noncancellation, entry_name, floor_rows_above_eps,
+                          held, joint_rule, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
@@ -1229,6 +1229,18 @@ def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
+class CopySum(str):
+    """A coherent copy sum's `unattained_paths` reason: its copies' gradients, of one order, can cancel."""
+
+
+def cancelling_reasons(d: Derivation, name: str) -> tuple[str, ...]:
+    """``name``'s `unattained_reasons` whose shortfall may be a cancellation remainder: a claim whose upper reading sums
+    equal-order terms that can cancel (`Claim.cancels`), or a coherent copy sum."""
+    from .claims import CLAIMS
+    return tuple(r for r in unattained_reasons(d, name)
+                 if isinstance(r, CopySum) or (r in CLAIMS and CLAIMS[r].cancels))
+
+
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     """The parameters and tensors whose gradient is only an upper bound by the graph's structure, so that a parameter's
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
@@ -1303,7 +1315,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
         claimed = _claimed(unattained, op, used, "backward")
         typed = frozenset(claimed)
-        copies = (f"a coherent copy sum at {op.output.name}",) if summed else ()
+        copies = (CopySum(f"a coherent copy sum at {op.output.name}"),) if summed else ()
         cut = typed | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
         other = unattained.inputs(op, [claim for claim in used if not claim.unattained], "backward") | (
             cut if summed else frozenset())
@@ -3937,6 +3949,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         r = d.params.get(name)
         if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
+    for name in d.unattained_grads[0] & by_param.keys():     # an eps sized on a possible cancellation remainder
+        if optimizer.has_eps(graph.params[name], geometry[name]) and cancelling_reasons(d, name):
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UPPER_ONLY_EPS,)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
