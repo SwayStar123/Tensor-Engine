@@ -14,6 +14,8 @@ import torch
 from tensor_engine import torch_ops
 from tensor_engine.claims import AREAS, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_WEIGHTED
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine import ADAM
+from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
 
 D = torch.float64
 ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 4
@@ -37,7 +39,7 @@ def _groups(n):
 def _train(inputs, labels, weights, init, n):
     """T shipped Adam steps on sum_s weights[s] log(1 + exp(-y_s f(x_s))); returns the outputs / h1 / weights per step."""
     U, W, v = (p.clone().requires_grad_(True) for p in init)
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(_groups(n), (U, W, v))])
+    opt = EngineOptimizer([dict(g, optimizer=ADAM, params=[p], direction="adam", betas=BETAS) for g, p in zip(_groups(n), (U, W, v))])
     record = []
     for t in range(T + 1):
         outs = [_net(U, W, v, x) for x in inputs]
@@ -118,9 +120,9 @@ def _train_muon(inputs, init, n, steps=3, weights=None):
     loss sum_b weights[b] softplus(-f(x_b)) (default: the batch mean); returns the outputs and weights after each step."""
     weights = weights or [1 / len(inputs)] * len(inputs)
     U, W, v = (p.clone().requires_grad_(True) for p in init)
-    opt = EngineOptimizer([dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0_M / math.sqrt(n),
+    opt = EngineOptimizer([dict(optimizer=MUON_HIDDEN_SGD_EDGES, params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0_M / math.sqrt(n),
                                 momentum=MU, betas=(0.9, 0.99)),
-                           dict(params=[U, v], lr=ETA_M * n, direction="sgd", betas=(0.0, 0.0))])
+                           dict(optimizer=MUON_HIDDEN_SGD_EDGES, params=[U, v], lr=ETA_M * n, direction="sgd", betas=(0.0, 0.0))])
     record = []
     for t in range(steps + 1):
         outs = [_net(U, W, v, x) for x in inputs]

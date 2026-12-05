@@ -17,7 +17,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Graph, Mono, derive, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -60,7 +60,7 @@ def _engine_blueprint(norm_eps: float):
     stream = graph.residual(stream, graph.linear(hidden, n, "Wb"), "res",
                             scale=Mono.of(depth="-1/2"))
     graph.loss(graph.linear(graph.norm(stream, "final", gain=False, eps=norm_eps), out, "head"))
-    derivation = derive(graph, init_independent_of=("depth",))
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     if derivation.unresolved:
         raise ValueError(f"engine derivation failed: {derivation.unresolved}")
     rules = parameterize(derivation, ADAM)
@@ -75,7 +75,7 @@ def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool 
     with torch.random.fork_rng():
         torch.manual_seed(seed)
         model = GraphModel(graph, derivation, rules, shape).to(dtype=DTYPE)
-    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, ADAM, base_betas=(0.9, 0.99))
+    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, optimizer=ADAM, base_betas=(0.9, 0.99))
               if not group["name"].startswith("head")]
     weights = tuple((model.params[GraphModel.key("Wa", layer)], model.params[GraphModel.key("Wb", layer)])
                     for layer in range(depth))

@@ -42,8 +42,8 @@ def test_terms_sum_to_the_recorded_change_of_merge_and_split():
     engine = hd.hdit_engine()
     images = hd.split_images(unique_images(300), unique_images(40), val_images=25, test_images=20)
     options = dict(steps=2, lr=c.LR, batch=2, probe_batch=c.PROBE_BATCH)
-    record = c.run_one(images, engine, "engine", ("width_outer",), 2, 0, **options)
-    run = x.decompose(images, engine, 2, 0, steps=2, lr=c.LR, batch=2)
+    record = c.run_one(images, engine, "engine", ("width_outer",), 1, 0, **options)     # the engine refuses ratio 2
+    run = x.decompose(images, engine, 1, 0, steps=2, lr=c.LR, batch=2)
     for layer, module in x.MODULES.items():
         assert x.rms(sum(run["terms"][layer].values())) == pytest.approx(record["delta"][module], rel=1e-6)
         assert x.rms(run["init"][layer]) == pytest.approx(record["init_rms"][module], rel=1e-6)

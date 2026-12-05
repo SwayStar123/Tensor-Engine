@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono, derive, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
@@ -46,9 +46,12 @@ def _undetermined():
     return parameterize(derive_for(mlp(biases=False), FIXED_MEMORY), FIXED_MEMORY, training=SKEWED)
 
 
-def _groups(rules, stock=True):
+def _groups(rules, optimizer=None, stock=None):
+    """W_h1's groups: a torch.optim class's (default), or `EngineOptimizer`'s under ``optimizer``."""
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, base_betas=(0.9, 0.99), stock=stock)
+                        1.0, 1e-8, base_betas=(0.9, 0.99), optimizer=optimizer,
+                        graph=None if optimizer is None else mlp(biases=False),
+                        stock=optimizer is None if stock is None else stock)
 
 
 RUN = DecayRun(1e-2, 0.1, 40)
@@ -90,6 +93,7 @@ def _coupled(base_weight_decay: float):
 # a param_groups fault: (rule change, call change, what it raises)
 GROUP_FAULTS = {
     "an optimizer descriptor without the graph": ({}, {"graph": None}, ValueError),
+    "rules without an optimizer contract": ({"contract": None}, {}, ValueError),
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
@@ -105,7 +109,7 @@ def _marked():
     """A one-layer tied GPT with a multiplier marker on its logits and its lm_head free (derived factors)."""
     traced = trace(lambda width: MarkerGPT(width, n_layer=1, tied=True), GPT_TOKENS, (32, 64), {"idx": "BT"},
                    free={"lm_head": ("width",)}, check=False, objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -121,10 +125,10 @@ def _generated(optimizer=ADAM, training=None, rules=None, **change):
 
 
 def _mixed():
-    """Codegen of rules two of whose groups need different torch.optim classes (one loaded with an SGD update)."""
+    """Codegen of rules two of whose groups need different torch.optim classes (one rendered for SGD)."""
     traced, d, rules = _marked()
-    return _generated(rules={**rules, "wte.weight": replace(rules["wte.weight"], stock="SGD", update=None,
-                                                            update_identity=("sgd", False))})
+    sgd = parameterize(derive_for(traced.graph, SGD), SGD)
+    return _generated(rules={**rules, "wte.weight": sgd["wte.weight"]})
 
 
 class _AliasMarked(_Stacked):
@@ -137,7 +141,7 @@ class _AliasMarked(_Stacked):
 @functools.cache
 def _alias_marked():
     traced = trace(_AliasMarked, TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"}, check=False)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -168,6 +172,10 @@ EXPORT_FAULTS = (
     lambda: _exported(gauge=UnitInit()),
     # a miss applied to one rule only: the factors' verification is no longer one
     lambda: _exported(lambda rules: rules | failed({"W_h1": rules["W_h1"]}, ["planted miss"])),
+    # a contract dropped or substituted (`Rule.contract` is no part of a rule's equality)
+    lambda: _exported(lambda rules: _with(rules, "W_h1", contract=None)),
+    lambda: _exported(lambda rules: _with(rules, "W_h1", contract=replace(rules["W_h1"].contract, update=(
+        *rules["W_h1"].contract.update, "planted item")))),
 )
 
 
@@ -239,7 +247,8 @@ PLANTS = {
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
-        Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError)),
+        Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
+        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (

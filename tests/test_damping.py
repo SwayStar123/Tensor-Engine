@@ -63,9 +63,9 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
 
     with monkeypatch.context() as patch:
         patch.setattr(fixpoint, "memoized", nullcontext)
-        plain = damping(replace(d, orders_memo={}), ADAM)
+        plain = damping(replace(d), ADAM)
     monkeypatch.setattr(fixpoint, "memoized", counted)
-    cached = damping(replace(d, orders_memo={}), ADAM)
+    cached = damping(replace(d), ADAM)
 
     assert cached == plain
     assert vars(cached.derivation) == vars(plain.derivation)

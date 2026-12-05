@@ -136,7 +136,7 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     for slot in union.parent:
         if slot[0] == "a":
             linked.setdefault(slot[1], set()).add(slot[2])
-    new_ops = []
+    new_ops, made = [], {}
     for op in graph.ops:
         held: dict[str, set] = {}
         pairs = [(t.dims, tensors[t.name].dims) for t in (*op.inputs, op.output)]
@@ -159,12 +159,15 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
                                   param=None if op.param is None else params[op.param.name], attrs=attrs)
         tensors[op.output.name].producer = new
         new_ops.append(new)
+        made[id(op)] = new
     out = copy.copy(graph)
     out.dims, out.params, out.tensors, out.ops = dims, params, tensors, new_ops
     out.loss_inputs = [tensors[t.name] for t in graph.loss_inputs]
     out.objectives = {tensors[t.name]: objective for t, objective in graph.objectives.items()}
     out.return_inputs = [tensors[t.name] for t in graph.return_inputs]
     out.unit_tensors = [tensors[t.name] for t in graph.unit_tensors]
+    for p in params.values():
+        p.init_use = made.get(id(p.init_use), p.init_use)
     return out, base
 
 

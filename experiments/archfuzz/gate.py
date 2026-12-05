@@ -12,9 +12,9 @@ Null: the engine's exponent is the asymptotic slope, so an error is seed noise p
     its error shrinking; a significantly smaller error there is drifting (a decaying bias or a crossover).
 A suspect neither failing nor powered is underpowered; a zero suspect is a miss if it is zero again at the
 confirmation seeds (no seed noise makes a nonzero row exactly zero at every size), else it passes. Any other failed
-`validate.Finding` is a miss without a slope (`DeterministicMiss`). Only slope checks along axes the null covers, and
-runs under optimizers it covers, are judged (`CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`); `BAND` is `null`'s frozen
-selection.
+`validate.Finding` is a miss without a slope (`DeterministicMiss`). Only slope checks of quantities and along axes the
+null covers, and runs under optimizers it covers, are judged (`CALIBRATED_QUANTITIES`, `CALIBRATED_AXES`,
+`CALIBRATED_OPTIMIZERS`); `BAND` is `null`'s frozen selection.
 """
 from __future__ import annotations
 
@@ -41,6 +41,8 @@ OPTIMIZERS = {"adam": ADAM, "muon": MUON, "soap": SOAP, "shampoo": SHAMPOO, "lio
 # another axis is not judged, a run under another optimizer is reported uncalibrated
 BAND = 0.25
 CALIBRATED_AXES = ("width", "depth")
+# its null's rows (master 36fae2e): own, step, decay, eps (#426), damped (#454) and update (#476) came later
+CALIBRATED_QUANTITIES = ("forward", "grad", "delta", "param")
 CALIBRATED_OPTIMIZERS = ("adam", "muon", "lion", "adafactor", "sgd")
 
 Key = tuple[str, str, str]      # axis, quantity, name
@@ -127,7 +129,8 @@ def failed(checks: Mapping[Key, Check], zero: bool) -> list[Key]:
 def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
     """The slope checks the gate judges; a deterministic `validate.Finding` (no slope) counts as ungated."""
     return {k: c for k, c in checks.items() if not isinstance(c, Deterministic)
-            and c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES}
+            and c.undetermined is None and c.uncalibrated is None and k[0] in CALIBRATED_AXES
+            and k[1] in CALIBRATED_QUANTITIES}
 
 
 def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:
