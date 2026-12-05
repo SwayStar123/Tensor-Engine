@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-05 — A matrix's own update is witnessed beside its upper-only propagated change
+
+#484 exempted an op from every desideratum when any of its change claims was upper-only. A linear's propagated change
+(`PROPAGATION_SPLIT`) is, so every matrix lost its non-lazy row, though its own update rests only on the stated
+tested-use reading. A norm-free ReLU residual stack under Adam then derived α = ½ (init L^-1/2) and its
+multiplier-marked twin α = 1, through the scale op's row reading relu's unwitnessed change. Fix: such an op keeps a row
+on its own channels' witnessed terms (`_attained_change`), and is exempt only without one. Both stacks derive α = 1,
+as non-laziness with coherent own updates requires. Transformers' matrices are now non-lazy under
+`attained change not cancelled` instead of open. Open: attn_plain's seq exponents moved (W_v init seq^-1/4 to
+seq^-1/2, the matrices' eps likewise); their golden is not regenerated until an independent derivation confirms them.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

@@ -633,10 +633,10 @@ class Derivation(DesiderataReport):
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
-        assuming the unattained part does not cancel them (`attained_change_uncancelled`). It is never shown smaller
-        (`unattained_below`): `_propagate` narrows the unattained bound below the whole change only for an op reading an
-        unattained claim, whose output is `exempt`."""
-        return [name for name in self._unattained_non_lazy() if self._attained_non_lazy(name)]
+        assuming the unattained part does not cancel them (`attained_change_uncancelled`), unless it is shown smaller
+        (`unattained_below`)."""
+        return [name for name in self._unattained_non_lazy()
+                if self._attained_non_lazy(name) and not unattained_below(self, name)]
 
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
@@ -1836,9 +1836,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
         # A part an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
         claims_ok = not readings.inputs(op, used[delta_before:], "delta")
-        attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
-        if not attained:
-            exempt.append(out.name)
+        forward_ok = not readings.inputs(op, used[:delta_before], "forward")
         carries = claims_ok and name not in weak_params and not any(t in partial and t not in streamed
                                                                     for t in rules.operands(op))
         whole = (claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
@@ -1910,7 +1908,22 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
             at_exact = at_exact if with_desiderata else None
-        learns = non_lazy and not _in_stream(op) and attained
+        if not _in_stream(op):
+            # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
+            own_terms = terms if at_exact is None else at_exact
+            change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
+            attained_terms_of[out] = own_terms if whole else _attained_change(
+                readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
+                name not in weak_params, claims_ok, a, known, ctx,
+                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
+        # an op reading an unattained change claim keeps a row on its own channels' terms the claim does not cut
+        # (`_attained_change`: a matrix's own update beside its upper-only propagated change); with none, or an
+        # unattained forward reading, no desideratum applies
+        own_cut = [] if claims_ok or _in_stream(op) else [
+            t for c in (Channel.SHARED, Channel.LOCAL) for t in attained_terms_of[out].get(c, [])]
+        learns = non_lazy and not _in_stream(op) and forward_ok and (claims_ok or bool(own_cut))
+        if not forward_ok or not (claims_ok or learns):
+            exempt.append(out.name)
         has_change = any(terms.values())       # (an op that never changes carries none)
         if learns and carries and op.param is None and id(op) not in maps and has_change:
             carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
@@ -1928,8 +1941,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                            for v, _ in x.coeffs}
             inherited = [t for t in at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
+            own = lower(typed(own_cut or at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False,
+                              weak_updates), why)
             if own is None and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]:
                 exempt.append(out.name)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
@@ -1973,13 +1986,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # a partial stream op carries no attained change: its change is the stream's S, which has no lower-bound form
             attained_terms_of[out] = {Channel.PROP: [prop], Channel.PROP_GROWN: [grown]} if whole else {}
         else:
-            # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
-            own_terms = terms if at_exact is None else at_exact
-            change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
-            attained_terms_of[out] = own_terms if whole else _attained_change(
-                readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
-                name not in weak_params, claims_ok, a, known, ctx,
-                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
             if out in seeds and op.param is not None and name not in weak_params and None not in nonzero.values():
                 # its own update's witnessed change alone (`_attained_change`'s, whatever else its rule reads): what
                 # its inputs' changes build reads their bounds

@@ -1488,6 +1488,21 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
 
+
+def test_an_upper_only_propagated_change_leaves_the_own_update_non_lazy_row():
+    """The branch weight's propagated change (`PROPAGATION_SPLIT`) is only an upper bound; its own update is witnessed,
+    so its non-lazy row stays and the stack is non-lazy (it was exempt, and lazy along depth, after #484)."""
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
+    derivation = derive_for(traced.graph, ADAM)
+    branch = next(op.output.name for op in traced.graph.ops if op.param is not None)
+    assert branch not in derivation.exempt
+    assert f"{branch}'s own change is not below its init scale" in {d.why for d in derivation.desiderata
+                                                                    if d.family == "non_lazy"}
+    assert derivation.lazy() == {}
+
+
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
     models = [BiaslessMLP(32), BiaslessMLP(32)]
