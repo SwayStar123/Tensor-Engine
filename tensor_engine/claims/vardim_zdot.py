@@ -5,7 +5,7 @@ AREA = "VardimZdot"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.VardimEpsFree.Projection",
-    "TensorEngine.Proofs.Programs.BPLikePlus.ClassZdot",
+    "TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS = ()

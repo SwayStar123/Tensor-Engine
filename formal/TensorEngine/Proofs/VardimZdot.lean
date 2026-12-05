@@ -1,5 +1,6 @@
 import TensorEngine.Generated.VardimZdot
 import TensorEngine.Proofs.VardimEpsFree.Identified
+import TensorEngine.Proofs.Programs.BPLikePlus.ClassZdot
 
 namespace TensorEngine
 

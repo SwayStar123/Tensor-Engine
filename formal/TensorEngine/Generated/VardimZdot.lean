@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/VardimZdot.lean. -/
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.VardimEpsFree.Projection
-import TensorEngine.Proofs.Programs.BPLikePlus.ClassZdot
+import TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance
 open MeasureTheory
 open ProbabilityTheory
 
