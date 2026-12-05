@@ -8,6 +8,7 @@ from functools import cache
 from types import SimpleNamespace
 
 from tensor_engine import ADAM, Assumptions, derive_for
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.bound_types import SIZING, Divisors, Lowered, lower, unmet
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
@@ -19,9 +20,10 @@ from tensor_engine.exponents import ONE, Affine, Mono
 from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
 from tensor_engine.onset import zero_at_init
 from tensor_engine.solve import EpsState
-from tensor_engine.validate import eps_short_read
+from tensor_engine.validate import eps_short_read, run_scales
 from tests.plants import Plant, guards
 
+INIT, TRAINING = GradientScale.INIT, GradientScale.TRAINING
 WIDTH = Affine(Mono.of(width=1))
 WITNESS = lower([WIDTH], "x read")
 UPPER_ONLY = ONE + Mono.of(**{"?upper0": 1})       # `bound_types.UPPER_MARK`-tagged: an upper-only term
@@ -67,9 +69,10 @@ def _witnessed(graph, scale: str):
 
 # eps's readings by state (`solve.EpsReading.state`): an init reading only bounded above, a training one attained
 UPPER_INIT = {("init",): [Bounds.UPPER], ("training",): [Bounds.EXACT]}
-# a parameter whose eps reads no attained or lower reading at the training scale and at onset step 2
+# a parameter whose eps reads no attained or lower reading at the training scale and at onset step 2; one at init only
 SHORT = SimpleNamespace(eps_short=(EpsState("training", None, None, None, False),
                                    EpsState(None, 2, "aligned", None, False)))
+INIT_SHORT = SimpleNamespace(eps_short=(EpsState("init", None, None, None, False),))
 
 
 def _short(fault, clean) -> Plant:
@@ -84,8 +87,11 @@ PLANTS = {
         _short(lambda: unmet({("init",): [Bounds.UPPER]}, SIZING), lambda: unmet({("init",): [Bounds.EXACT]}, SIZING))),
     # a run reads a short state at its gradient scale or an onset step it takes; an init run of one step reads neither
     "tensor_engine.validate:eps_short_read": (
-        _short(lambda: eps_short_read(SHORT, "training", 1), lambda: eps_short_read(SHORT, "init", 1)),
-        _short(lambda: eps_short_read(SHORT, "init", 2), lambda: eps_short_read(SHORT, "init", 1))),
+        _short(lambda: eps_short_read(SHORT, {TRAINING}, 1), lambda: eps_short_read(SHORT, {INIT}, 1)),
+        _short(lambda: eps_short_read(SHORT, {INIT}, 2), lambda: eps_short_read(SHORT, {INIT}, 1))),
+    # a training-scale run measured before any step meets the init gradient
+    "tensor_engine.validate:run_scales": _short(lambda: eps_short_read(INIT_SHORT, run_scales(TRAINING, True), 1),
+                                                lambda: eps_short_read(INIT_SHORT, run_scales(TRAINING, False), 1)),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

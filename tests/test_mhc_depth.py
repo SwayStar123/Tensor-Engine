@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
-from tensor_engine.assumptions import EPS_UPPER_READING, NotDerived, one_sided_gradient_coefficients
+from tensor_engine.assumptions import EPS_UPPER_READING, GradientScale, NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.calculus import MUON, Assignment, Chain
 from tensor_engine.claims import positivity
@@ -282,12 +282,14 @@ def test_eps_sized_on_upper_only_readings_is_stated(fused_mhc):
     stated = {name for name, s in d.param_stated.items() if EPS_UPPER_READING in s}
     (fused,) = mhc_projections(d.graph)
     assert fused not in upper_gradients(d)
-    assert eps_short_read(d.params[fused], "init", 1)
+    assert eps_short_read(d.params[fused], {GradientScale.INIT}, 1)
     ops = {op.output.name: op for op in d.graph.ops}
     reached = upstream_params([ops[o].inputs[i] for o, i in d.unattained_cuts])
     assert behind_sinkhorns(d.graph) | {fused} <= stated <= reached < set(d.params)
     resized = eps_sized_for(derive_for(fused_mhc, SGD), ADAM)
     assert {name for name, s in resized.param_stated.items() if EPS_UPPER_READING in s} == stated
+    short = {name: r.eps_short for name, r in d.params.items()}
+    assert {name: r.eps_short for name, r in resized.params.items()} == short
 
 
 @pytest.fixture

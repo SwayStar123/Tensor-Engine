@@ -2405,11 +2405,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # (`EPS_UPPER_READING`, `eps_short_read`)
         above = one_sided.get(("param", name))
         above = above.why if above is not None and above.side == UPPER else None
-        short = eps_short_read(d.params[name], gradient_scale, step) if quantity == "damped" else []
+        short = (eps_short_read(d.params[name], run_scales(gradient_scale, executed.first_pass), step)
+                 if quantity == "damped" else [])
         if quantity == "damped" and (above is not None or short):
             reasons = unattained_reasons(grads, name)
             why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons
-                   else above or f"{EPS_UPPER_READING.name} at {short}")
+                   else above or f"{EPS_UPPER_READING.name} at {', '.join(short)}")
             checks.append(undetermined(f"{UPPER_ONLY_EPS}, so it may damp every step: {why}"))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
@@ -3412,15 +3413,20 @@ def _effective_parameters(model, traced) -> dict[str, list]:
     return out
 
 
-def eps_short_read(r, gradient_scale, steps: int) -> list:
-    """The states ``r``'s eps reads with no attained or lower reading (`ParamResult.eps_short`) that a run at
-    ``gradient_scale`` measured through ``steps`` reads: its scale's, or an onset step it takes."""
-    return [s for s in r.eps_short if (s.scale is not None and GradientScale(s.scale) == GradientScale(gradient_scale))
-            or (s.step is not None and s.step <= steps) or (s.scale is None and s.step is None)]
+def eps_short_read(r, scales: Collection[GradientScale], steps: int) -> list[str]:
+    """The states ``r``'s eps reads with no attained or lower reading (`ParamResult.eps_short`) that a run reads: at one
+    of its gradient ``scales`` (`run_scales`), or an onset step among its ``steps``."""
+    return [str(s) for s in r.eps_short if (s.scale is not None and GradientScale(s.scale) in scales)
+            or (s.step is not None and s.step <= steps)]
 
 
-def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, compared: Mapping, gradient_scale,
-                steps: int) -> tuple[list, dict]:
+def run_scales(gradient_scale, first_pass: bool) -> frozenset[GradientScale]:
+    """The gradient scales a run reads: the one compared, and init where it measures before any step."""
+    return frozenset({GradientScale(gradient_scale)} | ({GradientScale.INIT} if first_pass else set()))
+
+
+def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, compared: Mapping,
+                scales: Collection[GradientScale], steps: int) -> tuple[list, dict]:
     """Each stepped parameter's emitted eps against ``optimizer``'s eps law (`calculus.Optimizer.eps`) read at the
     gradient this pass measured (its "param" check, compared with ``compared``'s reading: `gradient_reading`): a wrong
     emitted eps or gradient fires it, the law itself is not executed. An eps sized at a gradient scaling otherwise
@@ -3457,8 +3463,8 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
                 skipped["eps", c.name] = f"open on both sides: {bound.why}; its gradient's check is {c.side}-sided"
                 continue
             bound = bound or Bound(side, f"its gradient's check is one-sided ({c.side})")
-        if short := eps_short_read(r, gradient_scale, steps):     # sized above a gradient this run meets: emitted above
-            why = f"{EPS_UPPER_READING.name} at {short}"
+        if short := eps_short_read(r, scales, steps):     # may be sized above a gradient this run meets: emitted above
+            why = f"{EPS_UPPER_READING.name} at {', '.join(short)}"
             if bound is not None and bound.side != UPPER:
                 skipped["eps", c.name] = f"open on both sides: {bound.why}; {why}"
                 continue
@@ -3713,7 +3719,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
-                                         compared, gradient_scale, steps)
+                                         compared, run_scales(gradient_scale, executed.first_pass), steps)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
             f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]

@@ -3534,6 +3534,9 @@ class EpsState(NamedTuple):
     slice: str | None
     earliest: bool
 
+    def __str__(self) -> str:
+        return " ".join(f"{k}={v}" for k, v in self._asdict().items() if v not in (None, False))
+
 
 class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
@@ -3797,7 +3800,8 @@ def eps_mismatch(d: Derivation, optimizer) -> str | None:
     if d.eps_sized is None or d.eps_sized == optimizer:
         return None
     fresh, names = eps_sized_for(d, optimizer), eps_params(d, optimizer)
-    differ = [name for name in sorted(names) if d.params[name].eps_gradient != fresh.params[name].eps_gradient]
+    differ = [name for name in sorted(names) if (d.params[name].eps_gradient, d.params[name].eps_short)
+              != (fresh.params[name].eps_gradient, fresh.params[name].eps_short)]
     stated = {s: [{name for name in names if s in x.param_stated.get(name, ())} for x in (fresh, d)]
               for s in (EPS_DAMPED_ONSET, EPS_UPPER_READING)}
     moved = {s: (found, held) for s, (found, held) in stated.items() if found != held}
