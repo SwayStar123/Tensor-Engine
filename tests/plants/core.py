@@ -3,10 +3,11 @@ they run where the core is not built."""
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from tensor_engine import core
+from tensor_engine import core, index_maps
 from tensor_engine.exponents import ONE
 from tests.plants import Plant
 
@@ -47,8 +48,15 @@ def _answered(reply: str):
         core.clear_cache()
 
 
-NOT_CHECKS = {"tensor_engine.core:Unknown.__bool__": "always raises: an undecided order has no truth value, so no "
-                                                     "clean case returns"}
+def _read_answer(reply: str):
+    """Use a stand-in reply without retaining it in the read cache."""
+    index_maps._ask.cache_clear()
+    try:
+        with mock.patch.object(core, "request", return_value=reply):
+            return index_maps._ask("reads.atleast 1 c 1 1")
+    finally:
+        index_maps._ask.cache_clear()
+
 
 PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
@@ -59,4 +67,11 @@ PLANTS = {
                                     lambda: _answered("ok true"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
+    "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),
+                                          lambda: _read_answer("ok true"), raises=core.CoreError),
+    "tensor_engine.index_maps:_Encoder.flat": Plant(
+        lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
+        lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
+    "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
+                                                  lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
 }

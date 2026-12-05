@@ -8,7 +8,7 @@ from itertools import product
 
 import pytest
 
-from tensor_engine import ADAM, core, derive_for
+from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -69,13 +69,14 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
-    with pytest.raises(core.CoreError):
-        core._answer("nope", ((Mono(),),), ((Mono(),),))
+    with pytest.raises(core.CoreError, match="^nope:"):
+        core._reply("nope", ((Mono(),),), ((Mono(),),))
 
 
 @needs_core
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
+    core.clear_cache()
     monkeypatch.setenv("TE_CORE_LOG", str(log))
     scales = _scales()
     for x, y in product(scales[:4], scales[6:8]):
@@ -93,8 +94,10 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    and a max or sum is its exact construction; with the core, the same meaning."""
-    assert set(core.FALLBACKS) == {"le", "witness", "scale_max", "scale_add"}
+    a max or sum is exact, and read operations make no new certainty claims."""
+    assert set(core.FALLBACKS) == {
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+    }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None
     core.clear_cache()
@@ -108,15 +111,83 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
         assert answers is None or all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
+    im = index_maps
+    inputs = [im.Input(im.Map(), 1, im._Bound(1), ())]
+    for at in (1, im.EVENTUALLY):
+        assert im.transfer(inputs, 1, (), im.ALL, at) == ([im.TOP], ())
+        assert im._seed(im._Bound(1), at) == (im.TOP, ())
+    assert im.join(im.ALL, im.TOP) == im.TOP
+    assert im.join(im.NONE, im.ALL) == im.ALL
+    assert im.join(im.ALL, im.NONE) == im.ALL
+    assert not im._at_least(1, 1)
+    assert im._combined(im.TOP, im.ALL) == im.TOP
+
+
+def _certain_positions(read, n):
+    if read.must is None:
+        return set(range(n)) - read.missing
+    return {k % n for k in read.must if -n <= k < n}
+
+
+def _assert_read_overstates(fallback, verified, start):
+    assert fallback.may is None or verified.may is not None and verified.may <= fallback.may
+    assert not fallback.some or verified.some
+    for n in (start, start + 1, start + 4):
+        assert _certain_positions(fallback, n) <= _certain_positions(verified, n)
+    got, expected = dict(fallback.features), dict(verified.features)
+    whole = ((0, 1),)
+    for dim in got.keys() | expected.keys():
+        assert all(any(a <= lo <= hi <= b for a, b in got.get(dim, whole))
+                   for lo, hi in expected.get(dim, whole))
+
+
+@pytest.mark.parametrize("name", GRAPHS)
+def test_without_the_core_reads_only_over_state(name, monkeypatch):
+    """The fallback widens possible reads and never adds certain ones, including across branch cuts."""
+    assert core.available(), "build it: python tools/build_core.py"
+    graph = GRAPHS[name]()
+    for cut in dict.fromkeys((frozenset(), solve._branched(graph))):
+        with rule_memo.scope(fresh=True):
+            verified = index_maps.reads(graph, cut)
+            start = index_maps.certified_from(graph, cut)
+        index_maps._ask.cache_clear()
+        with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
+            patch.setattr(core, "_LIB", None)
+            fallback = index_maps.reads(graph, cut)
+            assert index_maps.certified_from(graph, cut) == 1
+            assert not index_maps.uncertified_builds(graph, cut)
+        tensors, edges = verified
+        assert tensors.keys() == set(graph.tensors.values())
+        assert edges.keys() == {(id(op), i) for op in graph.ops for i in range(len(op.inputs))}
+        for got, expected in zip(fallback, verified, strict=True):
+            assert got.keys() == expected.keys()
+            for key, read in expected.items():
+                _assert_read_overstates(got[key], read, start)
+
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """Without the core a derivation states `UNAVAILABLE` once beside what it states with it, and derives no stronger
-    coefficients (equal ones here: no rule reads the core yet)."""
-    graph = GRAPHS["mlp2_relu"]
-    with_core = derive_for(graph(), ADAM) if core.available() else None
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
+    assert core.available(), "build it: python tools/build_core.py"
+    graph = GRAPHS["mlp2_relu"]()
+    with rule_memo.scope(fresh=True):
+        verified = derive_for(graph, ADAM)
+    core.clear_cache()
+    index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
-    fallback = derive_for(graph(), ADAM)
+    with rule_memo.scope(fresh=True):
+        fallback = derive_for(graph, ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    if with_core is not None:
-        assert fallback.stated == with_core.stated + (core.UNAVAILABLE,)
-        assert (fallback.params, fallback.factors) == (with_core.params, with_core.factors)
+    assert set(verified.stated) <= set(fallback.stated)
+    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
+    assert fallback.factors == verified.factors
+    assert fallback.params.keys() == verified.params.keys()
+    lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
+        assert f.proven_grad is None, name
+        if name in lost:
+            assert p.eps_gradient is not None and f.eps_gradient is None, name
+            assert not p.unproven and f.unproven, name
+        else:
+            assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
