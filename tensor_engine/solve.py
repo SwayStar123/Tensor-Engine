@@ -4620,22 +4620,21 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
-    with _certifying():
-        with memoized(init):
-            derivation = _derive(graph, assumptions, init_independent_of, init)
-            derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
-            for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
-                decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
-                       f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
-            slices = parts.slices_of(graph)
-            steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
-            derivation.row_steps = None if optimizer is None else (optimizer, steps)
-            below, unchecked = parts.check(derivation, slices, steps.shifts)
-            derivation.issues.extend(below + steps.issues)
-            derivation.stated += unchecked + steps.stated
-            for name, gradient in steps.eps_gradients.items():
-                derivation.params[name].eps_gradient = gradient
-            derivation.coupled = _sampled_readers(derivation, optimizer, slices, steps)
+    with _certifying(), memoized(init):     # every step reading the zero set: its own (`provenance.zero_set`)
+        derivation = _derive(graph, assumptions, init_independent_of, init)
+        derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+        for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
+            decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
+                   f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
+        slices = parts.slices_of(graph)
+        steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
+        derivation.row_steps = None if optimizer is None else (optimizer, steps)
+        below, unchecked = parts.check(derivation, slices, steps.shifts)
+        derivation.issues.extend(below + steps.issues)
+        derivation.stated += unchecked + steps.stated
+        for name, gradient in steps.eps_gradients.items():
+            derivation.params[name].eps_gradient = gradient
+        derivation.coupled = _sampled_readers(derivation, optimizer, slices, steps)
         _report_balls(graph, derivation)
         regimes = backward_regimes(graph, derivation.assumptions, derivation.scales)      # beside `_solve`'s
         solved = derivation.param_stated          # in graph order, not the order the solve first stated a parameter
