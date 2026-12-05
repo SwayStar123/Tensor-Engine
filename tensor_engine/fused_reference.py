@@ -40,8 +40,8 @@ class Reference:
 
 def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, enable_gqa=False):
     """Roles: scores (q.k * scale, unmasked), masked (hidden entries -inf, with a mask), probs, key/value_shared (gqa).
-    A floating ``attn_mask`` hides its -inf and dtype-lowest entries and adds the others after the mask, as the
-    frontend's keymask then score bias (`_Builder.score_bias`).
+    A floating ``attn_mask`` hides its -inf entries and adds the others after the mask (a finite fill as a bias), as
+    the frontend's keymask then score bias (`_Builder.score_bias`).
 
     A fully masked row has zero probabilities and a zero output and gradient, as in torch's fused op.
     """

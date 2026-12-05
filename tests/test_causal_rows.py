@@ -5,6 +5,7 @@ and the causal score gradient's premises and upper-only reading."""
 from __future__ import annotations
 
 import math
+import re
 from fractions import Fraction
 
 import pytest
@@ -1097,12 +1098,12 @@ def test_a_mask_is_read_as_the_call_ran(form):
         assert "(16, 16, False) at a twin" in traced.graph.extent_reasons[axis]
 
 
-class _LowestMasked(_BatchPadded):
-    """Causal SDPA over a fixed float mask: 0 on and below the diagonal, the dtype's lowest value above."""
+class _AdditiveMasked(_BatchPadded):
+    """Causal SDPA over a fixed float mask: 0 on and below the diagonal, -inf above."""
     def __init__(self, width):
         super().__init__(width, False)
         hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
-        self.register_buffer("mask", torch.zeros(16, 16).masked_fill(hidden, torch.finfo(torch.float32).min))
+        self.register_buffer("mask", torch.zeros(16, 16).masked_fill(hidden, -math.inf))
 
     def forward(self, idx):
         q, k, v = self.qkv(self.embed(idx)).chunk(3, dim=-1)
@@ -1119,7 +1120,7 @@ def test_an_additive_mask_beyond_the_hidden_rule_is_refused(entries, refusal):
     hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
 
     def build(width):
-        model = _LowestMasked(width)
+        model = _AdditiveMasked(width)
         model.mask.copy_({"+inf above": torch.zeros(16, 16).masked_fill(hidden, math.inf),
                           "nan above": torch.zeros(16, 16).masked_fill(hidden, math.nan),
                           "half visible": model.mask.masked_fill(~hidden, 0.5)}[entries])
@@ -1211,12 +1212,14 @@ def test_only_an_infinite_or_boolean_fill_hides_a_key(form, fill):
         return trace(lambda width: _Filled(width, form, fill), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
                      {"idx": "BT"}, check=False)
     if fill == "lowest":
-        with pytest.raises(FrontendError, match="fixed-table score rule|filling scores with -inf"):
+        with pytest.raises(FrontendError, match=r"finite fill \(the dtype's lowest value included\)|"
+                                                rf"fills \[{re.escape(str(torch.finfo(torch.float32).min))}\]"):
             traced()
         return
     graph = traced().graph
     assert [op.attrs["mask"] for op in graph.ops if "key_extent" in op.attrs] == ["causal"]
-    derive(graph.along({"width": Fraction(1)}))
+    for axis in ("width", "batch"):
+        derive(graph.along({axis: Fraction(1)}))
 
 
 def test_a_zero_rate_ray_respects_a_failed_certificate():
@@ -1288,3 +1291,10 @@ def test_a_ray_moving_no_axis_states_the_traced_calls():
     frozen = traced.graph.along({axis: Fraction(0) for axis in traced.graph.scaling_axes})
     causal = [op for op in derive(frozen).graph.ops if "key_extent" in op.attrs]
     assert causal and all(TRACED_CALLS in of(op).stated(op) for op in causal)
+
+
+def test_a_graph_built_without_a_trace_states_no_traced_calls():
+    """`TRACED_CALLS` is the trace's premise: a builder's causal attention, with no trace, does not state it."""
+    from tensor_engine.solve import derive
+    causal = [op for op in derive(_causal_attention("softmax")).graph.ops if "key_extent" in op.attrs]
+    assert causal and all(TRACED_CALLS not in of(op).stated(op) for op in causal)

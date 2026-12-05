@@ -1938,7 +1938,7 @@ def _executed_call(how: tuple, name: str, gm: fx.GraphModule, record: Mapping) -
         fill, true_means_visible, scores = (value(part) for part in parts[1:])
         mask = node.args[0].meta.get("executed_mask")
         if not isinstance(mask, torch.Tensor) or not isinstance(fill, numbers.Real) or not scores.is_floating_point() \
-                or not _hidden(torch.tensor(float(fill))):
+                or not _hidden(torch.tensor(float(fill), dtype=torch.float64)):
             return None
         try:
             visible = mask.broadcast_to(scores.shape).movedim(how[1:], (-2, -1))
@@ -2043,9 +2043,10 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
 
 def _operands(node: fx.Node, index: Mapping) -> tuple:
     """``node``'s arguments by position and keyword: each operand node's place in its graph (``index``), with its
-    multiplicity, and each literal as it is but integers (sizes, free along the batch): a fill's kind is compared."""
+    multiplicity, and each literal as it is (a fill's kind is compared) but integers, free along the batch as sizes
+    are; a tensor literal never matches. Residual: an integer coefficient of the batch (``x / B``) passes."""
     return fx.node.map_aggregate((node.args, node.kwargs), lambda a: ("node", index[a]) if isinstance(a, fx.Node)
-                                 else int if type(a) is int else a)
+                                 else int if type(a) is int else object() if isinstance(a, torch.Tensor) else a)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -4808,7 +4809,7 @@ class _Builder:
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
-        self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible, a finite fill)
+        self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible)
         self.causal_calls: dict[str, tuple] = {}    # causal node -> (how its weights read, queries, keys per build)
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
@@ -6741,7 +6742,7 @@ class _Builder:
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
         fills = {float(fill) for fill in fills}
-        if x.kind != "float" or not _hidden(torch.tensor(sorted(fills))).all() \
+        if x.kind != "float" or not _hidden(torch.tensor(sorted(fills), dtype=torch.float64)).all() \
                 or readers or self.val(mask).kind != "const" \
                 or not self.fixed_reads(mask):
             raise FrontendError(f"{n.name}: {op_key(n)} of a computed tensor is modelled only as a fixed attention "

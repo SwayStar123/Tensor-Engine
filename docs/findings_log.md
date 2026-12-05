@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-05 — Only -inf or a boolean mask hides a key
+
+A finite fill hides a key only while every score stays below its magnitude: fp16 SDPA's math backend adds the fill
+in fp32, so a hidden logit of 40000 plus -65504 beats a visible -40000. The frontend now certifies a hidden key only
+at -inf or a boolean mask, where the backend's weight and derivative are exactly zero; any finite fill refuses, the
+dtype's lowest value included (supersedes the 2026-12-02 round-8 note that it hides as -inf does). The certificate's
+twin matching compares operands by position and multiplicity and every literal but integers, so a fill or operand
+that changes at twice the batch refuses every axis; `TRACED_CALLS` is stated on every traced causal count, on any ray.
+
 ## 2026-12-02 — A causal softmax's rows read as their aggregate: K^2 = sum K_q / sum 1/K_q
 
 Row q of a causal mask sees K_q = min(q + 1, keys) keys. At constant scores the weights' energy is exactly sum_q 1/K_q,

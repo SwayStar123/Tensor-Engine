@@ -517,7 +517,7 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
         if any(op.attrs[name] != value for name, value in counts.items()):
             raise DerivationError(f"{op.output.name}: its causal rows' counts (`row_pairs`) on this ray (`Graph.along`) "
                                   f"are {counts}, not those its readers took at build")
-    traced = frozenset() if graph.extent_scopes is None else {("calls",)}
+    traced = frozenset() if graph.extent_scopes is None else frozenset({("calls",)})
     scopes = tuple(sorted(traced.union(*((graph.extent_scopes or {}).get(a, ()) for a in moving)), key=repr))
     for op in causal:               # after every check: a refusal leaves the graph as it was
         op.attrs["extent_scopes"] = scopes          # `declared_stated`
