@@ -20,8 +20,7 @@ def weighted_sum_coherent_identity : Prop :=
     ∀ u : ℝ, (∀ i, w i * x i = u) →
       (s * ∑ i, w i * x i) ^ 2 = (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2)
 
-/-- Exponent reading of `weighted_sum_coherent_identity` (coefficients generated from the engine).
-    Conditional: the coherent weighted sum reads the products' mean square at most at the product of the operands' squared scales. An entrywise weight bound at its read scale suffices, even for dependent weights and values; otherwise the mixed second moment needs its own bound -/
+/-- Exponent reading of `weighted_sum_coherent_identity` (coefficients generated from the engine). -/
 def weighted_sum_coherent_scaling : Prop :=
   ∀ (N k κ a ξ : ℝ), 0 < N →
     N ^ k * ((N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2)))
