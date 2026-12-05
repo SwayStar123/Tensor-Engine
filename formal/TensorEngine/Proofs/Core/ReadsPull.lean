@@ -1931,6 +1931,146 @@ theorem place_positions (C : Cmp Id) (k : Int) (parts : List Span) (sizes : Nat 
     rw [hpre] at hsum
     simpa [total, off, partLength, List.map_reverse, List.sum_reverse, add_assoc] using hsum
 
+private theorem part_go_positions (C : Cmp Id) (parts : List Span) (i n : Nat)
+    {ps : Set Nat} {nOut : Nat} {R : Nat → Nat → Prop} {ks found : List Int} {some_ : Bool}
+    (hb : ∀ p q, R p q → q < n)
+    (hplaceUpper : ∀ {k j a ok p q}, place C k parts = some (j,a,ok) →
+      anchor nOut k = some p → R p q → j = i ∧ anchor n a = some q)
+    (hplaceLower : ∀ {k a ok q}, place C k parts = some (i,a,ok) →
+      anchor n a = some q → ∃ p, anchor nOut k = some p ∧ R p q)
+    (hplaceExists : ∀ {k a}, place C k parts = some (i,a,true) → ∃ q, anchor n a = some q)
+    (hks : ∀ k ∈ ks, ∀ p, anchor nOut k = some p → p ∈ ps)
+    (hl : ∀ a ∈ found, ∀ q, anchor n a = some q → q ∈ posPull R ps)
+    (he : some_ = true → (posPull R ps).Nonempty)
+    (hu : ∀ q ∈ posPull R ps, (∃ a ∈ found, anchor n a = some q) ∨
+      ∃ k ∈ ks, ∃ p, anchor nOut k = some p ∧ R p q) :
+    PosCovers (part.go C i parts ks found some_) n (posPull R ps) := by
+  induction ks generalizing found some_ with
+  | nil =>
+    rw [part.go.eq_1]
+    simp only [pure]
+    by_cases h0 : found = []
+    · have hEmpty : posPull R ps = ∅ := by
+        apply Set.eq_empty_iff_forall_notMem.mpr
+        intro q hq
+        have h := hu q hq
+        simp [h0] at h
+      simpa only [h0, List.isEmpty_nil, ite_true, hEmpty] using posCovers_none n
+    · have hne : found.isEmpty = false := by simpa [List.isEmpty_iff] using h0
+      simp only [hne, Bool.false_eq_true, ite_false]
+      refine ⟨?_, ?_, fun h _ => he h⟩
+      · intro q hq
+        have h := hu q hq
+        simp only [List.not_mem_nil, false_and, exists_false, or_false] at h
+        obtain ⟨a, ha, haq⟩ := h
+        exact ⟨anchor_bound haq, fun js hjs => ⟨a, Option.some.inj hjs ▸ norm_mem.mpr ha, haq⟩⟩
+      · intro q hq
+        obtain ⟨a, ha, haq⟩ := hq.2
+        exact hl a (norm_mem.mp ha) q haq
+  | cons k ks ih =>
+    rw [part.go.eq_2]
+    simp only [bind]
+    cases hp : place C k parts with
+    | none =>
+      simpa only [hp, pure] using posCovers_top (posPull_bounded (ps := ps) hb)
+    | some res =>
+      obtain ⟨j,a,ok⟩ := res
+      have hks' k' hk' := hks k' (List.mem_cons_of_mem _ hk')
+      by_cases hj : j = i
+      · subst j
+        simp only [beq_self_eq_true, ite_true]
+        apply ih hks' 
+        · intro b hb q hq
+          rcases List.mem_cons.mp hb with rfl | hb
+          · obtain ⟨p,hp',hR⟩ := hplaceLower hp hq
+            exact ⟨p, hks k List.mem_cons_self _ hp', hR⟩
+          · exact hl b hb q hq
+        · intro hh
+          rcases (Bool.or_eq_true _ _).mp hh with hh | hh
+          · exact he hh
+          · have hp' : place C k parts = some (i,a,true) := by simpa only [hh] using hp
+            obtain ⟨q,hq⟩ := hplaceExists hp'
+            obtain ⟨p,hp',hR⟩ := hplaceLower hp hq
+            exact ⟨q, p, hks k List.mem_cons_self _ hp', hR⟩
+        · intro q hq
+          rcases hu q hq with ⟨b,hb,hbq⟩ | ⟨k',hk',p,hp',hR⟩
+          · exact Or.inl ⟨b,List.mem_cons_of_mem _ hb,hbq⟩
+          · rcases List.mem_cons.mp hk' with rfl | hk'
+            · exact Or.inl ⟨a,List.mem_cons_self,(hplaceUpper hp hp' hR).2⟩
+            · exact Or.inr ⟨k',hk',p,hp',hR⟩
+      · have hh : (j == i) = false := by simp [hj]
+        simp only [hh, Bool.false_eq_true, ite_false]
+        apply ih hks' hl he
+        intro q hq
+        rcases hu q hq with hl' | ⟨k',hk',p,hp',hR⟩
+        · exact Or.inl hl'
+        · rcases List.mem_cons.mp hk' with rfl | hk'
+          · exact (hj (hplaceUpper hp hp' hR).1).elim
+          · exact Or.inr ⟨k',hk',p,hp',hR⟩
+private theorem partLength_range_succ (sizes : Nat → Nat) (i : Nat) :
+    partLength sizes (List.range (i+1)) = partLength sizes (List.range i) + sizes i := by
+  simp [partLength, List.range_succ, List.sum_append]
+
+private theorem partLength_mono (sizes : Nat → Nat) : Monotone (fun i => partLength sizes (List.range i)) := by
+  apply monotone_nat_of_le_succ
+  intro i
+  rw [partLength_range_succ]
+  omega
+
+private theorem part_unique {sizes : Nat → Nat} {i j p u v : Nat}
+    (hu : u < sizes i) (hv : v < sizes j)
+    (hi : p = partLength sizes (List.range i) + u)
+    (hj : p = partLength sizes (List.range j) + v) : i = j := by
+  rcases lt_trichotomy i j with hij | hij | hij
+  · have hh := partLength_mono sizes (Nat.succ_le_of_lt hij)
+    change partLength sizes (List.range (i+1)) ≤ partLength sizes (List.range j) at hh
+    rw [partLength_range_succ] at hh
+    omega
+  · exact hij
+  · have hh := partLength_mono sizes (Nat.succ_le_of_lt hij)
+    change partLength sizes (List.range (j+1)) ≤ partLength sizes (List.range i) at hh
+    rw [partLength_range_succ] at hh
+    omega
+
+private def concatPartRel (sizes : Nat → Nat) (i p q : Nat) : Prop :=
+  q < sizes i ∧ p = partLength sizes (List.range i) + q
+
+/-- Transferring an exact list of output anchors through concat either gives
+    a sound list of local anchors or falls back to the unknown read. -/
+theorem part_listed_positions (C : Cmp Id) (parts : List Span) (sizes : Nat → Nat) (i : Nat)
+    {out : Flat} {ps : Set Nat} {ks : List Int} (hm : out.must = some ks)
+    (hmay : out.may = some ks) (hex : out.exact = true)
+    (hout : PosCovers out (partLength sizes (List.range parts.length)) ps)
+    (hc : ∀ j c, C.atLeast (parts.getD j .none).bound c = true → c ≤ (sizes j : Int))
+    (he : ∀ j e, (parts.getD j .none).exact = some e → e = (sizes j : Int)) :
+    PosCovers (part C i out parts) (sizes i) (posPull (concatPartRel sizes i) ps) := by
+  let total := partLength sizes (List.range parts.length)
+  have hp (k : Int) (j : Nat) (a : Int) (ok : Bool) (hh : place C k parts = some (j,a,ok)) :=
+    place_positions C k parts sizes hc he hh
+  have hw : part C i out parts = part.go C i parts ks [] false := by
+    simp [part, hm, hex]
+  rw [hw]
+  apply part_go_positions (nOut := total) C parts i (sizes i)
+  · exact fun _ _ h => h.1
+  · intro k j a ok p q hpl hanc hR
+    obtain ⟨x, hx, hp'⟩ := ((hp _ _ _ _ hpl).2.2 _).mp hanc
+    have hj : i = j := part_unique hR.1 (anchor_bound hx) hR.2 hp'
+    subst j
+    have : q = x := by have := hR.2; omega
+    exact ⟨rfl, this ▸ hx⟩
+  · intro k a ok q hpl hanc
+    let p := partLength sizes (List.range i) + q
+    exact ⟨p, ((hp _ _ _ _ hpl).2.2 _).mpr ⟨q, hanc, rfl⟩, anchor_bound hanc, rfl⟩
+  · intro k a hpl
+    exact (hp _ _ _ _ hpl).2.1 rfl
+  · intro k hk p hanc
+    exact hout.lower p ⟨anchor_bound hanc, by rw [hm]; exact ⟨k, hk, hanc⟩⟩
+  · simp
+  · simp
+  · rintro q ⟨p, hp, hR⟩
+    obtain ⟨k, hk, hanc⟩ := (hout.upper _ hp).2 ks hmay
+    exact Or.inr ⟨k, hk, p, hanc, hR⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
