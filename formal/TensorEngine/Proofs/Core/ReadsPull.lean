@@ -3053,6 +3053,122 @@ theorem sliced_picks_positions (C : Cmp Id) (a b c : Bound) (extent : Span)
             (fun p q h => (hb p q h).1) hwhole hmap
     · simpa only [sliced.picks, hs, Bool.eq_false_iff.mpr hex, Bool.not_false, ite_true, pure] using hfall
 
+deriving instance ReflBEq, LawfulBEq for Bound
+
+private theorem suffix_indices (n k : Nat) (a c : Option Int) (ha : a.getD 0 = (k : Int))
+    (hc : c.getD 1 = 1) : indices n a none c = (min (k : Int) n, (n : Int), 1) := by
+  have hn : (0 : Int) ≤ n := by omega
+  have h : sliceStride c = 1 := (sliceStride_of_pos (by rw [hc]; decide)).trans hc
+  unfold indices
+  change (if sliceStride c > 0 then _ else _) = _
+  rw [h, ite_eq_left (by decide : (0 : Int) < 1), max_eq_left hn]
+  cases a with
+  | none =>
+    have hh : (0 : Int) = (k : Int) := ha
+    have hk : k = 0 := by omega
+    subst k
+    simp
+    exact h
+  | some a =>
+    have hka : a = (k : Int) := ha
+    subst a
+    simp
+    exact h
+
+private theorem suffix_relation {n nOut k : Nat} {a c : Option Int} {R : Nat → Nat → Prop}
+    (ha : a.getD 0 = (k : Int)) (hc : c.getD 1 = 1)
+    (hR : (nOut : Int) = sliceLen n a none c ∧
+      ∀ p < nOut, ∀ q, R p q ↔ (q : Int) = (indices n a none c).1 + (p : Int) * (indices n a none c).2.2) :
+    nOut = n - k ∧ ∀ p < nOut, ∀ q, R p q ↔ sliceShiftRel k p q := by
+  have hi := suffix_indices n k a c ha hc
+  have hl := hR.1
+  rw [sliceLen, hi] at hl
+  simp at hl
+  have hlen : nOut = n - k := by omega
+  refine ⟨hlen, fun p hp q => ?_⟩
+  have hh : k ≤ n := by omega
+  have hr := hR.2 p hp q
+  rw [hi] at hr
+  have hhi : min (k : Int) (n : Int) = (k : Int) := min_eq_left (by omega)
+  simp only [hhi, mul_one] at hr
+  unfold sliceShiftRel
+  exact hr.trans ⟨by omega, by omega⟩
+
+private theorem suffix_case {R : Nat → Nat → Prop} {ns : List Nat} {n nOut k : Nat}
+    {a c : Bound} {start step : Option Int}
+    (ha : a.lit? = some start) (hc : c.lit? = some step)
+    (hstart : start.getD 0 = (k : Int)) (hstep : step.getD 1 = 1)
+    (hR : Rel.Pos (.slice a .none c) ns n nOut R) :
+    nOut = n - k ∧ ∀ p < nOut, ∀ q, R p q ↔ sliceShiftRel k p q := by
+  apply suffix_relation hstart hstep
+  simpa only [Rel.Pos, ha, hc, show Bound.lit? .none = some none from rfl] using hR
+
+private theorem sliceIdentity_positions {R : Nat → Nat → Prop} {ns : List Nat} {n nOut : Nat}
+    {a : Bound} {start : Option Int} {out : Flat} {ps : Set Nat}
+    (ha : a.lit? = some start) (hstart : start.getD 0 = 0)
+    (hR : Rel.Pos (.slice a .none .none) ns n nOut R)
+    (hout : PosCovers out nOut ps) : PosCovers out n (posPull R ps) := by
+  obtain ⟨he,hr⟩ := suffix_case (k := 0) ha (rfl : Bound.lit? .none = some none) hstart rfl hR
+  simp only [Nat.sub_zero] at he
+  subst nOut
+  have hr' : ∀ p < n, ∀ q, R p q ↔ q = p := by simpa [sliceShiftRel] using hr
+  rw [posPull_eq_on_positions (fun p hp => (hout.upper p hp).1) hr', diagonal_pull]
+  exact hout
+
+/-- Literal fast-path slices and selected-range slices together cover every
+    slice case, including nonliteral bounds. -/
+theorem sliced_positions (C : Cmp Id) (a b c : Bound) (extent : Span)
+    {out : Flat} {ps : Set Nat} {R : Nat → Nat → Prop} {ns : List Nat} {n nOut : Nat}
+    (hout : PosCovers out nOut ps) (hu : out.unread = false)
+    (hR : Rel.Pos (.slice a b c) ns n nOut R)
+    (hb : ∀ p q, R p q → p < nOut ∧ q < n)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hEx : ∀ v, extent.exact = some v → v = (n : Int)) :
+    PosCovers (sliced C a b c out extent) n (posPull R ps) := by
+  have hfast (k : Nat) {c : Bound} {step : Option Int}
+      (hc : c.lit? = some step) (hs : step.getD 1 = 1) (hs' : c = .none ∨ c = .lit 1)
+      (hk : 0 < k) (hm : (k : Int) ≤ maxListed)
+      (hR : Rel.Pos (.slice (.lit (k : Int)) .none c) ns n nOut R) :
+      PosCovers (sliced C (.lit (k : Int)) .none c out extent) n (posPull R ps) := by
+    obtain ⟨hl, hr⟩ := suffix_case
+      (rfl : Bound.lit? (.lit (k : Int)) = some (some (k : Int))) hc rfl hs hR
+    rw [posPull_eq_on_positions (fun p hp => (hout.upper p hp).1) hr]
+    exact sliced_from_positions C extent hk hm hs' (hl ▸ hout) hu hCmp hEx
+  by_cases h1 : ∃ k, a = .lit k ∧ b = .none ∧ c = .none
+  · obtain ⟨k,rfl,rfl,rfl⟩ := h1
+    by_cases hz : k = 0
+    · subst k
+      have hh : (sliced C (.lit 0) .none .none out extent : Flat) = out := rfl
+      rw [hh]
+      exact sliceIdentity_positions (rfl : Bound.lit? (.lit 0) = some (some 0)) rfl hR hout
+    · by_cases hf : 0 < k ∧ k ≤ maxListed
+      · have hk : (k.toNat : Int) = k := Int.toNat_of_nonneg hf.1.le
+        exact hk ▸ hfast k.toNat (rfl : Bound.lit? .none = some none) rfl (Or.inl rfl)
+          (by omega) (by omega) (hk.symm ▸ hR)
+      · rw [sliced.eq_1]
+        simpa [beq_iff_eq, hz, hf] using sliced_picks_positions C (.lit k) .none .none extent hout hu hR hb hCmp hEx
+  · by_cases h2 : ∃ k, a = .lit k ∧ b = .none ∧ c = .lit 1
+    · obtain ⟨k,rfl,rfl,rfl⟩ := h2
+      by_cases hf : 0 < k ∧ k ≤ maxListed
+      · have hk : (k.toNat : Int) = k := Int.toNat_of_nonneg hf.1.le
+        exact hk ▸ hfast k.toNat (rfl : Bound.lit? (.lit 1) = some (some 1)) rfl (Or.inr rfl)
+          (by omega) (by omega) (hk.symm ▸ hR)
+      · rw [sliced.eq_2]
+        simpa [beq_iff_eq, hf] using sliced_picks_positions C (.lit k) .none (.lit 1) extent hout hu hR hb hCmp hEx
+    · rw [sliced.eq_3 _ _ _ _ _ _ (fun k h1' h2' h3' => h1 ⟨k,h1',h2',h3'⟩)
+        (fun k h1' h2' h3' => h2 ⟨k,h1',h2',h3'⟩)]
+      split
+      · rename_i h
+        have hcases : ((a = .none ∨ a = .lit 0) ∧ b = .none) ∧ c = .none := by
+          simpa only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] using h
+        obtain ⟨⟨ha,hb⟩,hc⟩ := hcases
+        subst b
+        subst c
+        rcases ha with rfl | rfl
+        · exact sliceIdentity_positions (rfl : Bound.lit? .none = some none) rfl hR hout
+        · exact sliceIdentity_positions (rfl : Bound.lit? (.lit 0) = some (some 0)) rfl hR hout
+      · exact sliced_picks_positions C a b c extent hout hu hR hb hCmp hEx
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
