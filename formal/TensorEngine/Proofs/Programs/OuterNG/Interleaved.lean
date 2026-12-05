@@ -8,140 +8,18 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterAS
 
+open OuterNG (KernelIndex SmoothPrefix unflatten)
+
 variable {M V r k : ℕ}
 
-/-- One primitive line with its order and scalar-reading kernel kept together. -/
-structure Line (M V r k : ℕ) where
-  step : PrimitiveStep M V
-  order : ℕ
-  kernel : (Fin r → ℝ) → (Fin (k + k) → ℝ) → (Fin order → Fin (k + k) → ℝ) → ℝ
-  regular : ∃ (L : ℝ) (p : ℕ),
-    Limits.PLn (fun z : (Fin r → ℝ) × Slots k order => kernel z.1 z.2.1 z.2.2) L p
-
-def PrimitiveProgram.line (P : PrimitiveProgram M V r) (k : ℕ) : Line M V r k :=
-  ⟨P.step k, P.order k, fun c => P.kernel c k, P.regular k⟩
-
-def ofLines (T : (k : ℕ) → Line M V r k) : PrimitiveProgram M V r where
-  step k := (T k).step
-  order k := (T k).order
-  kernel c k := (T k).kernel c
-  regular k := (T k).regular
-
-/-- Overwrite line a and keep every other line. -/
-def PrimitiveProgram.setLine (P : PrimitiveProgram M V r) (a : ℕ) (ℓ : Line M V r a) :
-    PrimitiveProgram M V r :=
-  ofLines fun k => if h : k = a then h ▸ ℓ else P.line k
-
-lemma setLine_line_self (P : PrimitiveProgram M V r) (a : ℕ) (ℓ : Line M V r a) :
-    (P.setLine a ℓ).line a = ℓ :=
-  dite_eq_left rfl
-
-lemma setLine_line_of_ne (P : PrimitiveProgram M V r) {a k : ℕ} (ℓ : Line M V r a) (h : k ≠ a) :
-    (P.setLine a ℓ).line k = P.line k :=
-  dite_eq_right h
-
-/-- The executed kernel: the constant one on an input line. -/
-def Line.lineKernel (ℓ : Line M V r k) (c : Fin r → ℝ) :
-    (Fin (k + k) → ℝ) → (Fin ℓ.order → Fin (k + k) → ℝ) → ℝ :=
-  match ℓ.step with
-  | .input _ => fun _ _ => 1
-  | _ => ℓ.kernel c
-
-lemma lineKernel_line (P : PrimitiveProgram M V r) (c : Fin r → ℝ) (k : ℕ) :
-    P.lineKernel c k = (P.line k).lineKernel c := by
-  cases h : P.step k <;>
-    simp only [PrimitiveProgram.lineKernel, Line.lineKernel, PrimitiveProgram.line, h]
-
-/-- The G-var a step produces from its register. -/
-def stepValue (s : PrimitiveStep M V) {n : ℕ} (x : PrimitiveDraw M V n) (h : Fin n → ℝ) : Fin n → ℝ :=
-  match s with
-  | .register => 0
-  | .input v => fun i => x.1 i v
-  | .matMul w t s =>
-    if t then Ops.linearT (1 / Real.sqrt n) (blk x.2 w) (fun i => s * h i)
-    else Ops.linear (1 / Real.sqrt n) (blk x.2 w) (fun i => s * h i)
-
-/-- The register of a line on the rows before it. -/
-def Line.reg (ℓ : Line M V r k) (c : Fin r → ℝ) {n : ℕ} (X : Fin n → Fin (k + k) → ℝ) (α : Fin n) : ℝ :=
-  (∑ β : Fin ℓ.order → Fin n, ℓ.lineKernel c (X α) fun l => X (β l)) / (n : ℝ) ^ ℓ.order
-
-/-- The rows after one more line: its G-var and register join the two halves. -/
-def Line.next (ℓ : Line M V r k) (c : Fin r → ℝ) {n : ℕ} (x : PrimitiveDraw M V n)
-    (X : Fin n → Fin (k + k) → ℝ) (α : Fin n) : Fin ((k + 1) + (k + 1)) → ℝ :=
-  Fin.append (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.castAdd k j)) (stepValue ℓ.step x (ℓ.reg c X) α))
-    (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.natAdd k j)) (ℓ.reg c X α))
-
-theorem rows_succ (P : PrimitiveProgram M V r) (c : Fin r → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ) :
-    P.rows (k + 1) c x = (P.line k).next c x (P.rows k c x) := by
-  let G := P.gvars c x k
-  have hreg : Outer.reg P.order (P.lineKernel c) G k = (P.line k).reg c (P.rows k c x) := by
-    funext α
-    rw [Outer.reg_of_le _ _ _ le_rfl, lineKernel_line]
-    rfl
-  have hG : P.gvars c x (k + 1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i)
-      (stepValue (P.step k) x ((P.line k).reg c (P.rows k c x)) i) := by
-    rw [← hreg, PrimitiveProgram.gvars]
-    rfl
-  funext α j
-  refine Fin.addCases (fun j => ?_) (fun j => ?_) j
-  · simp only [PrimitiveProgram.rows, Outer.row, Line.next, Fin.append_left, hG]
-    rfl
-  · simp only [PrimitiveProgram.rows, Outer.row, Line.next, Fin.append_right]
-    refine Fin.lastCases ?_ (fun j => ?_) j
-    · rw [Fin.snoc_last, ← hreg, hG, Fin.val_last]
-      exact congrFun (Outer.reg_snoc G _ k le_rfl) α
-    · rw [Fin.snoc_castSucc, hG, Fin.val_castSucc]
-      exact congrFun (Outer.reg_snoc G _ j j.isLt.le) α
-
-/-- Rows depend only on the lines before them. -/
-theorem rows_congr {P Q : PrimitiveProgram M V r} {K : ℕ} (h : ∀ k < K, P.line k = Q.line k)
-    (c : Fin r → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) : P.rows K c x = Q.rows K c x := by
-  induction K with
-  | zero => exact funext fun _ => funext fun j => Fin.elim0 j
-  | succ K ih =>
-    rw [rows_succ, rows_succ, h K K.lt_succ_self, ih fun k hk => h k (hk.trans K.lt_succ_self)]
-
-theorem rows_setLine (P : PrimitiveProgram M V r) (a : ℕ) (ℓ : Line M V r a) (c : Fin r → ℝ) {n : ℕ}
-    (x : PrimitiveDraw M V n) : (P.setLine a ℓ).rows (a + 1) c x = ℓ.next c x (P.rows a c x) := by
-  rw [rows_succ, setLine_line_self, rows_congr fun k hk => setLine_line_of_ne P ℓ hk.ne]
-
-/-- An old G-var or register slot after one more line. -/
-def liftSlot {k : ℕ} : Fin (k + k) → Fin ((k + 1) + (k + 1)) :=
-  Fin.addCases (fun j => Fin.castAdd (k + 1) j.castSucc) (fun j => Fin.natAdd (k + 1) j.castSucc)
-
-@[simp] lemma next_liftSlot (ℓ : Line M V r k) (c : Fin r → ℝ) {n : ℕ} (x : PrimitiveDraw M V n)
-    (X : Fin n → Fin (k + k) → ℝ) (α : Fin n) (j : Fin (k + k)) : ℓ.next c x X α (liftSlot j) = X α j := by
-  refine Fin.addCases (fun j => ?_) (fun j => ?_) j <;>
-    simp only [liftSlot, Line.next, Fin.addCases_left, Fin.addCases_right, Fin.append_left, Fin.append_right,
-      Fin.snoc_castSucc]
-
-open OuterNG (KernelIndex SmoothPrefix flatKernel)
-
-/-- Split a flattened kernel argument into scalars, anchor row and summed rows, as `flatKernel` does. -/
-def unflatten (r k m : ℕ) : (Fin (Fintype.card (KernelIndex r k m)) → ℝ) →ₗ[ℝ] (Fin r → ℝ) × Slots k m where
-  toFun u :=
-    let v := fun i => u (Fintype.equivFin _ i)
-    (fun i => v (.inl i), fun j => v (.inr (none, j)), fun t j => v (.inr (some t, j)))
-  map_add' _ _ := rfl
-  map_smul' _ _ := rfl
-
-/-- Setup 2.6.4 (4*) for one executed line, jointly in its scalar and row arguments. -/
+/-- Setup 2.6.4 (4*) for one line, jointly in its scalar and row arguments, as `SmoothPrefix` reads it. -/
 def Line.Smooth (ℓ : Line M V r k) : Prop :=
-  Univ.PolySmooth fun u =>
-    ℓ.lineKernel (unflatten r k ℓ.order u).1 (unflatten r k ℓ.order u).2.1 (unflatten r k ℓ.order u).2.2
+  Univ.PolySmooth fun u : Fin (Fintype.card (KernelIndex r k ℓ.order)) → ℝ =>
+    stepKernel ℓ.step (ℓ.kernel (unflatten u).1) (unflatten u).2.1 (unflatten u).2.2
 
 theorem smoothPrefix_iff (P : PrimitiveProgram M V r) (K : ℕ) :
-    SmoothPrefix P.encoded K ↔ ∀ k < K, (P.line k).Smooth := by
-  refine forall₂_congr fun k _ => ?_
-  have h : flatKernel P.encoded.toScalarKernels k = fun u =>
-      (P.line k).lineKernel (unflatten r k (P.order k) u).1 (unflatten r k (P.order k) u).2.1
-        (unflatten r k (P.order k) u).2.2 := by
-    funext u
-    change P.lineKernel _ k _ _ = _
-    rw [lineKernel_line]
-    rfl
-  rw [h]
-  rfl
+    SmoothPrefix P.encoded K ↔ ∀ k < K, (P.line k).Smooth :=
+  Iff.rfl
 
 end TensorEngine.Programs.OuterAS
 
@@ -161,7 +39,7 @@ inductive Nexort (M V d : ℕ) : ℕ → ℕ → Type where
   | outer {a b : ℕ} (N : Nexort M V d a b) (r : ℕ) (ψ : (Fin ((r + 1) * a + b) → ℝ) → ℝ) :
       Nexort M V d (a + 1) b
 
-variable {d a b : ℕ}
+variable {M V r k d a b : ℕ}
 
 /-- ψ's argument (x_α; x_β₁; …; x_β_r; c): block t holds row t, the scalars follow. -/
 def outerArg (rows : Fin (r + 1) → Fin a → ℝ) (c : Fin b → ℝ) : Fin ((r + 1) * a + b) → ℝ :=
@@ -209,19 +87,9 @@ theorem Smooth.pl {N : Nexort M V d a b} (h : N.Smooth) : N.PL := by
 
 end Nexort
 
-/-- A line with no kernel: an initial vector, or an empty register after the program. -/
-def constLine (s : PrimitiveStep M V) : Line M V r k :=
-  ⟨s, 0, fun _ _ _ => 0, 0, 0, fun _ _ => by simp⟩
-
 /-- Line k < V reads initial vector k [TP4b:1058-1071]. -/
 def initLines (k : ℕ) : Line M V d k :=
   if h : k < V then constLine (.input ⟨k, h⟩) else constLine .register
-
-/-- MatMul: the register copies slot i and the matrix multiplies it. -/
-def matMulLine (W : Fin M) (t : Bool) (i : Fin (k + k)) : Line M V r k :=
-  ⟨.matMul W t 1, 0, fun _ R _ => R i, 1, 0, fun z z' => by
-    simpa only [pow_zero, mul_one, one_mul, Pi.sub_apply, Real.norm_eq_abs] using
-      (norm_le_pi_norm (z.2.1 - z'.2.1) i).trans ((norm_fst_le (z.2 - z'.2)).trans (norm_snd_le (z - z')))⟩
 
 /-- ψ's argument read from the scalars and the vector slots `col` of the anchor and summed rows. -/
 def gather (col : Fin a → Fin (k + k)) :
@@ -273,9 +141,11 @@ def col : {a b : ℕ} → Nexort M V d a b → Fin a → Fin (a + a)
   | _, _, .init => Fin.castAdd V
   | _, _, .avg N _ => N.col
   | _, _, .matMul (a := a) N _ _ _ =>
-    Fin.snoc (α := fun _ => Fin ((a + 1) + (a + 1))) (fun j => liftSlot (N.col j)) (Fin.castAdd (a + 1) (Fin.last a))
+    Fin.snoc (α := fun _ => Fin ((a + 1) + (a + 1))) (fun j => mapSlot Fin.castSucc (N.col j))
+      (Fin.castAdd (a + 1) (Fin.last a))
   | _, _, .outer (a := a) N _ _ =>
-    Fin.snoc (α := fun _ => Fin ((a + 1) + (a + 1))) (fun j => liftSlot (N.col j)) (Fin.natAdd (a + 1) (Fin.last a))
+    Fin.snoc (α := fun _ => Fin ((a + 1) + (a + 1))) (fun j => mapSlot Fin.castSucc (N.col j))
+      (Fin.natAdd (a + 1) (Fin.last a))
 
 /-- The primitive program executing every vector line, reading the current scalar tuple. -/
 def prog : {a b : ℕ} → (N : Nexort M V d a b) → N.PL → PrimitiveProgram M V b
@@ -301,9 +171,11 @@ lemma init_rows (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ
       dite_eq_left hk
     rw [rows_succ, hl]
     refine Fin.lastCases ?_ (fun j => ?_) j
-    · simp only [Line.next, Fin.append_left, Fin.snoc_last, stepValue, constLine]
+    · simp only [next_last_gvar, constLine, stepValue]
       rfl
-    · simp only [Line.next, Fin.append_left, Fin.snoc_castSucc]
+    · have hs : Fin.castAdd (k + 1) j.castSucc = mapSlot Fin.castSucc (Fin.castAdd k j) := by
+        simp only [mapSlot, Fin.addCases_left]
+      rw [hs, next_mapSlot]
       exact ih (Nat.le_of_succ_le hk) j
 
 /-- Def 2.6.1's execution is the compiled history and program, pathwise at every width, draw and scalar input. -/
@@ -327,7 +199,7 @@ theorem compile_exec (N : Nexort M V d a b) (h : N.PL) {n : ℕ} (x : PrimitiveD
   | @matMul a b N W t j ih =>
     obtain ⟨hs, hv⟩ := ih h
     let s := (N.hist h).eval x c
-    have hreg : (matMulLine (r := b) W t (N.col j) : Line M V b a).reg s ((N.prog h).rows a s x) =
+    have hreg : (matMulLine (d := b) W t (N.col j) : Line M V b a).reg s ((N.prog h).rows a s x) =
         fun β => (N.prog h).rows a s x β (N.col j) := by
       funext β
       change (∑ _ : Fin 0 → Fin n, (N.prog h).rows a s x β (N.col j)) / (n : ℝ) ^ 0 = _
@@ -338,14 +210,14 @@ theorem compile_exec (N : Nexort M V d a b) (h : N.PL) {n : ℕ} (x : PrimitiveD
     rw [rows_setLine, hv]
     funext α i
     refine Fin.lastCases ?_ (fun i => ?_) i
-    · simp only [Fin.snoc_last, col, Line.next, Fin.append_left]
+    · simp only [Fin.snoc_last, col, next_last_gvar]
       rw [hreg]
       cases t <;> simp only [matMulLine, stepValue, Bool.false_eq_true, ite_false, ite_true, Ops.linear_apply,
         Ops.linearT_apply, blk, one_mul, ← div_eq_mul_one_div]
       · rfl
       · congr 1
         exact Finset.sum_congr rfl fun β _ => mul_comm _ _
-    · simp only [Fin.snoc_castSucc, col, next_liftSlot]
+    · simp only [Fin.snoc_castSucc, col, next_mapSlot]
       rfl
   | @outer a b N r ψ ih =>
     obtain ⟨hs, hv⟩ := ih h.1
@@ -356,14 +228,14 @@ theorem compile_exec (N : Nexort M V d a b) (h : N.PL) {n : ℕ} (x : PrimitiveD
     rw [rows_setLine, hv, hs]
     funext α i
     refine Fin.lastCases ?_ (fun i => ?_) i
-    · simp only [Fin.snoc_last, col, Line.next, Fin.append_right, Line.reg, outerLine, Line.lineKernel]
+    · simp only [Fin.snoc_last, col, next_last_reg, Line.reg, outerLine, stepKernel]
       congr 1
       refine Finset.sum_congr rfl fun β _ => congrArg ψ ?_
       rw [gather_apply]
       congr 1
       funext t i
       exact Fin.cases rfl (fun _ => rfl) t
-    · simp only [Fin.snoc_castSucc, col, next_liftSlot]
+    · simp only [Fin.snoc_castSucc, col, next_mapSlot]
       rfl
 
 /-- Setup 2.6.4's smoothness reaches every compiled line of the program. -/
@@ -388,8 +260,10 @@ theorem prog_smooth (N : Nexort M V d a b) (hs : N.Smooth) (h : N.PL) : SmoothPr
     · rw [setLine_line_of_ne _ _ hk.ne]
       exact (smoothPrefix_iff _ _).1 (ih hs.1 h.1) k hk
     · rw [setLine_line_self]
+      let split : (Fin (Fintype.card (KernelIndex b k r)) → ℝ) →ₗ[ℝ] (Fin b → ℝ) × Slots k r :=
+        ⟨⟨unflatten, fun _ _ => rfl⟩, fun _ _ => rfl⟩
       exact Blocks.polySmooth_comp_linear hs.2
-        ⟨gather N.col ∘ₗ unflatten b k r, LinearMap.continuous_of_finiteDimensional _⟩
+        ⟨gather N.col ∘ₗ split, LinearMap.continuous_of_finiteDimensional _⟩
 
 theorem hist_smooth (N : Nexort M V d a b) (hs : N.Smooth) (h : N.PL) : (N.hist h).Smooth := by
   induction N with

@@ -110,7 +110,7 @@ private def prescribedPasses (T : Schedule B) (s : ℕ) (l : Layer H) {n : ℕ}
     (history p E.φ E.data (E.routine T) 0 (plain H d) z s)
 
 open private primitive_rows_succ RowLine RowLine.ofProgram RowLine.next RowLine.regValue
-  vectorValue snocRow from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
+  snocRow from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
 /-- Even on a Gaussian tail event, a finite primitive prefix grows at most polynomially. -/
 private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J) (K : ℕ) :
@@ -170,7 +170,7 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
       exact (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum fun β _ => hpt β).trans_eq (by
         simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_fin, nsmul_eq_mul,
           Nat.cast_pow, mul_comm]))
-    have hG (j : Fin n) : |vectorValue (P.step k) w h j| ≤ x^(a+3) := by
+    have hG (j : Fin n) : |stepValue (P.step k) z h j| ≤ x^(a+3) := by
       have hsum (v : Rows n) (hv : ∀ u, |v u| ≤ x^(a+2)) :
           |(∑ u, v u) * (1/√(n : ℝ))| ≤ x^(a+3) := by
         have hroot : 1 ≤ √(n : ℝ) := Real.one_le_sqrt.mpr (by exact_mod_cast hn)
@@ -187,7 +187,7 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
       have noise (v : Programs.Idx H n) : |z.2 v| ≤ x :=
         (norm_le_pi_norm z.2 v).trans ((norm_snd_le z).trans hzx)
       cases hstep : P.step k with
-      | register => simpa [vectorValue] using pow_nonneg hx₀ (a+3)
+      | register => simpa [stepValue] using pow_nonneg hx₀ (a+3)
       | input v =>
         have hrow := (norm_le_pi_norm (z.1 j) v).trans ((norm_le_pi_norm z.1 j).trans ((norm_fst_le z).trans hzx))
         exact hrow.trans (by simpa only [pow_one] using pow_le_pow_right₀ hx (show 1 ≤ a+3 by omega))
@@ -201,10 +201,10 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
             _ = _ := by rw [pow_succ x (a+1), pow_succ]; ring
         cases tr with
         | false =>
-          simp only [vectorValue, Bool.false_eq_true, if_false, Ops.linear_apply]
+          simp only [stepValue, Bool.false_eq_true, if_false, Ops.linear_apply]
           exact hsum _ fun u => hprod j u u
         | true =>
-          simp only [vectorValue, if_true, Ops.linearT_apply]
+          simp only [stepValue, if_true, Ops.linearT_apply]
           apply hsum
           intro u
           change |(v*h u) * z.2 (m,u,j)| ≤ _

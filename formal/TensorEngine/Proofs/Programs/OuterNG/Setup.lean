@@ -124,11 +124,14 @@ theorem avg_readDraw {M V d K n : ℕ} (P : PrimitiveProgram M V d) (f : (Fin (K
 /-- Flatten scalar, anchor and inner slots only at the interface to Univ.PolySmooth. -/
 abbrev KernelIndex (d k r : ℕ) := Fin d ⊕ ((Option (Fin r)) × Fin (k + k))
 
+/-- Split a flattened kernel argument into the scalars, the anchor row and the summed rows. -/
+def unflatten {d k r : ℕ} (x : Fin (Fintype.card (KernelIndex d k r)) → ℝ) : (Fin d → ℝ) × Slots k r :=
+  let v := fun a : KernelIndex d k r => x (Fintype.equivFin _ a)
+  (fun i => v (.inl i), fun j => v (.inr (none, j)), fun t j => v (.inr (some t, j)))
+
 def flatKernel {d : ℕ} (P : ScalarKernels d) (k : ℕ)
     (x : Fin (Fintype.card (KernelIndex d k (P.order k))) → ℝ) : ℝ :=
-  let v := fun a : KernelIndex d k (P.order k) => x (Fintype.equivFin _ a)
-  P.kernel (fun i => v (.inl i)) k (fun j => v (.inr (none, j)))
-    (fun t j => v (.inr (some t, j)))
+  P.kernel (unflatten x).1 k (unflatten x).2.1 (unflatten x).2.2
 
 /-- The primitive syntax also requires a PL proof for these polynomially smooth encoded lines. -/
 def SmoothPrefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) : Prop :=

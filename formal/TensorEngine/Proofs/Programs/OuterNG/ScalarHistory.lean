@@ -91,7 +91,7 @@ theorem replayPrefix_smooth (P : PrimitiveProgram M V r) (h : SmoothPrefix P.enc
       fun u => flatKernel P.encoded.toScalarKernels k (A u) := by
     funext u
     cases hs : P.step k <;>
-      simp only [flatKernel, PrimitiveProgram.encoded, PrimitiveProgram.lineKernel, replayPrefix, hs] <;>
+      simp only [flatKernel, PrimitiveProgram.encoded, PrimitiveProgram.lineKernel, stepKernel, replayPrefix, hs] <;>
       exact congr (congr (congrArg (fun a => P.kernel a k) (funext fun i => (hA u (.inl i)).symm))
         (funext fun j => (hA u (.inr (none, j))).symm))
         (funext fun t => funext fun j => (hA u (.inr (some t, j))).symm)

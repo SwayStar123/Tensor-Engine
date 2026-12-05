@@ -73,6 +73,11 @@ private lemma asRootRate_cons {v : ℕ → S → Fin r → ℝ} {b : Fin r → �
   exact mul_le_mul_of_nonneg_left ((norm_cons_le _ _).trans (max_le
     (le_add_of_nonneg_right (norm_nonneg _)) (le_add_of_nonneg_left (abs_nonneg _)))) (hw n)
 
+/-- A space carried onto a probability law by a measure-preserving draw is a probability space. -/
+theorem isProbabilityMeasure_of_preserving {T : Type*} [MeasurableSpace T] {ν : Measure T}
+    [IsProbabilityMeasure ν] {g : S → T} (hg : MeasurePreserving g μ ν) : IsProbabilityMeasure μ :=
+  (Measure.isProbabilityMeasure_map_iff hg.measurable.aemeasurable).1 (hg.map_eq ▸ inferInstance)
+
 /-- Each Avg is a measurable readout of the draw and the earlier scalars. -/
 theorem aemeasurable_history (H : ScalarHistory M V d r) (hX : ∀ n, Measurable (X n))
     (hm : ∀ n, AEMeasurable (θ n) μ) (n : ℕ) : AEMeasurable (fun ω => H.eval (X n ω) (θ n ω)) μ := by
@@ -209,10 +214,7 @@ theorem nexort_feedback_rate_as (H : ScalarHistory M V d r) (P : PrimitiveProgra
     {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) :
     ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
       P.encoded.ketAvg f (H.limit c₀)) := by
-  have : IsProbabilityMeasure μ := by
-    apply (Measure.isProbabilityMeasure_map_iff (hX 0).measurable.aemeasurable).1
-    rw [(hX 0).map_eq]
-    infer_instance
+  have := isProbabilityMeasure_of_preserving (hX 0)
   exact nexort_scalar_rate_at P hf hX (aemeasurable_history H (fun n => (hX n).measurable) hm)
     (gaussian_history_rate H hX hm hθ)
 

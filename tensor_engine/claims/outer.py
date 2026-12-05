@@ -763,20 +763,14 @@ NEXORT_MASTER_THEOREM = Claim(
     name="nexort_master_theorem",
     used_by="No rule consumes this claim",
     statement=(
-        "TP4b Thm 2.6.10 [TP4b:1219-1239] for a program in Def 2.6.1's syntax [TP4b:1020-1046] "
-        "(`Programs.OuterNG.Nexort`): V initial vectors, then any sequence of Avg x, MatMul W x or Wᵀx and "
-        "OuterNonlin y_α = n^(-r) Σ_(β ∈ [n]^r) ψ(x_α; x_β₁; …; x_β_r; c), ψ reading every current vector and "
-        "scalar (arity |x|(r+1)+|c|, the reading of tp4b 9a#7). `Nexort.exec` runs it at width n with W = G/√n; "
-        "its scalar tuple lists each Avg in front of the earlier scalars. "
-        "The draw at each width has the law of Setup 2.6.3 [TP4b:1058-1071] (Gaussian) or Setup 2.6.4 "
-        "[TP4b:1073-1090] (independent standardized entries with width- and entry-uniform moments), under any "
-        "coupling of the widths. The initial scalars are any functions on the space with θ → c₀ a.s. (the paper "
-        "takes c₀ = 0). c̊ is the compiled limit `(N.hist _).limit c₀`; `Nexort.compile_exec` proves the "
-        "compilation pathwise. Setup 2.6.3 with pseudo-Lipschitz ψ: the scalar tuple converges to c̊ a.s., and if "
-        "θ is a.e. measurable with a.s. Õ(n^-1/2) error (Def 1.2.5 [TP4b:433]) so is the scalar tuple. "
-        "Setup 2.6.4 with polynomially smooth ψ and no PL hypothesis: the same a.s. convergence and rate "
-        "transfer, and if θ is a.e. measurable with uniform moments of every order, every scalar is in L^p at "
-        "every positive width and converges in L^p for every real p ≥ 1."
+        "TP4b Thm 2.6.10 [TP4b:1219-1239] for programs in Def 2.6.1's syntax [TP4b:1020-1046] "
+        "(`Programs.OuterNG.Nexort`, ψ reading all current vectors and scalars: tp4b 9a#7), run by `Nexort.exec` "
+        "on draws of Setup 2.6.3 or 2.6.4 [TP4b:1058-1090] under any coupling of the widths, with initial scalars "
+        "θ → c₀ a.s. c̊ is the compiled limit `(N.hist _).limit c₀` (`Nexort.compile_exec`), identified with "
+        "Def 2.6.5 separately. In both setups the scalars converge to c̊ a.s., and an a.s. Õ(n^-1/2) initial "
+        "error (Def 1.2.5 [TP4b:433]) gives the same for the scalars (Gaussian: θ a.e. measurable). Setup 2.6.4 "
+        "needs only polynomially smooth ψ; with uniform initial moments every scalar converges in each real "
+        "L^p, p ≥ 1, and is in L^p at positive widths."
     ),
     terms=(),
     lean_identity=f"""
