@@ -30,11 +30,10 @@ def _loaded(status: int, loads: bool = True):
 
 def _replayed(built: bool):
     """A one-line log of `le 1 <= 1` replayed against a stand-in core answering as logged."""
-    line = "le 1 1 0 1 1 0	ok true"
-    with tempfile.TemporaryDirectory() as root, mock.patch.object(core, "available", lambda: built),             mock.patch.object(core, "request", lambda text: "ok true"):
+    with tempfile.TemporaryDirectory() as root, mock.patch.object(core, "available", lambda: built), \
+            mock.patch.object(core, "request", lambda text: "ok true"):
         log = Path(root) / "core.log"
-        log.write_text(line + "
-", encoding="utf-8")
+        log.write_text("le 1 1 0 1 1 0\tok true\n", encoding="utf-8")
         return core.replay(log)
 
 
