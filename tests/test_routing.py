@@ -636,7 +636,9 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
-    assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
+    # the shared expert is not routed; the route's premises reach its rule by dependency, through the rows it reads
+    # that rest on them (`solve._premises_by_rule`, over-inclusive: todo O32)
+    assert "support_over" not in _op_of(block, "W_shared_up").attrs
 
 
 @pytest.mark.parametrize("growing", [False, True], ids=["fixed_experts", "growing_experts"])
@@ -1853,8 +1855,8 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
     member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
     boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded failed); pinned to a
-    Theta(1) gap the init does not vanish and boundary avoidance is stated alone. The trigger is the derivation's own
-    forward and change at the ranking tensor."""
+    Theta(1) gap the init does not vanish and the router's rule carries boundary avoidance alone (the route states it,
+    by dependency: todo O32). The trigger is the derivation's own forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
     (read, ray), = _margin_reads(d).items()
     vanishing = not d.trained(read.tensor).le(d.forward[read.tensor])     # the input is Theta(1) either way
@@ -1863,7 +1865,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == vanishing
     for statements in (d.param_stated[route_flips.ROUTER], rendered[route_flips.ROUTER].assumes):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
-            {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else set())
+            {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else {BOUNDARY_AVOIDANCE})
     assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
                                                  "(p34 Theorem 8, not formalised)"] if vanishing else [])
 
@@ -2008,8 +2010,9 @@ def _mixed_ranking_reads():
 
 
 def test_selection_premises_follow_each_ranking_read_to_its_parameters():
-    """Two-scale selection, with boundary avoidance beside it, reaches the parameters upstream of the route whose rows
-    stay at init, including one shared with the other route; boundary avoidance stays stated for the derivation."""
+    """Two-scale selection reaches the parameters upstream of the route whose rows stay at init, including one shared
+    with the other route; boundary avoidance, which each re-selecting route states, reaches every parameter reading a
+    route's rows (by dependency, todo O32) and none of the independent branch."""
     g = _mixed_ranking_reads()
     d = derive_for(g, ADAM, init={"excluded": Mono.of(width=-1), "read": Mono.of(width=-1)})
     for name in ("excluded", "read"):
@@ -2018,8 +2021,9 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
         True, False]
     premises = {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION}
     assert premises <= set(d.stated)
-    for name, expected in (("shared", premises), ("excluded", premises), ("read", set()), ("independent", set())):
-        assert premises & set(d.param_stated.get(name, ())) == expected
+    for name, expected in (("shared", premises), ("excluded", premises), ("read", {BOUNDARY_AVOIDANCE}),
+                           ("independent", set())):
+        assert premises & set(d.param_stated.get(name, ())) == expected, name
     assert [o.reason for o in _replaced(d)] == ["excluded_route: two-scale selection would order its vanishing "
                                                 "margin's ties (p34 Theorem 8, not formalised)"]
 

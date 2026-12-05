@@ -1132,6 +1132,20 @@ def test_an_ops_readings_are_exported_upstream_unless_discharged_at_the_use(reus
             assert (premise in found[name].assumes) is reused, (name, premise.name)
 
 
+def test_a_parameterless_ops_premise_reaches_every_rule_reading_its_rows():
+    """A gated product W_a(h) * W_b(h): the mul has no parameter, yet its change-moment premise
+    (`PRODUCT_CHANGE_MOMENTS`, no claim consequence) is on both factors' rules, the readout's and the embedding's."""
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    g.loss(g.linear(g.mul(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "gated"), g.dim("classes"), "W_out"),
+           CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("embed", "W_a", "W_b", "W_out"):
+        assert PRODUCT_CHANGE_MOMENTS in found[name].assumes, name
+
+
 def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():
     """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
     premise its change charges."""
