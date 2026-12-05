@@ -10,12 +10,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine import ADAM, derive, derive_for, parameterize, trace
 from tensor_engine.assumptions import EPS_UPPER_READING
 from tensor_engine.claims.core import Bounds
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.validate import SMALL_SIZES
+from tensor_engine.validate import SMALL_SIZES, UPPER_ONLY_EPS, Check, _unrefused, module_conformance
 from tests import bands
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
@@ -188,6 +188,24 @@ def test_a_placed_reading_through_an_upper_only_path_is_not_a_lower_bound():
     assert r.proven.bound is Bounds.UPPER and r.grad_bound is Bounds.UPPER
     assert {s.scale for s in r.eps_short} >= {"init", "training"}
     assert EPS_UPPER_READING in d.param_stated["p.weight"]
+
+
+@pytest.mark.parametrize("sized", [True, False], ids=["sized", "unsized"])
+def test_a_damped_row_opens_exactly_where_its_run_reads_a_short_state(sized):
+    """The production path (`module_conformance`): at init, step 1, GatedHeads' heads read their eps states only by
+    upper bounds (`ParamResult.eps_short`), so their damped rows open on that alone; r's and s's are clean and
+    determined. A derivation passed unsized (`derive`) is read as the rules render it (`eps_sized_for`)."""
+    example = lambda m: (torch.randn(4, 5, FEATURES),)
+    init = {"r.weight": "zero", "s.weight": "zero"}
+    traced = trace(GatedHeads, example, None, {"x": "BTF"}, axes={"width": (32, 64)})
+    rules = _unrefused(parameterize(derive_for(traced.graph, ADAM, init=init), ADAM))
+    d = derive_for(traced.graph, ADAM, init=init) if sized else derive(traced.graph, init=init)
+    result = module_conformance(GatedHeads, example, traced, d, rules, ADAM, ratios={"width": (1, 2, 4)}, seeds=2)
+    rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
+    short = f"{UPPER_ONLY_EPS}, so it may damp every step: {EPS_UPPER_READING.name} at scale=init"
+    assert {name for name, why in rows.items() if why is not None and why.startswith(short)} == {
+        "p.weight", "p.bias", "q.weight", "q.bias"}
+    assert rows["r.weight"] is None and rows["s.weight"] is None
 
 
 def test_an_identity_read_is_sound_through_a_broadcast():
