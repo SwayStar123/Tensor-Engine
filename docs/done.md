@@ -2290,6 +2290,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **Typed eps readings (2026-12-05).** Each `solve.EpsReading` carries its bound kind; eps sizing needs an attained or
-  lower reading at every state (`bound_types.SIZING`, `unmet`), else states `EPS_UPPER_READING` (validate leaves the
-  damped row undetermined). Catches the pre-#587 mHC case; planted faults in `tests/plants/bound_types.py`.
+- **Typed eps readings (2026-12-05).** Each gradient reading is a `solve.GradReading` typed where it is computed
+  (`_typed_grads`: earliest layers, placed reads, onset steps at their own state); eps sizing needs an attained or
+  lower reading at every state (`bound_types.SIZING`, `unmet`), else states `EPS_UPPER_READING` (validate, on the
+  derivation as sized for the rules, leaves the damped row undetermined); an upper reading leaves eps damping open.
+  Catches the pre-#587 mHC case; planted faults in `tests/plants/bound_types.py`.
