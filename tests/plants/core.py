@@ -38,14 +38,17 @@ def _replayed(built: bool):
 
 
 def _answered(reply: str):
-    with mock.patch.object(core, "request", lambda text: reply):
-        return core._answer("le", ONE, ONE)
+    """`_answer` on a stand-in reply, kept out of the answer cache before and after."""
+    core._answer.cache_clear()
+    try:
+        with mock.patch.object(core, "request", lambda text: reply):
+            return core._answer("le", ((ONE,),), ((ONE,),))
+    finally:
+        core._answer.cache_clear()
 
 
-def _read(answer: str):
-    with mock.patch.object(core, "_answer", lambda op, x, y: answer):
-        return core.le(ONE, ONE)
-
+NOT_CHECKS = {"tensor_engine.core:Unknown.__bool__": "always raises: an undecided order has no truth value, so no "
+                                                     "clean case returns"}
 
 PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
@@ -54,5 +57,6 @@ PLANTS = {
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_answer": Plant(lambda: _answered("error a certificate failed its check"),
                                        lambda: _answered("ok true"), raises=core.CoreError),
-    "tensor_engine.core:le": Plant(lambda: _read("maybe"), lambda: _read("true"), raises=core.CoreError),
+    "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
+                                      raises=core.CoreError),
 }

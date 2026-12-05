@@ -71,6 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
+from .core import fallbacks_recorded
 from .crossover import Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
                               backward_cuts, loss_key_count, pairwise_contractions,
@@ -4507,7 +4508,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    with claims_computed() as read:
+    with claims_computed() as read, fallbacks_recorded() as fell_back:
         d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
         # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
         d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
@@ -4516,6 +4517,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         if optimizer is not None:
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
+    d.stated += tuple(fell_back)            # the verified core's fallbacks proved less
     d.claims_read = frozenset(read)
     return d
 

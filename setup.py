@@ -2,7 +2,6 @@
 wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes)."""
 import importlib.util
 import shutil
-import sys
 from pathlib import Path
 
 from setuptools import setup
@@ -24,8 +23,8 @@ def _core_builder():
     return module
 
 
-# Lean toolchain and sources present, on a platform `tools/build_core.py` supports: decided once per build
-WITH_CORE = sys.platform != "win32" and shutil.which("lake") is not None and (ROOT / "formal").is_dir()
+# a Lean toolchain and the sources present: decided once per build
+WITH_CORE = shutil.which("lake") is not None and (ROOT / "formal").is_dir()
 
 
 class BuildPy(build_py):
