@@ -18,8 +18,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from ..index_maps import position_wise
-from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, BaseValue, Dependence, Primitive,
-                   Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
 
@@ -112,9 +112,10 @@ class Expand(BaseValue, Gather, Primitive):
     claims = rule_set.claims()
 
     def invariance(self, op, out, copies):
-        # a copied shift stays the same at every feature; with one input entry per position every change is one
+        # copies within a position: a shift the same at every feature, or at every position (along the keys), stays
+        # one; with one input entry per position every change is one
         single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
-        return [passes(out, {FEATURES}) | ({ANY} if single else set())]
+        return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
 
     def hidden_after(self, op, hidden):
         return KEPT                         # copies feature entries only: each (query, key) keeps its entries

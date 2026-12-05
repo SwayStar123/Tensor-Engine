@@ -72,7 +72,7 @@ SCALARS = {
         Plant(lambda: Elementwise(damped=False).action_law(None, P_EFF, damping=0.5),
               lambda: Elementwise(damped=False).action_law(None, P_EFF), raises=ValueError)),
     "tensor_engine.coverage:_cell": guards(
-        lambda why: _cell("W", "lr", [("q", "n")], {}, 0.05, why, None), ({("q", "n"): "not measured here"},),
+        lambda why: _cell("W", "lr", [("q", "n")], [], 0.05, why), ({("q", "n"): "not measured here"},),
         [({},)]),
     "tensor_engine.decay_reading:DecayRun.__post_init__": guards(
         DecayRun, (1e-2, 0.1, 40), {(1e-2, 0.1, 40, 1): TypeError, (0.0, 0.1, 40): ValueError}),
