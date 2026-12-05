@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..along import UNDERIVED_MEAN, elementwise_size, sum_across, summand_cosines, summed
+from ..along import summand_cosines
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -10,8 +10,8 @@ from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Moments, Primitive, Sums, centred_write,
-                   equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail,
+                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal,
+                   heavier, independent_sum, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail,
                    union_restrictions, visible_keys, zero_write, NONPOSITIVE)
 
 
@@ -161,18 +161,7 @@ class Add(BaseValue, InitRows, Primitive):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):
-        """Independent summands: second moments add, along the entries and across positions, with the cross term of
-        their means, 2 E a E b: zero beside a derived zero mean, read zero beside one not derived
-        (`UNDERIVED_MEAN`)."""
-        parts = [(x.along, x[0]) for x in xs]
-        along = summed(parts, elementwise_size(op, [a for a, _ in parts], ctx))
-        rms, rho = mix(xs[0], xs[1])
-        means = [None if a is None else a.mean for a, _ in parts]
-        if 0 in means or None in means:
-            if 0 not in means:
-                ctx.state(UNDERIVED_MEAN)
-            return Moments(rms, rho, along)
-        return Moments(*sum_across(parts, rms, rho), along)
+        return independent_sum(op, xs, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -5,6 +5,7 @@ Every expectation is the engine's prediction against the executed `GraphModel`, 
 (`tests.bands.mean_rel`, Bonferroni over the tensors compared)."""
 import itertools
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -19,12 +20,13 @@ from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import norm, of
 from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN
-from tensor_engine.primitives.base import Moments
+from tensor_engine.primitives.base import Moments, mix
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import STREAM_MOMENTS, Mix
 from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
 from tensor_engine.primitives.reshape import Reshape, _function_of
+from tensor_engine.primitives.residual import Residual
 from tensor_engine.primitives.route import TYPICAL_ROUTE_WEIGHTS
 from tensor_engine.primitives.scale import Scale
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
@@ -110,6 +112,40 @@ def _sum(kind: str) -> Graph:
         y = g.add(g.act(a, "sigmoid", name="gate"), g.dropout(other, 0.25, "dropped") if kind == "dropped" else other,
                   "sum")
     g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _residual(kind: str) -> Graph:
+    """A stream of sigmoid gates (a mean of 1/2) plus a branch of its own fresh map: ``kind`` "gates" (sigmoid gates
+    again), "dropped" (dropped ones, whose mean no rule derives) or "map" (the map: a derived zero mean)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    e = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    h = g.stream(g.act(g.linear(e, d, "W_a"), "sigmoid", name="gate"), "stream", depth=Mono.of(depth=1))
+    z = g.linear(h, d, "W_b")
+    other = z if kind == "map" else g.act(z, "sigmoid", name="other")
+    y = g.residual(h, g.dropout(other, 0.25, "dropped") if kind == "dropped" else other, "sum")
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _score_bias(constant: bool) -> Graph:
+    """Attention scores plus 1 (a mean of 1) plus a (bucket, head) table read by relative position: a random draw, or
+    ``constant`` (a norm gain's ones, which that norm initialises)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    if constant:
+        tied = g.norm(g.linear(h, (buckets, heads), "W_t"), "tied", over=(buckets, heads),
+                      gain_dims=(buckets, heads), param_name="rel")
+    q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.offset(g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",)), "shifted",
+                      value=1.0)
+    index = [[min(abs(query - key), 3) for key in range(SEQ)] for query in range(SEQ)]
+    biased = g.score_bias(scores, "biased", buckets, index, (heads,), zero_init=False, param_name="rel")
+    out = g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge")
+    g.loss(g.linear(g.add(out, g.linear(tied, d, "W_u"), "joined") if constant else out, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -375,6 +411,11 @@ CASES = {
        for kind in ("gates", "shifted", "negated", "dropped", "unresolved")},
     **{f"{kind}_odd_read": (lambda skewed=skewed: _odd_read(skewed), BASE | {"m": 32}, {"width": 1.0}, {})
        for kind, skewed in (("skewed", True), ("symmetric", False))},
+    **{f"{kind}_residual": (lambda kind=kind: _residual(kind), BASE, {"width": 1.0, "depth": 1.0}, {"stream": 2})
+       for kind in ("gates", "dropped", "map")},
+    **{f"{kind}_score_bias": (lambda constant=constant: _score_bias(constant),
+                              BASE | {"heads": 4, "head_dim": 8, "buckets": 4}, {"width": 1.0}, {})
+       for kind, constant in (("constant", True), ("drawn", False))},
     "negated_read": (_negated_read, BASE, {"width": 1.0}, {}),
     "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
     "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
@@ -398,8 +439,8 @@ STREAMS = ("multi_stream", "hyper_residual")
 STACKS = (*STREAMS, "attnres")
 # no stack: mup gauge only
 EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projection", "gates_sum", "shifted_sum",
-         "negated_sum", "floored_sum", "centred_copies", "noisy_copies", "square_normed",
-         "square_rows", "carved_sinkhorn")
+         "negated_sum", "floored_sum", "gates_residual", "map_residual", "centred_copies", "noisy_copies",
+         "square_normed", "square_rows", "carved_sinkhorn")
 
 
 def nonlinear(graph: Graph) -> bool:
@@ -438,6 +479,16 @@ def _model(case: str, unit: bool) -> GraphModel:
     for storage in model._fixed_buffer_names.values():
         setattr(model, storage, torch.tensor(SIGNS))
     return model
+
+
+def _stated_at(case: str, name: str) -> tuple:
+    """What ``name``'s rule states at its input moments in ``case``'s pass (its first layer's)."""
+    model = _model(case, False)
+    predicted = model.predicted_rms(SEQ, with_rho=True)
+    op = model.graph.tensors[name].producer
+    ctx = replace(model.ctx, seq_len=SEQ, stated={})
+    of(op).moments(op, [predicted[x.name][0] for x in op.inputs], ctx)
+    return tuple(ctx.stated)
 
 
 def _fixed_rows(value: torch.Tensor, dims) -> torch.Tensor:
@@ -667,10 +718,25 @@ def test_a_constant_bias_states_the_cross_term_of_its_mean_exactly_where_it_is_r
     map's derived zero mean (nothing stated, the prediction exact), read zero beside sigmoid gates' mean, which is
     stated and is what the prediction misses."""
     for kind, read in (("gate", True), ("map", False)):
-        model = _model(f"constant_bias_{kind}", False)
-        model.predicted_rms(SEQ)
-        assert (UNDERIVED_MEAN in model.init_stated) == read, kind
+        assert (UNDERIVED_MEAN in _stated_at(f"constant_bias_{kind}", "biased")) == read, kind
         assert (("biased", 0) in _misses(f"constant_bias_{kind}", False)) == read, kind
+
+
+def test_a_score_bias_table_that_is_no_draw_states_the_cross_term_of_its_mean():
+    """A table of ones on scores of mean 1 adds 2 to their mean square, read zero and stated: what the prediction
+    misses (the shifted scores themselves are met). A drawn table has a zero mean: nothing is stated."""
+    assert UNDERIVED_MEAN in _stated_at("constant_score_bias", "biased")
+    assert UNDERIVED_MEAN not in _stated_at("drawn_score_bias", "biased")
+    missed = _misses("constant_score_bias", False)
+    assert ("biased", 0) in missed and ("shifted", 0) not in missed
+
+
+def test_a_residual_read_as_orthogonal_misses_the_executed_sum(monkeypatch):
+    """The planted fault: the stream and its branch summed without the cross term of their derived means
+    (`gates_residual` in `EXACT` meets the executed sum, as `map_residual` does beside a derived zero mean)."""
+    assert not {UNDERIVED_MEAN} & {*_stated_at("gates_residual", "sum"), *_stated_at("map_residual", "sum")}
+    monkeypatch.setattr(Residual, "predict", lambda self, op, xs, ctx: mix(xs[0], xs[1].scaled(ctx.factor(op))))
+    assert ("sum", 0) in _misses("gates_residual", False)
 
 
 def test_a_sliced_bias_gives_each_entry_its_own_draw():
@@ -710,14 +776,13 @@ def test_a_sum_s_correlation_across_positions_carries_its_summands_means(case):
     assert abs(products.mean() / squares.mean() - rho) <= bands.ratio(products, squares, rho)
 
 
-def test_a_sum_with_a_summand_of_underived_mean_states_its_orthogonal_reading():
-    """A dropped gate's mean is not derived: the sum drops the means' cross term, stated (`UNDERIVED_MEAN`), and misses
-    the executed sum; with both means derived nothing is stated."""
-    dropped, derived = _model("dropped_sum", False), _model("gates_sum", False)
-    dropped.predicted_rms(SEQ)
-    derived.predicted_rms(SEQ)
-    assert UNDERIVED_MEAN in dropped.init_stated and UNDERIVED_MEAN not in derived.init_stated
-    assert ("sum", 0) in _misses("dropped_sum", False)
+@pytest.mark.parametrize("kind", ["sum", "residual"])
+def test_a_sum_with_a_summand_of_underived_mean_states_its_orthogonal_reading(kind):
+    """A dropped gate's mean is not derived: an `add` or a `residual` drops the means' cross term, stated
+    (`UNDERIVED_MEAN`), and misses the executed sum; with both means derived nothing is stated."""
+    assert UNDERIVED_MEAN in _stated_at(f"dropped_{kind}", "sum")
+    assert UNDERIVED_MEAN not in _stated_at(f"gates_{kind}", "sum")
+    assert ("sum", 0) in _misses(f"dropped_{kind}", False)
 
 
 def test_an_activation_of_correlated_entries_states_its_joint_gaussian_reading():

@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..along import UNDERIVED_MEAN, Along, checked_entries, fixed_size, structured, summand_cosines
+from ..along import Along, checked_entries, fixed_size, structured, summand_cosines
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
@@ -19,7 +19,8 @@ from ..index_maps import position_wise
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Moments, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
-                   sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
+                   sign_symmetric_draw, state_added_mean, stored_std, suffix_axes, weight_gradient, weight_std,
+                   use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -299,16 +300,14 @@ class Bias(AddedParameter):
 
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`). A value
-        that is no zero-mean draw (a constant, a pretrained one) has a mean no rule derives: its cross term with x's
-        is read zero (`UNDERIVED_MEAN`; it is zero beside a derived zero mean of x) and no along is derived."""
+        that is no zero-mean draw derives no along (`state_added_mean`)."""
         std = _init_std(op, ctx)[1]
         if std == 0.0:
             return xs[0]
         y = mix(xs[0], (std, 1.0))
         if sign_symmetric_draw(op):
             return Moments(*y, _random_bias_along(op, xs[0], std, tuple(self._stored_axes(op)[1]), ctx))
-        if xs[0].along is None or xs[0].along.mean != 0:
-            ctx.state(UNDERIVED_MEAN)
+        state_added_mean(xs[0], ctx)
         return y
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

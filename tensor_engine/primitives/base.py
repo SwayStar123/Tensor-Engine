@@ -64,7 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, measurable, provenance, rules
-from ..along import Along, flipped
+from ..along import UNDERIVED_MEAN, Along, elementwise_size, flipped, sum_across, summed
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
@@ -2671,6 +2671,28 @@ def mix(a: Moments, b: Moments) -> Moments:
     (ra, pa), (rb, pb) = a, b
     power = ra * ra + rb * rb
     return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
+
+
+def independent_sum(op: Op, xs: list[Moments], ctx) -> Moments:
+    """The sum of two independent tensors of ``op``'s output dims: second moments add, along the entries and across
+    positions, with the cross term of their means, 2 E a E b: zero beside a derived zero mean, read zero beside one
+    not derived (`UNDERIVED_MEAN`)."""
+    parts = [(x.along, x[0]) for x in xs]
+    along = summed(parts, elementwise_size(op, [a for a, _ in parts], ctx))
+    rms, rho = mix(xs[0], xs[1])
+    means = [None if a is None else a.mean for a, _ in parts]
+    if 0 in means or None in means:
+        if 0 not in means:
+            ctx.state(UNDERIVED_MEAN)
+        return Moments(rms, rho, along)
+    return Moments(*sum_across(parts, rms, rho), along)
+
+
+def state_added_mean(x: Moments, ctx) -> None:
+    """An added value that is no zero-mean draw (a constant, a pretrained one) has a mean no rule derives: its cross
+    term with ``x``'s is read zero, stated (`UNDERIVED_MEAN`) unless ``x``'s mean is a derived zero."""
+    if x.along is None or x.along.mean != 0:
+        ctx.state(UNDERIVED_MEAN)
 
 
 def linked_slots(op: Op, groups) -> dict:

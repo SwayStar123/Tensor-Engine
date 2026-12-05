@@ -14,7 +14,8 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes, suffix_axes
+from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
+                   sign_symmetric_draw, state_added_mean, suffix_axes)
 from .bias import AddedParameter
 
 
@@ -83,9 +84,13 @@ class ScoreBias(AddedParameter):
 
     def predict(self, op, xs, ctx):
         """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
-        row (`shared_row`)."""
+        row (`shared_row`). A table that is no zero-mean draw: `state_added_mean`."""
         std = weight_std(op, ctx)
-        return xs[0] if std == 0.0 else mix(xs[0], (std, shared_row(op.attrs["index_table"])))
+        if std == 0.0:
+            return xs[0]
+        if not sign_symmetric_draw(op):
+            state_added_mean(xs[0], ctx)
+        return mix(xs[0], (std, shared_row(op.attrs["index_table"])))
 
     def invariance(self, op, out, copies):
         # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where
