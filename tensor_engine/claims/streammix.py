@@ -1,6 +1,7 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
+from ..assumptions import WEIGHTED_PRODUCT_MOMENT
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, TIES_CONDITIONAL
 
@@ -15,6 +16,8 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
+    regime=WEIGHTED_PRODUCT_MOMENT,
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
              "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
              "read coherent (`Assumptions.init_coherent`, its averaged count), and the multi-stream residual's branch "
@@ -25,7 +28,8 @@ WEIGHTED_SUM_COHERENT = Claim(
                "w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = "
                "N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights "
                "and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x "
-               "+ factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms."),
+               "+ factor (a law-of-large-numbers sum). The finite inequality holds pointwise; its exponent reading "
+               "at the separate operand scales needs the product moment bound."),
     terms=((("size", F(1)), ("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (s : ℝ) (w x : Fin n → ℝ),
@@ -508,7 +512,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
     # coherent along some summed dims: that coherent sum (per CLT coordinate) under the CLT sum over the rest
     ("mix", "forward", "weighted_sum_coherent", 0, "factor+gain+x_values+x_weights"):
-        "upper_only: coherent weighted terms can cancel unless their common contribution is nonzero",
+        "upper_only: attainment needs a nonvanishing common contribution (stated: coherent averages)",
     **{("mix", "forward", "equicorrelated_sum", term, "factor+gain+x_values+x_weights"): _COHERENT_PARTS
        for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
@@ -584,7 +588,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the mean term needs g aligned with the branch (training alignment)",
     ("hyper_residual", "backward", "coefficient_gradient", 1, "in2: factor+g+x3"): "exact",
     ("hyper_residual", "backward", "weighted_sum_coherent", 0, "in3: factor+g+x2"):
-        "upper_only: the coherent sum over streams needs their gradients aligned (training alignment)",
+        "upper_only: attainment needs aligned stream gradients (stated: stream-gradient independence)",
     ("hyper_residual", "backward", "weighted_sum_orthogonal", 0, "in3: factor+g+x2"): "exact",
 }
 

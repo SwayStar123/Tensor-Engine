@@ -178,7 +178,6 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
     ("GAIN_BACKWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
     ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.EXACT),
     ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.EXACT),
-    ("WEIGHTED_SUM_COHERENT", "StreamMix", "coherent averages", Bounds.UPPER),
 ])
 def test_attainment_premises_block_exact_engine_credit(python_name, area, premise, bounds):
     from tensor_engine import claims
@@ -196,12 +195,28 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     assert all(fm.demoted_roots(NO_TOTAL)[t] == fm.CONDITIONAL for t in model_roots)
 
 
-def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
+def test_sparse_sum_upper_credit_does_not_require_attainment():
+    from tensor_engine.claims import SPARSE_ALIGNED_SUM
+
+    claim = SPARSE_ALIGNED_SUM
+    assert (claim.bounds, claim.terms_kind) == (Bounds.UPPER, "bound")
+    assert fm.conditions(claim) == ()
+    assert fm._demoted(claim, "rule", NO_TOTAL) == "rule"
+    rows = [value for key, value in fm.attains_table().items() if key[2] == claim.name]
+    assert rows and all(how == "upper_only" and "aligned members" in detail for how, detail in rows)
+
+
+def test_coherent_weighted_sum_upper_credit_requires_only_the_product_bound():
     from dataclasses import replace
     from tensor_engine.claims import WEIGHTED_SUM_COHERENT
-    # Even without its attainment premise, the unconditional statement is only an upper bound.
-    bound = replace(WEIGHTED_SUM_COHERENT, name="unconditional_coherent_bound")
-    assert fm.claim_category(bound, "StreamMix", ("primitives.mix.forward",), total=NO_TOTAL) == fm.ONE_SIDED
+
+    claim = WEIGHTED_SUM_COHERENT
+    assert (claim.bounds, claim.terms_kind) == (Bounds.UPPER, "bound")
+    assert fm.conditions(claim) == ("weighted product moment bound",)
+    assert fm._demoted(claim, "rule", NO_TOTAL) == fm.CONDITIONAL
+    upper = replace(claim, name="unconditional_coherent_bound", regime=None)
+    assert fm._demoted(upper, "rule", NO_TOTAL) == "rule"
+    assert fm._demoted(replace(upper, terms_kind=None), "rule", NO_TOTAL) == fm.ONE_SIDED
 
 
 def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_total(monkeypatch):

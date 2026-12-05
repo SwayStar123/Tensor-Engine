@@ -11,7 +11,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, (s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x + factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms.
+/-- A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, (s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x + factor (a law-of-large-numbers sum). The finite inequality holds pointwise; its exponent reading at the separate operand scales needs the product moment bound.
     Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k read coherent (`Assumptions.init_coherent`, its averaged count), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
     Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward, primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta. -/
 def weighted_sum_coherent_identity : Prop :=
@@ -20,7 +20,8 @@ def weighted_sum_coherent_identity : Prop :=
     ∀ u : ℝ, (∀ i, w i * x i = u) →
       (s * ∑ i, w i * x i) ^ 2 = (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2)
 
-/-- Exponent reading of `weighted_sum_coherent_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `weighted_sum_coherent_identity` (coefficients generated from the engine).
+    Conditional: the coherent weighted sum reads the products' mean square at most at the product of the operands' squared scales. An entrywise weight bound at its read scale suffices, even for dependent weights and values; otherwise the mixed second moment needs its own bound -/
 def weighted_sum_coherent_scaling : Prop :=
   ∀ (N k κ a ξ : ℝ), 0 < N →
     N ^ k * ((N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2)))

@@ -232,6 +232,7 @@ SELECTED_RMS = Claim(
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
              "active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the "
              "blocks' grown parts act along the shared input's directions, so their contributions are aligned"),
@@ -251,8 +252,6 @@ SPARSE_ALIGNED_SUM = Claim(
 ∀ (N κ ν ξ : ℝ), 0 < N →
   N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ ({c0_active} * κ + {c0_total} * ν + {c0_x} * ξ)) ^ 2
 """,
-    regime=ALIGNED_MEMBERS,
-    over="active",
 )
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(
@@ -424,9 +423,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 _LIPSCHITZ = ("upper_only: Lipschitz bound (softplus: where no entry straddles its threshold, stated); attained where "
               "the derivative is bounded below on the input's range")
 _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bounded below on the input's range"
-_SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
-                 "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
-                 "(stated: aligned members)")
+_SPARSE_GROWN = ("upper_only: Cauchy-Schwarz over the active members; attainment relies on the training reading "
+                 f"`{ALIGNED_MEMBERS.name}`")
 _ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and, in "
                   "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
 _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, D^-1/2 of a member's "
