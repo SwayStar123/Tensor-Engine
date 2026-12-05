@@ -70,9 +70,10 @@ class Shape:
         return self.size(graph, d.name)
 
     def executed(self, graph: Graph) -> tuple[dict[str, frozenset[int]], dict[str, frozenset[int]]]:
-        """Each dim's executed size here and at its base (`coefficient_interval.Builds`' sizes)."""
-        return ({name: frozenset({self.size(graph, name)}) for name in self.base},
-                {name: frozenset({self.base[name]}) for name in self.base})
+        """Each graph dim's executed size here and at its base (`coefficient_interval.Builds`' sizes)."""
+        dims = [name for name in self.base if name in graph.dims]
+        return ({name: frozenset({self.size(graph, name)}) for name in dims},
+                {name: frozenset({self.base[name]}) for name in dims})
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
