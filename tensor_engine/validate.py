@@ -2412,9 +2412,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                  if quantity == "damped" else None)
         if quantity == "damped" and (above is not None or short is not None):
             reasons = unattained_reasons(grads, name)
-            why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons
-                   else above or short)
-            checks.append(undetermined(f"{UPPER_ONLY_EPS}, so it may damp every step: {why}"))
+            why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above, short)
+            checks.append(undetermined(f"{UPPER_ONLY_EPS}, so it may damp every step: "
+                                       f"{'; '.join(w for w in why if w is not None)}"))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])

@@ -619,15 +619,20 @@ def _one_sided(derivation, optimizer) -> list[Finding]:
         where = (f"cut at {', '.join(cuts)}" if cuts else
                  "no single cut edge: the attained paths are of lower order than the bounded ones")
         stated = next((s for n in names for s in d.param_stated.get(n, ()) if s.name == ONE_SIDED), None)
+        moved = [n for n in names if d.params[n].proven is not None]
+        why = ([f"no attained backward path reaches their gradients' order ({where})"] if len(moved) < len(names)
+               else []) + ([f"a read that may send nothing (not placed: `solve.unproven_edges`) moves "
+                            + ("their gradients" if len(moved) == len(names) else f"those of {', '.join(moved)}")]
+                           if moved else [])
         found.append(Finding(
             "one_sided", tuple(names),
-            f"no attained backward path reaches their gradients' order ({where}): the gradient is an upper bound and "
-            f"their {', '.join(coefficients)} are read from it",
+            f"{'; '.join(why)}: the gradient is an upper bound and their {', '.join(coefficients)} are read from it",
             "where a gradient falls below its bound (a reading along an axis may be no bound at all), "
             + ", ".join(ONE_SIDED_SCALING[c] for c in coefficients),
             "none needed where the bound is attained (a coordinate check of these gradients, `validate`, shows it); "
             "else make the path's backward attained at the cut: an op whose claim is a lower bound there "
-            "(`claims.attainment`), or a nonzero init for a zero-init weight on it",
+            "(`claims.attainment`), or a nonzero init for a zero-init weight on it; for a moved one, a read the position "
+            "analysis places (`index_maps`)",
             (stated or one_sided_gradient_coefficients(dict.fromkeys(names, coefficients)),)))
     return found
 

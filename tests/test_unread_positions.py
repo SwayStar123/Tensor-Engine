@@ -193,7 +193,7 @@ def test_a_placed_reading_through_an_upper_only_path_is_not_a_lower_bound():
 @pytest.mark.parametrize("sized", [True, False], ids=["sized", "unsized"])
 def test_a_damped_row_opens_exactly_where_its_run_reads_a_short_state(sized):
     """The production path (`module_conformance`): at init, step 1, GatedHeads' heads read their eps states only by
-    upper bounds (`ParamResult.eps_short`), so their damped rows open on that alone; r's and s's are clean and
+    upper bounds (`ParamResult.eps_short`), so their damped rows open and name those states; r's and s's are clean and
     determined. A derivation passed unsized (`derive`) is read as the rules render it (`eps_sized_for`)."""
     example = lambda m: (torch.randn(4, 5, FEATURES),)
     init = {"r.weight": "zero", "s.weight": "zero"}
@@ -202,8 +202,9 @@ def test_a_damped_row_opens_exactly_where_its_run_reads_a_short_state(sized):
     d = derive_for(traced.graph, ADAM, init=init) if sized else derive(traced.graph, init=init)
     result = module_conformance(GatedHeads, example, traced, d, rules, ADAM, ratios={"width": (1, 2, 4)}, seeds=2)
     rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
-    short = f"{UPPER_ONLY_EPS}, so it may damp every step: {EPS_UPPER_READING.name} at scale=init"
-    assert {name for name, why in rows.items() if why is not None and why.startswith(short)} == {
+    short = f"{EPS_UPPER_READING.name} at scale=init"
+    assert {name for name, why in rows.items()
+            if why is not None and why.startswith(UPPER_ONLY_EPS) and short in why} == {
         "p.weight", "p.bias", "q.weight", "q.bias"}
     assert rows["r.weight"] is None and rows["s.weight"] is None
 
