@@ -1209,7 +1209,7 @@ def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellatio
 def test_a_nested_pretraining_solve_exports_under_its_own_zero_set():
     """A tied W(h + W(h)) feeding a pretrained head, W zero-init outside: the head's pretraining solve draws W at
     random (the outer init is not its), so its export states W's `RANDOM_FORWARD_INDEPENDENCE` (the reused weight
-    leaves it undischarged), as the same graph derived on its own does."""
+    leaves it undischarged) and decides its records as the same graph derived on its own does."""
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
 
     def graph(pretrained):
@@ -1226,9 +1226,9 @@ def test_a_nested_pretraining_solve_exports_under_its_own_zero_set():
     with mock.patch.object(solve, "_export_premises", lambda d, sized: (export(d, sized), exported.append(d))):
         derive(graph(True), init={"W": "zero"})
     nested = [d for d in exported if d.graph.params["head"].trainable]
-    alone = derive(graph(False)).param_stated["W"]
-    assert len(nested) == 1 and RANDOM_FORWARD_INDEPENDENCE in alone
-    assert nested[0].param_stated["W"] == alone
+    alone = derive(graph(False))
+    assert len(nested) == 1 and RANDOM_FORWARD_INDEPENDENCE in alone.param_stated["W"]
+    assert nested[0].param_stated["W"] == alone.param_stated["W"] and nested[0].decided == alone.decided
 
 
 @pytest.mark.parametrize("bounded", [True, False])

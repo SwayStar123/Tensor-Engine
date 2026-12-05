@@ -391,8 +391,9 @@ def _before(may):
 
 def _sliced(index: slice, out: Reads, extent) -> Reads:
     """The input positions a slice of the position axis reads for the output's ``out``. An open slice from k maps output
-    position p to p + k: listed where the extent is exact, else the output's uncertain positions shifted into
-    ``missing`` (`_lagged`'s convention). Others are placed where the extent cannot shift them, else some or unknown."""
+    position p >= 0 to p + k (one counted from the end is not placed): listed where the extent is exact, else the
+    output's uncertain positions shifted into ``missing`` (`_lagged`'s convention). Others are placed where the extent
+    cannot shift them, else some or unknown."""
     if index in (slice(None), slice(0, None)):
         return out
     start, step = index.start, index.step
@@ -478,14 +479,16 @@ def _part(i: int, out: Reads, parts) -> Reads:
 
 def _part_whole(i: int, missing: frozenset, parts) -> Reads:
     """Part ``i``'s positions of a concat read at every position but ``missing``: certain only through a position of
-    the part outside them (at an offset not exact, each within the least offset's reach of them is possibly one)."""
+    the part outside them; past an offset not exact, every position the missing may reach stays possible."""
     least_offset = sum(_least(p) for p in parts[:i])
     if not missing or max(missing) < least_offset:
         return ALL
-    if None in (exact := [exact_count(p) for p in parts[:i]]):
+    sizes = [exact_count(p) for p in parts[:i]]
+    if None in sizes:
         local = frozenset(range(max(missing) - least_offset + 1))
     else:
-        local = frozenset(k - sum(exact) for k in missing if k >= sum(exact))
+        offset = sum(sizes)
+        local = frozenset(k - offset for k in missing if k >= offset)
     least = _least(parts[i])
     return Reads(None, None, sum(1 for k in local if k < least) < least, missing=local)
 
