@@ -67,8 +67,8 @@ def _witnessed(graph, scale: str):
 
 
 def _requirement_sides(claim: str, bounds):
-    """`check_requirement_sides` over the registry, with ``claim`` declared ``bounds``."""
-    with mock.patch.object(claims, claim, replace(getattr(claims, claim), bounds=bounds)):
+    """`check_requirement_sides` over the registry, with ``claim`` declared ``bounds`` (no side-declaring terms kind)."""
+    with mock.patch.object(claims, claim, replace(getattr(claims, claim), bounds=bounds, terms_kind=None)):
         return check_requirement_sides(rule_sets())
 
 
