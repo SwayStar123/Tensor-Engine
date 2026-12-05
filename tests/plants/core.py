@@ -39,12 +39,12 @@ def _replayed(built: bool):
 
 def _answered(reply: str):
     """`_answer` on a stand-in reply, kept out of the answer cache before and after."""
-    core._cached_answer.cache_clear()
+    core.clear_cache()
     try:
         with mock.patch.object(core, "request", lambda text: reply):
             return core._answer("le", ((ONE,),), ((ONE,),))
     finally:
-        core._cached_answer.cache_clear()
+        core.clear_cache()
 
 
 NOT_CHECKS = {"tensor_engine.core:Unknown.__bool__": "always raises: an undecided order has no truth value, so no "
@@ -55,8 +55,8 @@ PLANTS = {
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
-    "tensor_engine.core:_cached_answer": Plant(lambda: _answered("error a certificate failed its check"),
-                                              lambda: _answered("ok true"), raises=core.CoreError),
+    "tensor_engine.core:_reply": Plant(lambda: _answered("error a certificate failed its check"),
+                                    lambda: _answered("ok true"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
 }

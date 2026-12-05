@@ -97,6 +97,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {"le", "witness", "scale_max", "scale_add"}
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None
+    core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
@@ -108,23 +109,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         assert answers is None or all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
 
-def test_a_derivation_on_fallbacks_only_states_more(monkeypatch):
-    """A derivation whose rules read the core (here: a stand-in read at its end) derives the same coefficients without
-    the core, stating `UNAVAILABLE` once beside what it states with the core."""
-    from tensor_engine import solve
-    decide = solve._decide_product_scales
-
-    def reading_the_core(d):
-        for x, y in product(_scales()[:3], repeat=2):
-            core.le(x, y)
-        decide(d)
-
-    monkeypatch.setattr(solve, "_decide_product_scales", reading_the_core)
-    with_core = derive_for(GRAPHS["mlp2_relu"](), ADAM) if core.available() else None
+def test_a_derivation_without_the_core_only_states_more(monkeypatch):
+    """Without the core a derivation states `UNAVAILABLE` once beside what it states with it, and derives no stronger
+    coefficients (equal ones here: no rule reads the core yet)."""
+    graph = GRAPHS["mlp2_relu"]
+    with_core = derive_for(graph(), ADAM) if core.available() else None
     monkeypatch.setattr(core, "_LIB", None)
-    fallback = derive_for(GRAPHS["mlp2_relu"](), ADAM)
+    fallback = derive_for(graph(), ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     if with_core is not None:
-        assert core.UNAVAILABLE not in with_core.stated
         assert fallback.stated == with_core.stated + (core.UNAVAILABLE,)
         assert (fallback.params, fallback.factors) == (with_core.params, with_core.factors)

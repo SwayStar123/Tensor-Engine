@@ -51,7 +51,7 @@ def _check_imports() -> None:
         for imported in re.findall(r"^import\s+(\S+)", source, re.M):
             if imported not in MODULES and imported.split(".")[0] not in ("Init", "Std"):
                 raise RuntimeError(f"{module} imports {imported}, outside the core (tools/build_core.py MODULES)")
-    if (PACKAGE / "lean-toolchain").read_text() != (FORMAL / "lean-toolchain").read_text():
+    if (PACKAGE / "lean-toolchain").read_text().strip() != (FORMAL / "lean-toolchain").read_text().strip():
         raise RuntimeError("formal/core/lean-toolchain differs from formal/lean-toolchain")
 
 
@@ -103,7 +103,9 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
     if lake is None:
         raise FileNotFoundError("no `lake` on PATH: install elan to build the verified core")
     # the C files, wherever Lake's artifact cache keeps them
-    sources = [Path(line) for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
+    sources = [(PACKAGE / line).resolve() for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
+    if len(sources) != len(MODULES):
+        raise RuntimeError(f"lake query gave {len(sources)} C files for {len(MODULES)} modules")
     platform = "win32" if windows is not None else sys.platform
     prefix = windows or Path(_run("lean", "--print-prefix"))
     out.mkdir(parents=True, exist_ok=True)

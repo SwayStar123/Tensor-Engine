@@ -5,5 +5,5 @@ srcDir = ".."
 defaultTargets = ["TensorEngineCore"]
 
 [[lean_lib]]
-name = "TensorEngine"       # the package name enters the C init symbols the shim calls
+name = "TensorEngineCore"
 roots = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Api"]

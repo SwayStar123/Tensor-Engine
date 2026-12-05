@@ -3,20 +3,19 @@ into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs
 and `add` on parsed scales; the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
-platform. A request is text (`Core/Api.lean` gives the protocol); answers are cached per process. With
+platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
+written (equal scales written differently are separate entries), and read at every call. With
 ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated line;
 ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`), and a derivation that used one states `UNAVAILABLE` once."""
+at import): it proves less (an order is `UNKNOWN`), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
 import os
 import sys
 from collections.abc import Callable
-from contextlib import contextmanager
-from contextvars import ContextVar
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
@@ -67,7 +66,6 @@ def _load():
 
 
 _LIB = _load()
-_FELL_BACK: ContextVar[list | None] = ContextVar("core_fell_back", default=None)
 FALLBACKS: dict[str, Callable] = {}     # each core function's conservative fallback, by name
 
 
@@ -75,30 +73,14 @@ def available() -> bool:
     return _LIB is not None
 
 
-@contextmanager
-def fallbacks_recorded():
-    """Yields a list that holds `UNAVAILABLE` once if a fallback ran inside the block (`solve.derive` states it)."""
-    found: list = []
-    token = _FELL_BACK.set(found)
-    try:
-        yield found
-    finally:
-        _FELL_BACK.reset(token)
-
-
 def verified(fallback: Callable):
-    """The decorated function runs in the core; where the core is not built, ``fallback`` answers instead, conservative
-    by construction, and its use is recorded (`fallbacks_recorded`)."""
+    """The decorated function runs in the core, ``fallback`` (conservative by construction) where it is not built."""
     def wrap(f):
         FALLBACKS[f.__name__] = fallback
 
         @wraps(f)
         def run(*args):
-            if _LIB is not None:
-                return f(*args)
-            if (found := _FELL_BACK.get()) is not None and not found:
-                found.append(UNAVAILABLE)
-            return fallback(*args)
+            return f(*args) if _LIB is not None else fallback(*args)
         return run
     return wrap
 
@@ -173,15 +155,24 @@ _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 
 @lru_cache(maxsize=1 << 16)
-def _cached_answer(op: str, fx, fy):
-    """The core's answer to ``op`` on two scales' groups, read (`_READ`); a refusal raises and is not cached."""
+def _reply(op: str, fx, fy) -> str:
+    """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
     status, _, answer = request(f"{op} {encode(fx)} {encode(fy)}").partition(" ")
     if status != "ok":
         raise CoreError(f"{op}: {answer}")
-    return _READ[op](answer)
+    return answer
 
 
-_answer = _exact(_cached_answer)        # representations hashed as raw values, also inside swept blocks
+_cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
+
+
+def _answer(op: str, fx, fy):
+    """The answer read at each call (`_READ`): a scale's normal form checks the caps and sweeps in force now."""
+    return _READ[op](_cached(op, fx, fy))
+
+
+def clear_cache() -> None:
+    _reply.cache_clear()
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
