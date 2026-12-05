@@ -16,7 +16,6 @@ from typing import Callable, Mapping
 from . import certified
 from .assumptions import (PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated,
                           seeded_coupling_attained)
-from .claims.core import Bounds
 from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
 from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
