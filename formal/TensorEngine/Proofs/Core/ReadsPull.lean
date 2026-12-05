@@ -4040,6 +4040,79 @@ private theorem pullOneFlat_cover {C : Cmp Id} {x : Input} {out : Flat} {yd : Li
       exact noClaims_lagged (show raw.must = some [] by rw [hh]; rfl)
         (show raw.anyRead = false by rw [hh]; rfl)
 
+private theorem ofFlat_covers_iff (r : Flat) (dims : List String) (n : Nat) (E : Set Entry) :
+    (Reads.ofFlat r).Covers dims n E ↔ r.Covers dims n E := Iff.rfl
+
+set_option maxHeartbeats 1500000 in
+private theorem pullFlat_sound_input {ev : Bool} {fl : Floors} {ins : List Input}
+    {outSpan : Span} {yd : List String} {out : Flat} {sh : Shape} {ns : List Nat} {nOut : Nat}
+    (hF : AtLeast fl sh.ρ) (hx : Extents sh ins outSpan ns nOut)
+    {E : Set Entry} (hE : out.Covers yd nOut E) (j : Nat) (hj : j < ins.length) {D : Dep}
+    (hD : Allowed ins ns nOut yd j D) :
+    (Reads.ofFlat ((pullFlat (floorCmp ev fl) ins outSpan yd out).getD j NONE)).Covers
+      ins[j].dims (ns[j]'(by rw [hx.length]; exact hj)) (pullSet D E) := by
+  let x := ins[j]
+  have hnidx : j < ns.length := by rwa [hx.length]
+  let n := ns[j]
+  let C := floorCmp ev fl
+  have ha := hD x (List.getElem?_eq_getElem hj) n (List.getElem?_eq_getElem hnidx)
+  have he (hd : x.map.detached = true) : pullSet D E = ∅ := by
+    have hh : ∀ o e, ¬ D o e := by simpa only [hd,ite_true] using ha
+    apply Set.eq_empty_iff_forall_notMem.mpr
+    rintro e ⟨o,_,hd⟩
+    exact hh o e hd
+  cases hrep : out.repeats with
+  | true =>
+    apply pullFlat_repeats hrep hj
+    intro e he'
+    by_cases hdet : x.map.detached = true
+    · rw [he hdet] at he'; exact he'.elim
+    · obtain ⟨R,hb,_,hdu,_⟩ := by simpa only [hdet,ite_false] using ha
+      obtain ⟨⟨p,y⟩,_,hdep⟩ := he'
+      have h := hdu p y e.1 e.2 hdep
+      exact ⟨(hb _ _ h.1).2,h.2.2.1⟩
+  | false =>
+    cases hvoid : out.void with
+    | true => exact pullFlat_void hE.1 hrep hvoid hj
+    | false =>
+      rw [pullFlat_getD_one C ins outSpan yd out hrep hvoid j hj, ofFlat_covers_iff]
+      by_cases hdet : x.map.detached = true
+      · rw [he hdet]
+        have hnone : pullOneFlat C x outSpan yd out (ins.map (·.span)) ((ins.filter (·.span != .free)).length == 1) = NONE := by
+          simp [pullOneFlat,positions,hdet,lagged,NONE,Flat.unread,proven,bind,pure,Id.run]
+        rw [hnone]
+        exact (show (Reads.ofFlat NONE).Covers x.dims n ∅ from covers_none_pull)
+      · obtain ⟨R,hb,hFam,hdu,hdl⟩ := by simpa only [hdet,ite_false] using ha
+        have hkeys : (out.features.map (·.1)).Nodup := by simpa [Flat.repeats] using hrep
+        have hoU : out.unread = false := by cases h : out.unread <;> simp [Flat.void,h] at hvoid ⊢
+        have hxspan := hx.span j hj
+        have hw := hx.wf j hj
+        have hCmp (c : Int) (h : C.atLeast x.span.bound c = true) : c ≤ (n : Int) :=
+          span_cmp hF hxspan.1 hxspan.2 h
+        have hEx (v : Int) (h : x.span.exact = some v) : v = (n : Int) :=
+          span_exact hxspan.1 h
+        have hrot (hr : x.map.features.any (·.kind == "rotate") = true) {p q : Nat}
+            (hp : p < nOut) (hq : 1 ≤ q) (h : R p q) : p ≠ 0 := by
+          obtain ⟨f,hf,hr⟩ := List.any_eq_true.mp hr
+          have he : x.map.rel = .identity := hw.2.2.2 f hf (beq_iff_eq.mp hr)
+          have hh : Rel.Pos .identity ns n nOut R := by
+            by_cases hfree : (x.span == .free) = true
+            · have hh : Broadcast n nOut R := by simpa [he,hfree,beq_iff_eq] using hFam
+              exact Or.inr hh
+            · simpa [he,hfree,beq_iff_eq] using hFam
+          exact rotation_positive_output hh hp hq h
+        refine pullOneFlat_cover (C := C) (x := x) (R := R) (n := n) hE hw hkeys hvoid
+          (Bool.eq_false_iff.mpr hdet) (fun p y q z h => ?_) hdl ?_ hCmp (floor_input_cmp hF hx hj)
+          (fun hr p hp q hrpq hq => hrot hr (p := p) (q := q) hp hq hrpq)
+        · have hh := hdu p y q z h
+          exact ⟨⟨hh.1, hh.2.1⟩, hh.2.2⟩
+        · intro y hy
+          refine positions_ready_dispatch (Bool.eq_false_iff.mpr hdet) hoU (flat_section_positions hE hy) hb
+            hFam hCmp hEx ?_ (fun i h => concat_ready_of_extents hF hx h (flat_section_positions hE hy))
+          intro hf hr hm
+          apply matchingSpans_sound (ev := ev) (R := R) (fun a b h => CExpr.beq_eq a b h) hF hx hj hf hr _ hm
+          simpa only [hf, Bool.false_and, Bool.false_eq_true, ite_false] using hFam
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
