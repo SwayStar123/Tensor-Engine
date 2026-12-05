@@ -12,7 +12,10 @@ private theorem id_mapM_eq_map {α β : Type} (f : α → Id β) (xs : List α) 
 private theorem pullFlat_length (C : Cmp Id) (ins : List Input) (outSpan : Span)
     (yDims : List String) (out : Flat) :
     (pullFlat C ins outSpan yDims out).length = ins.length := by
-  simp [pullFlat, id_mapM_eq_map]
+  unfold pullFlat
+  split
+  · simp [pure]
+  · split <;> simp [pure, id_mapM_eq_map]
 
 theorem pullAt_length (ev : Bool) (fl : Floors) (ins : List Input) (outSpan : Span) (yDims : List String)
     (out : Reads) : (pullAt ev fl ins outSpan yDims out).length = ins.length := by
