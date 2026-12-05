@@ -33,9 +33,10 @@ def test_a_damping_crossing_over_the_ratios_fails_its_stated_premise(monkeypatch
     premise it needs (`UNCROSSED_DAMPING`); where the derivation locates the crossover (`damped_crossings`, which finds
     none here), it is undetermined."""
     real, reached = V.damped_crossings, []
-    monkeypatch.setattr(V, "damped_crossings", lambda d, name, *args: reached.append(name) or real(d, name, *args))
+    monkeypatch.setattr(V, "damped_crossings", lambda *args: reached.append(args) or real(*args))
     row = _row(_updated(_crossing, remainders=frozenset({"W_h1"})), "W_h1")
-    assert reached == ["W_h1"], reached     # the derivation's own crossovers, located for the remainder alone
+    # the update rows locate the derivation's own crossovers for the remainder alone (the damped rows' carry a step)
+    assert [args[1] for args in reached if len(args) == 5] == ["W_h1"], reached
     assert row.measured - row.engine > 0.5 and row.failure(SMALL_SIZES, ERROR_RATE) is not None, row
     assert row.bound.stated is UPPER_ONLY_EPS and {UPPER_ONLY_EPS, UNCROSSED_DAMPING} <= set(row.stated), row
     crossed = _row(_updated(_crossing, remainders=frozenset({"W_h1"}), crossed=("a located crossover",)), "W_h1")

@@ -81,7 +81,7 @@ from .parts import slices_of
 from .sde import Undetermined
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    eps_remainders, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2497,8 +2497,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
-    remainders = frozenset(name for (quantity, name), bound in one_sided.items() if quantity == "param"
-                           and bound.side == UPPER and UPPER_ONLY_EPS in rules[name].assumes)
+    remainders = (frozenset() if executed.first_step is None
+                  else eps_remainders(derived, executed.first_step, param_geometry(derived.graph)))
     checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed, remainders)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
@@ -3006,7 +3006,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
     class_off: dict[tuple[str, str], set[str]] = {}
-    built: dict[float, Built] = {}      # per ratio, the optimizer's eps (`rendered_eps`)
+    built_eps: dict[float, Built] = {}      # per ratio, the optimizer's eps (`rendered_eps`)
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
     run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
@@ -3069,7 +3069,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                             pasts, d, axis, straddled) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
-                    built.setdefault(ratio, _built(groups, traced, scale, eps, opened))
+                    built_eps.setdefault(ratio, _built(groups, traced, scale, eps, opened))
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3270,7 +3270,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           on_branch=_floored(d.graph) - off - unread_divisors,
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
-                          built_eps=MappingProxyType(built), branches=MappingProxyType(branched),
+                          built_eps=MappingProxyType(built_eps), branches=MappingProxyType(branched),
                           premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),
                           pasts=MappingProxyType(pasts), lost=MappingProxyType(lost)),
