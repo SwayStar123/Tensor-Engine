@@ -916,6 +916,92 @@ theorem proven_positions (C : Cmp Id) (least : Option CExpr) {r : Flat} {n : Nat
     simp only [proven, hm, pure]
     exact ⟨hu, hl, he (by simp [hm])⟩
 
+private theorem pullSet_empty {D : Dep} : pullSet D ∅ = ∅ := by
+  ext e
+  simp [pullSet]
+
+private theorem flat_void_empty {r : Flat} {dims : List String} {n : Nat}
+    {E : Set Entry} (hr : r.Upper dims n E) (hv : r.void = true) : E = ∅ := by
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  intro e he
+  obtain ⟨hp, hb⟩ := hr e he
+  simp only [Flat.void, Flat.unread, Bool.or_eq_true, List.any_eq_true] at hv
+  rcases hv with (hm | ⟨dp, hd, hempty⟩) | ⟨dp, hd, hnone⟩
+  · have hm' : r.may = some [] := beq_iff_eq.mp hm
+    obtain ⟨k, hk, _⟩ := hp.2 [] hm'
+    simp at hk
+  · obtain ⟨p, hp, _⟩ := (hb.2 dp hd).1
+    rw [List.isEmpty_iff.mp hempty] at hp
+    simp at hp
+  · obtain ⟨hh, hlo, hhi⟩ := hb.2 dp hd
+    obtain ⟨⟨a, b⟩, hab, ha, hb⟩ := hh
+    have hc := List.all_eq_true.mp hnone (a, b) hab
+    have : a < b ∧ a < 1 ∧ 0 < b :=
+      ⟨lt_of_le_of_lt ha hb, lt_of_le_of_lt ha hhi, lt_of_le_of_lt hlo hb⟩
+    simp [this.1, this.2.1, this.2.2] at hc
+
+/-- The guarded void branch is sound for every input, regardless of its map. -/
+theorem pullFlat_void {C : Cmp Id} {ins : List Input} {outSpan : Span} {yDims : List String}
+    {out : Flat} {E : Set Entry} {nOut : Nat} (hE : out.Upper yDims nOut E)
+    (hn : out.repeats = false) (hv : out.void = true) {j : Nat} (hj : j < ins.length)
+    {dims : List String} {n : Nat} {D : Dep} :
+    (Reads.ofFlat ((pullFlat C ins outSpan yDims out).getD j NONE)).Covers dims n (pullSet D E) := by
+  have he := flat_void_empty hE hv
+  rw [he, pullSet_empty]
+  have hp : Id.run (pullFlat C ins outSpan yDims out) = ins.map fun _ => NONE := by
+    simp only [pullFlat, hn, Bool.false_eq_true, ite_false, hv, ite_true, pure, Id.run]
+  change (Reads.ofFlat ((Id.run (pullFlat C ins outSpan yDims out)).getD j NONE)).Covers dims n ∅
+  rw [hp, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
+  exact covers_none_pull
+
+private theorem span_cmp {ev : Bool} {fl : Floors} {sh : Shape} {s : Span} {n : Nat}
+    (hF : AtLeast fl sh.ρ) (hs : sh.Has s n) (hp : s.Plain) {c : Int}
+    (hc : (floorCmp ev fl).atLeast s.bound c = true) : c ≤ (n : Int) := by
+  have h := floorCmp_atLeast hc hF
+  cases s with
+  | free =>
+    have h' : c ≤ 0 := by
+      simpa [Span.bound, lower, bound, CExpr.inClass, CExpr.valueWith] using h
+    omega
+  | none =>
+    have h' : c ≤ 0 := by
+      simpa [Span.bound, lower, bound, CExpr.inClass, CExpr.valueWith] using h
+    omega
+  | expr e =>
+    exact h.trans (lower_le_extent hp hs)
+
+private theorem span_exact {sh : Shape} {s : Span} {n : Nat} {v : Int}
+    (hs : sh.Has s n) (hv : s.exact = some v) : v = (n : Int) := by
+  cases s with
+  | free => simp [Span.exact] at hv
+  | none => simp [Span.exact] at hv
+  | expr e =>
+    have hn : (n : Int) = sh.E e := hs
+    cases hf : e.free
+    · have hval : e.eval sh.ρ = some v := by
+        cases e <;> simpa only [CExpr.eval, Span.exact, hf, Bool.not_false, ite_true,
+          Bool.false_eq_true, ite_false] using hv
+      exact (sh.agrees _ _ hval).symm.trans hn.symm
+    · simp [Span.exact, hf] at hv
+
+/-- The conservative repeated-key branch records only the entry domain. -/
+theorem pullFlat_repeats {C : Cmp Id} {ins : List Input} {outSpan : Span} {yDims : List String}
+    {out : Flat} (hr : out.repeats = true) {j : Nat} (hj : j < ins.length)
+    {dims : List String} {n : Nat} {E : Set Entry}
+    (hE : ∀ e ∈ E, e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1) :
+    (Reads.ofFlat ((pullFlat C ins outSpan yDims out).getD j NONE)).Covers dims n E := by
+  have hp : Id.run (pullFlat C ins outSpan yDims out) = ins.map fun _ => TOP := by
+    simp only [pullFlat, hr, ite_true, pure, Id.run]
+  change (Reads.ofFlat ((Id.run (pullFlat C ins outSpan yDims out)).getD j NONE)).Covers dims n E
+  rw [hp, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
+  change TOP.Covers dims n E
+  refine ⟨?_, ?_, ?_⟩
+  · intro e he
+    obtain ⟨hn, hd⟩ := hE e he
+    exact ⟨⟨hn, by simp [TOP]⟩, ⟨hd, by simp [TOP]⟩⟩
+  · simp [TOP, Flat.Certain]
+  · simp [TOP]
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
