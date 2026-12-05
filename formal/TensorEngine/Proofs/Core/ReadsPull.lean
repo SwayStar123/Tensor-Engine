@@ -1002,6 +1002,44 @@ theorem pullFlat_repeats {C : Cmp Id} {ins : List Input} {outSpan : Span} {yDims
   · simp [TOP, Flat.Certain]
   · simp [TOP]
 
+/-- For each point of the output box, the positions read there have precisely
+    the upper and lower guarantees of the output flat. -/
+theorem flat_section_positions {out : Flat} {dims : List String} {n : Nat}
+    {E : Set Entry} (h : out.Covers dims n E) {y : String → Rat}
+    (hy : out.InBox dims y) : PosCovers out n {p | ReadAt dims E p y} := by
+  refine ⟨?_, fun p hp => h.2.1 p hp y hy, fun ha hu => h.2.2 ha hu y hy⟩
+  rintro p ⟨z, _, hz⟩
+  exact (h.1 (p, z) hz).1
+
+private theorem agrees_feat {mp : Map} {xDims yDims : List String} {p : Nat}
+    {x x' y : String → Rat} (h : mp.Feat xDims yDims p x y)
+    (hx : ∀ d ∈ yDims, x' d = x d) : mp.Feat xDims yDims p x' y := by
+  have count_mem {d : String} (hc : yDims.count d = 1) : d ∈ yDims := by
+    apply List.count_pos_iff.mp
+    omega
+  constructor
+  · intro f hf
+    have hcounts : xDims.count f.inDim = 1 ∧ yDims.count f.outDim = 1 := by
+      simpa only [Bool.and_eq_true, beq_iff_eq] using (List.mem_filter.mp hf).2
+    have hm := hcounts.2
+    have hh := hx _ (count_mem hm)
+    simpa only [Feature.Links, hh] using h.1 f hf
+  · intro d hd
+    exact (h.2 d hd).trans (hx _ (count_mem hd.2.2.1)).symm
+
+/-- Turn a related position in a fixed output section into an actual
+    input read, using the lower half of the operation's `Allowed` law. -/
+theorem readAt_pull_of_section {mp : Map} {xDims yDims : List String} {D : Dep}
+    {R : Nat → Nat → Prop} {E : Set Entry} {x y : String → Rat} {p q : Nat}
+    (hD : ∀ p x q, R p q → mp.lag ≤ q → ∀ y, (∀ d ∈ xDims, 0 ≤ y d ∧ y d < 1) →
+      mp.Feat xDims yDims p x y → ∃ z, (∀ d ∈ xDims, z d = y d) ∧ D (p, x) (q, z))
+    (hR : R p q) (hlag : mp.lag ≤ q) (hx : ReadAt yDims E p x)
+    (hy : ∀ d ∈ xDims, 0 ≤ y d ∧ y d < 1) (hf : mp.Feat xDims yDims p x y) :
+    ReadAt xDims (pullSet D E) q y := by
+  obtain ⟨xo, he, ho⟩ := hx
+  obtain ⟨z, hz, hd⟩ := hD p xo q hR hlag y hy (agrees_feat hf he)
+  exact ⟨z, hz, (p, xo), ho, hd⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
