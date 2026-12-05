@@ -1179,18 +1179,23 @@ def test_a_doubled_graph_executed_otherwise_fails_every_ray():
 
 
 class _Filled(_BatchPadded):
-    """Causal attention called as ``form`` over keys hidden by ``fill``: SDPA's mask, a masked_fill, or
-    nn.MultiheadAttention's additive mask."""
+    """Causal attention called as ``form`` over keys hidden by ``fill``: an SDPA or nn.MultiheadAttention mask
+    (boolean, or additive with the fill), or a masked_fill of the scores with the fill."""
     def __init__(self, width, form, fill):
         super().__init__(width, False)
         self.form = form
-        self.mha = torch.nn.MultiheadAttention(width, 1, bias=False, batch_first=True)
         hidden = torch.ones(16, 16, dtype=torch.bool).triu(1)
-        value = {"lowest": torch.finfo(torch.float32).min, "-inf": -math.inf}.get(fill)
-        self.register_buffer("hidden", hidden)
-        flags = hidden if form == "mha" else ~hidden     # a boolean MHA mask marks hidden keys, SDPA's visible ones
-        self.register_buffer("mask", flags if value is None else torch.zeros(16, 16).masked_fill(hidden, value))
-        self.fill = -math.inf if value is None else value
+        value = {"lowest": torch.finfo(torch.float32).min, "-inf": -math.inf, "bool": None}[fill]
+        if form == "masked_fill":
+            assert value is not None, "a masked_fill hides keys with a value"
+            self.register_buffer("hidden", hidden)
+            self.fill = value
+        else:
+            flags = hidden if form == "mha" else ~hidden     # a boolean MHA mask marks hidden keys, SDPA's visible
+            self.register_buffer("mask", flags if value is None else torch.zeros(16, 16).masked_fill(hidden, value))
+        if form == "mha":
+            del self.qkv
+            self.mha = torch.nn.MultiheadAttention(width, 1, bias=False, batch_first=True)
 
     def forward(self, idx):
         x = self.embed(idx)
@@ -1203,7 +1208,8 @@ class _Filled(_BatchPadded):
 
 
 @pytest.mark.parametrize("form, fill", [("sdpa", "lowest"), ("masked_fill", "lowest"), ("mha", "lowest"),
-                                        ("sdpa", "-inf"), ("masked_fill", "-inf"), ("sdpa", "bool")])
+                                        ("sdpa", "-inf"), ("masked_fill", "-inf"), ("mha", "-inf"), ("sdpa", "bool"),
+                                        ("mha", "bool")])
 def test_a_finite_fill_states_the_scores_stay_below_it(form, fill):
     """A causal mask hiding keys with the dtype's lowest value states `FINITE_FILL` on its row counts: an fp16 score
     of 131072 added to the fill in fp32 would beat a visible key. -inf and boolean masks state no such bound."""
@@ -1234,9 +1240,12 @@ def test_a_zero_rate_ray_respects_a_failed_certificate():
 @pytest.mark.parametrize("form", ["sdpa", "masked_fill"])
 def test_the_mask_snapshots_are_released_once_certified(form):
     """A trace keeps no call-time copy of a mask on the probe graphs it retains: a shared mask copied at every
-    attention node would otherwise stay held for the trace's lifetime."""
-    from tensor_engine.frontend import trace
-    traced = trace(lambda width: _Filled(width, form, "bool"), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+    attention node would otherwise stay held for the trace's lifetime. Recording a kept graph again does take one."""
+    from tensor_engine.frontend import _Recorder, trace
+    fill = "bool" if form == "sdpa" else "-inf"
+    traced = trace(lambda width: _Filled(width, form, fill), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
                    {"idx": "BT"}, check=False)
-    held = [node.name for gm in traced.forward.probes.gms for node in gm.graph.nodes if "executed_mask" in node.meta]
-    assert held == []
+    gms = traced.forward.probes.gms
+    assert [node.name for gm in gms for node in gm.graph.nodes if "executed_mask" in node.meta] == []
+    _Recorder(gms[0]).run(*traced.forward.example(traced.forward.probes.models[0]))
+    assert any("executed_mask" in node.meta for node in gms[0].graph.nodes)

@@ -621,6 +621,15 @@ def _rows_traced_along(axes: frozenset):
     return check_rows(graph)
 
 
+def _rows_failed(failure: str | None):
+    """`check_rows` on square causal attention (`_shaped`) traced along seq whose certificate failed on ``failure``
+    (`Graph.extent_failure`)."""
+    graph = _shaped(Mono.of(seq=1))
+    graph.extent_scopes = {"seq": frozenset()}
+    graph.extent_failure = failure
+    return check_rows(graph)
+
+
 def _stated_over(count):
     """A linear use's input, read under an assumption about a sum over ``count``."""
     g = Graph()
@@ -663,11 +672,13 @@ PRIMITIVE_CHECKS = {
         for fact in ("causal_sink_rows", "causal_sink_noise", "causal_sink_mean")),
     # fixed queries over shrinking keys: the build's count ONE becomes the keys' t^-1 on the ray (clean: over growing
     # keys, the count ONE on both); two queries recorded
-    # after a build over T of them; extents traced along another axis than the sequence's
+    # after a build over T of them; extents traced along another axis than the sequence's; a failed certificate
     "tensor_engine.primitives.softmax:check_rows": (
         Plant(lambda: _rows_on_ray(Fraction(-1)), lambda: _rows_on_ray(Fraction(1)), raises=DerivationError),
         Plant(lambda: _rows_recorded((2, ONE)), lambda: _rows_recorded((4, Mono.of(seq=1))), raises=DerivationError),
         Plant(lambda: _rows_traced_along(frozenset({"width"})), lambda: _rows_traced_along(frozenset({"seq"})),
+              raises=DerivationError),
+        Plant(lambda: _rows_failed("the graph executed at twice the batch differs"), lambda: _rows_failed(None),
               raises=DerivationError)),
     # extents neither derived nor declared; a declaration other than the executed queries
     "tensor_engine.primitives.softmax:executed_pairs": (

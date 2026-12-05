@@ -1667,7 +1667,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         builder.causal_calls, builder.g, list(zip(gms, models, records)), axes,
         {a: (*deeper_records[a], deeper[a][1]) for a in deeper_records}, outside, run, declared,
         lambda: _batch_doubled(models[0], examples[0], gms[0], layouts, use_export))
-    for gm in (*gms, *(held[0] for held in deeper_records.values())):
+    for gm in gms:     # the probe graphs the trace keeps; the deeper builds' go with it
         for node in gm.graph.nodes:
             node.meta.pop("executed_mask", None)        # certified: release the masks' call-time copies
     builder.result.build_with_keywords = build_with_keywords

@@ -261,6 +261,11 @@ UNEXERCISED_BRANCHES = {
         "only a trace declares an extent its graph does not derive (`softmax.executed_pairs`), and the differential's "
         "graphs derive theirs; the arm names a premise Lean does not state (`semantics.premises`), and "
         "`test_causal_rows` takes it",
+    **dict.fromkeys((("tensor_engine/primitives/softmax.py", "scope_stated", "ifexp", *arm) for arm in
+                     (('kind == "calls"', "true"), ('kind == "calls"', "false"), ("declared", "true"))),
+                    "only a trace records the extent scopes a causal count rests on (`Graph.extent_scopes`), and the "
+                    "differential's graphs carry none; the arms name premises Lean does not state "
+                    "(`semantics.premises`), and `test_causal_rows` takes them"),
     ("tensor_engine/primitives/softmax.py", "declared_stated", "ifexp", 'attrs.get("finite_fill")', "true"):
         "only a trace marks a mask hiding keys with a finite fill (`frontend._Builder.finite_fills`); the arm names a "
         "premise Lean does not state (`semantics.premises`), and `test_causal_rows` takes it",

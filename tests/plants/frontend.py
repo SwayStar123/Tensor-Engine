@@ -460,11 +460,11 @@ PLANTS = {
     "tensor_engine.frontend:_check_stack_connections": tuple(
         Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
         for how in RETURNS if how != "sequential"),
-    # an input the graph does not take; no batch axis to double; a graph that branches on the batch
+    # an input the graph does not take; no batch axis to double (a graph that branches on the batch fails the
+    # certificate instead: `softmax.check_rows`)
     "tensor_engine.frontend:_batch_doubled": (
         Plant(fault=lambda: _doubled(8, extra=(torch.zeros(1),)), clean=lambda: _doubled(8), raises=FrontendError),
-        Plant(fault=lambda: _doubled(8, "TT"), clean=lambda: _doubled(8), raises=FrontendError),
-        Plant(fault=lambda: _doubled(2), clean=lambda: _doubled(8), raises=FrontendError)),
+        Plant(fault=lambda: _doubled(8, "TT"), clean=lambda: _doubled(8), raises=FrontendError)),
     # each connection fault (raised in it); a later block of as many nodes in another order, on canonical graphs
     "tensor_engine.frontend:_stack_twins": (
         *(Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
