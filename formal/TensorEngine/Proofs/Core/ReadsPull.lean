@@ -1622,6 +1622,70 @@ theorem features_upper {mp : Map} {out r : Flat} {xd yd : List String} {x y : St
   · obtain ⟨hd, hs⟩ := List.mem_filter.mp hd
     simpa only [hf.2 _ (isShared_spec.mp hs)] using hx.2 dp hd
 
+private theorem nodup_key_unique {α β : Type} {key : α → β} {l : List α}
+    (hn : (l.map key).Nodup) {a b : α} (ha : a ∈ l) (hb : b ∈ l) (he : key a = key b) :
+    a = b := by
+  induction l with
+  | nil => simp at ha
+  | cons c cs ih =>
+    obtain ⟨hnot, hnd⟩ := List.nodup_cons.mp hn
+    rcases List.mem_cons.mp ha with hac | hat
+    · subst a
+      rcases List.mem_cons.mp hb with hbc | hbt
+      · exact hbc.symm
+      · exact (hnot (List.mem_map.mpr ⟨b, hbt, he.symm⟩)).elim
+    · rcases List.mem_cons.mp hb with hbc | hbt
+      · subst b
+        exact (hnot (List.mem_map.mpr ⟨a, hat, he⟩)).elim
+      · exact ih hnd hat hbt
+
+private theorem shared_coordinate {mp : Map} {out r : Flat} {xd yd : List String} {y : String → Rat}
+    (hn : r.features = features mp out xd yd)
+    (hy : r.InBox xd y) {d : String} (hs : mp.Shared xd yd d) :
+    inParts (outFeatureParts out d) (y d) := by
+  have hunit := hy.1 d (dim_of_count hs.2.1)
+  rw [outFeatureParts, clip_parts_iff]
+  cases h : (featDict out.features).lookup d with
+  | none => exact ⟨⟨(0, 1), List.mem_cons_self, hunit⟩, hunit⟩
+  | some ps =>
+    have hp : (d, ps) ∈ features mp out xd yd := by
+      rw [features_form]
+      exact List.mem_append_right _ (List.mem_filter.mpr ⟨lookup_featDict_mem h, isShared_spec.mpr hs⟩)
+    exact hy.2 (d, ps) (hn ▸ hp)
+
+/-- If output coordinates are not both passed and consumed by a feature,
+    a point in the feature box has a single compatible output point. This
+    point works at every position in the effective rotation mode. -/
+theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : String → Rat}
+    (hn : r.features = features mp out xd yd) (hw : mp.WF)
+    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
+    (hc : ∀ f ∈ mp.active xd yd, ¬ mp.Shared xd yd f.outDim)
+    (hy : r.InBox xd y) :
+    ∃ x, out.InBox yd x ∧ ∀ p : Nat, (rotatedMay out = true → p ≠ 0) → mp.Feat xd yd p x y := by
+  classical
+  have one (d : String) : ∃ v, inParts (outFeatureParts out d) v ∧
+      (∀ f ∈ mp.active xd yd, f.outDim = d → mapsFeature f (rotatedMay out) v (y f.inDim)) ∧
+      (mp.Shared xd yd d → v = y d) := by
+    by_cases h : ∃ f ∈ mp.active xd yd, f.outDim = d
+    · obtain ⟨f, hf, rfl⟩ := h
+      have ⟨hm, _, _⟩ := active_counts hf
+      have hp := hy.2 _ (hn ▸ active_projected (out := out) hf)
+      have hΔ := (hw.1 f hm).2.1
+      obtain ⟨x, hbox, hlink⟩ := (projectedParts_iff hΔ hp.2.1 hp.2.2 merged_positive).mp hp.1
+      refine ⟨x, hbox, ?_, fun h => (hc f hf h).elim⟩
+      intro g hg he
+      have hf' : g = f := nodup_key_unique hw.2.2.1 (active_counts hg).1 hm he
+      simpa only [hf'] using hlink
+    · by_cases hs : mp.Shared xd yd d
+      · exact ⟨y d, shared_coordinate hn hy hs, fun f hf he => (h ⟨f, hf, he⟩).elim, fun _ => rfl⟩
+      · obtain ⟨x, hx⟩ := outFeatureParts_exists hv d
+        exact ⟨x, hx, fun f hf he => (h ⟨f, hf, he⟩).elim, fun h => (hs h).elim⟩
+  let x (d : String) := Classical.choose (one d)
+  have hx (d : String) := Classical.choose_spec (one d)
+  refine ⟨x, box_of_outFeatureParts hkeys (fun d => (hx d).1), ?_⟩
+  intro p hp
+  exact ⟨fun f hf => links_mapsFeature ((hx f.outDim).2.1 f hf rfl) hp, fun d hd => ((hx d).2.2 hd).symm⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
