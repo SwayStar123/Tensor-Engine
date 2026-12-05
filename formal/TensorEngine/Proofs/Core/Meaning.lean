@@ -74,7 +74,9 @@ theorem exceeds_of_le_false (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g
 /-- `le f g = false`: no function at least `f` is at most `g` (the engine's refutation of a bound). -/
 theorem not_atMost_of_le_false (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A)
     (hφ : AtLeast A φ f) : ¬ AtMost A φ g := by
-  sorry
+  intro hupper
+  obtain ⟨r, hr, hnot⟩ := exceeds_of_le_false h hA
+  exact hnot ((hφ r hr).trans (hupper r hr))
 
 /-- A sum is at most the max of its terms' scales. -/
 theorem AtMost.add (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
@@ -89,7 +91,19 @@ theorem AtLeast.add (hf : f.wf = true) (hg : g.wf = true)
     (hφ0 : ∀ r : String → ℝ, (∀ a, 0 ≤ r a) → ∀ᶠ t in atTop, 0 ≤ along r φ t)
     (hψ0 : ∀ r : String → ℝ, (∀ a, 0 ≤ r a) → ∀ᶠ t in atTop, 0 ≤ along r ψ t)
     (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) : AtLeast A (φ + ψ) (Scale.max f g) := by
-  sorry
+  intro r hr
+  rw [sval_max hf hg]
+  have hleft : along r φ =O[atTop] along r (φ + ψ) := by
+    apply IsBigO.of_norm_eventuallyLE
+    filter_upwards [hφ0 r hr, hψ0 r hr] with t htφ htψ
+    rw [Real.norm_of_nonneg htφ]
+    exact le_add_of_nonneg_right htψ
+  have hright : along r ψ =O[atTop] along r (φ + ψ) := by
+    apply IsBigO.of_norm_eventuallyLE
+    filter_upwards [hφ0 r hr, hψ0 r hr] with t htφ htψ
+    rw [Real.norm_of_nonneg htψ]
+    exact le_add_of_nonneg_left htφ
+  exact (rpow_max_isBigO_add _ _).trans (((hφ r hr).trans hleft).add ((hψ r hr).trans hright))
 
 /-- A product is at most the sum of its factors' scales. -/
 theorem AtMost.mul (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
