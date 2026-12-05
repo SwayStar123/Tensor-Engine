@@ -40,8 +40,8 @@ def CExpr.eval (ρ : String → Int) (e : CExpr) : Option Int :=
   if !e.free then e.exact else
   match e with
   | .leaf i => some (ρ i)
-  | .add as => (as.attach.mapM fun ⟨a, _⟩ => a.eval ρ).map List.sum
-  | .mul as => (as.attach.mapM fun ⟨a, _⟩ => a.eval ρ).map (·.foldl (· * ·) 1)
+  | .add as => (as.mapM (CExpr.eval ρ)).map List.sum
+  | .mul as => (as.mapM (CExpr.eval ρ)).map (·.foldl (· * ·) 1)
   | .floordiv a b => match a.eval ρ, b.eval ρ with
       | some x, some y => some (Int.fdiv x y) | _, _ => none
   | .slice s a b c => (s.eval ρ).map (sliceLen · a b c)
