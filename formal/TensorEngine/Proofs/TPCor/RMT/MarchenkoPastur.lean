@@ -317,8 +317,8 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
   have hall := ae_all_iff.mpr hcond
   have hAS : ∀ᵐ w ∂P.prod Q, Tendsto (fun n => normalizedTrace (A n w.1)) atTop
       (𝓝 (wishartLimit ρ k)) := by
-    filter_upwards [modes.conditionalAS f ⟨1, 1, hf⟩ (P.prod Q) W hW (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›))
-      (fun _ => measurable_fst.comap_le),
+    filter_upwards [modes.conditionalAS f ⟨1, 1, hf⟩ (P.prod Q) W hW
+      (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›)) (fun _ => measurable_fst.comap_le),
       hall] with w hlim he
     exact hlim.congr he
   rw [ASLimit, ae_iff]

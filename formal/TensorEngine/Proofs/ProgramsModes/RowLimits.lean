@@ -103,8 +103,8 @@ theorem singleMean_of_exchangeable (hT : TestClass T) (h : D.SymmetricRows T) (h
 
 /-- The collision estimate transfers products of empirical means to distinct rows (TP3 [X:118-142]). -/
 theorem sampleLimit_products (hT : TestClass T) (hw : Tendsto width atTop atTop) (h : D.SymmetricRows T)
-    (hm : D.PowerMeans T) {r : ℕ} (G : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ) (hG : G ∈ prodTests r d) :
-    D.SampleLimit G := by
+    (hm : D.PowerMeans T) {r : ℕ} (G : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ)
+    (hG : G ∈ prodTests r d) : D.SampleLimit G := by
   classical
   obtain ⟨f, hf, hb, hGf⟩ := hG
   choose L p hpl using hf
@@ -228,7 +228,8 @@ theorem tight_selected_rows (hT : TestClass T) (h : D.SymmetricRows T) (hmean : 
           rw [max_eq_right ((min_le_left _ _).trans (by linarith))]))
     rw [integral_zero] at h0
     exact h0
-  have hup : Tendsto (fun R : ℝ => (r : ℝ≥0∞) * ENNReal.ofReal (D.expectation (cutoff R) + R⁻¹)) atTop (𝓝 0) := by
+  have hup :
+      Tendsto (fun R : ℝ => (r : ℝ≥0∞) * ENNReal.ofReal (D.expectation (cutoff R) + R⁻¹)) atTop (𝓝 0) := by
     have hz := ENNReal.tendsto_ofReal ((hlim.add tendsto_inv_atTop_zero).trans (by rw [add_zero]))
     simpa only [ENNReal.ofReal_zero, mul_zero] using
       ENNReal.Tendsto.const_mul hz (Or.inr (ENNReal.natCast_ne_top r))

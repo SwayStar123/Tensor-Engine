@@ -8,7 +8,8 @@ namespace TensorEngine.ProgramsModes
 
 open Programs
 
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
 
 /-- The executed rows are exchangeable for Borel nonlinearities. -/
 theorem gvarsT_exchangeable (hφ : ∀ k, Measurable (φ k)) (n K : ℕ) :

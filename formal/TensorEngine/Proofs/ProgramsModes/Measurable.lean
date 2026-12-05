@@ -73,7 +73,7 @@ theorem centred_moments_le (hrow : ∀ m, Measurable (D.row m)) {f : (Fin d → 
         integral_const, probReal_univ, one_smul]
     _ ≤ _ := by gcongr
 
-/-- Borel tests dominated by B(1 + ‖u‖)^p with `PolyRowMoments p` have every mode once their averages have the rate. -/
+/-- Borel tests below B(1 + ‖u‖)^p with `PolyRowMoments p` have every mode once their averages have the rate. -/
 theorem modes_of_polyRowMoments (hT : TestClass T) (hw : Tendsto width atTop atTop)
     (hrow : ∀ m, Measurable (D.row m)) (hlim : Measurable D.limitRow)
     (hex : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m)))
@@ -96,7 +96,8 @@ end RowModel
 
 open Programs
 
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
   (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, Programs.Measurable.PolyBounded (φ k)) (K : ℕ)
 
 include hφ in
@@ -113,8 +114,7 @@ theorem measurable_modes_of_moments.{u} {T : Set ((Fin K → ℝ) → ℝ)} (hT 
   exact Programs.Measurable.netsor_measurable_master_rate hφm hφ (hT.measurable f hf) ⟨B, p, hb⟩ hε
 
 include hφ in
-/-- **TP3 [X:11-32], [X:89-96], [X:103-116] for every bounded Borel test**, with Borel polynomially bounded
-    nonlinearities and the limit law μ_K: the full row modes, so single-row laws converge setwise. -/
+/-- **TP3 [X:11-32], [X:89-96], [X:103-116]**: Borel poly-bounded φ, every bounded Borel test has all modes. -/
 theorem netsor_measurable_modes.{u} :
     RowModel.Modes.{u} (measurableRowModel mat tr σ hφm K) {f | Measurable f ∧ ∃ C, ∀ x, |f x| ≤ C} := by
   refine measurable_modes_of_moments mat tr σ hφm hφ K ⟨fun f hf => hf.1, fun f ⟨_, _, hf⟩ hb =>
