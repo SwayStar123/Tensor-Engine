@@ -74,6 +74,19 @@ def test_malformed_requests_are_refused():
 
 
 @needs_core
+def test_count_expressions_outside_the_class_reach_the_core():
+    """A spatial pool's extent holds a bool (``ceil_mode``) and a slice its bounds by position: each is an expression
+    the core reads (no lower bound proven outside the class), and slices differing only in which bound they set
+    differ."""
+    seq = ("input", "x", 1)
+    pool = ("pool", seq, 2, 2, 0, 1, False)
+    assert index_maps._at_least(pool, 1) is False
+    assert index_maps._at_least(("mul", True, seq), 1) is True       # a bool constant in the class
+    e = index_maps._Encoder()
+    starts, stops = e.expr(("slice", seq, seq, None, None)), e.expr(("slice", seq, None, seq, None))
+    assert starts != stops and "False" not in e.expr(pool)
+
+@needs_core
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
     core.clear_cache()

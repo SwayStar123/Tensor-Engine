@@ -84,9 +84,9 @@ def install(py: types.ModuleType) -> None:
         return theirs
 
     def checked_join(a, b):
-        theirs = timed("python join", join_python, a, b)
-        _same("join", timed("core join", join, a, b), theirs, f"join {a} {b}")
-        return theirs
+        ours = timed("core join", join, a, b)
+        _same("join", ours, timed("python join", join_python, a, b), f"join {a} {b}")
+        return ours
 
     def checked_at_least(extent, c):
         ours = timed("core comparison", at_least, extent, c)
@@ -128,7 +128,7 @@ def corpus(models: list[str]) -> None:
         start = perf_counter()
         try:
             _derive(model)
-        except Exception as e:      # a model the pinned packages cannot build here: listed, not compared
+        except ModuleNotFoundError as e:    # a corpus package not installed here: listed, not compared
             calls["skipped"] += 1
             examples.setdefault("skipped", []).append(f"{model}: {type(e).__name__}: {str(e)[:200]}")
         seconds[f"derive {model}"] += perf_counter() - start
