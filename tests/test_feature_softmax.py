@@ -1,7 +1,6 @@
 """A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
 with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
-import itertools
 import math
 from dataclasses import replace
 from fractions import Fraction as F
@@ -17,10 +16,8 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
-                                                     joint_growth, joint_ray, sharpness_bracket,
-                                                     sharpness_deviation, sharpness_factors)
+                                                     joint_growth, joint_ray, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
-from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
@@ -115,8 +112,8 @@ COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
 # quantity, and the stated deviation's, which must lie beyond it. 12 seeds give every check k se within them
 LAW_SIZES, DEVIATION_SIZES = 0.1, 0.3
 RAW_SEEDS = 12
-ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`): the "
-                   "selected weights' slope is above the engine's")
+ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`, "
+                   "docs/research/feature_softmax_joint_growth.md): the selected weights' slope is above the engine's")
 
 
 @pytest.fixture(scope="module")
@@ -161,10 +158,9 @@ def _predicted(sigma: float) -> dict[str, float]:
     (("grad", "gate"), "values"), (("grad", "glu"), "values"),
     (("grad", "W_router"), "logits")], ids=str)
 def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law):
-    """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
-    the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
-    quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
-    RMS, not the engine's exponent."""
+    """A stated deviation, not a tolerance (`ORDER_STATISTIC`; the conformance case's expected entries cite this
+    test): read without renormalising, each quantity carrying the selected weights follows its slope under the stated
+    Gaussian logit law at the measured logit RMS, not the engine's exponent."""
     checks, sigma, _ = raw_router
     check = checks[quantity]
     assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []
@@ -319,7 +315,7 @@ STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
 def _stacked_rows(optimizer):
     """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts
     at the conformance case's settings, but the ones left undetermined, against their derived exponents: the first's
-    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived upper bound, the second's is its derived
+    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived exponent, the second's is its derived
     upper bound, closed above."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
@@ -347,12 +343,13 @@ def _closed_above(check) -> bool:
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
     """The second router reads the first block's route (k of the members), experts and softmax over the growing
     members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
-    routers passes the gate against its derived exponent. Each router's change rests on an unattained claim (an upper
-    bound); the first's is gated on the case's deviation above it (measured above the bound: `WEIGHTS_CHANGE`)."""
+    routers passes the gate against its derived exponent. The first's change is two-sided (the block softmax's
+    derivative under `SPREAD_MEMBERS`), gated on the case's deviation above it (`WEIGHTS_CHANGE`); the second's rests
+    on an unattained part (an upper bound)."""
     rows = {(c.quantity, c.name): c for c in _stacked_rows(optimizer)}
     assert set(rows) == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
     first, second = rows["delta", "scores"], rows.get(("delta", "scores1"))
-    assert first.bound.side == UPPER and first.expected.side == first.side == LOWER, first
+    assert first.bound is None and first.expected.side == first.side == LOWER, first
     assert second is None or second.bound.side == second.side == UPPER and second.expected is None, second
     assert gate(list(rows.values()), FeatureSoftmax().conformance_case().allowance) == ([], [])
 
@@ -577,7 +574,8 @@ def joint_router() -> Graph:
     return g
 
 
-JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
+# (optimizer, axis) -> None: the weights' change row
+JOINT_ROUTER_MISSES = {**listed("feature softmax joint ray"), **listed("feature softmax sharp change")}
 JOINT_RAY_SEEDS = 24
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
@@ -604,8 +602,9 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass; the change is gated alone, a listed miss
-    xfailing strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    (0). The forward, with its derived sharpness offset attached, must pass; the change (two-sided under
+    `SPREAD_MEMBERS`) is gated alone against its exponent, nothing opening it, a listed miss xfailing strictly. The
+    ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
@@ -615,7 +614,8 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
     assert gate([forward], SMALL_SIZES) == ([], []), forward
     failing, unresolved = gate([change], SMALL_SIZES)
     assert unresolved == []
-    if (optimizer.name, axis) in JOINT_RAY_MISSES:
+    assert change.side is None and change.expected is None, change
+    if (optimizer.name, axis) in JOINT_ROUTER_MISSES:
         expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
     assert failing == []
 
@@ -624,15 +624,16 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
 def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
-    offset is -0.22. Over (16, 32, 64) both rows conform to their exponents, the forward with its derived offset
-    attached, and an exponent 1/2 off fires on either toward a row's closed side (the change is an upper bound)."""
+    offset is -0.22 (the change's moves too, not derived: a listed miss). Over (16, 32, 64) both rows conform to their
+    exponents, the forward with its derived offset attached, the change two-sided, and an exponent 1/2 off fires on
+    either way."""
     near = _joint_router_rows(optimizer, "width", (1, 2, 4))
     assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
     far = _joint_router_rows(optimizer, "width", (16, 32, 64))
     rows = [far["forward", "p"], far["delta", "p"]]
     assert rows[0].expected is not None and rows[0].expected.derived, rows
     assert gate(rows, SMALL_SIZES) == ([], []), rows
-    assert rows[1].side == UPPER, rows
+    assert rows[1].side is None and rows[1].bound is None, rows
     for c in rows:
         for shift in (0.5, -0.5) if c.side is None else (-0.5,) if c.side == UPPER else (0.5,):
             assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
@@ -663,64 +664,6 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
     zero.loss(zero.linear(zero.feature_softmax(logits, m, "p"), zero.dim("vocab"), "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="uncorrelated at init"):
         sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
-
-
-def test_sharpness_brackets_extrema_are_its_boxs_corner_slopes():
-    """`sharpness_bracket` equals the least and greatest least-squares slopes over every corner of its box (each size's
-    log factor at either reading), here over a width run and a members run; one member, sizes or RMS not one per ratio,
-    non-finite ratios or RMS and repeated ratios are refused."""
-    for sizes, rms in (([32] * 3, [1.0, 0.71, 0.5]), ([8, 16, 32], [1.0] * 3)):
-        ratios = (1, 2, 4)
-        ends = np.log([sharpness_factors(n, r) for n, r in zip(sizes, rms)])
-        slopes = [np.polyfit(np.log(ratios), [ends[k, pick] for k, pick in enumerate(corner)], 1)[0]
-                  for corner in itertools.product((0, 1), repeat=3)]
-        assert sharpness_bracket(sizes, rms, ratios) == pytest.approx((min(slopes), max(slopes)), abs=1e-12)
-    for args, why in ((([1] * 3, [1.0] * 3, (1, 2, 4)), "one member"), (([2] * 2, [1.0] * 3, (1, 2, 4)), "per "),
-                      (([2] * 3, [1.0] * 3, (1, 2, math.inf)), "per "),
-                      (([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4)), "per "),
-                      (([2] * 3, [1.0] * 3, (1, 1, 1)), "distinct")):
-        with pytest.raises(DerivationError, match=why):
-            sharpness_bracket(*args)
-
-
-def test_sharpness_bracket_holds_any_share_under_its_model():
-    """Under the bracket's own model (ds = a + b, a i.i.d., b = p u, cross terms vanishing in |ds|^2 and |J_p ds|^2)
-    the factor is sqrt((1 - w) F_iid^2 + w F_carried^2), w b's energy share: for any shares per size its slope lies in
-    the bracket, the all-one-reading shares at its ends."""
-    sizes, rms, ratios = [32] * 3, [r ** -0.5 for r in (1, 2, 4)], (1, 2, 4)
-    low, high = sharpness_bracket(sizes, rms, ratios)
-    ends = np.array([sharpness_factors(n, r) for n, r in zip(sizes, rms)]) ** 2
-    shares = np.random.default_rng(3).random((256, 3))
-    slopes = [np.polyfit(np.log(ratios), 0.5 * np.log((1 - w) * ends[:, 0] + w * ends[:, 1]), 1)[0] for w in shares]
-    assert low <= min(slopes) and max(slopes) <= high, (low, high, min(slopes), max(slopes))
-    weights = np.log(ratios) - np.mean(np.log(ratios))
-    attained = [np.polyfit(np.log(ratios), 0.5 * np.log((1 - w) * ends[:, 0] + w * ends[:, 1]), 1)[0]
-                for w in ((weights < 0).astype(float), (weights > 0).astype(float))]
-    assert attained == pytest.approx([low, high], abs=1e-12)
-
-
-@pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0)])
-def test_sharpness_factors_match_the_softmax_change_drawn_directly(n, rms):
-    """`sharpness_factors` against dp = p (ds - <p, ds>) drawn under each reading's law (ds i.i.d., ds = p u) on its
-    own quadrature's weights: the contrast N^2 |dp|^2 - F^2 |ds|^2 has mean 0, gated by the band of its per-row
-    residuals about each row's expectation given the weights (only the drawn ds varies)."""
-    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    p = softmax_draws(n, rms)
-    u = np.random.default_rng(7).standard_normal(p.shape)
-    p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
-    given = ((n * n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p), np.full(len(p), float(n))),
-             (n * n * (p4 - 2 * (p ** 5).sum(1) + p2 * p4), p2))       # E[N^2 |dp|^2 | p], E[|ds|^2 | p]
-    for ds, factor, (num, den) in zip((u, p * u), sharpness_factors(n, rms), given):
-        dp = p * (ds - (p * ds).sum(1, keepdims=True))
-        residual = (n * n * (dp ** 2).sum(1) - num) - factor ** 2 * ((ds ** 2).sum(1) - den)
-        contrast = n * n * (dp ** 2).sum(1) - factor ** 2 * (ds ** 2).sum(1)
-        assert abs(contrast.mean()) <= bands.mean(residual, tests=2), (contrast.mean(), residual.std())
-
-
-def test_sharpness_factors_tend_to_one_slot_each_as_the_logits_vanish():
-    """At vanishing logits every weight is 1/N: both change readings are sqrt(1 - 1/N)."""
-    for n in (4, 32):
-        assert sharpness_factors(n, 1e-6) == pytest.approx([math.sqrt(1 - 1 / n)] * 2, rel=1e-6)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

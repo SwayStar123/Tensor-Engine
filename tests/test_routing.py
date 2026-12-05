@@ -50,7 +50,7 @@ from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
-from tensor_engine.assumptions import attained_change_uncancelled
+from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -636,7 +636,11 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
-    assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
+    # the shared expert is not routed, yet reads rows resting on the route's premises and the routed members' change
+    # (by dependency, `solve._premises_by_rule`: todo O32)
+    shared = set(rules_by_param["W_shared_up"].assumes)
+    assert "support_over" not in _op_of(block, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
+    assert (ROUTED_SIGN_COHERENCE in shared) == (positions != Mono())
 
 
 @pytest.mark.parametrize("growing", [False, True], ids=["fixed_experts", "growing_experts"])
@@ -1716,7 +1720,7 @@ def _stacked_moe(squashed: bool = False) -> Graph:
 
 
 SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")       # silu's change: its Lipschitz bound
-ROUTER_GRADIENT = ("feature_softmax", "backward", "block_softmax_derivative", 0, "in0: g")  # a sharp softmax kills it
+ROUTER_GRADIENT = ("feature_softmax", "backward", "block_softmax_derivative", 0, "in0: g")
 
 
 def _exempt(monkeypatch, *keys):
@@ -1726,57 +1730,76 @@ def _exempt(monkeypatch, *keys):
         monkeypatch.setitem(positivity.ATTAINS, key, "exact")
 
 
+def _routers_attained(d) -> None:
+    """The routers' gradients pass the feature softmax's derivative, attained under its stated spread (conditional)."""
+    assert attainment.attains_table()[ROUTER_GRADIENT] == (
+        "conditional", f"block_softmax_derivative given {SPREAD_MEMBERS_DERIVATIVE.name}")
+    assert SPREAD_MEMBERS_DERIVATIVE in d.stated and not {"router0", "router1"} & d.unattained_grads[0]
+
+
 def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
     """The first route's flip term is only an upper bound (`route margin`), so the changes downstream of it are partly
     unattained; their attained part still reaches the second block: the reshape of its expert map keeps the map's
-    attained update, so its silu read is nondegenerate. The second route's own change has no attained part here: its
-    experts' silu change is a Lipschitz bound (`SILU_CHANGE`) and its router's gradient an upper bound
-    (`ROUTER_GRADIENT`), whose read then rests on its init alone and conflicts with stability; with those rows
-    attained, that change keeps its attained part and nothing conflicts. The first router's change keeps the
-    witnessed part of its typed split (its map on the embedding's attained change), so its read is met uncancelled."""
+    attained update, so its silu read is nondegenerate. Each route's own change keeps the part its router's attained
+    update (`ROUTER_GRADIENT`) moves its init-scale experts by, its forward scale, below its whole change, whose rest
+    is its experts' silu change, a Lipschitz bound (`SILU_CHANGE`); with that row attained, the whole change is. The
+    first router's change keeps the witnessed part of its typed split (its map on the embedding's attained change), so
+    its read is met uncancelled."""
     d = derive_for(_stacked_moe(), ADAM)
     assert "route margin" in {s.name for s in d.stated}
-    assert d.attained_delta.get("routed1") is None
-    assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
-    (read,) = [r for r in d.reads if r.tensor == "view1"]
-    assert read.attained_scale(d) == Mono()
-    assert {"router0", "router1"} <= d.unattained_grads[0]
-    conflicts = {item.why for c in d.desiderata_conflicts.values() for item in c.conflict.desiderata}
-    assert "router1 is Theta(1) in training (read by scores1)" in conflicts
-    assert "router0 is Theta(1) in training (read by scores0)" not in conflicts
-    assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
-    _exempt(monkeypatch, SILU_CHANGE, ROUTER_GRADIENT)
-    d = derive_for(_stacked_moe(), ADAM)
-    # the second route's own change, partly unattained below the first flip, keeps its attained part (master: none)
-    assert d.attained_delta["routed1"] == Mono()
+    _routers_attained(d)
+    for routed in ("routed0", "routed1"):
+        assert d.attained_delta[routed] == d.forward[routed] and d.forward[routed].get("width") < 0
+        assert d.delta[routed] == Mono()
     assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
     (read,) = [r for r in d.reads if r.tensor == "view1"]
     assert read.attained_scale(d) == Mono()
     assert not d.desiderata_conflicts
+    assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
+    _exempt(monkeypatch, SILU_CHANGE)
+    d = derive_for(_stacked_moe(), ADAM)
+    assert d.attained_delta["routed1"] == d.delta["routed1"] == Mono()
+    assert not d.desiderata_conflicts
 
 
-def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller():
+def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
     """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
     rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
-    the unattained part is bounded only by the whole change). The routes' own changes have no attained part here (their
-    routers' gradients are upper bounds, `ROUTER_GRADIENT`, and their experts' silu changes Lipschitz bounds,
-    `SILU_CHANGE`) but the first route's experts' own change through its weights (`route_forward`'s members' term),
-    which its typed split witnesses; neither tanh read is met through it, so neither is decided nor stated. The first
-    router's read is met through its map on the embedding's attained change: stated."""
+    the unattained part is bounded only by the whole change). The routes' own changes keep only their routers' and
+    experts' own updates' parts (the experts' silu changes are Lipschitz bounds, `SILU_CHANGE`), at their forward scale
+    below the tanh's Theta(1) read: neither tanh read is met through them, so neither is decided nor stated. The
+    routers' reads are met through their maps on the attained changes: stated. With the experts' silu change attained
+    the blocks derive with no conflict (the control of `test_a_partly_witnessed_read_is_no_stability_conflict`)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
-    first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
-    assert {"router0", "router1"} <= d.unattained_grads[0]
-    assert {str(t) for t in first[0].change.terms} == {f"A{c}[down0] + F[scores0]" for c in ("shared", "local")}
-    assert not Mono().le(d.forward["routed0"] + first[0].gain) and d.regimes()[first[0]] == "unknown"
-    assert second[0].change is None and d.regimes()[second[0]] == "unknown"
-    assert d.attained_delta.get("routed1") is None and d.attained_delta["routed0"] == d.forward["routed0"]
+    _routers_attained(d)
+    for i in range(2):
+        (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
+        assert {str(t) for t in read.change.terms} == {
+            f"Alocal[down{i}] + F[scores{i}]", f"Ashared[down{i}] + Ashared[scores{i}]",
+            f"Ashared[down{i}] + F[scores{i}]", f"Ashared[scores{i}] + F[down{i}]"}
+        assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
+        assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
-                                                       ("scores0", "router0")}
+                                                       ("scores0", "router0"), ("scores1", "router1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
     assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
                                                  + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
+    _exempt(monkeypatch, SILU_CHANGE)
+    assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="a nondegeneracy desideratum is enforced on its witnessed part alone: the second tanh's read "
+                          "of a route whose witnessed change is below its whole one makes the solve infeasible, "
+                          "reported as a stability conflict (docs/todo.md: Desiderata on a partial witness); control: "
+                          "test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller")
+def test_a_partly_witnessed_read_is_no_stability_conflict():
+    """The squashed blocks are stable (with the experts' silu change attained nothing conflicts): a read whose change is
+    only partly witnessed (its rest a Lipschitz bound) is open, not a proof that no stable parameterization exists."""
+    d = derive_for(_stacked_moe(squashed=True), ADAM)
+    assert not d.desiderata_conflicts, d.desiderata_conflicts
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
@@ -1834,8 +1857,8 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
     member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
     boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded failed); pinned to a
-    Theta(1) gap the init does not vanish and boundary avoidance is stated alone. The trigger is the derivation's own
-    forward and change at the ranking tensor."""
+    Theta(1) gap the init does not vanish and the router's rule carries boundary avoidance alone (the route states it,
+    by dependency: todo O32). The trigger is the derivation's own forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
     (read, ray), = _margin_reads(d).items()
     vanishing = not d.trained(read.tensor).le(d.forward[read.tensor])     # the input is Theta(1) either way
@@ -1844,7 +1867,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     assert BOUNDARY_AVOIDANCE in d.stated and (TWO_SCALE_SELECTION in d.stated) == vanishing
     for statements in (d.param_stated[route_flips.ROUTER], rendered[route_flips.ROUTER].assumes):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
-            {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else set())
+            {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else {BOUNDARY_AVOIDANCE})
     assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
                                                  "(p34 Theorem 8, not formalised)"] if vanishing else [])
 
@@ -1989,8 +2012,9 @@ def _mixed_ranking_reads():
 
 
 def test_selection_premises_follow_each_ranking_read_to_its_parameters():
-    """Two-scale selection, with boundary avoidance beside it, reaches the parameters upstream of the route whose rows
-    stay at init, including one shared with the other route; boundary avoidance stays stated for the derivation."""
+    """Two-scale selection reaches the parameters upstream of the route whose rows stay at init, including one shared
+    with the other route; boundary avoidance, which each re-selecting route states, reaches every parameter reading a
+    route's rows (by dependency, todo O32) and none of the independent branch."""
     g = _mixed_ranking_reads()
     d = derive_for(g, ADAM, init={"excluded": Mono.of(width=-1), "read": Mono.of(width=-1)})
     for name in ("excluded", "read"):
@@ -1999,8 +2023,9 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
         True, False]
     premises = {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION}
     assert premises <= set(d.stated)
-    for name, expected in (("shared", premises), ("excluded", premises), ("read", set()), ("independent", set())):
-        assert premises & set(d.param_stated.get(name, ())) == expected
+    for name, expected in (("shared", premises), ("excluded", premises), ("read", {BOUNDARY_AVOIDANCE}),
+                           ("independent", set())):
+        assert premises & set(d.param_stated.get(name, ())) == expected, name
     assert [o.reason for o in _replaced(d)] == ["excluded_route: two-scale selection would order its vanishing "
                                                 "margin's ties (p34 Theorem 8, not formalised)"]
 

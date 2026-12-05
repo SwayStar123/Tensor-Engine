@@ -24,7 +24,7 @@ from functools import cache, lru_cache
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import Stated
+from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import is_envelope, is_mono
 from ..graph import Dim, Graph, Tensor
@@ -35,14 +35,6 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
-
-SPREAD_MEMBERS = Stated(
-    "spread feature softmax",
-    "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
-    "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
-    "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
-    "move too: the forward's by `sharpness_deviation`, the change's only conditionally (`sharpness_bracket`)")
 
 OVER = Var("over_size")
 
@@ -80,7 +72,7 @@ class FeatureSoftmax(Primitive):
         return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
-        # fixed N: its factor is a constant, so only `coupled_examples` remains
+        # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
         if "groups" in op.attrs:
             return coupled_examples(op)
         joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
@@ -415,38 +407,6 @@ def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMo
     return MemberMoments(float((p ** 2).sum(1).mean()), float((p ** 4).sum(1).mean()),
                          float(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), float(np.sqrt(w).sum(1).mean()),
                          float((w ** 2).sum(1).mean()))
-
-
-def sharpness_factors(n: int, logit_rms: float) -> tuple[float, float]:
-    """What the change rule reads at 1 (`SPREAD_MEMBERS`) over n i.i.d. N(0, logit_rms^2) logits (fixed-seed
-    quadrature): N rms(dp) / rms(ds), dp = p (ds - <p, ds>), for ds of i.i.d. entries independent of p (E Sum w, claim
-    `softmax_backward_second_moment`) and for ds = p u, u such. Both tend to sqrt(1 - 1/n) as the logits vanish."""
-    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    p = softmax_draws(n, logit_rms)
-    p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
-    carried = (p4 - 2 * (p ** 5).sum(1) + p2 * p4).mean() / p2.mean()
-    return math.sqrt(n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), n * math.sqrt(carried)
-
-
-def sharpness_bracket(sizes, logit_rms, ratios) -> tuple[float, float]:
-    """The least-squares slope over ``ratios`` of the change's factor, conditional on ds being a sum of the two
-    `sharpness_factors` readings' parts in any share whose cross terms vanish in both |ds|^2 and |J_p ds|^2 (each size's
-    factor then between the readings): its exact range over that box, each log factor at the end the slope's weight
-    picks. A diagnostic of that model only: the softmax's own self term J_p g lies outside it."""
-    if not len(sizes) == len(logit_rms) == len(ratios) or not all(0 < r < math.inf for r in ratios) \
-            or not all(0 <= r < math.inf for r in logit_rms):
-        raise DerivationError(f"sharpness_bracket: sizes {sizes}, RMS {logit_rms}, ratios {ratios}: a slope needs one "
-                              "size and finite RMS per finite positive ratio")
-    if min(sizes) == 1:
-        raise DerivationError("sharpness_bracket: one member's weight is 1, so its change is 0 and has no log-slope")
-    x = np.log(ratios)
-    spread = ((x - x.mean()) ** 2).sum()
-    factors = np.array([sharpness_factors(n, r) for n, r in zip(sizes, logit_rms)])
-    if spread == 0 or not np.all((factors > 0) & np.isfinite(factors)):
-        raise DerivationError(f"sharpness_bracket: ratios {ratios}, factors {factors.tolist()}: a slope needs distinct "
-                              "ratios and finite positive factors")
-    factors, weights = np.log(factors), (x - x.mean()) / spread     # the least-squares slope is weights . log factors
-    return tuple(float(weights @ np.where((weights > 0) == up, factors.max(1), factors.min(1))) for up in (False, True))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "

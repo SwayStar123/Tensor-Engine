@@ -274,7 +274,7 @@ def _softmax_graph() -> Graph:
     ("norm", lambda: _norm_on(ONE), (("input", False, True, False),)),
     ("softmax", _softmax_graph, (("input", True, True, True),)),
     ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(),
-     (("logits", True, True, True), ("positional bias", True, False, False))),
+     (("logits", True, True, True), ("positional bias", True, True, True))),
     ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
      (("input", True, True, True), ("sink logit", True, True, True))),
     ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
@@ -284,7 +284,7 @@ def _softmax_graph() -> Graph:
 def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
     """A zero-init parameter read (a pool's positional bias, a sink logit) is read at its update, unattained where its
     gradient is an upper bound (`Derivation.unattained_grads`: it passes an upper_only backward row,
-    `_PARAMETER_READ_CUTS`); a sink logit's gradient passes a conditional row (`_parameter_read_cut`): attained."""
+    `_PARAMETER_READ_CUTS`); both gradients pass a conditional row (`_parameter_read_cut`): attained."""
     d = derive_for(graph(), ADAM)
     found = [r for r in d.reads if r.kind == kind]
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in found} == set(reads)
