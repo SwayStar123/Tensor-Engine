@@ -121,6 +121,174 @@ theorem proven_covers (C : Cmp Id) (least : Option CExpr) {r : Flat}
     · exact Flat.Covers.clearAnyRead h
   · exact h
 
+/-- Coverage of a set of positions for a fixed choice of output features.
+The caller uses this only when the flat's feature box is relevant. -/
+structure PosCovers (r : Flat) (n : Nat) (ps : Set Nat) : Prop where
+  upper : ∀ p ∈ ps, r.Possible n p
+  lower : ∀ p, r.Certain n p → p ∈ ps
+  nonempty : r.anyRead = true → r.unread = false → ps.Nonempty
+
+/-- Preimage of a position set through an output-to-input relation. -/
+def posPull (R : Nat → Nat → Prop) (ps : Set Nat) : Set Nat :=
+  {q | ∃ p ∈ ps, R p q}
+
+private theorem norm_mem {ks : List Int} {k : Int} : k ∈ norm ks ↔ k ∈ ks := by
+  simp [norm, List.mem_mergeSort]
+
+private theorem normNat_mem {ks : List Nat} {k : Nat} : k ∈ normNat ks ↔ k ∈ ks := by
+  simp [normNat, List.mem_mergeSort]
+
+private theorem anchor_pos {n q : Nat} {k : Int} (hk : 0 ≤ k) :
+    anchor n k = some q ↔ q < n ∧ k = (q : Int) := by
+  unfold anchor
+  simp only [hk, ite_true]
+  split <;> simp_all <;> omega
+
+private theorem anchor_neg {n q : Nat} {k : Int} (hk : k < 0) :
+    anchor n k = some q ↔ q < n ∧ (n : Int) + k = (q : Int) := by
+  have hn : ¬ 0 ≤ k := by omega
+  unfold anchor
+  simp only [hn, ite_false]
+  split <;> simp_all <;> omega
+
+private theorem PosCovers.ofUnread {r : Flat} {n : Nat} {ps : Set Nat}
+    (h : PosCovers r n ps) (hu : r.may = some []) : ps = ∅ := by
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  intro p hp
+  obtain ⟨k, hk, _⟩ := (h.upper p hp).2 [] hu
+  simp at hk
+
+private theorem posCovers_none (n : Nat) : PosCovers NONE n ∅ := by
+  constructor <;> simp [Flat.Certain, NONE]
+
+private theorem posCovers_top {n : Nat} {ps : Set Nat}
+    (h : ∀ q ∈ ps, q < n) : PosCovers TOP n ps := by
+  refine ⟨fun q hq => ⟨h q hq, ?_⟩, ?_, ?_⟩
+  · simp [TOP]
+  · simp [TOP, Flat.Certain]
+  · simp [TOP]
+
+private theorem posCovers_some {n : Nat} {ps : Set Nat}
+    (h : ∀ q ∈ ps, q < n) (he : ps.Nonempty) : PosCovers SOME n ps := by
+  refine ⟨fun q hq => ⟨h q hq, ?_⟩, ?_, ?_⟩
+  · simp [SOME]
+  · simp [SOME, Flat.Certain]
+  · exact fun _ _ => he
+
+private theorem posCovers_all {n : Nat} {ps : Set Nat}
+    (h : ∀ q, q ∈ ps ↔ q < n) (hn : 0 < n) : PosCovers ALL n ps := by
+  refine ⟨fun q hq => ⟨(h q).mp hq, ?_⟩, fun q hq => (h q).mpr hq.1, ?_⟩
+  · simp [ALL]
+  · exact fun _ _ => ⟨0, (h 0).mpr hn⟩
+
+private theorem posPull_bounded {R : Nat → Nat → Prop} {ps : Set Nat} {n : Nat}
+    (hb : ∀ p q, R p q → q < n) : ∀ q ∈ posPull R ps, q < n := by
+  rintro q ⟨p, _, hpq⟩
+  exact hb p q hpq
+
+private theorem posPull_nonempty {R : Nat → Nat → Prop} {ps : Set Nat}
+    (he : ps.Nonempty) (hf : ∀ p ∈ ps, ∃ q, R p q) : (posPull R ps).Nonempty := by
+  obtain ⟨p, hp⟩ := he
+  obtain ⟨q, hq⟩ := hf p hp
+  exact ⟨q, p, hp, hq⟩
+
+private theorem id_filterM_eq_filter {α : Type} (f : α → Id Bool) (xs : List α) :
+    (xs.filterM f : Id (List α)) = xs.filter f := by
+  have aux (l acc : List α) :
+      (List.filterAuxM f l acc : Id (List α)) = (l.filter f).reverse ++ acc := by
+    induction l generalizing acc with
+    | nil => rfl
+    | cons a l ih =>
+      rw [List.filterAuxM]
+      change List.filterAuxM f l (cond (f a) (a :: acc) acc) = _
+      rw [ih]
+      cases ha : f a <;> simp [ha]
+  simp [List.filterM, bind, pure, aux]
+
+private theorem le_max_foldl_of_mem {xs : List Int} {d k : Int} (hk : k ∈ xs) :
+    k ≤ xs.foldl max d := by
+  have acc_le (xs : List Int) (d : Int) : d ≤ xs.foldl max d := by
+    induction xs generalizing d with
+    | nil => exact le_rfl
+    | cons a xs ih => exact (le_max_left d a).trans (ih (max d a))
+  induction xs generalizing d with
+  | nil => simp at hk
+  | cons a xs ih =>
+    rw [List.foldl_cons]
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact (le_max_right d k).trans (acc_le xs (max d k))
+    · exact ih hk
+
+private theorem before_possible {r : Flat} {n p q : Nat} (h : r.Possible n p) (hq : q ≤ p) :
+    ({r with may := before r.may} : Flat).Possible n q := by
+  refine ⟨lt_of_le_of_lt hq h.1, ?_⟩
+  intro ks he
+  change before r.may = some ks at he
+  cases hm : r.may with
+  | none => simp [before, hm] at he
+  | some xs =>
+    obtain ⟨k, hk, ha⟩ := h.2 xs hm
+    cases xs with
+    | nil => simp at hk
+    | cons i is =>
+      rw [hm, before.eq_3 _ (by simp)] at he
+      split at he
+      · contradiction
+      · rename_i htest
+        simp only [Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true, not_or] at htest
+        have h0 : 0 ≤ k := by
+          by_contra! hneg
+          exact htest.1 ⟨k, hk, hneg⟩
+        have htop : (q : Int) ≤ (i :: is).foldl max 0 := by
+          have hp := (anchor_pos h0).mp ha
+          have hm := le_max_foldl_of_mem (d := 0) hk
+          omega
+        cases he
+        exact ⟨(q : Int), List.mem_map.mpr ⟨q, List.mem_range.mpr (by omega), rfl⟩,
+          (anchor_pos (by omega)).mpr ⟨lt_of_le_of_lt hq h.1, rfl⟩⟩
+
+/-- Prefix transfer covers the union of all prefixes of read output positions. -/
+theorem caused_positions (C : Cmp Id) (extent : Span) {found : Flat} {n : Nat} {ps : Set Nat}
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hf : PosCovers found n ps) (hu : found.unread = false) :
+    PosCovers (caused C found extent) n (posPull (fun p q => q ≤ p) ps) := by
+  have upper (r : Flat) (hm : r.may = before found.may) :
+      ∀ q ∈ posPull (fun p q => q ≤ p) ps, r.Possible n q := by
+    rintro q ⟨p, hp, hpq⟩
+    simpa only [Flat.Possible, hm] using before_possible (hf.upper p hp) hpq
+  have some_read (r : Flat) (ha : r.anyRead = found.anyRead) :
+      r.anyRead = true → r.unread = false → (posPull (fun p q => q ≤ p) ps).Nonempty := by
+    intro hr _
+    obtain ⟨p, hp⟩ := hf.nonempty (ha ▸ hr) hu
+    exact ⟨p, p, hp, le_rfl⟩
+  unfold caused
+  split
+  · rename_i h
+    simp only [pure]
+    refine ⟨upper _ rfl, ?_, some_read _ rfl⟩
+    intro q hq
+    refine ⟨q, hf.lower q ⟨hq.1, ?_⟩, le_rfl⟩
+    cases hm : found.must
+    · have hnil : found.missing = [] := by simpa [hm] using h
+      simp [hnil]
+    · simpa only [Flat.Certain, hm] using hq.2
+  · rename_i h
+    have hm : found.must = none := by cases he : found.must <;> simp_all
+    simp only [bind, pure, id_filterM_eq_filter]
+    refine ⟨upper _ rfl, ?_, some_read _ rfl⟩
+    intro q hq
+    change q < n ∧ q ∉ found.missing.filter
+      (fun p => !(C.atLeast extent.bound (↑(p + run found.missing p + 1)))) at hq
+    by_cases hmiss : q ∈ found.missing
+    · have hc : C.atLeast extent.bound (↑(q + run found.missing q + 1)) = true := by
+        cases he : C.atLeast extent.bound (↑(q + run found.missing q + 1))
+        · exact False.elim (hq.2 (List.mem_filter.mpr ⟨hmiss, by simp only [he, Bool.not_false]⟩))
+        · rfl
+      have hn := hCmp _ hc
+      refine ⟨q + run found.missing q, hf.lower _ ⟨by omega, ?_⟩, by omega⟩
+      simpa only [hm] using run_not_missing found.missing q
+    · exact ⟨q, hf.lower q ⟨hq.1, by simpa only [hm] using hmiss⟩, le_rfl⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
