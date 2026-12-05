@@ -803,7 +803,7 @@ def test_a_declared_p_eff_places_the_rows_a_safe_end_lr_reaches_at_its_branch():
     example, traced, d, rules = _narrow()
     declared_d = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
     branch, premises = finite_width.placed(declared_d, "down.weight", rules["down.weight"].lr, "width", RATIOS)
-    assert branch == _safe_end(rules["down.weight"], "down.weight", RATIOS[-1]).value
+    assert coefficient_interval.Factor(branch) == _safe_end(rules["down.weight"], "down.weight", RATIOS[-1]).value
     assert finite_width.placed(d, "down.weight", rules["down.weight"].lr, "width", RATIOS) is None
     # before the meeting the other branch; builds straddling it (P_eff 30, `test_a_declared_p_eff_places_...`) none
     sides = {p_eff: finite_width.placed(finite_width.declare(d, ADAM, declared(p_eff, "a test's declared P_eff"),
@@ -1001,7 +1001,8 @@ def _dense_run(batch: int, seq: int, side: str):
     assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is None, update
     _assert_safe_end_rows(declared_d, result, checks, ("w.weight",))
     cell = coverage(declared_d, rules, result, ("width",))["w.weight"]["lr"]["width"]
-    assert cell.status is Outcome.ONSET and note in cell.reason
+    # before the meeting the spread accepts a smaller lr, so only a larger one is identified (`coverage.identified`)
+    assert cell.status is (Outcome.ONSET if side == finite_width.AFTER else Outcome.BOUNDED) and note in cell.reason
 
 
 def test_before_its_meeting_a_dense_reads_lr_executes_its_safe_end():
