@@ -533,6 +533,90 @@ theorem lagged_positions (C : Cmp Id) (extent : Span) (lag : Nat)
           intro hflag
           obtain ⟨k, hk, q, _, hq⟩ := exists_has_anchor C extent kept hCmp hflag
           exact ⟨q, lower k hk q hq⟩
+private theorem pullSet_sUnion_cons (D : Dep) (E : Set Entry) (Es : List (Set Entry)) :
+    pullSet D {e | ∃ B ∈ E :: Es, e ∈ B} = pullSet D E ∪ pullSet D {e | ∃ B ∈ Es, e ∈ B} := by
+  ext e
+  constructor
+  · rintro ⟨o, ⟨B, hB, ho⟩, hd⟩
+    rcases List.mem_cons.mp hB with rfl | hB
+    · exact Or.inl ⟨o, ho, hd⟩
+    · exact Or.inr ⟨o, ⟨B, hB, ho⟩, hd⟩
+  · rintro (⟨o, ho, hd⟩ | ⟨o, ⟨B, hB, ho⟩, hd⟩)
+    · exact ⟨o, ⟨E, List.mem_cons_self, ho⟩, hd⟩
+    · exact ⟨o, ⟨B, List.mem_cons_of_mem _ hB, ho⟩, hd⟩
+
+private theorem covers_none_pull {dims : List String} {n : Nat} :
+    (Reads.ofFlat NONE).Covers dims n ∅ := by
+  change NONE.Covers dims n ∅
+  refine ⟨?_, ?_, ?_⟩
+  · simp [Flat.Upper]
+  · simp [Flat.Certain, NONE]
+  · simp [NONE]
+
+private theorem pullSet_sUnion_nil (D : Dep) :
+    pullSet D {e | ∃ B ∈ ([] : List (Set Entry)), e ∈ B} = ∅ := by
+  ext e
+  simp [pullSet]
+
+private theorem foldJoin_pull_covers {dims : List String} {n : Nat} {D : Dep}
+    {fs : List Flat} {Es : List (Set Entry)}
+    (hh : List.Forall₂ (fun f E => (Reads.ofFlat f).Covers dims n (pullSet D E)) fs Es)
+    {r : Reads} {A : Set Entry} (ha : r.Covers dims n A) :
+    (fs.foldl (fun acc f => join acc (Reads.ofFlat f)) r).Covers dims n
+      (A ∪ pullSet D {e | ∃ B ∈ Es, e ∈ B}) := by
+  induction hh generalizing r A with
+  | nil => rw [pullSet_sUnion_nil, Set.union_empty, List.foldl_nil]; exact ha
+  | cons hf _ ih =>
+    rw [List.foldl_cons, pullSet_sUnion_cons, ← Set.union_assoc]
+    exact ih (join_sound ha hf)
+
+private theorem joinBlocks_pull_covers {dims : List String} {n : Nat} {D : Dep}
+    {fs : List Flat} {Es : List (Set Entry)}
+    (hh : List.Forall₂ (fun f E => (Reads.ofFlat f).Covers dims n (pullSet D E)) fs Es) :
+    (match fs with
+    | [] => Reads.ofFlat NONE
+    | r :: rs => rs.foldl (fun acc f => join acc (Reads.ofFlat f)) (Reads.ofFlat r)).Covers
+      dims n (pullSet D {e | ∃ B ∈ Es, e ∈ B}) := by
+  cases hh with
+  | nil => rw [pullSet_sUnion_nil]; exact covers_none_pull
+  | cons hf hs =>
+    rw [pullSet_sUnion_cons]
+    exact foldJoin_pull_covers hs hf
+
+private theorem forall₂_map_left {α β γ : Type} {P : α → β → Prop} {Q : γ → β → Prop}
+    (f : α → γ) (imp : ∀ a b, P a b → Q (f a) b) {as : List α} {bs : List β}
+    (h : List.Forall₂ P as bs) : List.Forall₂ Q (as.map f) bs := by
+  induction h with
+  | nil => exact List.Forall₂.nil
+  | cons hab _ ih => exact List.Forall₂.cons (imp _ _ hab) ih
+
+/-- Block assembly preserves the union of the reads of the independently
+    transferred blocks. -/
+theorem pullAt_sound_of_flat {ev : Bool} {fl : Floors} {ins : List Input}
+    {outSpan : Span} {yDims : List String} {out : Reads} {nOut : Nat} {Eout : Set Entry}
+    (hE : out.Covers yDims nOut Eout) (j : Nat) (hj : j < ins.length)
+    {dims : List String} {n : Nat} {D : Dep}
+    (hflat : ∀ f E, f.Covers yDims nOut E →
+      (Reads.ofFlat ((pullFlat (floorCmp ev fl) ins outSpan yDims f).getD j NONE)).Covers
+        dims n (pullSet D E)) :
+    ((pullAt ev fl ins outSpan yDims out)[j]'(by rw [pullAt_length]; exact hj)).Covers
+      dims n (pullSet D Eout) := by
+  by_cases h0 : out.blocks = []
+  · have hf := hflat out.toFlat Eout (by simpa [Reads.Covers, h0] using hE)
+    have hlen : j < (pullFlat (floorCmp ev fl) ins outSpan yDims out.toFlat).length := by
+      rwa [pullFlat_length]
+    simpa [pullAt, pull, h0, pure, bind, Id.run, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem hlen] using hf
+  · simp only [Reads.Covers, h0, ite_false] at hE
+    obtain ⟨Es, he, hs⟩ := hE.2.2
+    have hh : List.Forall₂ (fun f E => (Reads.ofFlat f).Covers dims n (pullSet D E))
+        (out.blocks.map (fun f => (pullFlat (floorCmp ev fl) ins outSpan yDims f).getD j NONE)) Es := by
+      exact forall₂_map_left _ hflat hs
+    have hemp : out.blocks.isEmpty = false := by simpa [List.isEmpty_iff] using h0
+    rw [he]
+    simp only [pullAt, pull, hemp, Bool.false_eq_true, ite_false, id_mapM_eq_map, pure, bind,
+      Id.run, List.getElem_map, List.getElem_range, List.map_map, Function.comp_def]
+    exact joinBlocks_pull_covers hh
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
