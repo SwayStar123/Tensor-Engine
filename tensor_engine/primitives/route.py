@@ -236,8 +236,9 @@ def _ordered_range(op: Op, d) -> tuple[Stated | Decided, ...]:
         x = p.inputs[0].name
         vanishing = bound > 0 and bool(axes) and all(
             isinstance(s, Mono) and all(s.get(a) < 0 for a in axes) for s in (d.forward[x], d.trained(x)))
-        out += (Decided(ORDERED_SCORE_RANGE.name, Decision.DERIVED, f"{op.output.name}: {x} vanishes on every ray, "
-                        f"below {p.output.name}'s order bound {bound:g}"),) if vanishing else (ORDERED_SCORE_RANGE,)
+        reason = (f"{op.output.name}: {x} vanishes on every ray, below {p.output.name}'s order bound {bound:g} from "
+                  "some scale on")
+        out += (Decided(ORDERED_SCORE_RANGE.name, Decision.DERIVED, reason),) if vanishing else (ORDERED_SCORE_RANGE,)
     return out
 
 

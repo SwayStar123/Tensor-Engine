@@ -1652,8 +1652,9 @@ BOUNDARY_AVOIDANCE = Stated(
     "strictly reached prefix. That criterion, and its consequence for normalised top-k (1 < k < N, no selection bias) "
     "with ideal sigmoid or sqrt(softplus) scores (`ordered score range`), init std and lr n^-1, under SGD or fixed-eps "
     "Adam (strict at every step where the activation act feeding the router is nonaffine real-analytic with "
-    "{1, act(<u, x_b>)} independent on span{x_b} and, at each update, the tokens with a nonempty selection and "
-    "nonzero loss derivative span the input space; a zero token under SiLU ties every logit), are refereed paper "
+    "{1, act(<u, x_b>)} independent (u a weight row, x_b its input tokens) on span{x_b} and, at each update, the "
+    "tokens with a nonempty selection and nonzero loss derivative span the input space; a zero token under SiLU ties "
+    "every logit), are refereed paper "
     "proofs, not formalised (findings 2026-12-05; measured ties: task 95; counterexamples: `test_routing`). Checked at "
     "init: a ranking zero or identical across the members at any query (the first block's included) is refused "
     "(`DegenerateInit`; with a selection bias, while the bias is equal across members). Where two-scale selection is "
@@ -1687,7 +1688,8 @@ ORDERED_SCORE_RANGE = Stated(
     "below a bound (`Primitive.order_bound`: torch's softplus is x above 20, below its value at 20 by up to "
     "log(1 + e^-20)) stay at most that bound, so the executed selection is the ideal score's, which the margin, "
     "`two-scale selection` and `boundary avoidance` read. Decided where that input vanishes on every ray at init and "
-    "trained (`Derivation.decided`); float rounding (saturation ties) is precision's, not this premise's")
+    "trained (`Derivation.decided`: from some scale on, base constants undetermined); float rounding (saturation "
+    "ties) is precision's, not this premise's")
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
