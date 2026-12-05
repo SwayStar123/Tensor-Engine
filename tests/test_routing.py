@@ -1470,19 +1470,40 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
             "aligned members"} <= names
 
 
-@pytest.mark.parametrize("router", ["sigmoid", "sqrt_softplus"])
-def test_a_ranking_through_an_order_bound_states_the_ordered_score_range(router):
-    """A route ranking through a map whose executed order holds only below a bound (`Activation.ordered_below`) states
-    `ORDERED_SCORE_RANGE`; the bound is the executed function's: strictly increasing below it, a downward step across."""
-    bound = ACTIVATIONS[router].ordered_below
-    d, _ = _moe_derived(router)
-    assert (ORDERED_SCORE_RANGE in d.stated) == (bound is not None)
-    phi = resolve(ACTIVATIONS[router].torch)
-    below = phi(torch.linspace(-30.0, 20.0, 50001, dtype=torch.float64))
-    assert (below.diff() > 0).all()
-    if bound is not None:
-        step = phi(torch.tensor([bound, bound + 1e-9], dtype=torch.float64))
-        assert step[1] < step[0]
+@pytest.mark.parametrize("trained", [False, True], ids=["frozen router", "trained router"])
+def test_the_ordered_score_range_is_decided_only_where_the_bounded_maps_input_vanishes(trained):
+    """A route ranking through sqrt_softplus (executed order only below `Activation.ordered_below`): a frozen n^-1 router
+    keeps its logits Theta(n^-1/2) at init and trained, so their limit 0 is below the bound and `ORDERED_SCORE_RANGE`
+    is decided; trained, the logits move Theta(1) and it is stated. A sigmoid ranking (no bound) has neither."""
+    def derived(act):
+        g = Graph()
+        hidden, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+        members = g.dim("members", base_size=8)
+        z = g.linear(g.input("h", hidden, encoding="dense"), members, "U")
+        g.params["U"].trainable = trained
+        values = g.grouped(g.input("x", one, encoding="dense"), members, one, "V")
+        routed = g.route(g.act(z, act, "scores"), values, members, g.dim("top", base_size=2), "routed", scale=ONE)
+        g.loss(routed, CROSS_ENTROPY)
+        return derive_for(g, ADAM, init={"U": Mono.of(width=-1)}), z.name
+
+    d, z = derived("sqrt_softplus")
+    assert d.forward[z] == Mono.of(width=Fraction(-1, 2)) and (d.trained(z) == ONE) == trained
+    decided = [o for o in d.decided if o.name == ORDERED_SCORE_RANGE.name and o.outcome is Decision.DERIVED]
+    assert (ORDERED_SCORE_RANGE in d.stated) == trained and bool(decided) != trained
+    d, _ = derived("sigmoid")
+    assert ORDERED_SCORE_RANGE not in d.stated and ORDERED_SCORE_RANGE.name not in {o.name for o in d.decided}
+
+
+def test_ordered_below_is_the_executed_functions_order_bound():
+    """Each `Activation.ordered_below` is where the executed function (float64, over R up to rounding) stops keeping
+    order: strictly increasing below it, a downward step just across it."""
+    for name, a in ACTIVATIONS.items():
+        if a.ordered_below is None:
+            continue
+        phi = resolve(a.torch)
+        assert (phi(torch.linspace(a.ordered_below - 50, a.ordered_below, 50001, dtype=torch.float64)).diff() > 0).all()
+        step = phi(torch.tensor([a.ordered_below, a.ordered_below + 1e-9], dtype=torch.float64))
+        assert step[1] < step[0], name
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -2022,7 +2043,7 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
 
 def test_a_schedule_keeps_both_selection_premises():
     """A schedule moving the router's lr along duration keeps both premises on the router's rule: each run still has a
-    fixed lr (Theorem 8's setting), and boundary avoidance is never dropped."""
+    fixed lr (the fine-field limit's setting), and boundary avoidance is never dropped."""
     _, d, _ = route_flips.traced_rules()
     held, scheduled = parameterize(d, ADAM), parameterize(d, ADAM, training=route_flips.WEAK)
     lr = scheduled[route_flips.ROUTER].lr

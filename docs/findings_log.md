@@ -22,13 +22,12 @@ answers (gpt-6.2-astra and gpt-6.2-sol, each refereed by the other; not formalis
    and the tokens with nonempty selection and nonzero loss derivative span the input space at each update. A zero
    token under SiLU (every logit 0) refutes the unrestricted claim.
 
-Engine: `TWO_SCALE_SELECTION` dropped its "strict coarse cutoff where a trained row ties" hypothesis, which excluded
-exactly the release case, and now states the fine-field premise. `BOUNDARY_AVOIDANCE` states the strict cutoff at the
-comparison scale: one scale, the gap bounded away from zero; two scales, the lexicographic cutoff and criterion 3. The
-replacement stays recorded failed until the criterion is formalised. torch's softplus is x above 20, a drop of up to
-log(1 + e^-20), so sqrt(softplus) as executed is not globally increasing. A route ranking through such a map now
-states `ORDERED_SCORE_RANGE` (`Activation.ordered_below`). Open: the actual pre-norm residual input at a second
-routed layer (4's spanning and independence hypotheses on it), and the full release replicas.
+Engine: `TWO_SCALE_SELECTION` drops its "strict coarse cutoff where a trained row ties" hypothesis, which excluded
+exactly the release case, and states the fine-field premise. `BOUNDARY_AVOIDANCE` states the strict cutoff in one and
+two scales, with criterion 3; its replacement stays recorded failed. torch's softplus is x above 20, a drop of up to
+log(1 + e^-20). A route ranking through such a map (`Activation.ordered_below`) states `ORDERED_SCORE_RANGE`, decided
+where the map's input vanishes on every ray. Open: the pre-norm residual input at a second routed layer (4's
+hypotheses on it) and the release replicas.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

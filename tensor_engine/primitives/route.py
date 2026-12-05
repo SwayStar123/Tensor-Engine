@@ -43,8 +43,8 @@ from collections.abc import Callable, Iterator
 from fractions import Fraction
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, ORDERED_SCORE_RANGE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
+                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, ORDERED_SCORE_RANGE,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
@@ -224,10 +224,21 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     return p if kept else None
 
 
-def _order_bounded(op: Op) -> bool:
-    """Whether a map on the route's ranking chain keeps the order only below a bound (`Primitive.order_bound`)."""
+def _ordered_range(op: Op, d) -> tuple[Stated | Decided, ...]:
+    """`ORDERED_SCORE_RANGE` for each map on the route's ranking chain whose executed order holds only below a bound
+    (`Primitive.order_bound`): decided where the map's input vanishes on every ray at init and trained (its limiting
+    entries, 0, lie below a positive bound), stated otherwise."""
     from . import of                    # cycle: the registry imports this module
-    return any(of(p).order_bound(p) is not None for p in rules.ranking_maps(rules.ranked(op)))
+    axes, out = d.graph.scaling_axes, ()
+    for p in rules.ranking_maps(rules.ranked(op)):
+        if (bound := of(p).order_bound(p)) is None:
+            continue
+        x = p.inputs[0].name
+        vanishing = bound > 0 and bool(axes) and all(
+            isinstance(s, Mono) and all(s.get(a) < 0 for a in axes) for s in (d.forward[x], d.trained(x)))
+        out += (Decided(ORDERED_SCORE_RANGE.name, Decision.DERIVED, f"{op.output.name}: {x} vanishes on every ray, "
+                        f"below {p.output.name}'s order bound {bound:g}"),) if vanishing else (ORDERED_SCORE_RANGE,)
+    return out
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -479,8 +490,9 @@ class Route(Primitive):
         (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
         that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: the strictness criterion deciding it is not formalised."""
-        shrinking = self.eps_refused(op, d)
+        replacement there is recorded failed: the strictness criterion deciding it is not formalised. With them,
+        `ORDERED_SCORE_RANGE` (`_ordered_range`)."""
+        shrinking = self.eps_refused(op, d) + (_ordered_range(op, d) if rules.reselects(op) else ())
         reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
         if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
@@ -528,7 +540,6 @@ class Route(Primitive):
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-                + ((ORDERED_SCORE_RANGE,) if rules.reselects(op) and _order_bounded(op) else ())
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())

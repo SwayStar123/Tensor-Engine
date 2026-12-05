@@ -996,8 +996,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     two-scale selection is stated beside it and the replacement recorded failed until the strictness criterion and
     the Gaussian fine-field limit are formalised (findings 2026-12-05 "The router fluctuation CLT is false as stated";
     Lean `MoeFluctuationCLT` must be restated first). Open there: the pre-norm residual input at a second routed layer,
-    and the release replicas. Row exclusion is checked from the graph (Lemma 5), gradient-coupled L2 from the optimizer; a softmax ranking
-    renormalised over the selection (its denominator cancels) and a per-expert trained bias get boundary avoidance
+    and the release replicas. Row exclusion is checked from the graph (Lemma 5), gradient-coupled L2 from the
+    optimizer; a softmax ranking renormalised over the selection (its denominator cancels) and a per-expert trained bias get boundary avoidance
     alone (under-claims); deviation flows (`copies.flows`) are still keyed by dim name: index spaces cannot key them,
     as a mix with targets maps block l's stream space to block l+1's (multi_stream), so one stream's deviation would
     split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a

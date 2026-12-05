@@ -1647,20 +1647,18 @@ BOUNDARY_AVOIDANCE = Stated(
     "gap at the comparison scale. In one scale: the gap bounded away from zero in probability at the limiting "
     "comparison scale (positivity at each finite width is insufficient; training can collapse the scores onto a "
     "boundary, p22 Counterexample A). In the two-scale regime (`two-scale selection`): a strict lexicographic (coarse, "
-    "fine) cutoff, coarse ties allowed; for a Gaussian fine field, exactly when no class of equal-coarse members with "
-    "L2-equal influences (zero contrast variance) is split by the cutoff with positive probability on a strictly "
-    "reached prefix. For sigmoid and sqrt(softplus) scores (phi'(0) > 0) under SGD or fixed-eps Adam it holds at every "
-    "step where the router input's activation is nonaffine real-analytic with {1, act(<u, x_b>)} independent on "
-    "span{x_b} and, at each update, the tokens with a nonempty selection and nonzero loss derivative span the input "
-    "space (a zero token under SiLU ties every logit). Both are refereed paper proofs, not formalised (findings "
-    "2026-12-05). Measured: where the init margin vanishes with N - k >= 2, two vanishing-score members contest the "
-    "k-th slot on the engine's router (task 95: gap slopes -0.46 SGD / -0.50 Adam against -1/2); fixed member values "
-    "with sigmoid scores, a shared softmax denominator, or an auxiliary loss on raw scores (a bias after them or not) "
-    "keep an uncontested cutoff after one step (`test_routing`'s counterexamples). Checked at init: a ranking zero or "
-    "identical across the members at any query (the first block's included) is refused (`DegenerateInit`; with a "
-    "selection bias, while the bias is equal across members). Where two-scale selection is stated, the criterion "
-    "that would decide this is not formalised, so this stays stated beside it (without a selection bias, its "
-    "replacement is recorded failed in `Derivation.decided`)")
+    "fine) cutoff, coarse ties allowed; for a Gaussian fine field this holds exactly when no class of equal-coarse "
+    "members with L2-equal influences (zero contrast variance) is split by the cutoff with positive probability on a "
+    "strictly reached prefix. That criterion, and its consequence for normalised top-k (1 < k < N, no selection bias) "
+    "with ideal sigmoid or sqrt(softplus) scores (`ordered score range`), init std and lr n^-1, under SGD or fixed-eps "
+    "Adam (strict at every step where the activation act feeding the router is nonaffine real-analytic with "
+    "{1, act(<u, x_b>)} independent on span{x_b} and, at each update, the tokens with a nonempty selection and "
+    "nonzero loss derivative span the input space; a zero token under SiLU ties every logit), are refereed paper "
+    "proofs, not formalised (findings 2026-12-05; measured ties: task 95; counterexamples: `test_routing`). Checked at "
+    "init: a ranking zero or identical across the members at any query (the first block's included) is refused "
+    "(`DegenerateInit`; with a selection bias, while the bias is equal across members). Where two-scale selection is "
+    "stated, the unformalised criterion would decide this, so it stays stated beside it (without a selection bias, "
+    "its replacement is recorded failed in `Derivation.decided`)")
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
@@ -1685,11 +1683,11 @@ TWO_SCALE_SELECTION = Stated(
 
 ORDERED_SCORE_RANGE = Stated(
     "ordered score range",
-    "the entries a route ranks stay, at every visited step, at most the input above which a map on its ranking chain "
-    "keeps their order only ideally (`Primitive.order_bound`: torch's softplus is x above 20, below its value at 20 "
-    "by up to log(1 + e^-20)); only there is the executed selection the ideal score's, which the margin, `two-scale "
-    "selection` and `boundary avoidance` read. A premise on values, which exponents do not see: logits vanishing "
-    "along width (the two-scale regime) meet it from some width on at fixed base constants")
+    "at every visited step, the input entries of each map on a route's ranking chain whose executed order holds only "
+    "below a bound (`Primitive.order_bound`: torch's softplus is x above 20, below its value at 20 by up to "
+    "log(1 + e^-20)) stay at most that bound, so the executed selection is the ideal score's, which the margin, "
+    "`two-scale selection` and `boundary avoidance` read. Decided where that input vanishes on every ray at init and "
+    "trained (`Derivation.decided`); float rounding (saturation ties) is precision's, not this premise's")
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
