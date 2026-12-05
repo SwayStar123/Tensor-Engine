@@ -190,9 +190,11 @@ def _curved(op: Op, i: int) -> bool:
 def blocks(d: Derivation, optimizer, left: str, right: str,
            rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None, Mono | None, tuple[Stated, ...]]:
     """Mode-Hessian exponents (cross x, diagonal y) of a `pair_path` at a symmetric saddle (`PAIR_SADDLE`, the caller's
-    statement), x's lower bound, and its premise where g_R has no lower end (`seeded_coupling_attained`). x = (lr_L + lr_R) / 2 + ||C|| = (g_R - g_L) / 2 + terms read off the scales; y =
-    left schedule + max rho_o over the curved path ops (None: none curved, `PATH_CURVATURE`). The lower bound reads
-    g_L's upper end and g_R's lower end (`grad_reading`; None without one: the premise's proxy x stands in)."""
+    statement), x's lower bound, and its premise where g_R has no lower end (`seeded_coupling_attained`). x = (lr_L +
+    lr_R) / 2 + ||C|| = (g_R - g_L) / 2 + terms read off the scales; y = left schedule + max rho_o over the curved path
+    ops (None: none curved, `PATH_CURVATURE`). The lrs are the rules' coefficients, fixed at the upper ends; only ||C||
+    moves with the gradient, by g_R: the lower bound reads it at g_R's lower end (None without one: the premise's proxy
+    x stands in)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
@@ -233,7 +235,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     norm = grads[right].gradient + relative(into) - d.scales[left].mu + (entries[right] - entries[left]) / 2
     cross = _mono((rates[left] + rates[right]) / 2 + norm, "the coupling")
     curved = [relative(op.inputs[i]) for op, i in path if _curved(op, i)]
-    lower = None if grads[right].lo is None else _mono(cross + (grads[right].lo - grads[right].gradient) / 2,
+    lower = None if grads[right].lo is None else _mono(cross + grads[right].lo - grads[right].gradient,
                                                        "the coupling's lower bound")
     return (cross, scheduled[left] + mono_max(curved) if curved else None, lower,
             (seeded_coupling_attained(right, cross),) if lower is None else ())

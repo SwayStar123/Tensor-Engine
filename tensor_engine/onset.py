@@ -25,6 +25,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
+from .claims.core import Bounds
 from .assumptions import (CROSS_ENTROPY_SHIFT, EPS_UPPER_READING, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
@@ -35,7 +36,6 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
-from .claims.core import Bounds
 from .grad_reading import GradReading, at_least, exact, mapped, response_points
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, InvalidState,
                     Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
@@ -1112,8 +1112,8 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     except (InvalidState, NoLimit, ScaleTooComplex) as error:   # no order to compare with: every order rests on it
         unaligned, alignment = None, TRAINED_ALIGNMENT.refused_by(error)
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
-    def last(orders, q):        # a gradient's order, its reading's (upper) end: the brackets compare orders
-        return {n: v.gradient if q == "grad" else v for n, v in getattr(orders, q)[-1].items()}
+    def last(orders, q):        # a gradient's reading by both ends: its exactness may rest on the alignment too
+        return {n: (v.gradient, v.lo) if q == "grad" else v for n, v in getattr(orders, q)[-1].items()}
     rests = {q: frozenset(n for n, v in last(out, q).items()
                           if (v is not None if unaligned is None else last(unaligned, q)[n] != v)
                           and not (q == "tensor_grad" and n in inputs))

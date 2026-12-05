@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
+from tensor_engine.solve import eps_sized_for
 from tensor_engine.exponents import mono_min
 from tensor_engine.onset import orders
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
@@ -61,6 +62,7 @@ def test_stored_exponents_follow_the_gauge(graph):
     """Checks against independent sources (calculus's eps rule, the other gauge, the zero-init flag); the per-row
     formulas themselves are pinned by hand in `test_mlp_exponents_by_hand`."""
     d = derive(GRAPHS[graph])
+    sized = eps_sized_for(d, ADAM)
     tensors = {gauge.name: by_key(stored_tensors(d, ADAM, gauge)[0])
                for gauge in (MultiplierFree(), UnitInit())}
     for gauge in (MultiplierFree(), UnitInit()):
@@ -68,9 +70,11 @@ def test_stored_exponents_follow_the_gauge(graph):
         stored = tensors[gauge.name]
         for name, r in d.params.items():
             # Adam's eps tracks the stored gradient it is added to (`calculus`) at the smallest reading of its run
-            # (`solve.size_eps`): an independent derivation of it, off the stored gradient rows of every regime
+            # (`solve.size_eps`): an independent derivation of it, off the stored gradient rows of every regime; a row
+            # undetermined for want of a lower end leaves eps at the others, stated short (`EPS_UPPER_READING`)
             grads = [t.rms for (kind, row, _), t in stored.items() if kind is Kind.GRADIENT and row == name]
-            assert rules[name].eps == mono_min(grads), name
+            known = [g for g in grads if not isinstance(g, Undetermined)]
+            assert rules[name].eps == mono_min(known) and (known == grads or sized.params[name].eps_short), name
             assert isinstance(stored[Kind.WEIGHT, name, INIT].rms, Undetermined) is (r.sigma is None)
     mup, unit = tensors["mup"], tensors["unit"]
     for key, t in mup.items():

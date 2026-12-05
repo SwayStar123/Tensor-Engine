@@ -11,7 +11,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
-from tensor_engine.assumptions import EPS_UPPER_READING, LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence, GradientScale, Propagation, name_fields
+from tensor_engine.assumptions import (EPS_UPPER_READING, LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence,
+                                      GradientScale, Propagation, name_fields)
 from tensor_engine.exponents import ONE
 from tensor_engine.grad_reading import exact
 from tensor_engine import onset as onset_module
@@ -845,7 +846,8 @@ def test_muon_hidden_updates_are_finite_rank():
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:
     """The recurrence reports transient/alignment premises and the gradient regimes at both scales, and the upper-only
-    eps premise exactly where it leaves damping open at a parameter whose eps the derivation reads only from above."""
+    eps premise where it leaves damping open, only at parameters whose eps the derivation reads from above
+    (`eps_short`)."""
     expected = {TRANSIENT_PROPAGATION}
     if orders.trained_alignment:
         expected.add(TRAINED_ALIGNMENT)
@@ -872,8 +874,8 @@ def test_rank_bottleneck_onset_from_the_graph():
     d = derive_for(g, ADAM)
     sign = orders(d, ADAM, damping=False)
     assert states_transient_and_gradient_regimes(sign, d)
-    # W_up_A's gradient is read only from above (W_up_B starts at zero), so its damping is open, not shown inert: the
-    # damped recurrence states that and steps as the undamped one
+    # the A factors' gradients are read only from above (their B factors start at zero), so their damping is open, not
+    # shown inert: the damped recurrence states that and steps as the undamped one
     damped = orders(d, ADAM)
     assert set().union(*damped.open) == {"W_up_A", "W_down_A"} and states_transient_and_gradient_regimes(damped, d)
     assert (damped.update, damped.lower.update) == (sign.update, sign.lower.update)

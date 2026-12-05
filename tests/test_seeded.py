@@ -373,14 +373,15 @@ def _softplus_chain():
 
 
 def test_a_coupling_without_a_lower_end_rests_on_its_named_premise():
-    """x's lower bound reads g_L's upper end and g_R's lower end. Where g_R has none (W_2 behind softplus) the
-    curvature's dominance and the escape are not certified: `blocks` and the escape state `seeded_coupling_attained`
-    naming W_2, its proxy x standing in. W_1 upper beside an exact W_2 (the tanh neuron) gives a lower end: nothing
-    stated, nor for the attained linear chain."""
+    """x's lower bound reads g_R's lower end (the lrs are fixed coefficients). Where g_R has none (W_2 behind
+    softplus) the curvature's dominance and the escape are not certified: `blocks`, `coupling` and the escape state
+    `seeded_coupling_attained` naming W_2, its proxy x standing in. W_1 upper beside an exact W_2 (the tanh neuron)
+    gives a lower end: nothing stated, nor for the attained linear chain."""
     d = derive_for(_softplus_chain(), SGD)
     assert all(d.params[n].reading.bound is Bounds.UPPER and d.params[n].reading.lo is None for n in ("W_1", "W_2"))
     cross, _, lower, (premise,) = blocks(d, SGD, "W_1", "W_2")
     assert lower is None and premise == seeded_coupling_attained("W_2", cross) and premise.name == SEEDED_COUPLING
+    assert coupling(d, SGD, "W_1", "W_2") == (cross, (premise,))
     assert premise in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
     tanh = curved.derived("tanh")[1]
     assert tanh.params["W_1"].reading.bound is Bounds.UPPER and tanh.params["W_2"].reading.bound is Bounds.EXACT

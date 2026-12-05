@@ -290,12 +290,10 @@ def _transient(name: str, trained: GradReading, run: Orders | Undetermined) -> d
     rows = {} if first is None or first.gradient is None or first == trained else {Regime.INIT: first.gradient}
     if (peak := reduce(lambda a, b: a.max(b), (r.gradient for r in readings))) not in [r.gradient for r in known]:
         rows[Regime.PEAK] = peak
-    if all(r in known for r in readings):      # no step reads another gradient: no low-water row
-        pass
-    elif any(r.lo is None for r in readings):
+    if any(r.lo is None for r in readings):
         rows[Regime.LOW] = Undetermined(f"{name}: a reading of its gradient has no lower end (only bounded above): "
                                         "its low-water gradient is not derived")
-    elif (low := reduce(lambda a, b: a.min(b), (r.lo for r in readings))) not in [r.lo for r in known]:
+    elif (low := reduce(lambda a, b: a.min(b), (r.lo for r in readings))) not in [*rows.values(), trained.gradient]:
         rows[Regime.LOW] = low
     return rows
 

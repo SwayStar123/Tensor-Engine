@@ -1185,7 +1185,7 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     which do not fall that far. Neither is stated."""
     d = _bottlenecked_derivation(optimizer)
     slices = parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"]
-    low, high = sorted((x.gradient for (x,) in map(dict.values, slices)),
+    low, high = sorted((x.gradient for (x,) in (s.values() for s in slices)),
                        key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert d.params["W_ab"].eps_gradient.le(low) is per_slice
@@ -1237,7 +1237,7 @@ def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
     assert {} in parts.slice_gradients(d)[0]["qkv.weight"]
     if optimizer is ADAM:
         read = [x.gradient for scale in GradientScale for layers in parts.slice_gradients(d, scale)[0]["qkv.weight"]
-                for x in layers]
+                for x in layers.values()]
         assert read and all(d.params["qkv.weight"].eps_gradient.le(g) for g in read)
         assert EPS_DAMPED_ONSET not in d.param_stated["qkv.weight"]
 

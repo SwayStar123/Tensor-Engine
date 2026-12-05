@@ -142,16 +142,15 @@ def test_precision_range_rows_cover_the_runs_peak_gradient():
 
 def test_an_upper_only_gradient_is_no_flush_gradient_and_no_low_water_row():
     """Behind a zero-init readout every gradient but unembed's is only bounded above, with no lower end: the flush
-    onset and the range table's LOW row read a lower end, so both are undetermined for them (the LOW row where the run
-    reads a gradient besides the trained one: not ln_r's), never read off the upper end; unembed's exact gradient
-    keeps both."""
+    onset and the range table's LOW row read a lower end, so both are undetermined for them, never read off the upper
+    end; unembed's exact gradient keeps both."""
     d = derive_for(normalised_projection_zero_readout(), ADAM)
     upper = {n for n, r in d.params.items() if r.reading.bound is Bounds.UPPER and r.reading.lo is None}
     assert upper == {"embed", "ln", "W_r", "ln_r"}
     exponents = compounding.exponents(d, ADAM)
     assert {n for n, e in exponents.items() if isinstance(e.flush, Undetermined)} == upper
     low = {t.name: t.rms for t in stored_tensors(d, ADAM)[0] if t.kind == Kind.GRADIENT and t.regime is Regime.LOW}
-    assert {n for n, v in low.items() if isinstance(v, Undetermined)} == upper - {"ln_r"}
+    assert {n for n, v in low.items() if isinstance(v, Undetermined)} == upper
     assert not isinstance(low.get("unembed"), Undetermined)
 
 

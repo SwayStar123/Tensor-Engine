@@ -3873,7 +3873,7 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
              for k in range(1, max(len(run.grad), len(run.lower.grad)) + 1)]
     if any(r.gradient is not None and r.lo is None for pair in pairs for r in pair):
         return Decision.FAILED, f"{name}: a step's gradient is only bounded above: its shortfall is not bounded"
-    lows = [low if up is None else up if low is None else low.min(up) for low, up in ((a.lo, b.lo) for a, b in pairs)]
+    lows = [u if a is None else a if u is None else a.min(u) for u, a in ((u.lo, a.lo) for u, a in pairs)]
     short = [(k, low) for k, low in enumerate(lows, 1) if low is not None and low != peak]
     if not short:
         return Decision.DERIVED, f"{name}: no step's gradient below its peak {peak}"
@@ -7768,8 +7768,8 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     readings (`earliest_layer` at the streams' ``solved`` gradients, the state reads ``seen``, the representative's
     ``unattained`` tensors and ``limit``), its issues added to ``ctx``: by parameter whose layers read it differently,
     each copy's reading (`ParamResult.layers`; a parameter of one gradient is raised alone: `largest`); the same by
-    tensor, untyped (None: no representative gradient); why a block gave no
-    reading. ``forward_at``: see `earliest_layer`."""
+    tensor, untyped (None: no representative gradient); why a block gave no reading. ``forward_at``: see
+    `earliest_layer`."""
     if solved is None:      # unsettled: nothing is read off it
         return {}, {}, ()
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,

@@ -623,7 +623,7 @@ def _one_sided(derivation, optimizer, dead: Collection[str]) -> list[Finding]:
                  Cause.UNPLACED: "no path both placed and attained reaches that of {}: a read that may send nothing "
                                  "(not placed: `solve.unproven_edges`) moves it, or its attained paths pass one",
                  Cause.UNSETTLED: "the sweep reading the attainment of {} did not settle",
-                 Cause.BOUNDED: "{} rest on a change read only as a bound (`step_damping`)"}
+                 Cause.BOUNDED: "the gradients of {} rest on a change read only as a bound (`step_damping`)"}
         why = []
         for cause, text in texts.items():
             held = [n for n in names if cause in d.params[n].reading.causes]
