@@ -1,16 +1,6 @@
-/- TP3's modes for unbounded Borel tests of square NETSOR⊤ (any transposes), with the limit row law μ_K.
-
-   * [X:50-71]: linearly bounded Borel nonlinearities and quadratically bounded Borel tests
-     (`netsor_measurable_quad_modes`). If every scaled matrix has operator norm ≤ t ≥ 1, each
-     instruction obeys ‖g‖² ≤ (σt)²‖x‖², and the linear bound gives n + Σ_i‖row_i‖₂² ≤ n Π_k(1 + 2(σ_k c_k t)²)
-     (`sumSq_le`). Some norm exceeds t ≥ 8 with probability ≤ 81 M e^(−t²/8) (`opBad_le`). Slicing at the least
-     level t = 8 + j (`lintegral_le_of_layers`) bounds every moment of (1/n)Σ_i(1 + ‖row_i‖)² uniformly in n
-     (`envelope_moments`).
-   * The PL case of [X:79-85]: pseudo-Lipschitz nonlinearities and every Borel polynomially bounded test
-     (`netsor_pl_poly_modes`). The PL master bounds the moments of every (1/n)Σ_i(1 + ‖row_i‖)^p.
-
-   [X:79-85] with Borel polynomially bounded nonlinearities remains TP3's open conjecture: neither argument bounds
-   the higher row moments there. -/
+/- TP3 [X:50-71] (quadratic tests, linearly bounded φ) and the PL case of [X:79-85] for square NETSOR⊤ via uniform
+   moments of (1/n)Σ_i(1 + ‖row_i‖)^p; [X:79-85] with Borel polynomially bounded φ stays open. -/
+import TensorEngine.Proofs.DepthRay.AvgEvent
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.ProgramsModes.Mean
 import TensorEngine.Proofs.ProgramsModes.Measurable
@@ -49,14 +39,6 @@ lemma lintegral_le_of_layers {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) 
       rw [lintegral_add_left measurable_const, lintegral_const, measure_univ, mul_one,
         lintegral_tsum fun j => (hind j).aemeasurable]
       simp only [lintegral_indicator_const (hE _).compl]
-
-/-- ‖u‖² ≤ Σ_l u_l² for the sup norm. -/
-lemma norm_sq_le_sum_sq {k : ℕ} (u : Fin k → ℝ) : ‖u‖ ^ 2 ≤ ∑ l, u l ^ 2 := by
-  have hs : 0 ≤ ∑ l, u l ^ 2 := sum_nonneg fun l _ => sq_nonneg _
-  have h : ‖u‖ ≤ √(∑ l, u l ^ 2) := (pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)).2 fun l =>
-    (Real.norm_eq_abs _).trans_le (Real.abs_le_sqrt (single_le_sum (fun j _ => sq_nonneg (u j)) (mem_univ l)))
-  calc ‖u‖ ^ 2 ≤ √(∑ l, u l ^ 2) ^ 2 := pow_le_pow_left₀ (norm_nonneg _) h 2
-    _ = _ := Real.sq_sqrt hs
 
 /-- An instruction with scaled matrix norm ≤ t multiplies the squared norm by at most (s t)². -/
 lemma sum_sq_lin_le (b : Bool) {n : ℕ} (W : Fin n → Fin n → ℝ) (s : ℝ) (x : Fin n → ℝ) {t : ℝ}
@@ -125,7 +107,7 @@ lemma sumSq_le {c : ℕ → ℝ} (hc : ∀ k u, |φ k u| ≤ c k * (1 + ‖u‖)
             rw [← sq_abs]
             exact pow_le_pow_left₀ (abs_nonneg _) (hc k u) 2
           nlinarith [mul_nonneg (sq_nonneg (c k)) (sq_nonneg (‖u‖ - 1)),
-            mul_nonneg (sq_nonneg (c k)) (sub_nonneg.2 (norm_sq_le_sum_sq u))]
+            mul_nonneg (sq_nonneg (c k)) (sub_nonneg.2 (Stab.norm_sq_le_sum_sq u))]
         _ = _ := by
           rw [← mul_sum, sum_add_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
     -- The new column is the last coordinate of each row.
@@ -165,7 +147,7 @@ lemma envelope_le {c : ℕ → ℝ} (hc : ∀ k u, |φ k u| ≤ c k * (1 + ‖u�
       ∑ i, (1 + ‖gvarsT mat tr σ φ n K Ws i‖) ^ 2 ≤
           ∑ i : Fin n, 2 * (1 + ∑ l, gvarsT mat tr σ φ n K Ws i l ^ 2) :=
         sum_le_sum fun i _ => by
-          nlinarith [norm_sq_le_sum_sq (gvarsT mat tr σ φ n K Ws i),
+          nlinarith [Stab.norm_sq_le_sum_sq (gvarsT mat tr σ φ n K Ws i),
             sq_nonneg (‖gvarsT mat tr σ φ n K Ws i‖ - 1)]
       _ = _ := by rw [← mul_sum, sum_add_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
   rcases Nat.eq_zero_or_pos n with rfl | hn
@@ -185,17 +167,12 @@ lemma opBad_le {n : ℕ} (hn : 1 ≤ n) {t : ℝ} (ht : 8 ≤ t) :
       ENNReal.ofReal (M * (81 * Real.exp (-(t ^ 2 / 8)))) := by
   have hone (w : Fin M) : matsLaw M n {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / √n) t} ≤
       ENNReal.ofReal (81 * Real.exp (-(t ^ 2 / 8))) := by
-    have hexp : Real.exp (-((t / 2 * √n) ^ 2) / 2) = Real.exp (-(t ^ 2 / 8)) ^ n := by
-      rw [← Real.exp_nat_mul, mul_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
-      congr 1
-      ring
-    have h := opNorm_bad_le_of_tail (matsLaw M n) w (t := t / 2) (δ := Real.exp (-(t ^ 2 / 8)) ^ n)
-      (by linarith) (by positivity) fun u v huv => by
-        rw [← hexp]
-        exact bilinear_tail w u v huv (by positivity)
-    rw [show 2 * (t / 2) = t by ring] at h
+    have h := DepthRay.opNorm_bad_le_net M w n (a := 1 / 4) (t := t / 2) (by norm_num) (by norm_num) (by linarith)
+    have he : (1 + 2 / (1 / 4 : ℝ)) ^ 2 * Real.exp (-((t / 2) ^ 2 / 2)) = 81 * Real.exp (-(t ^ 2 / 8)) := by
+      rw [show (t / 2) ^ 2 / 2 = t ^ 2 / 8 by ring]
+      norm_num
+    rw [show t / 2 / (1 - 2 * (1 / 4)) = t by ring, he] at h
     refine h.trans (ENNReal.ofReal_le_ofReal ?_)
-    rw [← mul_pow]
     -- The base is below 81 e^(−8) < 1, so its n-th power is at most itself.
     have hb : 81 * Real.exp (-(t ^ 2 / 8)) ≤ 1 := by
       refine le_trans ?_ eighty_one_exp_lt_one.le
@@ -211,6 +188,7 @@ lemma opBad_le {n : ℕ} (hn : 1 ≤ n) {t : ℝ} (ht : 8 ≤ t) :
   rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, ← ENNReal.ofReal_natCast,
     ← ENNReal.ofReal_mul (Nat.cast_nonneg _)]
 
+/-- The event that every scaled matrix has operator norm ≤ t is closed. -/
 lemma isClosed_opGood (n : ℕ) (t : ℝ) :
     IsClosed {Ws : Idx M n → ℝ | ∀ w, OpNormLe (fun i j => blk Ws w i j / √n) t} := by
   simp only [OpNormLe, blk, Set.ofPred_forall]

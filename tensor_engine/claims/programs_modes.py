@@ -155,6 +155,12 @@ VARDIM_MOMENTFREE_MODES_REINDEX = Claim(
 """,
 )
 
+_SQUARE_PROGRAM = (
+    "The program has no initial vectors 𝒱; Gaussian 𝒱 encodes exactly, since a spare matrix applied to the "
+    "constant vector (φ_k ≡ 1) gives iid N(0, σ_k²) coordinates that later nonlinearities combine linearly. Each "
+    "step k has its own σ_k, more general than TP3's per-matrix σ_W."
+)
+
 NETSOR_MEASURABLE_MODES = Claim(
     name="netsor_measurable_modes",
     used_by="No rule consumes this claim",
@@ -166,8 +172,8 @@ NETSOR_MEASURABLE_MODES = Claim(
         "each row's law converges setwise (stronger than convergence in law, [X:89-96]). Under any coupling, the "
         "conditional averages given any sequence of sub-σ-algebras B_n converge in L¹ and almost surely, extending "
         "the fixed sub-σ-algebra of [X:24]. Any fixed number of distinct rows converges jointly in law to iid μ_K "
-        "rows, uniformly over the selected indices. That μ_K is the law of TP3's Z is a separate result."
-    ),
+        "rows, uniformly over the selected indices. That μ_K is the law of TP3's Z is a separate result. "
+    ) + _SQUARE_PROGRAM,
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
@@ -183,12 +189,12 @@ NETSOR_MEASURABLE_QUAD_MODES = Claim(
     statement=(
         "TP3 `thm:NetsorTMeanConvergenceLinearlyBounded` [X:50-71] for square NETSOR⊤ (any transposes) with Borel "
         "nonlinearities |φ(u)| ≤ C(1 + ‖u‖) and every Borel test |ψ(x)| ≤ C(1 + ‖x‖²), with the limit row law "
-        "μ_K. The bounds are two-sided: TP3 [X:40] prints them one-sided with ℓ¹ norms (9a#11), and the sup norm "
-        "changes only the constants. Every mode of `netsor_measurable_modes` holds for these tests: L^r "
-        "convergence of the averages for every finite r ≥ 1, uniform single-row means, conditional L¹ and "
-        "almost-sure convergence under any coupling and any B_n (TP3 states one fixed conditioning), and distinct "
-        "rows jointly in law to iid μ_K rows."
-    ),
+        "μ_K. The bounds are two-sided: TP3 [X:40] prints them one-sided, the linear bound in ℓ¹ and the quadratic "
+        "one as a sum of squares (9a#11); the sup norm changes only the constants. Every mode of "
+        "`netsor_measurable_modes` holds for these tests: L^r convergence of the averages for every finite r ≥ 1, "
+        "uniform single-row means, conditional L¹ and almost-sure convergence under any coupling and any B_n (TP3 "
+        "states one fixed conditioning), and distinct rows jointly in law to iid μ_K rows. "
+    ) + _SQUARE_PROGRAM,
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
@@ -206,8 +212,8 @@ NETSOR_PL_POLY_MODES = Claim(
         "bounded test) for pseudo-Lipschitz nonlinearities: in square NETSOR⊤ (any transposes), every Borel test "
         "with |ψ(x)| ≤ A(1 + ‖x‖)^p has every mode of `netsor_measurable_modes`, with the limit row law μ_K "
         "(hφm follows from hφ and only fixes the model). The conjecture with Borel polynomially bounded "
-        "nonlinearities remains open."
-    ),
+        "nonlinearities remains open. "
+    ) + _SQUARE_PROGRAM,
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
