@@ -13,7 +13,7 @@ from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, Moments, OwnGains, Primitive, Sums,
-                   heavier, rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
+                   apart_along, heavier, rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
 
 
 class Mul(Primitive):
@@ -168,7 +168,7 @@ class Mul(Primitive):
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs
         size = elementwise_size(op, [m.along for m in xs], ctx)
-        return Moments(x * y, rho * sigma, product(xs[0].along, xs[1].along, size))
+        return Moments(x * y, rho * sigma, apart_along(product(xs[0].along, xs[1].along, size), op, ctx))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

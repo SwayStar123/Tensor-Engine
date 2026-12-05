@@ -664,7 +664,7 @@ MISSES += (
          "(`Rule.past_crossover`), so no width target is applied",
          "the norms: no base value from the mHC stream on (a floored norm's premised lower side would place the kv "
          "norms, unconfirmed on the release path; `pool` has no lower side for c_norm). Behind it, no init moment "
-         "for the top-k keymasks and the shared K = V attends (todo O20 a, b)",
+         "for the top-k keymasks, the shared K = V attends and the indexers' head sums (todo O20 a, b, c)",
          "todo O26 (the norms' locations) and O20 'Init moments along fixed axes'",
          "undetermined past crossover at width an underived ratio"),
 )

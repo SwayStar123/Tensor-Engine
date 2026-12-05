@@ -182,7 +182,8 @@ def test_hyper_residual_rms_keeps_the_cross_term_of_nonzero_means():
     """Constant streams and writes add coherently: RMS(2 + 3 * 5) = 17, including the means' cross term."""
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
     ctx = SimpleNamespace(size=lambda dim: BASE[dim.name], state=lambda assumption: None,
-                          numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
+                          numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0,
+                          disjoint=lambda stream, branch: True)       # constants: no draw to share
     xs = [Stat(rms, rho=1.0, along=Along(1.0)) for rms in (2.0, 1 / BASE["n"], 3.0, 5.0)]
     primitive = PRIMITIVES["hyper_residual"]
     predicted = init_moments(op, xs, ctx)

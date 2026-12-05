@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from enum import Enum
 from fractions import Fraction
 from typing import Literal, get_args
 
@@ -27,7 +28,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from ..along import INDEPENDENT, UNDERIVED_MEAN, Along, centred, checked_entries, fixed_dims, flipped
+from ..along import INDEPENDENT, UNDERIVED_MEAN, Along, centred, checked_entries, fixed_dims, fixed_size, flipped
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
@@ -76,6 +77,39 @@ def _same_group(op, ctx) -> np.ndarray:
         if not d.size.powers:
             same = np.kron(same, np.ones((ctx.size(d),) * 2) if k in reduced else np.eye(ctx.size(d)))
     return same
+
+
+class Group(Enum):
+    """How a statistic's growing group reads its draws along its growing axes (`_growing_group`)."""
+    DISTINCT = "distinct"
+    COPIED = "copied"
+    SHARED = "shared"
+
+
+def _growing_group(op, ctx) -> Group | None:
+    """How the entries of a statistic's growing group read their draws along its growing axes (None: a fixed group):
+    DISTINCT ones, certified (`Context.distinct`), over which it concentrates; COPIED of one entry
+    (`Context.copies`), which leave it the statistic of its fixed axes' entries; else SHARED, neither."""
+    if not provenance.count_grows(op.attrs["over"].size):
+        return None
+    x = op.inputs[0]
+    reduced = _reduced_axes(op)
+    if reduced is None:
+        return Group.SHARED
+    growing = [k for k in reduced if x.dims[k].size.powers]
+    if ctx.distinct(x, growing, tuple(k for k in reduced if k not in growing)):
+        return Group.DISTINCT
+    return Group.COPIED if ctx.copies(x, growing) else Group.SHARED
+
+
+def _first_step_group(op, ctx) -> Group | None:
+    """`_growing_group`, refusing COPIED entries: the fixed group they leave has no backward derived at the growing
+    count."""
+    group = _growing_group(op, ctx)
+    if group == Group.COPIED:
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its statistic's growing group is copies "
+                               "of its fixed axes' entries, a fixed group whose backward is not derived")
+    return group
 
 
 def _fixed_group_entries(op, ctx) -> int:
@@ -128,6 +162,14 @@ FIXED_GROUP_INDEPENDENT = Stated(
     "zero-mean outputs: they are uncorrelated where each entry's law is symmetric about 0 (the derived zero mean does "
     "not show it), but not independent: their squares share one statistic, sum y_i^2 = n m / (m + eps), which ties "
     "them at O(1/n)")
+
+SHARED_GROUP_AT_MEAN = Stated(
+    "shared-draw group statistic at its mean",
+    "a normalisation over a growing group whose entries are not certified to read distinct draws along it (weights or "
+    "a tied table shared along it, copies beside other entries) reads its statistic as that of independent entries, at "
+    "its mean, where it does not concentrate: its eps attenuation, a centred statistic, the correlation across "
+    "positions and the entries' mean ratio and covariance along fixed axes, kept as a concentrating statistic keeps "
+    "them (exact copies along it are their fixed group instead, deriving none)")
 
 FIXED_GROUP_AT_MEAN = Stated(
     "fixed-group statistic at its mean",
@@ -743,10 +785,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kind = op.attrs["norm_kind"]
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
-        n = reduction_count(op, ctx)
-        ms = _init_statistic(op, xs[0][0], xs[0].along, n, ctx, ctx.state)
+        n, group = reduction_count(op, ctx), _growing_group(op, ctx)
+        if group == Group.SHARED:
+            ctx.state(SHARED_GROUP_AT_MEAN)
+        # copies along the growing axes: one statistic's distinct entries are its fixed axes'
+        distinct = _fixed_group_entries(op, ctx) if group == Group.COPIED else n
+        ms = _init_statistic(op, xs[0][0], xs[0].along, distinct, ctx, ctx.state)
         eps = _eps(op, ctx)
-        if eps > 0 and ms > 0 and not provenance.count_grows(op.attrs["over"].size):
+        if eps > 0 and ms > 0 and group in (None, Group.COPIED):
             ctx.state(FIXED_GROUP_AT_MEAN)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
@@ -760,27 +806,30 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
         gain = parameter_gain * op.attrs.get("constant_gain", 1.0)
-        return Moments(attenuation * abs(gain), xs[0][1], flipped(self._forward_along(op, xs[0].along, ctx), gain))
+        along = self._forward_along(op, xs[0].along, ctx, group)
+        return Moments(attenuation * abs(gain), xs[0][1], flipped(along, gain))
 
-    def _forward_along(self, op, x, ctx):
-        """The output's along from the input's ``x``. Over a growing group the statistic concentrates, so it divides
-        every entry alike: the correlation along the fixed axes it reduces over is kept, LayerNorm's centring removes
-        independent entries' mean (a correlation about a nonzero mean is not derived), and fixed axes it does not
-        reduce over get statistics of their own, which change a correlation across them. Over a fixed-size group the
-        statistic ties its entries: a LayerNorm's n exchangeable independent ones sum to 0, E y_i y_j = -E y^2 /
-        (n - 1) within a group (`EXCHANGEABLE_GROUP`), 0 across groups; any other is not derived. Nor is anything
-        through a gain of unknown value."""
+    def _forward_along(self, op, x, ctx, group):
+        """The output's along from the input's ``x`` (``group``: `_growing_group`). Over a growing group of DISTINCT
+        entries the statistic concentrates, so it divides every entry alike: the correlation along the fixed axes it
+        reduces over is kept, LayerNorm's centring removes independent entries' mean (a correlation about a nonzero
+        mean is not derived), and fixed axes it does not reduce over get statistics of their own, which change a
+        correlation across them. Over SHARED ones it is read so, stated (`SHARED_GROUP_AT_MEAN`). Over a fixed-size
+        group (and COPIED along the growing axes) the statistic ties its entries: a LayerNorm's n exchangeable
+        independent ones sum to 0, E y_i y_j = -E y^2 / (n - 1) within a group (`EXCHANGEABLE_GROUP`), 0 across
+        groups; any other is not derived. Nor is anything through a gain of unknown value."""
         layer = op.attrs["norm_kind"] == "layer"
         if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
             return None
         if op.param is not None and unknown_value(op):
             return None
-        if not provenance.count_grows(op.attrs["over"].size):
-            if not layer or x.cov is not None or op.attrs["over"].groups != 1 or _reduced_axes(op) is None:
+        if group in (None, Group.COPIED):
+            if (group or not layer or x.cov is not None or op.attrs["over"].groups != 1 or _reduced_axes(op) is None
+                    or not checked_entries(fixed_size(op.inputs[0].dims, ctx))):
                 return None
             same = _same_group(op, ctx)
             n = int(same[0].sum())
-            if n == 1 or not checked_entries(len(same)):
+            if n == 1:
                 return None
             ctx.state(EXCHANGEABLE_GROUP)
             return Along(0.0, (n * np.eye(len(same)) - same) / (n - 1))
@@ -800,7 +849,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if why := _not_feature_statistics(op):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
-        n, eps = reduction_count(op, ctx), _eps(op, ctx)
+        n, eps, group = reduction_count(op, ctx), _eps(op, ctx), _first_step_group(op, ctx)
+        if group == Group.SHARED:
+            sc.state(SHARED_GROUP_AT_MEAN)
         ms = _init_statistic(op, x.rms, x.along, n, ctx, sc.state)
         if not ms + eps:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a zero statistic without eps")
@@ -868,7 +919,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
         # the normalised entries' along; over a fixed group of independent zero-mean ones `predict` derives none
-        forward = self._forward_along(op, x.along, ctx)
+        forward = self._forward_along(op, x.along, ctx, group)
         stated = None
         if forward is None and kind == "rms" and not provenance.count_grows(over.size) and centred(x.along):
             sc.state(FIXED_GROUP_INDEPENDENT)

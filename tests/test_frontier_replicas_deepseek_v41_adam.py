@@ -14,11 +14,12 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.act import GAUSSIAN_INPUT
 from tensor_engine.primitives.attend import Attend
 from tensor_engine.primitives.mix import STREAM_MOMENTS
-from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
+from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN, SHARED_GROUP_AT_MEAN
 from tensor_engine.primitives.route import TYPICAL_ROUTE_WEIGHTS
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE
 from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
+from tensor_engine.torch_model import GraphModel
 from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.models import deepseek
@@ -38,14 +39,15 @@ FIXED = 1e-6        # a normalised tensor's mean square is one number at every i
 
 @shared.reading("deepseek_v41", "adam")
 def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_attends(replica_tier, monkeypatch):
-    """Init moments along fixed axes (todo O20). Refused: each top-k keymask (its selector reads the scores' keys) and
-    each attend (its values are the scores' keys). Carried (`Primitive.carries_along`): every read whose values are
-    correlated along its summed axis, the reads of the mHC streams and the indexers' head sums. With the keymasks read
-    as their rule reads them and each attend's output replaced by its executed mean square (over inits of their own),
-    every other tensor's prediction but the probabilities' (no unit-scale RMS: NaN), each carried read's among them,
-    meets the executed inits within its sampling band (the stand-ins' own sampling error not added to it); the pass
-    states the stream moments, the Sinkhorn quadrature and the Gaussian activation input, and exactly where the graph
-    has them a floored fixed-size norm group and a route."""
+    """Init moments along fixed axes (todo O20). Refused: each top-k keymask (its selector reads the scores' keys),
+    each attend (its values are the scores' keys) and the indexers' head sums, whose weights, a slice of a normed mHC
+    stream, are not certified to read distinct draws along the heads (`Context.distinct`). Carried
+    (`Primitive.carries_along`): the reads of the mHC streams. With the keymasks and the head sums read as their rules
+    read them and each attend's output replaced by its executed mean square (over inits of their own), every other
+    tensor's prediction but the probabilities' (no unit-scale RMS: NaN), each read's among them, meets the executed
+    inits within its sampling band (the stand-ins' own sampling error not added to it); the pass states the stream
+    moments, the mixed streams' norm statistic at its mean, the Sinkhorn quadrature and the Gaussian activation
+    input, and exactly where the graph has them a floored fixed-size norm group and a route."""
     d, r = rules("deepseek_v41", "adam", replica_tier)
     t = traced("deepseek_v41", replica_tier)
     rep = registry(replica_tier)["deepseek_v41"]
@@ -54,10 +56,17 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     attends = {op.output.name for op in graph.ops if op.kind == "attend"}
     topk = {op.output.name for op in graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"}
     assert set(model.unpredicted) == attends | topk
-    with pytest.raises(DerivationError, match="keymask reads .* as independent at init"):
+    assert all("keymask reads" in model.unpredicted[name] for name in topk)
+    with pytest.raises(DerivationError, match="mix reads the entries of .* as uncorrelated at init"):
         model.predicted_rms(rep.seq)
     carried = {name for name, records in model.correlated.items() if any(c.along is not None for c in records)}
     assert carried == {op.output.name for op in graph.ops if op.kind == "mix"}
+    refusal, uncarried = GraphModel._along_refusal, set()
+
+    def waived(self, op, xs):
+        if refusal(self, op, xs):
+            uncarried.add(op.output.name)
+    monkeypatch.setattr(GraphModel, "_along_refusal", waived)
     buffers = loaded_buffers(t, rep.build(**rep.defaults))
     executed, stand_in = {}, {}
     for seed in range(2 * INITS):
@@ -76,7 +85,10 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     for name in attends | topk:
         del model.unpredicted[name]
     predicted = model.predicted_rms(rep.seq)
-    assert set(model.init_stated) == {STREAM_MOMENTS, SINKHORN_QUADRATURE, GAUSSIAN_INPUT} | (
+    reads = [op for op in graph.ops if op.kind == "mix"]
+    assert uncarried == {op.output.name for op in reads
+                         if not model.ctx.distinct(op.inputs[0], range(len(op.attrs["over"])))} < carried
+    assert set(model.init_stated) == {STREAM_MOMENTS, SHARED_GROUP_AT_MEAN, SINKHORN_QUADRATURE, GAUSSIAN_INPUT} | (
         {FIXED_GROUP_AT_MEAN} if floored_fixed_group(graph, predicted) else set()) | (
         {TYPICAL_ROUTE_WEIGHTS} if any(op.kind == "route" for op in graph.ops) else set())
     probabilities = {name for name, layers in predicted.items() if math.isnan(layers[0])}

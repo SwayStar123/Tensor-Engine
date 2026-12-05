@@ -2037,6 +2037,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
+    from tests.step_constants_cases import distinct_draws
 
     class SquaredNormGain(nn.Module):
         def __init__(self, width):
@@ -2050,7 +2051,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0,
-                          dtype=torch.float64, state=lambda assumption: None)
+                          dtype=torch.float64, state=lambda assumption: None, distinct=distinct_draws)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
         assert Norm().predict(op, [Moments(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)

@@ -209,7 +209,8 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth, sign_symmetric=self._sign_symmetric)
+                           init_growth=self.init_growth, sign_symmetric=self._sign_symmetric,
+                           draws=self._draws)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -238,6 +239,9 @@ class GraphModel(torch.nn.Module):
 
     def _sign_symmetric(self, t: Tensor) -> bool:
         return self._facts.sign_symmetric(t)
+
+    def _draws(self):
+        return init_provenance(self.graph, self.derivation_init)
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]

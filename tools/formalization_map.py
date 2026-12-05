@@ -1117,6 +1117,9 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-group statistic at its mean": ("approximation, not proved — over a fixed-size group the statistic does "
         "not concentrate; the at-mean reading of the concave m / (m + eps) overestimates by Jensen, its gap not "
         "derived"),
+    "shared-draw group statistic at its mean": ("approximation, not proved — over a growing group whose entries "
+        "are not certified to read distinct draws the statistic's concentration is not derived; it is read as "
+        "independent entries' (exact copies along the group are the fixed group's reading instead)"),
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "

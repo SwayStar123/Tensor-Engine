@@ -17,6 +17,7 @@ from tensor_engine import Mono, rules
 from tensor_engine.claims import CENTRED_MEAN_SQUARE, EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
 from tensor_engine.primitives.base import Moments
 from tests.patching import patch_claim, with_constants
+from tests.step_constants_cases import distinct_draws
 
 F = Fraction
 ONE = Mono()
@@ -185,7 +186,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     d = graph.dim("d", width=1)
     op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0, init_scale=lambda op: 1.0,
-                          attrs={}, eps=lambda op: 1.0, state=lambda assumption: None)
+                          attrs={}, eps=lambda op: 1.0, state=lambda assumption: None, distinct=distinct_draws)
 
     def readings():
         gain, _ = Norm().predict(op, [Moments(2.0, 0.0, INDEPENDENT)], ctx)

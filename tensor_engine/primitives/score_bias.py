@@ -15,7 +15,7 @@ from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
 from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
-                   sign_symmetric_draw, state_added_mean, suffix_axes)
+                   refuse_reread_draw, sign_symmetric_draw, state_added_mean, suffix_axes)
 from .bias import AddedParameter
 
 
@@ -88,7 +88,9 @@ class ScoreBias(AddedParameter):
         std = weight_std(op, ctx)
         if std == 0.0:
             return xs[0]
-        if not sign_symmetric_draw(op):
+        if sign_symmetric_draw(op):
+            refuse_reread_draw(op, ctx)
+        else:
             state_added_mean(xs[0], ctx)
         return mix(xs[0], (std, shared_row(op.attrs["index_table"])))
 

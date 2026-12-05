@@ -19,19 +19,22 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import norm, of
-from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN
+from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN, Act
 from tensor_engine.primitives.base import Moments, mix
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import STREAM_MOMENTS, Mix
-from tensor_engine.primitives.norm import FIXED_GROUP_AT_MEAN
+from tensor_engine.primitives.norm import EXCHANGEABLE_GROUP, FIXED_GROUP_AT_MEAN, SHARED_GROUP_AT_MEAN
 from tensor_engine.primitives.reshape import Reshape, _function_of
 from tensor_engine.primitives.residual import Residual
 from tensor_engine.primitives.route import TYPICAL_ROUTE_WEIGHTS
 from tensor_engine.primitives.scale import Scale
 from tensor_engine.primitives.sinkhorn import SINKHORN_QUADRATURE, UNIFORM_SINKHORN
 from tensor_engine.provenance import count_grows
+from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_ops import Context
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests import bands
 from tests.cached import cache
 
@@ -129,9 +132,51 @@ def _residual(kind: str) -> Graph:
     return g
 
 
-def _score_bias(constant: bool) -> Graph:
-    """Attention scores plus 1 (a mean of 1) plus a (bucket, head) table read by relative position: a random draw, or
-    ``constant`` (a norm gain's ones, which that norm initialises)."""
+def _overlapping_sum() -> Graph:
+    """Z[:2] + Z[1:] of a fresh map's three entries: both summands read Z1, at different coordinates."""
+    g = Graph()
+    vocab, d, three, two = g.dim("vocab"), g.dim("d", width=1), g.dim("three"), g.dim("two")
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (three,), "W")
+    low = g.slice(z, (two,), "low", select={0: (Fraction(0), Fraction(2, 3))})
+    high = g.slice(z, (two,), "high", select={0: (Fraction(1, 3), Fraction(1))})
+    g.loss(g.linear(g.add(low, high, "sum"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _copied_norm() -> Graph:
+    """An RMSNorm (eps 1e-6) over the d copies of each of n centred relus (X = relu(Z) - E relu(Z): zero mean, no
+    symmetric law), plus 1: the norm is the sign of X, of mean P(X > 0) - P(X < 0) = -0.31."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (n,), "W")
+    x = g.offset(g.act(z, "relu", name="relu"), "centred", value=-1 / math.sqrt(2 * math.pi))
+    normed = g.norm(g.expand(x, (n, d), "copies", new=(1,)), "normed", gain=False, over=(d,), eps=1e-6)
+    g.loss(g.linear(g.offset(normed, "lifted", value=1.0), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _reread_bias() -> Graph:
+    """One stored bias draw added twice to a fresh map: x + 2 b."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), d, "W")
+    once = g.bias(z, "once", param_name="b", zero_init=False)
+    g.loss(g.linear(g.bias(once, "twice", param_name="b", zero_init=False), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _paired() -> Graph:
+    """A fresh map's one entry concatenated with itself along features."""
+    g = Graph()
+    vocab, d, one, two = g.dim("vocab"), g.dim("d", width=1), g.dim("one"), g.dim("two")
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (one,), "W")
+    g.loss(g.linear(g.concat([z, z], (two,), "pair"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _score_bias(constant: bool, twice: bool = False) -> Graph:
+    """Attention scores plus 1 (a mean of 1) plus a (bucket, head) table read by relative position: a random draw
+    (``twice``: read again at the same pairs), or ``constant`` (a norm gain's ones, which that norm initialises)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
@@ -144,6 +189,8 @@ def _score_bias(constant: bool) -> Graph:
                       value=1.0)
     index = [[min(abs(query - key), 3) for key in range(SEQ)] for query in range(SEQ)]
     biased = g.score_bias(scores, "biased", buckets, index, (heads,), zero_init=False, param_name="rel")
+    if twice:
+        biased = g.score_bias(biased, "rebiased", buckets, index, (heads,), zero_init=False, param_name="rel")
     out = g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge")
     g.loss(g.linear(g.add(out, g.linear(tied, d, "W_u"), "joined") if constant else out, vocab, "head"), CROSS_ENTROPY)
     return g
@@ -416,6 +463,12 @@ CASES = {
     **{f"{kind}_score_bias": (lambda constant=constant: _score_bias(constant),
                               BASE | {"heads": 4, "head_dim": 8, "buckets": 4}, {"width": 1.0}, {})
        for kind, constant in (("constant", True), ("drawn", False))},
+    "reread_score_bias": (lambda: _score_bias(False, twice=True), BASE | {"heads": 4, "head_dim": 8, "buckets": 4},
+                          {"width": 1.0}, {}),
+    "overlapping_sum": (_overlapping_sum, BASE | {"three": 3, "two": 2}, {"width": 1.0}, {}),
+    "copied_norm": (_copied_norm, BASE, {"width": 1.0}, {}),
+    "reread_bias": (_reread_bias, BASE, {"width": 1.0}, {}),
+    "paired": (_paired, BASE | {"one": 1, "two": 2}, {"width": 1.0}, {}),
     "negated_read": (_negated_read, BASE, {"width": 1.0}, {}),
     "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
     "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
@@ -547,45 +600,54 @@ def _misses(case: str, unit: bool) -> dict:
     return out
 
 
-def _along_contrasts(case: str, unit: bool) -> dict:
-    """(tensor, layer) of a derived along (`Moments.along`) -> its claims on the executed entries, each (every init's
-    entries, their derived expectation, the scale a miss is relative to): E[y_a y_b] (per mean square) and E y_a (per
-    RMS). Independent entries of a mean not derived are compared off the diagonal: E[y_a y_b] against E y_a E y_b, each
-    from one of two inits (a covariance about such a mean claims no moment, and no rule derives one)."""
-    derived = {(name, layer): y for name, layers in _model(case, unit).predicted_rms(SEQ, with_rho=True).items()
-               for layer, y in enumerate(layers) if y.along is not None and y[0] > 0}
+MEAN, SQUARE, COVARIANCE = "mean", "square", "covariance"     # the moments an along claims (`_along_contrasts`)
+
+
+def _along_contrasts(case: str, unit: bool, claims: dict | None = None) -> dict:
+    """(tensor, layer, moment) of a derived along (`Moments.along`; ``claims``: of these `Moments` by (tensor, layer)
+    instead of the pass's) -> its claim on the executed entries (every init's entries, their derived expectation, the
+    scale a miss is relative to). Of a derived mean: `MEAN`, E y_a (per RMS), and `SQUARE`, E y_a^2 (per mean square).
+    `COVARIANCE`: E[y_a y_b] - E y_a E y_b of distinct entries (per mean square), the means' product from two inits, so
+    a missed mean leaves it unbiased; of a mean not derived, against the 0 of independent entries."""
+    if claims is None:
+        claims = {(name, layer): y for name, layers in _model(case, unit).predicted_rms(SEQ, with_rho=True).items()
+                  for layer, y in enumerate(layers)}
+    derived = {key: y for key, y in claims.items() if y.along is not None and y[0] > 0}
     executed = _recorded(case, unit)[1]
     contrasts = {}
     for key, y in derived.items():
         seconds, means = (np.array(part) for part in zip(*executed[key]))
         size, ms = seconds.shape[1], y[0] ** 2
-        if y.along.mean is not None:
-            contrasts[key] = [(seconds.reshape(INITS, -1), ms * y.along.second(size).ravel(), ms),
-                              (means, y[0] * y.along.mean, y[0])]
-        else:
+        apart = ~np.eye(size, dtype=bool)
+        a, b = means[0::2], means[1::2]
+        products = (a[:, :, None] * b[:, None, :] + b[:, :, None] * a[:, None, :]) / 2
+        covariance = ((seconds[0::2] + seconds[1::2]) / 2 - products)[:, apart]
+        if y.along.mean is None:
             assert y.along.cov is None, key
-            a, b = means[0::2], means[1::2]
-            products = (a[:, :, None] * b[:, None, :] + b[:, :, None] * a[:, None, :]) / 2
-            apart = ~np.eye(size, dtype=bool)
-            contrasts[key] = [(((seconds[0::2] + seconds[1::2]) / 2 - products)[:, apart], 0.0, ms)]
+            contrasts[(*key, COVARIANCE)] = (covariance, 0.0, ms)
+            continue
+        second = y.along.second(size)
+        contrasts[(*key, MEAN)] = (means, y[0] * y.along.mean, y[0])
+        contrasts[(*key, SQUARE)] = (seconds[:, ~apart], ms * second[~apart], ms)
+        contrasts[(*key, COVARIANCE)] = (covariance, ms * (second - y.along.mean ** 2)[apart], ms)
     return contrasts
 
 
-def _along_misses(case: str, unit: bool) -> dict:
-    """The tensors whose derived along the executed entries miss, entry by entry (`_along_contrasts`): (tensor, layer)
-    -> the largest miss beyond its band over the inits (Student's t, Bonferroni over every entry compared). Every band
-    resolves `ALONG_RESOLUTION`; the faults the check fires on are the planted ones' (a loaded table, a tied gain)."""
-    contrasts = _along_contrasts(case, unit)
-    compared = sum(draws.shape[1] for parts in contrasts.values() for draws, _, _ in parts)
+def _along_misses(case: str, unit: bool, claims: dict | None = None) -> dict:
+    """The moments of a derived along the executed entries miss, entry by entry (`_along_contrasts`): (tensor, layer,
+    moment) -> the largest miss beyond its band over the inits (Student's t, Bonferroni over every entry compared).
+    Every band resolves `ALONG_RESOLUTION`; the faults the check fires on are the planted ones' (a loaded table, a
+    tied gain, a covariance added to an activation's, a waived certificate)."""
+    contrasts = _along_contrasts(case, unit, claims)
+    compared = sum(draws.shape[1] for draws, _, _ in contrasts.values())
     assert compared, case
     out = {}
-    for key, parts in contrasts.items():
-        for draws, expected, scale in parts:
-            band = bands.t(len(draws) - 1, tests=compared) * draws.std(0, ddof=1) / math.sqrt(len(draws))
-            assert band.max(initial=0.0) < ALONG_RESOLUTION * scale, key
-            miss = (np.abs(draws.mean(0) - expected) - band).max(initial=-math.inf) / scale
-            if miss > FIXED:
-                out[key] = max(out.get(key, 0.0), miss)
+    for key, (draws, expected, scale) in contrasts.items():
+        band = bands.t(len(draws) - 1, tests=compared) * draws.std(0, ddof=1) / math.sqrt(len(draws))
+        assert band.max(initial=0.0) < ALONG_RESOLUTION * scale, key
+        miss = (np.abs(draws.mean(0) - expected) - band).max(initial=-math.inf) / scale
+        if miss > FIXED:
+            out[key] = miss
     return out
 
 
@@ -600,27 +662,83 @@ def test_predicted_init_moments_match_the_executed_model(case, unit):
     assert not _misses(case, unit)
 
 
+# the moment of an activation's along each reading stated at it leaves a reading at every width (`read_gaussian`)
+READ_MOMENT = {GAUSSIAN_INPUT: MEAN, JOINTLY_GAUSSIAN: COVARIANCE}
+
+
+def _read_moments(case: str) -> set:
+    """(tensor, moment) of the along moments ``case``'s rules state a reading of at every width: `READ_MOMENT`'s, by
+    the statements the rule of each of `read_gaussian`'s activations emits (`_stated_at`)."""
+    return {(name, READ_MOMENT[reading]) for name in read_gaussian(_derived(case)[0])
+            for reading in _stated_at(case, name) if reading in READ_MOMENT}
+
+
 @pytest.mark.parametrize("case, unit", MODELS)
 def test_every_derived_along_matches_the_executed_entries(case, unit):
-    """Each tensor's derived mean and second moments along its fixed axes, entry by entry (`_along_misses`): what a
-    rule keeps or computes along them is what the model executes, but where `GAUSSIAN_INPUT` is a reading at every
-    width (`read_gaussian`)."""
-    assert {name for name, _ in _along_misses(case, unit)} <= read_gaussian(_derived(case)[0])
+    """Each tensor's derived mean, mean square and covariance along its fixed axes, entry by entry (`_along_misses`):
+    what a rule keeps or computes along them is what the model executes, moment by moment, but the ones its own rule
+    states a reading of at every width (`_read_moments`)."""
+    assert {(name, moment) for name, _, moment in _along_misses(case, unit)} <= _read_moments(case)
 
 
-def test_the_gaussian_reading_of_a_product_misses_its_executed_mean():
-    """The relu of `projection`'s Sinkhorn-scaled product, no Gaussian: the stated reading's mean is what the entries
-    miss."""
-    model = _model("projection", False)
+def test_the_gaussian_readings_of_a_product_miss_its_executed_mean_and_covariance():
+    """The relu of `projection`'s Sinkhorn-scaled product, no Gaussian: the mean of the one-entry reading and the
+    covariance of the joint one, each stated at it, are what the entries miss; its mean squares are met."""
+    assert _read_moments("projection") == {("act", MEAN), ("act", COVARIANCE)}
+    assert _along_misses("projection", False).keys() == {("act", 0, MEAN), ("act", 0, COVARIANCE)}
+
+
+def test_a_covariance_added_to_an_activation_s_along_misses_the_executed_entries(monkeypatch):
+    """The planted fault: `gated_read`'s independent gates given a covariance beside their derived mean and mean
+    squares, which no reading stated at them covers: their covariance alone misses."""
+    predict = Act.predict
+
+    def correlated(self, op, xs, ctx):
+        y = predict(self, op, xs, ctx)
+        spread = (1 - y.along.mean ** 2) / 2
+        return Moments(*y, Along(y.along.mean, spread * (np.eye(BASE["n"]) + 1)))
+    assert not _read_moments("gated_read")
+    monkeypatch.setattr(Act, "predict", correlated)
+    assert {moment for name, _, moment in _along_misses("gated_read", False) if name == "gate"} == {COVARIANCE}
+
+
+def _readings(case: str) -> set:
+    """The readings ``case``'s mup pass must state, each where the graph has its op at the predicted moments: the
+    Gaussian input of a nonlinear activation, jointly Gaussian where its input's entries are correlated; a read's
+    stream moments; a fixed group's nonzero statistic at its mean under eps, exchangeable where a LayerNorm centres
+    independent entries."""
+    model = _model(case, False)
+    predicted, graph = model.predicted_rms(SEQ, with_rho=True), model.graph
+
+    def correlated(tensor):
+        along = predicted[tensor.name][0].along
+        return along is not None and along.cov is not None
+    acts = [op for op in graph.ops if op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values]
+    centred = [op for op in graph.ops if op.kind == "norm" and op.attrs["norm_kind"] == "layer"
+               and not count_grows(op.attrs["over"].size) and not correlated(op.inputs[0])]
+    floored = [op for op in graph.ops if op.kind == "norm" and of(op).floored(op)
+               and not count_grows(op.attrs["over"].size) and predicted[op.output.name][0][0] > 0]
+    return ({GAUSSIAN_INPUT} if acts else set()) | {JOINTLY_GAUSSIAN for op in acts if correlated(op.inputs[0])} \
+        | {STREAM_MOMENTS for op in graph.ops if op.kind == "mix"} | {EXCHANGEABLE_GROUP for _ in centred} \
+        | {FIXED_GROUP_AT_MEAN for _ in floored}
+
+
+@pytest.mark.parametrize("case", EXACT)
+def test_an_exact_case_states_its_readings_and_nothing_underived(case):
+    """Beside `_readings` only a Sinkhorn's reading (its quadrature, or uniform entries): no mean read zero, no
+    statistic of shared draws at its mean."""
+    model = _model(case, False)
     model.predicted_rms(SEQ)
-    assert GAUSSIAN_INPUT in model.init_stated and _along_misses("projection", False).keys() == {("act", 0)}
+    sinkhorn = {SINKHORN_QUADRATURE, UNIFORM_SINKHORN} & set(model.init_stated)
+    assert len(sinkhorn) == any(op.kind == "sinkhorn" for op in model.graph.ops)
+    assert set(model.init_stated) - sinkhorn == _readings(case)
 
 
 def test_an_along_kept_through_a_loaded_table_misses_the_executed_entries(monkeypatch):
     """The planted fault: a scale by a loaded table keeps its input's along, the copies' all-ones covariance against
     the executed entries' alternating one (`SIGNS`)."""
     monkeypatch.setattr(Scale, "predict", lambda self, op, xs, ctx: xs[0].scaled(ctx.factor(op)))
-    assert ("signed", 0) in _along_misses("signed_read", False)
+    assert ("signed", 0, COVARIANCE) in _along_misses("signed_read", False)
 
 
 @pytest.mark.parametrize("case", STACKS)
@@ -696,7 +814,7 @@ def test_a_gain_tied_to_a_random_draw_derives_no_along(monkeypatch):
     with pytest.raises(DerivationError, match="read: mix reads the entries of normed along n as uncorrelated"):
         _model("tied_gain_read", False).predicted_rms(SEQ)
     monkeypatch.setattr(norm, "unknown_value", lambda op: None)
-    assert ("normed", 0) in _along_misses("tied_gain_read", False)
+    assert ("normed", 0, COVARIANCE) in _along_misses("tied_gain_read", False)
 
 
 def test_a_rectangular_sinkhorn_is_refused():
@@ -737,6 +855,69 @@ def test_a_residual_read_as_orthogonal_misses_the_executed_sum(monkeypatch):
     assert not {UNDERIVED_MEAN} & {*_stated_at("gates_residual", "sum"), *_stated_at("map_residual", "sum")}
     monkeypatch.setattr(Residual, "predict", lambda self, op, xs, ctx: mix(xs[0], xs[1].scaled(ctx.factor(op))))
     assert ("sum", 0) in _misses("gates_residual", False)
+
+
+def _waive(monkeypatch, certificate: str) -> None:
+    """The planted fault: a `Context` certificate granted unasked (the reading before it)."""
+    monkeypatch.setattr(Context, certificate, lambda self, *args: True)
+
+
+def test_a_sum_of_overlapping_slices_derives_no_along(monkeypatch):
+    """Z[:2] + Z[1:]: the summands read Z1 at different coordinates, so the sum's two entries are not independent (a
+    covariance of half its mean square) and it derives no along; its mean square, of independent entries at each
+    coordinate, is met. Certified unasked, its independent entries miss the executed covariance."""
+    assert _model("overlapping_sum", False).predicted_rms(SEQ, with_rho=True)["sum"][0].along is None
+    assert not _misses("overlapping_sum", False) and not _along_misses("overlapping_sum", False)
+    _waive(monkeypatch, "distinct")
+    assert _along_misses("overlapping_sum", False).keys() == {("sum", 0, COVARIANCE)}
+
+
+def test_a_norm_over_copies_along_its_growing_axis_is_its_fixed_group_s(monkeypatch):
+    """`_copied_norm`'s group is one entry's copies, so its statistic does not concentrate: it is the fixed group's,
+    read at its mean (`FIXED_GROUP_AT_MEAN`), which derives no along, so the 1 added states the cross term of its mean
+    (`UNDERIVED_MEAN`): what the prediction misses (2 against the executed 1.38). Certified distinct unasked, the kept
+    zero mean states neither."""
+    model = _model("copied_norm", False)
+    assert model.predicted_rms(SEQ, with_rho=True)["normed"][0].along is None
+    assert FIXED_GROUP_AT_MEAN in _stated_at("copied_norm", "normed")
+    assert UNDERIVED_MEAN in _stated_at("copied_norm", "lifted") and ("lifted", 0) in _misses("copied_norm", False)
+    _waive(monkeypatch, "distinct")
+    model.predicted_rms(SEQ)
+    assert not {FIXED_GROUP_AT_MEAN, UNDERIVED_MEAN} & set(model.init_stated)
+    assert ("lifted", 0) in _misses("copied_norm", False)
+
+
+@pytest.mark.parametrize("case, name", [("reread_bias", "twice"), ("reread_score_bias", "rebiased")])
+def test_a_draw_added_to_an_input_that_reads_it_is_refused(case, name, monkeypatch):
+    """x + b + b = x + 2 b (a stored bias; a score table read at the same pairs): the second sum's cross term 2 E[(x +
+    b) b] is b's mean square twice, so it is refused. Certified fresh unasked, the orthogonal sum misses the executed
+    one."""
+    with pytest.raises(DerivationError, match=f"{name}: its input may already read its own draw"):
+        _model(case, False).predicted_rms(SEQ)
+    _waive(monkeypatch, "fresh")
+    assert (name, 0) in _misses(case, False)
+
+
+def test_a_first_step_reads_no_independent_entries_where_a_draw_repeats(monkeypatch):
+    """One entry concatenated with itself: no rule derives the pair's along, and the first step gives it none where its
+    two entries read one draw. Certified distinct unasked, its independent entries miss the executed covariance (the
+    pair's mean square)."""
+    def pair():
+        return step_constants(_model("paired", False), ADAM, batch=BATCH, seq_len=SEQ,
+                              betas=DEFAULT_BETAS).forward["pair"][0]
+    assert pair().along is None
+    _waive(monkeypatch, "distinct")
+    stat = pair()
+    claims = {("pair", 0): Moments(stat.rms, stat.rho, stat.along)}
+    assert _along_misses("paired", False, claims).keys() == {("pair", 0, COVARIANCE)}
+
+
+def test_a_norm_over_a_growing_group_of_shared_draws_states_its_reading():
+    """`multi_stream`'s norms over (n, d) of streams mixed by weights shared along d: their statistic, no sum of
+    distinct draws along d, is read at its mean, stated; `hyper_residual`'s first, over exact copies along n only,
+    concentrates along d and states nothing."""
+    assert SHARED_GROUP_AT_MEAN in _stated_at("multi_stream", "xh1")
+    assert SHARED_GROUP_AT_MEAN not in _stated_at("hyper_residual", "xh")
 
 
 def test_a_sliced_bias_gives_each_entry_its_own_draw():

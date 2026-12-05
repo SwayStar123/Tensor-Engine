@@ -61,12 +61,6 @@ def structured(along: Along | None) -> bool:
     return along is None or along.cov is not None
 
 
-def of_inputs(alongs) -> Along | None:
-    """The along of a tensor computed by a rule that derives none from its inputs' ``alongs``: independent entries
-    (their mean not derived) where every input has independent entries, else not derived."""
-    return None if any(structured(a) for a in alongs) else Along()
-
-
 def flipped(along: Along | None, factor: float) -> Along | None:
     """The along of ``factor`` times a tensor of ``along``: a negative factor flips the mean."""
     return replace(along, mean=-along.mean) if factor < 0 and along is not None and along.mean else along

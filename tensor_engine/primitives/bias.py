@@ -18,9 +18,9 @@ from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcas
 from ..index_maps import position_wise
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Moments, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
-                   param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
-                   sign_symmetric_draw, state_added_mean, stored_std, suffix_axes, weight_gradient, weight_std,
-                   use_positions)
+                   param_axes, passes, per_entry_support, refuse_reread_draw, released_zeros_stated, rescaled,
+                   same_axes, scaled_tail, sign_symmetric_draw, state_added_mean, stored_std, suffix_axes,
+                   weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -306,6 +306,7 @@ class Bias(AddedParameter):
             return xs[0]
         y = mix(xs[0], (std, 1.0))
         if sign_symmetric_draw(op):
+            refuse_reread_draw(op, ctx)
             return Moments(*y, _random_bias_along(op, xs[0], std, tuple(self._stored_axes(op)[1]), ctx))
         state_added_mean(xs[0], ctx)
         return y

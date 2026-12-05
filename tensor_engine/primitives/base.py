@@ -1351,9 +1351,15 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def moments(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """`predict`'s output with its along: the rule's own, else not derived (never the inputs')."""
+        """`predict`'s output with its along: the rule's own, else not derived (never the inputs'). Entries independent
+        along the fixed axes (an along of no covariance) are the rule's only where they are certified to read
+        distinct draws (`Context.distinct`); else no along is derived."""
         y = self.predict(op, xs, ctx)
-        return y if isinstance(y, Moments) else Moments(*y)
+        y = y if isinstance(y, Moments) else Moments(*y)
+        if y.along is None or y.along.cov is not None:
+            return y
+        fixed = [k for k, d in enumerate(op.output.dims) if not d.size.powers]
+        return y if ctx.distinct(op.output, fixed) else Moments(*y)
 
     def carries_along(self, op: Op, xs: list[Moments], operand: int) -> bool:
         """Whether `predict` reads input ``operand``'s entries along the fixed axis it sums from their derived second
@@ -2678,7 +2684,7 @@ def independent_sum(op: Op, xs: list[Moments], ctx) -> Moments:
     positions, with the cross term of their means, 2 E a E b: zero beside a derived zero mean, read zero beside one
     not derived (`UNDERIVED_MEAN`)."""
     parts = [(x.along, x[0]) for x in xs]
-    along = summed(parts, elementwise_size(op, [a for a, _ in parts], ctx))
+    along = apart_along(summed(parts, elementwise_size(op, [a for a, _ in parts], ctx)), op, ctx)
     rms, rho = mix(xs[0], xs[1])
     means = [None if a is None else a.mean for a, _ in parts]
     if 0 in means or None in means:
@@ -2686,6 +2692,21 @@ def independent_sum(op: Op, xs: list[Moments], ctx) -> Moments:
             ctx.state(UNDERIVED_MEAN)
         return Moments(rms, rho, along)
     return Moments(*sum_across(parts, rms, rho), along)
+
+
+def apart_along(along: Along | None, op: Op, ctx) -> Along | None:
+    """``along``, derived for ``op``'s output from its two inputs read as independent: a covariance along the fixed
+    axes is derived only where they are certified to read no common draw (`Context.disjoint`); one without it is
+    certified on the output (`Primitive.moments`)."""
+    return along if along is None or along.cov is None or ctx.disjoint(*op.inputs[:2]) else None
+
+
+def refuse_reread_draw(op: Op, ctx) -> None:
+    """Refuse a random parameter added to an input not certified independent of it (`Context.fresh`): the sum's cross
+    term 2 E[x b] is then no zero, and no rule derives it."""
+    if not ctx.fresh(op):
+        raise DerivationError(f"{op.kind} {op.output.name}: its input may already read its own draw "
+                              f"{op.param.name}; the cross term of their sum has no rule")
 
 
 def state_added_mean(x: Moments, ctx) -> None:

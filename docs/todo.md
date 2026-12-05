@@ -267,17 +267,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rotation-invariant draw the selector does not read and the other is normed; no rule decides it.
     (b) `attend` over a shared K = V head: a 1-D quadrature under i.i.d. uniform keys; not derived for selected keys,
     keys correlated across positions, a finite fan-in.
-    (c) No along (a read needing it refuses) through any op whose rule derives none (`Primitive.moments`); a
-    LayerNorm of entries correlated within its group and a rectangular Sinkhorn are refused (`centred_mean_square`'s
-    covariance form is no claim yet).
+    (c) No along (a read needing it refuses) through any op whose rule derives none (`Primitive.moments`), nor
+    independent entries or a covariance of two operands where lineage does not certify distinct draws
+    (`Context.distinct`, `disjoint`). Refused: a LayerNorm over a fixed group whose covariance no rule derives or
+    over several groups of a fixed axis with correlated entries (one group's explicit covariance is read;
+    `centred_mean_square`'s covariance form is no claim yet), a rectangular Sinkhorn, a random bias or score table
+    whose input reads its draw (`refuse_reread_draw`; stored blocks are not compared), DeepSeek's indexer head
+    sums (their weights slice a normed mHC stream: no distinct draws along the heads).
     (d) Stated, not derived: what a pass leaves in `GraphModel.init_stated` (the Sinkhorn quadrature has no certified
-    bound, O17); a constant or pretrained bias's or score table's mean is not carried (`state_added_mean`). Unstated,
-    as on master: the first step's along where no rule derives one (independent where every input's is),
-    `Bias.first_step`'s draw read zero-mean, a norm with eps over a growing group of repeated entries (its statistic
-    read at its mean: 0.49 against 0.37 executed over 4 values repeated), and two width-limit readings: a product of
-    two maps of one unnormalised source, a norm over a growing group keeping its input's mean ratio (0.9231 against
-    0.9251 executed at width 32). An activation of probabilities (a NaN RMS) raises `ValueError`, not a refusal, as
-    on master.
+    bound, O17); a constant or pretrained bias's or score table's mean is not carried (`state_added_mean`); a norm
+    over a growing group of shared draws reads its statistic at its mean (`SHARED_GROUP_AT_MEAN`; exact copies along
+    it are their fixed group). Unstated, as on master: `Bias.first_step`'s draw read zero-mean and two width-limit
+    readings: a product of two maps of one unnormalised source, a norm over a growing group keeping its input's mean
+    ratio (0.9231 against 0.9251 executed at width 32). An activation of probabilities (a NaN RMS) raises
+    `ValueError`, not a refusal, as on master.
     `tests/test_init_along.py`'s entry check does not resolve the covariance of near-constant entries.
     (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
     (`rescaling.absorbed`): traced mHC modules and Kimi K3 refuse there under the unit gauge, as on master;

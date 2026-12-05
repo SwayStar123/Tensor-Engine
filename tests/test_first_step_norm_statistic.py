@@ -27,7 +27,7 @@ from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import distinct_draws, hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
 BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
@@ -56,7 +56,7 @@ def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, along=INDEPENDE
     """The rule's ms(dx) / ms(u) for unit-RMS input entries (zero-mean, as the measurements draw them)."""
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps).producer
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n, distinct=distinct_draws), state=stated.append)
     return Norm().first_step(op, [Stat(1.0, row=row, along=along)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
@@ -145,7 +145,7 @@ def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic(
     graph = Graph()
     d = graph.dim("d", width=1)
     stated, rows, removed = [], {}, {}
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, distinct=distinct_draws), state=stated.append)
     for eps in (1.0, 1e-6):
         op = graph.norm(graph.input(f"x{eps}", d), f"n{eps}", gain=False, eps=eps).producer
         rule = Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)

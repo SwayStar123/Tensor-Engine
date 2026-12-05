@@ -78,11 +78,12 @@ def _seconds(w: Along, x: Along, over: int, targets: int):
     return w.second(over * targets).reshape(over, targets, over, targets), x.second(over)
 
 
-def stream_moments(w: Along, x: Along, over: int, targets: int):
+def stream_moments(w: Along, x: Along, over: int, targets: int, seconds: tuple | None = None):
     """(the mean square of y[t] = sum_o w[o, t] x[o] per unit ms_w ms_x, its `Along` over the targets, the four terms of
-    the correlation of two uses of y, `correlation`) from the operands' alongs (`STREAM_MOMENTS`)."""
+    the correlation of two uses of y, `correlation`) from the operands' alongs (`STREAM_MOMENTS`; ``seconds``: their
+    `_seconds`, where built)."""
     mw, mx = w.mean, x.mean
-    w2, x2 = _seconds(w, x, over, targets)
+    w2, x2 = seconds or _seconds(w, x, over, targets)
     cw, cx = w2 - mw ** 2, x2 - mx ** 2
     # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x), exactly 0 where its terms cancel to their
     # rounding (weights summing to 0 over copies)
@@ -128,7 +129,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     uw, ux = sc.uses_of(w), sc.uses_of(x)
     vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
     vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
-    ms, along, parts = stream_moments(w.along, x.along, over, targets)
+    ms, along, parts = stream_moments(w.along, x.along, over, targets, (w2, x2))
     rms, along = scaled_stream(ms, along, w.rms, x.rms, scale)
     single = over == 1 and targets == 1
     out = Stat(rms, abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,

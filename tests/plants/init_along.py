@@ -10,12 +10,12 @@ from unittest import mock
 import numpy as np
 
 from tensor_engine.along import Along
-from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.base import Moments
+from tensor_engine.errors import DerivationError, FirstStepRefused
+from tensor_engine.primitives.base import Moments, refuse_reread_draw
 from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.mix import Mix
 from tensor_engine.graph import Reduction
-from tensor_engine.primitives.norm import _init_statistic, _same_group
+from tensor_engine.primitives.norm import _first_step_group, _init_statistic, _same_group
 from tensor_engine.primitives.sinkhorn import Sinkhorn, _size
 from tensor_engine.torch_model import GraphModel
 from tests.plants import calls, guards, Plant
@@ -77,6 +77,17 @@ def _sinkhorn_size(case: str):
     return _size(op, model.ctx)
 
 
+def _reread(name: str):
+    """`refuse_reread_draw` at the bias ``name`` of one stored draw added twice."""
+    model = _model("reread_bias", False)
+    return refuse_reread_draw(model.graph.tensors[name].producer, model.ctx)
+
+
+def _first_step_norm(case: str, name: str):
+    model = _model(case, False)
+    return _first_step_group(model.graph.tensors[name].producer, model.ctx)
+
+
 def _centred(along: Along, groups: int):
     """`norm._init_statistic` of the LayerNorm over four copies, its input's entries ``along`` in ``groups`` groups."""
     model, op = _op("centred_copies", "norm")
@@ -112,6 +123,12 @@ PLANTS = {
     # a rectangular matrix
     "tensor_engine.primitives.sinkhorn:_size": guards(_sinkhorn_size, ("hyper_residual",), [("rectangular",)],
                                                       raises=DerivationError),
+    # a bias whose input already reads its draw
+    "tensor_engine.primitives.base:refuse_reread_draw": guards(_reread, ("once",), [("twice",)],
+                                                               raises=DerivationError),
+    # a norm over a growing group of copies
+    "tensor_engine.primitives.norm:_first_step_group": guards(
+        _first_step_norm, ("hyper_residual", "xh"), [("copied_norm", "normed")], raises=FirstStepRefused),
     # a spread the mean ratio's rounding does not resolve; correlated entries in more than one group
     "tensor_engine.primitives.norm:_init_statistic": guards(
         _centred, (COPIES, 1), [(Along(1.0), 1), (COPIES, 2), (None, 1)], raises=DerivationError),
