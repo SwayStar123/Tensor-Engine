@@ -5,13 +5,15 @@ each side takes. A disagreement is a bug on one side: the core's answers carry c
     python tools/core_differential.py grid [SHARD ...]      the derivation goldens' shards (all without names)
     python tools/core_differential.py release               DeepSeek-V4.1 and Kimi K3 (reduced replicas, Adam), Llama
 
-``--route`` answers `_violation` from the core instead (a ray where the core finds one), to time a derivation with the
-order computed by the core, ``--plain`` runs without hooks; the shards' dumps are compared with their goldens either way."""
+A ray `_violation` returns is checked to separate the two scales. ``--route`` answers `_violation` from the core
+instead (its own ray; the search-step budget is not charged), ``--plain`` runs without hooks: the timings. The grid's
+dumps are compared with their goldens in every mode (the release models have none)."""
 from __future__ import annotations
 
 import argparse
 import sys
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 from time import perf_counter
 
@@ -75,12 +77,12 @@ def install(route: bool) -> None:
         key = (f, g)
         if key not in _seen:
             answer = _core(f"witness {core.encode(f)} {core.encode(g)}")
-            _seen[key] = None if answer == "none" else dict(core._read_mono(iter(answer.split()))._powers)
+            _seen[key] = None if answer == "none" else dict(core.read_mono(iter(answer.split()))._powers)
         return _seen[key]
 
     def checked_violation(f, g):
         ray = timed("python violation", violation, f, g)
-        _checked("violation", (f, g), lambda: (ray is None) == _le(f, g))
+        _checked("violation", (f, g), lambda: (ray is None) == _le(f, g) and (ray is None or _at(f, ray) > _at(g, ray)))
         return ray
 
     def checked_normal(groups):
@@ -103,10 +105,13 @@ def install(route: bool) -> None:
         Envelope.__add__ = Envelope.__radd__ = checked_add
 
 
+def _at(groups, ray) -> Fraction:
+    """The exponent of a max of mins on a ray (raw powers: outside the sweep guards)."""
+    return max(min(sum((p * ray.get(a, 0) for a, p in m._powers), Fraction(0)) for m in g) for g in groups)
+
+
 def _exact_sum(fx, fy):
-    answer = _core(f"add {core.encode(fx)} {core.encode(fy)}")
-    tokens = iter(answer.split())
-    return tuple(tuple(core._read_mono(tokens) for _ in range(int(next(tokens)))) for _ in range(int(next(tokens))))
+    return core.read_groups(iter(_core(f"add {core.encode(fx)} {core.encode(fy)}").split()))
 
 
 def grid(shards: list[str]) -> list[str]:
@@ -122,7 +127,7 @@ def grid(shards: list[str]) -> list[str]:
     return moved
 
 
-def release() -> list[str]:
+def release() -> None:
     import tempfile
 
     from experiments.release import arms
@@ -136,27 +141,30 @@ def release() -> list[str]:
     with tempfile.TemporaryDirectory() as root:
         arms.derived(_tiny_config(Path(root), "llama-core", "llama")[0])
     seconds["derive llama"] += perf_counter() - start
-    return []
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("grid", "release"))
     ap.add_argument("shards", nargs="*")
-    ap.add_argument("--route", action="store_true")
-    ap.add_argument("--plain", action="store_true", help="no hooks: the baseline timing")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--route", action="store_true")
+    mode.add_argument("--plain", action="store_true", help="no hooks: the baseline timing")
     args = ap.parse_args()
+    if args.shards and args.what != "grid":
+        ap.error("shards name grid graphs")
     if not core.available():
         sys.exit("the verified core is not built (tools/build_core.py)")
     if not args.plain:
         install(args.route)
     start = perf_counter()
-    moved = grid(args.shards) if args.what == "grid" else release()
+    moved = grid(args.shards) if args.what == "grid" else release() or []
     seconds["total"] = perf_counter() - start
     print("calls:", dict(calls))
     print("distinct:", dict(distinct))
     print("seconds:", {k: round(v, 2) for k, v in seconds.items()})
-    print("dumps moved:", moved)
+    if args.what == "grid":
+        print("dumps moved:", moved)
     print(f"mismatches: {len(mismatches)}")
     for m in mismatches[:20]:
         print(" ", m[:400])

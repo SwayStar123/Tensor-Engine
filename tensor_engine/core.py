@@ -1,8 +1,9 @@
-"""The verified core: the scale order and arithmetic computed by Lean code proved sound (`formal/TensorEngine/Core`,
-`Proofs/Core`), compiled into a shared library (`tools/build_core.py`) and called through ctypes.
+"""The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
+into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs/Core` proves `le`, `witness`, `max`
+and `add` on parsed scales; the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
 
-ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version and
-platform tag. A request is text (`Core/Api.lean` gives the protocol). With ``TE_CORE_LOG`` set to a path, every call
+ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
+platform. A request is text (`Core/Api.lean` gives the protocol). With ``TE_CORE_LOG`` set to a path, every call
 appends its request and reply to that file as a tab-separated line; ``python -m tensor_engine.core replay <log>``
 re-runs a log in the core and in `exponents`."""
 from __future__ import annotations
@@ -26,7 +27,10 @@ class CoreError(Exception):
 def _load():
     if not LIBRARY.exists():
         return None
-    lib = ctypes.PyDLL(str(LIBRARY))        # PyDLL keeps the GIL: one request at a time per process
+    try:
+        lib = ctypes.PyDLL(str(LIBRARY))    # PyDLL keeps the GIL: one request at a time per process
+    except OSError as e:
+        raise CoreError(f"the core at {LIBRARY} does not load (rebuild it with tools/build_core.py): {e}") from e
     lib.te_core_request.restype = ctypes.c_void_p
     lib.te_core_request.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
     lib.te_core_text.restype = ctypes.c_char_p
@@ -59,6 +63,8 @@ def request(text: str) -> str:
 
 
 def _name(axis: str) -> str:
+    if not axis:
+        raise CoreError("an empty axis name has no token")
     return "".join(chr(b) if 32 < b < 127 and b != 37 else f"%{b:02X}" for b in axis.encode())
 
 
@@ -83,15 +89,19 @@ def encode(groups) -> str:
     return " ".join([str(len(groups)), *(" ".join([str(len(g)), *map(_mono, g)]) for g in groups)])
 
 
-def _read_mono(tokens) -> Mono:
+def read_mono(tokens) -> Mono:
     return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens)), int(next(tokens)))
                            for _ in range(int(next(tokens)))})
 
 
+def read_groups(tokens) -> tuple[tuple[Mono, ...], ...]:
+    """The groups of one encoded scale, read off a token iterator."""
+    return tuple(tuple(read_mono(tokens) for _ in range(int(next(tokens)))) for _ in range(int(next(tokens))))
+
+
 def decode(text: str) -> Scale:
     """A scale reply in `exponents`' normal form."""
-    tokens = iter(text.split())
-    return normal([[_read_mono(tokens) for _ in range(int(next(tokens)))] for _ in range(int(next(tokens)))])
+    return normal(read_groups(iter(text.split())))
 
 
 def _answer(op: str, x: Scale, y: Scale) -> str:
@@ -113,7 +123,7 @@ def le(x: Scale, y: Scale) -> bool:
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     """A ray on which ``x`` exceeds ``y`` (None: none)."""
     answer = _answer("witness", x, y)
-    return None if answer == "none" else dict(_read_mono(iter(answer.split())).powers)
+    return None if answer == "none" else dict(read_mono(iter(answer.split()))._powers)
 
 
 def scale_max(x: Scale, y: Scale) -> Scale:
@@ -127,8 +137,7 @@ def scale_add(x: Scale, y: Scale) -> Scale:
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
-    x, y = (normal([[_read_mono(tokens) for _ in range(int(next(tokens)))] for _ in range(int(next(tokens)))])
-            for _ in range(2))
+    x, y = (normal(read_groups(tokens)) for _ in range(2))
     return op, x, y
 
 
@@ -142,11 +151,13 @@ _EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max"
 def replay(log: Path) -> int:
     """Re-run every request of a log in the core and in `exponents`; print each disagreement with the logged reply or
     between the two, return their count."""
+    if not available():
+        raise CoreError("the core is not built (tools/build_core.py): nothing to replay in")
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         op, x, y = _parse_request(text)
-        now = request(text) if available() else logged
+        now = request(text)
         status, _, answer = now.partition(" ")
         expected = _EXPONENTS[op](x, y)
         if now != logged or status != "ok" or _MEANING[op](answer) != expected:

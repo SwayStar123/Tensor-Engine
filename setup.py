@@ -2,6 +2,7 @@
 wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes)."""
 import importlib.util
 import shutil
+import sys
 from pathlib import Path
 
 from setuptools import setup
@@ -23,13 +24,13 @@ def _core_builder():
     return module
 
 
-def _with_core() -> bool:
-    return shutil.which("lake") is not None and (ROOT / "formal").is_dir()
+# Lean toolchain and sources present, on a platform `tools/build_core.py` supports: decided once per build
+WITH_CORE = sys.platform != "win32" and shutil.which("lake") is not None and (ROOT / "formal").is_dir()
 
 
 class BuildPy(build_py):
     def run(self):
-        if _with_core():
+        if WITH_CORE:
             _core_builder().build()
         else:
             print("no Lean toolchain: the verified core is not built")
@@ -38,13 +39,13 @@ class BuildPy(build_py):
 
 class CoreDistribution(Distribution):
     def has_ext_modules(self):
-        return _with_core()
+        return WITH_CORE
 
 
 class CoreWheel(bdist_wheel):
     def get_tag(self):
         _, _, platform = super().get_tag()
-        return ("py3", "none", platform) if _with_core() else ("py3", "none", "any")
+        return ("py3", "none", platform) if WITH_CORE else ("py3", "none", "any")
 
 
 setup(cmdclass={"build_py": BuildPy, "bdist_wheel": CoreWheel}, distclass=CoreDistribution,

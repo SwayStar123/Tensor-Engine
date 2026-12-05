@@ -27,6 +27,12 @@ def test_soundness_rests_on_the_standard_axioms_only():
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
 
 
+@requires_lean
+def test_the_core_is_built_where_lean_is():
+    """Where a toolchain is installed every core test below runs: none skips on a missing build."""
+    assert core.available(), "build it: python tools/build_core.py"
+
+
 def _scales():
     n, L, odd = Mono.of(width=1), Mono.of(depth=1), Mono.of(**{":free x%": Fraction(1, 3), "ä": -2})
     monos = [Mono(), n, L, odd, n * Fraction(1, 2) - L, L * 2 - n]
@@ -53,6 +59,8 @@ def test_answers_agree_with_exponents(x, y):
 def test_axis_names_round_trip():
     odd = Mono.of(**{"a b%c\tä": 1})
     assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
+    with pytest.raises(core.CoreError):
+        core.le(Mono.from_dict({"": 1}), Mono())
 
 
 @needs_core
