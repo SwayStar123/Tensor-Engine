@@ -147,7 +147,8 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
                "init is the readout's fresh readout of the members' outputs, O(n^-1/2), and Adam's first router step "
                "is eps-dominated. So the engine's `ROUTER_MAXIMALITY` (each step moves the logits by Theta(1)) fails "
                "at step 0, the coarse limit ties all N members at step 1, and the step-1 selection is decided at the "
-               "n^-1/2 scale (`moe_frozen_gaussian_clt`). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a "
+               "n^-1/2 scale (under SGD and stronger smoothness `moe_frozen_gaussian_clt` gives that field; a strict "
+     "selection also needs no reachable split, B5). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a "
                "random Theta(1); at k = 1 the router has no gradient. The model (`TopKLimit.moeLaw`, `Defs.lean`) is "
                "one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k "
                "by `Ops.route` with route scale 1, a 1/n readout. Against the release routers (DeepSeek-V4.1, the "
@@ -193,7 +194,7 @@ NO_REACHABLE_SPLIT_IFF = Claim(
                "with probability 0 the cutoff cuts a tie group holding two members of equal coarse key whose contrast "
                "has zero variance (`NoReachableSplit`: no L^2 class is split on a reachable prefix). Members whose "
                "contrasts have positive variance never tie (`gaussian_contrast_null`), so only L^2 classes can be "
-               "split; a split class straddles the cutoff with probability 1 on its prefix event."),
+               "split, and a class that is split with positive probability on a reachable prefix breaks strictness."),
     terms=(),
     lean_identity="""
 ∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
@@ -210,16 +211,17 @@ MOE_TOPK_SGD_TWO_SCALE = Claim(
                "fluctuation field (`fluctField`) converges in law to `gaussLaw R` (`MoeGaussianCLT`, proved on paper "
                "for weighted C^{1,1} maps: `moe_frozen_gaussian_clt`), and no L^2 class is split on a reachable "
                "prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history "
-               "converges in law to the lexicographic history of (a, R). The split hypothesis is necessary: the "
-               "stronger conjecture that the cutoff is always strict is false (P420 sol §3: T = 2, a Lipschitz but "
+               "converges in law to the lexicographic history of (a, R). The field's regularity is "
+               "`MoeGaussianCLT`'s; only the scores' strict monotonicity is assumed beside it. The split hypothesis is "
+               "needed for this law (a split class makes `lexHist` fall back to the empty set): the stronger conjecture that the cutoff is always strict is false (P420 sol §3: T = 2, a Lipschitz but "
                "non-differentiable loss derivative with an oscillating cusp gives two subsequential limits; P420 "
                "astra §5: T = 6, all maps smooth, the cutoff splits two members equal at both scales; both confirmed "
                "by P422 / P423). " + MODEL + "as `moe_topk_init`."),
     terms=(),
     conditional_on=("frozen-field Gaussian CLT", "no reachable split of an L^2 class"),
     lean_identity="""
-∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
-  (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ)
+∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hφ : StrictMono φ) (k : ℕ) (hk : k ≤ N)
+  (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
   (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
   (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
   MoeGaussianCLT act dact φ dφ η dl xs a R → NoReachableSplit k a R →
@@ -242,17 +244,16 @@ MOE_FROZEN_GAUSSIAN_CLT = Claim(
                "certifies the executed selection history wherever `NoReachableSplit` holds. Fixed-eps Adam needs a "
                "recursive retained-span condition (P422) and is not stated here. " + MODEL + "as `moe_topk_init`; the "
                "frozen-field structure (a centred Gaussian per frozen history about deterministic coarse keys) is the "
-               "special case of `TWO_SCALE_SELECTION`'s fine-field hypothesis proved."),
+               "fine-field premise `TWO_SCALE_SELECTION` assumes (a premise of B5, not the selection itself)."),
     terms=(),
     lean_identity="""
 ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
   (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ)
-  (hpos : ∀ b, 0 < streamKer act xs b b),
   ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
     (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
     MoeGaussianCLT act dact φ dφ η dl xs a R ∧
     (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
-    (∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
+    ((∀ b, 0 < streamKer act xs b b) → ∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
 """,
 )
 
