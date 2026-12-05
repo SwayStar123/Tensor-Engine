@@ -345,13 +345,6 @@ def _token(exact) -> str:
     return "_" if exact is None else str(int(exact))     # a bool's value is an int's
 
 
-def _exact(expr):
-    try:
-        return exact_count(expr)
-    except ValueError:      # a kind `count_value` does not know: no value
-        return None
-
-
 class _Encoder:
     """One request's tokens: each leaf and dim named by its first appearance."""
 
@@ -369,7 +362,7 @@ class _Encoder:
         if isinstance(e, _Bound):
             return f"B {self.expr(e.extent)}"
         if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
-            return f"o ={self.id(e)} {_token(_exact(e))} 0"
+            return f"o ={self.id(e)} {_token(exact_count(e))} 0"
         if isinstance(e, int):
             return f"c {e}"
         if isinstance(e, Dim) and e.extent is not None:
@@ -386,7 +379,7 @@ class _Encoder:
         if kind == "slice":     # its kind names the bounds present, so different slices stay apart
             kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
             args = [args[0], *(b for b in args[1:] if b is not None)]
-        return " ".join(["o", kind, _token(_exact(e)), str(len(args)), *map(self.expr, args)])
+        return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(self.expr, args)])
 
     def span(self, s) -> str:
         return "F" if s is FREE else "N" if s is None else f"E {self.expr(s)}"
