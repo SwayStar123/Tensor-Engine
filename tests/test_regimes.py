@@ -201,6 +201,8 @@ def test_a_norm_over_a_vanishing_input_states_its_floor_not_a_degenerate_read():
     assert "nondegenerate" not in d.unmet()
     saturating = derive_for(_act_on("gelu", -N), ADAM)
     assert not saturating.reads[0].scale_free and len(_degenerate(saturating)) == 1
+    assert [f.reason for f in lint(saturating.source, ADAM, derivation=saturating) if f.kind == "vanishing"] == [
+        "act 'act' reads its input 'small' below its own O(1) scale"]
 
 
 @pytest.mark.parametrize("scale, ray", [(-N / 2, None), (-N, {"width": 1})])

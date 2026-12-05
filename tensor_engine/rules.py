@@ -38,7 +38,7 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max, mono_min
 from .errors import DerivationError
 from .graph import AVERAGED, COUNT, Op, Tensor, total_size
 from .param_geometry import is_lookup_input
@@ -408,14 +408,12 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
 def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ...] | None:
     """What reading a grown map's update operator at its tested gain (`update_gains`) rests on, the per-matrix part of
     `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
-    RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR) and below that claim's ceiling fan_in: refuted. A largest
-    gain at the ceiling is never refuted: the floor exceeds the ceiling only on rays where a fan's exponent is negative,
-    which no integer size realises. Nothing where its smallest gain (P_eff = fan_in) reaches the ceiling or the update is
-    flat, whose gain is its operator norm (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str
-    structure: a fractional coherence)."""
-    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
-    largest = mono_max(update_gains(fi, fo, how))
-    if not fi.le(largest) and not floor.le(largest):
+    RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR), capped at that claim's ceiling fan_in (above it only
+    where a fan's exponent is negative, which no integer size realises): refuted. Nothing where its smallest gain
+    (P_eff = fan_in) reaches the ceiling or the update is flat, whose gain is its operator norm
+    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
+    floor = mono_min((mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo)), fi))
+    if not floor.le(mono_max(update_gains(fi, fo, how))):
         return None
     if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
         return ()

@@ -38,8 +38,8 @@ class Read:
     desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
     change_seen: bool = True    # False: the op ignores all of the input's change (`absorption`)
     change_open: bool = False   # the op may ignore part of the input's change: not known attained, still read
-    # a non-saturating divisor read that is no desideratum (a norm's input): the op is scale-free above its floor, so a
-    # vanishing read only nears that floor, which `floored divisor base branch` and its eps crossover carry
+    # a non-saturating divisor read that is no desideratum (a norm's input): the op is scale-free (above its floor, if
+    # any), so a vanishing read only nears that floor, which `floored divisor base branch` and its crossover carry
     scale_free: bool = False
 
     @property
@@ -187,8 +187,8 @@ class DesiderataReport:
                 if r.enforced and ray not in (None, "unknown")}
 
     def degenerate_issues(self) -> list[str]:
-        """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does (a scale-free
-        one's floor is stated instead: `Read.scale_free`)."""
+        """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does (not a
+        `Read.scale_free` one)."""
         return self._regime_messages(diagnostic=False)
 
     def diagnostic_issues(self) -> list[str]:
