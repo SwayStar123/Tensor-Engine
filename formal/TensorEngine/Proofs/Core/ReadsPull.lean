@@ -742,6 +742,92 @@ theorem PyRange.get_bounds (r : PyRange) (hstep : 0 < r.step) {j : Nat} (hj : j 
   unfold PyRange.get
   omega
 
+private theorem covers_position_record {n : Nat} {ks : List Int} {flag : Bool} {ps : Set Nat}
+    (hu : ∀ q ∈ ps, q < n ∧ ∃ k ∈ ks, anchor n k = some q)
+    (hl : ∀ q < n, ∀ k ∈ ks, anchor n k = some q → flag → q ∈ ps)
+    (he : flag → ps.Nonempty) :
+    PosCovers ⟨some (if flag then ks else []), some ks, flag, [], []⟩ n ps := by
+  refine ⟨?_, ?_, fun h _ => he h⟩
+  · intro q hq
+    refine ⟨(hu q hq).1, ?_⟩
+    intro js heq
+    have := Option.some.inj heq
+    exact this ▸ (hu q hq).2
+  · intro q hq
+    obtain ⟨k, hk, ha⟩ := hq.2
+    cases hf : flag
+    · simp [hf] at hk
+    · exact hl q hq.1 k (by simpa [hf] using hk) ha hf
+
+/-- A pick reads its single anchored input position whenever the sole
+    output position is read. -/
+theorem positions_pick (C : Cmp Id) (extent outExtent : Span) (parts : List Span) (alone : Bool)
+    {mp : Map} {k : Int} {out : Flat} {n : Nat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    (hrel : mp.rel = .pick k) (hfree : (extent == .free) = false)
+    (hdet : mp.detached = false) (hu : out.unread = false)
+    (hout : PosCovers out 1 ps) {q₀ : Nat} (ha : anchor n k = some q₀)
+    (hR : ∀ q, R 0 q ↔ q = q₀) :
+    PosCovers (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  have hp : ∀ p ∈ ps, p = 0 := by
+    intro p hp
+    have hn := (hout.upper p hp).1
+    omega
+  have hall (q : Nat) : q ∈ posPull R ps ↔ 0 ∈ ps ∧ q = q₀ := by
+    constructor
+    · rintro ⟨p, h, hrel'⟩
+      have hh := hp p h
+      subst p
+      exact ⟨h, (hR q).mp hrel'⟩
+    · rintro ⟨h, rfl⟩
+      exact ⟨0, h, (hR _).mpr rfl⟩
+  have he (h : out.anyRead = true) : 0 ∈ ps := by
+    obtain ⟨p, hmem⟩ := hout.nonempty h hu
+    exact hp p hmem ▸ hmem
+  have hnorm : norm [k] = [k] := by simp [norm, List.eraseDups_cons]
+  have hwrite : positions C mp out extent outExtent parts alone =
+      (⟨some (if out.anyRead then [k] else []), some [k], out.anyRead, [], []⟩ : Flat) := by
+    have hi : ((.pick k : Rel) == .identity) = false := rfl
+    have hc : ((.pick k : Rel) == .pfx) = false := rfl
+    cases hflag : out.anyRead <;>
+      simp [positions, hu, hdet, hrel, hfree, hflag, pure, exactly, hnorm, hi, hc]
+  rw [hwrite]
+  refine covers_position_record (fun q hq => ?_) (fun q _ i hi hai hflag => ?_) (fun h => ?_)
+  · obtain ⟨_, rfl⟩ := (hall q).mp hq
+    exact ⟨anchor_bound ha, k, List.mem_cons_self, ha⟩
+  · have hh : i = k := by simpa using hi
+    subst i
+    exact (hall q).mpr ⟨he hflag, Option.some.inj (hai.symm.trans ha)⟩
+  · exact ⟨q₀, (hall q₀).mpr ⟨he h, rfl⟩⟩
+
+private theorem posCovers_fallback {out : Flat} {n nOut : Nat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    (ho : PosCovers out nOut ps) (hu : out.unread = false)
+    (hR : ∀ p < nOut, ∃ q, R p q) (hb : ∀ p q, R p q → q < n) :
+    PosCovers (if out.anyRead then SOME else TOP) n (posPull R ps) := by
+  split
+  · rename_i h
+    exact posCovers_some (posPull_bounded hb) (posPull_nonempty (ho.nonempty h hu) fun p hp =>
+      hR p ((ho.upper p hp).1))
+  · exact posCovers_top (posPull_bounded hb)
+
+/-- A gather or a block makes an unknown, but nonempty, read for each
+    output position; no input position is individually certified. -/
+theorem positions_gather_block (C : Cmp Id) (extent outExtent : Span) (parts : List Span) (alone : Bool)
+    {mp : Map} {out : Flat} {n nOut : Nat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    (hrel : mp.rel = .gather ∨ mp.rel = .block) (hfree : (extent == .free) = false)
+    (hdet : mp.detached = false) (hu : out.unread = false)
+    (hout : PosCovers out nOut ps) (hR : ∀ p < nOut, ∃ q, R p q) (hb : ∀ p q, R p q → q < n) :
+    PosCovers (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  have hwrite : positions C mp out extent outExtent parts alone = if out.anyRead then SOME else TOP := by
+    rcases hrel with hrel | hrel
+    · have hi : ((.gather : Rel) == .identity) = false := rfl
+      have hp : ((.gather : Rel) == .pfx) = false := rfl
+      simp [positions, hu, hdet, hrel, hfree, pure, hi, hp]
+    · have hi : ((.block : Rel) == .identity) = false := rfl
+      have hp : ((.block : Rel) == .pfx) = false := rfl
+      simp [positions, hu, hdet, hrel, hfree, pure, hi, hp]
+  rw [hwrite]
+  exact posCovers_fallback hout hu hR hb
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
