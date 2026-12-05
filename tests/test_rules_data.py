@@ -19,7 +19,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations, _load_stated, _stated
+from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -479,7 +479,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 30
+    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1014,6 +1014,23 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
 
 
+@pytest.mark.parametrize("contract", [lambda c: None, lambda c: replace(c, update=c.update[1:])])
+def test_export_refuses_a_rule_whose_contract_is_not_the_rendered_one(contract):
+    """`Rule.contract` is no part of a rule's equality, so the export compares its update items on their own; the
+    descriptor's name is a label for messages (`contract.mismatch` compares the same way), exported as the
+    exported optimizer's."""
+    d = derive_for(_hand_graph(), ADAM)
+    rules = parameterize(d, ADAM)
+    name = next(iter(rules))
+    assert rules[name].contract is not None
+    relabelled = {**rules, name: replace(rules[name], contract=replace(rules[name].contract, optimizer="LION"))}
+    exported = export_rules(d, relabelled, optimizer=ADAM, base_sizes={"width": 32})["parameters"][name]["contract"]
+    assert exported == {"optimizer": ADAM.name, "update": list(rules[name].contract.update)}
+    rules = {**rules, name: replace(rules[name], contract=contract(rules[name].contract))}
+    with pytest.raises(ValueError, match=rf"rules \['{name}'\]: their optimizer contract is not the rendered one"):
+        export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
 def test_an_infinite_crossover_survives_strict_json():
     """An infinite crossover exports as "inf" and survives a strict JSON round trip."""
     clean, rules = _head_crossover_case()
@@ -1055,3 +1072,23 @@ def test_a_malformed_refusal_is_rejected(refused):
     raw["parameters"][name]["refused"] = refused
     with pytest.raises(ValueError, match=f"{name}.refused: expected a list of nonempty strings"):
         load_rules(raw)
+
+
+def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
+    """The zoo MoE's routed down-projection lr is the sign crossover's two-branch envelope: its rule
+    carries that crossover's claim, the JSON round-trips it, and `format_table` adds one declare-P_eff footnote line
+    for it (none for a parameter whose lr is one monomial)."""
+    from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+    from tensor_engine.exponents import is_envelope
+    from tensor_engine.parameterization import format_table
+    from tensor_engine.primitives.route import moe_block
+    derivation = derive_for(moe_block(), ADAM)
+    rules = parameterize(derivation, ADAM)
+    enveloped = {name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)}
+    assert "W_down" in enveloped and SIGN_UPDATE_COHERENCE.name in rules["W_down"].lr_crossovers
+    assert all(not rule.lr_crossovers for name, rule in rules.items() if name not in enveloped)
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 4, "granularity": 1})))
+    assert load_rules(raw).rules["W_down"].lr_crossovers == rules["W_down"].lr_crossovers
+    notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
+    assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
+    assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]

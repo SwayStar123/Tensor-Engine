@@ -2,6 +2,7 @@
 fixed-point readings where the share is below 1, checked against the executed decay recursion (claim `decay_box`)."""
 import json
 import math
+from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 
@@ -276,6 +277,9 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
     where it says it does not."""
     run = DecayRun(1e-2, 10, 400, coherent=True)
     rule = parameterize(_derived("moe"), ADAM, run=run)["W_down"]
+    # its eps's selection tail is not under test: unlocated on a graph recording no positions per step
+    # (`route.SelectionTail`), it refuses any move of N, granularity's included
+    rule = replace(rule, past_crossover=tuple(p for p in rule.past_crossover if p.tail is None))
     assert rule.decay_reading is DecayReading.FIXED_POINT and isinstance(rule.step_share, Envelope)
     params = {"W_down": torch.zeros(2, requires_grad=True)}
     found = []

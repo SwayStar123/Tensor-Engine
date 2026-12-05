@@ -9,8 +9,9 @@ from scipy import stats
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import Graph, Mono, derive_for, parameterize, roles
+from tensor_engine import Graph, Mono, derive_for, onset, parameterize, roles
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import key_axis
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -924,3 +925,110 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
     d, fixed = g.dim("d", width=1), g.dim("fixed", base_size=4)
     with pytest.raises(ValueError, match="grows slower than its source d"):
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
+
+
+def _residual_layout(stream_from: str, branch_from: str):
+    """A stream of ``stream_from`` (scores keeping their key axis, x, an attention's output, or the scores permuted),
+    written by a linear map of ``branch_from`` (the stream, the stream permuted, the scores permuted, one query of
+    cross-attention scores, of distinct query and key inputs, or of the permuted scores, or one of those)."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    x = g.input("x", f, encoding="dense")
+    copies = g.expand(x, (f, d), "copies", new=(1,))
+    scores = g.contract(copies, copies, d, "scores")
+    attended = g.attend(g.softmax(scores, "probs"), g.linear(x, f, "V"), "attended")
+    permuted = g.reshape(scores, scores.dims, "perm_scores", order=(0, 2, 1, 3))
+    sources = {"scores": scores, "x": x, "attended": attended, "permuted scores": permuted}
+    if branch_from == "query of cross scores":
+        keys = g.expand(g.input("x_keys", f, encoding="dense"), (f, d), "keys", new=(1,))
+        sources[branch_from] = g.slice(g.contract(copies, keys, d, "cross"), (f,), "query", position_index=(1, 0))
+    if branch_from == "query of permuted scores":
+        sources[branch_from] = g.slice(permuted, (f,), "query", position_index=(1, 0))
+    if branch_from == "pair of scores":     # a second selection, of no (batch, queries, keys) layout
+        query = g.slice(scores, (f,), "query", position_index=(1, 0))
+        sources[branch_from] = g.slice(query, (f,), "pair", position_index=(1, 0))
+    if branch_from == "query of a key of scores":     # one key picked (the key axis consumed), then a query
+        key = g.slice(scores, (f,), "key", position_index=(2, 0))
+        sources[branch_from] = g.slice(key, (f,), "pair", position_index=(1, 0))
+    if branch_from == "query of probabilities":
+        sources[branch_from] = g.slice(g.softmax(scores, "p"), (f,), "row", position_index=(1, 0))
+    s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
+    sources |= {"stream": s} | ({"permuted": g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))}
+                                if branch_from == "permuted" else {})
+    return g.residual(s, g.linear(sources[branch_from], f, "W_b"), "res", scale=Mono())
+
+
+@pytest.mark.parametrize("stream_from, branch_from, fits", [
+    ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
+    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "query of a key of scores", True),
+    ("x", "scores", False), ("scores", "x", False), ("x", "query of probabilities", False),
+    ("attended", "scores", False), ("x", "query of cross scores", False)])
+def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
+    """A residual's stream and branch share one layout: a key axis kept through a linear map counts and an attention
+    consumes its weights' (`key_axis`), so a map of a pairwise stream writes into it; scores into a stream of
+    positions (also past an attention), or a stream of pairs written per position, are refused at build (torch's
+    broadcast crashed, or aligned the stream's positions with the keys silently): one query of cross-attention scores
+    keeps their key axis (`Reshape.key_inputs`), refused at equal rank too. A permute's key axis, or a selection's of
+    scores no longer laid out (batch, queries, keys), is not determined: not refused there (its execution checks
+    it)."""
+    if fits:
+        _residual_layout(stream_from, branch_from)
+    else:
+        with pytest.raises(ValueError, match="has a key axis"):
+            _residual_layout(stream_from, branch_from)
+
+
+def test_chained_key_slices_keep_the_key_axis():
+    """A slice of the keys keeps the key axis of scores laid out (batch, queries, keys): forty in a row read it in one
+    walk each (`laid_out_pairwise` follows `Primitive.pairwise_key_inputs`, not the gated `key_inputs`)."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    t = g.contract(copies, copies, d, "scores")
+    for k in range(40):
+        t = g.slice(t, t.dims, f"keys{k}", position_index=(2, slice(0, None)))
+    assert key_axis(t) is True
+
+
+def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5),
+                  stream_from: str = "scores", branch_from: str = "stream"):
+    """The residual's executed write (`_residual_layout`) of a branch of ``branch_shape`` into a stream of
+    ``stream_shape`` (a pairwise one: batch, queries, keys, features; by default batch = queries = keys)."""
+    op = _residual_layout(stream_from, branch_from).producer
+
+    class Factor:
+        def factor(self, op):
+            return 1.0
+    return of(op).run(op, [torch.zeros(stream_shape), torch.ones(branch_shape)], None, Factor())
+
+
+def test_a_residual_write_aligns_axis_by_axis():
+    """Executed, a branch of another layout is refused, also where torch's trailing broadcast runs silently (a
+    per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
+    as keys), where one side's key axis is not determined and the other's is (permuted scores; also at equal rank, a
+    position of them, whose axes it cannot tell) or the branch has more axes; one of
+    the stream's layout runs, and where neither has a key axis (past an attention) torch's broadcast is the model's."""
+    assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
+    refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"), ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
+               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores"),
+               ((2, 2, 5), (2, 2, 5), "x", "query of permuted scores")]
+    for branch, stream, stream_from, branch_from in refused:
+        with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
+            _residual_run(branch, stream, stream_from, branch_from)
+    assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
+    # neither side's key axis determined, alike (as a traced image model's every write): torch's write, unchecked
+    assert _residual_run((2, 2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream").shape == (2, 2, 2, 5)
+    for stream_from in ("x", "attended"):
+        assert key_axis(_residual_layout(stream_from, "stream").producer.inputs[0]) is False
+        assert _residual_run((3, 5), (2, 3, 5), stream_from).shape == (2, 3, 5)
+
+
+def test_a_readout_of_scores_is_live():
+    """A linear readout of scores with a bias over its classes (a distogram head) keeps their key axis (`key_axis`),
+    and the loss reads its classes, not the keys: the bias gets a gradient (`onset.gradient_free` none)."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    readout = g.bias(g.linear(g.contract(copies, copies, d, "scores"), g.dim("bins"), "W"), "b", zero_init=False)
+    g.loss(readout, CROSS_ENTROPY)
+    assert key_axis(readout) is True and not onset.gradient_free(g)

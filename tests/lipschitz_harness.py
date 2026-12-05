@@ -11,7 +11,7 @@ import math
 
 import torch
 
-from tensor_engine import ADAM, derive, lipschitz as L, parameterize
+from tensor_engine import ADAM, derive, derive_for, lipschitz as L, parameterize
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -37,7 +37,7 @@ def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, rat
 @cache
 def _adam_setup(builder):
     graph = builder()
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     return graph, d, parameterize(d, ADAM)
 
 
