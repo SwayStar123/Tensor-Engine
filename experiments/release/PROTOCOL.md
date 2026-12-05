@@ -1701,3 +1701,16 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   registered design are unchanged. The owner's criterion (a gate passes when no decided row disagrees and every
   coefficient's ±1/2 fault fails a decided row; undetermined rows neither pass nor fail) is adopted; `coord.decide`
   takes it with the saturation excuse (#584), and this entry changes no verdict rule.
+- 2026-12-05, after the T1 / T2 power test and its diagnostic, before any run of these rows (owner's decisions): the
+  probes' stream and logits rows decided only lr −1/2 of all groups and of the embedding. At Llama's registered depth 1
+  the stream row is the embedding's output; the logits' change is the head's; the scores' change mixes W_q's, W_k's and
+  the embedding's. Chosen after that diagnostic, each probe also gates the change of every parameter's own read
+  (`coord.own_reads`: the output of the op reading it, followed through reshapes and parameter-free norms, so before any
+  residual add): T2 the reads that reach the loss only through an attention score (q and k after the qk-norm; at one
+  position a softmax passes them no gradient), T1 the rest. The stream, logits and scores rows stay.
+  A multiplier on a parameter whose own read the loss is invariant to rescaling (`onset.loss_scale_invariant`: W_q and
+  W_k before the qk-norm, resting on the norm floor) is reported as not exercised, the forward being invariant to it.
+  Not exercised (ε, weight decay), registered after seeing the power test's losses: a fault is not exercised iff at
+  every registered width the upper 95% bound of |the paired mean change of the final training loss| (fault against
+  clean, same seed) is below 0.1 of the clean final loss's seed-to-seed spread; at or above it, a fault no decided row
+  catches is uncovered. The coefficients left uncovered or not exercised are listed under "Not tested by Gate 1a.1".
