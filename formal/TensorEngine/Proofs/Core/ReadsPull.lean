@@ -148,6 +148,6 @@ theorem pullEventually_sound {ins : List Input} {outSpan : Span} {yDims : List S
 theorem seedEventually_sound {least : Option CExpr} {sh : Shape} (hF : AtLeast (floorsOf (seedEventually least).2) sh.ρ)
     {dims : List String} {n : Nat} (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
     (Reads.ofFlat (seedEventually least).1).Covers dims n {e | e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1} := by
-  sorry
+  exact seedEventually_sound_of_seedAt hF hl
 
 end TensorEngine.Core.Reads
