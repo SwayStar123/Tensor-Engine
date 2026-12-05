@@ -22,6 +22,7 @@ from . import dataflow
 from .graph import Dim, Graph, Op, Tensor, count_value, exact_count, selected_positions
 
 MAX_LISTED = 64     # positions a read set lists at most (beyond: which not determined)
+MAX_BLOCKS = 16     # product blocks a read keeps apart at most (beyond: one, certain where every block is)
 VALUES_SEARCHED = 4096      # leaf assignments `_values` tries at most (beyond: which values not determined)
 EVENTUALLY = None           # the floor `_along` takes for every length large enough (`certified_from`)
 _FLOOR = ContextVar("count floor", default=1)    # the least value of a free count leaf (`_along`)
@@ -35,7 +36,8 @@ class Reads:
     nonnegative); ``some``: at every shape an existing position is proven read. Per feature dim the parts of it read
     (absent: all of it), as ((dim, ((lo, hi), ...)), ...). What is not proven is left out of ``must`` and ``some``.
     ``blocks``: where readers pair different positions with different features, the product reads whose union it is
-    (`join`), pulled each on its own; itself what some block reads: a position at some of its features."""
+    (`join`), pulled each on its own. Its own fields are then their projections, not a product: a position certain
+    at some feature, a feature part read at some position."""
     must: frozenset | None
     may: frozenset | None
     some: bool
@@ -94,6 +96,8 @@ def join(a: Reads, b: Reads) -> Reads:
             blocks.remove(merged)
             block = _product(merged, block)
         blocks.append(block)
+    if len(blocks) > MAX_BLOCKS:
+        return functools.reduce(_common, blocks)
     if len(blocks) == 1:
         return blocks[0]
     return replace(functools.reduce(_product, blocks), blocks=tuple(blocks))
@@ -121,6 +125,20 @@ def _product(a: Reads, b: Reads) -> Reads:
         every, other = (a, b) if a.must is None else (b, a)
         missing = every.missing - other.must
     return Reads(None, _union(a.may, b.may), a.some or b.some, features, missing)
+
+
+def _common(a: Reads, b: Reads) -> Reads:
+    """Two reads as one product certain only where both are: a listed position in both, or one not counted from the end
+    listed in one and not missing from the other's every position."""
+    features = _features_joined(a, b)
+    if a.must is None and b.must is None:
+        return Reads(None, _union(a.may, b.may), a.some and b.some, features, a.missing | b.missing)
+    if a.must is not None and b.must is not None:
+        must = a.must & b.must
+    else:
+        every, listed = (a, b) if a.must is None else (b, a)
+        must = frozenset(k for k in listed.must if k >= 0 and k not in every.missing)
+    return Reads(must, _union(a.may, b.may), a.some and b.some, features)
 
 
 # ----- the relations an op's `index_map` states -----------------------------------------------------------------------
@@ -266,16 +284,18 @@ def _source(graph: Graph, t: Tensor, analysis) -> Extent:
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
     sequence = layout is None or tuple(layout[:2]) == ("batch", graph.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _shared(graph, _input_axis(t)), count, sequence)
+    return Extent(FREE if count == POSITION_FREE else _shared(graph, _input_axis(graph, t)), count, sequence)
 
 
-def _input_axis(t: Tensor):
+def _input_axis(graph: Graph, t: Tensor):
     """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
-    may change); None where it has none there."""
+    may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it has none
+    there."""
+    from .exponents import Mono
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    return layout[1]
+    return ("input", t.name, 1) if isinstance(layout[1], Mono) and (t.name, 1) in graph.position_extents else layout[1]
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
@@ -408,9 +428,10 @@ def _leaves(expr) -> list:
 
 
 def _in_class(expr) -> bool:
-    """Whether certainty is derived over a count expression: affine in the free counts with nonnegative coefficients, a
-    floor by a positive constant of one, or its slice by literal bounds of positive step not from the end to a fixed
-    stop; each nondecreasing in every free count, so its least at counts of at least F is its value at F."""
+    """Whether certainty is derived over a count expression: affine in the free counts with nonnegative coefficients
+    (any constant term), a floor by a positive constant of one, or its slice by literal bounds of positive step not from
+    the end to a fixed stop; each nondecreasing in every free count, so its least at counts of at least F is its value
+    at F."""
     if isinstance(expr, (bool, float, Fraction)):
         return False
     if isinstance(expr, (int, Dim)) or not isinstance(expr, tuple) or expr[0] == "input":
@@ -457,9 +478,9 @@ def _limit(expr):
     if kind == "floordiv":
         source = _limit(args[0])
         return source if source == math.inf else source // _value(args[1], 1)
-    start, stop, step = args[1:]        # a slice: constant once its source covers its bounds, unbounded if open
+    start, stop, step = args[1:]        # a slice: unbounded with no fixed end, else constant once its source covers it
     source = _limit(args[0])
-    if source == math.inf and stop is None and (start is None or start >= 0):
+    if source == math.inf and (stop is None or stop < 0) and (start is None or start >= 0):
         return math.inf
     covered = 1 + max(abs(b) for b in (start, stop) if b is not None) if source == math.inf else source
     return len(range(covered)[slice(start, stop, step)])
@@ -803,10 +824,10 @@ def _identity_at_first(read: Reads, extent) -> Reads:
 
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
-    edge: ``may`` and features at every length (floor 1), ``must``, ``missing`` and ``some`` at every length from
-    `certified_from`'s on."""
+    edge: ``may``, features and blocks at every length (floor 1), ``must``, ``missing`` and ``some`` at every length
+    from `certified_from`'s on."""
     possible, (certain, _) = _reads_at(graph, cut, 1), _eventually(graph, cut)
-    return tuple({key: replace(certain[i][key], may=read.may, features=read.features, blocks=())
+    return tuple({key: replace(certain[i][key], may=read.may, features=read.features, blocks=read.blocks)
                   for key, read in found.items()} for i, found in enumerate(possible))
 
 
@@ -825,7 +846,8 @@ def uncertified_builds(graph: Graph, cut=frozenset()) -> tuple:
         return ()
     for expr, start in _eventually(graph, cut)[1]:
         for leaf in _leaves(expr):
-            key = leaf.name if isinstance(leaf, Dim) else leaf
+            key = leaf.name if isinstance(leaf, Dim) else f"positions of {leaf.tensor}" if isinstance(leaf, _Count) \
+                else leaf
             built = graph.least_built.get(key)
             if built is None or built < start:
                 found[key] = (key, built, max(start, found.get(key, (None, None, 0))[2]))
@@ -851,7 +873,7 @@ def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple]:
 
 
 def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
-    """`reads` with each free count at least ``floor``: sound at every such length."""
+    """`reads` with each free count at least ``floor``: sound at every such length (its blocks `reads` keeps)."""
     spans = _spans(graph)
     with _along(floor):
         return _backward(graph, cut, spans, _floors(graph, spans), f"from {floor}")

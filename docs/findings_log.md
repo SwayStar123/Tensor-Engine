@@ -12,13 +12,14 @@ L0 on, the quantifier the exponents carry. L0 is symbolic: one run at every larg
 comparison's exact threshold (`_at_least`) and L0 is the largest (`certified_from`), with no search cap. It is
 path-based, so it can exceed the least length the reads hold from. Outside the class (a remainder, a difference of
 counts) nothing is certain and a part may be read at any position. Readers pairing different positions with different
-features stay separate product blocks (`Reads.blocks`), so a join never pairs a position with a feature not read there.
+features stay separate product blocks (`Reads.blocks`, pulled each on its own; the read's own fields are their
+projections), so no transfer pairs a position with a feature not read there.
 
 A causal softmax's first row is constant at every length and is the only row at length 1, so causal q and k are
 certainly read from two positions on and their eps keeps `seq^-1/2`. A pool certifies from T = block (its outputs are
-empty below). The derivation goldens match master's. A traced build below a threshold's count leaf (as the threshold
-reads it, a layout's position scale included), or with no recorded size for it, states `build below certified reads`
-(`uncertified_builds`). Enumerating the transfers against concrete extents found two overclaims, both fixed: a lag kept
+empty below). The derivation goldens match master's. A traced build below a threshold's count leaf (an input whose
+layout a position reduction rewrote reads as its recorded axis), or with no recorded size for it, states `build below
+certified reads` (`uncertified_builds`). Enumerating the transfers against concrete extents found two overclaims, both fixed: a lag kept
 an unnamed read it may drop, and a causal read freed missing positions with no certain one after them.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract

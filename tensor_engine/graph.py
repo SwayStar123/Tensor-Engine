@@ -460,8 +460,8 @@ class Graph:
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
-        # count leaf (("input", name, axis), a growing dim's name, "batch", a layout's position scale) -> its least size
-        # over the traced builds (base, probes, targets), checked against `index_maps.uncertified_builds`
+        # count leaf (("input", name, axis), a growing dim's name, "batch") -> its least size over the traced builds
+        # (base, probes, targets), checked against `index_maps.uncertified_builds`
         self.least_built: dict[object, int] = {}
         # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build; residual
         # stream (its start tensor's name) -> its blocks there

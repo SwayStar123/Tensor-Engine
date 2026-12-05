@@ -5,6 +5,7 @@ of a one-position slice): the embedding's init gradient (its eps) carries L^-1/2
 engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
 import itertools
 import math
+from dataclasses import replace
 
 import pytest
 import torch
@@ -15,7 +16,7 @@ from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, tr
 from tensor_engine.graph import count_value
 from tensor_engine.index_maps import (ALL, EVENTUALLY, NONE, SOME, TOP, Map, Reads, _THRESHOLDS, _along, _at_least, _caused,
                                       _eventually, _lagged, _part, _positions, _proven, _reads_at, _sliced, certified_from,
-                                      exactly, pulled, reads)
+                                      exactly, join, pulled, reads)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
@@ -278,6 +279,27 @@ def test_a_threshold_past_any_fixed_cap_is_derived_exactly():
     assert _eventual(lambda: _at_least(("slice", LEAF, 0, 5, None), 6)) == (False, [])
 
 
+@pytest.mark.parametrize("index", [slice(None, -1), slice(2, -1), slice(1, None, 2)])
+def test_a_slice_without_a_fixed_end_grows_without_bound(index):
+    """x[:-1], x[2:-1] and x[1::2] grow with x: any count is reached, from the length past it."""
+    expr = ("slice", LEAF, index.start, index.stop, index.step)
+    found, thresholds = _eventual(lambda: _at_least(expr, 100))
+    assert found and thresholds == [(expr, min(n for n in range(1, 400) if len(range(n)[index]) >= 100))]
+
+
+def test_a_join_of_different_positions_at_different_features_keeps_its_blocks():
+    """Position 0 read at one half, position 1 at the other: the join keeps both products, its own fields their
+    projections, and joining one again changes nothing (pulled per block: the joined pool's test, compression)."""
+    from fractions import Fraction
+    d = Graph().dim("d", base_size=4)
+    halves = [(d, ((Fraction(0), Fraction(1, 2)),)), (d, ((Fraction(1, 2), Fraction(1)),))]
+    first, second = (Reads(frozenset({k}), frozenset({k}), True, (half,)) for k, half in enumerate(halves))
+    joined = join(first, second)
+    assert joined.blocks == (first, second) and joined.must == frozenset({0, 1})
+    again = join(joined, first)
+    assert set(again.blocks) == set(joined.blocks) and replace(again, blocks=()) == replace(joined, blocks=())
+
+
 def test_an_extent_outside_the_class_proves_no_position():
     """N = 4 - T % 4 (one at T = 3): no lower bound is proven, so its last position is not certain past a lag of one,
     and a concat's position 1 past a prefix of N may fall on the next part (it does at T = 3)."""
@@ -490,7 +512,6 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
 def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
     """A causal softmax's first row is constant (`Softmax.index_map`'s lag): its scores are read at every position but
     the first, and at none where only the first is; a reader of that position restores it."""
-    from tensor_engine.index_maps import _lagged, join
     every_but_first = _lagged(ALL, 1, None)
     assert every_but_first.missing == {0} and every_but_first.some and not every_but_first.exact
     assert _lagged(exactly(frozenset({0})), 1, None).unread
