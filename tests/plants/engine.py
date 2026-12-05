@@ -21,8 +21,9 @@ from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_rea
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
-from tensor_engine import contract, parameterize
-from tensor_engine.coefficient_interval import _exact, render
+from tensor_engine import contract, parameterize, rules, rules_data
+from tensor_engine import coefficient_interval
+from tensor_engine.coefficient_interval import _exact, count_laws, render
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
@@ -816,6 +817,33 @@ def _moe():
     return derive_for(moe_block(), ADAM)
 
 
+def _decay_off_its_lr(slope: Fraction | None):
+    """W_up's decay along experts x2, where its lr is an interval: with no slope its equilibrium is no function of the
+    lr executed."""
+    rule = replace(parameterize(_moe(), ADAM)["W_up"], decay_slope=slope)
+    return render(rule, "weight_decay", {"width": 1, "experts": 2, "granularity": 1}, "W_up.weight_decay")
+
+
+def _gain_off_p_eff(mixed: bool):
+    """W_up's count laws, with its update gain (if ``mixed``) also moving with width as P_eff moves."""
+    d = _moe()
+    rule, gains = parameterize(d, ADAM)["W_up"], rules.update_gains
+
+    def moved(*args, positions, **kwargs):
+        found = gains(*args, positions=positions, **kwargs)
+        return [g + Mono.of(width=1) for g in found] if mixed and positions.get(coefficient_interval.PROBE) else found
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rules, "update_gains", moved)
+        return count_laws(d, ADAM, "W_up", rule)
+
+
+def _loaded_count(base):
+    """W_up's exported count law with its last term's first count base replaced by ``base``."""
+    data = rules_data._count_law(parameterize(_moe(), ADAM)["W_up"].count_laws[0])
+    data["claims"][0]["terms"][-1][0]["base"] = base
+    return rules_data._load_count_law(data, "W_up.count_laws[0]")
+
+
 def _strict_routed_lr(experts: int):
     """W_up's lr rendered strictly along experts: its count variant moves apart from it past the base build."""
     rule = parameterize(_moe(), ADAM)["W_up"]
@@ -844,7 +872,14 @@ def _unlocated(positions) -> str | None:
 
 WIDE = Mono.of(width=1)
 FINITE_WIDTH = {"tensor_engine.coefficient_interval:render": guards(_strict_routed_lr, (1,), [(2,)],
-                                                                   OpenBranchConstants),
+                                                                   OpenBranchConstants)
+                # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
+                + guards(_decay_off_its_lr, (Fraction(-1),), [(None,)], OpenBranchConstants),
+                # fault: an update gain moving off P_eff's own power; clean: the rule's
+                "tensor_engine.coefficient_interval:count_laws": guards(_gain_off_p_eff, (False,), [(True,)]),
+                # fault: a non-integer count base; clean: the exported one
+                "tensor_engine.rules_data:_load_count_law.<locals>.count": guards(_loaded_count, (4,),
+                                                                                      [(True,), (1.5,)]),
                 # fault: a ratio missing the axis the coefficient reads; clean: given
                 "tensor_engine.coefficient_interval:_exact": guards(_exact, (WIDE, (WIDE,), {"width": 2}, "w"),
                                                                     [(WIDE, (WIDE,), {}, "w")]),
