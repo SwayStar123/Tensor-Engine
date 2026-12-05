@@ -793,7 +793,8 @@ def check_fixed_sums(site: Site):
 
 
 def check_order_bound(site: Site):
-    """`Primitive.order_bound`: along the dim, the output's order is input 0's, kept or reversed."""
+    """`Primitive.order_bound`: along the dim, the output's order is input 0's, kept or reversed (at the probe's
+    inputs; a finite bound's value is `Activation.ordered_below`'s, tested in `test_routing`)."""
     op, prim, found, checked = site.op, of(site.op), [], False
     if 0 not in site.free:
         return None
