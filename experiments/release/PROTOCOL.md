@@ -1684,3 +1684,20 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   with two terminal runs is refused by gate 2.5 and the tuned-SP fit, and fails gate 2.1's walk at the look that reads
   it, so a reached look stays reached. Gate 2.5's FAIL stands whatever else is missing only when no run can change
   it ("Verdicts"); a seed average without an interior minimum waits, as later looks add seeds.
+- 2026-12-05, before any probe ran (step-one probes; the owner's decision 2 and gate criterion): a planted-fault power
+  test of the registered design (CPU, Llama engine arm, widths 128 to 4096, 7 selector seeds, each shipped coefficient
+  of each group and of all groups moved n^±1/2) found every lr −1/2 fault uncovered: both change rows are one-sided
+  (sign coherence lowers them), so a lower slope is open, never a failure; W_q / W_k reach no gated row. Gate 1a.1
+  adds two probe designs (`coord.probes`), Llama only, each running the registered arm's model and coefficients (a
+  probe whose trace derives other executed coefficients refuses, `coord.probe_rules_refusal`) for one step on its own
+  batch, its rows read off its own trace and certified like the registered design's (`design.refusal`):
+  - T1, 1 sequence × 1 position: the change rows of the stream and the logits. At one use per step the trace places no
+    sign crossover (P_eff = 1), so the stream row is two-sided; the logits row keeps the head's vocabulary split
+    (lowers). Premises stated on each row: norm floor, W_2 preactivation variance (P415 claim 4: within 0.1 of coherent
+    from fan-in 8), scalar gains, untied weights (the last two checked on the built model, `coord.probe_refusal`).
+  - T2, 1 sequence × 2 distinct ids (`coord.probe_tokens`): the attention scores at init and their change, for W_q /
+    W_k. Premises: norm floor, scalar gains, untied weights, distinct ids.
+  Probe rows join the look's tests (`n_row_tests`), so every row's level tightens. The thresholds, widths, looks and
+  registered design are unchanged. The owner's criterion (a gate passes when no decided row disagrees and every
+  coefficient's ±1/2 fault fails a decided row; undetermined rows neither pass nor fail) is adopted; `coord.decide`
+  takes it with the saturation excuse (#584), and this entry changes no verdict rule.
