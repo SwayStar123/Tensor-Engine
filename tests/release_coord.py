@@ -28,7 +28,9 @@ def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
     args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu",
             *seeding]
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in {"LOOKS_PENDING": (), **patches}.items():    # looks registered unless a test says otherwise
+        # looks registered and no probe designs (`coord.probes`, tested in test_release_probes) unless a test says
+        # otherwise
+        for name, value in {"LOOKS_PENDING": (), "probes": lambda arch: {}, **patches}.items():
             patch.setattr(coord, name, value)
         # Allow the tests' own widths and seeds.
         patch.setattr(coord.design, "refusal", lambda *refused, **options: None)
@@ -50,18 +52,18 @@ def _sample_cache(key):
     run_sample = coord.run_sample
     samples = {}
 
-    def sample(args, cfg, traced, positions):
-        entry = key(args, cfg, traced, positions)
+    def sample(args, cfg, traced, positions, probe=None):
+        entry = (key(args, cfg, traced, positions), probe)
         if entry not in samples:
-            samples[entry] = run_sample(args, cfg, traced, positions)
+            samples[entry] = run_sample(args, cfg, traced, positions, probe)
         return samples[entry].copy()
 
     return sample
 
 
 def _row(result, arm, quantity, tensor):
-    (row,) = [row for row in result["criteria"]
-              if (row["arm"], row["quantity"], row["tensor"]) == (arm, quantity, tensor)]
+    (row,) = [row for row in result["criteria"] if (row["arm"], row["design"], row["quantity"], row["tensor"])
+              == (arm, coord.REGISTERED, quantity, tensor)]
     return row
 
 

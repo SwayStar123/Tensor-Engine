@@ -866,6 +866,30 @@ def _paired_within():
 def _both_passed(record) -> bool:
     return record["non_inferior"] is True and record["equivalent"] is True
 
+def _probe_model(tied: bool = False, varying: bool = False):
+    """A module with two matrices (one parameter under two names where ``tied``) and a gain vector (not constant
+    where ``varying``): `coord.probe_refusal`'s premises."""
+    import torch
+    model = torch.nn.Module()
+    model.a = torch.nn.Linear(2, 2, bias=False)
+    model.b = model.a if tied else torch.nn.Linear(2, 2, bias=False)
+    model.gain = torch.nn.Parameter(torch.tensor([1.0, 2.0]) if varying else torch.ones(2))
+    return model
+
+
+def _probe_rules(differ: bool) -> str | None:
+    """`coord.probe_rules_refusal` with the engine's rules faked: a probe layout's lr differs where ``differ``."""
+    from types import SimpleNamespace
+    registered = coord.design.DESIGN["llama"].positions
+
+    def rules(cfg):
+        lr = Mono.of(width=-2 if differ and cfg.seq != registered else -1)
+        return None, None, {"w": SimpleNamespace(**{**dict.fromkeys(coord.EXECUTED_COEFFICIENTS), "lr": lr})}
+    args = SimpleNamespace(arch="llama", log2_lr=-8, steps=coord.STEPS)
+    with mock.patch.object(coord, "engine", rules):
+        return coord.probe_rules_refusal(args, list(coord.WIDTHS["llama"]))
+
+
 PLANTS = {
     "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(quantities(0.5)),
                                               lambda: gate.CALIBRATED.judge(quantities(0.0)), fired=fires),
@@ -1045,6 +1069,10 @@ PLANTS = {
     "experiments.verdicts:drift_look": (
         Plant(lambda: _drift_look(2 * TAU), lambda: _drift_look(0.0), fired=_unfixed),
         Plant(lambda: _drift_look(0.0, verdicts.DRIFT_LOOKS[0] - 1), lambda: _drift_look(0.0), raises=ValueError)),
+    "experiments.release.coord:probe_refusal": (
+        Plant(lambda: coord.probe_refusal(_probe_model(tied=True)), lambda: coord.probe_refusal(_probe_model())),
+        Plant(lambda: coord.probe_refusal(_probe_model(varying=True)), lambda: coord.probe_refusal(_probe_model()))),
+    "experiments.release.coord:probe_rules_refusal": Plant(lambda: _probe_rules(True), lambda: _probe_rules(False)),
     "experiments.release.coord:check_family": Plant(
         lambda: coord.check_family({"ratios": LLAMA, "mix": {"atoms": [[("1", 2.0)] * 12] * 400}}),
         lambda: coord.check_family({"ratios": LLAMA, "mix": coord.mix_atoms(_mix_reaches(2))}), raises=ValueError),

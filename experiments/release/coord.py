@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import NamedTuple
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -23,7 +24,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Mono, crossover
-from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
+from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS, Stated
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
@@ -88,6 +89,44 @@ ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
+REGISTERED = "registered"     # the registered design's rows (`design.DESIGN`), beside the probes' (`probes`)
+# PROTOCOL 1a.1, probes (change log 2026-12-05): the premises a probe row rests on (P415, refereed, not formalised)
+NORM_FLOOR = Stated("norm floor", "each norm's floor (eps) is negligible against its input's mean square at the "
+                    "probe's step, so its reads lie on the sphere (P415 claim 1)")
+PREACTIVATION_VARIANCE = Stated("W_2 preactivation variance", "W_2 reads i.i.d. SwiGLU coordinates of preactivation "
+                                "variance 1, where the T = 1 doubling slope is within 0.1 of coherent from fan-in 8 "
+                                "(P415 claim 4)")
+SCALAR_GAINS = Stated("scalar gains", "every vector parameter (the norm gains) is constant at the probe's step, as "
+                      "P415 claim 1's rotation invariance needs (`probe_refusal` checks it)")
+UNTIED = Stated("untied weights", "no parameter is used under two names (the embedding and the head untied), as "
+                "P415 claim 1's rotation invariance needs (`probe_refusal` checks it)")
+DISTINCT_IDS = Stated("distinct ids", "the step's token ids are distinct, so its T = 2 reads are two distinct rows "
+                      "(P415 claim 1; `probe_tokens` draws them so)")
+SCORES = "scaled_dot_product_attention_scores"
+
+
+class Probe(NamedTuple):
+    """A probe design: the registered arm's model and coefficients run ``steps`` steps on ``layout``'s batch (token ids
+    distinct where ``distinct``), its derivation the trace at ``layout``; gated: the ``quantities`` of ``extra``
+    (none: of the registered gated tensors), resting on ``stated``."""
+    layout: design.Design
+    steps: int
+    distinct: bool
+    extra: tuple[str, ...]
+    quantities: tuple[str, ...]
+    stated: tuple[Stated, ...]
+
+
+def probes(arch) -> dict[str, Probe]:
+    """PROTOCOL 1a.1, probes (change log 2026-12-05): T1 reads the change rows at one use per step, where no sign
+    crossover reaches them; T2 the attention scores at two distinct ids (W_q, W_k)."""
+    if arch != "llama":
+        return {}
+    rotation = (NORM_FLOOR, SCALAR_GAINS, UNTIED)
+    return {"T1": Probe(design.Design(1, 1, design.DESIGN[arch].vocab), 1, False, (), ("delta",),
+                        (*rotation, PREACTIVATION_VARIANCE)),
+            "T2": Probe(design.Design(1, 2, design.DESIGN[arch].vocab), 1, True, (SCORES,), QUANTITIES,
+                        (*rotation, DISTINCT_IDS))}
 
 
 def selector_seeds(widths) -> range:
@@ -193,9 +232,9 @@ def conformance_record(checks, error, level) -> dict:
     return {"error": error, "checks": rows, "tests": n_tests(checks)}
 
 
-def gated_positions(cfg, traced) -> dict:
-    """{engine tensor: (structural position, reference-path role or None)} of every stack's stream and every loss
-    input, mapped from the trace's base build as `validate._module_measure` maps them."""
+def gated_positions(cfg, traced, extra=()) -> dict:
+    """{engine tensor: (structural position, reference-path role or None)} of every stack's stream, every loss input
+    and the ``extra`` tensors, mapped from the trace's base build as `validate._module_measure` maps them."""
     builder, example = _builders(_engine_key(cfg))
     base = {axis: traced.bases[axis] for axis in traced.build_axes}
     with torch.random.fork_rng():
@@ -205,7 +244,8 @@ def gated_positions(cfg, traced) -> dict:
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
-    names = [*(f"{prefix}.stream" for prefix in traced.stacks), *(tensor.name for tensor in traced.graph.loss_inputs)]
+    names = [*(f"{prefix}.stream" for prefix in traced.stacks), *(tensor.name for tensor in traced.graph.loss_inputs),
+             *extra]
     return {name: _structural_position(traced, at, name) for name in names}
 
 
@@ -274,12 +314,39 @@ def draw_tokens(cfg, device) -> torch.Tensor:
     return torch.randint(0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=device)
 
 
-def run_sample(args, cfg, traced, positions) -> dict:
-    """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws (one model in memory at a time)."""
+def probe_tokens(cfg, probe, device) -> torch.Tensor:
+    """``probe``'s batch of ``cfg``'s seed: its layout's sequences, each its positions plus the next-token target,
+    uniform tokens, or distinct ids within each sequence where ``probe.distinct``."""
+    generator = torch.Generator(device=device).manual_seed(cfg.seed)
+    layout = probe.layout
+    if not probe.distinct:
+        return torch.randint(0, layout.vocab, (layout.sequences, layout.positions + 1), generator=generator,
+                             device=device)
+    return torch.stack([torch.randperm(layout.vocab, generator=generator, device=device)[: layout.positions + 1]
+                        for _ in range(layout.sequences)])
+
+
+def probe_refusal(model) -> str | None:
+    """Why ``model`` breaks a probe's checkable premises (`SCALAR_GAINS`, `UNTIED`), or None."""
+    named = list(model.named_parameters(remove_duplicate=False))
+    if tied := sorted(name for name, p in named if sum(q is p for _, q in named) > 1):
+        return f"{UNTIED.name}: {tied} are one parameter"
+    if varying := [name for name, p in named if p.dim() == 1 and p.detach().unique().numel() > 1]:
+        return f"{SCALAR_GAINS.name}: the vector parameters {varying} are not constant"
+    return None
+
+
+def run_sample(args, cfg, traced, positions, probe=None) -> dict:
+    """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws, or on ``probe``'s batch for its
+    steps (one model in memory at a time)."""
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
     model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     model.to(args.device)
-    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced, positions)
+    if probe is None:
+        return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced, positions)
+    if refused := probe_refusal(model):
+        raise UnsupportedMeasurementError(f"a probe's premise fails: {refused}")
+    return measure(model, groups, probe_tokens(cfg, probe, args.device), probe.steps, traced, positions)
 
 
 REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
@@ -1091,32 +1158,31 @@ def decay_bound_rejects(bound, level) -> Passed:
     return bound["rejects"]
 
 
-def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
-    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
-    measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
-    row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
-    steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
-    steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
-    `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
-    none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
-    law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
-    null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
-    and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its
-    margin below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
+def criteria(arm, derivation, widths, rms, steps, name=REGISTERED) -> list[dict]:
+    """One row per measured quantity of the design ``name`` (``rms``: width -> quantity -> its RMS per seed): the
+    derived width exponent e (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by
+    `validate.compare`) and the measured slope over all widths, the mean of per-seed slopes with its standard error
+    (``slope``; an undetermined row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative
+    change after ``--steps`` steps, compared with the one-step prediction). The crossovers along width that bound a
+    change through ``steps`` steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting
+    on `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
+    none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their law
+    fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its null
+    family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive and the
+    decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its margin
+    below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
     Undetermined, its evaluation refused, resting on a rule requirement violated along width,
-    `Derivation.unsound_along`), measured across a
-    crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
-    one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
-    (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
-    reported (None only where the RMS is zero); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
-    without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
-    requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
-    SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
-    carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
-    `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
-    it."""
+    `Derivation.unsound_along`), measured across a crossover of its exponent (`Derivation.crossed_along`: past a "below"
+    one, the rank reading's, or before an "above" one of alternatives), whose crossovers leave it undetermined
+    (`row_law`), whose mix its widths do not identify (`law_drops`), or whose law is unidentifiable, is undetermined: it
+    does not pass, and its measured slope is still reported (None only where the RMS is zero); ``seed_limited`` where
+    more seeds can lift it (`law_fit`, a slope without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined
+    only by violated requirements are reported, not gated. Each "above" crossover's own minimum width
+    (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum
+    (`Crossover.max_ratio`) are reported, not gated: they bound nothing about the row. Every row with a derived
+    exponent, reached or not, carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set
+    by `judge`. ``derivation``: `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal:
+    every row is undetermined with it."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
@@ -1192,6 +1258,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             bound = None if None in bound.values() else bound
         rows.append({
             "arm": arm,
+            "design": name,
             "quantity": key[0],
             "tensor": key[1],
             "predicted": None if reason else check.engine,
@@ -1313,7 +1380,7 @@ def decide(rows, gated, missing, conformance, last) -> Record:
     lack-of-fit test left undetermined is no decision, and neither is a row undetermined only for want of seeds
     (``seed_limited``: a fit or slope the look's seeds cannot identify); a structural undetermined row fails."""
     failing = [f"{arm}: no gated tensors" for arm, tensors in gated.items() if not tensors]
-    failing += [f"{arm} {quantity} {tensor}: missing" for arm, quantity, tensor in missing]
+    failing += [f"{' '.join(map(str, entry))}: missing" for entry in missing]
     pending = []
     for row in rows:
         if row["reported"]:
@@ -1351,10 +1418,10 @@ def _publish(path, text) -> None:
 
 
 def load_checkpoint(path, run, parser) -> tuple[dict, dict]:
-    """(the samples {(arm, width, seed): {(quantity, tensor): RMS}}, the looks {look: record} (`append_look`)) a killed
-    run left in ``path`` (a JSONL: ``run``, then one line per sample or decided look), starting the file if absent or
-    cut off before its run line is complete. Refused if they belong to another run (its code included: the commit and
-    the uncommitted edits), or where git cannot tell the code; a corrupt line raises."""
+    """(the samples {key (`append_sample`'s): {(quantity, tensor): RMS}}, the looks {look: record} (`append_look`)) a
+    killed run left in ``path`` (a JSONL: ``run``, then one line per sample or decided look), starting the file if
+    absent or cut off before its run line is complete. Refused if they belong to another run (its code included: the
+    commit and the uncommitted edits), or where git cannot tell the code; a corrupt line raises."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and None in (run["commit"], run["edits"]):
         parser.error(f"{path}: git cannot tell this run's code, so its checkpoint may come from other code; delete it")
@@ -1367,8 +1434,8 @@ def load_checkpoint(path, run, parser) -> tuple[dict, dict]:
     if json.loads(lines[0]) != run:
         parser.error(f"{path} holds the run {json.loads(lines[0])}, not this run's {run}: delete it to start over")
     entries = [json.loads(line) for line in lines[1:]]
-    samples = {(arm, width, seed): {(quantity, tensor): value for quantity, tensor, value in sample}
-               for arm, width, seed, sample in (entry for entry in entries if isinstance(entry, list))}
+    samples = {tuple(key): {(quantity, tensor): value for quantity, tensor, value in sample}
+               for *key, sample in (entry for entry in entries if isinstance(entry, list))}
     return samples, {entry["look"]: entry for entry in entries if isinstance(entry, dict)}
 
 
@@ -1391,18 +1458,57 @@ def append_look(path, record) -> None:
     _append(path, record)
 
 
-def measured(args, arm, widths, seeds, traced, positions, done, checkpoint) -> dict:
-    """{width: {(quantity, tensor): RMS per seed}} of ``arm`` over ``seeds``, measuring (and checkpointing) only the
-    samples ``done`` lacks, so a later look extends the earlier ones."""
+EXECUTED_COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+
+
+def probe_rules_refusal(args, widths) -> str | None:
+    """Why a probe would not test the registered arm's coefficients: the engine derives, at its layout, an executed
+    coefficient other than the registered one (a probe runs the registered model and coefficients, `run_sample`, and
+    reads its rows off its own trace)."""
+    def rules(layout):
+        engine_args = argparse.Namespace(**{**vars(args), "log2_lr": LOG2_LR["engine"]})
+        return engine(_config(engine_args, args.arch, "engine", widths[0], 1, widths, layout))[2]
+    registered = rules(None)
+    for name, probe in probes(args.arch).items():
+        found = rules(probe.layout)
+        if differing := sorted(param for param, rule in registered.items() if param not in found or any(
+                getattr(rule, c, None) != getattr(found[param], c, None) for c in EXECUTED_COEFFICIENTS)):
+            return f"probe {name}: its trace derives executed coefficients of {differing} other than the registered"
+    return None
+
+
+def design_rows(arch, name, rows) -> list[dict]:
+    """``rows`` of the design ``name`` (`criteria`'s): all of the registered design's; of a probe's, the ones it gates,
+    its premises stated on each."""
+    probe = probes(arch).get(name)
+    if probe is None:
+        return rows
+    return [{**row, "stated": row["stated"] + [s.name for s in probe.stated]} for row in rows
+            if row["quantity"] in probe.quantities and (not probe.extra or row["tensor"] in probe.extra)]
+
+
+def gated_keys(arch, name, positions) -> list[tuple]:
+    """The (design, quantity, tensor) rows the design ``name`` gates of its measured ``positions``."""
+    probe = probes(arch).get(name)
+    quantities, tensors = (QUANTITIES, positions) if probe is None else (probe.quantities, probe.extra or positions)
+    return [(name, quantity, tensor) for quantity in quantities for tensor in tensors]
+
+
+def measured(args, name, arm, widths, seeds, traced, positions, done, checkpoint) -> dict:
+    """{width: {(quantity, tensor): RMS per seed}} of ``arm`` on the design ``name`` (`REGISTERED` or a probe's) over
+    ``seeds``, measuring (and checkpointing) only the samples ``done`` lacks, so a later look extends the earlier
+    ones. A probe runs the registered run's model and coefficients (`run_sample`)."""
     args.log2_lr = LOG2_LR[arm]
+    probe = probes(args.arch).get(name)
     rms = {}
     for width in widths:
         for seed in seeds:
-            if (arm, width, seed) not in done:
-                done[arm, width, seed] = run_sample(args, _config(args, args.arch, arm, width, seed, widths), traced,
-                                                    positions)
-                append_sample(checkpoint, (arm, width, seed), done[arm, width, seed])
-        samples = [done[arm, width, seed] for seed in seeds]
+            key = (name, arm, width, seed)
+            if key not in done:
+                done[key] = run_sample(args, _config(args, args.arch, arm, width, seed, widths), traced, positions,
+                                       probe)
+                append_sample(checkpoint, key, done[key])
+        samples = [done[name, arm, width, seed] for seed in seeds]
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
     return rms
 
@@ -1429,7 +1535,8 @@ def report(rows, tag) -> None:
         predicted_slope = ("n/a" if row["predicted"] is None
                            else f"{row['predicted']:+.3f}" + bound.get(row["direction"], ""))
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
-        print(f"{tag}{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
+        print(f"{tag}{row['arm']:6s} {row['design']:10s} {row['quantity']:7s} {row['tensor']:24s} derived "
+              f"{predicted_slope} "
               f"measured {measured_slope} {verdict}")
         for bound in (row["decay_bounds"] or {}).values():
             print(f"{tag}       decay bound, {bound['side']} side (RMS^{float(Fraction(bound['power'])):g} end "
@@ -1481,10 +1588,17 @@ def main() -> int:
     if args.gate and args.arch in LOOKS_PENDING:
         parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
                      "selector pilot)")
-    derived = design.trace_arms(args, args.arch, widths)
+    steps = {REGISTERED: args.steps, **{name: probe.steps for name, probe in probes(args.arch).items()}}
+    derived = {REGISTERED: design.trace_arms(args, args.arch, widths)}
+    for name, probe in probes(args.arch).items():
+        derived[name] = design.trace_arms(argparse.Namespace(**{**vars(args), "steps": probe.steps}), args.arch,
+                                          widths, probe.layout, probe.extra)
     # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
-    if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
-        parser.error(f"the measurement design is refused: {reason}")
+    for name, found in derived.items():
+        if reason := design.refusal(found, widths, steps[name], refused_arms=args.seeds is None):
+            parser.error(f"the measurement design {name} is refused: {reason}")
+    if reason := probe_rules_refusal(args, widths):
+        parser.error(reason)
     kind = ("selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
             else "check")
@@ -1513,20 +1627,21 @@ def main() -> int:
                 "edits": git_edits()}
     done, recorded = load_checkpoint(checkpoint, identity, parser)
     # an arm's issues are reported (a refused evaluation's: its reasons)
-    prepared = {arm: (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS) else
-                      [str(issue) for issue in derivation.issues], positions)
-                for arm, (traced, derivation, positions) in derived.items()}
-    gated = {arm: list(positions) for arm, (_, _, _, positions) in prepared.items()}
+    prepared = {(name, arm): (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS)
+                              else [str(issue) for issue in derivation.issues], positions)
+                for name, found in derived.items() for arm, (traced, derivation, positions) in found.items()}
+    gated = {arm: [key for (name, at), (*_, positions) in prepared.items() if at == arm
+                   for key in gated_keys(args.arch, name, positions)] for arm in ARMS}
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None
     for look, n in enumerate(looks):
         seeds = range(first, first + n)
         rows = []
-        for arm, (traced, derivation, _, positions) in prepared.items():
-            rms = measured(args, arm, widths, seeds, traced, positions, done, checkpoint)
-            rows += criteria(arm, derivation, widths, rms, args.steps)
-        missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
-                         - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
+        for (name, arm), (traced, derivation, _, positions) in prepared.items():
+            rms = measured(args, name, arm, widths, seeds, traced, positions, done, checkpoint)
+            rows += design_rows(args.arch, name, criteria(arm, derivation, widths, rms, steps[name], name))
+        missing = sorted({(arm, *key) for arm in ARMS for key in gated[arm]}
+                         - {(row["arm"], row["design"], row["quantity"], row["tensor"]) for row in rows})
         if look in recorded:      # decided before a kill: its module_conformance result replayed, never re-measured
             tests, failures, underpowered, record = (recorded[look][key] for key in ("tests", "failures",
                                                                                    "underpowered", "record"))
@@ -1558,8 +1673,8 @@ def main() -> int:
         for note in underpowered or []:
             print(f"{tag}conformance UNDERPOWERED {note}")
         report(rows, tag)
-        for arm, quantity, tensor in missing:
-            print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
+        for arm, name, quantity, tensor in missing:
+            print(f"{tag}{arm:6s} {name:10s} {quantity:7s} {tensor:24s} MISSING")
         print(f"{tag}look {look}: {verdict}" + "".join(f"\n{tag}  {reason}" for reason in reasons))
         evaluations.append({"look": look, "n": n, "fail_level": levels[0], "pass_level": levels[1], "verdict": verdict,
                             "reasons": reasons, "criteria": [_light(row) for row in rows], "missing": missing,
@@ -1593,7 +1708,7 @@ def main() -> int:
                 "gated": gated,
                 "missing": missing,
                 "criteria": rows,
-                "issues": {arm: issues for arm, (_, _, issues, _) in prepared.items()},
+                "issues": {f"{name} {arm}": issues for (name, arm), (_, _, issues, _) in prepared.items()},
                 "conformance": record,
                 "conformance_seeds": None if args.skip_conformance else n,
                 "conformance_failures": failures,
