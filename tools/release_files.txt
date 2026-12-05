@@ -476,6 +476,7 @@ formal/TensorEngine/Axioms/Vardim.lean
 formal/TensorEngine/Axioms/VardimPL.lean
 formal/TensorEngine/Axioms/VardimPoincare.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
+formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -594,6 +595,7 @@ formal/TensorEngine/Generated/Vardim.lean
 formal/TensorEngine/Generated/VardimPL.lean
 formal/TensorEngine/Generated/VardimPoincare.lean
 formal/TensorEngine/Generated/VardimUniform.lean
+formal/TensorEngine/Generated/VardimZdot.lean
 formal/TensorEngine/Ops.lean
 formal/TensorEngine/Ops/Attention.lean
 formal/TensorEngine/Ops/ConvexRead.lean
@@ -1681,11 +1683,13 @@ formal/TensorEngine/Proofs/Programs/Adam/Traj.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/ClassCovariance.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/ClassExecution.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/ClassTests.lean
+formal/TensorEngine/Proofs/Programs/BPLikePlus/ClassZdot.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/Initial.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/Square.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/SquareMaster.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/SquareWitness.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDim.lean
+formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimAS.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimMaster.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/VarDimWitness.lean
 formal/TensorEngine/Proofs/Programs/BPLikePlus/Widths.lean
@@ -3025,6 +3029,7 @@ formal/TensorEngine/Proofs/UpdateNorms.lean
 formal/TensorEngine/Proofs/Updates.lean
 formal/TensorEngine/Proofs/UpdatesBasic.lean
 formal/TensorEngine/Proofs/Vardim.lean
+formal/TensorEngine/Proofs/VardimEpsFree/Identified.lean
 formal/TensorEngine/Proofs/VardimEpsFree/Localization.lean
 formal/TensorEngine/Proofs/VardimEpsFree/Master.lean
 formal/TensorEngine/Proofs/VardimEpsFree/NormWitness.lean
@@ -3107,6 +3112,7 @@ formal/TensorEngine/Proofs/VardimReal/UniformJoint.lean
 formal/TensorEngine/Proofs/VardimReal/UniformMoments.lean
 formal/TensorEngine/Proofs/VardimReal/UniformNet.lean
 formal/TensorEngine/Proofs/VardimUniform.lean
+formal/TensorEngine/Proofs/VardimZdot.lean
 formal/TensorEngine/Rules/AttnHeadDim.lean
 formal/TensorEngine/Rules/Backward.lean
 formal/TensorEngine/Rules/Claim.lean
@@ -3446,6 +3452,7 @@ tensor_engine/claims/vardim_pl.py
 tensor_engine/claims/vardim_poincare.py
 tensor_engine/claims/vardim_recursion.py
 tensor_engine/claims/vardim_uniform.py
+tensor_engine/claims/vardim_zdot.py
 tensor_engine/codegen.py
 tensor_engine/compounding.py
 tensor_engine/constants.py
