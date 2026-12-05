@@ -18,7 +18,9 @@ beyond `one-sided gradient coefficients` (which reads only a parameter's own gra
 `hc.fn.weight` (its whole gradient attained, its mixing slices upper-only; 4 on DeepSeek-V4.1), and zero-init AttnRes
 depth-read queries, whose representative init gradient rests on the unattained `propagation_split` (9 on Kimi K3:
 `layers.*.q_mixer`, `q_moe`, `q_out`; the grid's attnres `read_*`); their earliest layers read attained at their own
-state. Dense Llama: none. No exponent changed in the derivation goldens.
+state. Dense Llama: none. A parameter's own kind (`ParamResult.grad_bound`) now also counts a gradient moved by an
+unplaced read, so lint and one-sided coefficients report those (a concat whose reads the solver does not place).
+No exponent changed in the derivation goldens.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
