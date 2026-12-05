@@ -10,7 +10,6 @@
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
 import math
-import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -1003,20 +1002,18 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
 
-DEGENERATE = re.compile(r"degenerate: norm (\S+) reads its input (\S+) below its own O\(1\) scale on the ray depth=1: ")
-
-
 def eps_notes(d) -> set[str]:
     """The ops of d's eps crossovers, which must all be along depth: every norm reads the stack's state over n (L^-1 at
-    init), every partial sum's key a sum of branch outputs (L^-1), whose second moment a fixed eps outgrows. d's only
-    issues are the norms reading a depth read reported degenerate on the depth ray (the read vanishes there:
-    `desiderata.regimes`, a norm over a vanishing input)."""
+    init), every partial sum's key a sum of branch outputs (L^-1), whose second moment a fixed eps outgrows. d has no
+    issues: its vanishing reads are exactly the norms reading a depth read, on the depth ray (`desiderata.regimes`),
+    scale-free above their floor (`Read.scale_free`), which these crossovers carry."""
     found = d.eps_crossovers()
     assert {axis for _, axis in found} <= {"depth"}, found
     reading = {(op.output.name, op.inputs[0].name) for op in d.graph.ops
                if op.kind == "norm" and op.inputs[0].producer.kind == "depth_read"}
-    degenerate = [DEGENERATE.match(issue) for issue in d.issues]
-    assert all(degenerate) and {m.groups() for m in degenerate} == reading and len(degenerate) == len(reading), d.issues
+    vanishing = {read: ray for read, ray in d.regimes().items() if isinstance(ray, dict)}
+    assert not d.issues and {(r.op, r.tensor) for r in vanishing} == reading, d.issues
+    assert all(r.scale_free and ray == {"depth": 1} for r, ray in vanishing.items())
     return {tensor for tensor, _ in found}
 
 

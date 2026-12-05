@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, GROWN_MAP_ISSUE, HELD_INIT_ISSUE, MOE_ISSUES, OLD,
+from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, HELD_INIT_ISSUE, MOE_ISSUES, OLD,
                                              UNCERTIFIED_INIT_ISSUE, Issue)
 
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
@@ -47,27 +47,22 @@ ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale 
 ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`, #336): its mu "
                    "gains experts^-1/2")
 MUON_HELD = "the routers' crossed inits are held as under Adam (#348)"
-# the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the atlas of the
-# floated inits is not certified within its budget, so the routers' crossed inits are held (`Checked.HELD`); master's
-# capped-share issues are gone (the uses are read coarsened, and stated)
-GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`MOE_ISSUES`; held on the "
-                  "floated atlas's work budget, before the coupled derivation is evaluated)")
+# the atlas of the floated inits is not certified within its budget, so the routers' crossed inits are held
+# (`Checked.HELD`); master's capped-share issues are gone (the uses are read coarsened, and stated)
+HELD = ("the routers' crossed inits held (`MOE_ISSUES`; held on the floated atlas's work budget, before the coupled "
+        "derivation is evaluated)")
 
-# The K3 rows were last regenerated on 2026-10-16 (b253b86d); the reduced replica, bisected over master's engine
-# commits, gives no issue at #109, the held inits from ed320f8b on and the grown maps from #190 on, the same at #251's
-# parent as at #251 (findings 2026-11-17)
-KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
-                       "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
-                       "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
+# The reduced K3 replica, bisected over master's engine commits, gives no issue at #109 and the held inits from
+# ed320f8b on (findings 2026-11-17)
+KIMI_HELD = ("DeepSeek's held inits (`HELD`) on K3's routers: from ed320f8b (Task 110) the coupled rules' evaluation "
+             "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
 DEPTH_STACK = ("a depth stack is a residual stream read over n (Block AttnRes takes its pre-norm twin's depth rule, #350): "
-               "its block writers take the stream's L^-1, and the norms after its reads read L^-1, degenerate on depth=1 "
-               "(todo O7b)")
-DEPTH_NORM_ISSUE = ("degenerate: norm {} reads its input {} below its own O(1) scale on the ray depth=1: the read "
-                    "(trained: init scale or change) L^-1 vanishes there")
+               "its block writers take the stream's L^-1; the norms after its reads read L^-1, scale-free above their "
+               "floor (`Read.scale_free`: stated, no issue)")
 
 
 def _leaf_paths(old, new, path=()):
@@ -146,7 +141,7 @@ def _deepseek_changes(version, optimizer):
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     if optimizer == "adam":
         changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"]],
-                                GROWN_AND_HELD)
+                                HELD)
     if optimizer == "muon":
         old, new, reason = changes[("issues",)]
         held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"] if pattern is UNCERTIFIED_INIT_ISSUE]
@@ -184,18 +179,11 @@ def _kimi_changes(optimizer, stacked):
                     [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
     moe = [Issue(pattern, use) for pattern, use in MOE_ISSUES[key]]
     held = [issue for issue in moe if issue.pattern is HELD_INIT_ISSUE]
-    grown = [issue for issue in moe if issue.pattern is GROWN_MAP_ISSUE]
-    reads = [f"blocks.0.layers.{i}.norm{j}.weight" for i in range(4) for j in (1, 2)] + ["norm.weight"]
-    norms = ([DEPTH_NORM_ISSUE.format(name, f"depth_read{f'_{k}' if k else ''}") for k, name in enumerate(reads)]
-             if stacked else [])
     if optimizer == "adam":
-        changes[("issues",)] = ([], grown + norms + held,
-                                f"{KIMI_GROWN_AND_HELD}{f'; {DEPTH_STACK}' if stacked else ''}")
+        changes[("issues",)] = ([], held, f"{KIMI_HELD}{f'; {DEPTH_STACK}' if stacked else ''}")
     else:
         _, routers, reason = changes[("issues",)]
-        degenerate = [issue for i, router in enumerate(routers) for issue in (*norms[2 * i:2 * i + 2], router)]
-        changes[("issues",)] = ([], degenerate + norms[8:] + held,
-                                f"{reason}; {MUON_HELD}{f'; {DEPTH_STACK}' if stacked else ''}")
+        changes[("issues",)] = ([], routers + held, f"{reason}; {MUON_HELD}{f'; {DEPTH_STACK}' if stacked else ''}")
     return changes
 
 

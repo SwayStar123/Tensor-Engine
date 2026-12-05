@@ -177,8 +177,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
-    change; AbsInt `depth_read_state`; why the derived gauge degenerates the
-    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
+    change; AbsInt `depth_read_state`; a read whose scale
     the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
     requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly

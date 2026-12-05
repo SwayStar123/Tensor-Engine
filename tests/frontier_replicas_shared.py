@@ -59,7 +59,7 @@ from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS, loaded_buffers
 from tests.cached import cache, copied, single
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, MOE_ISSUES, Issue
+from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS, MOE_ISSUES, Issue
 from tests.test_mhc_depth import (assert_mhc_row_steps, behind_sinkhorns, mhc_projections,
                                   mixing_logits, upper_gradients)
 
@@ -257,12 +257,12 @@ def router_reads(graph):
     return reads
 
 
-_DEPTH_RAY, _DEPTH_SCALE = "depth=1", "L^-1"
+_DEPTH_RAY = "depth=1"
 
 
 def depth_read_norms(graph):
     """(norm, the depth-stack read it normalises) in graph order: AttnRes's norms after its reads read the read's L^-1,
-    degenerate along depth (todo O7b)."""
+    vanishing along depth, scale-free above their floor (`Read.scale_free`: stated, no issue)."""
     return [(op.output.name, op.inputs[0].name) for op in graph.ops
             if op.kind == "norm" and op.inputs[0].producer is not None and op.inputs[0].producer.kind == "depth_read"]
 
@@ -319,29 +319,26 @@ def define_tests(namespace):
         known = known_issues(t.graph, model, optimizer)
         if (model, optimizer) in ROUTER_DEGENERATE:
             assert len(known) == sum(op.kind == "route" for op in t.graph.ops) > 0
-        order = {op.output.name: i for i, op in enumerate(t.graph.ops)}
-        known = sorted(known + [("norm", op, read, _DEPTH_RAY, _DEPTH_SCALE) for op, read in depth_read_norms(t.graph)],
-                       key=lambda row: order[row[1]])
+        norms = [(op, read, _DEPTH_RAY) for op, read in depth_read_norms(t.graph)]
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         margins = [(route.output.name, logits, _MARGIN_RAY) for route, _, logits in router_reads(t.graph)
                    if not route.attrs["selects_all"]]
-        assert vanishing == sorted([(op, tensor, ray) for _, op, tensor, ray, _ in known] + margins)
+        assert vanishing == sorted([(op, tensor, ray) for _, op, tensor, ray, _ in known] + norms + margins)
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
         # one refusal per route with an unsplit update upstream of its scores, naming exactly those parameters
         assert [set(i.params) for i in refused] == unsplit_score_params(d)
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph)
-        # the MoE replicas: their experts' grown maps uncertified (unresolved) before the degenerate reads, their
-        # routers' crossed inits held (`NotMaximal`) after them, on the replica's own uses
+        # the MoE replicas: their routers' crossed inits held (`NotMaximal`) after the degenerate reads, on the
+        # replica's own uses
         expected = [Issue(pattern, use) for pattern, use in MOE_ISSUES.get(f"{model}/{optimizer}", ())
                     if use in d.graph.params]
-        grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
         degenerate = [_issue(*row) for row in known]
-        assert unresolved[:len(grown) + len(degenerate)] == [*grown, *degenerate]
+        assert unresolved[:len(degenerate)] == degenerate
         if expected:
-            assert d.issues == [*refused, *grown, *degenerate, *expected[len(grown):]]
-        row_coupled = unresolved[len(grown) + len(degenerate):]
+            assert d.issues == [*refused, *degenerate, *expected]
+        row_coupled = unresolved[len(degenerate):]
         if (model, optimizer) in COARSENED_SHARES:
             assert d.capped_shares == {} and d.under_read == {}
             shares = d.assumptions.propagation

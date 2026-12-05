@@ -236,11 +236,12 @@ def test_aligned_and_flat_updates_are_their_operator_scale():
     assert math.sqrt(t1 / r) * (1 - delta) <= gain * (1 + 8 * EPS) and gain <= above * (1 + 8 * EPS)  # gain: a power
 
 
-def _contraction_branch(tied: bool = False) -> Graph:
-    """A residual branch d -> f -> d with f growing faster than d: its second use has fan_in > fan_out. ``tied``: the
-    second use is the first's weight transposed."""
+def _contraction_branch(tied: bool = False, hidden: Mono = Mono.of(width=2)) -> Graph:
+    """A residual branch d -> f -> d with f of exponent ``hidden`` (default: growing faster than d, so its second use
+    has fan_in > fan_out). ``tied``: the second use is the first's weight transposed."""
     graph = Graph()
-    d_in, width, wide, d_out = graph.dim("in"), graph.dim("d", width=1), graph.dim("f", width=2), graph.dim("out")
+    d_in, width, d_out = graph.dim("in"), graph.dim("d", width=1), graph.dim("out")
+    wide = graph.dim("f", **{axis: hidden.get(axis) for axis in hidden.axes})
     stream = graph.stream(graph.linear(graph.input("x", d_in, encoding=DENSE), width, "W_e"), "stream",
                           depth=Mono.of(depth=1))
     hidden = graph.act(graph.linear(graph.norm(stream, "ln"), wide, "W_a"), "relu", name="act")
@@ -268,6 +269,21 @@ def test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale():
     aligned = derive(_contraction_branch(), Assumptions(update_alignment=Structure.ALIGNED))
     assert aligned.grown_operators == {"W_a": (), "W_b": ()}
     assert not [i for i in aligned.issues if "outgrows its tested gain" in i]
+
+
+def test_a_narrowing_fan_out_refutes_only_updates_below_the_ceiling():
+    """A fan_out narrowing as granularity grows (m = width / granularity) puts the floor n / sqrt(m) above the ceiling
+    n only where m < 1, which no integer size realises: a sign update, whose largest gain (P_eff = 1, rank one) is the
+    ceiling, is not refuted; an independent one (sqrt(n) below n / sqrt(m) for every m < n) still is."""
+    narrow = N - Mono.of(granularity=1)
+    assert rules.grown_operator(N, narrow, Structure.SIGN) == (SIGN_UPDATE_OPERATOR,)
+    assert rules.grown_operator(N, narrow, Structure.INDEPENDENT) is None
+    graph = _contraction_branch(hidden=narrow)
+    adam = derive_for(graph, ADAM)
+    assert adam.grown_operators["W_a"] == (SIGN_UPDATE_OPERATOR,)
+    assert not [i for i in adam.issues if "outgrows its tested gain" in i]
+    independent = derive(graph, Assumptions(update_alignment=Structure.INDEPENDENT))
+    assert independent.grown_operators["W_a"] is None
 
 
 def test_a_transposed_shared_use_is_decided_at_its_own_fans():

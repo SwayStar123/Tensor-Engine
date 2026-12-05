@@ -134,9 +134,8 @@ def test_registered_damping_case_derives_sinkhorn_eps_at_inverse_composed_depth(
     result = tmp_path / "results" / "damping_regime_deepseek_v4_adam_lr0.02_eps1_k3_s0.json"
     assert set(json.loads(result.read_text())["registered"]) == {"P3.2"}
 
-    # its issues: the grown maps whose update's operator norm outgrows its tested gain (`solve._grown_operator_issues`)
-    refuted = {name for name, reading in derivation.grown_operators.items() if reading is None}
-    assert sorted(str(i).split(": its ", 1)[0] for i in derivation.unresolved) == sorted(refuted), derivation.unresolved
+    # no grown map refuted: the experts' sign updates' largest gain is the ceiling fan_in (`rules.grown_operator`)
+    assert None not in derivation.grown_operators.values() and not derivation.unresolved, derivation.unresolved
     # nothing pinned: the over-cap built sweeps fit with coarsened ratios (`provenance._coarsened`, `RATIO_READ`)
     assert derivation.capped_shares == {} and derivation.under_read == {}
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
