@@ -993,6 +993,18 @@ def test_use_sum_noncancellation_is_stated_on_every_stepped_parameter(site):
     assert _use_sum_carriers(g) == [{"w"} if site == "frozen" else {"w", "W_out"}] * 3
 
 
+@pytest.mark.parametrize("graph", ["multi_stream", "deep", "post_norm", "hdit"])
+def test_every_stepped_parameter_of_a_model_states_use_sum_noncancellation(graph):
+    """The premise follows ``d.stepped``, not a gradient recorded at the parameter's op: multi_stream's first-block
+    gates (W_pre0, S_pre0) step with no such gradient and still state it."""
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.model_zoo.models import multi_stream
+    from tests.derivation_grid import GRAPHS
+    d = derive(multi_stream(blocks=2) if graph == "multi_stream" else GRAPHS[graph]())
+    assert d.stepped
+    assert {p for p in d.stepped if USE_SUM_NONCANCELLATION not in d.param_stated.get(p, ())} == set()
+
+
 def _use_sum_carriers(g) -> list[set]:
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
