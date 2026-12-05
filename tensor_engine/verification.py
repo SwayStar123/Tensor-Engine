@@ -5,9 +5,8 @@ so every coefficient of a derivation is charged with every claim it and the rend
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
 assumption the derivation and its rendering state (`charged`) and its unresolved issues.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
-bridges of `tools/formalization_map.py`), or when only `Stated` conditions demote it and the derivation states none of
-them (per ray: a premise that binds on none of the derivation's rays is not stated); a claim without a credit record is
-not.
+bridges of `tools/formalization_map.py`), or, per ray, when only its own regime over a count demotes it and no read of
+it in the derivation grew that count (`credited`); a claim without a credit record is not.
 """
 from __future__ import annotations
 
@@ -17,10 +16,9 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from .checks import Passed
-from .claims.credit import BRIDGES, CONDITIONS
+from .claims.credit import BRIDGES, PER_RAY
 
 CREDITED = ("rule", "executor")
-PREFIX_MARK = "…"   # ends a computed Stated name's literal prefix (`tools.formalization_map._literal_names`)
 
 
 class Level(Enum):
@@ -56,18 +54,11 @@ class Verification:
     conformance: tuple[tuple[str, Outcome, str], ...] = ()     # (axis, outcome, why) on a measured model (`conformed`)
 
 
-def credited(claim: str, stated: frozenset[str]) -> bool:
-    """Whether Lean proves what the engine computes from ``claim`` on a derivation stating ``stated``: a claim demoted
-    only by `Stated` conditions (`claims.credit.CONDITIONS`) is credited where the derivation states none of them, as
-    a premise that binds on no ray of it is not stated (`claims.core.read_under`)."""
-    return BRIDGES.get(claim) in CREDITED or (claim in CONDITIONS
-                                              and not any(_states(stated, c) for c in CONDITIONS[claim]))
-
-
-def _states(stated: frozenset[str], condition: str) -> bool:
-    """Whether ``stated`` holds ``condition``: a name, or any name a computed one's literal prefix starts."""
-    prefix = condition.removesuffix(PREFIX_MARK)
-    return condition in stated or (prefix != condition and any(name.startswith(prefix) for name in stated))
+def credited(claim: str, grown: frozenset[str] | None) -> bool:
+    """Whether Lean proves what the engine computes from ``claim`` on a derivation whose reads rested on the regimes of
+    the claims ``grown`` (`Derivation.regimes_grown`; None: not recorded): a claim demoted only by its own regime over a
+    count (`claims.credit.PER_RAY`) is credited where no read of it grew that count, so the regime says nothing there."""
+    return BRIDGES.get(claim) in CREDITED or (claim in PER_RAY and grown is not None and claim not in grown)
 
 
 def charged(d, rules: Mapping) -> tuple:
@@ -83,7 +74,7 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
     graph = d.source if d.source is not None else d.graph
     claims = d.claims_read | set(rendered)
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
-    uncredited = (*sorted(c for c in claims if not credited(c, frozenset(stated))),
+    uncredited = (*sorted(c for c in claims if not credited(c, d.regimes_grown)),
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     issues = tuple(str(issue) for issue in d.unresolved)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED

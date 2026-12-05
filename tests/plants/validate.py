@@ -198,7 +198,7 @@ def _sgd_mlp():
 def _credited():
     """`_sgd_mlp` with every link proved: credited claims only, nothing stated, assumed or unresolved."""
     d, rules = _sgd_mlp()
-    return (replace(d, claims_read=frozenset(c for c in d.claims_read if verification.credited(c, frozenset())), stated=(),
+    return (replace(d, claims_read=frozenset(c for c in d.claims_read if verification.credited(c, None)), stated=(),
                     param_stated={}, issues=[]),
             {name: replace(rule, assumes=()) for name, rule in rules.items()})
 

@@ -25,6 +25,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 # (log, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`), as for `_REGIMES`
 _USED: ContextVar[tuple[list, list] | None] = ContextVar("claims_used", default=None)
 _COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
+_GROWN: ContextVar[set | None] = ContextVar("regimes_grown", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 # (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`, `effect_regimes`)
 _REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
@@ -101,6 +102,26 @@ def claims_computed():
 
 def _computed(claim) -> None:
     log_computed((claim.name,))
+
+
+@contextmanager
+def regimes_grown():
+    """The names of the claims a read of which inside the block rests on the claim's regime (`Claim._read_regime`: a
+    regime with no count, or read at a growing one), also logged in an enclosing block: a claim read but absent here
+    read its regime only where it says nothing (`verification.credited`)."""
+    log: set = set()
+    token = _GROWN.set(log)
+    try:
+        yield log
+    finally:
+        _GROWN.reset(token)
+        log_grown(log)
+
+
+def log_grown(names) -> None:
+    """Log regime reads made elsewhere (a recorded computation's, `rule_memo`) in the enclosing `regimes_grown`."""
+    if (log := _GROWN.get()) is not None:
+        log.update(names)
 
 
 def log_computed(names) -> None:
@@ -497,7 +518,10 @@ class Claim:
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
-        read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
+        count = None if self.over is None or inputs is None else inputs[self.over]
+        if growing(count):
+            log_grown((self.name,))
+        read_under(self.regime, over=count)
 
     def value(self, name: str) -> Fraction:
         _computed(self)

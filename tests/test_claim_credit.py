@@ -12,14 +12,14 @@ def test_the_credit_file_is_current():
         "stale: python -m tools.formalization_map --credit")
 
 
-def test_only_a_claim_demoted_by_stated_conditions_alone_is_credited_per_ray(monkeypatch):
-    """`CONDITIONS` lists a conditional claim's `Stated` conditions; a free-text condition (no derivation states it)
-    takes the claim out, so no derivation credits it."""
-    name = next(iter(credit.CONDITIONS))
-    assert credit.BRIDGES[name] == "conditional" and set(credit.CONDITIONS[name]) <= set(fmap.stated_sites()[0])
-    monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], conditional_on=("a hypothesis no derivation states",)))
-    bridges, _, conditions = fmap.credit_text(credit.TOTAL).partition("CONDITIONS = {")
-    assert f"    {name!r}: 'conditional'," in bridges and f"    {name!r}: " not in conditions
+def test_only_a_claim_conditioned_by_its_own_counted_regime_alone_is_credited_per_ray(monkeypatch):
+    """`PER_RAY` lists the conditional claims whose one condition is their own regime over a count; another condition
+    takes the claim out (a premise read off no count discharges on no ray)."""
+    name = credit.PER_RAY[0]
+    assert credit.BRIDGES[name] == "conditional" and fmap.conditions(CLAIMS[name]) == (CLAIMS[name].regime.name,)
+    monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], conditional_on=("a hypothesis no count gates",)))
+    bridges, _, per_ray = fmap.credit_text(credit.TOTAL).partition("PER_RAY = (")
+    assert f"    {name!r}: 'conditional'," in bridges and f"    {name!r}," not in per_ray.partition(")")[0]
 
 
 def test_a_changed_statement_loses_its_totality_verdict_and_its_credit(monkeypatch):
