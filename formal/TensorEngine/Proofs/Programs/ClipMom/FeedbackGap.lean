@@ -1,8 +1,7 @@
-/- P71 Lemma 8 for feedback programs, bias-free and explicit (p7c (5.6)-(5.11)): against the clipped program, the
-   input and scalar gaps obey the joint recursion `GapRec`, so `Executes.mean_sq_gap_le` bounds the second moment of
-   the clipping gap by the moments of earlier instructions only. -/
+/- P71 Lemma 8 for feedback programs, bias-free: the clipped program's gaps obey `GapRec`, and (4.20) follows. -/
 import TensorEngine.Proofs.Programs.ClipMom.Feedback
 import TensorEngine.Proofs.Programs.ClipMom.ProfileMoments
+import TensorEngine.Proofs.VardimPL.ClipError
 
 open MeasureTheory Finset
 
@@ -14,8 +13,7 @@ open Programs.ClipMom
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (N : C → ℕ)
 
-/-- P71 (4.18)–(4.19) for an input: against the clipped program on a history `G`, the gap is the defect plus the
-    clipped Lipschitz constant times the scalar and history gaps. -/
+/-- P71 (4.18) for an input on a history `G`: defect plus clipped Lipschitz constant times scalar and history gaps. -/
 theorem FeedbackPLProgram.input_gap_le (P : FeedbackPLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {j : ℕ} (hj : j < T)
     (W : WIdx S N → ℝ) (G : Fin j → ℕ → ℝ) :
     rowNorm N (S.inputClass j) (input S N (execute S N W j) - input (S.clipped K) N G) ≤
@@ -44,8 +42,7 @@ theorem FeedbackPLProgram.input_gap_le (P : FeedbackPLProgram S T L p) {K : ℝ}
     · exact norm_history_sub_le S c (execute S N W j) G l
   exact (norm_le_norm_add_norm_sub' d (clipDefect S N K W j)).trans (add_le_add le_rfl hf)
 
-/-- P71 (4.18)–(4.19) for a moment: against the clipped program on a history `G`, the scalar gap is the defect's mean
-    plus the clipped Lipschitz constant times the earlier scalar and history gaps. -/
+/-- P71 (4.19) for a moment on a history `G`: defect mean plus clipped Lipschitz constant times earlier gaps. -/
 theorem FeedbackPLProgram.moment_gap_le (P : FeedbackPLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {b : ℕ} (hb : b < T)
     (hn : 0 < N (S.momentClass b)) (W : WIdx S N → ℝ) (G : Fin b → ℕ → ℝ) :
     |outMoment S N W b - moments (S.clipped K) N G b| ≤
@@ -90,8 +87,7 @@ private theorem rowNorm_execute_sub (K : ℝ) (W : WIdx S N → ℝ) {j : ℕ} (
   rw [execute_at S N W l, execute_at (S.clipped K) N W l]
   rfl
 
-/-- Against the clipped execution, the input and scalar gaps obey the joint recursion with the clipped Lipschitz
-    constant times `√R`, charged to both defects over `√ν`. -/
+/-- The clipped execution's gaps obey `GapRec`: `ℓ = √R` times the clipped constant, both defects over `√ν`. -/
 theorem FeedbackPLProgram.gapRec (P : FeedbackPLProgram S T L p) {R ν : ℝ} (hB : Balanced N R ν) {K : ℝ}
     (hK : 0 ≤ K) {k : ℕ} (hk : k < T) (W : WIdx S N → ℝ) :
     (specRun S N).GapRec (clipRun S N K) W ν (Real.sqrt R * (L * (1 + 2 * K) ^ p))
@@ -176,9 +172,7 @@ private theorem add_pow_four_le {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) : (x +
   norm_num [Fin.sum_univ_two] at h
   linarith
 
-/-- P71 Lemma 8 / p7c Lemma `prefix_clipping_error_from_predecessor_moments`, squared: the `K`-clipping gap of
-instruction `k` has second moment `clipErr · K^{2(k+1)p} / K^{2β}`, using the empirical and scalar moments of
-instructions before `k` only. -/
+/-- P71 Lemma 8, squared: `E clipGap_k² ≤ clipErr · K^{2(k+1)p} / K^{2β}` from predecessor moment tables only. -/
 theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S T L p) {R ν J : ℝ}
     (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T) {Mo Ms : ℕ → ℕ → ℝ}
     (hMo : ∀ j < k, ∀ r : ℕ,
@@ -212,7 +206,9 @@ theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S 
     have h2 := P.momentDefect_pow_four_le N hB hK β hjT W
     have h8 := add_pow_four_le (div_nonneg (norm_nonneg (clipDefect S N K W j)) hν.le)
       (div_nonneg (norm_nonneg (momentDefect S N K W j)) hν.le)
-    have hK4 : (K ^ (2 * β)) ^ 2 = K ^ (4 * β) := by rw [← pow_mul]; ring_nf
+    have hK4 : (K ^ (2 * β)) ^ 2 = K ^ (4 * β) := by
+      rw [← pow_mul]
+      ring_nf
     rw [add_div, hK4]
     calc K ^ (4 * β) * (‖clipDefect S N K W j‖ / Real.sqrt ν + ‖momentDefect S N K W j‖ / Real.sqrt ν) ^ 4
         ≤ K ^ (4 * β) * (8 * (R ^ 2 * (L * 3 ^ p) ^ 4 / K ^ (4 * β) * budget W j)) :=
@@ -226,7 +222,7 @@ theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S 
         ENNReal.ofReal Q := by
     refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal (hdef W)).trans (lintegral_ofReal_mul_le hA ?_)
     have hm (j : ℕ) (hj : j ∈ range (k + 1)) (c : C) : Measurable fun W => defectBudget S N W j c (clipExp p β) :=
-      P.measurable_defectBudget N (by have := mem_range.1 hj; omega) c _
+      P.measurable_defectBudget N ((Nat.lt_succ_iff.mp (mem_range.1 hj)).trans hk.le) c _
     refine lintegral_ofReal_sum_le _ (fun j hj => (hm j hj _).add (hm j hj _))
       (fun j _ W => add_nonneg (defectBudget_nonneg N W j _ _) (defectBudget_nonneg N W j _ _))
       (fun j _ => mul_nonneg zero_le_two (hb0 j _)) fun j hj => ?_
@@ -236,7 +232,7 @@ theorem prefix_clipping_error_from_predecessor_moments (P : FeedbackPLProgram S 
     rw [two_mul]
     exact lintegral_ofReal_add_le (hm j hj _) (fun W => defectBudget_nonneg N W j _ _)
       (fun W => defectBudget_nonneg N W j _ _) (hb0 j _) (hb0 j _) (hD _) (hD _)
-  have h8 := (specRun_executes P N).mean_sq_gap_le (clipRun_executes P N hK0.le) hB hJ hJ1 hk
+  have h8 := (specRun_executes P N).mean_square_gap_le (clipRun_executes P N hK0.le) hB hJ hJ1 hk
     (mul_nonneg (Real.sqrt_nonneg R) (P.clipped hK0.le).L_nonneg) (pow_pos hK0 _)
     hQ0 (fun W => P.gapRec N hB hK0.le hk W) hQ
   simp_rw [clipGap_sq_eq]

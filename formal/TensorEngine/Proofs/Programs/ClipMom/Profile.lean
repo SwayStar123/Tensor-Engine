@@ -1,4 +1,5 @@
 /- Execution, seed sensitivity and clipping-gap propagation on balanced width profiles. -/
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.StableDegree.Moments.Alg
 import TensorEngine.Proofs.VardimPL.Energy
@@ -6,6 +7,50 @@ import TensorEngine.Proofs.VardimPL.Energy
 open MeasureTheory Finset
 
 noncomputable section
+
+namespace TensorEngine.VardimReal
+
+/-- `(Σ f)^(q+1) ≤ |s|^q Σ f^(q+1)` for nonnegative `f`. -/
+theorem sum_pow_le {ι : Type*} (s : Finset ι) {f : ι → ℝ} (hf : ∀ i ∈ s, 0 ≤ f i) (q : ℕ) :
+    (∑ i ∈ s, f i) ^ (q + 1) ≤ (s.card : ℝ) ^ q * ∑ i ∈ s, f i ^ (q + 1) := by
+  rcases s.eq_empty_or_nonempty with rfl | hs
+  · simp
+  · have h := pow_sum_div_card_le_sum_pow hf q
+    rwa [div_le_iff₀' (pow_pos (Nat.cast_pos.2 hs.card_pos) q)] at h
+
+section Integrals
+
+variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+
+theorem lintegral_ofReal_mul_le {f : Ω → ℝ} {b c : ℝ} (hc : 0 ≤ c)
+    (h : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal b) :
+    ∫⁻ ω, ENNReal.ofReal (c * f ω) ∂μ ≤ ENNReal.ofReal (c * b) := by
+  simp_rw [ENNReal.ofReal_mul hc]
+  rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  gcongr
+
+theorem lintegral_ofReal_add_le {f g : Ω → ℝ} {a b : ℝ} (hf : Measurable f) (hf0 : ∀ ω, 0 ≤ f ω)
+    (hg0 : ∀ ω, 0 ≤ g ω) (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (h1 : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal a)
+    (h2 : ∫⁻ ω, ENNReal.ofReal (g ω) ∂μ ≤ ENNReal.ofReal b) :
+    ∫⁻ ω, ENNReal.ofReal (f ω + g ω) ∂μ ≤ ENNReal.ofReal (a + b) := by
+  simp_rw [ENNReal.ofReal_add (hf0 _) (hg0 _)]
+  rw [lintegral_add_left hf.ennreal_ofReal, ENNReal.ofReal_add ha hb]
+  exact add_le_add h1 h2
+
+theorem lintegral_ofReal_sum_le {ι : Type*} (s : Finset ι) {f : ι → Ω → ℝ} {b : ι → ℝ}
+    (hf : ∀ i ∈ s, Measurable (f i)) (hf0 : ∀ i ∈ s, ∀ ω, 0 ≤ f i ω) (hb : ∀ i ∈ s, 0 ≤ b i)
+    (h : ∀ i ∈ s, ∫⁻ ω, ENNReal.ofReal (f i ω) ∂μ ≤ ENNReal.ofReal (b i)) :
+    ∫⁻ ω, ENNReal.ofReal (∑ i ∈ s, f i ω) ∂μ ≤ ENNReal.ofReal (∑ i ∈ s, b i) := by
+  have e : ∀ ω, ENNReal.ofReal (∑ i ∈ s, f i ω) = ∑ i ∈ s, ENNReal.ofReal (f i ω) :=
+    fun ω => ENNReal.ofReal_sum_of_nonneg fun i hi => hf0 i hi ω
+  simp_rw [e]
+  rw [lintegral_finsetSum s fun i hi => (hf i hi).ennreal_ofReal, ENNReal.ofReal_sum_of_nonneg hb]
+  exact sum_le_sum h
+
+end Integrals
+
+end TensorEngine.VardimReal
 
 namespace TensorEngine.Programs.ClipMom
 
@@ -64,8 +109,7 @@ structure Clipping (Fc : ℝ → ProfileRun S N) (T : ℕ) (Λ : ℝ) (P : ℕ)
     rowSize N (S.inputClass k) (F.input k (F.paddedHistory W k) - (Fc K).input k (F.paddedHistory W k)) ^ 4 ≤
       D s / K ^ s * (1 + ∑ b : Fin k, StableDeg.mom (m s) (F.col W b))
 
-/-- P71 (4.18)–(4.19) at seed `W` up to instruction `k`: each input gap, over `√ν`, and each scalar gap `g` is a
-    local defect `τ` plus `ℓ` times the earlier vector and scalar gaps. -/
+/-- P71 (4.18)–(4.19) at seed `W`: input and scalar gaps are a defect `τ` plus `ℓ` times the earlier gaps. -/
 structure GapRec (Y : ProfileRun S N) (W : WIdx S N → ℝ) (ν ℓ : ℝ) (τ g : ℕ → ℝ) (k : ℕ) : Prop where
   τ_nonneg : ∀ j, 0 ≤ τ j
   g_nonneg : ∀ j, 0 ≤ g j
@@ -218,8 +262,7 @@ theorem BoundedLip.eventMean_col (h : F.BoundedLip T ℓ β) (hB : Balanced N R 
   · rw [abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
     exact hI
 
-/-- P71 (4.18)–(4.20), pathwise: the vector and scalar gaps solve one causal recursion, so the vector gap is at most
-    `(1 + V)^(k+2) (1 + ℓ)^(k+1)` times the summed local defects. -/
+/-- P71 (4.18)–(4.20), pathwise: the column gap is `(1 + V)^(k+2) (1 + ℓ)^(k+1)` times the summed defects. -/
 theorem Executes.col_gap_le {Y : ProfileRun S N} (hx : F.Executes T) (hy : Y.Executes T) {k : ℕ} (hk : k < T)
     {W : WIdx S N → ℝ} {τ g : ℕ → ℝ} (hℓ : 0 ≤ ℓ) (h : F.GapRec Y W ν ℓ τ g k) :
     vn (F.col W k - Y.col W k) / Real.sqrt ν ≤

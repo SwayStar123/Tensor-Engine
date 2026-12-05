@@ -1144,8 +1144,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     balanced box. `normalizationSpec_uniform_tight` instantiates the result for both ε-free norms, with 0/0 = 0
     for LayerNorm at class-false width one. P71 Props 15–16 refute uniform tightness from one ratio and general Lʳ convergence under local PL.
     `uniform_moments_feedback` uses `ClipMom.profile_moment_tables` on balanced profiles; truncation uses
-    `ClipMom.mean_square_col_gap`. `VardimPL/ClipGap` and `VardimPL/ClipError` supply the exact `clipErr` coefficient
-    for `prefix_clipping_error_from_predecessor_moments`.
+    `ClipMom.mean_square_col_gap`. ClipMom proves P71 Lemma 8 once (`ProfileRun.Executes.mean_square_gap_le` on
+    `GapRec`); `mean_square_col_gap` and, bias-free with the exact `clipErr`,
+    `prefix_clipping_error_from_predecessor_moments` (`ClipMom/FeedbackGap`) are its instances.
     `cdc_bplike_plus_master_real_ratios` adds BP-like Gaussian initial rows and classwise Gaussian limits at real
     ratios in probability and integral Lʳ (G2⁺).
   - **G9b (P72).** For moment-free PL, `vardim_forward_rate` gives every-order tails on all positive profiles.

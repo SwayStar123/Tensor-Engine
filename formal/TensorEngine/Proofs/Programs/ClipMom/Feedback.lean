@@ -60,12 +60,6 @@ variable {T J p : ℕ} {L B R : ℝ}
 
 local notation "Case" => FeedbackCase C T J p L B R
 
-/-- P71 uses the actual feedback execution under the rectangular matrix law. -/
-def run (z : Case) : ProfileRun z.spec z.width := specRun z.spec z.width
-
-/-- P71 (4.4) recomputes every moment with both scalar and row reads clipped. -/
-def clippedRun (z : Case) (K : ℝ) : ProfileRun z.spec z.width := clipRun z.spec z.width K
-
 /-- Use the radius bound `1 + 2K ≤ 3K` at each iteration of the scalar recurrence. -/
 private theorem clipped_slope_pow_le (hL : 0 ≤ L) {K : ℝ} (hK : 1 ≤ K) (q : ℕ) :
     (1 + L * (1 + 2 * K) ^ p) ^ q ≤ (1 + |L| * 3 ^ p) ^ q * K ^ (p * q) := by
@@ -144,7 +138,7 @@ private theorem clipped_moment_lip_prefix (z : Case) {K : ℝ} (hK : 1 ≤ K) {k
 
 /-- P71 (4.1), (4.4)–(4.6) give bounded Lipschitz inputs after folding the scalar recursion. -/
 theorem clipped_boundedLip :
-    ∃ (Λ : ℝ) (d : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → (z.clippedRun K).BoundedLip T (Λ * K ^ d) := by
+    ∃ (Λ : ℝ) (d : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → (clipRun z.spec z.width K).BoundedLip T (Λ * K ^ d) := by
   let U : ℝ := 1 + |L| * 3 ^ p
   let amp : ℝ := (|B| + |L|) * 2 ^ (p + 1)
   let lip : ℝ := (Real.sqrt R * (T : ℝ) + 1) * U ^ (T + 1)
@@ -173,7 +167,7 @@ theorem clipped_boundedLip :
     let x := Fin.append (fun a : Fin k => moments S z.width G a) (history S (S.inputClass k) G i)
     let y : Fin (k + k) → ℝ := fun a => Limits.clip K (x a)
     have hy : ‖y‖ ≤ K := Limits.norm_clip_le hK0 x
-    have hg : |(z.clippedRun K).input k G i| ≤
+    have hg : |(clipRun z.spec z.width K).input k G i| ≤
         (|z.spec.σ k * z.spec.φ k 0 0| + |L|) * (1 + ‖y‖) ^ (p + 1) := by
       -- The two halves of the clipped joint vector are the evaluator's scalar and history reads.
       change |z.spec.σ k * z.spec.φ k (fun b => Limits.clip K (moments S z.width G b))
@@ -217,7 +211,7 @@ theorem clipped_boundedLip :
       _ = Real.sqrt R * (Real.sqrt z.floor * m) := mul_assoc _ _ _
       _ ≤ _ := mul_le_mul_of_nonneg_left hsum (Real.sqrt_nonneg _)
     have hrows : (∑ a, w a) ≤ V := sum_le_sum fun a _ => norm_history_sub_le S (N := z.width) c G G' a
-    have hrow : rowNorm z.width c ((z.clippedRun K).input k G - (z.clippedRun K).input k G') ≤
+    have hrow : rowNorm z.width c ((clipRun z.spec z.width K).input k G - (clipRun z.spec z.width K).input k G') ≤
         D * (Real.sqrt (z.width c) * m) + D * ∑ a, w a :=
       norm_rowMap_sub_le (f := fun m x => S.σ k * S.φ k m x) hD hD (hc.input_lip k hk)
         (μ G) (μ G') (u G) (u G')

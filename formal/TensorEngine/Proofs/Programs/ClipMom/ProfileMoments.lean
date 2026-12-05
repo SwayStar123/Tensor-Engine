@@ -2,7 +2,6 @@
 import TensorEngine.Proofs.Programs.ClipMom.Gap
 import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 import TensorEngine.Proofs.StableDegree.Moments.GVar
-import TensorEngine.Proofs.VardimPL.ClipError
 import TensorEngine.Proofs.VardimPL.LayerCake
 
 open MeasureTheory Finset
@@ -24,9 +23,22 @@ theorem mom_two_le (hB : Balanced N R ν) (c : C) (x : Fin (N c) → ℝ) : Stab
   simp only [StableDeg.mom, sq_abs, ← vn_sq]
   exact div_le_div_of_nonneg_left (sq_nonneg _) hν (hB.lower c)
 
-/-- P71 Lemma 8: under the gap recursion at every seed, local defects whose fourth powers have mean at most `Q / t²`
-    give the column gap a mean square `O(1 / t)`, AM–GM at weight `t` separating the operator moment. -/
-theorem ProfileRun.Executes.mean_sq_gap_le {F Y : ProfileRun S N} {T : ℕ} (hx : F.Executes T)
+/-- p7c (2.4) as a moment: `E (1 + V)^{4(k+2)} ≤ (1 + K_* + 2√(4(k+2)))^{4(k+2)}`. -/
+theorem lintegral_opNormMax_pow_le (hB : Balanced N R ν) {J : ℝ} (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) (k : ℕ) :
+    ∫⁻ W, ENNReal.ofReal ((1 + opNormMax S N W) ^ (4 * (k + 2))) ∂law S N ≤
+      ENNReal.ofReal ((1 + Kstar R J + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2))) := by
+  have h := eLpNorm_add_opNormMax_le S N hB hJ hJ1 (a := 2 * (k + 2)) (by omega) zero_le_one
+  have h2 := lintegral_enorm_pow_le (measurable_const.add (measurable_opNormMax S N))
+    (by omega : 2 * (2 * (k + 2)) ≠ 0) h
+  have := Kstar_nonneg R J
+  rw [← ENNReal.ofReal_pow (by positivity)] at h2
+  rw [show 4 * (k + 2) = 2 * (2 * (k + 2)) by ring]
+  refine (lintegral_congr fun W => ?_).trans_le h2
+  rw [Pi.add_apply, Real.enorm_eq_ofReal_abs, ← ENNReal.ofReal_pow (abs_nonneg _),
+    abs_of_nonneg (by linarith [opNormMax_nonneg S N W])]
+
+/-- P71 Lemma 8: `GapRec` at every seed and `E t² Σ τ⁴ ≤ Q` give the column gap a mean square `O(1/t)`. -/
+theorem ProfileRun.Executes.mean_square_gap_le {F Y : ProfileRun S N} {T : ℕ} (hx : F.Executes T)
     (hy : Y.Executes T) (hB : Balanced N R ν) {J : ℝ} (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T)
     {ℓ t Q : ℝ} (hℓ : 0 ≤ ℓ) (ht : 0 < t) (hQ0 : 0 ≤ Q) {τ g : (WIdx S N → ℝ) → ℕ → ℝ}
     (h : ∀ W, F.GapRec Y W ν ℓ (τ W) (g W) k)
@@ -72,7 +84,7 @@ theorem ProfileRun.Executes.mean_sq_gap_le {F Y : ProfileRun S N} {T : ℕ} (hx 
   refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal (hpt W)).trans ((lintegral_ofReal_add_le hmeas
     (fun W => mul_nonneg hc (pow_nonneg (by linarith [opNormMax_nonneg S N W]) _)) (fun W => mul_nonneg hc (hZ W))
     (mul_nonneg hc (by positivity)) (by positivity)
-    (lintegral_ofReal_mul_le hc (lintegral_opNormMax_pow_le N hB hJ hJ1 k))
+    (lintegral_ofReal_mul_le hc (lintegral_opNormMax_pow_le hB hJ hJ1 k))
     (lintegral_ofReal_mul_le hc (lintegral_ofReal_mul_le (by positivity) hQ))).trans_eq ?_)
   rw [← mul_add]
 
@@ -273,8 +285,8 @@ theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} 
   have hJ' : ((S t).M : ℝ) ≤ (J : ℝ) + 1 :=
     (show ((S t).M : ℝ) ≤ (J : ℝ) by exact_mod_cast hJ t).trans (by linarith)
   have hJ₁ : (1 : ℝ) ≤ J + 1 := by linarith [Nat.cast_nonneg (α := ℝ) J]
-  have h8 := (hc t).toExecutes.mean_sq_gap_le hY.toExecutes (hB t) hJ' hJ₁ hk (mul_nonneg hΛ (pow_nonneg hK₀.le P))
-    (pow_pos hK₀ u) (by positivity) hrec hQ
+  have h8 := (hc t).toExecutes.mean_square_gap_le hY.toExecutes (hB t) hJ' hJ₁ hk
+    (mul_nonneg hΛ (pow_nonneg hK₀.le P)) (pow_pos hK₀ u) (by positivity) hrec hQ
   refine h8.trans (ENNReal.ofReal_le_ofReal ?_)
   -- Move the clipped Lipschitz constant's `K^P` per instruction into the weight `K^u`, leaving `K^(-e)`.
   have hbase : 1 + Λ * K ^ P ≤ (1 + Λ) * K ^ P := by nlinarith only [one_le_pow₀ hK (n := P), hΛ]

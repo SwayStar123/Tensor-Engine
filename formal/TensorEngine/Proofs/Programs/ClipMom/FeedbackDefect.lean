@@ -85,8 +85,7 @@ theorem local_defects (s : ℕ) :
     _ ≤ _ := mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_left hA (pow_pos hKpos s)
       (pow_le_pow_right₀ hK (show s ≤ 4 * s by omega))) hV0
 
-/-- On the original history every history gap vanishes, so the input and the scalar read at `k` cost the local
-    defect plus the clipped Lipschitz constant times the earlier scalar-read gaps. -/
+/-- On the original history the input and scalar gaps at `k` are the defect plus earlier scalar-read gaps. -/
 private theorem read_defect_step (z : Case) {K D : ℝ} (hK : 1 ≤ K) {k : ℕ} (hk : k < T)
     (W : WIdx z.spec z.width → ℝ)
     (hx : ‖clipDefect z.spec z.width K W k‖ / Real.sqrt z.floor ≤ D)
@@ -213,18 +212,19 @@ private theorem fixed_history_defects (s : ℕ) :
 theorem input_defect (s : ℕ) :
     ∃ (A : ℝ) (m : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → ∀ k < T, ∀ W,
       rowSize z.width (z.spec.inputClass k)
-          (z.run.input k (z.run.paddedHistory W k) - (z.clippedRun K).input k (z.run.paddedHistory W k)) ^ 4 ≤
+          ((specRun z.spec z.width).input k ((specRun z.spec z.width).paddedHistory W k) -
+            (clipRun z.spec z.width K).input k ((specRun z.spec z.width).paddedHistory W k)) ^ 4 ≤
         A / K ^ s * z.vectorBudget W k m := by
   obtain ⟨A, m, _, h⟩ := fixed_history_defects (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R) s
   refine ⟨A, m, fun z K hK k hk W => ?_⟩
-  have hh : z.run.paddedHistory W k = execute z.spec z.width W k :=
+  have hh : (specRun z.spec z.width).paddedHistory W k = execute z.spec z.width W k :=
     funext fun b => (execute_eq_outVec z.spec W b).symm
   rw [hh]
   exact (h z K hK k hk W).2
 
 /-- The clipped feedback family satisfies the hypotheses of the profile moment induction. -/
 theorem clipping :
-    ∃ Λ d D m, ∀ z : Case, z.run.Clipping z.clippedRun T Λ d D m := by
+    ∃ Λ d D m, ∀ z : Case, (specRun z.spec z.width).Clipping (clipRun z.spec z.width) T Λ d D m := by
   obtain ⟨Λ, d, hclip⟩ := clipped_boundedLip (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R)
   choose D m hd using input_defect (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R)
   exact ⟨Λ, d, D, m, fun z =>
@@ -236,12 +236,12 @@ theorem mean_gap {k : ℕ} (hk : k < T) (e : ℕ) :
       ∫⁻ W, ENNReal.ofReal (clipGap z.spec z.width K W k) ∂law z.spec z.width ≤ ENNReal.ofReal (A / K ^ e) := by
   obtain ⟨Λ, d, D, m, hc⟩ := clipping (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R)
   choose! Mv hM using profile_moment_tables (fun z : Case => z.balanced) (fun z => z.matrices) hc
-  have hv : PrefixBounds (fun z : Case => z.run) k Mv := fun z b hb q => hM b (hb.trans hk) q z
+  have hv : PrefixBounds (fun z : Case => specRun z.spec z.width) k Mv := fun z b hb q => hM b (hb.trans hk) q z
   obtain ⟨U, hU, hg⟩ := mean_square_col_gap (fun z : Case => z.balanced) (fun z => z.matrices) hc hk hv (e * 2)
   refine ⟨Real.sqrt U, Real.sqrt_nonneg _, fun z K hK => ?_⟩
   have hs := Rates.lintegral_abs_le_sqrt (law z.spec z.width) (fun W => clipGap z.spec z.width K W k)
     (div_nonneg hU (pow_nonneg (le_trans zero_le_one hK) (e * 2)))
-    (by simpa only [clipGap_sq_eq, run, clippedRun] using hg z K hK)
+    (by simpa only [clipGap_sq_eq] using hg z K hK)
   have hpos (W : WIdx z.spec z.width → ℝ) : 0 ≤ clipGap z.spec z.width K W k := by
     unfold clipGap
     positivity

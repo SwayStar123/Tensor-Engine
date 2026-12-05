@@ -1,9 +1,6 @@
-/- P71 (4.17), (4.20): the `K`-clipping defects of a feedback program's maps, their fourth powers against the moment
-   budget of the instructions they read, and that budget's expectation from predecessor moment tables. -/
-import Mathlib.Algebra.Order.Chebyshev
+/- P71 (4.17): a feedback program's `K`-clipping defects, their fourth powers and the moment budgets paying them. -/
+import TensorEngine.Proofs.Programs.ClipMom.Profile
 import TensorEngine.Proofs.VardimPL.Clip
-import TensorEngine.Proofs.VardimReal.ComplementPart
-import TensorEngine.Proofs.VardimReal.UniformMoments
 
 open MeasureTheory Finset
 
@@ -14,14 +11,6 @@ namespace TensorEngine.VardimReal
 open TensorEngine.Limits (clip)
 
 /-! ### Fourth powers of the defects (P71 (4.17)) -/
-
-/-- `(Σ f)^(q+1) ≤ |s|^q Σ f^(q+1)` for nonnegative `f`. -/
-theorem sum_pow_le {ι : Type*} (s : Finset ι) {f : ι → ℝ} (hf : ∀ i ∈ s, 0 ≤ f i) (q : ℕ) :
-    (∑ i ∈ s, f i) ^ (q + 1) ≤ (s.card : ℝ) ^ q * ∑ i ∈ s, f i ^ (q + 1) := by
-  rcases s.eq_empty_or_nonempty with rfl | hs
-  · simp
-  · have h := pow_sum_div_card_le_sum_pow hf q
-    rwa [div_le_iff₀' (pow_pos (Nat.cast_pos.2 hs.card_pos) q)] at h
 
 theorem one_add_sum_pow_le {j : ℕ} {x : Fin j → ℝ} (hx : ∀ l, 0 ≤ x l) (q : ℕ) :
     (1 + ∑ l, x l) ^ (q + 1) ≤ ((j : ℝ) + 1) ^ q * (1 + ∑ l, x l ^ (q + 1)) := by
@@ -167,55 +156,7 @@ theorem FeedbackPLProgram.momentDefect_pow_four_le (P : FeedbackPLProgram S T L 
       R ^ 2 * (L * 3 ^ p) ^ 4 / K ^ (4 * β) * defectBudget S N W j (S.momentClass j) (clipExp p β) :=
   rowDefect_pow_four_le N (P.moment_pl j hj) P.L_nonneg hB hK β W _
 
-/-! ### Moments (P71 (4.20)) -/
-
-section Integrals
-
-variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-
-theorem lintegral_ofReal_mul_le {f : Ω → ℝ} {b c : ℝ} (hc : 0 ≤ c)
-    (h : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal b) :
-    ∫⁻ ω, ENNReal.ofReal (c * f ω) ∂μ ≤ ENNReal.ofReal (c * b) := by
-  simp_rw [ENNReal.ofReal_mul hc]
-  rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
-  gcongr
-
-theorem lintegral_ofReal_add_le {f g : Ω → ℝ} {a b : ℝ} (hf : Measurable f) (hf0 : ∀ ω, 0 ≤ f ω)
-    (hg0 : ∀ ω, 0 ≤ g ω) (ha : 0 ≤ a) (hb : 0 ≤ b)
-    (h1 : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal a)
-    (h2 : ∫⁻ ω, ENNReal.ofReal (g ω) ∂μ ≤ ENNReal.ofReal b) :
-    ∫⁻ ω, ENNReal.ofReal (f ω + g ω) ∂μ ≤ ENNReal.ofReal (a + b) := by
-  simp_rw [ENNReal.ofReal_add (hf0 _) (hg0 _)]
-  rw [lintegral_add_left hf.ennreal_ofReal, ENNReal.ofReal_add ha hb]
-  exact add_le_add h1 h2
-
-theorem lintegral_ofReal_sum_le {ι : Type*} (s : Finset ι) {f : ι → Ω → ℝ} {b : ι → ℝ}
-    (hf : ∀ i ∈ s, Measurable (f i)) (hf0 : ∀ i ∈ s, ∀ ω, 0 ≤ f i ω) (hb : ∀ i ∈ s, 0 ≤ b i)
-    (h : ∀ i ∈ s, ∫⁻ ω, ENNReal.ofReal (f i ω) ∂μ ≤ ENNReal.ofReal (b i)) :
-    ∫⁻ ω, ENNReal.ofReal (∑ i ∈ s, f i ω) ∂μ ≤ ENNReal.ofReal (∑ i ∈ s, b i) := by
-  have e : ∀ ω, ENNReal.ofReal (∑ i ∈ s, f i ω) = ∑ i ∈ s, ENNReal.ofReal (f i ω) :=
-    fun ω => ENNReal.ofReal_sum_of_nonneg fun i hi => hf0 i hi ω
-  simp_rw [e]
-  rw [lintegral_finsetSum s fun i hi => (hf i hi).ennreal_ofReal, ENNReal.ofReal_sum_of_nonneg hb]
-  exact sum_le_sum h
-
-end Integrals
-
-omit [DecidableEq C] in
-/-- p7c (2.4) as a moment: `E (1 + V)^{4(k+2)} ≤ (1 + K_* + 2√(4(k+2)))^{4(k+2)}`. -/
-theorem lintegral_opNormMax_pow_le {R ν J : ℝ} (hB : Balanced N R ν) (hJ : (S.M : ℝ) ≤ J)
-    (hJ1 : 1 ≤ J) (k : ℕ) :
-    ∫⁻ W, ENNReal.ofReal ((1 + opNormMax S N W) ^ (4 * (k + 2))) ∂law S N ≤
-      ENNReal.ofReal ((1 + Kstar R J + 2 * Real.sqrt (2 * (2 * (k + 2) : ℕ))) ^ (4 * (k + 2))) := by
-  have h := eLpNorm_add_opNormMax_le S N hB hJ hJ1 (a := 2 * (k + 2)) (by omega) zero_le_one
-  have h2 := lintegral_enorm_pow_le (measurable_const.add (measurable_opNormMax S N))
-    (by omega : 2 * (2 * (k + 2)) ≠ 0) h
-  have := Kstar_nonneg R J
-  rw [← ENNReal.ofReal_pow (by positivity)] at h2
-  rw [show 4 * (k + 2) = 2 * (2 * (k + 2)) by ring]
-  refine (lintegral_congr fun W => ?_).trans_le h2
-  rw [Pi.add_apply, Real.enorm_eq_ofReal_abs, ← ENNReal.ofReal_pow (abs_nonneg _),
-    abs_of_nonneg (by linarith [opNormMax_nonneg S N W])]
+/-! ### Expected budgets -/
 
 /-- The expectation bound of `defectBudget j c m` from the tables `Mo` (vectors' empirical moments) and `Ms`
     (scalars' moments) of the instructions before `j`. -/

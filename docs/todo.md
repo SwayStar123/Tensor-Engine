@@ -93,7 +93,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
   random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74), the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
   One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
-  `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
+  `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold `OuterAS/Clipping` onto `ClipMom`.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
