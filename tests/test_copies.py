@@ -13,7 +13,7 @@ from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.along import Along
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
-from tensor_engine.exponents import Mono, ONE
+from tensor_engine.exponents import Mono, ONE, mono_max
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -517,20 +517,76 @@ def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
                                     "W_pre": Fraction(-1)}
 
 
-def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
-    sweep_changes = solve._sweep_changes
+def test_the_mhc_stream_s_copy_deviations_settle_in_three_passes(monkeypatch):
+    """Every `copies.deviations` call of the conformance (mHC) graph's derivation runs `copies.deviation_pass` exactly
+    three times (the stream's deviation feeds its own blocks), the third returning the state it read: settled, no
+    reason recorded."""
+    inside, runs = [], []
+    deviations, real = copies.deviations, copies.deviation_pass
 
-    def converged_changes(*args):
-        monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 100)
-        try:
-            return sweep_changes(*args)
-        finally:
-            monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    def counted(*args):
+        inside.append((args[-1], real(*args)))
+        return inside[-1][1]
 
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_sweep_changes", converged_changes)
+    def spied(*args):
+        inside.clear()
+        found = deviations(*args)
+        runs.append(list(inside))
+        return found
+    monkeypatch.setattr(copies, "deviation_pass", counted)
+    monkeypatch.setattr(copies, "deviations", spied)
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert any("copy deviations along n" in issue and "fixed point" in issue for issue in d.issues)
+    assert d.settled and not any("copy deviations along" in issue for issue in d.issues)
+    assert runs and all(len(passes) == 3 for passes in runs)
+    assert all(read == returned for (read, returned) in (passes[2] for passes in runs))
+
+
+def _swept_deviations(monkeypatch, grow, first=ONE):
+    """`copies.deviations` of the conformance graph's first copy flow with each sweep's deviation (init ONE, trained)
+    replaced by ``grow`` of the last (``first`` before any): (its parts, the context)."""
+    graph = conformance_graph()
+    flow = copies.flows(graph)[0]
+
+    def deviation_pass(graph, flow, fwd, change, scales, updates, ctx, previous):
+        tensors = [graph.tensors[name] for name in flow.tensors]
+        return {t: (ONE, grow(previous[t][1]) if t in previous else first) for t in tensors}
+    monkeypatch.setattr(copies, "deviation_pass", deviation_pass)
+    ctx = solve._EvalContext(graph, solve.Assumptions(), {})
+    return copies.deviations(graph, flow, {}, {}, {}, {}, ctx), ctx
+
+
+def test_a_copy_deviation_growing_every_sweep_is_derived_to_diverge(monkeypatch):
+    """A deviation growing by n a sweep has no finite fixed point: the exact solve derives it, the one reason."""
+    _, ctx = _swept_deviations(monkeypatch, lambda v: v + Mono.of(width=1))
+    (reason,) = ctx.unsettled
+    assert reason.startswith("copy deviations along n diverge (derived): ") and "no finite least solution" in reason
+
+
+def test_a_copy_deviation_approaching_geometrically_is_solved_at_its_limit(monkeypatch):
+    """Each sweep x -> 1 + x/2 in width exponents: the exact limit 2 bounds the plain iteration's 200th iterate from
+    above within 2^-40."""
+    parts, ctx = _swept_deviations(monkeypatch, lambda v: Mono.of(width=1) + v / 2)
+    iterate = ONE
+    for _ in range(200):
+        iterate = Mono.of(width=1) + iterate / 2
+    assert ctx.settled and parts
+    for _, trained in parts.values():
+        assert trained == Mono.of(width=2) and iterate.le(trained)
+        assert trained.get("width") - iterate.get("width") < Fraction(1, 2 ** 40)
+
+
+def test_a_copy_deviation_that_is_not_monotone_is_refused_not_swept_on(monkeypatch):
+    """x -> 1 - x (width exponents) oscillates 1, 0, 1, 0 for ever: refused in finite time as not monotone (the
+    iterate after the plain sweeps is below its sweep, so it is the monotonicity check that refuses)."""
+    flip = lambda v: Mono.of(width=1) - v      # noqa: E731
+    iterate = [Mono.of(width=1)]
+    for _ in range(200):
+        iterate.append(flip(iterate[-1]))
+    assert iterate[::2] == [Mono.of(width=1)] * 101 and iterate[1::2] == [ONE] * 100
+    _, ctx = _swept_deviations(monkeypatch, flip, first=ONE)
+    (reason,) = ctx.unsettled
+    assert reason.startswith("copy deviations along n are refused: no exact least fixed point: ")
+    assert "is not monotone" in reason
 
 
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
@@ -550,7 +606,7 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
 
 
 def test_backward_sweeps_settle_a_centered_only_stream(monkeypatch):
-    """A centered part alone takes another sweep, independent of the copy round cap."""
+    """A centered part alone takes another sweep."""
     graph = conformance_graph()
     stream_output = next(op.output for op in graph.ops if solve._in_stream(op))
     stream = graph.stream_of(stream_output).name
@@ -568,16 +624,63 @@ def test_backward_sweeps_settle_a_centered_only_stream(monkeypatch):
     assert ctx.settled and states == [{}, {(stream, "copies"): ONE}]
 
 
-def test_stream_noise_nonconvergence_is_reported(monkeypatch):
-    graph = conformance_graph()
-    fwd = {tensor: ONE for tensor in graph.tensors.values()}
-    change = {tensor: {} for tensor in graph.tensors.values()}
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+def _noisy_stream(monkeypatch, terms):
+    """`solve._propagate_noise` on a stream with one block, the stream's residual add reading its noise (the stream op
+    and the others give none) as ``terms`` of it: (the noise by tensor, the context)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
+    y = g.linear(h, d, "W")
+    g.loss(g.linear(g.residual(h, y, "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
+    fwd = {tensor: ONE for tensor in g.tensors.values()}
+    change = {tensor: {} for tensor in g.tensors.values()}
     monkeypatch.setattr(solve, "_noise_channels", lambda graph: ("test-noise",))
-    monkeypatch.setattr(solve, "_noise_terms", lambda *args: [ONE])
-    ctx = solve._EvalContext(graph, solve.Assumptions(), {})
-    solve._propagate_noise(graph, {}, ctx, fwd, change)
-    assert any("test-noise did not reach a fixed point" in issue and "last state" in issue for issue in ctx.issues)
+    monkeypatch.setattr(solve, "_noise_terms",
+                        lambda op, xs, dxs, *args: [terms(dxs[0])] if op.output.name == "res" else [ONE])
+    ctx = solve._EvalContext(g, solve.Assumptions(), {})
+    noise = solve._propagate_noise(g, {}, ctx, fwd, change)["test-noise"]
+    return {t.name: v for t, v in noise.items()}, ctx
+
+
+def test_a_stream_noise_growing_every_sweep_is_derived_to_diverge(monkeypatch):
+    """A noise growing by n a sweep has no finite fixed point: the exact solve derives it, the one reason."""
+    _, ctx = _noisy_stream(monkeypatch, lambda x: x + Mono.of(width=1))
+    (reason,) = ctx.unsettled
+    assert reason.startswith("residual streams' test-noise diverge (derived): ") and "no finite least" in reason
+
+
+def test_a_stream_noise_approaching_geometrically_is_solved_at_its_limit(monkeypatch):
+    """Each sweep x -> 1 + x/2 in width exponents: the exact limit 2, above the plain 200th iterate within 2^-40."""
+    noise, ctx = _noisy_stream(monkeypatch, lambda x: Mono.of(width=1) + x / 2)
+    iterate = ONE
+    for _ in range(200):
+        iterate = Mono.of(width=1) + iterate / 2
+    assert ctx.settled and noise["res"] == Mono.of(width=2) and iterate.le(noise["res"])
+    assert noise["res"].get("width") - iterate.get("width") < Fraction(1, 2 ** 40)
+
+
+def _bumped(x):
+    """max(1 + x/2, 40 y - 77/2), y = max(1, min(x - 47/50, 151/50 - x)): y bumps above 1 only for x in (1.97, 2.0), so
+    the sweeps' iterates (3/2, 7/4, 15/8, 31/16, 63/32) approach 2, the fixed point of 1 + x/2, but the next one
+    jumps over the bump to `BUMPED_LIMIT`: the map is not monotone above the fifth iterate."""
+    y = mono_max([Mono.of(width=1), (x - Mono.of(width="47/50")).min(Mono.of(width="151/50") - x)])
+    return mono_max([Mono.of(width=1) + x / 2, y * 40 - Mono.of(width="77/2")])
+
+
+BUMPED_LIMIT = Mono.of(width="53/20")
+
+
+def test_a_stream_noise_that_is_not_monotone_is_refused_not_swept_on(monkeypatch):
+    """The noise's map `_bumped` is not monotone above the plain sweeps' fifth iterate: unsettled in finite time with
+    that reason (not settled at the plain limit, nor at 2, the fixed point of the piece 1 + x/2)."""
+    iterate = ONE
+    for _ in range(200):
+        iterate = mono_max([iterate, _bumped(iterate)])
+    assert iterate == BUMPED_LIMIT
+    _, ctx = _noisy_stream(monkeypatch, _bumped)
+    (reason,) = ctx.unsettled
+    assert reason.startswith("residual streams' test-noise are refused: no exact least fixed point: ")
+    assert "is not monotone" in reason
 
 
 def _nonlinear_centered_graph(kind, source):

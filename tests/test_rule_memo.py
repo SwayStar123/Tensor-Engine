@@ -244,7 +244,8 @@ def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
             for field in dataclasses.fields(value):
                 walk(getattr(value, field.name), solve._OWN_DEPTH, f"{where}.{field.name}")
     for field in dataclasses.fields(solve.Derivation):
-        walk(getattr(derivation, field.name), 0, field.name)
+        if field.init:      # what `_own_copy` copies: the memo is no copy's
+            walk(getattr(derivation, field.name), 0, field.name)
 
 
 def test_a_forward_entry_is_replayed_only_for_the_same_reads_and_channel_and_never_after_an_emit():

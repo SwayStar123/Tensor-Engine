@@ -16,7 +16,11 @@ class CaseSplitLimitError(DerivationError):
 
 class ScaleTooComplex(DerivationError):
     """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size
-    (until O14, also the only stop of a non-terminating built-share iteration)."""
+    (also the only stop of a non-terminating built-share iteration, todo O2)."""
+
+
+class NoLimit(DerivationError):
+    """A reading with no limit as a parameter still zero vanishes (`zero_limit.vanishing`, `crossover.crossovers`)."""
 
 
 class BoundedCopySum(DerivationError):

@@ -22,8 +22,8 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
   atlas 19 %), HiGHS ~12 % (~0.2 ms a solve; warm starts may change the vertex); conformance cases ~83 % derivation.
 - Test-process costs found (task 103): fx's patch table grown by recompiles, leaked torch thread counts, GC walking
   earlier modules' survivors (~9 %), AST trees retained while parsing the repository (GC 70 % of `test_select.Graph`).
-- Diverging sweeps stop at a proved constant growth (`solve._constant_growth`, `_jump`). Not covered: `copies.deviations`'
-  own sweeps and the gradient / noise stream loops.
+- Diverging sweeps are derived to diverge by the exact solve after `SOLVE_AFTER` sweeps (`solve.least_swept`), or
+  refused there where their map is not extractable (mHC's copy deviations).
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
 - Files over 3 min (task 89 full suite, summed durations under `-n 4`), each measured, none cheap to cut further:

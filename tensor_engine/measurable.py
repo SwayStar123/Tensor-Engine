@@ -356,7 +356,7 @@ class Rows:
 
 
 def rows(d) -> Rows:
-    """`Rows` of ``d``, built once (`Derivation.row_floors`)."""
-    if d.row_floors is None:
-        d.row_floors = Rows(d)
-    return d.row_floors
+    """`Rows` of ``d``, built once (`Memo.rows`)."""
+    if d.memo.rows is None:
+        d.memo.rows = Rows(d)
+    return d.memo.rows

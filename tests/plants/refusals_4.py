@@ -29,7 +29,8 @@ from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, mono_max, mono_min
-from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, _by_cells, _eliminated, _least, _Parametric, bounded
+from tensor_engine.fixpoint import (Diverges, Jumps, Unsolved, _by_cells, _eliminated, _enforced, _least, _Parametric,
+                                    bounded)
 from tensor_engine.formats import E4M3, MXFP8_E4M3
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
@@ -545,6 +546,21 @@ RISING = mono_max([X, WIDTH])                                                   
 CLIMBING = mono_max([ONE, X + WIDTH])                                                       # diverges
 JUMPING = mono_max([ONE, mono_min([X + WIDTH - DEPTH, WIDTH])])                           # width or 1 by the ray
 BOTH, ONLY_X = frozenset("xy"), frozenset("x")
+PARKED = mono_min([Y + X - WIDTH * 9 - DEPTH * 9, WIDTH * 50 + DEPTH * 50])                # y's wait, never violated
+
+
+def _capped_pair(coupling) -> dict:
+    """`tests/test_fixpoint.py`'s `_capped_pair`: each equation waits on the other."""
+    return {name: mono_max([ONE, mono_min([a + WIDTH, WIDTH * 2]), mono_min([a + b - coupling, WIDTH * 3])])
+            for name, a, b in (("x", X, Y), ("y", Y, X))}
+
+
+def _enforced_wait(y_drive) -> dict:
+    """x's wait min(x + w - d, y + w) is enforced where w > d; ``y_drive`` then feeds y from x."""
+    return {"x": mono_max([ONE, mono_min([X + WIDTH - DEPTH, Y + WIDTH])]), "y": mono_max([ONE, y_drive, PARKED])}
+
+
+SOLVED_WAIT = _capped_pair(WIDTH * 5)
 
 
 def _without_fact(claim: str, facts=()):
@@ -554,6 +570,11 @@ def _without_fact(claim: str, facts=()):
 def _bekic_eliminated(fact: bool):
     with _without_fact("FIXPOINT_BEKIC", fixpoint.FIXPOINT_BEKIC.facts if fact else ()):
         return _eliminated({"x": RISING}, None, 0)
+
+
+def _bounded_eliminated(system):
+    with bounded() as raised:
+        return _eliminated(system, raised, 0)
 
 
 def _bounded_least(scale):
@@ -567,6 +588,13 @@ def _enveloped(corrupt: bool):
         return _by_cells("x", RISING, ONLY_X, [])
 
 
+def _enforced_joined(corrupt: bool):
+    """`_enforced` on `SOLVED_WAIT`, each joined value raised by width^5 if ``corrupt``."""
+    real = fixpoint._joined
+    with mock.patch.object(fixpoint, "_joined", lambda *args: real(*args) + Mono.of(width=5 * corrupt)):
+        return _enforced(SOLVED_WAIT, [])
+
+
 def _candidate(proved: bool):
     with _without_fact("FIXPOINT_LEAST_CANDIDATE", fixpoint.FIXPOINT_LEAST_CANDIDATE.facts if proved else
                        ("threshold_lower_bound",)):
@@ -575,19 +603,26 @@ def _candidate(proved: bool):
 
 FIXPOINT = {
     "tensor_engine.fixpoint:_eliminated": (
-        Plant(lambda: _eliminated(WAITING, None, 0), lambda: _eliminated({"x": RISING}, None, 0), raises=Unsolved),
+        *guards(lambda system: _eliminated(system, None, 0), ({"x": RISING},),
+                [(_capped_pair(DEPTH * 5),), ({"x": CLIMBING},)], (Jumps, Diverges)),
+        Plant(lambda: _bounded_eliminated({"x": JUMPING, "y": mono_max([ONE, X + Y])}),
+              lambda: _bounded_eliminated({"x": JUMPING}), raises=Unsolved),
         Plant(lambda: _bekic_eliminated(False), lambda: _bekic_eliminated(True), raises=Unsolved)),
+    "tensor_engine.fixpoint:_enforced": (
+        *guards(lambda system: _enforced(system, []), (SOLVED_WAIT,),
+                [(_enforced_wait(X - WIDTH / 2),), (_enforced_wait(X + DEPTH - WIDTH * 2),)], (Diverges, Unsolved)),
+        Plant(lambda: _enforced_joined(True), lambda: _enforced_joined(False), raises=RuntimeError)),
     "tensor_engine.fixpoint:_least": tuple(
         Plant(fault, lambda: _least("x", RISING, ONLY_X, []), raises=raises)
         for fault, raises in ((lambda: _least("x", WAITING["x"], BOTH, []), _Parametric),
-                              (lambda: _least("x", CLIMBING, ONLY_X, [], after_bound="y: planted"), Unsolved),
-                              (lambda: _least("x", CLIMBING, ONLY_X, []), Diverges),
                               (lambda: _least("x", JUMPING, ONLY_X, []), Jumps),
                               (lambda: _bounded_least(mono_max([ONE, X + Y - WIDTH])), Unsolved))),
     "tensor_engine.fixpoint:_by_cells": guards(
         lambda least, cells: _by_cells("x", least, cells, []), (RISING, ONLY_X),
-        ((WAITING["x"], BOTH), (CLIMBING, ONLY_X), (JUMPING, ONLY_X)), (_Parametric, Diverges, Jumps)) + (
-        Plant(lambda: _enveloped(True), lambda: _enveloped(False), raises=RuntimeError),),
+        ((WAITING["x"], BOTH), (CLIMBING, ONLY_X)), (_Parametric, Diverges)),
+    "tensor_engine.fixpoint:_joined": (
+        Plant(lambda: _by_cells("x", JUMPING, ONLY_X, []), lambda: _by_cells("x", RISING, ONLY_X, []), raises=Jumps),
+        Plant(lambda: _enveloped(True), lambda: _enveloped(False), raises=RuntimeError)),
     "tensor_engine.fixpoint:_least_candidate": Plant(lambda: _candidate(False), lambda: _candidate(True),
                                                      raises=Unsolved),
 }

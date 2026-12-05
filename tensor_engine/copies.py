@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 
 from . import rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
-from .exponents import Mono, message, mono_max
+from .exponents import Mono, freed, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
-from .claims.core import claim_reads
+from .claims.core import claim_reads, unlogged
 from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Expr, FixedSums, If,
                        Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
 from .rulelang.vocabulary import fixes_sums
@@ -495,22 +495,22 @@ def total(parts: tuple):
     return mono_max(part for part in parts if part is not None)
 
 
-def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
-               sweeps: int | None = None) -> dict:
-    """Every flow tensor's deviation parts (`deviation_pass`), iterated to their fixed point (a stream's deviation feeds
-    its own blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles
-    ``ctx``."""
-    from .solve import MAX_STREAM_ITERATIONS
-    sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
-    parts: dict[Tensor, tuple] = {}
-    for _ in range(sweeps):
-        previous = parts
-        parts = deviation_pass(graph, flow, fwd, change, scales, updates, ctx, previous)
-        if parts == previous:
-            return parts
-    with message():
-        ctx.unsettle(f"copy deviations along {flow.axis} did not reach a fixed point within {sweeps} sweeps; last "
-                     f"state: {parts}")
+def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx) -> dict:
+    """Every flow tensor's deviation parts (`deviation_pass`) at their least fixed point (a stream's deviation feeds
+    its own blocks): `solve.least_swept`'s; one it does not reach unsettles ``ctx`` with the reason."""
+    from .solve import least_swept     # cycle: solve imports this module
+
+    def sweep(state, checking):
+        target = ctx if checking else ctx.unchecked()
+        previous = {graph.tensors[name]: (part["init"], part["trained"]) for name, part in state.items()}
+        with nullcontext() if checking else unlogged():
+            parts = deviation_pass(graph, flow, fwd, change, scales, updates, target, previous)
+        target.certified_map = bool(freed())     # rule sets and this module's rules (reviewed, as `copy_backward`)
+        return target, parts, {t.name: dict(zip(("init", "trained"), part)) for t, part in parts.items()}
+
+    (_, parts, _), _, unreached = least_swept(sweep, {})
+    if unreached is not None:
+        ctx.unsettle(f"copy deviations along {flow.axis} {unreached.why}", unreached.kind)
     return parts
 
 

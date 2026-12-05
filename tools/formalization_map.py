@@ -324,6 +324,9 @@ ASSUMPTION_DISPOSITIONS = {
                         "the probes; it decides how gate 1a.1 compares a slope, not the exponent"),
     "crossover cycle rate": ("diagnostic convention, not proved — a raised probe on a gain-1 cycle records a row's "
                              "growth per hop as its coefficient; gate 1a.1 reads the row as a path mix, not by it"),
+    "crossover cycle persists": ("sampled reading, stated, not certified — a raised probe's reading (growth per "
+                                 "hop, settled slopes) off the last hops is taken to persist where the hop's map is "
+                                 "not extractable on a free period count"),
     "crossover path mix": ("gate modelling assumption, not proved — a tied or cyclic row's RMS^2 is read as a series in "
                            "the dropped-term ratio within its radius, to the order the widths identify; the path Gram "
                            "matrix is not derived (gpt-6-pro P18, unverified)"),

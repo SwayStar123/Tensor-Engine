@@ -16,12 +16,13 @@ from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
-from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
+from tensor_engine import (_parametric_affine as PA, crossover, fx_rewrites, grades, onset, param_geometry as PG,
+                           rulelang, solve)
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
-from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
+from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, NoLimit,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES, base, of
@@ -50,7 +51,7 @@ from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
-from tests.test_crossovers import _coverage as coverage_crossover
+from tests.test_crossovers import _coverage as coverage_crossover, _floored, listed, sign_with
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
 from tests.test_tp_kappa import _estimate as estimate
@@ -713,12 +714,18 @@ CROSSOVER = {
     "tensor_engine.crossover:Reach.__post_init__": guards(lambda kw: _reach(**kw), ({},), [
         ({"coefficient": None},), ({"coefficient": None, "why": "w", "cycle": True},),
         ({"coefficient": None, "why": "w", "tied": True},)]),
+    "tensor_engine.solve:_phased": Plant(lambda: solve._phased(("delta", "z"), [Fraction(1), Fraction(0)]),
+                                         lambda: solve._phased(("delta", "z"), [Fraction(1), Fraction(1)])),
     "tensor_engine.crossover:Reach.law": guards(lambda tied: _reach(tied=tied).law(), (False,), [(True,)]),
     "tensor_engine.crossover:coverage_max_ratio": guards(
         lambda draws, covered: crossover.coverage_max_ratio(coverage_crossover(draws, covered), 0.1), (8, 2), [(2, 8)],
         DerivationError),
     "tensor_engine.crossover:coverage_max_ratio.<locals>.at": guards(_shrunk_coverage, (False,), [(True,)],
                                                                       ArithmeticError),
+    "tensor_engine.crossover:_live": guards(lambda z: listed(sign_with((("fan_in", Fraction(1, 2)), ("z", z)))),
+                                            (Fraction(1),), [(Fraction(-1),)], NoLimit),
+    "tensor_engine.solve:_eps_crossovers": guards(lambda normed: onset.init_reading(derive_for(_floored(normed), ADAM)),
+                                                  (False,), [(True,)], NoLimit),
 }
 
 

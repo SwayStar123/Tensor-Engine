@@ -4,16 +4,19 @@ rule moves."""
 import json
 import math
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 import pytest
 from scipy import integrate
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, derive, derive_for, export_rules, load_rules, parameterize,
+                           solve, validate)
 from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Stated
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+from tensor_engine.crossover import Reach
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
@@ -215,6 +218,107 @@ def test_a_batch_scaled_use_count_is_read_along_the_width_and_undetermined_along
     why = "crossover along batch undetermined: P_eff is not fixed along batch"
     assert {x.tensor for x in reads} == {"W1", "head"} and all(x.undetermined.startswith(why) for x in reads)
     assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+
+
+def test_a_declared_readings_step_one_records_supersede_its_sources_hard_count_one():
+    """A declared first-step reading (`validate.first_step_reading`, probed on its evaluation's sweep): each row its
+    sign crossovers reach holds the declared step-one and past-step-one records, not the source evaluation's hard
+    count's as well, which would read the same probed claim twice at step one (2da2c04: counted twice by
+    `crossover.slope_shift`)."""
+    d = derive_for(head(), ADAM)
+    reading = validate.first_step_reading(d, ADAM)[1]
+    hard = {c for found in reading.reach_on[1].crossovers.values() for c in found
+            if c.claim == SIGN_UPDATE_COHERENCE.name and c.axis == "width"}
+    read = fw.declare(reading, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    signs = {key: [r.crossover for r in found if r.crossover.claim == SIGN_UPDATE_COHERENCE.name]
+             for key, found in read.crossover_reach("width").items()}
+    assert hard and any(signs.values())
+    for key, found in signs.items():
+        assert not hard & set(found), key
+        for tensor in {c.tensor for c in found}:
+            assert sorted(c.regime for c in found if c.tensor == tensor) == ["past step one", "step one"], key
+
+
+def _sign_regimes(rows) -> dict:
+    """{row: sorted regimes of its width sign-coherence records} of crossovers or reaches by row."""
+    out = {}
+    for key, found in rows.items():
+        signs = [c.crossover if isinstance(c, Reach) else c for c in found]
+        out[key] = sorted(c.regime for c in signs if c.claim == SIGN_UPDATE_COHERENCE.name and c.axis == "width")
+    return {key: regimes for key, regimes in out.items() if regimes}
+
+
+def test_a_declared_derivations_first_step_reading_keeps_its_declared_records():
+    """`finite_width.declare` on the derivation, then the reading the gate compares with
+    (`validate.compared_reading`, at the first step): the held evaluation's hard count of each declared read does not
+    come back beside its step-one and past-step-one records, in the listing or the reach (9c2b810: listed and reached
+    with "any" as well, counted twice)."""
+    declared_d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    reading = validate.compared_reading(declared_d, ADAM, first_pass=True)
+    listed = _sign_regimes({k: v for k, v in reading.crossovers.items() if k[0] == "delta"})
+    reached = _sign_regimes(reading.crossover_reach("width"))
+    assert listed and reached
+    for key, regimes in (listed | reached).items():
+        assert "any" not in regimes, key
+
+
+def test_a_first_step_reading_is_memoised_per_copy():
+    """`validate.first_step_reading` of a derivation and then of its declared copy: each reads its own crossovers
+    (9c2b810: the copy got the original's reading, its declared records lost)."""
+    d = derive_for(head(), ADAM)
+    validate.first_step_reading(d, ADAM)
+    declared_d = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    regimes = {r for found in _sign_regimes(validate.first_step_reading(declared_d, ADAM)[1].crossovers).values()
+               for r in found}
+    assert regimes == {"step one", "past step one"}
+
+
+def test_a_shallow_copy_starts_its_own_memo():
+    """`copy.copy` of a derivation (`solve.eps_sized_for`, `solve._with_issues`) shares no memoised reading: an
+    eps-sized copy's compared reading carries its eps (721ee7a: it was the unsized original's, memoised before)."""
+    d = derive(head())
+    assert validate.compared_reading(d, first_pass=False) is d      # nothing re-selects: the derivation itself
+    sized = solve.eps_sized_for(d, ADAM)
+    reading = validate.compared_reading(sized, first_pass=False)
+    assert reading is sized and all(r.eps_gradient is not None for r in reading.params.values())
+    assert solve._with_issues(d, []).memo.orders == {} != d.memo.orders
+
+
+def _held(edited, held):
+    """`validate.held_reading` of ``edited`` (an edit of the head's derivation) at its step-1 updates, the held
+    evaluation being ``held`` (a function of the real one)."""
+    d = derive_for(head(), ADAM)
+    scales = validate.first_updates(d, ADAM)
+    real = validate.reading(d, scales)
+    with mock.patch.object(validate, "reading", lambda *_: held(real)):
+        return validate.held_reading(edited(d), scales)
+
+
+def test_a_held_reading_drops_a_removed_records_counterpart_along_its_own_axis_alone():
+    """A record the derivation removed from its evaluation drops its held counterpart along the same axis only
+    (b5b3fd4: matched without the axis, so the held record along another axis was dropped too)."""
+    sign = next(c for c in derive_for(head(), ADAM).crossovers["delta", "W1"] if c.axis == "width")
+    other = replace(sign, axis="depth")
+
+    def edited(d):
+        return replace(d, crossovers=d.crossovers | {("delta", "W1"): ()})
+    found = _held(edited, lambda real: replace(real, crossovers=real.crossovers | {("delta", "W1"): (sign, other)}))
+    assert found.crossovers["delta", "W1"] == (other,)
+
+
+def test_a_held_reading_keeps_the_derivations_rows_other_than_its_change_rows():
+    """The held evaluation replaces the change rows' crossovers and unsoundness alone: every other row's are the
+    derivation's (b5b3fd4: a forward row's came from the held evaluation, which the reading does not compare)."""
+    invented = replace(next(iter(derive_for(head(), ADAM).crossovers["delta", "W1"])), quantity="forward")
+
+    def held(real):
+        return replace(real, crossovers=real.crossovers | {("forward", "W1"): (invented,)},
+                       unsound=real.unsound | {("forward", "W1"): ("planted",)})
+    found = _held(lambda d: d, held)
+    d = derive_for(head(), ADAM)
+    for field in ("crossovers", "unsound"):
+        assert {k: v for k, v in getattr(found, field).items() if k[0] != "delta"} == \
+            {k: v for k, v in getattr(d, field).items() if k[0] != "delta"}, field
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():

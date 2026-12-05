@@ -1138,8 +1138,17 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   ray (every scale an exponent of width alone) with the crossover's claim readings probed: their value lowered and raised by 1/1024 of the gap
   (raising catches a tie, a max of equal terms), and lowered by the whole gap. A row is reached where its slope
   moves, lowered where it moves with the claim, raised where against it (the monotone path between the probes is
-  assumed); its coefficient on the claim is the moving side's. A raised sweep that does not settle within 8 sweeps
-  (a tie in a residual stream's grown channel, a fixed point of gain 1, creeps up) gives the sign only. A row
+  assumed); its coefficient on the claim is the moving side's. A raised sweep derived to diverge (a fixed point of
+  gain 1 lifted: `fixpoint.Diverges`) is hopped; the growth the hops show is certified for every later hop (one
+  period run on a free count of periods) or not, and read sampled only where the hop's map is not extractable: then
+  every reach read off the hops, growing row or settled, rests on `crossover.CYCLE_PERSISTS`, and so does every
+  row of that derivation (which rows a crossover reaches is read off the sample: each row's `stated`, each design
+  record's and the design's arm record, which states it even with no low-side row, and coord's and collect's verdict
+  lines, per arm; the fuzz gate leaves unresolved the rows of each step whose own reading sampled). A step-1 reading
+  is probed at the scales and assumptions its change rows were evaluated at, and refused (mixed) where its forward
+  rows are not that evaluation's. A probe that the exact solve refuses or derives to jump, or
+  whose hops are not certified, grow no row periodically, or leave a settled row's slope differing between the
+  period's hops, gives no reading: the crossover's rows are mixed, naming the reason. A row
   lowered by all its crossovers is one-sided above, raised by all one-sided below with the mirrored law (negative
   power); a mixed crossover, both directions, or a coefficient not derived leaves it undetermined. The law joins the
   reaching crossovers' terms (one fit per row) and reads each through the row's coefficient (1 for every gated row
@@ -1160,7 +1169,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   raised sweep that does not settle diverges (~200 probes per sweep, linearly), so its side's slope is unknown and no
   coefficient is derived there either. The probe's premises (monotone between the probes, linear over the small ones,
   an unsettled raised sweep's sign) are a stated assumption (`crossover.CROSSOVER_PROBE`), recorded with the
-  derivation and on each reached row. The joint law omits the cross terms of crossovers acting multiplicatively
+  derivation's reach and on each reached row. The joint law omits the cross terms of crossovers acting multiplicatively
   (with them two gaps leave no fit to test at four widths): stated, it biases toward failing. `seeds.py` records the
   pilot's device in the count, and `coord.py --count` refuses a count from a pilot not on a GPU for the gate (a CPU
   chain still runs, as a CPU check). Arms, widths, levels and thresholds unchanged.

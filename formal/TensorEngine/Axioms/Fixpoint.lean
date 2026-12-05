@@ -11,5 +11,7 @@ namespace TensorEngine
 #print axioms fixpoint_least_candidate_threshold_lower_bound_holds
 #print axioms fixpoint_bekic_identity_holds
 #print axioms fixpoint_bekic_variable_elimination_holds
+#print axioms fixpoint_sweep_phase_identity_holds
+#print axioms fixpoint_sweep_phase_sweep_phase_terminates_holds
 
 end TensorEngine

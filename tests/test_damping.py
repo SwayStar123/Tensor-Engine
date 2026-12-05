@@ -22,6 +22,7 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
+from tests.sweep_context import count_every_sweep
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -49,6 +50,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
     def solve_early(*args):
         with monkeypatch.context() as patch:
             patch.setattr(solve, "SOLVE_AFTER", 1)
+            patch.setattr(solve._Sweeps, "count", count_every_sweep)
             return evaluate(*args)
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)
@@ -203,11 +205,11 @@ def test_stream_memo_accounts_for_solver_context():
         "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
         "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",
         "exponents._FREE": "`scale_context_key` keys the free axes.",
-        "exponents._FREE_BUDGET": "`scale_context_key` keys the free-axis budget mode.",
         "exponents._MAX_HOOK": "`rule_memo._live` bypasses an active max hook.",
         "exponents._MESSAGE": "`scale_context_key` keys message mode.",
         "exponents._STEPS": "`scale_context_key` keys the budget message. Replay checks and charges the allowance.",
         "exponents._SWEPT": "`scale_context_key` keys the swept axes.",
+        "exponents._UNCAPPED": "`scale_context_key` keys the uncapped mode.",
         "fixpoint._BOUNDED": "`_memo_key` keys bounded mode. `_stream_solve` replays the appended notes.",
         "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
         "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
@@ -218,6 +220,7 @@ def test_stream_memo_accounts_for_solver_context():
         "rule_memo._ONCE": "`_stream_solve` calls its own `OnceMemo` directly. The solver never calls `once`.",
         "rule_memo._POOL": "The solver does no interning of rule terms or logs through `_pooled`.",
         "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
+        "solve._BOUND_MARK": "The solver does not read it: `solve._outcome` reads it once a solve has returned.",
         "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",

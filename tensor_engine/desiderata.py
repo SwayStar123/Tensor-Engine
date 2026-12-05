@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from typing import NamedTuple
 
 from .bound_types import Lowered
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
@@ -128,26 +129,32 @@ class Desideratum:
         return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
 
 
+class ReadSet(NamedTuple):
+    """`DesiderataReport.read_set`: a derivation's `reads` and `exempt`."""
+    reads: tuple
+    exempt: tuple
+
+
 class DesiderataReport:
     """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_builder`,
-    `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
+    `desiderata_built`, `memo` are declared there): what the derivation says about the desiderata."""
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
         """The requirements beyond stability (`Assumptions.desiderata`) over the final solve's LP variables: the LP
         rows of `uniqueness` are the final solve's; these are what its solutions must also satisfy."""
-        if self.desiderata_built is None:
-            self.desiderata_built = self.desiderata_builder() if self.desiderata_builder else ()
-        return self.desiderata_built
+        if self.desiderata_built is not None:
+            return self.desiderata_built
+        return self.desiderata_builder() if self.desiderata_builder else ()
 
     def uniqueness(self):
         """The uniqueness analysis of this derivation (`uniqueness.report`, computed on first use: it re-runs the final
         solve's linear programs): which objectives the constraints determine, the gauge that remains (certified
         symmetry directions) and the choices the priority order makes."""
-        if self.uniqueness_report is None:
+        if self.memo.uniqueness is None:
             from . import uniqueness       # (it imports this module)
-            self.uniqueness_report = uniqueness.report(self)
-        return self.uniqueness_report
+            self.memo.uniqueness = uniqueness.report(self)
+        return self.memo.uniqueness
 
     def undetermined(self):
         """The choices the priority order made that the constraints, the desiderata included, do not: trade-offs
@@ -161,9 +168,8 @@ class DesiderataReport:
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
         """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
-        self._structure()
         result = {}
-        for read in self.reads:
+        for read in self.read_set().reads:
             ray = _vanishing_ray(read.scale(self))
             attained = read.attained_scale(self)
             result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
@@ -174,7 +180,7 @@ class DesiderataReport:
 
     def _nondegenerate_violations(self) -> dict[Read, Mono]:
         """Enforced reads lacking an attained Theta(1) alternative."""
-        return {read: scale for read in self.reads if read.enforced
+        return {read: scale for read in self.read_set().reads if read.enforced
                 and (scale := read.attained_scale(self)) is not None and _vanishing_ray(scale) is not None}
 
     def degenerate(self) -> dict[Read, Mono]:
@@ -197,14 +203,17 @@ class DesiderataReport:
                 f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"
                 for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
 
-    def _structure(self) -> None:
-        """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
-        graph."""
-        if self.reads is None or self.exempt is None:
+    def read_set(self) -> ReadSet:
+        """Its `reads` and `exempt`, or where it holds none (an evaluation `solve.evaluate` did not return) those read
+        off the graph, once (`Memo.read_set`)."""
+        if self.reads is not None and self.exempt is not None:
+            return ReadSet(self.reads, self.exempt)
+        if self.memo.read_set is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
             built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
-            self.reads, self.exempt = built.reads, built.exempt
+            self.memo.read_set = ReadSet(built.reads, built.exempt)
+        return self.memo.read_set
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
@@ -212,9 +221,9 @@ class DesiderataReport:
         ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
-        self._structure()
+        exempt = self.read_set().exempt
         found = {"nondegenerate": self._nondegenerate_violations(),
-                 "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
+                 "non_lazy": {t: c for t, c in self.lazy().items() if t not in exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
             result["coupled"] = dict(self.coupled_unmet)

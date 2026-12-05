@@ -7,8 +7,10 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
+from experiments.fuzz import gate
 from experiments.release import arms, coord, design
-from tensor_engine import crossover, solve
+from tensor_engine import ADAM, Mono, crossover, solve, validate
+from tests.test_fuzz_gate import ROUTED_BASE, WRITE, _routed_write
 
 WIDTHS = list(coord.WIDTHS["llama"])
 ARGS = argparse.Namespace(steps=coord.STEPS)
@@ -218,10 +220,78 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
         return crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=True)
 
     reached = tuple(reach(0.5) for _ in range(28))
-    record = design._row("engine", None, ("delta", "dec.stream"), reached, WIDTHS, {})    # a hang or a crash fails
+    derivation = argparse.Namespace(reach_stated=lambda axis: ())
+    record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})   # no hang, no crash
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
     assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
     assert "its path mix reads 28 crossovers" in record["reasons"][0]     # `coord.mix_atoms`' own limit, MAX_FACTORS
+
+
+@pytest.mark.parametrize("sampled", [False, True])
+def test_a_rows_record_states_what_its_reaches_rest_on(sampled):
+    """A design record states its reaches' premises (`coord.reach_stated`): in a derivation that read hops sampled
+    every row carries `crossover.CYCLE_PERSISTS`, its own reach sampled or not, as the gate's rows do."""
+    found = crossover.Crossover("hc.fn", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5,
+                                2, None, (), True)
+    reached = (crossover.Reach(found, crossover.LOWERS, Fraction(1)),)
+    derivation = argparse.Namespace(delta={"dec.stream": Mono.of(width=Fraction(-1))},
+                                    reach_stated=lambda axis: (crossover.CYCLE_PERSISTS,) * sampled)
+    record = design._row("engine", derivation, ("delta", "dec.stream"), reached, WIDTHS, {})
+    assert crossover.CROSSOVER_PROBE.name in record["stated"]
+    assert (crossover.CYCLE_PERSISTS.name in record["stated"]) == sampled
+
+
+def test_a_certificate_reads_each_row_off_its_compared_reading(monkeypatch):
+    """`design.certificate` on the routed write's held reading (`coord.reading`): its forward row, measured at init, is
+    read off the init reading (`coord.compared`), where no crossover reaches it, so it is no low-side row; read off the
+    held reading itself, its sign-coherence crossover would lower it and make it one."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    derived = {"engine": (None, validate.held_reading(d), ["write"])}
+
+    def rows():
+        return [(r["quantity"], r["tensor"]) for r in design.certificate(derived, WIDTHS, coord.STEPS)]
+    assert WRITE not in rows()
+    monkeypatch.setattr(coord, "compared", lambda held: held)
+    assert WRITE in rows()
+
+
+@pytest.mark.parametrize("sampled", [False, True])
+def test_an_arm_whose_reach_was_read_sampled_certifies_only_on_that_premise(sampled, monkeypatch, capsys):
+    """An arm whose gated row the (sampled) reach leaves unreached has no row record; where its reach read hops
+    sampled, an arm record states `crossover.CYCLE_PERSISTS` (which rows are low-side rests on the sample), and the
+    CLI's certification line carries it."""
+    derivation = argparse.Namespace(forward={"dec.stream": Mono.of(width=Fraction(0))},
+                                    delta={"dec.stream": Mono.of(width=Fraction(-1))},
+                                    reach_stated=lambda axis: (crossover.CYCLE_PERSISTS,) * sampled,
+                                    crossover_reach=lambda axis: {}, unsound_along=lambda ray: {})
+    monkeypatch.setattr(coord, "compared", lambda held: held)     # the stand-in is the reading its rows compare with
+    derived = {"engine": (None, derivation, ["dec.stream"])}
+    records = design.certificate(derived, WIDTHS, coord.STEPS)
+    premise = {"arm": "engine", "quantity": "-", "tensor": "-", "derived": True, "reasons": [],
+               "stated": [crossover.CYCLE_PERSISTS.name]}
+    assert records == [premise] * sampled and design.refusal(derived, WIDTHS, coord.STEPS) is None
+    monkeypatch.setattr(design, "trace_arms", lambda *args: derived)
+    monkeypatch.setattr("sys.argv", ["design", "--arch", "llama"])
+    assert design.main() == 0
+    *table, verdict = capsys.readouterr().out.splitlines()[1:]
+    clean = "CERTIFIED: 0 of 0 rows certify"
+    assert verdict == (clean + f"; engine stated: {crossover.CYCLE_PERSISTS.name}" if sampled else clean)
+    assert table == (design.table(records) or [""])     # an empty table prints an empty line
+
+
+def test_a_failed_search_candidate_counts_rows_only_and_carries_the_arm_premise(monkeypatch):
+    """`design.search`'s line for a failing candidate counts row records only (an arm record is no row, as
+    `design.main` counts) and names what the arms state, as a certified one does."""
+    premise = crossover.CYCLE_PERSISTS.name
+    records = [{"arm": "engine", "quantity": "delta", "tensor": "dec.stream", "derived": True,
+                "reasons": ["planted"]},
+               {"arm": "engine", "quantity": "-", "tensor": "-", "derived": True, "reasons": [], "stated": [premise]}]
+    monkeypatch.setattr(design, "trace_arms", lambda *args: {})
+    monkeypatch.setattr(design, "certificate", lambda *args: records)
+    monkeypatch.setattr(design, "proposal", lambda *args: (None, "planted stop"))
+    lines = []
+    design.search(None, "llama", WIDTHS, coord.STEPS, design.START, lines.append)
+    assert lines == [f"candidate {design.START}: 1 of 1 rows fail; engine stated: {premise}"]
 
 
 def test_the_search_grid_rounds_down_strictly():

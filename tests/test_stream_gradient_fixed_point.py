@@ -124,15 +124,18 @@ def test_a_dimension_on_an_engine_axis_is_refused(axis):
         Graph().dim("hidden", **{axis: 1})
 
 
-def test_a_refused_backward_solve_keeps_sweeping_to_a_plain_fixed_point(monkeypatch):
-    """Where the exact solve is refused (not derived), plain sweeps from no gradient run on: one that reaches a fixed
-    point reaches the least one, so the evaluation settles there."""
+def test_a_refused_backward_solve_is_the_result_and_no_sweep_goes_on(monkeypatch):
+    """Where the exact solve is refused (not derived), the evaluation is unsettled with the refusal after the counted
+    sweeps (the first reaches the stream's leaf and resets the count); no sweep goes on to the cap the plain sweeps
+    would reach at their seventh (master swept on to it, up to 200 sweeps)."""
     graph, scales = _block(0)
     ctx = solve._EvalContext(graph, Assumptions(), {})
     start = graph.tensors["stream"]
     cap = n(width=7)
+    swept = []
 
     def sweep(graph, fwd, scales, target, repeated, stream_of, state, *args):
+        swept.append(state)
         updated = (state.get("stream", ONE) + n(width=1)).min(cap)
         return dict.fromkeys(graph.tensors.values(), updated), {}, {}
 
@@ -142,4 +145,8 @@ def test_a_refused_backward_solve_keeps_sweeping_to_a_plain_fixed_point(monkeypa
     monkeypatch.setattr(solve, "_backward_sweep", sweep)
     monkeypatch.setattr(solve, "_least_fixed_point", refuse)
     whole, _ = solve._backward(graph, {}, scales, ctx)
-    assert ctx.settled and whole[start] == cap
+    last = n(width=solve.SOLVE_AFTER + 1)
+    assert len(swept) == solve.SOLVE_AFTER + 1 and whole[start] == last and last.strictly_below(cap)
+    assert ctx.unsettled == [f"residual stream gradients are refused: no exact least fixed point: test refusal; "
+                             f"last iterate: {{'stream': {last}}}"]
+    assert ctx.stream_gradients is None

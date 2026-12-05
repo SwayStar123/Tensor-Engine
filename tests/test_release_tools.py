@@ -36,7 +36,8 @@ from experiments.release.arms import TUNED_ROLES
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
-from tests import release_fixtures
+from tensor_engine import crossover
+from tests import release_coord, release_fixtures
 from tests.release_fixtures import due_looks, planted_optimum, planted_result, write_planted, write_run
 from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data, tiny_registry
 
@@ -703,7 +704,11 @@ def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
             "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2],
-            "commit": "0" * 40, "edits": NO_EDITS}
+            "looks": [{"verdict": "PASS"}], "skip_conformance": False, "first_seed": 1,
+            "commit": "0" * 40, "edits": NO_EDITS, "arms_stated": {arm: [] for arm in ("sp", "mup", "engine")}}
+
+
+FAILED = {"verdict": "FAIL", "passed": False, "looks": [{"verdict": "continue"}, {"verdict": "FAIL"}]}
 
 
 def _write_coord(root, arch, result):
@@ -717,8 +722,221 @@ def test_gate_1a1_pass_fail_and_missing(tmp_path):
     for arch in coord.ARCHS:
         _write_coord(tmp_path, arch, _coord_result(arch))
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
-    _write_coord(tmp_path, "llama", {**_coord_result(), "passed": False})
+    _write_coord(tmp_path, "llama", {**_coord_result(), **FAILED})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+def test_gate_1a1_passes_on_the_premise_an_arm_states(tmp_path):
+    """An arm whose reach read hops sampled (`coord.arm_stated`: `crossover.CYCLE_PERSISTS`) passes only on that
+    premise: the gate row's criterion names it beside its PASS, per model and arm."""
+    premise = crossover.CYCLE_PERSISTS.name
+    _write_coord(tmp_path, "llama", _coord_result())
+    _write_coord(tmp_path, "deepseek", {**_coord_result("deepseek"),
+                                        "arms_stated": {"sp": [], "mup": [], "engine": [premise]}})
+    line = _gate_line(tmp_path)
+    assert line.endswith(f"; deepseek engine stated: {premise} | **PASS** |") and "mup stated" not in line
+
+
+@pytest.mark.parametrize("stated, reason", [
+    (None, "arms_stated is None, not a map from each arm to its list of names"),
+    ({"sp": [], "engine": []}, "arms_stated has no list for arm 'mup'")],
+    ids=["legacy", "an arm missing"])
+def test_gate_1a1_fails_a_result_not_stating_every_gated_arm(tmp_path, stated, reason):
+    """A result without what its arms state (a legacy one) or missing a gated arm's list (`coord.result_invalid`) is a
+    failed coordinate result, named in the criterion; the other model's is still read."""
+    _write_coord(tmp_path, "llama", {**_coord_result(), "arms_stated": {"sp": [], "mup": [], "engine": ["premise"]}})
+    result = _coord_result("deepseek")
+    if stated is None:
+        del result["arms_stated"]
+    else:
+        result["arms_stated"] = stated
+    _write_coord(tmp_path, "deepseek", result)
+    line = _gate_line(tmp_path)
+    assert line.endswith(f"; deepseek: its result is not complete ({reason}); llama engine stated: premise | **FAIL** |"
+                         ), line
+
+
+GATED_INVALID = [
+    (None, "gated is None, not a map from each arm to its list of names"),
+    (3, "gated is 3, not a map from each arm to its list of names"),
+    ({"sp": 3, "mup": ["out.weight"], "engine": ["out.weight"]}, "gated['sp'] is 3, not a list of names"),
+    ({"sp": ["t"], "mup": ["t"], "engine": [["out.weight"]]},
+     "gated['engine'] is [['out.weight']], not a list of names"),
+    ({"sp": ["t"], "mup": ["t"]}, "gated has no list for arm 'engine'")]
+
+
+@pytest.mark.parametrize("gated, reason", GATED_INVALID)
+def test_gate_1a1_fails_a_result_whose_gated_tensors_are_no_map(tmp_path, gated, reason):
+    """Every arm stated and every row passing: a ``gated`` that does not map every arm to its tensors' names is a
+    failed coordinate result naming the field (a9a0bb4: `collect.coord_passed` raised on it)."""
+    _write_coord(tmp_path, "llama", _coord_result())
+    invalid = {**_coord_result("deepseek"), "gated": gated}
+    _write_coord(tmp_path, "deepseek", invalid)
+    reasons = coord.result_invalid(invalid)
+    assert reasons == [reason]
+    assert f"; deepseek: its result is not complete ({'; '.join(reasons)})" in _gate_line(tmp_path)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+STATED_INVALID = [
+    ({"sp": [], "mup": [], "engine": [], "extra": 7},
+     ["arms_stated states for 'extra', which is not a gated arm", "arms_stated['extra'] is 7, not a list of names"]),
+    ({"sp": [], "mup": [], "engine": [], "extra": []}, ["arms_stated states for 'extra', which is not a gated arm"]),
+    ({"sp": [], "mup": [3], "engine": []}, ["arms_stated['mup'] is [3], not a list of names"])]
+
+
+@pytest.mark.parametrize("stated, reasons", STATED_INVALID)
+def test_gate_1a1_fails_a_result_with_an_arms_stated_entry_no_formatter_reads(tmp_path, stated, reasons):
+    """Valid but for `arms_stated` entries (the formatters read every one): a failed coordinate result naming them,
+    not a TypeError, and the replay refuses the same file."""
+    _write_coord(tmp_path, "llama", _coord_result())
+    invalid = {**_coord_result("deepseek"), "arms_stated": stated}
+    _write_coord(tmp_path, "deepseek", invalid)
+    assert f"; deepseek: its result is not complete ({'; '.join(reasons)})" in _gate_line(tmp_path)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(tmp_path / "coord.json", invalid)
+    assert exit_info.value.code == 2
+    assert coord.result_invalid(invalid) == reasons
+
+
+def test_coord_refuses_an_existing_output_not_stating_every_gated_arm(tmp_path):
+    """An existing output is replayed only once it states every gated arm (`coord.result_invalid`): a legacy one is
+    refused, not taken as complete."""
+    result = _coord_result()
+    del result["arms_stated"]
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(tmp_path / "coord.json", result)
+    assert exit_info.value.code == 2
+    stated = {**result, "arms_stated": {arm: [] for arm in coord.ARMS}}
+    assert release_coord._replay(tmp_path / "coord.json", stated) == 0
+
+
+EMPTY_ARM = {"sp": ["blocks.stream"], "mup": ["blocks.stream"], "engine": []}
+SELECTED = {"kind": "selector", "verdict": None, "passed": None, "first_seed": coord.SELECTOR_FIRST_SEED,
+            "schedule": [len(coord.selector_seeds(len(coord.WIDTHS["llama"])))]}
+UNCHECKED = {"kind": "check", "passed": None, "skip_conformance": True, "conformance_failures": None, "device": "cpu"}
+
+
+@pytest.mark.parametrize("genuine, code", [({**FAILED, "gated": EMPTY_ARM}, 1), (FAILED, 1), (SELECTED, 0),
+                                           (UNCHECKED, 1), ({}, 0)])
+def test_coord_replays_what_main_writes_with_its_own_exit_code(tmp_path, genuine, code):
+    """Results as `main` writes them (a FAIL, one with an arm gating nothing, `decide`; a selector's; a check without
+    module conformance; a PASS) are valid, and the same run asked again replays each one's exit code."""
+    result = {**_coord_result(), **genuine}
+    assert coord.result_invalid(result) == []
+    assert release_coord._replay(tmp_path / "coord.json", result) == code
+
+
+def test_gate_1a1_fails_a_fail_with_an_empty_gated_arm(tmp_path):
+    result = {**_coord_result(), **FAILED, "gated": EMPTY_ARM}
+    _write_coord(tmp_path, "llama", result)
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+EMPTY = "gated['engine'] is empty in a PASS"
+LOOKS = "its looks' verdicts are {}, not continue until a last PASS or FAIL"
+NO_REPLAY = {
+    "a PASS gating nothing for an arm": ({}, {"gated": EMPTY_ARM}, [EMPTY]),
+    "a gate FAIL without its verdict": ({**FAILED, "gated": EMPTY_ARM}, {"verdict": None},
+                                        ["verdict is None, not 'FAIL' (a gate's last look's, or none)"]),
+    "a selector's PASS look gating nothing for an arm": (SELECTED, {"gated": EMPTY_ARM}, [EMPTY]),
+    "a gate FAIL passed": (FAILED, {"passed": True},
+                           ["passed is True, which is not what a gate whose verdict is 'FAIL' records"]),
+    "a gate FAIL called a selector": (
+        FAILED, {"kind": "selector"}, ["verdict is 'FAIL', not None (a selector's last look's, or none)",
+                                       "passed is False, which is not what a selector whose verdict is None records"]),
+    "an undecided last look": (FAILED, {"looks": [{"verdict": "continue"}]}, [LOOKS.format(["continue"])]),
+    "no looks": ({}, {"looks": None}, [LOOKS.format([])]),
+    "an earlier look's verdict no word": ({}, {"looks": [{"verdict": ["PASS"]}, {"verdict": "PASS"}]},
+                                          [LOOKS.format([["PASS"], "PASS"])]),
+    "an unchecked PASS said to be checked": (
+        UNCHECKED, {"skip_conformance": False},
+        ["skip_conformance is False in a check whose module conformance did not run"]),
+    "a gate without module conformance": ({}, {"skip_conformance": True, "conformance_failures": None},
+                                          ["skip_conformance is True in a gate whose module conformance did not run"]),
+    "no kind": ({}, {"kind": None}, ["kind is None, not one of ('selector', 'diagnostic', 'gate', 'check')"])}
+
+
+@pytest.mark.parametrize("genuine, change, reasons", NO_REPLAY.values(), ids=NO_REPLAY)
+def test_coord_refuses_an_existing_output_main_could_not_have_written(tmp_path, capsys, genuine, change, reasons):
+    """One field changed in a result `main` writes, so that its verdict, its looks, its ``passed``, its kind or its
+    module conformance no longer agree, or a PASS (a look's included) has an arm gating no tensor: replay refuses it
+    with the reasons, and collection fails a gate's file with them (3a7791f, 8379513: replay exited 0 on a PASS with
+    an empty arm, on a FAIL without its verdict and on a selector's PASS look with an empty arm)."""
+    wrote = {**_coord_result(), **genuine}
+    result = {**wrote, **change}
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(tmp_path / "coord.json", result, wrote)
+    assert exit_info.value.code == 2 and "; ".join(reasons) in capsys.readouterr().err
+    assert coord.result_invalid(result) == reasons
+    if result["kind"] == "gate":
+        _write_coord(tmp_path, "llama", result)
+        _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+        assert "; ".join(reasons) in _gate_line(tmp_path) and _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+@pytest.mark.parametrize("gated, reason", GATED_INVALID)
+def test_coord_refuses_an_existing_output_with_malformed_gated(tmp_path, capsys, gated, reason):
+    """A passing output with every `arms_stated` entry intact but a malformed ``gated`` is refused, with the reason
+    collection gives for the same file, not replayed."""
+    result = {**_coord_result(), "gated": gated}
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(tmp_path / "coord.json", result)
+    assert exit_info.value.code == 2
+    assert reason in capsys.readouterr().err
+    _write_coord(tmp_path, "llama", result)
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    assert reason in _gate_line(tmp_path)
+
+
+def test_coord_refuses_a_selectors_result_at_the_gates_output(tmp_path, capsys):
+    """A selector's result whose last look is FAIL, its ``--out`` then reused for the registered gate: refused as
+    another run's (721ee7a: replayed with the selector's exit code 0, as a gate that passed)."""
+    selected = {**_coord_result(), **SELECTED, "looks": FAILED["looks"]}
+    out = tmp_path / "coord.json"
+    assert coord.result_invalid(selected) == [] and release_coord._replay(out, selected) == 0
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(out, selected, _coord_result())
+    assert exit_info.value.code == 2
+    assert "'kind': 'selector'}, not this run's {'first_seed': 1, " in capsys.readouterr().err
+
+
+# of the registered widths, on a GPU: a check by its steps alone
+CHECK = {"kind": "check", "passed": None, "steps": 1}
+ANOTHER_RUN = {"model": {"arch": "deepseek"}, "widths": {"widths": [128, 256]}, "steps": {"steps": 2},
+               "device": {"device": "cpu"}, "module conformance": {"skip_conformance": True},
+               "commit": {"commit": "1" * 40}, "edits": {"edits": "a diff"}}
+
+
+@pytest.mark.parametrize("asked", ANOTHER_RUN.values(), ids=ANOTHER_RUN)
+def test_coord_refuses_an_existing_output_of_another_run(tmp_path, capsys, asked):
+    """A complete result is replayed for the run that wrote it alone: asked for a run differing in one field of its
+    request, `main` refuses, naming both sides."""
+    result, out = {**_coord_result(), **CHECK}, tmp_path / "coord.json"
+    assert release_coord._replay(out, result) == 0
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(out, result, {**result, **asked})
+    refusal = f"is the result of a run with { {field: result[field] for field in asked} }, not this run's {asked}:"
+    assert exit_info.value.code == 2 and refusal in capsys.readouterr().err
+
+
+def test_coord_refuses_an_existing_output_at_another_registered_schedule(tmp_path, capsys):
+    """A gate's result under looks no longer the registered ones is not this gate's."""
+    result, out = _coord_result(), tmp_path / "coord.json"
+    assert release_coord._replay(out, result) == 0
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(out, result, LOOKS={"llama": (2, 2)})
+    refusal = f"is the result of a run with {{'schedule': {result['schedule']}}}, not this run's {{'schedule': [2]}}:"
+    assert exit_info.value.code == 2 and refusal in capsys.readouterr().err
+
+
+def test_coord_refuses_an_existing_output_where_git_cannot_tell_the_code(tmp_path, capsys):
+    """As a checkpoint (`coord.load_checkpoint`): a result naming no commit is not replayed for code git cannot name."""
+    with pytest.raises(SystemExit) as exit_info:
+        release_coord._replay(tmp_path / "coord.json", {**_coord_result(), "commit": None})
+    assert exit_info.value.code == 2 and "git cannot tell this run's code" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("schedule", [None, [8, 12, 16], [8, 12, 16, 23, 32, 46, 64, 91, 128, 182, 256, 363]])
@@ -776,7 +994,7 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     result = _coord_result()
     result["criteria"][0].update(passed=False, undetermined="a cause")
-    _write_coord(tmp_path, "llama", {**result, "passed": False})
+    _write_coord(tmp_path, "llama", {**result, **FAILED})
     row = result["criteria"][0]
     assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
 

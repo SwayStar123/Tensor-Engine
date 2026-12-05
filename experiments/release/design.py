@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono, crossover
+from tensor_engine import Mono
 
 from . import coord
 
@@ -141,14 +141,16 @@ def _bounded(direction, power, e, reached, mix, ratios, side):
 
 
 def _row(arm, derivation, key, reached, widths, cache):
-    """The certificate record of one gated row ``key`` that ``reached`` crossovers reach."""
+    """The certificate record of one gated row ``key`` that ``reached`` crossovers reach; ``stated``: what its law
+    rests on (`coord.reach_stated`)."""
     direction, _, gaps, _, mixed = coord.row_law(reached)
     ratios = tuple(width / widths[0] for width in widths)
     unit = [r for r in reached if _ratio(r) is None or _ratio(r) >= 1]
     record = {"arm": arm, "quantity": key[0], "tensor": key[1], "derived": True, "reaches": len(reached),
               "gaps": len(gaps),
               "largest": max((_ratio(r) for r in reached if _ratio(r) is not None), default=None),
-              "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": []}
+              "law": "mixed" if mixed else "linear", "k": None, "decayed": None, "bounds": None, "reasons": [],
+              "stated": coord.reach_stated(reached, mixed, stated=derivation.reach_stated("width"))}
     if unit:
         worst = max(unit, key=lambda r: math.inf if _ratio(r) is None else _ratio(r))
         at = "unknown ratio" if _ratio(worst) is None else f"x{_ratio(worst):.4g} = width {_ratio(worst) * widths[0]:.0f}"
@@ -178,27 +180,34 @@ def _row(arm, derivation, key, reached, widths, cache):
 
 def certificate(derived, widths, steps):
     """One record per low-side row (a gated row an applying crossover reaches) of every arm of ``derived``
-    (`trace_arms`): its crossovers, law and sections, with ``reasons`` why it does not certify (empty: it does). A row
-    the derivation leaves undetermined (no Mono exponent, or resting on violated requirements) is the gate's, not the
-    design's."""
+    (`trace_arms`): its crossovers, law, sections and statements, with ``reasons`` why it does not certify (empty: it
+    does, on its statements). A row the derivation leaves undetermined (no Mono exponent, or resting on violated
+    requirements) is the gate's, not the design's. An arm record (row "-") holds an arm not derived, with its reasons,
+    or one whose reach read hops sampled, stating `crossover.CYCLE_PERSISTS`: which of its gated rows are low-side, so
+    certified at all, rests on the sample (`coord.reach_stated`)."""
     records = [{"arm": arm, "quantity": "-", "tensor": "-", "derived": False,
                 "reasons": ["not derived: " + "; ".join(coord.refusal_reasons(found[1]))]}
                for arm, found in derived.items() if isinstance(found[1], coord.REFUSALS)]
     cache = {}
     for arm, derivation, positions in _derivations(derived):
-        unsound = derivation.unsound_along({"width": Fraction(1)})
+        if stated := coord.arm_stated(derivation):
+            records.append({"arm": arm, "quantity": "-", "tensor": "-", "derived": True, "reasons": [],
+                            "stated": stated})
+        reading = coord.compared(derivation)
+        unsound = reading.unsound_along({"width": Fraction(1)})
         for name in positions:
             for quantity in coord.QUANTITIES:
                 key = (quantity, name)
-                exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
-                reached = _reaches(derivation, key, steps)
+                exponent = (reading.forward if quantity == "forward" else reading.delta).get(name)
+                reached = _reaches(reading, key, steps)
                 if reached and isinstance(exponent, Mono) and key not in unsound:
-                    records.append(_row(arm, derivation, key, reached, widths, cache))
+                    records.append(_row(arm, reading, key, reached, widths, cache))
     return records
 
 
 def refusal(derived, widths, steps, refused_arms=True):
-    """Why the design is refused (the first failing row's first reason), or None where every low-side row certifies;
+    """Why the design is refused (the first failing row's first reason), or None where every low-side row certifies,
+    on its statements (an arm record's `crossover.CYCLE_PERSISTS` every gate row of that arm states, `coord.criteria`);
     an arm whose evaluation is refused refuses it unless ``refused_arms`` is False (a diagnostic, which has no
     verdict, measures the other arms beside it)."""
     for record in certificate(derived, widths, steps):
@@ -223,7 +232,7 @@ def proposal(layout, derived, widths, steps, failing):
     for arm, derivation, positions in _derivations(derived):
         for name in positions:
             for quantity in coord.QUANTITIES:
-                for r in _reaches(derivation, (quantity, name), steps):
+                for r in _reaches(coord.compared(derivation), (quantity, name), steps):
                     if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue
                     scale = max(_ratio(r), 1)
@@ -252,7 +261,10 @@ def search(args, arch, widths, steps, start, report=print):
         records = certificate(derived, widths, steps)
         failing = [r for r in records if r["reasons"]]     # an arm not derived refuses, as in `refusal`
         tried.append((layout, failing[0]["reasons"][0] if failing else None))
-        report(f"candidate {layout}: " + (f"{len(failing)} of {len(records)} rows fail" if failing else "certified"))
+        rows, failed, skipped = _counts(records)
+        report(f"candidate {layout}: " + (f"{len(failed)} of {len(rows)} rows fail"
+                                          + (f"; arms not derived: {', '.join(skipped)}" if skipped else "")
+                                          if failing else "certified") + _arms_stated(records))
         if not failing:
             return layout, records, tried
         layout, stop = proposal(layout, derived, widths, steps,
@@ -263,21 +275,35 @@ def search(args, arch, widths, steps, start, report=print):
 
 
 def table(records):
-    """The records as aligned lines: arm, row, law, reaches (gaps, largest ratio), sections, polar bounds, verdict."""
+    """The records as aligned lines: arm, row, law, reaches (gaps, largest ratio), sections, polar bounds, verdict,
+    statements."""
     def section(s):
         return "-" if s is None else f"[{s[0]:.4g}, {s[1]:.4g}]"
 
     lines = []
     for r in records:
-        if not r["derived"]:
-            lines.append(f"{r['arm']:6s} " + "; ".join(r["reasons"]))
+        if r["tensor"] == "-":
+            lines.append(f"{r['arm']:6s} " + ("; ".join(r["reasons"]) if not r["derived"] else
+                                              f"every gated row, reached or not, stated: {', '.join(r['stated'])}"))
             continue
         bounds = "-" if r["bounds"] is None else f"{r['bounds'][0]:.2g} / {r['bounds'][1]:.2g}"
         largest = "?" if r["largest"] is None else f"{r['largest']:.4g}"
         lines.append(f"{r['arm']:6s} {r['quantity']:7s} {r['tensor']:24s} {r['law']:6s} {r['reaches']:3d} reaches "
                      f"{r['gaps']} gap, max ratio {largest:>7s}  K {section(r['k'])}  dK {section(r['decayed'])}  "
-                     f"polar {bounds}  " + ("CERTIFIED" if not r["reasons"] else "FAIL: " + "; ".join(r["reasons"])))
+                     f"polar {bounds}  " + ("CERTIFIED" if not r["reasons"] else "FAIL: " + "; ".join(r["reasons"]))
+                     + f"  stated: {', '.join(r['stated'])}")
     return lines
+
+
+def _counts(records) -> tuple[list, list, list]:
+    """(rows, failing rows, arms not derived) of `certificate`'s records: an arm record is no row."""
+    rows = [r for r in records if r["derived"] and r["tensor"] != "-"]
+    return rows, [r for r in rows if r["reasons"]], [r["arm"] for r in records if not r["derived"]]
+
+
+def _arms_stated(records) -> str:
+    """What the arms' records state (`certificate`), to follow a verdict (`coord.arms_stated`)."""
+    return coord.arms_stated({r["arm"]: r["stated"] for r in records if r["derived"] and r["tensor"] == "-"})
 
 
 def main():
@@ -294,17 +320,16 @@ def main():
     if args.search:
         layout, records, tried = search(args, args.arch, widths, args.steps, layout)
         for tried_layout, reason in tried:
-            print(f"tried {tried_layout}: {reason or 'certified'}")
+            print(f"tried {tried_layout}: {reason or 'certified' + _arms_stated(records)}")
     else:
         records = certificate(trace_arms(args, args.arch, widths, layout), widths, args.steps)
     print(f"{args.arch} design {layout}" + (f" (uses {layout.uses})" if layout else "")
           + f", widths {widths}, steps {args.steps}")
     print("\n".join(table(records)))
-    rows = [r for r in records if r["derived"]]
-    failing = [r for r in rows if r["reasons"]]
-    skipped = [r["arm"] for r in records if not r["derived"]]
+    rows, failing, skipped = _counts(records)
     print(f"{'CERTIFIED' if not (failing or skipped) else 'REFUSED'}: {len(rows) - len(failing)} of {len(rows)} rows "
-          "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else ""))
+          "certify" + (f"; arms not derived: {', '.join(skipped)} (`coord.main` refuses them)" if skipped else "")
+          + _arms_stated(records))
     return int(bool(failing or skipped))
 
 

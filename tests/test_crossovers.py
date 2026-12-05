@@ -1,9 +1,12 @@
 """`Derivation.crossovers`: where a dropped claim term outweighs the leading one below a width a base size sets (per op),
 and the crossovers each forward and change row rests on (the closure behind `Derivation.unsound`); which rows each one
 moves and how (`Derivation.crossover_reach`)."""
+import copy
 import math
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
+from unittest import mock
 
 import mpmath as mp
 import numpy as np
@@ -11,14 +14,16 @@ import pytest
 
 from tensor_engine import crossover as crossover_module
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
+from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, onset, provenance, solve, validate
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
-from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
-                                     BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
-from tensor_engine.errors import DerivationError
+from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_PERSISTS, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES,
+                                     UNIT_CROSSOVER_CONSTANT, BaseCount, Crossover, Reach, coverage_max_ratio,
+                                     crossovers, reach)
+from tensor_engine.errors import DerivationError, NoLimit
+from tensor_engine.exponents import ONE, freed, is_mono, mono_max, mono_min
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -301,7 +306,7 @@ def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     assert reach(c, 0, step / 2, 0, 1) == Reach(c, RAISES, Fraction(-1, 2), tied=True)
     both = reach(c, 0, -step, step, -1)
     assert both == Reach(c, LOWERS, 1) and not both.tied and not both.mixed
-    assert not reach(c, 0, 0, 5 * step, 0, diverging=True).tied
+    assert not reach(c, 0, -step, 2 * step, -1).tied        # a breakpoint: no coefficient
     with pytest.raises(ValueError, match="a tie's reach"):
         Reach(c, LOWERS, None, "a test", tied=True)
 
@@ -345,25 +350,254 @@ def test_reach_refuses_rows_that_are_not_its_sweeps():
         d.crossover_reach("width")
 
 
-def test_a_raise_that_does_not_settle_gives_the_sign_only():
-    """A raised claim whose sweep does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically: the
-    row rose, so it moves with the claim, but whether the raised side's slope matches the lowered one's is unknown, so
-    no coefficient is derived."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
-    step = PROBE * (c.leading - c.dropped)
-    diverging = "the raised probe's sweep does not settle and its hops do not grow periodically, so its response " \
-                "{} gives the sign only"
-    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
-    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
-    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
+def _planted_raise(monkeypatch, kind: str) -> str:
+    """`solve._sweep` with each raised probe's context also unsettled, as ``kind`` (`solve.Unreached`), by a planted
+    reason, which is returned: no shipped graph's settled derivation has a raised probe derived to diverge or jump, so
+    only that outcome is planted; the derivation, its sweeps and `_reach` are the shipped ones."""
+    real, why = solve._sweep, f"planted: a {kind} outcome"
+
+    def sweep(*args, **kwargs):
+        out = real(*args, **kwargs)
+        probe = solve._PROBE.get()
+        if probe is not None and probe[1] < 0:
+            out[0].unsettle(why, kind)
+        return out
+    monkeypatch.setattr(solve, "_sweep", sweep)
+    return why
+
+
+@pytest.mark.parametrize("kind, hop", [("diverges", "grown"), ("diverges", "flat"), ("diverges", "none"),
+                                       ("jumps", "flat")])
+def test_only_a_raised_probe_derived_to_diverge_is_hopped(monkeypatch, kind, hop):
+    """`_probed_rows` carries the raised sweep's outcome, no rows (its last iterate is no result). Derived to diverge,
+    the probe is hopped (`_hop_rates`). The head's raised sweeps settle, so its real hops rise by nothing ("flat"):
+    no reading, as where no period fits ("none"), mixed naming it. Hops reported to grow the head's change (planted,
+    "grown") give the settled probes' reach marked a cycle's, on `CYCLE_RATE`. Derived to jump (a finite fixed point
+    no scale is: no growth to hop, no slope to read), it is not hopped: mixed with the solve's reason."""
+    expected = derive_for(head(), ADAM).crossover_reach("width")
+    why = _planted_raise(monkeypatch, kind)
+    hops, real, grown = [], solve._hop_rates, ("delta", "head")
+    hopped = {"grown": lambda *args: solve._Hops(real(*args).rates, {grown}), "flat": real,
+              "none": lambda *args: None}[hop]
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: hops.append(args) or hopped(*args))
+    d = derive_for(head(), ADAM)
+    c = next(iter(d.crossovers["delta", "head"]))
+    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
+    assert solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe) == (None, {why: kind})
+    reached = d.crossover_reach("width")
+    assert bool(hops) == (kind == solve.DIVERGES)
+    if hop == "grown":
+        cycles = tuple(replace(r, cycle=True) if r.coefficient is not None else r for r in expected[grown])
+        assert reached == {**expected, grown: cycles} and any(r.cycle for r in cycles)
+        assert CYCLE_RATE in d.reach_stated("width")
+        return
+    cause = (f"its raised probe's sweep does not settle: {why}" if kind == solve.JUMPS else
+             f"its raised probe's sweep diverges (derived) and its hops grow no row periodically (periods up to "
+             f"{solve.MAX_PERIOD}): no reading")
+    assert reached and all(r.direction == MIXED and r.why == cause for rs in reached.values() for r in rs)
+    assert CYCLE_RATE not in d.reach_stated("width")
 
 
 def test_the_reach_states_its_probe():
-    """A derivation whose crossovers were probed states the probe's premises (`crossover.CROSSOVER_PROBE`)."""
+    """A derivation's reach states the probe's premises (`crossover.CROSSOVER_PROBE`), its `stated` as derived."""
     d = derive_for(head(), ADAM)
-    assert CROSSOVER_PROBE not in d.stated
-    d.crossover_reach("width")
-    assert CROSSOVER_PROBE in d.stated
+    stated = d.stated
+    assert d.crossover_reach("width") and CROSSOVER_PROBE in d.reach_stated("width")
+    assert d.stated == stated and CROSSOVER_PROBE not in stated
+
+
+COPIES = {"copy.copy": copy.copy, "replace": replace, "deepcopy": copy.deepcopy}
+
+
+@pytest.mark.parametrize("copy_of", COPIES.values(), ids=COPIES)
+def test_a_copy_s_reach_leaves_the_original_to_state_its_own_probe(copy_of):
+    """The reach read on a copy first: the original still probes for its own (7a4ea21: it read the copy's reach off
+    the memo they shared, under `copy.copy` and `replace`)."""
+    d = derive_for(head(), ADAM)
+    twin = copy_of(d)
+    assert twin.crossover_reach("width") and CROSSOVER_PROBE in twin.reach_stated("width") and d.memo.reach == {}
+    assert d.crossover_reach("width") == twin.crossover_reach("width") and CROSSOVER_PROBE in d.reach_stated("width")
+
+
+ZETA = "zero[w]"    # a zero-init parameter's axis (`onset.init_reading`)
+LIMIT = frozenset({ZETA})
+# fan-in n along the ray, uses fixed, z falling as the parameter vanishes
+INPUTS = {"fan_in": Mono.of(t=1), "positions": Mono(), "z": Mono.from_dict({ZETA: -1})}
+F = Fraction
+
+
+def sign_with(*extra, terms=SIGN_UPDATE_COHERENCE.terms) -> Claim:
+    """The sign claim (n vs n^1/2) with ``terms`` and the ``extra`` ones, its constants not derived."""
+    return replace(SIGN_UPDATE_COHERENCE, terms=terms + extra, term_constants=None)
+
+
+def listed(claim, limit=LIMIT) -> list:
+    """(axis, leading, dropped) of ``claim``'s crossovers at `INPUTS` read in the limit of ``limit``."""
+    found = crossover_module.crossovers("w", "delta", ((claim, tuple(INPUTS.items())),), (), limit)
+    return [(c.axis, c.leading, c.dropped) for c in found]
+
+
+def shifted_in_limit(claim, kinds, limit=LIMIT) -> list:
+    """``claim``'s terms at `INPUTS` under a lowering probe of its (leading, dropped) ``kinds`` read in the limit of
+    ``limit`` (`crossover.probe`)."""
+    terms = [sum((INPUTS[name] * c for name, c in term), Mono()) for term in claim.terms]
+    probe = crossover_module.probe({(claim.name, *kind) for kind in kinds}, "w", "delta", PROBE, (), limit_axes=limit)
+    return probe(claim, INPUTS, terms)
+
+
+VANISHING = (("fan_in", F(1, 2)), ("positions", F(1)), ("z", F(1)))     # n^1/2 per use, zero in the limit
+# live n over n^1/2, in fan-in alone (no count fixed: no crossover), beside a vanishing term
+INVENTED = sign_with(VANISHING, terms=((("fan_in", F(1)),), (("fan_in", F(1, 2)),)))
+ON_TOP = sign_with((("fan_in", F(2)), ("z", F(1))))     # the sign claim with a vanishing n^2 on top
+
+
+def test_a_probe_in_a_zero_init_limit_moves_only_a_crossover_of_the_live_terms():
+    """Read in the limit of a zero-init parameter's axis, a claim's term falling in it is zero, no term: a probe
+    moves the live terms of a crossover of theirs alone (9c2b810: the live n over n^1/2 lowered, a pair with no
+    crossover, as a vanishing term's crossover has its rates: an invented reach)."""
+    kind = [(1, F(1, 2))]
+    assert shifted_in_limit(INVENTED, kind, frozenset()) != shifted_in_limit(INVENTED, kind)
+    assert shifted_in_limit(INVENTED, kind) == shifted_in_limit(INVENTED, [])
+    lowered = shifted_in_limit(ON_TOP, kind)
+    assert lowered[1:] == shifted_in_limit(ON_TOP, [])[1:] and lowered[0] == Mono.of(t=1 - PROBE / 2)
+    assert shifted_in_limit(ON_TOP, [(2, 1), (2, F(1, 2))]) == shifted_in_limit(ON_TOP, [])
+
+
+def test_a_claims_crossovers_in_a_zero_init_limit_are_its_live_terms():
+    """Listed in the limit of a zero-init parameter's axis, a claim's crossovers are its live terms' alone, along the
+    other axes (9c2b810: listed off every term, along the limit's axis too, so the live pair under a vanishing term on
+    top was missed); a term rising in it has no limit (refused)."""
+    assert listed(INVENTED, frozenset()) == [("t", 1, F(1, 2)), (ZETA, 0, -1)] and listed(INVENTED) == []
+    assert listed(ON_TOP, frozenset()) == [("t", 2, 1), (ZETA, 0, -1)]
+    assert listed(ON_TOP) == listed(SIGN_UPDATE_COHERENCE) == [("t", 1, F(1, 2))]
+    with pytest.raises(NoLimit, match="no limit as a zero-init parameter vanishes"):
+        listed(sign_with((("fan_in", F(1, 2)), ("z", F(-1)))))
+
+
+def test_a_vanishing_input_cancelled_or_at_power_zero_is_a_live_term():
+    """In a zero-init limit a term z / z, or z^0, is 1: live and read along the other axes, as a constant term is
+    (b5b3fd4: z^0 read the term at z's exponent, z / z refused it)."""
+    assert listed(sign_with((("z", F(1)), ("z", F(-1))))) == [("t", 1, F(1, 2)), ("t", 1, 0)]
+    assert listed(sign_with((("fan_in", F(3)), ("z", F(0))))) == listed(sign_with((("fan_in", F(3)),))) == [("t", 3, 1)]
+
+
+ZETA_Z = "zero[z]"
+LIMIT_Z = frozenset({ZETA_Z})
+
+
+def _floored(zero_normed: bool = False):
+    """A zero-init residual write z, then a normaliser of z itself (``zero_normed``, eps-free) or of the stream behind
+    a stop-gradient, so that its forward is the only init row it can leave with no limit."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.linear(g.norm(h, "ln"), d, "z", zero_init=True)
+    h = g.add(h, z, "res")
+    h = g.add(h, g.stop_gradient(g.norm(z if zero_normed else h, "zn"), "sg"), "res2")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def floored_at(res, limit) -> dict:
+    """(axis, leading, dropped, holds) of `_floored`'s floored-divisor crossovers, its stream ``res`` at init."""
+    d = derive_for(_floored(), ADAM)
+    fwd = {d.graph.tensors[name]: res if name == "res" else v for name, v in d.forward.items()}
+    return {k: [(c.axis, c.leading, c.dropped, c.holds) for c in found]
+            for k, found in solve._eps_crossovers(d.graph, fwd, limit).items()}
+
+
+def test_a_floored_divisors_crossover_in_a_zero_init_limit_is_its_moments_limits():
+    """In a zero-init limit a floored divisor's crossover reads its moment's limit: the stream max(n^1/2, n^2 / zeta)
+    as n^1/2, not as n^2."""
+    stream = mono_max([Mono.of(width=F(1, 2)), Mono.from_dict({"width": 2, ZETA_Z: -1})])
+    assert floored_at(stream, LIMIT_Z) == floored_at(Mono.of(width=F(1, 2)), frozenset()) \
+        == {("forward", "zn"): [("width", 1, 0, "above")]}
+    assert floored_at(stream, frozenset()) == {("forward", "zn"): [("width", 4, 0, "above")]}
+
+
+def test_an_eps_free_divisor_of_a_vanishing_moment_refuses_the_init_reading():
+    """A normaliser on its eps-free branch whose moment vanishes as a zero-init parameter does is eps-dominated at
+    every size: its forward reading holds nowhere, so the init reading is refused (`NoLimit`; b5b3fd4: no crossover
+    listed, the eps-free reading kept); a normaliser of a stream the write joins has a limit."""
+    with pytest.raises(NoLimit, match="zn: its divisor's moment vanishes as a zero-init parameter does"):
+        onset.init_reading(derive_for(_floored(zero_normed=True), ADAM))
+    assert onset.init_reading(derive_for(_floored(), ADAM)).limit_axes == LIMIT_Z
+    with pytest.raises(NoLimit, match="its divisor's moment vanishes"):
+        floored_at(Mono.from_dict({"width": 2, ZETA_Z: -1}), LIMIT_Z)
+
+
+def _refusing(quantity: str):
+    """`crossover.crossovers`, refusing (`NoLimit`) a ``quantity`` rule's claim readings in a zero-init limit."""
+    real = crossover_module.crossovers
+
+    def listing(name, q, reads, counts, limit_axes):
+        if q == quantity and limit_axes:
+            raise NoLimit("planted")
+        return real(name, q, reads, counts, limit_axes)
+    return listing
+
+
+def test_a_change_rules_claim_with_no_limit_leaves_the_init_readings_other_rows():
+    """A change rule's claim reading with no limit in a zero-init limit lists no crossover of its change row, an issue
+    (nothing reads an init reading's change rows): its forward and gradient rows and their crossovers stand (b5b3fd4:
+    the whole init reading refused, so every forward row compared at init); a forward rule's refuses it."""
+    d = derive_for(_floored(), ADAM)
+    plain = onset.init_reading(d)
+    with mock.patch.object(crossover_module, "crossovers", _refusing("delta")):
+        read = onset.init_reading(d)
+    assert (read.forward, read.grad) == (plain.forward, plain.grad)
+    assert {k: v for k, v in read.crossovers.items() if k[0] != "delta"} == \
+        {k: v for k, v in plain.crossovers.items() if k[0] != "delta"}
+    assert any(k[0] == "delta" for k in plain.crossovers) and not any(k[0] == "delta" for k in read.crossovers)
+    assert "planted: the crossovers of z's change rule are not listed" in " ".join(read.issues)
+    with mock.patch.object(crossover_module, "crossovers", _refusing("forward")):
+        with pytest.raises(NoLimit, match="planted"):
+            onset.init_reading(d)
+
+
+def test_a_refused_init_reading_leaves_each_forward_row_undetermined():
+    """A refused init reading (`NoLimit`): the compared reading's forward rows are undetermined with its reason, with no
+    crossover, unsoundness or reach, and the comparison checks them undetermined, its change rows as derived (b5b3fd4:
+    the init reading kept the normaliser's eps-free reading and compared each row at it)."""
+    d = derive_for(_floored(zero_normed=True), ADAM)
+    reading = validate.compared_reading(d, first_pass=True)
+    assert all(str(v).startswith("undetermined (its init reading is refused: zn: its divisor's moment vanishes")
+               for v in reading.forward.values())
+    rows = (reading.crossovers, reading.unsound, reading.crossover_reach("width"))
+    assert not any(k[0] == "forward" for field in rows for k in field)
+    ratios = (1.0, 2.0, 4.0)
+    keys = [("forward", "zn"), ("forward", "res"), ("delta", "res")]
+    data = {r: {k: [r ** 0.5 * (1 + 0.01 * s) for s in range(3)] for k in keys} for r in ratios}
+    checks = {(c.quantity, c.name): c for c in validate.compare(d.graph, d, "width", ratios, data)}
+    for key in keys[:2]:
+        assert math.isnan(checks[key].engine) and "its init reading is refused" in checks[key].undetermined, key
+    assert checks["delta", "res"].undetermined is None
+    assert checks["delta", "res"].engine == validate.engine_slope(reading.delta["res"], "width", ratios)
+
+
+def test_a_refused_init_reading_leaves_each_row_it_reads_undetermined_at_the_init_scale():
+    """At the init gradient scale (the fuzz runs'), a first pass reads its gradient and parameter rows off the init
+    reading too: refused (`NoLimit`), they are undetermined with its reason as the forward rows are, the change rows
+    and an own row no first step sizes (it reads no gradient) compared (a9e953e: `validate.gradient_reading` raised
+    `NoLimit`, so the whole comparison was lost; 6bcbedc: the own row was undetermined too)."""
+    d = derive_for(_floored(zero_normed=True), ADAM)
+    ratios = (1.0, 2.0, 4.0)
+    keys = [("forward", "res"), ("grad", "res"), ("param", "z"), ("delta", "res"), ("own", "z")]
+    data = {r: {k: [r ** 0.5 * (1 + 0.01 * s) for s in range(3)] for k in keys} for r in ratios}
+    grads = validate.gradient_reading(d, "init", True)[0]
+    earliest = validate.earliest_on(grads, "width", ratios)
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, earliest=earliest)
+    checks = {(c.quantity, c.name): c for c in validate._checks(d.graph, d, None, "width", ratios, data, "init",
+                                                                 executed, step=1)}
+    for key in keys[:3]:
+        assert math.isnan(checks[key].engine) and checks[key].undetermined.startswith(
+            "undetermined (its init reading is refused: zn: its divisor's moment vanishes"), key
+    delta = validate.compared_reading(d, first_pass=True).delta["res"]
+    assert checks["delta", "res"].undetermined is None
+    assert checks["delta", "res"].engine == validate.engine_slope(delta, "width", ratios)
+    own = validate.own_bounded(d, "z", "width", ratios, None, executed=executed)[0]
+    assert checks["own", "z"].undetermined is None
+    assert checks["own", "z"].engine == validate.engine_slope(own, "width", ratios)
 
 
 def _stream():
@@ -379,105 +613,287 @@ def _stream_derivation(derive=_stream):
     return d, d.crossover_reach("width")
 
 
-def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
-    """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
-    growth per hop, one pass's claim coefficient (`crossover.CYCLE_RATE`), marked as a cycle's (mixed: `PATH_MIX`): a
-    cycle's reach without one is refused, and its law is one pass's. Each hop adds the raised mixing change once:
-    hyper_residual's change rule reads the mixing's change acting on the stream's own change
-    (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
-    d, reached = _stream_derivation(_shared_stream)
-    for key in (("delta", "res"), ("delta", "collapse")):
-        assert reached[key]
-        assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
-        assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
-    assert CYCLE_RATE in d.stated
+def _mhc_raise(d):
+    """The mHC stream's W_res deviation propagation-split crossover on the res change, and its raised probe."""
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
-    along = provenance.along_ray(d, {"width": 1})
-    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
-    assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
-    base, _ = solve._probed_rows(along, None)
-    rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
-    assert {("delta", "res"), ("delta", "collapse")} <= grew
-    own = [r for r in reached["delta", "res"] if r.crossover == c]
-    assert own and all(r.cycle for r in own)
-    assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
-    cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
-    assert cycles and all(r.coefficient == 1 and r.mixed for r in cycles)
-    with pytest.raises(ValueError, match="growth per hop"):
-        Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True)
-    with pytest.raises(ValueError, match="path mix"):
-        cycles[0].law()
+    return c, ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
 
 
-def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
-    """Where the raised sweep's hops do not grow periodically (`solve._hop_rates` finds none), the reach reads the
-    sign only: no coefficient, naming why."""
-    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
+def test_a_raised_probe_the_solve_refuses_reaches_its_rows_mixed_unhopped(monkeypatch):
+    """The mHC stream's raised W_res deviation claim: the copy deviations' exact solve refuses the raised sweep (res'
+    change rule reads a swept deviation: the map is not extractable). A refusal derives no divergence, so the probe
+    has no reading: every row the crossover rests on is mixed with the solve's reason, nothing is hopped and no
+    `CYCLE_RATE` is stated."""
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: pytest.fail("hopped a probe the solve refused"))
     d, reached = _stream_derivation()
-    sign_only = [r for r in reached["delta", "res"] if r.crossover.tensor == "W_res"
-                 and r.crossover.quantity == "deviation@n" and r.crossover.claim == "propagation_split"]
-    assert sign_only
-    for r in sign_only:
-        assert r.coefficient is None and "do not grow periodically" in r.why
-    assert CYCLE_RATE not in d.stated
+    c, probe = _mhc_raise(d)
+    rows, unreached = solve._probed_rows(provenance.along_ray(d, {"width": 1}), probe)
+    (why,) = unreached
+    assert rows is None and unreached[why] == solve.REFUSED
+    assert why.startswith("copy deviations along n are refused: the sweep's map is not extractable at the delta rule "
+                          "of res: ")
+    own = [r for key, rs in reached.items() if c in d.crossovers[key] for r in rs if r.crossover == c]
+    assert own and len(own) == sum(c in cs for cs in d.crossovers.values())
+    assert all(r.direction == MIXED and r.why == f"its raised probe's sweep does not settle: {why}" for r in own)
+    assert CYCLE_RATE not in d.reach_stated("width")
 
 
-def _run_copy_deviations(derive, **options):
-    """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
-    context."""
+def test_hops_of_a_raise_lifting_a_gain_one_cycle_read_its_rise_per_hop():
+    """`_hop_rates` on the mHC stream's raised W_res deviation claim, hopped from the unprobed fixed point: each hop
+    adds the raised mixing change once (hyper_residual's change rule reads the mixing's change acting on the stream's
+    own change, `FIXED_SUM_ANNIHILATION`), so the res and collapse changes rise by 1 per unit of the claim a hop. A
+    cycle's reach carries that growth (`crossover.CYCLE_RATE`) and is a path mix (`PATH_MIX`), with no one-pass law."""
+    d = _shared_stream()
+    c, probe = _mhc_raise(d)
+    along = provenance.along_ray(d, {"width": 1})
+    base, _ = solve._probed_rows(along, None)
+    rows, grew, why = solve._hop_rates(along, solve._fixed_point(along), probe)
+    assert {("delta", "res"), ("delta", "collapse")} <= grew
+    assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
+    cycle = Reach(c, LOWERS, Fraction(1), cycle=True)
+    assert cycle.mixed
+    with pytest.raises(ValueError, match="growth per hop"):
+        Reach(c, MIXED, None, "a test", cycle=True)
+    with pytest.raises(ValueError, match="path mix"):
+        cycle.law()
+
+
+def _run_copy_deviations(derive, wrap=None):
+    """The mHC stream's (``derive``'s) copy deviations (`copies.deviations`, with `copies.deviation_pass` replaced by
+    ``wrap`` of it if given) on a fresh context; the context."""
     along = provenance.along_ray(derive(), {"width": 1})
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
     ctx, fwd, change, _ = solve._sweep(graph, scales, along.assumptions, along.evaluated_factors)
-    copies.deviations(graph, flow, fwd, change, scales, updates, ctx, **options)
+    with pytest.MonkeyPatch.context() as patch:
+        if wrap:
+            patch.setattr(copies, "deviation_pass", wrap(copies.deviation_pass))
+        copies.deviations(graph, flow, fwd, change, scales, updates, ctx)
     return ctx
 
 
-def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
-    """The mHC stream's copy deviations (the stream's deviation feeds its own blocks) need three passes: with fewer the
-    context is unsettled, naming the sweeps; with three it settles."""
-    short = _run_copy_deviations(_shared_stream, sweeps=2)
-    assert short.settled is False
-    assert any("copy deviations along n did not reach a fixed point within 2 sweeps" in i for i in short.issues)
-    enough = _run_copy_deviations(_shared_stream, sweeps=3)
-    assert enough.settled is True
-    assert not any("did not reach a fixed point" in i for i in enough.issues)
+def _growing(real):
+    """``real`` with each trained part also at least its last sweep's plus n: no finite fixed point."""
+    def grown(graph, flow, fwd, change, scales, updates, ctx, previous):
+        parts = real(graph, flow, fwd, change, scales, updates, ctx, previous)
+        return {t: (init, mono_max([v for v in (trained, previous[t][1] + Mono.of(width=1) if t in previous
+                                                and previous[t][1] is not None else None) if v is not None]))
+                for t, (init, trained) in parts.items()}
+    return grown
 
 
-def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
-    """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
-    run out at 2 and unsettle the context (they were once cut off there silently)."""
-    assert _run_copy_deviations(_shared_stream).settled is True
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
-    ctx = _run_copy_deviations(_stream)
+def test_copy_deviations_the_exact_solve_refuses_unsettle_the_mhc_stream_s_context():
+    """A deviation growing by n a sweep on the mHC stream: past the plain sweeps the solve cannot extract the map (res'
+    change rule reads a swept deviation), so the context is unsettled with that refusal as the reason, no sweep going
+    on."""
+    ctx = _run_copy_deviations(_stream, _growing)
     assert ctx.settled is False
-    assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
+    (reason,) = [i for i in ctx.issues if i.startswith("copy deviations along n")]
+    assert reason.startswith("copy deviations along n are refused: the sweep's map is not extractable at the delta "
+                             "rule of res: a read of ")
 
 
 def test_a_failing_hop_names_its_cause(monkeypatch):
-    """A raised probe whose hops fail leaves its rows mixed, naming the failure."""
+    """A raised probe derived to diverge (planted: `_planted_raise`) whose hops fail leaves its rows mixed, naming
+    the failure."""
     def failing(*args):
         raise DerivationError("a test failure")
 
+    _planted_raise(monkeypatch, solve.DIVERGES)
     monkeypatch.setattr(solve, "_hop_rates", failing)
-    _, reached = _stream_derivation()
-    mixed = [r for r in reached["delta", "res"] if (r.crossover.tensor, r.crossover.quantity, r.crossover.claim)
-             == ("W_res", "deviation@n", "propagation_split")]
-    assert mixed
-    assert all(r.direction == MIXED and "its raised probe's hops fail (a test failure)" in r.why for r in mixed)
+    reached = derive_for(head(), ADAM).crossover_reach("width")
+    assert reached and all(r.direction == MIXED and r.why == "its raised probe's hops fail (a test failure)"
+                           for rs in reached.values() for r in rs)
+
+
+T = Mono.of(t=1)
+
+
+def _divergent_and_capped(x, y):
+    """The review's map: x grows for good, y grows until a cap far beyond the trail (`solve.PROBE_HOPS`)."""
+    return x + T, mono_min([y + T, T * 100])
+
+
+def _affine(x, y):
+    return x + T, y
+
+
+def _type_tested(x, y):
+    """A hop telling a monomial from an envelope on a growing scale: refused on a free axis (`exponents.is_mono`)."""
+    return x + T if is_mono(y) else x, y + T
+
+
+def _stub_hop(step, certified=True):
+    """A `solve._hop` whose state is the stream changes x, y, mapped by ``step``, and whose rows are those changes."""
+    def hop(along, state, like, checking=True):
+        x, y = step(state[0]["s"]["x"], state[0]["s"]["y"])
+        ctx = SimpleNamespace(deviation_parts={}, certified_map=certified and bool(freed()))
+        return {"s": {"x": x, "y": y}}, {}, ctx, {("delta", "x"): x, ("delta", "y"): y}
+    return hop
+
+
+def _stub_hops(monkeypatch, step, certified=True):
+    """`solve._hop_rates` from x = y = t^0 hopped by `_stub_hop` (the certificate's run included)."""
+    monkeypatch.setattr(solve, "_hop", _stub_hop(step, certified))
+    start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): ONE,
+                                                                                   ("delta", "y"): ONE})
+    return solve._hop_rates(None, start, ({}, -PROBE))
+
+
+def test_hops_growing_only_until_a_cap_beyond_the_trail_are_not_certified(monkeypatch):
+    """The trail's 32 hops show x and y both rising by 1 a hop; the certificate's period run from "last + k periods"
+    gives y = min(y + k + 1, t^100), not y + k + 1: the growth does not persist, so no row is read as a cycle's (x's
+    growth alone does not make the state's orbit affine)."""
+    hopped = _stub_hops(monkeypatch, _divergent_and_capped)
+    assert ("delta", "y") not in hopped[1] and not hopped[1]
+    assert hopped.rates is None and hopped.why.startswith(
+        "the growth is not certified to persist: a period of hops does not advance the state by its growth")
+
+
+def test_hops_of_an_affine_map_are_certified_with_their_rate_per_hop(monkeypatch):
+    """x grows by t a hop for good: certified (no `CYCLE_PERSISTS`), x read at its base slope plus 1, y settled."""
+    assert _stub_hops(monkeypatch, _affine) == solve._Hops({("delta", "x"): 1, ("delta", "y"): 0}, {("delta", "x")})
+
+
+def test_a_period_two_orbit_reads_a_settled_row_only_where_its_phases_agree(monkeypatch):
+    """Period 2. z alternating t^0, t (rising x by z each hop): z does not rise over the period but its slope is 0 at
+    one hop and 1 at the other, so the probe has no one raised reading. x, y swapped and x raised by t each hop: both
+    rise by t a period from different phases' offsets, each read at 1/2 a hop, and a settled row w at t every hop is
+    read at 1."""
+    def alternating(x, z):
+        return x + z, T - z
+    hopped = _stub_hops(monkeypatch, alternating)
+    assert hopped.rates is None and not hopped.grown
+    assert hopped.why == ("row ('delta', 'y') does not rise over a period but its slope differs between the period's "
+                          "hops: 1, 0")
+
+    real = _stub_hop(lambda x, y: (y + T, x))
+
+    def with_settled(*args, **kwargs):
+        streams, deviations, ctx, rows = real(*args, **kwargs)
+        return streams, deviations, ctx, {**rows, ("delta", "w"): T}
+    monkeypatch.setattr(solve, "_hop", with_settled)
+    start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): ONE,
+                                                                                   ("delta", "y"): ONE})
+    assert solve._hop_rates(None, start, ({}, -PROBE)) == solve._Hops(
+        {("delta", "x"): HALF, ("delta", "y"): HALF, ("delta", "w"): 1}, {("delta", "x"), ("delta", "y")})
+
+
+def test_a_row_not_one_monomial_in_the_periods_refutes_the_hops(monkeypatch):
+    """The state grows affinely but a row reads max(x, t^100): flat at t^100 until x crosses it, rising after, so not
+    one monomial in the periods."""
+    real = _stub_hop(_affine)
+
+    def capped_row(*args, **kwargs):
+        streams, deviations, ctx, rows = real(*args, **kwargs)
+        return streams, deviations, ctx, {**rows, ("delta", "x"): mono_max([rows["delta", "x"], T * 100])}
+    monkeypatch.setattr(solve, "_hop", capped_row)
+    start = ({"s": {"x": ONE, "y": ONE}}, {}, SimpleNamespace(deviation_parts={}), {("delta", "x"): T * 100,
+                                                                                   ("delta", "y"): ONE})
+    hopped = solve._hop_rates(None, start, ({}, -PROBE))
+    assert hopped.rates is None and hopped.why.startswith(
+        "the growth is not certified to persist: row ('delta', 'x') is not one monomial")
+
+
+@pytest.mark.parametrize("step, certified, cause", [
+    (_type_tested, True, "the hop's map is not extractable at a read: a type test of"),
+    (_affine, False, "the hop is not the engine's propagation: its map is not certified")])
+def test_hops_whose_map_is_not_extractable_keep_the_trail_s_reading_sampled(monkeypatch, step, certified, cause):
+    """Neither certified nor refuted: the trail's rows' reading (`solve._periodic_rates`), its cause kept for
+    `CYCLE_PERSISTS`."""
+    hopped = _stub_hops(monkeypatch, step, certified)
+    rates = {("delta", "x"): 1, ("delta", "y"): 1 if step is _type_tested else 0}
+    assert hopped.rates == rates and hopped.grown == {key for key, rate in rates.items() if rate}
+    assert hopped.why.startswith(cause)
+
+
+def _hopping_head(monkeypatch, step):
+    """The head's derivation, each raised probe of its width reach derived to diverge (`_planted_raise`) and hopped
+    from x = y = t^0 by ``step`` (`_stub_hop`), x added to the head's change and y to W1's."""
+    _planted_raise(monkeypatch, solve.DIVERGES)
+    real, real_hop, stub, base = solve._fixed_point, solve._hop, _stub_hop(step), {}
+
+    def fixed_point(along):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(solve, "_hop", real_hop)
+            _, deviations, ctx, rows = real(along)
+        base.update(rows)
+        return {"s": {"x": ONE, "y": ONE}}, deviations, ctx, rows
+
+    def hop(along, state, like, checking=True):
+        streams, deviations, ctx, rows = stub(along, state, like, checking)
+        return streams, deviations, ctx, {**base, ("delta", "head"): base["delta", "head"] + rows["delta", "x"],
+                                          ("delta", "W1"): base["delta", "W1"] + rows["delta", "y"]}
+    monkeypatch.setattr(solve, "_fixed_point", fixed_point)
+    monkeypatch.setattr(solve, "_hop", hop)
+    return derive_for(head(), ADAM)
+
+
+def _hopped_head(monkeypatch, step):
+    """(`_hopping_head`, its width reach)."""
+    d = _hopping_head(monkeypatch, step)
+    return d, d.crossover_reach("width")
+
+
+@pytest.mark.parametrize("step", [_divergent_and_capped, _affine, _type_tested])
+def test_the_reach_reads_hops_certified_sampled_or_not_at_all(monkeypatch, step):
+    """Refuted hops give no reading, naming why; certified ones mark the growing rows' reach a cycle's on
+    `CYCLE_RATE`; ones whose map is not extractable do too, and mark every reach read with them sampled, on
+    `CYCLE_PERSISTS` as well."""
+    d, reached = _hopped_head(monkeypatch, step)
+    reaches = [r for rs in reached.values() for r in rs]
+    if step is _divergent_and_capped:
+        cause = ("its hops give no reading: the growth is not certified to persist: a period of hops does not advance "
+                 "the state")
+        assert reaches and all(r.direction == MIXED and cause in r.why for r in reaches)
+        assert CYCLE_RATE not in d.reach_stated("width") and not any(r.cycle for r in reaches)
+        return
+    sampled = step is _type_tested
+    assert {key for key, rs in reached.items() if any(r.cycle for r in rs)} == (
+        {("delta", "head"), ("delta", "W1")} if sampled else {("delta", "head")})
+    assert all(r.sampled == sampled for r in reaches)
+    assert CYCLE_RATE in d.reach_stated("width") and (CYCLE_PERSISTS in d.reach_stated("width")) == sampled
+
+
+def _grown_and_raised_flat(x, y):
+    """The review's trail: x grows by t a hop (through a type test: not extractable), y jumps to t and stays."""
+    return x + T if is_mono(x) else x, T
+
+
+@pytest.mark.parametrize("copy_of", COPIES.values(), ids=COPIES)
+def test_a_copy_s_sampled_reach_leaves_the_original_to_state_its_own_sample(monkeypatch, copy_of):
+    """As above for hops read sampled (`_type_tested`): the original's reach states `CYCLE_PERSISTS` too (7a4ea21:
+    dropped)."""
+    d = _hopping_head(monkeypatch, _type_tested)
+    twin = copy_of(d)
+    assert CYCLE_PERSISTS in twin.reach_stated("width") and d.memo.reach == {}
+    assert CYCLE_PERSISTS in d.reach_stated("width")
+
+
+def test_a_sampled_reading_marks_a_settled_row_s_reach_sampled_too(monkeypatch):
+    """Sampled hops (`_grown_and_raised_flat`) grow the head's change, a cycle's reach; W1's change settles one slope
+    above its base: not a cycle, but read off the same trail, so its reach is sampled too, on `CYCLE_PERSISTS`."""
+    d, reached = _hopped_head(monkeypatch, _grown_and_raised_flat)
+    assert any(r.cycle and r.sampled for r in reached["delta", "head"])
+    assert reached["delta", "W1"] and all(r.sampled and not r.cycle for r in reached["delta", "W1"])
+    assert CYCLE_PERSISTS in d.reach_stated("width")
 
 
 def test_periodic_rates_read_growth_per_period():
     """`solve._periodic_rates`: a growing row reads its base slope plus its growth per hop (over its period) and is
-    returned in the growing set, a settled row its last slope."""
+    returned in the growing set, a settled row its slope where it is one at every hop of the period (else no
+    reading)."""
     base = {"a": 5, "b": 7}
     rising = [{"a": n, "b": 3} for n in range(14)]
-    assert solve._periodic_rates(rising, base) == ({"a": 6, "b": 3}, {"a"})
+    assert solve._periodic_rates(rising, base) == solve._Hops({"a": 6, "b": 3}, {"a"})
     stepped = [{"a": 2 * (n // 2), "b": 3} for n in range(14)]
-    assert solve._periodic_rates(stepped, base) == ({"a": 6, "b": 3}, {"a"})
-    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == ({"a": 4, "b": 3}, set())
+    assert solve._periodic_rates(stepped, base) == solve._Hops({"a": 6, "b": 3}, {"a"})
+    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == solve._Hops({"a": 4, "b": 3}, set())
+    alternating = [{"a": 2 * (n // 2), "b": n % 2} for n in range(14)]
+    assert solve._periodic_rates(alternating, base) == solve._Hops(None, set(), (
+        "row b does not rise over a period but its slope differs between the period's hops: 0, 1"))
 
 
 def test_periodic_rates_find_no_period_for_irregular_rows():
@@ -491,9 +907,9 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     flipping[-2] = {"a": None}
     assert solve._periodic_rates(flipping, {"a": 0}) is None
     no_base = solve._periodic_rates([{"a": n} for n in range(14)], {"a": None})
-    assert no_base == ({"a": 13}, {"a"})
+    assert no_base == solve._Hops({"a": 13}, {"a"})
     target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
-    reached = reach(target, None, None, no_base[0]["a"], None)
+    reached = reach(target, None, None, no_base.rates["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
 
 

@@ -1,5 +1,5 @@
-/- Convergence of `evaluate`'s stream loop (`Rules/Sweep.lean`: at most `MAX_STREAM_ITERATIONS` = 20 sweeps; solve
-   reports the non-converged case as "residual stream change grows without bound over depth").
+/- Convergence of `evaluate`'s stream loop (`Rules/Sweep.lean`: at most `MAX_STREAM_ITERATIONS` = 20 sweeps by default;
+   solve's count bounds no solved result: sweeps that do not settle go to its exact solve, `fixpoint`).
 
    * The exact condition (`evaluateStreams_converges_iff`): the loop reports convergence iff the iterates of the sweep
      (`iterFrom`: the streams after m sweeps) reach a fixed point within the fuel, i.e. some iterate m < fuel exists
@@ -110,8 +110,8 @@ theorem evaluateStreams_converges_iff : ∀ (F : Nat) (S : Streams) (k0 : Nat),
               obtain ⟨T, vals, hT, hfix⟩ := rest
               exact ⟨m, by omega, T, vals, by rw [← hstep]; exact hT, hfix⟩
 
-/-- **A larger cap gives the same converged result**: the loop's cap (solve's `MAX_STREAM_ITERATIONS`, a parameter
-    here: `Rules.MAX_STREAM_ITERATIONS` = 20 is only the model's default) matters only for runs that have not
+/-- **A larger cap gives the same converged result**: the loop's cap (a parameter: `Rules.MAX_STREAM_ITERATIONS` = 20
+    is only the model's default, and solve has none) matters only for runs that have not
     converged; a run converged within F sweeps gives the same values, streams and count with any F' ≥ F. -/
 theorem evaluateStreams_fuel_mono : ∀ (F F' : Nat) (S : Streams) (k0 : Nat) (vals : List ChangeVal) (S' : Streams)
     (k : Nat), evaluateStreams strict ops env F S k0 = some (vals, S', true, k) → F ≤ F' →
