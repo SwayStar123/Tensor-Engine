@@ -276,4 +276,79 @@ def moeAdamHist (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
 
 end Moe
 
+/-! ### Objects of the claims (`tensor_engine/claims/topk_limit.py`) -/
+
+/-- Every selected key beats every unselected one by at least `δ`. -/
+def Margin (k : ℕ) (κ : Fin N → ℝ) (δ : ℝ) : Prop :=
+  ∀ e ∈ Ops.routeSel κ k none, ∀ f ∉ Ops.routeSel κ k none, δ ≤ κ e - κ f
+
+/-- The lexicographic limit history of coarse keys `a` and a fine field `x`. -/
+def lexHist (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
+    (x : Hist T B N × Fin T × Fin B × Fin N → ℝ) : Hist T B N :=
+  histRec fun A t b => lexSel k (a A t b) fun e => x (A, t, b, e)
+
+/-- Every decision of the lexicographic limit history has a strict lexicographic cutoff. -/
+def LexStrictHist (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
+    (x : Hist T B N × Fin T × Fin B × Fin N → ℝ) : Prop :=
+  ∀ t b, LexStrictTop k (lexHist k a x t b) (a (prefixH (lexHist k a x) t) t b)
+    fun e => x (prefixH (lexHist k a x) t, t, b, e)
+
+/-- Regularity of the layer's maps: a Lipschitz activation (SiLU, tanh, softplus) whose derivative `dact` is
+    bounded and Lipschitz; Lipschitz, strictly increasing, positive scores (sqrt-softplus, sigmoid) whose derivative
+    `dφ` is bounded and Lipschitz. The derivative links make the steps of `Defs` torch's gradient steps. -/
+structure MoeReg (act dact φ dφ : ℝ → ℝ) : Prop where
+  act_deriv : ∀ z, HasDerivAt act (dact z) z
+  φ_deriv : ∀ z, HasDerivAt φ (dφ z) z
+  act_lip : ∃ L, LipschitzWith L act
+  dact_lip : ∃ L, LipschitzWith L dact
+  dact_bdd : ∃ C, ∀ z, |dact z| ≤ C
+  φ_lip : ∃ L, LipschitzWith L φ
+  φ_mono : StrictMono φ
+  φ_pos : ∀ z, 0 < φ z
+  dφ_lip : ∃ L, LipschitzWith L dφ
+  dφ_bdd : ∃ C, ∀ z, |dφ z| ≤ C
+
+/-- The stream kernel `E act(⟨ζ, x_b⟩) act(⟨ζ, x_b'⟩)`, `ζ ~ N(0, I_2)`. -/
+def streamKer (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B) : ℝ :=
+  ∫ ζ, act (∑ l, ζ l * xs b l) * act (∑ l, ζ l * xs b' l) ∂Programs.stdPi 2
+
+/-- A member's output kernel `E act(Y_b) act(Y_b')`, `Y = R ξ` with stream kernel `R Rᵀ`. -/
+def memberKer (act : ℝ → ℝ) (R : Fin B → Fin B → ℝ) (b b' : Fin B) : ℝ :=
+  ∫ ξ, act (∑ l, R b l * ξ l) * act (∑ l, R b' l * ξ l) ∂Programs.stdPi B
+
+/-- The routed output's Gram at tokens `b, b'` for router field `G`, logit scale `c0` and member kernel `V`:
+    `V b b' Σ_{e ∈ S_b ∩ S_b'} w_be w_b'e`, `S_b` the top-k of `G · b`, `w_be = φ(c0 G_eb) / Σ_{S_b} φ(c0 G b)`. -/
+def routedGram (φ : ℝ → ℝ) (k : ℕ) (c0 : ℝ) (V : Fin B → Fin B → ℝ) (G : Fin N → Fin B → ℝ) (b b' : Fin B) : ℝ :=
+  let S := fun b => Ops.routeSel (fun e => G e b) k none
+  let w := fun b e => φ (c0 * G e b) / ∑ e' ∈ S b, φ (c0 * G e' b)
+  V b b' * ∑ e ∈ S b ∩ S b', w b e * w b' e
+
+/-- The executed routed output at token `b`. -/
+def execY (act φ : ℝ → ℝ) (k : ℕ) (cR : ℝ) {n : ℕ} (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ :=
+  moeRouteExec act φ k cR none θ x
+
+/-- The frozen-history logits of the SGD run at decision `(A, t, b, e)`. -/
+def frozenLogit (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) {n : ℕ}
+    (θ : MoeW N n) (i : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N) : ℝ :=
+  moeLogit act (1 / (n : ℝ)) (moeSgdFrozen act dact φ dφ (1 / (n : ℝ)) η dl xs i.1 θ i.2.1) (xs i.2.2.1) i.2.2.2
+
+/-- The n^-1/2 fluctuation field of the frozen-history logits about coarse limits `a`. -/
+def fluctField (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ) (n : ℕ) (θ : MoeW N n) :
+    Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ :=
+  fun i => Real.sqrt n * (frozenLogit act dact φ dφ η dl xs θ i - a i.1 i.2.1 i.2.2.1 i.2.2.2)
+
+/-- **Open: the fluctuation CLT of the router at the release routers' scaling** (target c). For some coarse keys
+    `a`, the frozen-history logits' fluctuation field converges in law to `ν` (so the logits converge to `a`), and `ν`
+    almost surely has a strict lexicographic cutoff at every decision of its lexicographic history. At `T = 0` and
+    `T = 1` it holds when every token's stream kernel is positive (`moe_topk_sgd_two_scale`, `moe_router_step1`;
+    `a = 0`, `ν` Gaussian per frozen history). Open for `T ≥ 2`: it needs a fluctuation CLT for trained Tensor-Program quantities, and the strict cutoff can fail at
+    exceptional rates (p34 Counterexample 3: a d^-1 scale is then needed). -/
+def MoeFluctuationCLT (act dact φ dφ : ℝ → ℝ) (k : ℕ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) :
+    Prop :=
+  ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (ν : Measure (Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ)),
+    IsProbabilityMeasure ν ∧ InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ η dl xs a) ν ∧
+    ν {x | ¬ LexStrictHist k a x} = 0
+
 end TensorEngine.TopKLimit

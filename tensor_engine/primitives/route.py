@@ -305,7 +305,7 @@ UNCORRELATED_MEMBERS = Stated(
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
     "weights, or outputs correlated with their scores (in training), add more coherently",
-    consequence=("route_forward", "route_flip"))
+    consequence=("route_forward", "route_flip"), special_cases=("moe_topk_init",))
 
 UNCORRELATED_OWN_CHANGES = Stated(
     "uncorrelated members' own changes",
