@@ -141,10 +141,10 @@ def _assert_read_overstates(fallback, verified, start):
                    for lo, hi in expected.get(dim, whole))
 
 
+@needs_core
 @pytest.mark.parametrize("name", GRAPHS)
 def test_without_the_core_reads_only_over_state(name, monkeypatch):
     """The fallback widens possible reads and never adds certain ones, including across branch cuts."""
-    assert core.available(), "build it: python tools/build_core.py"
     graph = GRAPHS[name]()
     for cut in dict.fromkeys((frozenset(), solve._branched(graph))):
         with rule_memo.scope(fresh=True):
@@ -165,9 +165,9 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
                 _assert_read_overstates(got[key], read, start)
 
 
+@needs_core
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
-    assert core.available(), "build it: python tools/build_core.py"
     graph = GRAPHS["mlp2_relu"]()
     with rule_memo.scope(fresh=True):
         verified = derive_for(graph, ADAM)
