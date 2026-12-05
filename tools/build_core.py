@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,17 +75,16 @@ def build(out: Path = OUT) -> Path:
     sources = [Path(line) for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
     prefix = Path(_run("lean", "--print-prefix"))
     rt = runtime()
-    objects = out / "obj"
-    objects.mkdir(parents=True, exist_ok=True)
-    built = []
-    for name, src in zip([*MODULES, "shim"], [*sources, SHIM]):
-        obj = objects / f"{name}.o"
-        exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
-        _run("leanc", "-c", "-O3", "-DNDEBUG", *exported, "-fPIC", src, "-o", obj)
-        built.append(obj)
+    out.mkdir(parents=True, exist_ok=True)
     target = out / library_name()
-    _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_link_flags(prefix, rt))
-    shutil.rmtree(objects)
+    with tempfile.TemporaryDirectory() as objects:
+        built = []
+        for name, src in zip([*MODULES, "shim"], [*sources, SHIM]):
+            obj = Path(objects) / f"{name}.o"
+            exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
+            _run("leanc", "-c", "-O3", "-DNDEBUG", *exported, "-fPIC", src, "-o", obj)
+            built.append(obj)
+        _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_link_flags(prefix, rt))
     return target
 
 
