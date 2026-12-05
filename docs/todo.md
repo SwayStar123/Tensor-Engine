@@ -317,7 +317,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the slope (`joint_router` along the width, findings 2026-11-28: a listed miss since its change row is two-sided).
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of every row its rule reads
     (`solve._premises_by_rule`: `rests_on`'s closure at the training gradient scale, over the charged readings and each
-    op's undischarged readings at both gradient scales on all its rows, a parameter's own gradient reading included).
+    op's undischarged readings at the derivation's gradient scale on all its rows, own gradient readings included).
     Over-inclusive, never omitting one of those: a row read need not move an exponent (a route's premises reach a
     shared expert). `upstream_stated` premises (two-scale selection) go by their own reach, outside the closure. The
     exact export is per-row premise provenance, the infrastructure of #551's tagged rows (its narrowing, todo there).

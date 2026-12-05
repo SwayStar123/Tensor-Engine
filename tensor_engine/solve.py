@@ -2686,17 +2686,16 @@ def _premises_by_rule(d: Derivation, structure: InitStructure) -> dict[str, tupl
     """Per trainable parameter, the premises under the rows its rule reads, the forward and change rows its uses feed
     and its gradient row (`rests_on` at the training gradient scale, a superset of the init one's reads): the charged
     entries' readings (`InitStructure.charged`), and each op's readings its certificates leave undischarged at the use
-    (`measurable.stated`, its parameter's own gradient reading included: upstream rules read its change row), at
-    both gradient scales, on all its rows. Over-inclusive: a row read need not move an exponent (exact: per-row
+    (`measurable.stated` at the derivation's gradient scale, its parameter's own gradient reading included: upstream
+    rules read its change row), on all its rows. Over-inclusive: a row read need not move an exponent (exact: per-row
     premise provenance, todo O32). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     facts, own = measurable.analyse(d.graph), {}
     for reading, charging in structure.charged().items():
         for key, op in charging:
             for row in _entry_rows(d, key, op):
                 own[row] = _union(own.get(row, ()), (reading,))
-    scales = [replace(d.assumptions, gradient_scale=scale) for scale in GradientScale]
     for op in d.graph.ops:
-        if stated := _union(*(measurable.stated(op, facts, assumptions) for assumptions in scales)):
+        if stated := measurable.stated(op, facts, d.assumptions):
             rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs]
             for row in rows + ([] if op.param is None else [("param", op.param.name)]):
                 own[row] = _union(own.get(row, ()), stated)
