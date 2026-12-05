@@ -3675,7 +3675,6 @@ tests/frontend_cases_split.py
 tests/frontend_cases_stacks.py
 tests/frontend_cases_undet.py
 tests/frontier_replicas_shared.py
-tests/full_tier.json
 tests/fuzz_recipe_probe_miss.json
 tests/fuzz_recipe_tanh_block.json
 tests/fuzz_understate_helpers.py
