@@ -3374,6 +3374,79 @@ private theorem positions_ready_dispatch {C : Cmp Id} {mp : Map} {out : Flat} {e
     case part i =>
       simpa [positions, he, hf, hd, hu, pure, beq_iff_eq] using hpart i (hr)
 
+private theorem span_eq_true (hEq : ∀ a b : CExpr, (a == b) = true → a = b)
+    {a b : Span} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> simp only [BEq.beq, instBEqSpan.beq, Bool.false_eq_true] at h
+  · rfl
+  · rfl
+  · congr 1
+    exact hEq _ _ h
+
+private theorem matchingSpans_sound {ev : Bool} {fl : Floors} {sh : Shape} {ins : List Input}
+    {outSpan : Span} {ns : List Nat} {nOut : Nat} {R : Nat → Nat → Prop}
+    (hEq : ∀ a b : CExpr, (a == b) = true → a = b)
+    (hF : AtLeast fl sh.ρ) (hx : Extents sh ins outSpan ns nOut)
+    {j : Nat} (hj : j < ins.length) :
+    let x := ins[j]
+    let n := ns[j]'(by rw [hx.length]; exact hj)
+    let alone := (ins.filter (·.span != .free)).length == 1
+    (x.span == .free) = false → (x.map.rel = .identity ∨ x.map.rel = .pfx) →
+      x.map.rel.Pos ns n nOut R → matchingSpans (floorCmp ev fl) x.span outSpan alone = true →
+      n = nOut := by
+  dsimp only
+  intro hf hr hR hm
+  by_cases ha : ((ins.filter (·.span != .free)).length == 1) = true
+  · apply hx.alone (beq_iff_eq.mp ha) j hj _ hr
+    intro he
+    rw [he] at hf
+    contradiction
+  · by_cases hnone : (ins[j].span == .none) = true
+    · simp [matchingSpans, ha, hnone] at hm
+    · by_cases he : (ins[j].span == outSpan) = true
+      · have hspan := span_eq_true hEq he
+        have hn := (hx.span j hj).1
+        rw [hspan] at hn
+        cases outSpan with
+        | free =>
+          change ns[j]'_ = 1 at hn
+          exact hn.trans hx.out.1.symm
+        | none =>
+          have hn' : (ins[j].span == .none) = true := by rw [hspan]; rfl
+          exact (hnone hn').elim
+        | expr e =>
+          have hOut : (nOut : Int) = sh.E e := hx.out.1
+          change (ns[j]'_ : Int) = sh.E e at hn
+          omega
+      · have hcomp : (floorCmp ev fl).atLeast ins[j].span.bound 2 = true := by
+          simpa [matchingSpans, ha, hnone, he] using hm
+        have hb := span_cmp hF (hx.span j hj).1 (hx.span j hj).2 hcomp
+        rcases hr with h | h <;> rw [h] at hR
+        all_goals
+          rcases hR with ⟨hl,_⟩ | bcast
+          · exact hl
+          · have := bcast.1
+            omega
+
+private theorem floor_input_cmp {ev : Bool} {fl : Floors} {sh : Shape} {ins : List Input}
+    {outSpan : Span} {ns : List Nat} {nOut : Nat}
+    (hF : AtLeast fl sh.ρ) (hx : Extents sh ins outSpan ns nOut) {j : Nat} (hj : j < ins.length) :
+    ∀ c, (floorCmp ev fl).atLeast (ins[j].floor.getD (.const 1)) c = true →
+      c ≤ (ns[j]'(by rw [hx.length]; exact hj) : Int) := by
+  intro c hc
+  have hh := hx.floor j hj
+  cases hf : ins[j].floor with
+  | none =>
+    have hs : ins[j].span = .free := by simpa [Floored,hf] using hh
+    have hn := (hx.span j hj).1
+    rw [hs] at hn
+    have h := floorCmp_atLeast hc hF
+    have hh : c ≤ 1 := by simpa [hf,lower,bound,CExpr.inClass,CExpr.valueWith] using h
+    change ns[j]'_ = 1 at hn
+    omega
+  | some l =>
+    have hBound : (lower l).valueWith sh.ρ ≤ (ns[j]'(by rw [hx.length]; exact hj) : Int) := by simpa [Floored,hf] using hh
+    exact (floorCmp_atLeast (by simpa only [hf,Option.getD_some] using hc) hF).trans hBound
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
