@@ -307,6 +307,8 @@ class ParamResult:
     # the gradient its damping eps is sized at (None: its own): its run's smallest reading (`size_eps`), else the
     # smallest row slice's (`parts.row_block_steps`)
     eps_gradient: Mono | Envelope | None = None
+    # the states its eps reads with no attained or lower reading (`size_eps`, `EPS_UPPER_READING`)
+    eps_short: tuple[EpsState, ...] = ()
     # where some read of it is not placed (`unproven_edges`), its gradient through the placed ones alone: a lower
     # bound its eps reads (None: none placed)
     unproven: bool = False
@@ -3524,6 +3526,15 @@ def merged_counts(graph: Graph) -> dict[str, list[Mono]]:
     return found
 
 
+class EpsState(NamedTuple):
+    """The state an eps reading reads (`EpsReading`'s fields of that name)."""
+    scale: str | None
+    step: int | None
+    bracket: str | None
+    slice: str | None
+    earliest: bool
+
+
 class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
@@ -3541,9 +3552,8 @@ class EpsReading(NamedTuple):
     bound: Bounds = Bounds.EXACT
 
     @property
-    def state(self) -> tuple:
-        """The state it reads: every field but its gradient, kind and open mean."""
-        return self.scale, self.step, self.bracket, self.slice, self.earliest
+    def state(self) -> EpsState:
+        return EpsState(self.scale, self.step, self.bracket, self.slice, self.earliest)
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3695,7 +3705,8 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
-            if unmet(_reading_kinds(found[name]), SIZING, f"{name}'s eps") is not None:
+            if short := unmet(_reading_kinds(found[name]), SIZING):
+                d.params[name].eps_short = tuple(short)
                 _state_eps(d, [name], EPS_UPPER_READING)
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
@@ -3724,9 +3735,9 @@ def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
         return error
 
 
-def _reading_kinds(readings: Iterable[EpsReading]) -> dict[tuple, list[Bounds]]:
+def _reading_kinds(readings: Iterable[EpsReading]) -> dict[EpsState, list[Bounds]]:
     """By state (`EpsReading.state`), the kinds of its readings with a gradient."""
-    found: dict[tuple, list[Bounds]] = {}
+    found: dict[EpsState, list[Bounds]] = {}
     for reading in readings:
         if reading.gradient is not None:
             found.setdefault(reading.state, []).append(reading.bound)
@@ -3750,7 +3761,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     if d.eps_sized == optimizer:
         return d
     out = copy.copy(d)
-    out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
+    out.params = {name: replace(r, eps_gradient=None, eps_short=()) for name, r in d.params.items()}
     out.param_stated = {name: tuple(s for s in items if s not in (EPS_DAMPED_ONSET, EPS_UPPER_READING))
                         for name, items in d.param_stated.items()}
     _size_all_eps(out, optimizer)

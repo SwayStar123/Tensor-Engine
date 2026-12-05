@@ -26,7 +26,7 @@ from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.solve import derive_for, eps_sized_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
-from tensor_engine.validate import _unrefused, module_conformance
+from tensor_engine.validate import _unrefused, eps_short_read, module_conformance
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.deepseek import STREAMS, Collapse, Sublayer
@@ -276,11 +276,13 @@ def test_eps_sized_on_upper_only_readings_is_stated(fused_mhc):
     reading (`bound_types.SIZING`). The mixing-only parameters' readings are all upper bounds, and so are the fused
     projection's mixing slice's, though its whole gradient is attained (so `one-sided gradient coefficients` misses
     it): both state `EPS_UPPER_READING`; a parameter no unattained backward cut reaches (`Derivation.unattained_cuts`)
-    does not. Sizing them again for Adam from an SGD derivation (`eps_sized_for`) states the same."""
+    does not. The projection's short states include the init scale, so a conformance run's damped row of it is open
+    (`validate.eps_short_read`). Sizing them again for Adam from an SGD derivation (`eps_sized_for`) states the same."""
     d = derive_for(fused_mhc, ADAM)
     stated = {name for name, s in d.param_stated.items() if EPS_UPPER_READING in s}
     (fused,) = mhc_projections(d.graph)
     assert fused not in upper_gradients(d)
+    assert eps_short_read(d.params[fused], "init", 1)
     ops = {op.output.name: op for op in d.graph.ops}
     reached = upstream_params([ops[o].inputs[i] for o, i in d.unattained_cuts])
     assert behind_sinkhorns(d.graph) | {fused} <= stated <= reached < set(d.params)

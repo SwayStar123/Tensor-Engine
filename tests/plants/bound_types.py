@@ -1,10 +1,11 @@
-"""Planted faults of the bound types' guards (`bound_types`, `desiderata`), eps sizing's need of its readings' kinds,
-the attainment reader's upper-only reading and slot parse, the certificates' column constants, and the consumer-sum
-witness."""
+"""Planted faults of the bound types' guards (`bound_types`, `desiderata`), eps sizing's need of its readings' kinds
+and a run's reading of the states short of it, the attainment reader's upper-only reading and slot parse, the
+certificates' column constants, and the consumer-sum witness."""
 from __future__ import annotations
 
 import sys
 from functools import cache
+from types import SimpleNamespace
 
 from tensor_engine import ADAM, Assumptions, derive_for
 from tensor_engine.bound_types import SIZING, Divisors, Lowered, lower, unmet
@@ -17,6 +18,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
 from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
 from tensor_engine.onset import zero_at_init
+from tensor_engine.solve import EpsState
+from tensor_engine.validate import eps_short_read
 from tests.plants import Plant, guards
 
 WIDTH = Affine(Mono.of(width=1))
@@ -64,14 +67,25 @@ def _witnessed(graph, scale: str):
 
 # eps's readings by state (`solve.EpsReading.state`): an init reading only bounded above, a training one attained
 UPPER_INIT = {("init",): [Bounds.UPPER], ("training",): [Bounds.EXACT]}
+# a parameter whose eps reads no attained or lower reading at the training scale and at onset step 2
+SHORT = SimpleNamespace(eps_short=(EpsState("training", None, None, None, False),
+                                   EpsState(None, 2, "aligned", None, False)))
+
+
+def _short(fault, clean) -> Plant:
+    return Plant(fault, clean, fired=bool, silent=lambda found: found == [])
+
 
 PLANTS = {
     # eps sized where some state is read by upper bounds alone; a lower reading of that state (placed reads) sizes it
     "tensor_engine.bound_types:unmet": (
-        Plant(lambda: unmet(UPPER_INIT, SIZING, "eps"),
-              lambda: unmet({**UPPER_INIT, ("init",): [Bounds.UPPER, Bounds.LOWER]}, SIZING, "eps")),
-        Plant(lambda: unmet({("init",): [Bounds.UPPER]}, SIZING, "eps"),
-              lambda: unmet({("init",): [Bounds.EXACT]}, SIZING, "eps"))),
+        _short(lambda: unmet(UPPER_INIT, SIZING),
+               lambda: unmet({**UPPER_INIT, ("init",): [Bounds.UPPER, Bounds.LOWER]}, SIZING)),
+        _short(lambda: unmet({("init",): [Bounds.UPPER]}, SIZING), lambda: unmet({("init",): [Bounds.EXACT]}, SIZING))),
+    # a run reads a short state at its gradient scale or an onset step it takes; an init run of one step reads neither
+    "tensor_engine.validate:eps_short_read": (
+        _short(lambda: eps_short_read(SHORT, "training", 1), lambda: eps_short_read(SHORT, "init", 1)),
+        _short(lambda: eps_short_read(SHORT, "init", 2), lambda: eps_short_read(SHORT, "init", 1))),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

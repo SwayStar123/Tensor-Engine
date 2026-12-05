@@ -330,11 +330,6 @@ def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
     return tuple(counts)
 
 
-def unmet(states: Mapping[object, Collection[Bounds]], need: frozenset[Bounds], use: str) -> str | None:
-    """Why ``use``'s readings fall short of its ``need``: the states (key -> the kinds of its readings, `Bounds`) none
-    of whose readings ``need`` admits; None where each has one."""
-    short = [state for state, kinds in states.items() if not need & set(kinds)]
-    if not short:
-        return None
-    return (f"{use}: no {' or '.join(sorted(k.value for k in need))} reading at {', '.join(map(str, short))} (only "
-            f"{' or '.join(sorted({k.value for state in short for k in states[state]}))})")
+def unmet(states: Mapping[object, Collection[Bounds]], need: frozenset[Bounds]) -> list:
+    """The states (key -> the kinds of its readings, `Bounds`) none of whose readings ``need`` admits."""
+    return [state for state, kinds in states.items() if not need & set(kinds)]

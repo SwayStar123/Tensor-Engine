@@ -6,15 +6,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-05 — eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries
 
 eps is sized at the smallest gradient reading of its run (`solve.size_eps`); that needs, at each state read (scale,
-layer, row slice, onset step), a reading the gradient never falls below. Readings carried no bound kind, so a state
-read only by upper bounds sized eps silently: the shape of DeepSeek-V4.1's mHC eps error (#587). `EpsReading.bound` now
-types each reading (`_reading_bound`; onset steps by `_attained_by_order` at that step, `onset.Orders.weak`) and
-`bound_types.unmet(.., SIZING, ..)` states `EPS_UPPER_READING` where a state has none. Newly covered beyond `one-sided
-gradient coefficients` (which reads only a parameter's own gradient): the fused mHC projection `hc.fn.weight` (its whole
-gradient attained, its mixing slices upper-only; 4 on DeepSeek-V4.1), and zero-init AttnRes depth-read queries, whose
-init gradient rests on the unattained `propagation_split` (9 on Kimi K3: `layers.*.q_mixer`, `q_moe`, `q_out`; the
-grid's attnres `read_*`). Dense Llama: none. No exponent or verdict changed. Open: an earliest layer's reading takes
-its representative layer's type.
+layer, row slice, onset step), a reading the gradient never falls below. Readings carried no bound kind, so a state read
+only by upper bounds sized eps silently: the shape of DeepSeek-V4.1's mHC eps error (#587). `EpsReading.bound` now types
+each reading (`_reading_bound`; onset steps by `_attained_by_order` at that step, `onset.Orders.weak`) and
+`bound_types.unmet(.., SIZING)` states `EPS_UPPER_READING` where a state has none (`ParamResult.eps_short`); validate
+leaves a damped or eps row open only where the run reads such a state (`validate.eps_short_read`). Newly covered beyond
+`one-sided gradient coefficients` (which reads only a parameter's own gradient): the fused mHC projection `hc.fn.weight`
+(its whole gradient attained, its mixing slices upper-only; 4 on DeepSeek-V4.1), and zero-init AttnRes depth-read
+queries, whose init gradient rests on the unattained `propagation_split` (9 on Kimi K3: `layers.*.q_mixer`, `q_moe`,
+`q_out`; the grid's attnres `read_*`). Dense Llama: none. No exponent or verdict changed. Open: an earliest layer's
+reading takes its representative layer's type.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
