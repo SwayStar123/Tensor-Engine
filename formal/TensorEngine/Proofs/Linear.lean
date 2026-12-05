@@ -10,6 +10,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttnCalc2.Grown
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.FixedCount
 import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.LinearRows
 
@@ -287,6 +288,17 @@ theorem linear_backward_aligned_identity_holds : linear_backward_aligned_identit
     rw [show (∑ i, g i * (c * g i * x j)) = ∑ i, g i * ((c * g i) * x j) from rfl, key (fun i => c * g i)]
     rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
     exact Finset.sum_congr rfl fun i _ => by ring
+
+theorem linear_backward_aligned_fixed_count_holds : linear_backward_aligned_fixed_count := by
+  intro Ω _ _ m n k C c₁ c₂ a g x j hint
+  have h (ω : Ω) :
+      linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j =
+        (k * x j) * ∑ i, a i ω * g i ω := by
+    rw [mul_assoc]
+    exact (linear_backward_aligned_identity_holds m n k (fun i => a i ω) (fun i => g i ω) x 0 j).1
+  simpa only [h, mul_pow, integral_const_mul] using
+    fixedCount_moment_bounds a g (k ^ 2 * x j ^ 2) C c₁ c₂
+      (mul_nonneg (sq_nonneg k) (sq_nonneg (x j))) hint
 
 /-! ### One-hot inputs: a column lookup -/
 

@@ -584,6 +584,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Ops.causalSoftmaxRow_eq", "Ops.causalSoftmax
                                    "attend_mean_plus_noise_independent", "contract_init_forward_independent",
                                    "contract_backward_keys_independent", "contract_backward_queries_independent",
                                    "attend_backward_values_independent", "attend_backward_probs_independent",
+                                   "contract_backward_keys_fixed_count_independent",
+                                   "contract_backward_queries_fixed_count_independent",
                                    # the unconditional contract statement (rows reading independent inputs), the RoPE
                                    # bridge and the Gaussian-projection instantiations of the conditional claim
                                    "contract_init_forward_unconditional", "rope_isotropy", "rope_trace",
