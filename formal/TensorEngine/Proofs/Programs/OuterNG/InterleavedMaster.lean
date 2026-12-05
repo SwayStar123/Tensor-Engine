@@ -1,6 +1,5 @@
 /- TP4b Thm 2.6.10 [TP4b:1219-1239] for programs in Def 2.6.1's syntax: `compile_exec` carries the scalar history
    conclusions of `Feedback.lean` to the interleaved program. -/
-import TensorEngine.Proofs.Programs.OuterAS.Copy
 import TensorEngine.Proofs.Programs.OuterNG.Feedback
 import TensorEngine.Proofs.Programs.OuterNG.Interleaved
 
