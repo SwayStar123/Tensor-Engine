@@ -477,12 +477,12 @@ def _limit(expr):
         return 0 if constant == 0 else constant * _limit(next(arg for arg in args if _leaves(arg)))
     if kind == "floordiv":
         source = _limit(args[0])
-        return source if source == math.inf else source // _value(args[1], 1)
+        return source if math.isinf(source) else source // _value(args[1], 1)
     start, stop, step = args[1:]        # a slice: unbounded with no fixed end, else constant once its source covers it
     source = _limit(args[0])
-    if source == math.inf and (stop is None or stop < 0) and (start is None or start >= 0):
+    if math.isinf(source) and (stop is None or stop < 0) and (start is None or start >= 0):
         return math.inf
-    covered = 1 + max(abs(b) for b in (start, stop) if b is not None) if source == math.inf else source
+    covered = 1 + max(abs(b) for b in (start, stop) if b is not None) if math.isinf(source) else source
     return len(range(covered)[slice(start, stop, step)])
 
 
@@ -826,7 +826,7 @@ def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
     edge: ``may``, features and blocks at every length (floor 1), ``must``, ``missing`` and ``some`` at every length
     from `certified_from`'s on."""
-    possible, (certain, _) = _reads_at(graph, cut, 1), _eventually(graph, cut)
+    possible, certain = _reads_at(graph, cut, 1), _eventually(graph, cut)[0]
     return tuple({key: replace(certain[i][key], may=read.may, features=read.features, blocks=read.blocks)
                   for key, read in found.items()} for i, found in enumerate(possible))
 
