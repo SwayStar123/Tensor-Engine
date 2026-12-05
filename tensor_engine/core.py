@@ -104,7 +104,10 @@ def _answer(op: str, x: Scale, y: Scale) -> str:
 
 def le(x: Scale, y: Scale) -> bool:
     """``x`` at most ``y`` on every ray (`Proofs/Core/Scale.lean`: `le_true`, `le_false`)."""
-    return _answer("le", x, y) == "true"
+    answer = _answer("le", x, y)
+    if answer not in ("true", "false"):
+        raise CoreError(f"le {x}, {y}: the reply {answer!r}")
+    return answer == "true"
 
 
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
@@ -141,17 +144,14 @@ def replay(log: Path) -> int:
     between the two, return their count."""
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
-        text, logged = line.split("	")
+        text, logged = line.split("\t")
         op, x, y = _parse_request(text)
         now = request(text) if available() else logged
         status, _, answer = now.partition(" ")
         expected = _EXPONENTS[op](x, y)
         if now != logged or status != "ok" or _MEANING[op](answer) != expected:
             differences += 1
-            print(f"{text}
-  logged: {logged}
-  core:   {now}
-  exponents: {expected}")
+            print(f"{text}\n  logged: {logged}\n  core:   {now}\n  exponents: {expected}")
     return differences
 
 
