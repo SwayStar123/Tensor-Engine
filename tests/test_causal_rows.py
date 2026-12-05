@@ -1231,7 +1231,7 @@ def test_a_zero_rate_ray_respects_a_failed_certificate():
         derive(traced.graph)
 
 
-@pytest.mark.parametrize("form", ["sdpa", "mha"])
+@pytest.mark.parametrize("form", ["sdpa", "masked_fill"])
 def test_the_mask_snapshots_are_released_once_certified(form):
     """A trace keeps no call-time copy of a mask on the probe graphs it retains: a shared mask copied at every
     attention node would otherwise stay held for the trace's lifetime."""
