@@ -83,7 +83,7 @@ def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
     assert HYPER_DEPTH_SUM_COHERENT.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d + c + b - s]
-    assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
+    assert HYPER_STREAM_DEVIATION.exponent(change=c, mean=b) == [c + b]
     assert SINKHORN_EXECUTED.exponent(eps=k, change=G, size=N) == [k + G, N * -1]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
@@ -216,6 +216,24 @@ def test_hyper_stream_deviation_one_step(eps):
     rate = 1 - 4 * delta - lo
     centre = delta * v.sum(-2, keepdim=True) + rate * m
     assert ((M.transpose(-1, -2) @ v - centre).abs() <= rate * R + (hi - lo) * m.abs() + 1e-12).all()
+
+
+@pytest.mark.parametrize("eps", (1e-6, 0.05))
+def test_a_mixing_change_moves_the_column_sums_by_its_own_size(eps):
+    """The fault an eps-scaled reading of the column sums' change (eps + change + mean) misses: a logit shift along one
+    column moves the executed Sinkhorn's column sums through the eps-defect alone, so the mixing change dM is itself
+    that small and its column sum is a fixed share of it, not eps times it; any change obeys the Cauchy-Schwarz bound
+    sqrt(n) |dM's column| (claims.HYPER_STREAM_DEVIATION)."""
+    n = 4
+    torch.manual_seed(19)
+    logits = torch.rand(n, n, dtype=DT) * 2
+    shift = torch.zeros(n, n, dtype=DT)
+    shift[:, 1] = 1e-3
+    for dz in (shift, torch.randn(n, n, dtype=DT) * 1e-3):
+        dm = sinkhorn(logits + dz, iters=5, eps=eps) - sinkhorn(logits, iters=5, eps=eps)
+        assert (dm.sum(-2).abs() <= n ** 0.5 * dm.norm(dim=-2) * (1 + 1e-9)).all()
+    dm = sinkhorn(logits + shift, iters=5, eps=eps) - sinkhorn(logits, iters=5, eps=eps)
+    assert dm.sum(-2).abs()[1] > 10 * eps * dm[:, 1].norm() > 0
 
 
 def test_hyper_stream_deviation_over_depth_forcing_and_leak():
@@ -371,7 +389,7 @@ def test_hyper_residual_drives_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "FIXED_SUM_ANNIHILATION", _with_terms(
         FIXED_SUM_ANNIHILATION, ((("change", F(1)), ("deviation", F(2))),)))
     patch_claim(monkeypatch, rules, "HYPER_STREAM_DEVIATION", _with_terms(
-        HYPER_STREAM_DEVIATION, ((("eps", F(3)), ("change", F(1)), ("mean", F(1))),)))
+        HYPER_STREAM_DEVIATION, ((("change", F(3)), ("mean", F(1))),)))
     assert rules.delta(exact, xs, [None, dm, None, None], None, ctx) == [dm + dev * 2 + depth]
     # the deviation along the streams: one block's write and the mixing's deviation on the deviation and the mean
     ctx.channel, ctx.deviation_axis = rules.Channel.DEVIATION, executed.inputs[0].dims[0].name
@@ -405,7 +423,6 @@ def test_lean_templates_fill(claim):
         SINKHORN_EXECUTED: {"Ops.sinkhorn", "Ops.sinkhornRows", "Ops.sinkhornCols", "Ops.sinkhornRounds",
                             "Ops.sinkhornSoftmax"},
         SINKHORN_STEP_DERIVATIVE: {"Ops.sinkhorn"},
-        HYPER_STREAM_DEVIATION: {"Ops.sinkhorn"},
         HYPER_DEPTH_BOUND: {"Ops.hyperUpdate", "Ops.sinkhorn"},
         HYPER_DEPTH_SUM_COHERENT: {"Ops.hyperUpdate"},
     }

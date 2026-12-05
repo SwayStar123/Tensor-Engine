@@ -312,13 +312,13 @@ HYPER_STREAM_DEVIATION = Claim(
              "column sums"),
     statement=("If M has entry floor delta >= 0 and column sums in [1 - eta_hi, 1 - eta_lo], the transpose action "
                "on inputs within R of a copy-constant m differs from delta sum_j v_j + (1 - n delta - eta_lo) m by "
-               "at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m| per coordinate. For any two mixers, "
-               "the change acting on a copy-constant m equals their column-sum change times m. For two executed "
-               "Sinkhorn mixers at the same eps and T >= 1, n >= 1, with 0 <= eps <= 1/2 and bounded logits "
-               "(|Z_ij|, |Z'_ij| <= H), a pointwise logit difference <= v gives a bound "
-               "eps C(H) rho(H)^(T-1) v |m| on this action, using the constants of sinkhorn_column_sensitivity. "
-               "The action is zero at eps = 0. The product's exponent reads as eps + logit change + mean."),
-    terms=((("eps", F(1)), ("change", F(1)), ("mean", F(1))),),
+               "at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m| per coordinate. For any two mixers, the "
+               "change dM = M' - M acting on a copy-constant m is exactly its column-sum change times m, at most "
+               "sqrt(n) |dM's column| |m| (Cauchy-Schwarz; attained by a logit shift along one column, which moves "
+               "an executed Sinkhorn's column sums by its eps-defect alone, so no eps factor relative to dM holds). "
+               "Exponent reading at a fixed stream count n: change + mean, read where the column sums are not "
+               "exact (eps > 0; at eps = 0 the action is zero, claims.FIXED_SUM_ANNIHILATION)."),
+    terms=((("change", F(1)), ("mean", F(1))),),
     lean_identity="""
 (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
@@ -328,18 +328,12 @@ HYPER_STREAM_DEVIATION = Claim(
       ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|) ∧
   (∀ (n d : ℕ) (M M' : Fin n → Fin n → ℝ) (m : Fin d → ℝ) (k : Fin n) (r : Fin d),
     ∑ j, (M' j k - M j k) * m r = ((∑ j, M' j k) - ∑ j, M j k) * m r) ∧
-  ∀ (n d T : ℕ) (ε H v : ℝ) (Z Z' : Fin n → Fin n → ℝ) (m : Fin d → ℝ),
-    1 ≤ n → 1 ≤ T → 0 ≤ ε → ε ≤ 1 / 2 →
-    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) → (∀ i j, |Z' i j - Z i j| ≤ v) →
-    let M := Ops.sinkhorn T ε Z
-    let M' := Ops.sinkhorn T ε Z'
-    let ρ := 1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5
-    ∀ k r, |∑ j, (M' j k - M j k) * m r|
-      ≤ ε * SinkhornSensitivity.sinkC1Bar H * ρ ^ (T - 1) * v * |m r|
+  ∀ (n d : ℕ) (M M' : Fin n → Fin n → ℝ) (m : Fin d → ℝ) (k : Fin n) (r : Fin d),
+    |∑ j, (M' j k - M j k) * m r| ≤ Real.sqrt n * Real.sqrt (∑ j, (M' j k - M j k) ^ 2) * |m r|
 """,
     lean_scaling="""
-∀ (N e c μ : ℝ), 0 < N →
-  (N ^ e * N ^ c * N ^ μ) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * c + {c0_mean} * μ)) ^ 2
+∀ (N c μ : ℝ), 0 < N →
+  (N ^ c * N ^ μ) ^ 2 = (N ^ ({c0_change} * c + {c0_mean} * μ)) ^ 2
 """,
 )
 

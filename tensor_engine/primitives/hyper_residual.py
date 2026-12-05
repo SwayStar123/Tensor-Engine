@@ -53,7 +53,8 @@ SEEN_DEVIATION = Deviation(0, AXIS, TRAINED)
 # one block's write: the change of the product of the write vector and the branch (claims.MUL_DELTA)
 WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3))
 # the mixing's change acting on the sources: sum_j dM_jk X_j = sum_j dM_jk (X_j - m) + (sum_j dM_jk) m, the sums' part
-# eps-scaled (claims.FIXED_SUM_ANNIHILATION, claims.HYPER_STREAM_DEVIATION) and absent for exact column sums
+# at the change's own scale (a column-uniform logit shift moves the sums by all of dM) and absent for exact column
+# sums (claims.FIXED_SUM_ANNIHILATION, claims.HYPER_STREAM_DEVIATION)
 SOURCES = activation_gain(STREAMS)
 
 
@@ -61,7 +62,8 @@ def mixed(deviations, means):
     """Without a mixing change nothing is read (the context's deviation included); ``sources`` is `SOURCES`, bound."""
     return If(Absent(Change(1)), NOTHING,
               Sum(Cat(present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
-                      present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), Ref("sources")))
+                      If(present_(DEFECT), present("HYPER_STREAM_DEVIATION", change=Change(1), mean=means),
+                         NOTHING)), Ref("sources")))
 
 
 # the stream's change transported by the mixing (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
