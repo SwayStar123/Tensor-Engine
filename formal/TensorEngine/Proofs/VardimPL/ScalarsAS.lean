@@ -1,29 +1,11 @@
-/- VarDim programs with random initial scalar registers, almost surely (G1 at VarDim).
-
-   Statement (`classAverage_random_scalars`). `S` a jointly pseudo-Lipschitz VarDim feedback program; its first `r`
-   moments are scalar registers, `S.setScalars c` sets them to `c ∈ ℝ^r` (constant maps, read jointly PL by every
-   later nonlinearity and moment). Widths `n_a(m) / m → ρ_a > 0`. Under ANY coupling `W_m : Ω → seeds` with law
-   `law S (n m)` at each `m`, and for registers `θ_m : Ω → ℝ^r` with `θ_m → c₀` a.s. (no measurability, any dependence
-   on the draws): for every class `cl` and every pseudo-Lipschitz test `f` of the class row (moments, history),
-   a.s. the class average of `f` for `S.setScalars (θ_m ω)` converges to its expectation under the limit of the
-   program frozen at `c₀` (`classRowModel (S.setScalars c₀)`); a.s. every moment converges to its frozen value.
-
-   Against TP2 `thm:selfParamNetsorplusMasterTheoremVarDim` [F:577-636] under `assm:netsorplusScalarLimit`
-   [F:298-301] ("each input C-var θ → θ̊ a.s. for deterministic θ̊") and TP3 `thm:PLNetsorT+MasterTheoremVarDim`
-   [A:366-379] (scalars per `setup:netsortplus` [A:31], "each c converges to a deterministic c̊"):
-   * tests are pseudo-Lipschitz, as corrected in tp2 9a#22 and tp3 9a#16; the row carries the moments, so tests are
-     jointly PL in (moments, row);
-   * no rank stability and no CDC Gaussian hypotheses beyond the repo's VarDim Gaussian seeds;
-   * the initial scalars need no measurability and may depend on the draws arbitrarily (the papers leave this open);
-   * the quantifier is `∀ f, ∀ᵐ ω` as in the papers, and `∀ᵐ ω, ∀ b` for the moments.
-
-   Proof (the step write-up's (3)–(6)): the clipped class average is within `D / K` of the original in L¹ uniformly
-   over registers (`classAverage_clip_l1`); on a grid of mesh `1/m` of the register ball, P68 (27) at order `2k`
-   concentrates the gap of the `m^δ`- and `K`-clipped averages, Markov bounds the reads at the grid points, and the
-   clipped programs' register-Lipschitz bounds interpolate; Borel–Cantelli under the coupling gives
-   `limsup sup_{‖c‖ ≤ R} |A(c) - A^K(c)| ≤ D' / K` a.s. (`clip_error_uniform`). The `K`-clipped average is Lipschitz in
-   the registers, and the average at `c₀` converges by `classAverage_complete`. -/
+/- VarDim programs with random initial scalar registers, almost surely: the claim `vardim_initial_scalars_as`
+   (`tensor_engine/claims/vardim_pl.py`) states the theorem, its scope and its differences from TP2 [F:577-636] and
+   TP3 [A:366-379]. Proof: clipping costs `D / K` in L¹ uniformly over registers (`classAverage_clip_l1`); P68 (27) on a
+   grid of the register ball, the clipped programs' register-Lipschitz bounds and Borel–Cantelli give an a.s. uniform
+   clipping error (`clip_error_uniform`); the clipped average is Lipschitz in the registers and converges at `c₀`
+   (`classAverage_complete`). -/
 import TensorEngine.Proofs.VardimPL.ScalarsClip
+import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.Programs.NoRank.ScalarTight
 
 open MeasureTheory Filter Topology Finset
@@ -542,5 +524,29 @@ theorem moment_random_scalars (P : FeedbackPLProgram S T L p) (hρ : ∀ a, 0 < 
       n m cl = _
   simp only [Fin.append_left, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
   field_simp
+
+open ProgramsModes (classRowModel) in
+/-- The headline on the RMSNorm-type witness: its registers are `μ₀, μ₁` and instruction 2 reads `μ₁`; widths `n = m`,
+    the independent coupling, and registers moved by `1 / (m + 1)` on an arbitrary, possibly non-measurable, set. -/
+theorem rmsSpec_random_scalars (c₀ : Fin 2 → ℝ) (A : Set (∀ m : ℕ, WIdx rmsSpec (fun _ => m) → ℝ))
+    {f : (Fin (3 + 3) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf) :
+    (∀ (c : Fin 2 → ℝ) μ u, (rmsSpec.setScalars c).ψ 1 μ u = c 1) ∧
+      rmsSpec.φ 2 (fun _ => 0) (fun _ => 1) ≠ rmsSpec.φ 2 (fun _ => 3) (fun _ => 1) ∧
+      ∀ᵐ ω ∂Measure.infinitePi fun m : ℕ => law rmsSpec fun _ => m, Tendsto (fun m : ℕ =>
+        (classRowModel (rmsSpec.setScalars fun b => c₀ b + A.indicator (fun _ => (1 : ℝ)) ω / (m + 1)) 3 ()
+          (fun _ => 1) fun m _ => m).average f m (ω m)) atTop
+        (𝓝 ((classRowModel (rmsSpec.setScalars c₀) 3 () (fun _ => 1) fun m _ => m).expectation f)) := by
+  refine ⟨fun c μ u => rfl, rmsSpec_reads_moment, ?_⟩
+  have hn : ∀ a : Unit, Tendsto (fun m : ℕ => (((fun m _ => m : ℕ → Unit → ℕ) m a : ℕ) : ℝ) / m) atTop (𝓝 1) :=
+    fun _ => tendsto_const_nhds.congr' ((eventually_ne_atTop 0).mono fun m hm =>
+      (div_self (Nat.cast_ne_zero.2 hm)).symm)
+  refine classAverage_random_scalars rmsSpec_feedback (fun _ => one_pos) hn c₀ _
+    (fun m (ω : ∀ m : ℕ, WIdx rmsSpec (fun _ => m) → ℝ) => ω m)
+    (fun m => measurable_pi_apply m) (fun m => Measure.infinitePi_map_eval _ m) _
+    (ae_of_all _ fun ω => tendsto_pi_nhds.2 fun b => ?_) () hf
+  have h := tendsto_const_nhds (x := c₀ b) |>.add
+    (tendsto_one_div_add_atTop_nhds_zero_nat.const_mul (A.indicator (fun _ => (1 : ℝ)) ω))
+  rw [mul_zero, add_zero] at h
+  exact h.congr fun m => by rw [mul_one_div]
 
 end TensorEngine.VardimReal

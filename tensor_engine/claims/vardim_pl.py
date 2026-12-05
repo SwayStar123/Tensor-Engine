@@ -406,14 +406,23 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "Random initial scalars at VarDim, almost surely (TP2 VarDim+ [F:577-636] under [F:298-301], TP3 "
-        "[A:366-379]): for a jointly pseudo-Lipschitz feedback program whose first r moments are scalar registers "
-        "set to c (VardimReal.Spec.setScalars), widths n_a(m)/m -> rho_a > 0, any coupling of the Gaussian seeds "
-        "and registers theta_m -> c0 a.s. with no measurability and any dependence on the draws: for every class "
-        "and PL test of the class row (moments, history), a.s. the class average under setScalars (theta_m) "
-        "converges to the expectation under the limit frozen at c0, and a.s. every moment converges to its "
-        "frozen value. Tests are PL (tp2 9a#22, tp3 9a#16); no rank hypothesis. Proof: clipping at K costs D/K in "
-        "L1 uniformly over registers; P68 (27) concentration on a grid of the register ball, the clipped "
-        "programs' register-Lipschitz bounds and Borel-Cantelli give a.s. uniform clipping error D'/K."),
+        "[A:366-379]). The papers' input C-vars are encoded as scalar registers: VardimReal.Spec.setScalars c makes "
+        "the first r moments the constants c, so register b is readable from instruction b + 1 on and the program's "
+        "own psi_b for b < r is discarded. Program: a jointly pseudo-Lipschitz feedback program "
+        "(VardimReal.FeedbackPLProgram), so phi is jointly PL in (moments, history row) and TP2's parameter-controlled "
+        "phi (e.g. z / theta) is excluded; seeds are the N(0,1) matrices only and the first input is constant, so "
+        "initial vectors and arrays are NOT covered. Widths n_a(m)/m -> rho_a > 0, no rank hypothesis. For any "
+        "coupling of the seeds and registers theta_m -> c0 almost surely, where theta may depend on the draws as the "
+        "papers' random Theta does, and (new) needs no measurability: for every class and PL test of the class row "
+        "(moments, history), as corrected in tp2 9a#22 and tp3 9a#16, the class average under setScalars (theta_m) "
+        "converges a.s. to its expectation under classRowModel (setScalars c0), and every moment converges a.s. to "
+        "Spec.alpha of setScalars c0: the real-ratio Z_VarDim recursion frozen at the limit scalars, identified with "
+        "the papers' limit by netsor_master_vardim_real_pl, cdc_master_real_ratios and cdc_plus_master_real_ratios. "
+        "Proof: clipping at K costs D/K in L1 uniformly over registers; P68 (27) on a grid of the register ball, the "
+        "clipped programs' register-Lipschitz bounds (P71 Lemma 6 with a moment-map source, "
+        "outVec_outMoment_sub_le_with) and Borel-Cantelli give an a.s. uniform clipping error D'/K. Witness "
+        "(VardimReal.rmsSpec_random_scalars): the RMSNorm-type program with r = 2, whose instruction 2 reads the "
+        "register mu_1, under the independent coupling with registers moved on an arbitrary set of draws."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] [Fintype C] {r : ℕ} {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ},
@@ -436,6 +445,7 @@ CLAIMS = (NETSOR_MASTER_VARDIM_REAL_PL, VARDIM_PL_LAW_STABILITY, TRUNCATION_L1, 
           LIPSCHITZ_PROGRAM_MOMENTS, CLIPPING_DEFECT, ADAPTIVE_CLIPPING, EVENT_POINCARE, PROGRAM_ESTIMATES,
           EXECUTED_FROZEN_GAP, VARDIM_INITIAL_SCALARS_AS)
 EXTRA_THEOREMS = ("VardimReal.rowGap_sq_le", "VardimReal.avg_transfer_sq_le", "VardimReal.FeedbackPLProgram.freeze_pl",
-                  "VardimReal.FeedbackPLProgram.freeze", "VardimReal.frozenGap_cvp_pl")
+                  "VardimReal.FeedbackPLProgram.freeze", "VardimReal.frozenGap_cvp_pl",
+                  "VardimReal.rmsSpec_random_scalars")
 
 __all__ = claim_exports(globals())

@@ -85,16 +85,6 @@ theorem boundedReads_of_clipped {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {W : WI
 /-! ### The clipped program is Lipschitz in the registers -/
 
 omit [DecidableEq C] in
-/-- The fused matrix at a fixed seed is linear: the action on `x - y` is the difference of the actions. -/
-private theorem applyOp_sub_same {N : C → ℕ} (W : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
-    applyOp S N W k x - applyOp S N W k y = applyOp S N W k (x - y) := by
-  have hzero : applyOp S N (W - W) k y = 0 := by
-    funext i
-    unfold applyOp Programs.eg
-    split_ifs <;> simp [matrix, Ops.linear_apply, Ops.linearT_apply]
-  simpa only [hzero, add_zero] using applyOp_sub S W W k x y
-
-omit [DecidableEq C] in
 /-- The register moments of the clipped program are the registers. -/
 private theorem setScalars_clipped_psi {c : Fin r → ℝ} {U : ℝ} {b : ℕ} (h : b < r) (μ u : Fin b → ℝ) :
     ((S.setScalars c).clipped U).ψ b μ u = c ⟨b, h⟩ := by
@@ -107,8 +97,8 @@ private theorem setScalars_clipped_psi_eq {c c' : Fin r → ℝ} {U : ℝ} {b : 
   funext μ u
   simp only [Spec.clipped, Spec.setScalars, dite_eq_right h]
 
-/-- P71 Lemma 6 with the register gap as source: on the operator event, the clipped programs at `c` and `c'` move
-    every vector and scaled moment by at most `(k+1) √ν Σ|c - c'| ((1+J)(1+√R L_U))^k`, `L_U = L (1+2U)^p`. -/
+/-- P71 Lemma 6 (`outVec_outMoment_sub_le_with`) with the register gap as source: on the operator event, the clipped
+    programs at `c` and `c'` move every vector and scaled moment by `(k+1) √ν Σ|c - c'| ((1+J)(1+√R L_U))^k`. -/
 theorem setScalars_clipped_gap (P : FeedbackPLProgram S T L p) {N : C → ℕ} {R ν J U : ℝ} (hB : Balanced N R ν)
     (hJ : 0 ≤ J) (hU : 0 ≤ U) {W : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N J) (c c' : Fin r → ℝ) (k : Fin T) :
     rowNorm N (S.outputClass k) (fun i => execute ((S.setScalars c).clipped U) N W T k i -
@@ -116,117 +106,28 @@ theorem setScalars_clipped_gap (P : FeedbackPLProgram S T L p) {N : C → ℕ} {
       Real.sqrt ν * |outMoment ((S.setScalars c).clipped U) N W k - outMoment ((S.setScalars c').clipped U) N W k| ≤
       (k + 1) * (Real.sqrt ν * ∑ b, |c b - c' b|) *
         ((1 + J) * (1 + Real.sqrt R * (L * (1 + 2 * U) ^ p))) ^ (k : ℕ) := by
-  set S₁ := (S.setScalars c).clipped U
-  set S₂ := (S.setScalars c').clipped U
-  set Lu := L * (1 + 2 * U) ^ p
   have P₁ := (P.setScalars c).clipped hU
-  have hLu : 0 ≤ Lu := P₁.L_nonneg
-  have hR1 : 1 ≤ Real.sqrt R := Real.one_le_sqrt.2 hB.R_one_le
-  have hν : 0 < Real.sqrt ν := Real.sqrt_pos.2 (by linarith [hB.one_le])
-  set L' := Real.sqrt R * Lu
-  set Q := (1 + J) * (1 + L')
-  set s := Real.sqrt ν * ∑ b, |c b - c' b|
-  have hL' : Lu ≤ L' := le_mul_of_one_le_left hLu hR1
-  have hs : 0 ≤ s := mul_nonneg hν.le (sum_nonneg fun _ _ => abs_nonneg _)
-  have hQ1 : 1 ≤ Q := by nlinarith
-  -- The gap of the `j`-th vectors, read off either execution's history.
-  let g (j : ℕ) :=
-    rowNorm N (S.outputClass j) fun i => next S₁ N W (execute S₁ N W j) i - next S₂ N W (execute S₂ N W j) i
-  have hcol (m : ℕ) (a : C) (j : Fin m) :
-      ‖(WithLp.toLp 2 fun i : Fin (N a) => history S₁ a (execute S₁ N W m) i j -
-        history S₂ a (execute S₂ N W m) i j : Vec _)‖ ≤ g j := by
-    have h := norm_history_sub_le S₁ (N := N) a (execute S₁ N W m) (execute S₂ N W m) j
-    have e1 : execute S₁ N W m j = next S₁ N W (execute S₁ N W j) := execute_at S₁ N W j
-    have e2 : execute S₂ N W m j = next S₂ N W (execute S₂ N W j) := execute_at S₂ N W j
-    rw [e1, e2] at h
-    exact h
-  have hexec (k : Fin T) : execute S₁ N W T k = next S₁ N W (execute S₁ N W k) ∧
-      execute S₂ N W T k = next S₂ N W (execute S₂ N W k) := ⟨execute_at _ _ _ k, execute_at _ _ _ k⟩
-  suffices h : ∀ k < T, g k + Real.sqrt ν * |outMoment S₁ N W k - outMoment S₂ N W k| ≤ (k + 1) * s * Q ^ k by
-    have hk := h k k.isLt
-    simp only [g] at hk
-    rw [(hexec k).1, (hexec k).2]
-    exact hk
-  intro k
-  induction k using Nat.strong_induction_on with
-  | _ k ih =>
-    intro hk
-    set Dh := ∑ j : Fin k, g j
-    set Dμ := ∑ b : Fin k, |outMoment S₁ N W b - outMoment S₂ N W b|
-    have hDh : 0 ≤ Dh := sum_nonneg fun _ _ => norm_nonneg _
-    have hDμ : 0 ≤ Dμ := sum_nonneg fun _ _ => abs_nonneg _
-    have hsum : Dh + Real.sqrt ν * Dμ ≤ k * s * ∑ j ∈ range k, Q ^ j := by
-      rw [mul_sum, ← sum_add_distrib, mul_sum, ← Fin.sum_univ_eq_sum_range (fun j => (k : ℝ) * s * Q ^ j)]
-      refine sum_le_sum fun j _ => (ih j j.isLt (j.isLt.trans hk)).trans ?_
-      have hj : (j : ℝ) + 1 ≤ k := by exact_mod_cast Nat.succ_le_of_lt j.isLt
-      exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hj hs) (by positivity)
-    -- Both programs share their input maps, so the input gap comes from the reads only.
-    have hin : Real.sqrt (N (S.inputClass k)) ≤ Real.sqrt R * Real.sqrt ν := by
-      rw [← Real.sqrt_mul (by linarith [hB.R_one_le])]
-      exact Real.sqrt_le_sqrt (hB.upper _)
-    have hx : rowNorm N (S.inputClass k) (input S₁ N (execute S₁ N W k) - input S₂ N (execute S₂ N W k)) ≤
-        L' * (Dh + Real.sqrt ν * Dμ) := by
-      have i1 (i : ℕ) := input_execute S₁ N W k i
-      have i2 (i : ℕ) := input_execute S₂ N W k i
-      have he : rowNorm N (S.inputClass k) (input S₁ N (execute S₁ N W k) - input S₂ N (execute S₂ N W k)) =
-          ‖(WithLp.toLp 2 fun i : Fin (N (S.inputClass k)) =>
-            S₁.σ k * S₁.φ k (fun b : Fin k => outMoment S₁ N W b) (history S₁ (S.inputClass k) (execute S₁ N W k) i) -
-              S₁.σ k * S₁.φ k (fun b : Fin k => outMoment S₂ N W b)
-                (history S₂ (S.inputClass k) (execute S₂ N W k) i) : Vec _)‖ := by
-        simp only [rowNorm, rowVec, Pi.sub_apply, i1, i2]
-        rfl
-      rw [he]
-      refine (norm_rowMap_sub_le hLu hLu (P₁.input_lip k hk) _ _ _ _).trans ?_
-      have hcols := sum_le_sum fun (j : Fin k) (_ : j ∈ univ) => hcol k (S.inputClass k) j
-      calc _ ≤ Lu * (Real.sqrt (N (S.inputClass k)) * Dμ) + Lu * Dh := by gcongr
-        _ ≤ Lu * (Real.sqrt R * Real.sqrt ν * Dμ) + Lu * Dh := by gcongr
-        _ ≤ L' * (Dh + Real.sqrt ν * Dμ) := by
-          nlinarith [mul_le_mul_of_nonneg_right hL' hDh]
-    have hv : g k ≤ J * (L' * (Dh + Real.sqrt ν * Dμ)) := by
-      have he : g k = rowNorm N (S.outputClass k)
-          (applyOp S N W k (input S₁ N (execute S₁ N W k) - input S₂ N (execute S₂ N W k))) := by
-        simp only [g]
-        rw [← applyOp_sub_same]
-        rfl
-      rw [he]
-      exact (oriented_operator_bound S W k _ hJ (hW (S.mat k))).trans (mul_le_mul_of_nonneg_left hx hJ)
-    -- A register moment is the register; the other moment maps are shared.
-    have hn : 0 < N (S₁.momentClass k) := hB.pos _
-    have hsn : Real.sqrt ν ≤ Real.sqrt (N (S₁.momentClass k)) := Real.sqrt_le_sqrt (hB.lower _)
-    have hμ : |outMoment S₁ N W k - outMoment S₂ N W k| ≤ ∑ b, |c b - c' b| + Lu * (Dμ + Dh / Real.sqrt ν) := by
-      by_cases hr : k < r
-      · have hconst (c'' : Fin r → ℝ) : outMoment ((S.setScalars c'').clipped U) N W k = c'' ⟨k, hr⟩ := by
-          have hn' : (N (((S.setScalars c'').clipped U).momentClass k) : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-          rw [outMoment_eq ((S.setScalars c'').clipped U) N W k]
-          simp only [setScalars_clipped_psi hr, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-          exact mul_div_cancel_left₀ _ hn'
-        have h1 : outMoment S₁ N W k = c ⟨k, hr⟩ := hconst c
-        have h2 : outMoment S₂ N W k = c' ⟨k, hr⟩ := hconst c'
-        rw [h1, h2]
-        have := single_le_sum (f := fun b => |c b - c' b|) (fun b _ => abs_nonneg _) (mem_univ ⟨k, hr⟩)
-        nlinarith [mul_nonneg hLu (add_nonneg hDμ (div_nonneg hDh hν.le))]
-      · rw [outMoment_eq S₁ N W k, outMoment_eq S₂ N W k, show S₂.ψ k = S₁.ψ k from setScalars_clipped_psi_eq hr]
-        refine (abs_rowMap_avg_sub_le hn hLu (P₁.moment_lip k hk) _ _ _ _).trans ?_
-        have hcols : ∑ j : Fin k, ‖(WithLp.toLp 2 fun i : Fin (N (S₁.momentClass k)) =>
-            history S₁ (S₁.momentClass k) (execute S₁ N W k) i j -
-              history S₂ (S₁.momentClass k) (execute S₂ N W k) i j : Vec _)‖ / Real.sqrt (N (S₁.momentClass k)) ≤
-            Dh / Real.sqrt ν := by
-          rw [← sum_div]
-          exact div_le_div₀ hDh (sum_le_sum fun j _ => hcol k _ j) hν hsn
-        have hc0 : 0 ≤ ∑ b, |c b - c' b| := sum_nonneg fun _ _ => abs_nonneg _
-        exact (mul_le_mul_of_nonneg_left (add_le_add (le_refl Dμ) hcols) hLu).trans (le_add_of_nonneg_left hc0)
-    have hμ' : Real.sqrt ν * |outMoment S₁ N W k - outMoment S₂ N W k| ≤ s + L' * (Dh + Real.sqrt ν * Dμ) := by
-      have h1 := mul_le_mul_of_nonneg_left hμ hν.le
-      have h2 : Real.sqrt ν * (Lu * (Dμ + Dh / Real.sqrt ν)) = Lu * (Dh + Real.sqrt ν * Dμ) := by
-        field_simp
-        ring
-      nlinarith [mul_le_mul_of_nonneg_right hL' (add_nonneg hDh (mul_nonneg hν.le hDμ))]
-    have hG := geom_sum_mul Q k
-    have hKL : (1 + J) * L' ≤ Q - 1 := by nlinarith
-    have hY0 : 0 ≤ Dh + Real.sqrt ν * Dμ := by positivity
-    have hks : 0 ≤ (k : ℝ) * s := by positivity
-    have hQk : 1 ≤ Q ^ k := one_le_pow₀ hQ1
-    nlinarith [mul_le_mul_of_nonneg_right hKL hY0, mul_le_mul_of_nonneg_left hsum (by linarith : 0 ≤ Q - 1)]
+  have hLu : 0 ≤ L * (1 + 2 * U) ^ p := P₁.L_nonneg
+  -- A register moment map is the register; the other moment maps are shared.
+  have hψ : ∀ k < T, ∀ μ u, |((S.setScalars c).clipped U).ψ k μ u - ((S.setScalars c').clipped U).ψ k μ u| ≤
+      ∑ b, |c b - c' b| := by
+    intro k _ μ u
+    by_cases hr : k < r
+    · rw [setScalars_clipped_psi hr, setScalars_clipped_psi hr]
+      exact single_le_sum (f := fun b => |c b - c' b|) (fun b _ => abs_nonneg _) (mem_univ (⟨k, hr⟩ : Fin r))
+    · rw [setScalars_clipped_psi_eq (c' := c') hr, sub_self, abs_zero]
+      exact sum_nonneg fun _ _ => abs_nonneg _
+  have h := outVec_outMoment_sub_le_with ((S.setScalars c).clipped U) P₁ (bias_le _ T) hB hJ
+    ((S.setScalars c').clipped U).ψ hψ hW hW k.isLt
+  have hmax : max (L * (1 + 2 * U) ^ p) (Real.sqrt R * (L * (1 + 2 * U) ^ p)) =
+      Real.sqrt R * (L * (1 + 2 * U) ^ p) :=
+    max_eq_right (le_mul_of_one_le_left hLu (Real.one_le_sqrt.2 hB.R_one_le))
+  simp only [sub_self, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sum_const_zero, Real.sqrt_zero,
+    mul_zero, zero_add, hmax] at h
+  have e1 := execute_at ((S.setScalars c).clipped U) N W k
+  have e2 := execute_at ((S.setScalars c').clipped U) N W k
+  rw [e1, e2]
+  exact h
 
 /-! ### Clipped class averages -/
 
