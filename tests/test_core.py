@@ -69,13 +69,14 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
-    with pytest.raises(core.CoreError):
-        core._answer("nope", ((Mono(),),), ((Mono(),),))
+    with pytest.raises(core.CoreError, match="^nope:"):
+        core._reply("nope", ((Mono(),),), ((Mono(),),))
 
 
 @needs_core
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
+    core.clear_cache()
     monkeypatch.setenv("TE_CORE_LOG", str(log))
     scales = _scales()
     for x, y in product(scales[:4], scales[6:8]):
@@ -165,7 +166,7 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses its certified epsilon sizing gradients."""
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
     assert core.available(), "build it: python tools/build_core.py"
     graph = GRAPHS["mlp2_relu"]()
     with rule_memo.scope(fresh=True):
@@ -180,9 +181,13 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
+    lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
     for name, p in verified.params.items():
         f = fallback.params[name]
         assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
-        assert f.eps_gradient is None and f.proven_grad is None, name
-        assert f.unproven or not p.unproven, name
-    assert verified.params["W_in"].eps_gradient is not None and fallback.params["W_in"].unproven
+        assert f.proven_grad is None, name
+        if name in lost:
+            assert p.eps_gradient is not None and f.eps_gradient is None, name
+            assert not p.unproven and f.unproven, name
+        else:
+            assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
