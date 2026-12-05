@@ -3718,7 +3718,7 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
     (`Derivation.eps_sized`), stating `EPS_UPPER_READING` where a state it reads has no attained or lower reading
     (`bound_types.SIZING`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
-    damped recurrence those change, or read there at a gradient only bounded above."""
+    damped recurrence those change, or read there at a gradient only bounded above (`EPS_UPPER_READING` aside)."""
     d.eps_sized = optimizer
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
     if read is None:
@@ -3747,8 +3747,10 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         return names
     if EPS_UPPER_READING in run.stated:     # its later steps rest on a step whose damping is open (`Orders.open`)
         d.stated = tuple(dict.fromkeys(d.stated + (EPS_UPPER_READING,)))
-    return found + [name for name in names if name not in found and any(   # a reading bounded above may be below it
-        r.gradient is not None and (r.bound is Bounds.UPPER or not d.params[name].eps_gradient.le(r.gradient))
+    # a reading only bounded above may sit below eps: stated here unless `EPS_UPPER_READING` already states it
+    return found + [name for name in names if name not in found and any(
+        r.gradient is not None and (not d.params[name].eps_gradient.le(r.gradient) or r.bound is Bounds.UPPER
+                                    and EPS_UPPER_READING not in d.param_stated.get(name, ()))
         for step in (*run.typed, *run.lower.typed) if (r := step.get(name)))]
 
 
