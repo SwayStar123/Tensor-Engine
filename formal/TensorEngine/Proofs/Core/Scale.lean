@@ -223,7 +223,7 @@ private theorem violation_wf {f g : Scale} {o : Option Ray} (h : violation f g =
 private theorem wf_iff {s : Scale} : s.wf = true ↔ s ≠ [] ∧ ∀ g ∈ s, g ≠ [] := by
   simp [wf, List.all_eq_true, List.isEmpty_eq_false_iff]
 
-private theorem violation_none {f g : Scale} (h : violation f g = .ok none) :
+private theorem violation_none_search {f g : Scale} (h : violation f g = .ok none) :
     firstSome (fun F => search F g []) f = .ok none := by
   obtain ⟨hf, hg⟩ := violation_wf h
   simp only [violation, hf, hg, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
@@ -236,7 +236,7 @@ private theorem violation_none {f g : Scale} (h : violation f g = .ok none) :
       simp only [hs, Bind.bind, Except.bind] at h
       split at h <;> cases h
 
-private theorem violation_some {f g : Scale} {w : Ray} (h : violation f g = .ok (some w)) :
+private theorem violation_some_checked {f g : Scale} {w : Ray} (h : violation f g = .ok (some w)) :
     w.all (0 ≤ ·.2) = true ∧ atOn (Exp.sortAxes (f.axes ++ g.axes)) w g <
       atOn (Exp.sortAxes (f.axes ++ g.axes)) w f := by
   obtain ⟨hf, hg⟩ := violation_wf h
@@ -260,24 +260,6 @@ private theorem le_answer {f g : Scale} {b : Bool} (h : le f g = .ok b) :
   cases hv : violation f g with
   | error err => simp [hv, Except.map] at h
   | ok o => exact ⟨o, rfl, Except.ok.inj (by simpa only [hv, Except.map] using h)⟩
-
-/-- `le f g = true`: `f ≤ g` on every nonnegative ray, over any axes. -/
-theorem le_true {f g : Scale} (h : le f g = .ok true) (hr : ∀ a, 0 ≤ r a) : sval A r f ≤ sval A r g := by
-  obtain ⟨o, ho, hb⟩ := le_answer h
-  cases o with
-  | some w => cases hb
-  | none =>
-    obtain ⟨hf, hg⟩ := violation_wf ho
-    by_contra! hlt
-    obtain ⟨F, hF, he⟩ := exists_sval_eq (A := A) (r := r) (wf_iff.mp hf).1
-    have hs := firstSome_none (violation_none ho) F hF
-    apply search_none hs hr
-    refine ⟨by simp, ?_⟩
-    intro H hH
-    obtain ⟨m, hm, hmval⟩ := exists_gval_eq (A := A) (r := r) ((wf_iff.mp hg).2 H hH)
-    refine ⟨m, hm, fun n hn => ?_⟩
-    rw [← hmval]
-    exact (le_sval hH).trans_lt (hlt.trans_le (he.le.trans (gval_le hn)))
 
 private theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
     ∀ l : List α, l.eraseDups.Nodup
@@ -329,47 +311,131 @@ private theorem mem_axes_of_mem {s : Scale} {g : List Exp} {m : Exp}
     (hg : g ∈ s) (hm : m ∈ g) {a : String} (ha : a ∈ m.axes) : a ∈ s.axes := by
   exact (mem_sortAxes _ _).mpr (List.mem_flatMap.mpr ⟨g, hg, List.mem_flatMap.mpr ⟨m, hm, ha⟩⟩)
 
-/-- `le f g = false`: a nonnegative ray, rational, on which `f > g`, over any axes containing theirs. -/
-theorem le_false {f g : Scale} (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
-    ∃ w : Ray, (∀ a, 0 ≤ (w.get a : ℝ)) ∧ sval A (fun a => (w.get a : ℝ)) g < sval A (fun a => (w.get a : ℝ)) f := by
-  obtain ⟨o, ho, hb⟩ := le_answer h
-  cases o with
-  | none => cases hb
-  | some w =>
-    obtain ⟨hw, hlt⟩ := violation_some ho
-    simp only [List.all_eq_true, decide_eq_true_eq] at hw
-    refine ⟨w, ?_, ?_⟩
-    · intro a
-      exact_mod_cast get_of_all (P := fun k => 0 ≤ k) le_rfl hw a
-    let L := Exp.sortAxes (f.axes ++ g.axes)
-    have hd {s : Scale} (hs : ∀ a ∈ s.axes, a ∈ f.axes ++ g.axes) :
-        (atOn L w s : ℝ) = sval A (fun a => (w.get a : ℝ)) s := by
-      apply cast_atOn
-      intro G hG m hm
-      apply cast_dotOn (nodup_sortAxes _)
-      · exact fun a ha => hA a ((mem_sortAxes _ _).mp ha)
-      · exact fun a ha => (mem_sortAxes _ _).mpr (hs a (mem_axes_of_mem hG hm ha))
-    rw [← hd (fun _ ha => List.mem_append_right _ ha), ← hd (fun _ ha => List.mem_append_left _ ha)]
-    exact_mod_cast hlt
-
 /-- `violation` answering no ray: `f ≤ g` on every nonnegative ray, over any axes. -/
 theorem violation_none {f g : Scale} (h : violation f g = .ok none) (hr : ∀ a, 0 ≤ r a) :
     sval A r f ≤ sval A r g := by
-  sorry
+  obtain ⟨hf, hg⟩ := violation_wf h
+  by_contra! hlt
+  obtain ⟨F, hF, he⟩ := exists_sval_eq (A := A) (r := r) (wf_iff.mp hf).1
+  have hs := firstSome_none (violation_none_search h) F hF
+  apply search_none hs hr
+  refine ⟨by simp, ?_⟩
+  intro H hH
+  obtain ⟨m, hm, hmval⟩ := exists_gval_eq (A := A) (r := r) ((wf_iff.mp hg).2 H hH)
+  refine ⟨m, hm, fun n hn => ?_⟩
+  rw [← hmval]
+  exact (le_sval hH).trans_lt (hlt.trans_le (he.le.trans (gval_le hn)))
 
 /-- `violation` answering a ray `w`: nonnegative, on the scales' axes, and `f > g` on it, over any axes containing
     theirs. -/
 theorem violation_some {f g : Scale} {w : Ray} (h : violation f g = .ok (some w))
     (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
     (∀ a, 0 ≤ (w.get a : ℝ)) ∧ sval A (fun a => (w.get a : ℝ)) g < sval A (fun a => (w.get a : ℝ)) f := by
-  sorry
+  obtain ⟨hw, hlt⟩ := violation_some_checked h
+  simp only [List.all_eq_true, decide_eq_true_eq] at hw
+  refine ⟨?_, ?_⟩
+  · intro a
+    exact_mod_cast get_of_all (P := fun k => 0 ≤ k) le_rfl hw a
+  let L := Exp.sortAxes (f.axes ++ g.axes)
+  have hd {s : Scale} (hs : ∀ a ∈ s.axes, a ∈ f.axes ++ g.axes) :
+      (atOn L w s : ℝ) = sval A (fun a => (w.get a : ℝ)) s := by
+    apply cast_atOn
+    intro G hG m hm
+    apply cast_dotOn (nodup_sortAxes _)
+    · exact fun a ha => hA a ((mem_sortAxes _ _).mp ha)
+    · exact fun a ha => (mem_sortAxes _ _).mpr (hs a (mem_axes_of_mem hG hm ha))
+  rw [← hd (fun _ ha => List.mem_append_right _ ha), ← hd (fun _ ha => List.mem_append_left _ ha)]
+  exact_mod_cast hlt
+
+/-- `le f g = true`: `f ≤ g` on every nonnegative ray, over any axes. -/
+theorem le_true {f g : Scale} (h : le f g = .ok true) (hr : ∀ a, 0 ≤ r a) : sval A r f ≤ sval A r g := by
+  obtain ⟨o, ho, hb⟩ := le_answer h
+  cases o with
+  | none => exact violation_none ho hr
+  | some w => cases hb
+
+/-- `le f g = false`: a nonnegative ray, rational, on which `f > g`, over any axes containing theirs. -/
+theorem le_false {f g : Scale} (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
+    ∃ w : Ray, (∀ a, 0 ≤ (w.get a : ℝ)) ∧ sval A (fun a => (w.get a : ℝ)) g < sval A (fun a => (w.get a : ℝ)) f := by
+  obtain ⟨o, ho, hb⟩ := le_answer h
+  cases o with
+  | none => cases hb
+  | some w => exact ⟨w, violation_some ho hA⟩
+
+private theorem firstSome_error {α : Type} {k : α → Except String (Option Ray)}
+    {xs : List α} {e : String} (h : firstSome k xs = .error e) : ∃ a ∈ xs, k a = .error e := by
+  induction xs with
+  | nil => simp [firstSome] at h
+  | cons a xs ih =>
+    rw [firstSome] at h
+    cases ha : k a with
+    | error err =>
+      have he : err = e := by simpa [ha] using h
+      exact ⟨a, by simp, ha.trans (congrArg Except.error he)⟩
+    | ok o =>
+      cases o with
+      | some w => simp [ha] at h
+      | none =>
+        rw [ha] at h
+        obtain ⟨x, hx, hk⟩ := ih h
+        exact ⟨x, List.mem_cons_of_mem _ hx, hk⟩
+
+private theorem search_error {F : List Exp} {Hs : List (List Exp)} {rows : List Exp} {e : String}
+    (h : search F Hs rows = .error e) :
+    e = "a certificate failed its check" ∨ e = "the ray search found neither a ray nor a certificate" := by
+  induction Hs generalizing rows with
+  | nil =>
+    rw [search] at h
+    cases hp : propose rows with
+    | none => exact Or.inr (by simpa [hp, eq_comm] using h)
+    | some ans =>
+      cases ans with
+      | ray w => simp [hp] at h
+      | cert y =>
+        by_cases hc : certifies rows y = true
+        · simp [hp, hc] at h
+        · exact Or.inl (by simpa [hp, hc, eq_comm] using h)
+  | cons H Hs ih =>
+    rw [search] at h
+    let pruned := match propose rows with
+      | some (.cert y) => certifies rows y
+      | _ => false
+    change (if pruned then (Except.ok none : Except String (Option Ray)) else _) = .error e at h
+    by_cases hpruned : pruned = true
+    · simp [hpruned] at h
+    · rw [ite_eq_right hpruned] at h
+      obtain ⟨a, _, ha⟩ := firstSome_error h
+      exact ih ha
 
 /-- On well-formed scales `le` fails to answer only when its search does: no ray or certificate, or one failing its
     check. -/
 theorem le_error {f g : Scale} {e : String} (hf : f.wf = true) (hg : g.wf = true) (h : le f g = .error e) :
     e ∈ ["a certificate failed its check", "the ray search found neither a ray nor a certificate",
       "a ray failed its check"] := by
-  sorry
+  unfold le at h
+  cases hv : violation f g with
+  | ok o => simp [hv, Except.map] at h
+  | error err =>
+    have he : err = e := by simpa [hv, Except.map] using h
+    subst err
+    simp only [violation, hf, hg, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hv
+    cases hs : firstSome (fun F => search F g []) f with
+    | error err =>
+      have he : err = e := by simpa [hs, Bind.bind, Except.bind] using hv
+      subst err
+      obtain ⟨F, _, hF⟩ := firstSome_error hs
+      rcases search_error hF with rfl | rfl
+      · simp
+      · simp
+    | ok o =>
+      cases o with
+      | none => simp [hs, Bind.bind, Except.bind, Pure.pure, Except.pure] at hv
+      | some w =>
+        simp only [hs, Bind.bind, Except.bind] at hv
+        split at hv
+        · cases hv
+        · have he : "a ray failed its check" = e := Except.error.inj hv
+          simp [← he]
 
 /-- `le` answers only on well-formed scales. -/
 theorem le_wf {f g : Scale} {b : Bool} (h : le f g = .ok b) : f.wf = true ∧ g.wf = true := by
