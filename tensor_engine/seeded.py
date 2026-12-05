@@ -15,6 +15,7 @@ from typing import Callable, Mapping
 
 from . import certified
 from .assumptions import PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated
+from .claims.core import Bounds
 from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
 from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -208,12 +209,14 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
         raise DerivationError(f"lambda is undetermined: {error}") from error
     (into,) = [t for t in _use(d.graph, right).inputs if t.name in change]
     try:
-        _, _, grads, _, _ = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
+        _, _, grads, _ = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     except DerivationError as error:
         raise DerivationError(f"lambda is undetermined: {error}") from error
     for name in (left, right):
         if name not in grads:
             raise DerivationError(f"{name}: lambda is undetermined: no gradient reaches it at the training state")
+        if grads[name].bound is Bounds.UPPER:
+            raise DerivationError(f"{name}: lambda is undetermined: its training-state gradient is only an upper bound")
     scheduled, rates = {}, {}
     for name in (left, right):
         scheduled[name] = ONE
@@ -221,7 +224,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
             _unrefused(rules[name], name)
             unscheduled = optimizer.lr(d.params[name], rules[name].multiplier)
             scheduled[name] = _mono(rules[name].lr, f"{name}'s lr") - _mono(unscheduled, f"{name}'s unscheduled lr")
-        rates[name] = d.scales[name].mu - grads[name] + scheduled[name]
+        rates[name] = d.scales[name].mu - grads[name].gradient + scheduled[name]
 
     def relative(t) -> Mono:
         return _mono(change[t.name], f"{left}'s change at {t.name}") - d.trained(t.name)

@@ -25,8 +25,9 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
-                          GradientScale, Propagation, Stated, joint_rule)
+from .assumptions import (CROSS_ENTROPY_SHIFT, EPS_UPPER_READING, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
+                          Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
+from .claims.core import Bounds
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -35,7 +36,7 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
+from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, GradReading,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
 
 
@@ -702,11 +703,14 @@ class Orders:
     lower: Orders | None = None
     # False: cut at the round limit while still changing (a fractional slope converges only geometrically)
     converged: bool = True
-    # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
-    # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
-    layer_grad: list[dict[str, tuple]] = field(default_factory=list)
-    # by step, the parameters whose gradient is only an upper bound there (`solve.state`)
-    weak: list[frozenset[str]] = field(default_factory=list)
+    # by step, each parameter's gradient readings at the representative layer then each differing earliest one, where
+    # its stream blocks' layers read it differently (`solve.state`, typed there): ``grad`` holds their largest
+    layer_grad: list[dict[str, tuple[GradReading, ...]]] = field(default_factory=list)
+    # by step, each parameter's gradient reading, typed at that step (`solve.state`): ``grad`` holds its gradient
+    typed: list[dict[str, GradReading]] = field(default_factory=list)
+    # by step, the parameters whose step reads its eps at a gradient only bounded above: whether it damps is open, its
+    # update only an upper bound; the later steps rest on it (`EPS_UPPER_READING` in ``stated``)
+    open: list[frozenset[str]] = field(default_factory=list)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -854,9 +858,10 @@ def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bo
 
 def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether each eps ``damping`` reads sits at or below every gradient it meets in the undamped recurrence ``free``
-    (aligned and unaligned), each layer's reading included (`Orders.layer_grad`: each copy steps at its own): then step
-    by step the damped recurrence reads ``free``'s states, so it is ``free``. Its ``steady["grad"]`` is `_start`'s
-    training reading, the one `_recurrence` sizes its eps by."""
+    (aligned and unaligned), each layer's reading included (`Orders.layer_grad`: each copy steps at its own), each
+    reading attained or a lower bound (an upper one leaves it open): then step by step the damped recurrence reads
+    ``free``'s states, so it is ``free``. Its ``steady["grad"]`` is `_start`'s training reading, the one `_recurrence`
+    sizes its eps by."""
     if not free.bracketed:
         return False
     geometry = param_geometry(derivation.graph)
@@ -864,9 +869,9 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
         at = _eps_at(derivation, optimizer, p, geometry[p], training, True)
         if at is None or _eps_at(derivation, optimizer, p, geometry[p], training, False) is not None:
             continue
-        met = [step[p] for step in (*free.grad, *free.lower.grad)] + [
-            g for step in (*free.layer_grad, *free.lower.layer_grad) for g in step.get(p, ())]
-        if any(g is not None and not at.le(g) for g in met):
+        met = [step[p] for step in (*free.typed, *free.lower.typed) if p in step] + [
+            r for step in (*free.layer_grad, *free.lower.layer_grad) for r in step.get(p, ())]
+        if any(r.gradient is not None and (r.bound is Bounds.UPPER or not at.le(r.gradient)) for r in met):
             return False
     return True
 
@@ -977,8 +982,8 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
-                   params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(map(limit, r.layer_grads)))
-                           for p, r in e.params.items()})
+                   params={p: replace(r, grad=limit(r.grad), layer_grads=tuple(
+                       x._replace(gradient=limit(x.gradient)) for x in r.layer_grads)) for p, r in e.params.items()})
 
 
 def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str]]:
@@ -1111,7 +1116,9 @@ def _start(derivation, reading) -> tuple:
                   *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
-    return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
+    change, tensor_grad, typed, _ = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING),
+                                          layers=False)
+    return read, shares, change, tensor_grad, {p: r.gradient for p, r in typed.items()}
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1174,13 +1181,18 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers, weak = state(derivation, now, before, forward, earliest=now_early,
-                                                    forward_at=None if plain and early == grown else forward_at)
-        grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
+        _, tensor_grad, typed, layers = state(derivation, now, before, forward, earliest=now_early,
+                                              forward_at=None if plain and early == grown else forward_at)
+        typed = {p: typed[p] for p in trained if p in typed and on.update[p] is not None and on.update[p] <= k}
+        grads = {p: typed[p].gradient if p in typed else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
-        readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
-        update = {p: order(p, readings[p][0]) for p in trained}
-        update_early = {p: order(p, readings[p][-1]) for p in trained}
+        readings = {p: layers.get(p, (typed[p],)) if p in typed else (GradReading(None, Bounds.EXACT),)
+                    for p in trained}
+        update = {p: order(p, readings[p][0].gradient) for p in trained}
+        update_early = {p: order(p, readings[p][-1].gradient) for p in trained}
+        # an eps read at a gradient only bounded above: whether it damps the step is open
+        now_open = frozenset(p for p in trained if eps_at[p] is not None
+                             and any(r.bound is Bounds.UPPER for r in readings[p] if r.gradient is not None))
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = update_early[p] = scales[p].mu
@@ -1199,7 +1211,10 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         change = state(derivation, step, built_by(k, changed), forward, layers=False)[0]
         out.grad.append(grads)
         out.layer_grad.append({p: found for p, found in layers.items() if grads.get(p) is not None})
-        out.weak.append(weak)
+        out.typed.append(typed)
+        out.open.append(now_open)
+        if now_open and EPS_UPPER_READING not in out.stated:
+            out.stated += (EPS_UPPER_READING,)
         out.update.append({p: mono_max(m for m in (update[p], update_early[p]) if m is not None) for p in trained})
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
                                 for t, v in tensor_grad.items()})

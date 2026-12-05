@@ -26,6 +26,7 @@ from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RAT
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
+from tensor_engine.claims.core import Bounds
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
@@ -432,12 +433,14 @@ def test_bias_corrected_second_moment_bounds_and_exact_recurrence(beta2, history
 
 
 def test_structural_zeros_stay_the_onsets():
-    """Zero readout: the hidden layers' first gradient is exactly zero; from step 2 it is built, at its full size."""
+    """Zero readout: the hidden layers' first gradient is exactly zero; from step 2 it is built, at its full size, a
+    bound as its training reading is (read through the zero-init readout: `ParamResult.grad_bound`)."""
     r = _report(mlp_zero_readout(), ADAM)
     assert r.damped == {}
     assert [s.deficit for s in r.steps["W_h1"]] == [None, ONE, ONE]
     assert r.steps["W_h1"][1].built
-    assert r.steps["W_h1"][1].status == "exact"
+    assert r.derivation.params["W_h1"].grad_bound is Bounds.UPPER
+    assert r.steps["W_h1"][1].status == "upper_bound"
     assert r.change[0]["h1"] is None and r.change[1]["h1"] is not None
 
 
@@ -525,7 +528,7 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
     assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
     orders(d, ADAM, reading=d.assumptions)
-    assert calls == [provenance.zero_params(graph, init)]
+    assert calls and set(calls) == {provenance.zero_params(graph, init)}
 
 
 def _never_settling(monkeypatch):
@@ -599,14 +602,18 @@ def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
     """Retained n^-1 exact, built bounded above by L^-1: their max is neither (the built term sets it where n > L), so
-    the gradient is a bound; a built bound below or equal to the retained term leaves it exact."""
-    retained, bounded = Mono.of(width=-1), Estimate(Mono.of(depth=-1), "upper_bound")
+    the gradient is a bound; a built bound below or equal to the retained term leaves it exact; a retained reading only
+    bounded above (`solve.GradReading`) keeps its bound."""
+    retained, bounded = Estimate(Mono.of(width=-1)), Estimate(Mono.of(depth=-1), "upper_bound")
     g, leads = _gradient(retained, bounded)
-    assert g == Estimate(retained.max(bounded.value), "upper_bound") and leads
-    assert g.value not in (retained, bounded.value)
-    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
-    assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert g == Estimate(retained.value.max(bounded.value), "upper_bound") and leads
+    assert g.value not in (retained.value, bounded.value)
+    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (retained, False)
+    assert _gradient(retained, Estimate(retained.value, "upper_bound")) == (retained, False)
     assert _gradient(None, bounded) == (bounded, True)
+    upper = Estimate(retained.value, "upper_bound")
+    assert _gradient(upper, None) == (upper, False)
+    assert _gradient(upper, Estimate(Mono.of(width=-2))) == (upper, False)
 
 
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():

@@ -80,7 +80,7 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, eps_sized_for, evaluate_resolved,
                     executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
@@ -1317,7 +1317,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     if derivation is None:
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
-    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
+    # sized as the rules render (`parameterize`): its checks read the states the sizes rest on
+    d = eps_sized_for(derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs),
+                      optimizer)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = {s: optimizer if first_step_rows(s, positions, axis) else None for s in steps}
 
@@ -1786,7 +1788,7 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     """The tensors and parameters whose gradient in the reading ``grads`` (`gradient_reading`) is, along ``axis`` over
     ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
     copy, every other one over its copies."""
-    found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
+    found = [*grads.tensor_layers.items(), *((name, tuple(x.gradient for x in r.layer_grads)) for name, r in grads.params.items())]
     # no representative gradient: the earliest layer's is the one
     return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
         engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
@@ -3659,6 +3661,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("the trace has no scaling axes")
     if not expected_quantities(derivation.graph):
         raise ValueError("module conformance: the derivation has no quantity to measure")
+    derivation = eps_sized_for(derivation, optimizer)       # as ``rules`` render it (`parameterize`)
     if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
         raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):

@@ -6,8 +6,9 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
-from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
-                                       GradientScale)
+from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EPS_UPPER_READING,
+                                       ONSET_EPS_SCHEDULE, Assumptions, GradientScale)
+from tensor_engine.claims.core import Bounds
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import hourglass, transformer
@@ -111,9 +112,9 @@ def test_a_step_still_damped_rechecks_the_others_in_the_damped_recurrence(monkey
         out = real_orders(d, optimizer, damping, reading, peak)
         if not damping:
             return out
-        grad = [dict(step) | {"W_q": step["W_q"] - Mono.of(width=1)} if step.get("W_q") is not None else step
-                for step in out.grad]
-        return replace(out, grad=grad)
+        typed = [step | {"W_q": r._replace(gradient=r.gradient - Mono.of(width=1))} if (r := step.get("W_q")) else step
+                 for step in out.typed]
+        return replace(out, typed=typed)
 
     monkeypatch.setattr(solve, "evaluate_resolved", zero)
     monkeypatch.setattr(onset, "orders", lowered)
@@ -154,6 +155,44 @@ def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():
     assert onset.orders(d, ADAM) is not free and onset.orders(d, ADAM).update != free.update
 
 
+def attained(run: onset.Orders) -> onset.Orders:
+    """``run`` with every reading taken as attained: the eps comparison alone decides `_damps_nothing`."""
+    exact = [{p: r._replace(bound=Bounds.EXACT) for p, r in step.items()} for step in run.typed]
+    layers = [{p: tuple(r._replace(bound=Bounds.EXACT) for r in found) for p, found in step.items()}
+              for step in run.layer_grad]
+    lower = None if run.lower is None else attained(run.lower)
+    return replace(run, typed=exact, layer_grad=layers, lower=lower)
+
+
+def test_an_eps_at_a_reading_only_bounded_above_leaves_its_damping_open():
+    """AttnRes reads its depth queries' representative gradients only bounded above (`solve.GradReading`): an eps at or
+    below every reading may still damp the step (the gradient may be smaller), so the damped recurrence runs, and the
+    eps is stated (`EPS_UPPER_READING`); the same readings taken as attained damp nothing."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM)
+    free = onset.orders(d, ADAM, damping=False)
+    upper = {p for step in (*free.typed, *free.lower.typed) for p, r in step.items() if r.bound is Bounds.UPPER}
+    assert {"read_attn0", "q_norm0"} <= upper
+    assert onset._damps_nothing(d, ADAM, attained(free)) and not onset._damps_nothing(d, ADAM, free)
+    assert onset.orders(d, ADAM) is not free
+    assert upper <= {n for n, items in d.param_stated.items() if EPS_UPPER_READING in items}
+
+
+def test_an_earliest_layer_is_typed_at_its_own_state():
+    """AttnRes's depth queries: the representative's init reading max(L^(-3/2) n^(-1/2), L^-1 n^-1) is only bounded
+    above, the earliest layer's L^-2 n^(-1/2), read at its own state (`solve.earliest_layer`), attained: only the
+    representative's states are short (`ParamResult.eps_short`), not inherited by the earliest copy."""
+    from fractions import Fraction
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM)
+    r = d.params["read_attn0"]
+    assert [x.bound for x in r.layer_grads] == [Bounds.EXACT, Bounds.EXACT] and r.grad_bound is Bounds.EXACT
+    short = {(s.scale, s.step, s.bracket) for s in r.eps_short}
+    assert ("init", None, None) in short and (None, 1, "aligned") in short
+    assert r.eps_gradient == Mono.of(depth=-2, width=Fraction(-1, 2))      # sized at the earliest layer's reading
+    assert not any(s.earliest for s in r.eps_short)
+
+
 def test_an_eps_above_the_earliest_layers_reading_damps_that_copy_alone(monkeypatch):
     """`_damps_nothing` reads each layer's reading (`Orders.layer_grad`): an AttnRes query's eps planted at L^(-3/2)
     n^(-1/2), at or below every representative step reading but above the earliest layer's L^-2 n^(-1/2), damps the
@@ -163,12 +202,12 @@ def test_an_eps_above_the_earliest_layers_reading_damps_that_copy_alone(monkeypa
     from tensor_engine.primitives.depth_read import attnres_graph
     d = derive_for(attnres_graph(), ADAM)
     free = onset.orders(d, ADAM, damping=False)
-    assert onset._damps_nothing(d, ADAM, free)
+    assert onset._damps_nothing(d, ADAM, attained(free))
     eps = Mono.of(depth=Fraction(-3, 2), width=Fraction(-1, 2))
     assert [g for step in free.grad for g in (step["read_attn0"],) if not eps.le(g)] == []
-    assert any(not eps.le(g) for step in free.layer_grad for g in step["read_attn0"])
+    assert any(not eps.le(r.gradient) for step in free.layer_grad for r in step["read_attn0"])
     d.params["read_attn0"].eps_gradient = eps
-    assert not onset._damps_nothing(d, ADAM, free)
+    assert not onset._damps_nothing(d, ADAM, attained(free))
     calls, real = [], onset.state
 
     def spy(derivation, scales, a, forward=None, layers=True, forward_at=None, earliest=None):

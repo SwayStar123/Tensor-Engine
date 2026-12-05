@@ -22,6 +22,7 @@ from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
 from tensor_engine.claims import solver_certificates as SC
+from tensor_engine.claims.core import Bounds
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Affine, Var
@@ -46,6 +47,7 @@ from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
+from tensor_engine.solve import GradReading
 from tensor_engine.rescaling import absorbed
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tensor_engine.torch_ops import sinkhorn
@@ -178,7 +180,9 @@ SEEDED = {
         (lambda: _blocks(RAW_SPHERE), DerivationError),
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
           for name in ("path_change", "state")),
-        (lambda: _blocks_with("state", ({}, {}, {}, {}, frozenset())), DerivationError)),
+        (lambda: _blocks_with("state", ({}, {}, {}, {})), DerivationError),
+        (lambda: _blocks_with("state", ({}, {}, dict.fromkeys(("W_1", "W_2"), GradReading(ONE, Bounds.UPPER)), {})),
+         DerivationError)),
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [

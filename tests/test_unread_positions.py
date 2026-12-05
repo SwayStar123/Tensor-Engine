@@ -11,6 +11,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine.assumptions import EPS_UPPER_READING
+from tensor_engine.claims.core import Bounds
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
@@ -157,6 +159,35 @@ def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
             points.append((width, model.p.weight.grad.square().mean().sqrt().item()))
     eps, measured = rules["p.weight"].eps, slope(points)
     assert eps is not None and float(eps.get("width")) < measured + TOLERANCE, (eps, measured)
+
+
+class GatedHeads(nn.Module):
+    """TwoHeads whose own reads pass n^(-3/2) through zero-init r and s (each head's placed path only bounded above)
+    besides n^-2 p[:, 1] and q[:, 1]."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.p = nn.Linear(FEATURES, width)
+        self.q = nn.Linear(FEATURES, width)
+        self.r = nn.Linear(width, width, bias=False)
+        self.s = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        p, q = self.p(x), self.q(x)
+        own = self.width ** -1.5 * (self.r(p[:, 0]) + self.s(q[:, 0])) + self.width ** -2.0 * (p[:, 1] + q[:, 1])
+        return (torch.cat([p, q], dim=1)[:, :16][:, -1] + own).sum(-1)
+
+
+def test_a_placed_reading_through_an_upper_only_path_is_not_a_lower_bound():
+    """The placed reads' gradient (the unplaced one withheld) is typed on that sweep's own attained paths: led by the
+    zero-init path, it is only bounded above, so the gradient scales the eps is sized at are short."""
+    traced = trace(GatedHeads, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM, init={"r.weight": "zero", "s.weight": "zero"})
+    r = d.params["p.weight"]
+    assert r.proven.bound is Bounds.UPPER and r.grad_bound is Bounds.UPPER
+    assert {s.scale for s in r.eps_short} >= {"init", "training"}
+    assert EPS_UPPER_READING in d.param_stated["p.weight"]
 
 
 def test_an_identity_read_is_sound_through_a_broadcast():

@@ -428,9 +428,10 @@ def test_a_read_whose_scale_the_loss_sees_breaks_the_earliest_layer(scale):
     for norm in (False, True):
         d = derive_for(_plain_stack(norm), ADAM, Assumptions(gradient_scale=scale))
         broken = any(issue.startswith(EARLIEST_ISSUE) for issue in d.issues)
-        raised = {name for name, r in d.params.items() if r.layer_grads and not r.layer_grads[1].le(r.layer_grads[0])}
+        raised = {name for name, r in d.params.items()
+                  if r.layer_grads and not r.layer_grads[1].gradient.le(r.layer_grads[0].gradient)}
         assert broken == (not norm) and (raised == set()) == norm, (norm, d.issues, raised)
-        assert all(d.params[name].grad == d.params[name].layer_grads[1] for name in raised), norm
+        assert all(d.params[name].grad == d.params[name].layer_grads[1].gradient for name in raised), norm
 
 
 def test_normed_reads_need_no_earliest_entry_reading():
@@ -531,7 +532,7 @@ def test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray(coherenc
             slopes[name].append(log_slope(ratios, sizes[name]))
     shift = -stack_depth(g.tensors["stack"])
     for name in names:
-        representative, earliest = d.params[name].layer_grads
+        representative, earliest = (x.gradient for x in d.params[name].layer_grads)
         exponent, old = _joint_slope(earliest, ratios), _joint_slope(representative + shift, ratios)
         mean = Mean.of(slopes[name])
         assert abs(mean.narrow().value - exponent) <= ATTNRES_SIZES + mean.band, (name, mean, exponent)
@@ -542,7 +543,7 @@ def _query_gradient_gap(d, read: str, sources: Mono) -> Mono:
     """The derived gradient of ``read``'s query at its representative layer over its rule's at the stack read at
     ``sources``."""
     op, r = d.graph.tensors[read].producer, d.params[read]
-    return (r.layer_grads[0] if r.layer_grads else r.grad) - d.grad[read] - rules.param_activation(
+    return (r.layer_grads[0].gradient if r.layer_grads else r.grad) - d.grad[read] - rules.param_activation(
         op, [sources], d.assumptions)
 
 
@@ -815,8 +816,8 @@ def test_a_shared_input_reads_one_earliest_copy_beside_the_later_copies_sum(scal
     readings, so its eps is sized on that one gradient, not on the smaller sum of the later copies."""
     a = Assumptions(gradient_scale=scale)
     shared, own = (derive_for(_conditioned_stack(s), ADAM, a).params["W_c"] for s in (True, False))
-    assert len(own.layer_grads) == 2 and own.eps_gradient == own.layer_grads[0], own    # one copy per layer
-    assert shared.layer_grads == () and shared.grad == own.layer_grads[-1], (shared, own)
+    assert len(own.layer_grads) == 2 and own.eps_gradient == own.layer_grads[0].gradient, own    # one copy per layer
+    assert shared.layer_grads == () and shared.grad == own.layer_grads[-1].gradient, (shared, own)
     assert shared.eps_gradient == shared.grad, shared
 
 
@@ -885,7 +886,8 @@ def test_a_row_slice_keeps_each_layers_reading_for_its_eps():
     readings = executed_eps_readings(d, ADAM, [s.param], frozenset({s.param}))[0][s.param]
     by_slice = [{r.gradient for r in readings if r.slice is not None and r.step is None and r.slice == reader}
                 for reader in dict.fromkeys(r.slice for r in readings if r.slice is not None)]
-    assert len(by_slice) == len(slices) and all(mono_min(found) in at for found, at in zip(slices, by_slice))
+    assert len(by_slice) == len(slices) and all(mono_min(x.gradient for x in found) in at
+                                               for found, at in zip(slices, by_slice))
 
 
 def test_both_executors_measure_the_layer_the_compared_reading_selects():
