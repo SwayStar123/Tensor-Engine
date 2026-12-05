@@ -16,7 +16,7 @@ from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.mix import Mix
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives.norm import _init_statistic, _same_group
-from tensor_engine.primitives.sinkhorn import Sinkhorn
+from tensor_engine.primitives.sinkhorn import Sinkhorn, _size
 from tensor_engine.torch_model import GraphModel
 from tests.plants import calls, guards, Plant
 from tests.test_init_along import SEQ, _model
@@ -67,9 +67,14 @@ def _hyper(case: str):
     return HyperResidual().predict(_op(case, "hyper_residual")[1], xs, ctx)
 
 
-def _sinkhorn_unread(logits: Along | None, case: str = "hyper_residual"):
-    model, op = _op(case, "sinkhorn")
+def _sinkhorn_unread(logits: Along | None):
+    model, op = _op("hyper_residual", "sinkhorn")
     return Sinkhorn()._unread(op, Moments(1.0, 0.0, logits), model.ctx, jacobian=False)
+
+
+def _sinkhorn_size(case: str):
+    model, op = _op(case, "sinkhorn")
+    return _size(op, model.ctx)
 
 
 def _centred(along: Along, groups: int):
@@ -101,11 +106,12 @@ PLANTS = {
     # an orthogonal read of operands with derived nonzero means (their cross term)
     "tensor_engine.primitives.mix:Mix.predict": guards(_orthogonal_read, (Along(0.0),), [(Along(0.9),)],
                                                       raises=DerivationError),
-    # logits of an underived along; a rectangular matrix
-    "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": (
-        Plant(lambda: _sinkhorn_unread(None), lambda: _sinkhorn_unread(Along(0.0))),
-        Plant(lambda: _sinkhorn_unread(Along(0.0), "rectangular"), lambda: _sinkhorn_unread(Along(0.0)),
-              raises=DerivationError)),
+    # logits of an underived along
+    "tensor_engine.primitives.sinkhorn:Sinkhorn._unread": Plant(
+        lambda: _sinkhorn_unread(None), lambda: _sinkhorn_unread(Along(0.0))),
+    # a rectangular matrix
+    "tensor_engine.primitives.sinkhorn:_size": guards(_sinkhorn_size, ("hyper_residual",), [("rectangular",)],
+                                                      raises=DerivationError),
     # a spread the mean ratio's rounding does not resolve; correlated entries in more than one group
     "tensor_engine.primitives.norm:_init_statistic": guards(
         _centred, (COPIES, 1), [(Along(1.0), 1), (COPIES, 2), (None, 1)], raises=DerivationError),

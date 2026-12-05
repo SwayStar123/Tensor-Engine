@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..along import Along, checked_entries, fixed_size, structured, summand_cosines
+from ..along import UNDERIVED_MEAN, Along, checked_entries, fixed_size, structured, summand_cosines
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
@@ -298,14 +298,18 @@ class Bias(AddedParameter):
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`). A value
+        that is no zero-mean draw (a constant, a pretrained one) has a mean no rule derives: its cross term with x's
+        is read zero (`UNDERIVED_MEAN`; it is zero beside a derived zero mean of x) and no along is derived."""
         std = _init_std(op, ctx)[1]
         if std == 0.0:
             return xs[0]
         y = mix(xs[0], (std, 1.0))
-        # a value that is no zero-mean draw (a constant, a pretrained one) has a mean and entries no rule derives
-        own = tuple(self._stored_axes(op)[1])
-        return Moments(*y, _random_bias_along(op, xs[0], std, own, ctx)) if sign_symmetric_draw(op) else y
+        if sign_symmetric_draw(op):
+            return Moments(*y, _random_bias_along(op, xs[0], std, tuple(self._stored_axes(op)[1]), ctx))
+        if xs[0].along is None or xs[0].along.mean != 0:
+            ctx.state(UNDERIVED_MEAN)
+        return y
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

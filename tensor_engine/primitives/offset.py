@@ -178,7 +178,7 @@ class Offset(Primitive):
         power = rms * rms + c * c
         orthogonal = math.sqrt(power), (rho * rms * rms + c * c) / power if power else 0.0
         if not math.isfinite(c):
-            return orthogonal       # a mask's -inf: no finite moments along the entries to add
+            return orthogonal       # a mask's -inf: an infinite RMS (rho inf / inf: NaN), no along to add to
         parts = _summands(xs[0].along, rms, c)
         along = summed(parts, elementwise_size(op, (xs[0].along,), ctx))
         if xs[0].along is None or xs[0].along.mean is None:

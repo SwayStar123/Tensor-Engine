@@ -41,10 +41,11 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     """Init moments along fixed axes (todo O20). Refused: each top-k keymask (its selector reads the scores' keys) and
     each attend (its values are the scores' keys). Carried (`Primitive.carries_along`): every read whose values are
     correlated along its summed axis, the reads of the mHC streams and the indexers' head sums. With the keymasks read
-    as their rule reads them and each attend's output replaced by its executed mean square, every other tensor's
-    prediction but the probabilities' (no unit-scale RMS: NaN), each carried read's among them, meets the executed
-    inits within its sampling band; the pass states the stream moments, the Sinkhorn quadrature and the Gaussian
-    activation input, and exactly where the graph has them a floored fixed-size norm group and a route."""
+    as their rule reads them and each attend's output replaced by its executed mean square (over inits of their own),
+    every other tensor's prediction but the probabilities' (no unit-scale RMS: NaN), each carried read's among them,
+    meets the executed inits within its sampling band; the pass states the stream moments, the Sinkhorn quadrature
+    and the Gaussian activation input, and exactly where the graph has them a floored fixed-size norm group and a
+    route."""
     d, r = rules("deepseek_v41", "adam", replica_tier)
     t = traced("deepseek_v41", replica_tier)
     rep = registry(replica_tier)["deepseek_v41"]
@@ -58,8 +59,8 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     carried = {name for name, records in model.correlated.items() if any(c.along is not None for c in records)}
     assert carried == {op.output.name for op in graph.ops if op.kind == "mix"}
     buffers = loaded_buffers(t, rep.build(**rep.defaults))
-    executed = {}
-    for seed in range(INITS):
+    executed, stand_in = {}, {}
+    for seed in range(2 * INITS):
         torch.manual_seed(seed)
         engine = t._engine_model(dict(t.bases), r, d)
         for (name, _), storage in engine._fixed_buffer_names.items():
@@ -68,10 +69,10 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
             _, recorded = engine(torch.randint(0, 256, (SEQUENCES, rep.seq)), record=True)
         for name, layers in recorded.items():
             visible = layers[0][torch.isfinite(layers[0])]
-            executed.setdefault(name, []).append(visible.pow(2).mean().item())
+            (executed if seed < INITS else stand_in).setdefault(name, []).append(visible.pow(2).mean().item())
     rule = Attend.predict
     monkeypatch.setattr(Attend, "predict", lambda self, op, xs, ctx: (
-        math.sqrt(sum(executed[op.output.name]) / INITS), rule(self, op, xs, ctx)[1]))
+        math.sqrt(sum(stand_in[op.output.name]) / INITS), rule(self, op, xs, ctx)[1]))
     for name in attends | topk:
         del model.unpredicted[name]
     predicted = model.predicted_rms(rep.seq)

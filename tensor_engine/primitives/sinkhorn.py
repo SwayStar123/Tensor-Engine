@@ -80,6 +80,16 @@ UNIFORM_SINKHORN = Stated(
     "spread; their moments along the matrix are not derived")
 
 
+def _size(op, ctx) -> int:
+    """The matrices' n. Refused: rows and cols of different sizes at the shape (the builder sees only that they grow
+    alike), which neither the quadrature nor the uniform 1 / n reads."""
+    rows, cols = (ctx.size(op.attrs[side]) for side in ("rows", "cols"))
+    if rows != cols:
+        raise DerivationError(f"sinkhorn {op.output.name}: a {rows} x {cols} matrix; its init moments are derived "
+                              "for a square projection only")
+    return rows
+
+
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
@@ -376,7 +386,7 @@ class Sinkhorn(Primitive):
         z = xs[0]
         if self._unread(op, z, ctx, jacobian=False):
             ctx.state(UNIFORM_SINKHORN)
-            return 1.0 / ctx.size(op.attrs["rows"]), 1.0
+            return 1.0 / _size(op, ctx), 1.0
         ctx.state(SINKHORN_QUADRATURE)
         law = executed_moments(*self._logits_law(op, z[0], z.along.mean, ctx))
         rho = float(_by_value(law.output_correlation, fluctuation(z[1], z.along.mean)))
@@ -385,19 +395,14 @@ class Sinkhorn(Primitive):
 
     def _unread(self, op, z, ctx, jacobian: bool) -> str | None:
         """Why the quadrature does not read these logits (a `Moments` or `Stat`), for the output's moments or with
-        its ``jacobian``'s; None: it does. Refused: rows and cols of different sizes at the shape (the builder sees
-        only that they grow alike), which neither the quadrature nor the uniform 1 / n reads."""
-        rows, cols = (ctx.size(op.attrs[side]) for side in ("rows", "cols"))
-        if rows != cols:
-            raise DerivationError(f"sinkhorn {op.output.name}: a {rows} x {cols} matrix; its init moments are derived "
-                                  "for a square projection only")
+        its ``jacobian``'s; None: it does."""
+        n = _size(op, ctx)
         if fixed_dims(op.output.dims) != op.output.dims[-2:]:
             return ("fixed-size dims besides its (rows, cols): the matrices' joint moments along them are not "
                     "composed")
         if z.along is None or z.along.cov is not None or z.along.mean is None:
             return ("logits correlated along its (rows, cols), or their correlation or mean not derived: the "
                     "quadrature reads i.i.d. entries of a derived fluctuation")
-        n = rows
         power = 8 if jacobian else 4
         if SAMPLES * n ** power > QUADRATURE_COST:
             return (f"{n} x {n} matrices: the quadrature's {'Jacobian' if jacobian else 'second'} moments cost SAMPLES "
@@ -406,7 +411,7 @@ class Sinkhorn(Primitive):
 
     def _logits_law(self, op, rms, mean, ctx) -> tuple:
         """(n, iters, eps, sigma) of the quadrature at logits of RMS ``rms`` and mean ratio ``mean``."""
-        return (ctx.size(op.attrs["rows"]), op.attrs["iters"], ctx.numeric(op, "eps"),
+        return (_size(op, ctx), op.attrs["iters"], ctx.numeric(op, "eps"),
                 rms * math.sqrt(1.0 - mean ** 2))
 
     def limit(self, op, model, xs, layer, name):

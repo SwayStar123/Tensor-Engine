@@ -267,22 +267,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rotation-invariant draw the selector does not read and the other is normed; no rule decides it.
     (b) `attend` over a shared K = V head: a 1-D quadrature under i.i.d. uniform keys; not derived for selected keys,
     keys correlated across positions, a finite fan-in.
-    (c) No along (a read needing it refuses) through: a softmax, an RMS norm over a fixed group, a dropout, positions
-    folded into a fixed axis, a linear use along a carried fixed axis of uncentred inputs or reusing a fixed-fan-in
-    draw, a route over growing members with fixed feature axes, a `residual`'s, `score_bias`'s or constant bias's sum,
-    a scale by a loaded table, a gain tied to a random draw, an offset by a mask's -inf, a LayerNorm of entries
-    correlated within its group (`centred_mean_square`'s covariance form is no claim yet). A rectangular Sinkhorn is
-    refused.
-    (d) Stated, not derived: an activation's input read a centred Gaussian, a derived nonzero mean not read
-    (`GAUSSIAN_INPUT`, `JOINTLY_GAUSSIAN`), a route's weights (`TYPICAL_ROUTE_WEIGHTS`), a fixed group's norm
-    statistic under eps (`FIXED_GROUP_AT_MEAN`) and its first-step outputs (`FIXED_GROUP_INDEPENDENT`), a mean no rule
-    derives (`UNDERIVED_MEAN`), a read's factoring (`STREAM_MOMENTS`), a Sinkhorn the quadrature does not read
-    (`UNIFORM_SINKHORN`; the quadrature has no certified bound, O17). Unstated, as on master: a `residual`'s,
-    `score_bias`'s and constant bias's sum (the means' cross term read zero), the first step's along where no rule
-    derives one (independent where every input's is), `Bias.first_step`'s draw read zero-mean, a norm with eps over a
-    growing group of repeated entries (its statistic read at its mean: 0.49 against 0.37 executed over 4 values
-    repeated), a product of two maps of one unnormalised source at small width (exact in the width limit). An
-    activation of probabilities (a NaN RMS) raises `ValueError`, not a refusal, as on master.
+    (c) No along (a read needing it refuses) through any op whose rule derives none (`Primitive.moments`); a
+    LayerNorm of entries correlated within its group and a rectangular Sinkhorn are refused (`centred_mean_square`'s
+    covariance form is no claim yet).
+    (d) Stated, not derived: what a pass leaves in `GraphModel.init_stated` (the Sinkhorn quadrature has no certified
+    bound, O17). Unstated, as on master: a `residual`'s and `score_bias`'s sum (the means' cross term read zero), the
+    first step's along where no rule derives one (independent where every input's is), `Bias.first_step`'s draw read
+    zero-mean, a norm with eps over a growing group of repeated entries (its statistic read at its mean: 0.49 against
+    0.37 executed over 4 values repeated), a product of two maps of one unnormalised source at small width (exact in
+    the width limit). An activation of probabilities (a NaN RMS) raises `ValueError`, not a refusal, as on master.
+    `tests/test_init_along.py`'s entry check does not resolve the covariance of near-constant entries.
     (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
     (`rescaling.absorbed`): traced mHC modules and Kimi K3 refuse there under the unit gauge, as on master;
     `GraphModel(unit=True)` executes them.

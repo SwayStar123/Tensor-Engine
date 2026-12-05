@@ -663,12 +663,8 @@ MISSES += (
     Miss("unit gauge refusals", "deepseek", "refused: the kv / c norms' width crossovers have no derived location "
          "(`Rule.past_crossover`), so no width target is applied",
          "the norms: no base value from the mHC stream on (a floored norm's premised lower side would place the kv "
-         "norms, unconfirmed on the release path; `pool` has no lower side for c_norm). Behind it, as "
-         "tests/test_frontier_replicas_deepseek_v41_adam.py's init-moments test observes, no init moment for the "
-         "top-k keymasks (a selector reading the scores' keys: exact where the queries are a fresh normed draw the "
-         "selector does not read and the keys are normed, which no rule decides) and the shared K = V attends (the "
-         "selected keys' Gram and keys correlated across positions are not derived); the mHC reads and the indexer's "
-         "head sums derive",
+         "norms, unconfirmed on the release path; `pool` has no lower side for c_norm). Behind it, no init moment "
+         "for the top-k keymasks and the shared K = V attends (todo O20 a, b)",
          "todo O26 (the norms' locations) and O20 'Init moments along fixed axes'",
          "undetermined past crossover at width an underived ratio"),
 )

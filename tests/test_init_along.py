@@ -38,6 +38,9 @@ INITS, BATCH, SEQ = 192, 8, 8
 RESOLUTION = 0.1        # the widest sampling band a comparison may have, relative on the mean square (5 % of the RMS)
 ZERO = 1e-24            # a predicted zero's executed mean square: rounding squared, of unit-scale terms that cancel
 FIXED = 1e-11           # a normalised tensor is one number at every init: its eps (1e-12) times E[1 / m], and rounding
+# the widest band of an entry's moment along fixed axes, per mean square (per RMS for a mean): the gap between zero-mean
+# entries repeated along an axis and independent ones (the covariance of near-constant entries is not resolved)
+ALONG_RESOLUTION = 1.0
 SHARED_DRAW = 0.25      # the band of a mean square that one draw per init dominates (a bias every position shares)
 SIGNS = (1.0, -1.0, 1.0, -1.0)      # the loaded table of `_read`'s ``signed`` copies, along n: they cancel in pairs
 
@@ -182,6 +185,18 @@ def _tied_gain() -> Graph:
     normed = g.norm(g.expand(e, (n, d), "copies", new=(0,)), "normed", over=(n, d), gain_dims=(n, d), param_name="b")
     read = g.mix(g.act(g.linear(x, (n,), "W_gate"), "sigmoid", name="gate"), normed, n, "read")
     g.loss(g.linear(g.add(read, g.linear(biased, d, "W_x"), "sum"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _constant_bias(gate: bool) -> Graph:
+    """A bias whose parameter a norm's gain initialises (ones: a known constant, no draw), added to sigmoid gates (a
+    mean of 1/2) or to a fresh map's zero-mean entries."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=True, param_name="b")
+    z = g.linear(x, d, "W")
+    biased = g.bias(g.act(z, "sigmoid", name="gate") if gate else z, "biased", param_name="b", zero_init=False)
+    g.loss(g.linear(biased, vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -342,6 +357,8 @@ CASES = {
     "tied_gain_read": (_tied_gain, BASE, {"width": 1.0}, {}),
     "rectangular": (_rectangular, BASE | {"r": 3, "c": 5}, {"width": 1.0}, {}),
     "masked": (_masked, BASE, {"width": 1.0}, {}),
+    **{f"constant_bias_{kind}": (lambda gate=gate: _constant_bias(gate), BASE, {"width": 1.0}, {})
+       for kind, gate in (("gate", True), ("map", False))},
     "balanced_read": (lambda: _read("balanced"), BASE | {"n": 2}, {"width": 1.0}, {}),
     "normed_read": (lambda: _read("normed"), BASE | {"n": 2}, {"width": 1.0}, {}),
     "projection": (_projection, BASE | {"n": 6}, {"width": 1.0}, {}),
@@ -387,6 +404,15 @@ EXACT = ("gated_read", "linear_read", "centred_read", "flipped_read", "projectio
 def nonlinear(graph: Graph) -> bool:
     """Whether ``graph`` has an activation that does not return its input unchanged (`GAUSSIAN_INPUT`)."""
     return any(op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values for op in graph.ops)
+
+
+def read_gaussian(graph: Graph) -> set:
+    """The nonlinear activations whose input is no map's output (plus a bias), which the width limit makes Gaussian:
+    `GAUSSIAN_INPUT` is a reading there at every width."""
+    def source(op):
+        return source(op.inputs[0].producer) if op.kind == "bias" else op
+    return {op.output.name for op in graph.ops if op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values
+            and source(op.inputs[0].producer).kind != "linear"}
 
 
 def floored_fixed_group(graph: Graph, predicted: dict) -> bool:
@@ -468,32 +494,42 @@ def _misses(case: str, unit: bool) -> dict:
     return out
 
 
-def _along_misses(case: str, unit: bool) -> dict:
-    """The tensors whose derived along (`Moments.along`) the executed entries miss, entry by entry: (tensor, layer) ->
-    the largest miss of E y_a (per RMS) or E[y_a y_b] (per mean square) beyond its band over the inits (Student's t,
-    Bonferroni over every entry compared). Independent entries of a mean not derived are compared off the diagonal:
-    E[y_a y_b] against E y_a E y_b, each from one of two inits (a covariance about such a mean claims no moment)."""
+def _along_contrasts(case: str, unit: bool) -> dict:
+    """(tensor, layer) of a derived along (`Moments.along`) -> its claims on the executed entries, each (every init's
+    entries, their derived expectation, the scale a miss is relative to): E[y_a y_b] (per mean square) and E y_a (per
+    RMS). Independent entries of a mean not derived are compared off the diagonal: E[y_a y_b] against E y_a E y_b, each
+    from one of two inits (a covariance about such a mean claims no moment, and no rule derives one)."""
     derived = {(name, layer): y for name, layers in _model(case, unit).predicted_rms(SEQ, with_rho=True).items()
                for layer, y in enumerate(layers) if y.along is not None and y[0] > 0}
     executed = _recorded(case, unit)[1]
-    contrasts = {}      # (tensor, layer) -> (each init's entries, their expectation, the scale a miss is relative to)
+    contrasts = {}
     for key, y in derived.items():
         seconds, means = (np.array(part) for part in zip(*executed[key]))
         size, ms = seconds.shape[1], y[0] ** 2
         if y.along.mean is not None:
             contrasts[key] = [(seconds.reshape(INITS, -1), ms * y.along.second(size).ravel(), ms),
                               (means, y[0] * y.along.mean, y[0])]
-        elif y.along.cov is None:
+        else:
+            assert y.along.cov is None, key
             a, b = means[0::2], means[1::2]
             products = (a[:, :, None] * b[:, None, :] + b[:, :, None] * a[:, None, :]) / 2
             apart = ~np.eye(size, dtype=bool)
             contrasts[key] = [(((seconds[0::2] + seconds[1::2]) / 2 - products)[:, apart], 0.0, ms)]
+    return contrasts
+
+
+def _along_misses(case: str, unit: bool) -> dict:
+    """The tensors whose derived along the executed entries miss, entry by entry (`_along_contrasts`): (tensor, layer)
+    -> the largest miss beyond its band over the inits (Student's t, Bonferroni over every entry compared). Every band
+    resolves `ALONG_RESOLUTION`; the faults the check fires on are the planted ones' (a loaded table, a tied gain)."""
+    contrasts = _along_contrasts(case, unit)
     compared = sum(draws.shape[1] for parts in contrasts.values() for draws, _, _ in parts)
     assert compared, case
     out = {}
     for key, parts in contrasts.items():
         for draws, expected, scale in parts:
             band = bands.t(len(draws) - 1, tests=compared) * draws.std(0, ddof=1) / math.sqrt(len(draws))
+            assert band.max(initial=0.0) < ALONG_RESOLUTION * scale, key
             miss = (np.abs(draws.mean(0) - expected) - band).max(initial=-math.inf) / scale
             if miss > FIXED:
                 out[key] = max(out.get(key, 0.0), miss)
@@ -514,9 +550,17 @@ def test_predicted_init_moments_match_the_executed_model(case, unit):
 @pytest.mark.parametrize("case, unit", MODELS)
 def test_every_derived_along_matches_the_executed_entries(case, unit):
     """Each tensor's derived mean and second moments along its fixed axes, entry by entry (`_along_misses`): what a
-    rule keeps or computes along them is what the model executes. The one reading that misses is stated: the relu of
-    `projection`'s Sinkhorn-scaled product, not a Gaussian, has the mean `GAUSSIAN_INPUT` reads."""
-    assert _along_misses(case, unit).keys() == ({("act", 0)} if case == "projection" else set())
+    rule keeps or computes along them is what the model executes, but where `GAUSSIAN_INPUT` is a reading at every
+    width (`read_gaussian`)."""
+    assert {name for name, _ in _along_misses(case, unit)} <= read_gaussian(_derived(case)[0])
+
+
+def test_the_gaussian_reading_of_a_product_misses_its_executed_mean():
+    """The relu of `projection`'s Sinkhorn-scaled product, no Gaussian: the stated reading's mean is what the entries
+    miss."""
+    model = _model("projection", False)
+    model.predicted_rms(SEQ)
+    assert GAUSSIAN_INPUT in model.init_stated and _along_misses("projection", False).keys() == {("act", 0)}
 
 
 def test_an_along_kept_through_a_loaded_table_misses_the_executed_entries(monkeypatch):
@@ -614,6 +658,17 @@ def test_an_offset_by_a_mask_s_infinity_derives_no_along():
     op = model.graph.tensors["masked"].producer
     assert math.isinf(model.predicted_rms(SEQ)["masked"][0])
     assert of(op).moments(op, [Moments(1.0, 0.0, Along(0.0))], model.ctx).along is None
+
+
+def test_a_constant_bias_states_the_cross_term_of_its_mean_exactly_where_it_is_read_zero():
+    """A bias that is a known constant (a norm gain's ones) adds 2 E x E b to x's mean square: zero beside a fresh
+    map's derived zero mean (nothing stated, the prediction exact), read zero beside sigmoid gates' mean, which is
+    stated and is what the prediction misses."""
+    for kind, read in (("gate", True), ("map", False)):
+        model = _model(f"constant_bias_{kind}", False)
+        model.predicted_rms(SEQ)
+        assert (UNDERIVED_MEAN in model.init_stated) == read, kind
+        assert (("biased", 0) in _misses(f"constant_bias_{kind}", False)) == read, kind
 
 
 def test_a_sliced_bias_gives_each_entry_its_own_draw():
