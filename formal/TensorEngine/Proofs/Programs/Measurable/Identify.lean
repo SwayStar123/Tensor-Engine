@@ -32,9 +32,8 @@ theorem zRow_congr (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (
   exact key k k.isLt
 
 /-- **TP3's Z** (defn:Z [N:108-134] with eq:ExpectationPartialDer [N:222-231]) for Borel polynomially bounded φ, any
-    transposes: μ_K is the law of Z = `zRow K` ξ, and Z = Ẑ + Ż with Yang's Ẑ and Ż. -/
+    transposes: Z = `zRow K` ξ is Ẑ + Ż with Yang's Ẑ and Ż. -/
 theorem zdot_identification (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) (K : ℕ) :
-    limLaw mat tr σ φ K = (stdPi K).map (zRow mat tr σ φ K) ∧
     (∀ ξ ξ' : Fin K → ℝ, (∀ j : Fin K, zHat mat tr σ φ K j ξ = zHat mat tr σ φ K j ξ') →
       zRow mat tr σ φ K ξ = zRow mat tr σ φ K ξ') ∧
     IsGaussian ((stdPi K).map fun ξ (j : Fin K) => zHat mat tr σ φ K j ξ) ∧
@@ -64,9 +63,10 @@ theorem zdot_identification (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, Poly
           ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
             fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) t
           * xRow mat tr σ φ K t ξ := by
-  refine ⟨limLaw_eq_map_zRow hφm K, fun _ _ => zRow_congr hφm hφ, isGaussian_zHat K, fun j => integral_zHat K j,
-    integral_zHat_mul hφm hφ, indepFun_zHat K, fun k => ⟨zRow_eq_zHat_add hφm hφ k, fun t => ?_,
-      (dot_normal hφm hφ k).1, (dot_normal hφm hφ k).2, (dot_normal hφm hφ k).1 _ (dot_normal hφm hφ k).2⟩⟩
+  refine ⟨fun _ _ => zRow_congr hφm hφ, isGaussian_zHat K, fun j => integral_zHat K j, integral_zHat_mul hφm hφ,
+    indepFun_zHat K, fun k => ?_⟩
+  obtain ⟨hsol, hpinv⟩ := dot_normal hφm hφ k
+  refine ⟨zRow_eq_zHat_add hφm hφ k, fun t => ?_, hsol, hpinv, hsol _ hpinv⟩
   have h := adjoint (σ := σ) hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2
   rw [l2B_apply, l2B_apply] at h
   refine (integral_congr_ae (ae_of_all _ fun ξ => ?_)).trans h

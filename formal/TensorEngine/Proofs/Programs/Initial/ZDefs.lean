@@ -11,15 +11,16 @@ noncomputable section
 
 namespace TensorEngine.Programs.IV
 
-variable {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
-  (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
+variable {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
 
 /-- The encoding's limit row at horizon d + K (`Measurable.zRow`, A = √S). -/
 abbrev zEnc (K : ℕ) : (Fin (d + K) → ℝ) → Fin (d + K) → ℝ :=
   Measurable.zRow (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K)
 
 /-- TP3's Z with initial vectors: the limit row (Z^v, Z^g^(<K)). -/
-def zRowV (K : ℕ) (ξ : Fin (d + K) → ℝ) : Fin (d + K) → ℝ := encRow μ (CFC.sqrt S) (zEnc mat tr σ φ μ S K ξ) K
+def zRowV (K : ℕ) (ξ : Fin (d + K) → ℝ) : Fin (d + K) → ℝ :=
+  encRow μ (CFC.sqrt S) (zEnc mat tr σ φ μ S K ξ) K
 
 /-- TP3's Ẑ: Ẑ^v = Z^v (ZInit) for c < d, the encoding's Ẑ (`Measurable.zHat`) for the G-var c - d. -/
 def zHatV (K c : ℕ) (ξ : Fin (d + K) → ℝ) : ℝ :=

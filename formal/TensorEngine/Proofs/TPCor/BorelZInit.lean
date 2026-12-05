@@ -1,19 +1,8 @@
-/- TP3's NETSOR⊤ Master Theorem with initial vectors (G5a): thm:NetsorTMasterTheorem [N:186-200] with Z per defn:Z
-   [N:108-134] including ZInit [N:111]; Borel polynomially bounded φ, ψ, any transposes.
-
-   Setting: d initial vectors with iid N(μ, S) rows, S ⪰ 0, independent of M matrices with iid N(0, 1) entries
-   (`ivLaw`); g_k = W x_k/√n (W = W_(mat k), transposed when tr k), x_k = σ_k φ_k(v, g_(<k)). With ξ ~ N(0, I_(d+K)),
-   Z = `zRowV K` ξ, Ẑ = `zHatV K`, x = `xRowV K`:
-   * `master_zRowV`: for Borel polynomially bounded ψ of (v, g_(<K)), ψ(Z) is integrable and
-     P(|(1/n) Σ_α ψ(v_α, g_α) − E ψ(Z)| ≥ ε) ≤ C/n² for n ≥ 1.
-   * `zdot_identification_iv`: Z^v ~ N(μ, S), Ẑ^v = Z^v (ZInit); Z is a function of Ẑ; Ẑ is Gaussian, Ẑ^g centred,
-     Cov(Ẑ^g_s, Ẑ^g_t) = [same class] E x_s x_t, each class's Ẑ^g independent of (Ẑ^v, the other classes) (ZHat);
-     Ż_k = Z^g_k − Ẑ^g_k = Σ_t b_t x_t over the earlier opposite-class uses t, E[x_t Ż_k] = E[Ẑ_t x_k], and every a
-     with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k), a = C⁺b among them, gives Ż_k = Σ_t a_t x_t a.s.
-   Versus the paper: stronger, rate C/n² (so a.s. under any coupling) and σ per use (x carries σ: C, b, a are TP3's
-   times σ_W², σ_W, σ_W⁻¹); different, ZDot read through eq:ExpectationPartialDer [N:222-231] (undefined as printed
-   for non-differentiable φ, tp3 9a#20) and t over all earlier opposite-class uses, a superset of TP3's (same Ż);
-   LinComb and non-G tests (ψ ∘ φ) by encoding; φ_k Borel, polynomially bounded for all k (k ≥ K unexecuted).
+/- TP3's NETSOR⊤ Master Theorem and Z with Gaussian initial vectors (G5a): thm:NetsorTMasterTheorem
+   [N:186-200], defn:Z [N:108-134] with ZInit [N:111]. Setting: d initial vectors with iid N(μ, S) rows
+   independent of M matrices with iid N(0, 1) entries (`ivLaw`); g_k = W x_k/√n (W = W_(mat k), transposed when
+   tr k), x_k = σ_k φ_k(v, g_(<k)), φ_k Borel polynomially bounded; Z = `zRowV K` ξ, ξ ~ N(0, I_(d+K)). Statements
+   and differences from the paper: the claims `netsor_measurable_master_tp3`, `netsor_measurable_zdot_identification`.
    Proof: the initial vectors are G-vars of d fresh matrices on the input 1 (`encMat`); Theorem A and
    `Measurable.zdot_identification` on that encoding, read back through v = μ + √S ξ_(<d) (`encRow`). -/
 import TensorEngine.Proofs.Programs.Initial.ZDefs
@@ -31,8 +20,8 @@ open TensorEngine.Programs
 open TensorEngine.Programs.GenX (eg_fin)
 open TensorEngine.Programs.Measurable (PolyBounded l2Fun l2B l2B_apply memLp_l2Fun oppIdx)
 
-variable {M d : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ}
-  {μ : Fin d → ℝ} {S : Matrix (Fin d) (Fin d) ℝ}
+variable {M d : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
+  {φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ} {μ : Fin d → ℝ} {S : Matrix (Fin d) (Fin d) ℝ}
 
 -- The program's Z, Ẑ, x at horizon K, N(0, I_(d+K)), and the encoding's Ẑ, x and classes.
 set_option hygiene false in
@@ -106,11 +95,10 @@ def oppEquiv (k : ℕ) : oppIdx mat tr k ≃ oppIdx (encMat mat d) (encTr tr d) 
 
 /-! ### The encoding's limit row read back -/
 
-/-- The encoding's nonlinearities are Borel and polynomially bounded (read off any `RowProgram.ofIV` with φ, μ, S). -/
-lemma enc_hyps (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, PolyBounded (φ k)) :
-    (∀ j, Measurable (encPhiP μ (CFC.sqrt S) φ j)) ∧ ∀ j, PolyBounded (encPhiP μ (CFC.sqrt S) φ j) :=
-  let P := TPCor.RowProgram.ofIV (fun _ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ hφm μ S hS
-  ⟨P.encGate_measurable, fun j => P.encoded_polynomial (k := j + 1) (fun i _ => hφ i) j (by omega)⟩
+variable (μ S) in
+/-- The encoding's nonlinearities are polynomially bounded. -/
+lemma encPhiP_polyBounded (hφ : ∀ k, PolyBounded (φ k)) (j : ℕ) : PolyBounded (encPhiP μ (CFC.sqrt S) φ j) :=
+  TPCor.encPhiP_polynomial μ (CFC.sqrt S) (k := j + 1) (fun i _ => hφ i) j (by omega)
 
 section Row
 
@@ -187,24 +175,22 @@ lemma zHatV_ge {K c : ℕ} (hc : d ≤ c) (ξ : Fin (d + K) → ℝ) :
 
 /-- **TP3's NETSOR⊤ Master Theorem with initial vectors** [N:186-200]: for a Borel polynomially bounded test ψ of
     (v, g_(<K)), P(|(1/n) Σ_α ψ(v_α, g_α) − E ψ(Z)| ≥ ε) = O(n⁻²), Z = `zRowV K` ξ. -/
-theorem master_zRowV (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, PolyBounded (φ k)) {K : ℕ}
+theorem master_zRowV (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, PolyBounded (φ k)) {K : ℕ}
     {ψ : (Fin (d + K) → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) :
     Integrable (fun ξ => ψ (𝒁 ξ)) 𝑮 ∧
     Rate.CvI Rate.InvSqRate (fun n => ivLaw M n μ S)
       (fun n q => (∑ j, ψ (Fin.append (q.1 j) (gvarsV mat tr σ (liftV φ) zeroV n q.1 K q.2 j))) / n)
       (∫ ξ, ψ (𝒁 ξ) ∂𝑮) := by
-  obtain ⟨hem, hep⟩ := enc_hyps (μ := μ) hS hφm hφ
-  let P := TPCor.RowProgram.ofIV (fun _ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ hφm μ S hS
-  obtain ⟨C, hC, hrow⟩ := P.decode_growth K
+  obtain ⟨C, hC, hrow⟩ := TPCor.encRow_growth μ (CFC.sqrt S) K
   obtain ⟨hint, hr⟩ := Measurable.netsor_measurable_master_zRow (mat := encMat mat d) (tr := encTr tr d)
-    (σ := encSig σ d) hem hep (hψm.comp (P.decode_measurable K))
-    (TPCor.RowProgram.polynomial_comp_of_growth (f := ψ) (r := fun u => encRow μ (CFC.sqrt S) u K) hψ hC hrow)
+    (σ := encSig σ d) (TPCor.encPhiP_measurable μ (CFC.sqrt S) hφm) (encPhiP_polyBounded μ S hφ)
+    (hψm.comp (TPCor.measurable_encRow μ (CFC.sqrt S) K))
+    (TPCor.polynomial_comp_of_growth (f := ψ) (r := fun u => encRow μ (CFC.sqrt S) u K) hψ hC hrow)
   exact ⟨hint, TPCor.cvI_ivLaw_of_enc mat tr σ hφm hψm μ S hr⟩
 
 /-- **TP3's Z with initial vectors** (defn:Z [N:108-134], ZInit [N:111], ZDot read through eq:ExpectationPartialDer
     [N:222-231]) for Borel polynomially bounded φ, any transposes. -/
-theorem zdot_identification_iv (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, PolyBounded (φ k))
-    (K : ℕ) :
+theorem zdot_identification_iv (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, PolyBounded (φ k)) (K : ℕ) :
     𝑮.map (fun ξ (i : Fin d) => 𝒁 ξ (Fin.castAdd K i)) = ivRow μ S ∧
     (∀ ξ (i : Fin d), 𝑯 i ξ = 𝒁 ξ (Fin.castAdd K i)) ∧
     (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ c : Fin (d + K), 𝑯 c ξ = 𝑯 c ξ') → 𝒁 ξ = 𝒁 ξ') ∧
@@ -217,20 +203,24 @@ theorem zdot_identification_iv (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ
       (fun ξ (c : Fin (d + K)) => if d ≤ (c : ℕ) ∧ cls mat tr (c - d) = w then 0 else 𝑯 c ξ) 𝑮) ∧
     ∀ k : Fin K,
       (∃ b : oppIdx mat tr k → ℝ, ∀ ξ, 𝒁 ξ (Fin.natAdd d k) = 𝑯 (d + k) ξ + ∑ t, b t * 𝑿 t ξ) ∧
-      (∀ t : oppIdx mat tr k,
-        ∫ ξ, 𝑿 t ξ * (𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ) ∂𝑮 = ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) ∧
-      (∀ a : oppIdx mat tr k → ℝ, (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ a
+      (∀ t : oppIdx mat tr k, ∫ ξ, 𝑿 t ξ * (𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ) ∂𝑮
+        = ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) ∧
+      (∀ a : oppIdx mat tr k → ℝ,
+        (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ a
           = (fun t : oppIdx mat tr k => ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) →
         (fun ξ => 𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ) =ᵐ[𝑮] fun ξ => ∑ t, a t * 𝑿 t ξ) ∧
       (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ
-          (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ
+          (cfc (·⁻¹ : ℝ → ℝ)
+            (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ
             fun t : oppIdx mat tr k => ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮)
         = (fun t : oppIdx mat tr k => ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) ∧
       (fun ξ => 𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ) =ᵐ[𝑮] fun ξ =>
-        ∑ t, (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ
+        ∑ t, (cfc (·⁻¹ : ℝ → ℝ)
+          (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, 𝑿 t ξ * 𝑿 t' ξ ∂𝑮) *ᵥ
           fun t : oppIdx mat tr k => ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) t * 𝑿 t ξ := by
-  obtain ⟨hem, hep⟩ := enc_hyps (μ := μ) hS hφm hφ
-  obtain ⟨-, -, -, -, hcov, hind, hk⟩ := Measurable.zdot_identification (mat := encMat mat d) (tr := encTr tr d)
+  have hem := TPCor.encPhiP_measurable μ (CFC.sqrt S) hφm
+  have hep := encPhiP_polyBounded μ S hφ
+  obtain ⟨-, -, -, hcov, hind, hk⟩ := Measurable.zdot_identification (mat := encMat mat d) (tr := encTr tr d)
     (σ := encSig σ d) hem hep (d + K)
   have h0 (ξ : Fin (d + K) → ℝ) (i : Fin d) : 𝑯 i ξ = 𝒁 ξ (Fin.castAdd K i) := zHatV_lt ξ i
   have h3 (k : Fin K) :
@@ -244,7 +234,8 @@ theorem zdot_identification_iv (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ
     rw [Function.comp_apply, xRowV_eq (t.1.isLt.trans k.isLt).le]
     rfl
   have h4 (k : Fin K) (t : oppIdx mat tr k) :
-      ∫ ξ, 𝑿 t ξ * (𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ) ∂𝑮 = ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮 := by
+      ∫ ξ, 𝑿 t ξ * (𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ) ∂𝑮
+        = ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮 := by
     have h := (hk (Fin.natAdd d k)).2.1 (oppEquiv mat tr k t)
     simp only [xRowV_eq (t.1.isLt.trans k.isLt).le, xRowV_eq k.isLt.le, zHatV_ge (Nat.le_add_right d _),
       zRowV_natAdd, zEnc]
@@ -340,9 +331,10 @@ theorem zdot_identification_iv (hS : S.PosSemidef) (hφm : ∀ k, Measurable (φ
       simp only [Xl, Submodule.coe_sum, Submodule.coe_smul, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
       rw [hb ξ]
       ring
-    have g := Measurable.gram_normal Xl rfl (B := fun t : oppIdx mat tr k => ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) fun t => by
-      rw [l2B_apply, hD]
-      exact h4 k t
+    have g := Measurable.gram_normal Xl rfl
+      (B := fun t : oppIdx mat tr k => ∫ ξ, 𝑯 (d + t) ξ * 𝑿 k ξ ∂𝑮) fun t => by
+        rw [l2B_apply, hD]
+        exact h4 k t
     refine ⟨h3 k, h4 k, fun a ha => ?_, g.2, ?_⟩
     · rw [← hD]
       exact g.1 a ha

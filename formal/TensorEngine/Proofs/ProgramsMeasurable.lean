@@ -22,7 +22,8 @@ lemma Programs.Measurable.as_of_rate {M : ℕ} {X : ∀ n, (Programs.Idx M n →
     (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (h ε hε)) P W hW hlaw
 
 theorem netsor_measurable_master_rate_identity_holds : netsor_measurable_master_rate_identity := by
-  intro M mat tr σ φ hφm hφ K ψ hψm hψ
+  intro M mat tr σ φ hφm hφ K
+  refine ⟨Programs.Measurable.limLaw_eq_map_zRow hφm K, fun ψ hψm hψ => ?_⟩
   have h := fun ε (hε : 0 < ε) => Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr)
     (σ := σ) hφm hφ hψm hψ hε
   exact ⟨(Programs.Measurable.polyClass hφm hφ).integrable hψm hψ, h,
@@ -50,12 +51,13 @@ theorem netsor_controlled_witness_identity_holds : netsor_controlled_witness_ide
     Programs.Measurable.witnessCtrl_innovation.2⟩
 
 theorem netsor_measurable_zdot_identification_identity_holds : netsor_measurable_zdot_identification_identity :=
-  fun _ _ _ _ hφm hφ K => Programs.Measurable.zdot_identification hφm hφ K
+  fun _ _ _ _ _ _ _ hφm hφ K => Programs.IV.zdot_identification_iv hφm hφ K
 
 theorem netsor_measurable_master_tp3_identity_holds : netsor_measurable_master_tp3_identity := by
-  intro M mat tr σ φ hφm hφ K ψ hψm hψ
-  obtain ⟨hint, h⟩ := Programs.Measurable.netsor_measurable_master_zRow (mat := mat) (tr := tr) (σ := σ) hφm hφ hψm hψ
-  exact ⟨hint, h, fun P W hW hlaw => Programs.Measurable.as_of_rate h P W hW hlaw⟩
+  intro M d mat tr σ φ μ S _ hφm hφ K ψ hψm hψ
+  obtain ⟨hint, h⟩ := Programs.IV.master_zRowV (mat := mat) (tr := tr) (σ := σ) (μ := μ) (S := S) hφm hφ hψm hψ
+  exact ⟨hint, h, fun P q hq hlaw => ProgramsAS.ae_tendsto_of_summable (μ := fun n => Programs.IV.ivLaw M n μ S)
+    (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (h ε hε)) P q hq hlaw⟩
 
 theorem zdot_ae_derivative_counterexample_identity_holds : zdot_ae_derivative_counterexample_identity := by
   obtain ⟨hd, hz, hr, hpos⟩ := Programs.Measurable.zdot_ae_derivative_counterexample
@@ -83,15 +85,5 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
   let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
   rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
   exact P.polynomial_test_rate hφ hψm hψ
-
-theorem netsor_measurable_zdot_identification_iv_identity_holds :
-    netsor_measurable_zdot_identification_iv_identity :=
-  fun _ _ _ _ _ _ hS hφm hφ K => Programs.IV.zdot_identification_iv hS hφm hφ K
-
-theorem netsor_measurable_master_tp3_iv_identity_holds : netsor_measurable_master_tp3_iv_identity := by
-  intro M d mat tr σ φ μ S hS hφm hφ K ψ hψm hψ
-  obtain ⟨hint, h⟩ := Programs.IV.master_zRowV (mat := mat) (tr := tr) (σ := σ) hS hφm hφ hψm hψ
-  exact ⟨hint, h, fun P q hq hlaw => ProgramsAS.ae_tendsto_of_summable (μ := fun n => Programs.IV.ivLaw M n μ S)
-    (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (h ε hε)) P q hq hlaw⟩
 
 end TensorEngine
