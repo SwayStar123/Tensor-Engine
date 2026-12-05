@@ -1246,6 +1246,382 @@ theorem sliced_from_positions (C : Cmp Id) (extent : Span) {k n : Nat} {step : B
           exact slice_whole_exact_positions hm hout hu
         · exact slice_whole_shifted_positions hm hout hu
 
+private def projectPlace (f : Feature) (ps : Parts) : Parts :=
+  ps.filterMap fun (a, b) =>
+    if min b f.hi > max a f.lo then
+      some ((max a f.lo - f.lo) / (f.hi - f.lo), (min b f.hi - f.lo) / (f.hi - f.lo))
+    else none
+
+private theorem place_parts_iff {f : Feature} {ps : Parts} {y : Rat}
+    (hΔ : f.lo < f.hi) (hy0 : 0 ≤ y) (hy1 : y < 1) :
+    inParts (projectPlace f ps) y ↔ inParts ps (f.lo + y * (f.hi - f.lo)) := by
+  have hd : 0 < f.hi - f.lo := sub_pos.mpr hΔ
+  have hbase : f.lo ≤ f.lo + y * (f.hi - f.lo) := by
+    linarith [mul_nonneg hy0 hd.le]
+  have hstop : f.lo + y * (f.hi - f.lo) < f.hi := by
+    have := mul_lt_mul_of_pos_right hy1 hd
+    linarith
+  constructor
+  · rintro ⟨p, hp, h0, h1⟩
+    obtain ⟨⟨a, b⟩, hab, h⟩ := List.mem_filterMap.mp hp
+    change (if min b f.hi > max a f.lo then some _ else none) = some p at h
+    split at h
+    · cases h
+      have hl := (div_le_iff₀ hd).mp h0
+      have hu := (lt_div_iff₀ hd).mp h1
+      refine ⟨(a, b), hab, ?_, ?_⟩
+      · linarith [le_max_left a f.lo]
+      · linarith [min_le_left b f.hi]
+    · contradiction
+  · rintro ⟨⟨a, b⟩, hab, h0, h1⟩
+    change a ≤ _ at h0
+    change _ < b at h1
+    have hlo := max_le h0 hbase
+    have hhi := lt_min h1 hstop
+    have hlt := hlo.trans_lt hhi
+    refine ⟨((max a f.lo - f.lo) / (f.hi - f.lo), (min b f.hi - f.lo) / (f.hi - f.lo)),
+      List.mem_filterMap.mpr ⟨(a, b), hab, by simp only [hlt, ite_true]⟩, ?_, ?_⟩
+    · exact (div_le_iff₀ hd).mpr (by linarith)
+    · exact (lt_div_iff₀ hd).mpr (by linarith)
+
+private def projectTake (f : Feature) (ps : Parts) : Parts :=
+  ps.map fun (a, b) => (f.lo + a * (f.hi - f.lo), f.lo + b * (f.hi - f.lo))
+
+private theorem take_parts_iff {f : Feature} {ps : Parts} {y : Rat} (hΔ : f.lo < f.hi) :
+    inParts (projectTake f ps) y ↔ ∃ x, inParts ps x ∧ y = f.lo + x * (f.hi - f.lo) := by
+  have hd : 0 < f.hi - f.lo := sub_pos.mpr hΔ
+  constructor
+  · rintro ⟨p, hp, h0, h1⟩
+    obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hp
+    refine ⟨(y - f.lo) / (f.hi - f.lo), ⟨(a, b), hab, ?_, ?_⟩, ?_⟩
+    · exact (le_div_iff₀ hd).mpr (by dsimp at h0 ⊢; linarith)
+    · exact (div_lt_iff₀ hd).mpr (by dsimp at h1 ⊢; linarith)
+    · rw [div_mul_cancel₀ _ (ne_of_gt hd)]
+      ring
+  · rintro ⟨x, ⟨⟨a, b⟩, hab, h0, h1⟩, rfl⟩
+    refine ⟨_, List.mem_map.mpr ⟨(a, b), hab, rfl⟩, ?_, ?_⟩
+    · dsimp
+      linarith [mul_le_mul_of_nonneg_right h0 hd.le]
+    · dsimp
+      linarith [mul_lt_mul_of_pos_right h1 hd]
+
+private theorem prefix_parts_iff {ps : Parts} {y : Rat} (hy : 0 ≤ y)
+    (hne : ∀ p ∈ ps, p.1 < p.2) :
+    inParts (ps.map (fun (_, b) => (0, b))) y ↔ ∃ x, inParts ps x ∧ y ≤ x := by
+  constructor
+  · rintro ⟨p, hp, _, h1⟩
+    obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hp
+    exact ⟨max a y, ⟨(a, b), hab, le_max_left _ _, max_lt (hne _ hab) h1⟩, le_max_right _ _⟩
+  · rintro ⟨x, ⟨⟨a, b⟩, hab, _, hxb⟩, hxy⟩
+    exact ⟨(0, b), List.mem_map.mpr ⟨(a, b), hab, rfl⟩, hy, hxy.trans_lt hxb⟩
+
+private theorem partner_parts_iff {a b y : Rat} :
+    inParts (partner (a, b)) y ↔ ∃ x, a ≤ x ∧ x < b ∧ y = partnerPt x := by
+  constructor
+  · rintro ⟨p, hp, hlo, hhi⟩
+    obtain ⟨⟨l, u⟩, hlu, he⟩ := List.mem_filterMap.mp hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hlu
+    rcases hlu with h | h <;> cases h
+    · change (if min b (1/2) > a then some (if min b (1/2) ≤ 1/2 then _ else _) else none) = some p at he
+      simp only [min_le_right, ite_true] at he
+      split at he
+      · cases he
+        dsimp at hlo hhi
+        have hmin := min_le_right b (1/2)
+        have hminb := min_le_left b (1/2)
+        have hh : y - 1/2 < 1/2 := by linarith
+        refine ⟨y - 1/2, by linarith, by linarith, ?_⟩
+        rw [partnerPt, ite_eq_left hh]
+        ring
+      · contradiction
+    · change (if b > max a (1/2) then some (if b ≤ 1/2 then _ else _) else none) = some p at he
+      split at he
+      · rename_i h
+        have hm := le_max_right a (1/2)
+        have hb : ¬ b ≤ 1/2 := by linarith
+        simp only [hb, ite_false] at he
+        cases he
+        dsimp at hlo hhi
+        have hh : ¬ y + 1/2 < 1/2 := by linarith
+        have hma := le_max_left a (1/2)
+        refine ⟨y + 1/2, by linarith, by linarith, ?_⟩
+        rw [partnerPt, ite_eq_right hh]
+        ring
+      · contradiction
+  · rintro ⟨x, hx, hxb, rfl⟩
+    by_cases h : x < 1/2
+    · have hlt : a < min b (1/2) := hx.trans_lt (lt_min hxb h)
+      refine ⟨(a + 1/2, min b (1/2) + 1/2), List.mem_filterMap.mpr ⟨(a, min b (1/2)), ?_, ?_⟩, ?_, ?_⟩
+      · exact List.mem_cons_self
+      · simp only [hlt, min_le_right, ite_true]
+      · rw [partnerPt, ite_eq_left h]; linarith
+      · rw [partnerPt, ite_eq_left h]; linarith [lt_min hxb h]
+    · have hle : max a (1/2) ≤ x := max_le hx (le_of_not_gt h)
+      have hlt := hle.trans_lt hxb
+      have hn : ¬ b ≤ 1/2 := by linarith
+      refine ⟨(max a (1/2) - 1/2, b - 1/2), List.mem_filterMap.mpr ⟨(max a (1/2), b), ?_, ?_⟩, ?_, ?_⟩
+      · exact List.mem_cons_of_mem _ List.mem_cons_self
+      · simp only [hlt, hn, ite_true, ite_false]
+      · simpa only [partnerPt, h, ite_true, ite_false] using sub_le_sub_right hle (1/2)
+      · simpa only [partnerPt, h, ite_true, ite_false] using sub_lt_sub_right hxb (1/2)
+
+-- Both the join proof and the transfer proof use exactly the same interval
+-- normalization and dictionary lookup laws.
+open private inParts_merged lookup_featDict_mem lookup_featDict_of_mem from TensorEngine.Proofs.Core.ReadsJoin
+
+private def outFeatureParts (out : Flat) (d : String) : Parts :=
+  merged ((((featDict out.features).lookup d).getD [(0, 1)]).map fun (a, b) => (max a 0, min b 1))
+
+private theorem clip_parts_iff {ps : Parts} {v : Rat} :
+    inParts (merged (ps.map fun (a, b) => (max a 0, min b 1))) v ↔ inParts ps v ∧ 0 ≤ v ∧ v < 1 := by
+  rw [inParts_merged]
+  constructor
+  · rintro ⟨p, hp, hlo, hhi⟩
+    obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hp
+    exact ⟨⟨(a, b), hab, (max_le_iff.mp hlo).1, (lt_min_iff.mp hhi).1⟩,
+      (max_le_iff.mp hlo).2, (lt_min_iff.mp hhi).2⟩
+  · rintro ⟨⟨⟨a, b⟩, hab, hlo, hhi⟩, h0, h1⟩
+    exact ⟨_, List.mem_map.mpr ⟨(a, b), hab, rfl⟩, max_le hlo h0, lt_min hhi h1⟩
+
+private theorem outFeatureParts_of_box {out : Flat} {dims : List String} {x : String → Rat}
+    (hx : out.InBox dims x) {d : String} (hd : d ∈ dims) :
+    inParts (outFeatureParts out d) (x d) := by
+  rw [outFeatureParts, clip_parts_iff]
+  cases h : (featDict out.features).lookup d with
+  | none => exact ⟨⟨(0, 1), List.mem_cons_self, hx.1 d hd⟩, hx.1 d hd⟩
+  | some ps => exact hx.2 (d, ps) (lookup_featDict_mem h)
+
+private theorem box_of_outFeatureParts {out : Flat} {dims : List String} {x : String → Rat}
+    (hn : (out.features.map (·.1)).Nodup)
+    (hx : ∀ d, inParts (outFeatureParts out d) (x d)) : out.InBox dims x := by
+  refine ⟨fun d _ => (clip_parts_iff.mp (hx d)).2, ?_⟩
+  rintro ⟨d, ps⟩ hp
+  have hh := clip_parts_iff.mp (hx d)
+  simpa only [lookup_featDict_of_mem hn hp, Option.getD_some] using hh
+
+private theorem outFeatureParts_exists {out : Flat} (hv : out.void = false) (d : String) :
+    ∃ v, inParts (outFeatureParts out d) v := by
+  cases h : (featDict out.features).lookup d with
+  | none =>
+    refine ⟨0, ?_⟩
+    rw [outFeatureParts, clip_parts_iff, h, Option.getD_none]
+    exact ⟨⟨(0, 1), List.mem_cons_self, le_rfl, by norm_num⟩, le_rfl, by norm_num⟩
+  | some ps =>
+    have hmem := lookup_featDict_mem h
+    have hh : ¬ ps.all (fun (lo, hi) => !(lo < hi && lo < 1 && 0 < hi)) = true := by
+      intro hall
+      have hh : out.void = true := by
+        unfold Flat.void
+        rw [Bool.or_eq_true]
+        exact Or.inr (List.any_eq_true.mpr ⟨(d, ps), hmem, hall⟩)
+      simp [hv] at hh
+    by_contra! hbad
+    apply hh
+    apply List.all_eq_true.mpr
+    rintro ⟨lo, hi⟩ hp
+    by_contra! hb
+    have hh : (lo < hi ∧ lo < 1) ∧ 0 < hi := by
+      have hh' : (decide (lo < hi) && decide (lo < 1) && decide (0 < hi)) = true := by
+        cases hh : (decide (lo < hi) && decide (lo < 1) && decide (0 < hi)) <;> simp_all
+      simpa only [Bool.and_eq_true, decide_eq_true_eq] using hh'
+    have h0 : max lo 0 < hi := max_lt hh.1.1 hh.2
+    have h1 : max lo 0 < 1 := max_lt hh.1.2 (by norm_num)
+    exact hbad (max lo 0) (clip_parts_iff.mpr ⟨⟨(lo, hi), by simpa only [h, Option.getD_some] using hp,
+      le_max_left _ _, h0⟩, le_max_right _ _, h1⟩)
+
+private def mapsFeature (f : Feature) (rotated : Bool) (x y : Rat) : Prop :=
+  if f.kind = "place" then x = f.lo + y * (f.hi - f.lo)
+  else if f.kind = "prefix" then y ≤ x
+  else if f.kind = "rotate" then y = x ∨ (rotated = true ∧ y = partnerPt x)
+  else y = f.lo + x * (f.hi - f.lo)
+
+private def projectedParts (f : Feature) (rotated : Bool) (ps : Parts) : Parts :=
+  match f.kind with
+  | "place" => merged (projectPlace f ps)
+  | "prefix" => merged (ps.map fun (_, b) => (0, b))
+  | "rotate" => merged (ps ++ if rotated then ps.flatMap partner else [])
+  | _ => merged (projectTake f ps)
+
+private theorem rotate_parts_iff {ps : Parts} {y : Rat} {rotated : Bool} :
+    inParts (ps ++ if rotated then ps.flatMap partner else []) y ↔
+      ∃ x, inParts ps x ∧ (y = x ∨ (rotated = true ∧ y = partnerPt x)) := by
+  constructor
+  · rintro ⟨p, hp, hl, hu⟩
+    rcases List.mem_append.mp hp with hp | hp
+    · exact ⟨y, ⟨p, hp, hl, hu⟩, Or.inl rfl⟩
+    · cases hr : rotated
+      · simp [hr] at hp
+      · obtain ⟨⟨a, b⟩, hab, hpart⟩ := List.mem_flatMap.mp (by simpa only [hr, ite_true] using hp)
+        obtain ⟨x, h0, h1, he⟩ := partner_parts_iff.mp ⟨p, hpart, hl, hu⟩
+        exact ⟨x, ⟨(a, b), hab, h0, h1⟩, Or.inr ⟨rfl, he⟩⟩
+  · rintro ⟨x, ⟨⟨a, b⟩, hab, hl, hu⟩, h⟩
+    rcases h with rfl | ⟨hr, he⟩
+    · exact ⟨(a, b), List.mem_append_left _ hab, hl, hu⟩
+    · obtain ⟨p, hp, h0, h1⟩ := partner_parts_iff.mpr ⟨x, hl, hu, he⟩
+      exact ⟨p, List.mem_append_right _ (by simp only [hr, ite_true]; exact List.mem_flatMap.mpr ⟨(a,b), hab, hp⟩), h0, h1⟩
+
+private theorem projectedParts_iff {f : Feature} {ps : Parts} {v : Rat} {rotated : Bool}
+    (hΔ : f.lo < f.hi) (hv0 : 0 ≤ v) (hv1 : v < 1)
+    (hp : ∀ p ∈ ps, p.1 < p.2) :
+    inParts (projectedParts f rotated ps) v ↔ ∃ x, inParts ps x ∧ mapsFeature f rotated x v := by
+  unfold projectedParts
+  split
+  · rename_i h
+    simp only [inParts_merged, mapsFeature, h, ite_true]
+    exact (place_parts_iff hΔ hv0 hv1).trans ⟨fun h => ⟨_, h, rfl⟩, by rintro ⟨_, hx, rfl⟩; exact hx⟩
+  · rename_i h
+    simpa [inParts_merged, mapsFeature, h] using prefix_parts_iff hv0 hp
+  · rename_i h
+    simpa [inParts_merged, mapsFeature, h] using (rotate_parts_iff (ps := ps) (y := v) (rotated := rotated))
+  · rename_i h₁ h₂ h₃
+    have hp₁ : f.kind ≠ "place" := h₁
+    have hp₂ : f.kind ≠ "prefix" := h₂
+    have hp₃ : f.kind ≠ "rotate" := h₃
+    simpa only [inParts_merged, mapsFeature, hp₁, hp₂, hp₃, ite_false] using take_parts_iff (ps := ps) (y := v) hΔ
+private theorem merged_positive {ps : Parts} :
+    ∀ p ∈ merged ps, p.1 < p.2 := by
+  let step (out : Parts) (p : Rat × Rat) : Parts :=
+    match out with
+    | (a, b) :: rest => if p.1 ≤ b then (a, max b p.2) :: rest
+      else if p.2 > p.1 then p :: out else out
+    | [] => if p.2 > p.1 then [p] else []
+  have hstep (out : Parts) (p : Rat × Rat) (h : ∀ q ∈ out, q.1 < q.2) :
+      ∀ q ∈ step out p, q.1 < q.2 := by
+    intro q hq
+    cases out with
+    | nil =>
+      simp only [step] at hq
+      split at hq
+      · have : q = p := by simpa using hq
+        subst q
+        assumption
+      · simp at hq
+    | cons hd tl =>
+      obtain ⟨a, b⟩ := hd
+      simp only [step] at hq
+      split at hq
+      · rcases List.mem_cons.mp hq with rfl | hq
+        · exact (h (a, b) List.mem_cons_self).trans_le (le_max_left _ _)
+        · exact h q (List.mem_cons_of_mem _ hq)
+      · split at hq
+        · rcases List.mem_cons.mp hq with rfl | hq
+          · assumption
+          · exact h q hq
+        · exact h q hq
+  have hfold (xs out : Parts) (ha : ∀ p ∈ out, p.1 < p.2) :
+      ∀ p ∈ xs.foldl step out, p.1 < p.2 := by
+    induction xs generalizing out with
+    | nil => exact ha
+    | cons a xs ih => exact ih _ (hstep out a ha)
+  intro p hp
+  change p ∈ ((ps.mergeSort (fun p q => p.1 < q.1 || (p.1 == q.1 && p.2 ≤ q.2))).foldl step []).reverse at hp
+  exact hfold _ [] (by simp) _ (List.mem_reverse.mp hp)
+
+private def rotatedMay (out : Flat) : Bool :=
+  match out.may with | none => true | some ks => ks.any (· != 0)
+
+private theorem rotatedMay_at {out : Flat} {n p : Nat} (h : out.Possible n p) (hp : p ≠ 0) :
+    rotatedMay out = true := by
+  cases hm : out.may with
+  | none => simp [rotatedMay, hm]
+  | some ks =>
+    obtain ⟨k, hk, ha⟩ := h.2 ks hm
+    have hne : k ≠ 0 := by
+      intro he
+      subst k
+      have hh := (anchor_pos (by decide : (0 : Int) ≤ 0)).mp ha
+      omega
+    exact (by simpa only [rotatedMay, hm] using (List.any_eq_true.mpr ⟨k, hk, by simp [hne]⟩))
+
+private theorem active_counts {mp : Map} {xd yd : List String} {f : Feature}
+    (hf : f ∈ mp.active xd yd) :
+    f ∈ mp.features ∧ xd.count f.inDim = 1 ∧ yd.count f.outDim = 1 := by
+  simpa only [Map.active, List.mem_filter, Bool.and_eq_true, beq_iff_eq] using hf
+
+private theorem dim_of_count {d : String} {ds : List String} (h : ds.count d = 1) : d ∈ ds :=
+  List.count_pos_iff.mp (by omega)
+
+private theorem mapsFeature_link {f : Feature} {p : Nat} {x y : String → Rat} {r : Bool}
+    (h : f.Links p x y) (hr : p ≠ 0 → r = true) :
+    mapsFeature f r (x f.outDim) (y f.inDim) := by
+  by_cases h₁ : f.kind = "place"
+  · simpa only [mapsFeature, Feature.Links, h₁, ite_true] using h
+  by_cases h₂ : f.kind = "prefix"
+  · simpa [mapsFeature, Feature.Links, h₁, h₂] using h
+  by_cases h₃ : f.kind = "rotate"
+  · have hh : y f.inDim = x f.outDim ∨ (p ≠ 0 ∧ y f.inDim = partnerPt (x f.outDim)) := by
+      simpa [Feature.Links, h₁, h₂, h₃] using h
+    simpa [mapsFeature, h₁, h₂, h₃] using hh.imp id (fun hh => ⟨hr hh.1, hh.2⟩)
+  · simpa only [mapsFeature, Feature.Links, h₁, h₂, h₃, ite_false] using h
+
+private theorem links_mapsFeature {f : Feature} {p : Nat} {x y : String → Rat} {r : Bool}
+    (h : mapsFeature f r (x f.outDim) (y f.inDim)) (hp : r = true → p ≠ 0) :
+    f.Links p x y := by
+  by_cases h₁ : f.kind = "place"
+  · simpa only [mapsFeature, Feature.Links, h₁, ite_true] using h
+  by_cases h₂ : f.kind = "prefix"
+  · simpa [mapsFeature, Feature.Links, h₁, h₂] using h
+  by_cases h₃ : f.kind = "rotate"
+  · have hh : y f.inDim = x f.outDim ∨ (r = true ∧ y f.inDim = partnerPt (x f.outDim)) := by
+      simpa [mapsFeature, h₁, h₂, h₃] using h
+    simpa [Feature.Links, h₁, h₂, h₃] using hh.imp id (fun hh => ⟨hp hh.1, hh.2⟩)
+  · simpa only [mapsFeature, Feature.Links, h₁, h₂, h₃, ite_false] using h
+
+private def projectedFeature (out : Flat) (xd yd : List String) (f : Feature) :
+    Option (String × Parts) :=
+  if xd.count f.inDim != 1 || yd.count f.outDim != 1 then none
+  else some (f.inDim, projectedParts f (rotatedMay out) (outFeatureParts out f.outDim))
+
+private def isShared (mp : Map) (xd yd : List String) (d : String) : Bool :=
+  mp.passes && xd.count d == 1 && yd.count d == 1 && !(mp.features.map (·.inDim)).contains d
+
+private theorem isShared_spec {mp : Map} {xd yd : List String} {d : String} :
+    isShared mp xd yd d = true ↔ mp.Shared xd yd d := by
+  simp [isShared, Map.Shared, and_assoc]
+
+private theorem features_form (mp : Map) (out : Flat) (xd yd : List String) :
+    features mp out xd yd =
+      mp.features.filterMap (projectedFeature out xd yd) ++
+      out.features.filter (fun pair => isShared mp xd yd pair.1) := by
+  rfl
+
+private theorem active_projected {mp : Map} {out : Flat} {xd yd : List String} {f : Feature}
+    (hf : f ∈ mp.active xd yd) :
+    (f.inDim, projectedParts f (rotatedMay out) (outFeatureParts out f.outDim)) ∈ features mp out xd yd := by
+  rw [features_form]
+  obtain ⟨hm, hx, hy⟩ := active_counts hf
+  exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨f, hm, by simp [projectedFeature, hx, hy]⟩)
+
+private theorem projected_active {mp : Map} {out : Flat} {xd yd : List String} {f : Feature}
+    (hf : f ∈ mp.features) {dp : String × Parts} (hdp : projectedFeature out xd yd f = some dp) :
+    f ∈ mp.active xd yd ∧ dp = (f.inDim, projectedParts f (rotatedMay out) (outFeatureParts out f.outDim)) := by
+  unfold projectedFeature at hdp
+  split at hdp
+  · contradiction
+  · rename_i hx
+    refine ⟨List.mem_filter.mpr ⟨hf, ?_⟩, (Option.some.inj hdp).symm⟩
+    simpa [not_or] using hx
+
+/-- Related input points lie in the computed feature box. -/
+theorem features_upper {mp : Map} {out r : Flat} {xd yd : List String} {x y : String → Rat} {n p : Nat}
+    (hn : r.features = features mp out xd yd) (hw : mp.WF) (hp : out.Possible n p)
+    (hx : out.InBox yd x) (hy : ∀ d ∈ xd, 0 ≤ y d ∧ y d < 1)
+    (hf : mp.Feat xd yd p x y) : r.InBox xd y := by
+  refine ⟨hy, ?_⟩
+  intro dp hd
+  rw [hn, features_form] at hd
+  rcases List.mem_append.mp hd with hd | hd
+  · obtain ⟨f, hm, hp'⟩ := List.mem_filterMap.mp hd
+    obtain ⟨hf', rfl⟩ := projected_active hm hp'
+    obtain ⟨_, hxd, hyd⟩ := active_counts hf'
+    obtain ⟨h0, h1⟩ := hy _ (dim_of_count hxd)
+    have hΔ := (hw.1 f hm).2.1
+    have hbox := outFeatureParts_of_box hx (dim_of_count hyd)
+    have hmap := mapsFeature_link (hf.1 f hf') (rotatedMay_at hp)
+    exact ⟨(projectedParts_iff hΔ h0 h1 merged_positive).mpr ⟨_, hbox, hmap⟩, h0, h1⟩
+  · obtain ⟨hd, hs⟩ := List.mem_filter.mp hd
+    simpa only [hf.2 _ (isShared_spec.mp hs)] using hx.2 dp hd
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
