@@ -2684,7 +2684,7 @@ def _route_counts(builder: "_Builder", node: fx.Node) -> tuple[frozenset[int], f
     builds = range(builder.probe_count, len(builder.records))
     ks = builder.literal(node, 2, "k")
     return (frozenset(int(ks[b]) for b in builds),
-            frozenset(builder.records[b][node.args[0].name].shape[-1] for b in builds))
+            frozenset(builder.records[b][node_argument(node, "scores", 0).name].shape[-1] for b in builds))
 
 
 def _placed(inputs: tuple, model: nn.Module, traced: torch.dtype | None) -> tuple:

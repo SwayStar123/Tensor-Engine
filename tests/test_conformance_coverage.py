@@ -857,7 +857,9 @@ def test_a_safe_end_lrs_spread_widens_only_the_safe_side():
     exact = {q: np.polyfit(x, [-sum(math.log(c.value({"width": r, "granularity": 1})) for c in read) for r in RATIOS],
                            1)[0] for q, read in (("update", (rule.lr,)), ("decay", (rule.lr, rule.weight_decay)))}
     assert exact["update"] > 0 and exact["decay"] == pytest.approx(0.0, abs=1e-12)     # its decay holds lr wd
-    assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys() - {("decay", "down.weight")}
+    decay = spread.pop(("decay", "down.weight"), (0.0, 0.0, ()))
+    assert decay == (pytest.approx(0.0, abs=1e-12),) * 2 + ((),), decay
+    assert spread.keys() | {("decay", "down.weight")} == _rows_reached(d, {"down.weight": ""}, False).keys()
     assert spread.pop(("update", "down.weight")) == (pytest.approx(exact["update"], abs=1e-12),) * 2 + ((),)
     assert all(s[:2] == pytest.approx((-0.5, 0.0), abs=1e-12) and s[2] == (SAFE_END,) for s in spread.values()), spread
 

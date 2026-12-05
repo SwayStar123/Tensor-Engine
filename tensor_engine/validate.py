@@ -261,7 +261,7 @@ class Check:
     # its seeds pool a copy count varying along the axis (`seed_slopes`): gated at the same level, which its tails
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
-    spread: tuple[float, float] = (0.0, 0.0)    # the slope's shift range a safe-end lr executed (`_transfer_spread`)
+    spread: tuple[float, float] = (0.0, 0.0)    # its slope's shift by an lr executed off its rule (`_transfer_spread`)
 
     @property
     def error(self) -> float:
@@ -1200,14 +1200,14 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
             wd = decays.get(r, (None, None))[1]
             decay.append(direct[-1] + (0.0 if wd is None else math.log(wd.value.value(at) / rule.weight_decay.value(at))))
         lo, hi = map(np.array, zip(*action))
-        stated = (SAFE_END,) if place is None else (PLACED, *place[1])
+        stated = (PLACED, *place[1]) if place else (SAFE_END,) if any(r[1].stated for r in found.values()) else ()
         for row in _rows_reached(d, {name: ""}, steps > 1):
             if row == ("update", name):
                 add(row, np.array(direct), np.array(direct), ())
             elif row == ("decay", name):
                 add(row, np.array(decay), np.array(decay), ())
             else:
-                add(row, lo, hi, stated if any(found[r][1].stated for r in found) else ())
+                add(row, lo, hi, stated)
     up, down = weights.clip(min=0), weights.clip(max=0)
     return {row: (float(up @ lo + down @ hi), float(up @ hi + down @ lo), stated)
             for row, (lo, hi, stated) in shifts.items()}
@@ -1980,7 +1980,7 @@ class Executed:
     probed_first: Optimizer | None = None
     # (class, coefficient) -> how its step coefficient executed at its interval's safe end (`coefficient_interval.why`)
     transfers: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
-    # per row a safe-end lr reaches, its slope's shift range and what it rests on (`_transfer_spread`, `Check.spread`)
+    # per row an lr executed off its rule reaches, its slope's shift range and what it rests on (`_transfer_spread`, `Check.spread`)
     spread: Mapping[tuple[str, str], tuple[float, float, tuple[Stated, ...]]] = field(
         default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
@@ -3710,8 +3710,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
-    default: this call's tests' share, `ModuleConformance.level`). The rows a safe-end lr reaches read against its
-    interval (`Check.spread`)."""
+    default: this call's tests' share, `ModuleConformance.level`). The rows an lr executed off its rule reaches read
+    shifted by it (`Check.spread`)."""
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:
