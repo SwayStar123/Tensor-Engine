@@ -24,7 +24,6 @@ AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Blocks.PL",
                                  "TensorEngine.Proofs.Blocks.RectZdot.Defs", "TensorEngine.Proofs.RuleCheck.SweepConv",
-                                 "TensorEngine.Proofs.TrainedRules.SplitBasic",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist4",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist5")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")

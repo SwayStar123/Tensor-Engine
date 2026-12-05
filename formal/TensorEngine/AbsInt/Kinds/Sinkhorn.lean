@@ -4,7 +4,6 @@
    ≥ 1/4 (Cauchy–Schwarz per column) and ms(P) ≥ 1/(4 n²) for every draw and any logits. -/
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Sinkhorn
-import TensorEngine.OpsReal.SinkhornFacts
 import TensorEngine.Proofs.RuleCheck.RuleRun
 import TensorEngine.Proofs.StreamMix
 

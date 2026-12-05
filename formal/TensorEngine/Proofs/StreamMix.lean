@@ -16,12 +16,9 @@ import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.StreamMix
-import TensorEngine.OpsReal.HyperResidual
-import TensorEngine.OpsReal.Sinkhorn
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
 import TensorEngine.Proofs.StreamMixDepth
+import TensorEngine.Proofs.SinkhornSensitivity.UniformMain
 
 open MeasureTheory ProbabilityTheory
 
@@ -343,11 +340,6 @@ def PostColumnInvariant {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n �
   (∀ i k, x i ≤ qx * x k) ∧ (∀ j l, y j ≤ qy * y l) ∧
   ∀ i, m ≤ ∑ j, B i j
 
-/-- Adding the same nonnegative floor preserves every multiplicative comparison whose factor is at least one. -/
-lemma add_floor_ratio {a b ε ρ : ℝ} (hε : 0 ≤ ε) (hρ : 1 ≤ ρ) (hab : a ≤ ρ * b) :
-    a + ε ≤ ρ * (b + ε) := by
-  nlinarith [mul_nonneg hε (sub_nonneg.mpr hρ)]
-
 /-- Symmetric multiplicative comparison of two positive matrices. -/
 def EntryRatio {n : ℕ} (q : ℝ) (A B : Fin n → Fin n → ℝ) : Prop :=
   ∀ i j, A i j ≤ q * B i j ∧ B i j ≤ q * A i j
@@ -563,13 +555,6 @@ lemma ratio_softmax {n : ℕ} (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
     exact hm
   · exact hu
 
-/-- Softmax-plus-ε entries are positive. -/
-lemma sinkhornSoftmax_pos {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (Z : Fin n → Fin n → ℝ) (i j : Fin n) :
-    0 < sinkhornSoftmax ε Z i j := by
-  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-  exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
-
 /-- The initial column normalization followed by `r` complete rounds carries a
     logit perturbation to the pre-final executed iterate. -/
 lemma ratio_prefinal {n : ℕ} (r : ℕ) (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
@@ -629,37 +614,6 @@ lemma ratio_column_sums {n : ℕ} (d : ℝ) (A B : Fin n → Fin n → ℝ)
     have hfactor : 1 - Real.exp (-d) ≤ Real.exp d - 1 := by
       nlinarith [Real.exp_pos (-d), Real.exp_pos d]
     nlinarith [mul_le_mul_of_nonneg_right hfactor hsumA]
-
-/-- Bounded logits give the within-row ratio used by the executed Sinkhorn invariant. -/
-lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
-    ∀ i j l, sinkhornSoftmax ε Z i l ≤ Real.exp (2 * H) * sinkhornSoftmax ε Z i j := by
-  intro i j l
-  have hH : 0 ≤ H := (abs_nonneg (Z i j)).trans (hZ i j)
-  have hden : 0 < ∑ k, Real.exp (Z i k - maxFin n (Z i)) :=
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩
-  have hdiff : Z i l - maxFin n (Z i) ≤ 2 * H + (Z i j - maxFin n (Z i)) := by
-    have hzl := (le_abs_self (Z i l)).trans (hZ i l)
-    have hzj := (neg_le_of_abs_le (hZ i j))
-    linarith
-  have hexp : Real.exp (Z i l - maxFin n (Z i)) ≤
-      Real.exp (2 * H) * Real.exp (Z i j - maxFin n (Z i)) := by
-    rw [← Real.exp_add]
-    exact Real.exp_le_exp.mpr hdiff
-  have hraw : Real.exp (Z i l - maxFin n (Z i)) /
-        (∑ k, Real.exp (Z i k - maxFin n (Z i))) ≤
-      Real.exp (2 * H) * (Real.exp (Z i j - maxFin n (Z i)) /
-        (∑ k, Real.exp (Z i k - maxFin n (Z i)))) := by
-    calc
-      _ ≤ (Real.exp (2 * H) * Real.exp (Z i j - maxFin n (Z i))) /
-          (∑ k, Real.exp (Z i k - maxFin n (Z i))) :=
-        div_le_div_of_nonneg_right hexp hden.le
-      _ = _ := by ring
-  have hfactor : 1 ≤ Real.exp (2 * H) := by
-    rw [← Real.exp_zero]
-    exact Real.exp_le_exp.mpr (by linarith)
-  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-  exact add_floor_ratio hε hfactor hraw
 
 /-- Bounded logits also control entries across different rows; the two factors of
     `exp (2H)` come from the selected logits and from their row normalizers. -/
@@ -1047,19 +1001,6 @@ lemma exponential_row_col_invariant {n : ℕ} (A B : Fin n → Fin n → ℝ)
     field_simp
     norm_num
   · exact hInv
-
-/-- Softmax plus its additive floor has row mass `1 + n ε`. -/
-lemma sinkhornSoftmax_row_sum {n : ℕ} (ε : ℝ) (Z : Fin n → Fin n → ℝ) (i : Fin n) :
-    ∑ j, sinkhornSoftmax ε Z i j = 1 + n * ε := by
-  have hden : 0 < ∑ k, Real.exp (Z i k - maxFin n (Z i)) :=
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨i, Finset.mem_univ i⟩
-  have happly : ∀ j, sinkhornSoftmax ε Z i j =
-      Real.exp (Z i j - maxFin n (Z i)) / ∑ k, Real.exp (Z i k - maxFin n (Z i)) + ε := by
-    intro j
-    simp [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-  simp_rw [happly]
-  rw [Finset.sum_add_distrib, ← Finset.sum_div, div_self hden.ne']
-  simp
 
 /-- Bounded logits give every column of softmax-plus-floor mass at least
     `exp (-2H)`. -/
@@ -2288,8 +2229,8 @@ theorem hyper_stream_deviation_of_column_sensitivity
   · exact mul_le_mul_of_nonneg_right
       (hyper_column_segment_bound hsens ε H v Z Z' hn hT hpos hε' hZ hZ' hv k) (abs_nonneg _)
 
-theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity := by
-  exact ⟨hyper_stream_static_contraction, by sorry⟩
+theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity :=
+  hyper_stream_deviation_of_column_sensitivity SinkhornSensitivity.sinkhorn_column_sensitivity_uniform
 
 theorem hyper_stream_deviation_scaling_holds : hyper_stream_deviation_scaling := by
   intro N e c μ hN

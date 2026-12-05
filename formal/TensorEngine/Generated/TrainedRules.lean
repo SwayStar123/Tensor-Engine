@@ -4,7 +4,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.PL
 import TensorEngine.Proofs.Blocks.RectZdot.Defs
 import TensorEngine.Proofs.RuleCheck.SweepConv
-import TensorEngine.Proofs.TrainedRules.SplitBasic
 import TensorEngine.Proofs.TrainedRules.WitnessHist4
 import TensorEngine.Proofs.TrainedRules.WitnessHist5
 open MeasureTheory
@@ -33,11 +32,11 @@ def trained_gaussian_event_identity : Prop :=
       volume (Rules.Trained.GaussEv Z N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (nn N + m N)) ∧
       9 * Real.exp (-8) < 1
 
-/-- For a p by m matrix W of independent standard Gaussian entries, let z = Ops.linear k W (b + e), where b has L4 coordinates and may depend on W, and e has L2 coordinates and is independent of W. The full output mean square is integrable and E ms(z) <= 68 k^2 (m + m^2/p) sqrt(E[ms(b)^2]) + 2 k^2 m E ms(e), where ms averages the squared coordinates. Under E[ms(b)^2] <= K (E ms(b))^2 with K >= 1, the square root can be replaced by sqrt(K) E ms(b). For a nonpositive built-part RMS share, the resulting power-law upper-bound expression lies between the sum of the two squared RMS terms and (68 sqrt(K) + 2) times that sum.
+/-- For a p by m matrix W of independent standard Gaussian entries, let z = Ops.linear k W (b + e), where b has L4 coordinates and may depend on W, and e has L2 coordinates and is independent of W. The full output mean square is integrable and E ms(z) <= 68 k^2 (m + m^2/p) sqrt(E[ms(b)^2]) + 2 k^2 m E ms(e), where ms averages the squared coordinates. Under E[ms(b)^2] <= K (E ms(b))^2 with K >= 1, the square root can be replaced by sqrt(K) E ms(b); the canonical built part b = k W^T v (v fixed; `canonical built part`, under which the reading is exact) has K <= 3 (ms(b) is k^2 |v|^2 chi^2_m / m). For a nonpositive built-part RMS share, the resulting power-law upper-bound expression lies between the sum of the two squared RMS terms and (68 sqrt(K) + 2) times that sum.
     Used by: rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta).
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def propagation_split_identity : Prop :=
-  ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
     (∀ i j, Measurable (Z i j)) →
     iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
@@ -52,7 +51,14 @@ def propagation_split_identity : Prop :=
         + 2 * k ^ 2 * m * (∫ ω, E ω) ∧
     ∀ K : ℝ, 1 ≤ K → (∫ ω, (B ω) ^ 2) ≤ K * (∫ ω, B ω) ^ 2 →
       (∫ ω, Y ω) ≤ 68 * Real.sqrt K * k ^ 2 * ((m : ℝ) + (m : ℝ) ^ 2 / p) * (∫ ω, B ω)
-        + 2 * k ^ 2 * m * (∫ ω, E ω)
+        + 2 * k ^ 2 * m * (∫ ω, E ω)) ∧
+    ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m p : ℕ), 0 < m → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (v : Fin p → ℝ),
+    (∀ i j, Measurable (Z i j)) →
+    iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
+    (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
+    let B := fun ω => Ops.meanSquare m (fun j => k * ∑ i, Z i j ω * v i)
+    (∫ ω, (B ω) ^ 2) ≤ 3 * (∫ ω, B ω) ^ 2
 
 /-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
 def propagation_split_scaling : Prop :=
