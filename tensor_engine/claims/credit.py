@@ -186,6 +186,10 @@ BRIDGES = {
     'weighted_sum_orthogonal': 'rule',
     'weighted_sum_vjp': 'rule',
 }
+# the conditional claims demoted by `Stated` conditions alone: Lean-credited on a derivation stating none of
+# them (`verification.credited`)
+CONDITIONS = {
+}
 # the claims a train's Lean run found total (`formalization_map.total_claims`), with their statements' key
 TOTAL = {
     'attention_single_key_zero': '12479d7516f8ce1f',
