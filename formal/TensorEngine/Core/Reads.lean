@@ -26,7 +26,27 @@ inductive CExpr where
   | max (args : List CExpr)
   | min (args : List CExpr)
   | other (kind : String) (exact : Option Int) (args : List CExpr)
-  deriving Repr, Inhabited, BEq
+  deriving Repr, Inhabited
+
+mutual
+/-- Structural equality (a derived `BEq` of a nested type is partial, so opaque to proofs). -/
+def CExpr.beq : CExpr → CExpr → Bool
+  | .const a, .const b => a == b
+  | .dim i a, .dim j b => i == j && a == b
+  | .leaf i, .leaf j => i == j
+  | .add as, .add bs | .mul as, .mul bs | .max as, .max bs | .min as, .min bs => CExpr.beqList as bs
+  | .floordiv a b, .floordiv c d => a.beq c && b.beq d
+  | .slice e a b c, .slice f a' b' c' => e.beq f && a == a' && b == b' && c == c'
+  | .other k v as, .other k' v' bs => k == k' && v == v' && CExpr.beqList as bs
+  | _, _ => false
+
+def CExpr.beqList : List CExpr → List CExpr → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.beq b && CExpr.beqList as bs
+  | _, _ => false
+end
+
+instance : BEq CExpr := ⟨CExpr.beq⟩
 
 /-- Python's `slice(start, stop, step).indices(n)` (n clamped to 0; step 0 reads as 1). -/
 def indices (n : Int) (start stop step : Option Int) : Int × Int × Int :=
@@ -368,7 +388,14 @@ inductive Span where
   | free
   | none
   | expr (e : CExpr)
-  deriving Repr, Inhabited, BEq
+  deriving Repr, Inhabited
+
+def Span.beq : Span → Span → Bool
+  | .free, .free | .none, .none => true
+  | .expr a, .expr b => a.beq b
+  | _, _ => false
+
+instance : BEq Span := ⟨Span.beq⟩
 
 /-- A span's extent where it reads no free count. -/
 def Span.exact : Span → Option Int | .expr e => if e.free then .none else e.exact | _ => .none
