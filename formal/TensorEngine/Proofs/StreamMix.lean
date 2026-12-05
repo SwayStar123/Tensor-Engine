@@ -21,6 +21,7 @@ import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.StreamMixDepth
 
 open MeasureTheory ProbabilityTheory
 
@@ -2269,6 +2270,24 @@ private theorem hyper_stream_static_contraction :
     _ ≤ (∑ j, M j k - n * delta) * R + (etaHi - etaLo) * |m r| := add_le_add hdev hmean
     _ ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r| := by nlinarith [hhi k]
 
+/-- Reduces the executed deviation bound to the uniform column derivative estimate. -/
+theorem hyper_stream_deviation_of_column_sensitivity
+    (hsens : sinkhorn_column_sensitivity_column_sum_sensitivity) : hyper_stream_deviation_identity := by
+  have hmean (n d : ℕ) (M M' : Fin n → Fin n → ℝ) (m : Fin d → ℝ) (k : Fin n) (r : Fin d) :
+      ∑ j, (M' j k - M j k) * m r = ((∑ j, M' j k) - ∑ j, M j k) * m r := by
+    rw [← Finset.sum_mul, Finset.sum_sub_distrib]
+  refine ⟨hyper_stream_static_contraction, hmean, ?_⟩
+  intro n d T ε H v Z Z' m hn hT hε hε' hZ hZ' hv M M' ρ k r
+  rw [hmean, abs_mul]
+  obtain hzero | hpos := hε.eq_or_lt
+  · have hc : ∀ A : Fin n → Fin n → ℝ, (∑ j, Ops.sinkhorn T ε A j k) = 1 :=
+      fun A => (sinkhorn_exec_defect ε hε T A).2.2 hzero.symm k
+    change |(∑ j, Ops.sinkhorn T ε Z' j k) - ∑ j, Ops.sinkhorn T ε Z j k| * |m r| ≤ _
+    rw [hc, hc, ← hzero]
+    simp
+  · exact mul_le_mul_of_nonneg_right
+      (hyper_column_segment_bound hsens ε H v Z Z' hn hT hpos hε' hZ hZ' hv k) (abs_nonneg _)
+
 theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity := by
   exact ⟨hyper_stream_static_contraction, by sorry⟩
 
@@ -2315,7 +2334,9 @@ lemma hyper_depth_share (L : ℕ) (c α s : ℝ) (hL : 1 ≤ L) :
   ring
 
 theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
-  sorry
+  apply hyper_depth_bound_of_singleton
+  rw [sinkhorn_one_uniform]
+  norm_num
 
 theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
   intro N D φ ω β ς hN
