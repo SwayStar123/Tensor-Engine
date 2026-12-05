@@ -84,10 +84,12 @@ theorem local_feedback_zdot_identification (P : LocalFeedbackPLProgram S T (S.al
         (∫ h, S.feedbackInput ρ (Fin.castLE k.isLt.le i) h * S.feedbackDot ρ k h ∂S.feedbackHats ρ T) =
           (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * S.feedbackInput ρ k h ∂S.feedbackHats ρ T) ∧
       ∀ (a : Fin k → ℝ) (Y : EuclideanSpace ℝ (Fin T) → ℝ),
-        (∀ h, Y h = ∑ j : Fin k, if S.reverse k j then a j * S.feedbackInput ρ (Fin.castLE k.isLt.le j) h else 0) →
+        (∀ h, Y h = ∑ j : Fin k, if S.reverse k j then
+          a j * S.feedbackInput ρ (Fin.castLE k.isLt.le j) h else 0) →
         (∀ i : Fin k, S.reverse k i →
           (∫ h, S.feedbackInput ρ (Fin.castLE k.isLt.le i) h * Y h ∂S.feedbackHats ρ T) =
-            (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * S.feedbackInput ρ k h ∂S.feedbackHats ρ T) →
+            (S.aspect ρ k)⁻¹ *
+              ∫ h, h (Fin.castLE k.isLt.le i) * S.feedbackInput ρ k h ∂S.feedbackHats ρ T) →
         Y =ᵐ[S.feedbackHats ρ T] S.feedbackDot ρ k) ∧
     ∀ k : Fin T, (∀ j ≤ k.val, Differentiable ℝ (fun u => S.σ j * S.φ j (fun b => S.alpha ρ b) u)) →
       S.feedbackDot ρ k =ᵐ[S.feedbackHats ρ T] fun h => ∑ j : Fin k, if S.reverse k j then
@@ -105,7 +107,8 @@ theorem local_feedback_zdot_identification (P : LocalFeedbackPLProgram S T (S.al
   simp only [project_hats S ρ hr, project_row S ρ hr, project_input S ρ hr, project_dot S ρ hr,
     project_stage S ρ hr, hψ] at key
   refine ⟨key.1, key.2.1, key.2.2.1, key.2.2.2.1, key.2.2.2.2, fun k hd => ?_⟩
-  have hdQ (j : ℕ) (hj : j ≤ k.val) : Differentiable ℝ (fun u => (Q).σ j * (Q).φ j (fun b => (Q).alpha ρ b) u) := by
+  have hdQ (j : ℕ) (hj : j ≤ k.val) :
+      Differentiable ℝ (fun u => (Q).σ j * (Q).φ j (fun b => (Q).alpha ρ b) u) := by
     rw [project_alpha S ρ hr]
     simpa only [Spec.projectMoments, centre_fixed S ρ hr] using hd j hj
   have h := cdc_plus_zdot_derivative (Q) ρ PQ hρ k hdQ

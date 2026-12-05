@@ -1,4 +1,5 @@
 import TensorEngine.Generated.VardimZdot
+import TensorEngine.Proofs.VardimEpsFree.Identified
 
 namespace TensorEngine
 

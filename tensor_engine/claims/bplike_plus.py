@@ -113,9 +113,10 @@ CDC_PLUS_INITIAL_MASTER_AS = Claim(
         "moment, and no rank hypothesis. Along proportional schedules n_c(m)/m → ρ_c > 0, jointly "
         "pseudo-Lipschitz tests of a class row with the computed moments, and every computed moment, have "
         "O(m⁻²) bad-event probabilities under the joint sample law and converge almost surely under every "
-        "coupling. The limit is the frozen recursion read through the classwise affine decoding of the "
-        "initial block (identified with TP3's Z by class_zdot_identification). Other diverging schedules, "
-        "external parameters, initial scalars and tests spanning different classes are outside its scope."
+        "coupling. Under every coupling, tests jointly pseudo-Lipschitz in external parameters that converge "
+        "almost surely also converge almost surely. The limit is the frozen recursion read through the classwise "
+        "affine decoding of the initial block (identified with TP3's Z by class_zdot_identification). Other "
+        "diverging schedules, initial scalars and tests spanning different classes are outside its scope."
     ),
     terms=(),
     lean_identity="""
@@ -133,7 +134,12 @@ CDC_PLUS_INITIAL_MASTER_AS = Claim(
     (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
     (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
       ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c f) Filter.atTop (nhds (lim c f))) ∧
-    ∀ᵐ ω ∂Pr, ∀ b ≤ T, Filter.Tendsto (fun m => E.moment (n m) (q m ω) b) Filter.atTop (nhds (α b))
+    (∀ᵐ ω ∂Pr, ∀ b ≤ T, Filter.Tendsto (fun m => E.moment (n m) (q m ω) b) Filter.atTop (nhds (α b))) ∧
+    ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ),
+      (∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => Θ m ω) Filter.atTop (nhds Θ₀)) →
+      ∀ (c : C) (f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.ParamRowPL f →
+        ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c (f (Θ m ω))) Filter.atTop
+          (nhds (lim c (f Θ₀)))
 """,
 )
 
@@ -145,9 +151,9 @@ CDC_BPLIKE_PLUS_MASTER_AS = Claim(
         "n_c(m)/m → ρ_c > 0, under the hypotheses of cdc_bplike_plus_master_real_ratios. The class row laws are "
         "TP2's Gaussians N(μ^𝔠, Σ^𝔠) with the extended covariance, and each computed moment is its expectation "
         "under its class law. Jointly pseudo-Lipschitz tests of a class row with the computed moments, and every "
-        "computed moment, have O(m⁻²) bad-event probabilities and converge almost surely under every coupling. "
-        "Other diverging schedules, external parameters, initial scalars and tests spanning different classes "
-        "are outside its scope."
+        "computed moment, have O(m⁻²) bad-event probabilities and converge almost surely under every coupling, "
+        "as do tests jointly pseudo-Lipschitz in almost surely convergent external parameters. Other diverging "
+        "schedules, initial scalars and tests spanning different classes are outside its scope."
     ),
     terms=(),
     lean_identity="""
@@ -169,7 +175,12 @@ CDC_BPLIKE_PLUS_MASTER_AS = Claim(
     (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
       ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c f) Filter.atTop
         (nhds (∫ u : Fin T → ℝ, f (fun b : Fin T => α b) u ∂(E.rowLaw ρ c)))) ∧
-    ∀ᵐ ω ∂Pr, ∀ b ≤ T, Filter.Tendsto (fun m => E.moment (n m) (q m ω) b) Filter.atTop (nhds (α b))
+    (∀ᵐ ω ∂Pr, ∀ b ≤ T, Filter.Tendsto (fun m => E.moment (n m) (q m ω) b) Filter.atTop (nhds (α b))) ∧
+    ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ),
+      (∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => Θ m ω) Filter.atTop (nhds Θ₀)) →
+      ∀ (c : C) (f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.ParamRowPL f →
+        ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c (f (Θ m ω))) Filter.atTop
+          (nhds (∫ u : Fin T → ℝ, f Θ₀ (fun b : Fin T => α b) u ∂(E.rowLaw ρ c)))
 """,
 )
 

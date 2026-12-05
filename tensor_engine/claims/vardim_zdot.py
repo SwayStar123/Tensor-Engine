@@ -3,7 +3,8 @@ from .core import Claim, claim_exports
 
 AREA = "VardimZdot"
 LEAN_IMPORTS = (
-    "TensorEngine.Proofs.VardimEpsFree.Identified",
+    "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
+    "TensorEngine.Proofs.VardimEpsFree.Projection",
     "TensorEngine.Proofs.Programs.BPLikePlus.ClassZdot",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")

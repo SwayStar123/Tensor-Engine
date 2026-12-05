@@ -1,7 +1,6 @@
 import TensorEngine.Generated.BPLikePlus
 import TensorEngine.Proofs.CLT.GaussianMoments
 import TensorEngine.Proofs.Programs.BPLikePlus.SquareMaster
-import TensorEngine.Proofs.Programs.BPLikePlus.VarDimAS
 
 namespace TensorEngine
 

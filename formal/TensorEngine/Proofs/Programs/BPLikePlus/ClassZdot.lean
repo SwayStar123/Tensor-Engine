@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.CLT.LayeredGram
 import TensorEngine.Proofs.Programs.BPLikePlus.ClassExecution
-import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 
 open MeasureTheory ProbabilityTheory
 open scoped Matrix MatrixOrder
@@ -169,7 +168,8 @@ theorem initial_indep (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < 
   classical
   let F := E.encoded.freeze (E.encoded.alpha ρ)
   have hpsd := F.stage_posSemidef ρ (P.freeze_pl _) hρ (le_refl T)
-  let pick : EuclideanSpace ℝ (Fin T) →L[ℝ] ((Σ c, Fin (E.dim c)) → ℝ) × ({k : Fin T // D ≤ k.val} → ℝ) :=
+  let pick : EuclideanSpace ℝ (Fin T) →L[ℝ]
+      ((Σ c, Fin (E.dim c)) → ℝ) × ({k : Fin T // D ≤ k.val} → ℝ) :=
     (ContinuousLinearMap.pi fun x => EuclideanSpace.proj (E.seed x.1 x.2)).prod
       (ContinuousLinearMap.pi fun k => EuclideanSpace.proj k.val)
   have hg : HasGaussianLaw (fun h : EuclideanSpace ℝ (Fin T) =>
@@ -218,7 +218,8 @@ theorem class_zdot_identification (P : FeedbackPLProgram E.body T L p) (hT : E.b
         (∀ h, Y h = ∑ j : Fin k, if S.reverse k j then a j * X (Fin.castLE k.isLt.le j) h else 0) →
         (∀ i : Fin k, S.reverse k i →
           (∫ h, X (Fin.castLE k.isLt.le i) h * Y h ∂ν) =
-            (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) → Y =ᵐ[ν] E.encoded.feedbackDot ρ k := by
+            (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) →
+        Y =ᵐ[ν] E.encoded.feedbackDot ρ k := by
   obtain ⟨⟨L', p', PE⟩, hTE⟩ := E.encoded_pl P hT
   refine ⟨E.seed_dot ρ PE hρ, E.initial_law ρ PE hρ, E.initial_indep ρ PE hρ, reverse_program E,
     fun c k hk _ => E.decode_program c k hk _, fun k hk h => ?_, cdc_plus_zdot_identification E.encoded ρ PE hρ hTE⟩
