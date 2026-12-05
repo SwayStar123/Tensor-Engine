@@ -89,9 +89,9 @@ def free (e : CExpr) : Bool := !e.leaves.isEmpty
     constant of one, or its slice by literal bounds of positive step not from the end to a fixed stop. -/
 def inClass : CExpr → Bool
   | const _ | dim _ _ | leaf _ => true
-  | add as => as.all inClass
-  | mul as => (as.filter free).length ≤ 1 && as.all fun a =>
-      if a.free then a.inClass else match a.exact with | some v => 0 ≤ v | none => false
+  | add as => (as.map inClass).all id
+  | mul as => (as.filter free).length ≤ 1 && (as.map fun a =>
+      if a.free then a.inClass else match a.exact with | some v => 0 ≤ v | none => false).all id
   | floordiv a b => a.inClass && !b.free && (b.exact.getD 0) > 0
   | slice e a b c =>
       let fromEnd := match a, b with | some a, some b => a < 0 && 0 ≤ b | _, _ => false
@@ -133,8 +133,8 @@ def limit (e : CExpr) : Lim :=
   | add as => (as.map limit).foldl Lim.add (.fin 0)
   | mul as =>
       let k := ((as.filter (!·.free)).map (value 1)).foldl (· * ·) 1
-      let free := ((as.map fun a => (a.free, a.limit)).find? (·.1)).map (·.2)
-      if k == 0 then .fin 0 else match free with | some (.fin n) => .fin (k * n) | _ => .inf
+      let lf : Option Lim := ((as.map fun a => (a.free, a.limit)).find? (·.1)).map (·.2)
+      if k == 0 then .fin 0 else match lf with | some (.fin n) => .fin (k * n) | _ => .inf
   | floordiv a b => match a.limit with | .fin n => .fin (Int.fdiv n (b.value 1)) | .inf => .inf
   | max as => match as.map limit with | [] => .fin 0 | l :: ls => ls.foldl Lim.max l
   | min as => match as.map limit with | [] => .fin 0 | l :: ls => ls.foldl Lim.min l
@@ -181,7 +181,7 @@ def valuesAt (F : Int) (e : CExpr) (b : Int) : Option (List Int) :=
   match stops with
   | none => none
   | some ends =>
-      let ranges := ends.map fun stop => (List.range (stop - F).toNat).map fun j => (j : Int) + F
+      let ranges := ends.map fun stop => (List.range (stop - F).toNat).map fun (j : Nat) => (j : Int) + F
       if (ranges.map List.length).foldl (· * ·) 1 > valuesSearched then none else
       let assigns := ranges.foldr (fun r acc => r.flatMap fun v => acc.map (v :: ·)) [[]]
       some ((assigns.map fun vs => at_ (ls.zip vs)).filter (· ≤ b)).eraseDups
@@ -194,7 +194,7 @@ structure Cmp (m : Type → Type) where
 /-- At floor `F`: each comparison with every free count at least `F`. `ev`: `values` takes an expression's eventual
     value where it holds from `F` on (as the eventual run does). -/
 def floorCmp (ev : Bool) (F : Nat) : Cmp Id where
-  atLeast e c := c ≤ (lower e).value F
+  atLeast e c := pure (decide (c ≤ (lower e).value F))
   values e b :=
     if !e.inClass then none
     else if ev && e.limit.minInt (b + 1) ≤ e.value F then
@@ -233,7 +233,7 @@ def normNat (l : List Nat) : List Nat := (l.mergeSort (· ≤ ·)).eraseDups
 structure Flat where
   must : Option (List Int)
   may : Option (List Int)
-  some : Bool
+  anyRead : Bool
   features : List (String × Parts) := []
   missing : List Nat := []
   deriving Repr, BEq, Inhabited
@@ -283,29 +283,29 @@ def featuresJoined (a b : Flat) : List (String × Parts) :=
   let theirs := featDict b.features
   (featDict a.features).filterMap fun (d, p) => (theirs.lookup d).map fun q => (d, merged (p ++ q))
 
-def Flat.certain (r : Flat) : Option (List Int) × List Nat × Bool := (r.must, r.missing, r.some)
+def Flat.certain (r : Flat) : Option (List Int) × List Nat × Bool := (r.must, r.missing, r.anyRead)
 
 /-- `_product`: two product reads as one. -/
 def product (a b : Flat) : Flat :=
   let features := featuresJoined a b
   match a.must, b.must with
-  | some am, some bm => ⟨some (norm (am ++ bm)), unionPos a.may b.may, a.some || b.some, features, []⟩
-  | none, none => ⟨none, unionPos a.may b.may, a.some || b.some, features, a.missing.filter (b.missing.contains)⟩
-  | none, some om => ⟨none, unionPos a.may b.may, a.some || b.some, features,
+  | some am, some bm => ⟨some (norm (am ++ bm)), unionPos a.may b.may, a.anyRead || b.anyRead, features, []⟩
+  | none, none => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features, a.missing.filter (b.missing.contains)⟩
+  | none, some om => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features,
       a.missing.filter fun k => !om.contains (k : Int)⟩
-  | some om, none => ⟨none, unionPos a.may b.may, a.some || b.some, features,
+  | some om, none => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features,
       b.missing.filter fun k => !om.contains (k : Int)⟩
 
 /-- `_common`: two reads as one product certain only where both are. -/
 def common (a b : Flat) : Flat :=
   let features := featuresJoined a b
   match a.must, b.must with
-  | none, none => ⟨none, unionPos a.may b.may, a.some && b.some, features, normNat (a.missing ++ b.missing)⟩
-  | some am, some bm => ⟨some (am.filter bm.contains), unionPos a.may b.may, a.some && b.some, features, []⟩
+  | none, none => ⟨none, unionPos a.may b.may, a.anyRead && b.anyRead, features, normNat (a.missing ++ b.missing)⟩
+  | some am, some bm => ⟨some (am.filter bm.contains), unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
   | none, some listed => ⟨some (listed.filter fun k => 0 ≤ k && !a.missing.contains k.toNat),
-      unionPos a.may b.may, a.some && b.some, features, []⟩
+      unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
   | some listed, none => ⟨some (listed.filter fun k => 0 ≤ k && !b.missing.contains k.toNat),
-      unionPos a.may b.may, a.some && b.some, features, []⟩
+      unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
 
 /-- Merge `block` into `blocks` while one reads its features or its certain positions (`join`'s inner loop). -/
 def absorb : Nat → List Flat → Flat → List Flat
@@ -401,7 +401,7 @@ def before : Option (List Int) → Option (List Int)
   | some [] => some []
   | some ks =>
       let top := ks.foldl Max.max 0
-      if ks.any (· < 0) || top ≥ maxListed then none else some ((List.range (top.toNat + 1)).map (↑))
+      if ks.any (· < 0) || top ≥ maxListed then none else some ((List.range (top.toNat + 1)).map fun (j : Nat) => (j : Int))
 
 /-- Python's `range(start, stop, step)` with a positive step. -/
 structure PyRange where
@@ -438,22 +438,22 @@ def exists_ (must : List Int) (extent : Span) : m Bool :=
 /-- `_caused`: a causal read of `found`. -/
 def caused (found : Flat) (extent : Span) : m Flat := do
   if found.must.isSome || found.missing.isEmpty then
-    return ⟨found.must, before found.may, found.some, [], []⟩
+    return ⟨found.must, before found.may, found.anyRead, [], []⟩
   let missing ← found.missing.filterM fun q => do
     return !(← C.atLeast extent.bound (q + run found.missing q + 1 : Nat))
-  return ⟨none, before found.may, found.some, [], missing⟩
+  return ⟨none, before found.may, found.anyRead, [], missing⟩
 
 /-- `_tabled`: the input positions a fixed table's output rows read. -/
 def tabled (supports : List (List Int)) (out : Flat) : Flat :=
   let n : Int := supports.length
   let columns (rows : List Int) : List Int :=
     norm (rows.flatMap fun k => if -n ≤ k && k < n then supports.getD (k % n).toNat [] else [])
-  let every := (List.range supports.length).map (↑)
+  let every := (List.range supports.length).map fun (j : Nat) => (j : Int)
   let must := match out.must with
     | none => columns (every.filter fun k => !out.missing.contains k.toNat)
     | some ks => columns ks
   let may := columns (out.may.getD every)
-  if may.isEmpty then NONE else ⟨some must, some may, out.some && !must.isEmpty, [], []⟩
+  if may.isEmpty then NONE else ⟨some must, some may, out.anyRead && !must.isEmpty, [], []⟩
 
 /-- `_sliced`: the input positions a slice of the position axis reads. -/
 def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
@@ -465,16 +465,16 @@ def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
       | some must =>
           let moved (ks : List Int) := norm (ks.map fun q => if 0 ≤ q then q + k else q)
           let kept ← must.filterM fun q => if 0 ≤ q then pure true else C.atLeast extent.bound (k - q)
-          return ⟨some (moved kept), out.may.map moved, out.some, out.features, []⟩
+          return ⟨some (moved kept), out.may.map moved, out.anyRead, out.features, []⟩
       | none =>
           let shifted := out.missing.map fun q => q + k.toNat
           match extent.exact with
           | some ex =>
               if ex ≤ k then return NONE
               if ex ≤ maxListed then
-                let kept := (List.range (ex - k).toNat).map fun j => (j : Int) + k
+                let kept := (List.range (ex - k).toNat).map fun (j : Nat) => (j : Int) + k
                 let certain := kept.filter fun q => !shifted.contains q.toNat
-                return ⟨some certain, some kept, out.some && !certain.isEmpty, out.features, []⟩
+                return ⟨some certain, some kept, out.anyRead && !certain.isEmpty, out.features, []⟩
               return { out with missing := normNat ((List.range k.toNat) ++ shifted) }
           | none => return { out with missing := normNat ((List.range k.toNat) ++ shifted) }
     else picks
@@ -482,9 +482,9 @@ def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
 where
   picks : m Flat := do
     match selected start stop step with
-    | none => return if out.some then SOME else TOP
+    | none => return if out.anyRead then SOME else TOP
     | some picked =>
-      if !out.exact then return if out.some then SOME else TOP
+      if !out.exact then return if out.anyRead then SOME else TOP
       match out.must with
       | none =>
           match extent.exact with
@@ -500,9 +500,9 @@ where
               return ⟨some (norm picked.toList), some (norm picked.toList), some_, [], []⟩
       | some must =>
           if must.any (· < 0) || (picked.len > 0 && picked.start < 0) then
-            return if out.some then SOME else TOP
+            return if out.anyRead then SOME else TOP
           let found := norm (must.filterMap fun q => if q < picked.len then some (picked.get q.toNat) else none)
-          return ⟨some found, some found, out.some && !found.isEmpty, [], []⟩
+          return ⟨some found, some found, out.anyRead && !found.isEmpty, [], []⟩
 
 /-- `_lagged`: `read` without its positions before `lag`. -/
 def lagged (read : Flat) (lag : Nat) (extent : Span) : m Flat := do
@@ -510,10 +510,10 @@ def lagged (read : Flat) (lag : Nat) (extent : Span) : m Flat := do
   match read.must with
   | none => return { read with missing := normNat (read.missing ++ List.range lag) }
   | some must =>
-    let kept ← must.filterM fun q => if 0 ≤ q then pure (lag ≤ q) else C.atLeast extent.bound (lag - q)
-    let may := read.may.map (·.filter fun q => q < 0 || lag ≤ q)
+    let kept ← must.filterM fun q => if 0 ≤ q then pure ((lag : Int) ≤ q) else C.atLeast extent.bound (lag - q)
+    let may := read.may.map (·.filter fun q => q < 0 || (lag : Int) ≤ q)
     if may == some [] then return NONE
-    let keep := read.some && read.may.isSome && (read.may.getD []).all (lag ≤ ·)
+    let keep := read.anyRead && read.may.isSome && (read.may.getD []).all ((lag : Int) ≤ ·)
     let some_ ← if keep then pure true else exists_ C kept extent
     return ⟨some kept, may, some_, [], []⟩
 
@@ -562,11 +562,11 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
   if out.unread || mp.detached then return NONE
   match mp.rel with
   | .top => return TOP
-  | .all => return if !out.some then TOP else if out.must.isNone then { ALL with missing := out.missing } else SOME
-  | .across | .reduce => return if out.some then { ALL with missing := out.missing } else TOP
+  | .all => return if !out.anyRead then TOP else if out.must.isNone then { ALL with missing := out.missing } else SOME
+  | .across | .reduce => return if out.anyRead then { ALL with missing := out.missing } else TOP
   | rel =>
     let causal := rel == .identity || rel == .pfx
-    if extent == .free || causal && extent.one && !outExtent.one then return if out.some then ALL else TOP
+    if extent == .free || causal && extent.one && !outExtent.one then return if out.anyRead then ALL else TOP
     if causal then
       let matches_ ← if alone then pure true else if extent == .none then pure false
         else if extent == outExtent then pure true else C.atLeast extent.bound 2
@@ -575,15 +575,15 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
         let one : List Int := match out.may with
           | none => [] | some ks => if ks.contains 0 || ks.contains (-1) then [] else [0]
         let may := unionPos out.may (some one)
-        if out.some then ⟨out.must.map (·.filter fun q => q == 0 || q == -1), may, true, [], out.missing⟩
+        if out.anyRead then ⟨out.must.map (·.filter fun q => q == 0 || q == -1), may, true, [], out.missing⟩
         else ⟨some [], may, false, [], []⟩
       return if rel == .identity then found else ← caused C found extent
     let covers := match rel with | .permute | .regroup | .window true => true | _ => false
     if out.must.isNone && out.missing.isEmpty && covers then return ALL
     match rel with
-    | .permute | .regroup | .gather | .window _ | .block => return if out.some then SOME else TOP
+    | .permute | .regroup | .gather | .window _ | .block => return if out.anyRead then SOME else TOP
     | .table supports => return tabled supports out
-    | .pick k => return if out.some then exactly (some [k]) else ⟨some [], some [k], false, [], []⟩
+    | .pick k => return if out.anyRead then exactly (some [k]) else ⟨some [], some [k], false, [], []⟩
     | .slice a b c => sliced C a b c out extent
     | .part i => part C i out parts
     | _ => return TOP
@@ -617,9 +617,9 @@ def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String 
 
 /-- `_proven`: `read` claiming some position only where one is proven. -/
 def proven (read : Flat) (least : Option CExpr) : m Flat := do
-  match read.must, read.some, least with
+  match read.must, read.anyRead, least with
   | none, true, some l =>
-      return if ← C.atLeast l (run read.missing 0 + 1 : Nat) then read else { read with some := false }
+      return if ← C.atLeast l (run read.missing 0 + 1 : Nat) then read else { read with anyRead := false }
   | _, _, _ => return read
 
 /-- One flat output read pulled through every input (`_pulled` without blocks). -/
@@ -633,7 +633,7 @@ def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Fl
     let rotated := match out.may with | none => true | some ks => ks.any (· != 0)
     if !reads.unread && mp.features.any (·.kind == "rotate") && rotated then
       let l ← lagged C reads 1 x.span
-      reads := { reads with must := l.must, some := l.some, missing := l.missing }
+      reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
     reads ← proven C reads x.floor
     return if reads.unread then reads else { reads with features := features mp out x.dims yDims }
 
