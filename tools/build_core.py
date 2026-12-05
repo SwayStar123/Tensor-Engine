@@ -70,15 +70,15 @@ def build(out: Path = OUT) -> Path:
     lake = shutil.which("lake")
     if lake is None:
         raise FileNotFoundError("no `lake` on PATH: install elan to build the verified core")
-    _run(lake, "build", *(f"{m}:c" for m in MODULES))
+    # the C files, wherever Lake's artifact cache keeps them
+    sources = [Path(line) for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
     prefix = Path(_run("lean", "--print-prefix"))
     rt = runtime()
     objects = out / "obj"
     objects.mkdir(parents=True, exist_ok=True)
-    ir = FORMAL / ".lake" / "build" / "ir"
     built = []
-    for src in [ir / (m.replace(".", "/") + ".c") for m in MODULES] + [SHIM]:
-        obj = objects / f"{src.stem if src == SHIM else src.relative_to(ir).with_suffix('').as_posix().replace('/', '_')}.o"
+    for name, src in zip([*MODULES, "shim"], [*sources, SHIM]):
+        obj = objects / f"{name}.o"
         exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
         _run("leanc", "-c", "-O3", "-DNDEBUG", *exported, "-fPIC", src, "-o", obj)
         built.append(obj)
