@@ -2402,15 +2402,15 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             checks.append(undetermined(f"not derived for this run: {'; '.join(off)}"))
             continue
         # its eps sized on an upper-only gradient: along this axis (`bounds`), or at a state this run reads
-        # (`EPS_UPPER_READING`, `eps_short_read`)
+        # (`upper_only_eps`)
         above = one_sided.get(("param", name))
         above = above.why if above is not None and above.side == UPPER else None
-        short = (eps_short_read(d.params[name], run_scales(gradient_scale, executed.first_pass), step)
-                 if quantity == "damped" else [])
-        if quantity == "damped" and (above is not None or short):
+        short = (upper_only_eps(d.params[name], run_scales(gradient_scale, executed.first_pass), step)
+                 if quantity == "damped" else None)
+        if quantity == "damped" and (above is not None or short is not None):
             reasons = unattained_reasons(grads, name)
             why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons
-                   else above or f"{EPS_UPPER_READING.name} at {', '.join(short)}")
+                   else above or short)
             checks.append(undetermined(f"{UPPER_ONLY_EPS}, so it may damp every step: {why}"))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
@@ -3413,11 +3413,13 @@ def _effective_parameters(model, traced) -> dict[str, list]:
     return out
 
 
-def eps_short_read(r, scales: Collection[GradientScale], steps: int) -> list[str]:
-    """The states ``r``'s eps reads with no attained or lower reading (`ParamResult.eps_short`) that a run reads: at one
-    of its gradient ``scales`` (`run_scales`), or an onset step among its ``steps``."""
-    return [str(s) for s in r.eps_short if (s.scale is not None and GradientScale(s.scale) in scales)
-            or (s.step is not None and s.step <= steps)]
+def upper_only_eps(r, scales: Collection[GradientScale], steps: int) -> str | None:
+    """Why ``r``'s eps may sit above a gradient a run reads: a state it reads with no attained or lower reading
+    (`ParamResult.eps_short`) at one of the run's gradient ``scales`` (`run_scales`), or an onset step among its
+    ``steps``; None where none."""
+    short = [str(s) for s in r.eps_short if (s.scale is not None and GradientScale(s.scale) in scales)
+             or (s.step is not None and s.step <= steps)]
+    return f"{EPS_UPPER_READING.name} at {', '.join(short)}" if short else None
 
 
 def run_scales(gradient_scale, first_pass: bool) -> frozenset[GradientScale]:
@@ -3463,8 +3465,7 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
                 skipped["eps", c.name] = f"open on both sides: {bound.why}; its gradient's check is {c.side}-sided"
                 continue
             bound = bound or Bound(side, f"its gradient's check is one-sided ({c.side})")
-        if short := eps_short_read(r, scales, steps):     # may be sized above a gradient this run meets: emitted above
-            why = f"{EPS_UPPER_READING.name} at {', '.join(short)}"
+        if why := upper_only_eps(r, scales, steps):     # may be sized above a gradient this run meets: emitted above
             if bound is not None and bound.side != UPPER:
                 skipped["eps", c.name] = f"open on both sides: {bound.why}; {why}"
                 continue

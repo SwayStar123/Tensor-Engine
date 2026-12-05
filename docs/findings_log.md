@@ -10,7 +10,7 @@ layer, row slice, onset step), a reading the gradient never falls below. Reading
 only by upper bounds sized eps silently: the shape of DeepSeek-V4.1's mHC eps error (#587). `EpsReading.bound` now types
 each reading (`_reading_bound`; onset steps by `_attained_by_order` at that step, `onset.Orders.weak`) and
 `bound_types.unmet(.., SIZING)` states `EPS_UPPER_READING` where a state has none (`ParamResult.eps_short`); validate
-leaves a damped or eps row open only where the run reads such a state (`validate.eps_short_read`). Newly covered beyond
+leaves a damped or eps row open only where the run reads such a state (`validate.upper_only_eps`). Newly covered beyond
 `one-sided gradient coefficients` (which reads only a parameter's own gradient): the fused mHC projection `hc.fn.weight`
 (its whole gradient attained, its mixing slices upper-only; 4 on DeepSeek-V4.1), and zero-init AttnRes depth-read
 queries, whose init gradient rests on the unattained `propagation_split` (9 on Kimi K3: `layers.*.q_mixer`, `q_moe`,

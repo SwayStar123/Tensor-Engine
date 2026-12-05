@@ -1,6 +1,6 @@
-"""Planted faults of the bound types' guards (`bound_types`, `desiderata`), eps sizing's need of its readings' kinds
-and a run's reading of the states short of it, the attainment reader's upper-only reading and slot parse, the
-certificates' column constants, and the consumer-sum witness."""
+"""Planted faults of the bound types' guards (`bound_types`, `desiderata`), eps sized on upper-only readings a run
+reads, the attainment reader's upper-only reading and slot parse, the certificates' column constants, and the
+consumer-sum witness."""
 from __future__ import annotations
 
 import sys
@@ -20,10 +20,9 @@ from tensor_engine.exponents import ONE, Affine, Mono
 from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
 from tensor_engine.onset import zero_at_init
 from tensor_engine.solve import EpsState
-from tensor_engine.validate import eps_short_read, run_scales
+from tensor_engine.validate import run_scales, upper_only_eps
 from tests.plants import Plant, guards
 
-INIT, TRAINING = GradientScale.INIT, GradientScale.TRAINING
 WIDTH = Affine(Mono.of(width=1))
 WITNESS = lower([WIDTH], "x read")
 UPPER_ONLY = ONE + Mono.of(**{"?upper0": 1})       # `bound_types.UPPER_MARK`-tagged: an upper-only term
@@ -68,30 +67,28 @@ def _witnessed(graph, scale: str):
 
 
 # eps's readings by state (`solve.EpsReading.state`): an init reading only bounded above, a training one attained
-UPPER_INIT = {("init",): [Bounds.UPPER], ("training",): [Bounds.EXACT]}
-# a parameter whose eps reads no attained or lower reading at the training scale and at onset step 2; one at init only
-SHORT = SimpleNamespace(eps_short=(EpsState("training", None, None, None, False),
-                                   EpsState(None, 2, "aligned", None, False)))
-INIT_SHORT = SimpleNamespace(eps_short=(EpsState("init", None, None, None, False),))
+INIT, TRAINING = GradientScale.INIT, GradientScale.TRAINING
+AT_INIT, AT_TRAINING = EpsState("init", None, None, None, False), EpsState("training", None, None, None, False)
+UPPER_INIT = {AT_INIT: [Bounds.UPPER], AT_TRAINING: [Bounds.EXACT]}
+# short of `bound_types.SIZING` at the training scale and at onset step 2
+SHORT = SimpleNamespace(eps_short=(AT_TRAINING, EpsState(None, 2, "aligned", None, False)))
 
 
-def _short(fault, clean) -> Plant:
-    return Plant(fault, clean, fired=bool, silent=lambda found: found == [])
+def _sized(states) -> SimpleNamespace:
+    """A parameter whose eps is sized on ``states`` (`solve.size_eps`)."""
+    return SimpleNamespace(eps_short=tuple(unmet(states, SIZING)))
 
 
 PLANTS = {
-    # eps sized where some state is read by upper bounds alone; a lower reading of that state (placed reads) sizes it
-    "tensor_engine.bound_types:unmet": (
-        _short(lambda: unmet(UPPER_INIT, SIZING),
-               lambda: unmet({**UPPER_INIT, ("init",): [Bounds.UPPER, Bounds.LOWER]}, SIZING)),
-        _short(lambda: unmet({("init",): [Bounds.UPPER]}, SIZING), lambda: unmet({("init",): [Bounds.EXACT]}, SIZING))),
-    # a run reads a short state at its gradient scale or an onset step it takes; an init run of one step reads neither
-    "tensor_engine.validate:eps_short_read": (
-        _short(lambda: eps_short_read(SHORT, {TRAINING}, 1), lambda: eps_short_read(SHORT, {INIT}, 1)),
-        _short(lambda: eps_short_read(SHORT, {INIT}, 2), lambda: eps_short_read(SHORT, {INIT}, 1))),
-    # a training-scale run measured before any step meets the init gradient
-    "tensor_engine.validate:run_scales": _short(lambda: eps_short_read(INIT_SHORT, run_scales(TRAINING, True), 1),
-                                                lambda: eps_short_read(INIT_SHORT, run_scales(TRAINING, False), 1)),
+    # eps sized where a state the run reads has only upper readings (a lower one, placed reads, sizes it); a run
+    # reads its gradient scale, init when measured before any step (`run_scales`), and each onset step it takes
+    "tensor_engine.validate:upper_only_eps": (
+        Plant(lambda: upper_only_eps(_sized(UPPER_INIT), {INIT}, 1),
+              lambda: upper_only_eps(_sized({**UPPER_INIT, AT_INIT: [Bounds.UPPER, Bounds.LOWER]}), {INIT}, 1)),
+        Plant(lambda: upper_only_eps(SHORT, {TRAINING}, 1), lambda: upper_only_eps(SHORT, {INIT}, 1)),
+        Plant(lambda: upper_only_eps(SHORT, {INIT}, 2), lambda: upper_only_eps(SHORT, {INIT}, 1)),
+        Plant(lambda: upper_only_eps(_sized(UPPER_INIT), run_scales(TRAINING, True), 1),
+              lambda: upper_only_eps(_sized(UPPER_INIT), run_scales(TRAINING, False), 1))),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

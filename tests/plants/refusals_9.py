@@ -178,7 +178,7 @@ SEEDED = {
         (lambda: _blocks(RAW_SPHERE), DerivationError),
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
           for name in ("path_change", "state")),
-        (lambda: _blocks_with("state", ({}, {}, {}, {})), DerivationError)),
+        (lambda: _blocks_with("state", ({}, {}, {}, {}, frozenset())), DerivationError)),
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [
