@@ -1,14 +1,16 @@
-"""Planted faults of the bound types' guards (`bound_types`, `desiderata`), the attainment reader's upper-only reading
-and slot parse, the certificates' column constants, and the consumer-sum witness."""
+"""Planted faults of the bound types' guards (`bound_types`, `desiderata`), eps sizing's need of its readings' kinds,
+the attainment reader's upper-only reading and slot parse, the certificates' column constants, and the consumer-sum
+witness."""
 from __future__ import annotations
 
 import sys
 from functools import cache
 
 from tensor_engine import ADAM, Assumptions, derive_for
-from tensor_engine.bound_types import Divisors, Lowered, lower
+from tensor_engine.bound_types import SIZING, Divisors, Lowered, lower, unmet
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
+from tensor_engine.claims.core import Bounds
 from tensor_engine.claims.solver_certificates import _lean_columns
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
@@ -60,7 +62,16 @@ def _witnessed(graph, scale: str):
     return seen[-1]
 
 
+# eps's readings by state (`solve.EpsReading.state`): an init reading only bounded above, a training one attained
+UPPER_INIT = {("init",): [Bounds.UPPER], ("training",): [Bounds.EXACT]}
+
 PLANTS = {
+    # eps sized where some state is read by upper bounds alone; a lower reading of that state (placed reads) sizes it
+    "tensor_engine.bound_types:unmet": (
+        Plant(lambda: unmet(UPPER_INIT, SIZING, "eps"),
+              lambda: unmet({**UPPER_INIT, ("init",): [Bounds.UPPER, Bounds.LOWER]}, SIZING, "eps")),
+        Plant(lambda: unmet({("init",): [Bounds.UPPER]}, SIZING, "eps"),
+              lambda: unmet({("init",): [Bounds.EXACT]}, SIZING, "eps"))),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

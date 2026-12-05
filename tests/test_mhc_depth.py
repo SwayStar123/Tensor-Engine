@@ -10,7 +10,8 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
-from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
+from tensor_engine.assumptions import EPS_UPPER_READING, NotDerived, one_sided_gradient_coefficients
+from tensor_engine.bound_types import SIZING, unmet
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.calculus import MUON, Assignment, Chain
 from tensor_engine.claims import positivity
@@ -23,7 +24,8 @@ from tensor_engine.parameterization import Rule
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.provenance import scoped, zero_set
-from tensor_engine.solve import derive_for, upstream_params
+from tensor_engine.solve import (_at_other_scale, _other_scale, _reading_kinds, derive_for, eps_params, eps_readings,
+                                 upstream_params)
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
 from tensor_engine.validate import _unrefused, module_conformance
@@ -269,6 +271,20 @@ def assert_mhc_row_steps(d, optimizer, projections, issues):
     else:
         assert [issue.params for issue in issues] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and expected in issue for issue in issues)
+
+
+def test_eps_sized_on_upper_only_readings_is_stated(fused_mhc):
+    """eps is sized at the smallest gradient reading of its run, which needs at each state it reads an attained or lower
+    reading (`bound_types.SIZING`): the mixing-only parameters' readings are all upper bounds, and so are the fused
+    projection's mixing slice's, though its whole gradient is attained (so `one-sided gradient coefficients` misses
+    it). Each such eps, and only those, states `EPS_UPPER_READING`."""
+    d = derive_for(fused_mhc, ADAM)
+    stated = {name for name, s in d.param_stated.items() if EPS_UPPER_READING in s}
+    (fused,) = mhc_projections(d.graph)
+    assert behind_sinkhorns(d.graph) | {fused} <= stated and fused not in upper_gradients(d)
+    names = eps_params(d, ADAM)
+    _, _, found = eps_readings(d, ADAM, names, _at_other_scale(d), _other_scale(d))
+    assert stated == {name for name in names if unmet(_reading_kinds(found[name]), SIZING, name)}
 
 
 @pytest.fixture
