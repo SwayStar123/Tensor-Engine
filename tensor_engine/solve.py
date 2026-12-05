@@ -1916,12 +1916,13 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 name not in weak_params, claims_ok, a, known, ctx,
                 exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
-        # an op reading an unattained change claim keeps a row on its own channels' terms the claim does not cut
-        # (`_attained_change`: a matrix's own update beside its upper-only propagated change); with none, or an
-        # unattained forward reading, no desideratum applies
-        own_cut = [] if claims_ok or _in_stream(op) else [
+        # a term witnesses a lower bound only through attained claims all the way from the parameter: an op keeps its row
+        # on its own channels' terms `_attained_change` re-reads (a matrix's own update beside an upper-only propagated
+        # change), never on one copied from an input whose change is upper-only; with none, or an unattained forward
+        # reading, no desideratum applies
+        witnessed = [] if _in_stream(op) else [
             t for c in (Channel.SHARED, Channel.LOCAL) for t in attained_terms_of[out].get(c, [])]
-        learns = non_lazy and not _in_stream(op) and forward_ok and (claims_ok or bool(own_cut))
+        learns = non_lazy and not _in_stream(op) and forward_ok and (claims_ok or bool(witnessed))
         if not forward_ok or not (claims_ok or learns):
             exempt.append(out.name)
         has_change = any(terms.values())       # (an op that never changes carries none)
@@ -1941,8 +1942,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                            for v, _ in x.coeffs}
             inherited = [t for t in at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(own_cut or at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False,
-                              weak_updates), why)
+            own = lower(typed(witnessed or inherited, False, weak_updates), why)
             if own is None and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]:
                 exempt.append(out.name)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:

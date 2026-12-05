@@ -1780,6 +1780,19 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
 
 
+def test_a_reshape_of_an_upper_only_change_certifies_no_non_lazy_row():
+    """h = (1, -1) per pair with Δh = (0, -1): the ReLU and the reshape after it change by exactly zero, though the
+    ReLU's change is only its Lipschitz bound. The reshape reads no upper-only claim of its own, yet its copy of that
+    bound witnesses no lower bound: no row on its own change."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    moved = g.reshape(g.act(h, "relu", name="r"), (n,), "m")
+    g.loss(g.add(g.linear(moved, d_out, "W_out"), g.linear(h, d_out, "W_side"), "logits"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert "m's own change is not below its init scale" not in {x.why for x in d.desiderata if x.family == "non_lazy"}
+
+
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
                           "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
