@@ -79,7 +79,7 @@ def smallest_readings(d, opt) -> dict:
     other = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
     run = orders(d, opt, damping=False)
     return {n: mono_min([r.grad, other.params[n].grad,
-                         *(step[n] for step in (*run.grad, *run.lower.grad) if step[n] is not None)])
+                         *(step[n].gradient for step in (*run.grad, *run.lower.grad) if step[n].gradient is not None)])
             for n, r in d.params.items()
             if r.mu is not None and opt.eps(r, ONE) is not None}
 
@@ -96,7 +96,7 @@ def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
     run = orders(d, opt)
     for n in ("f_down", "f_up"):
         r = d.params[n]
-        assert above_somewhere(r.grad, run.at("grad", n, 1)) and opt.step_gradient(r) == r.grad, n
+        assert above_somewhere(r.grad, run.at("grad", n, 1).gradient) and opt.step_gradient(r) == r.grad, n
     assert d.issues == [] and stated(d) == set()
     assert d.assumptions.propagation == Propagation()
     assert {p.use: p.share for p in built_parts(d)}["f_down"] == ONE

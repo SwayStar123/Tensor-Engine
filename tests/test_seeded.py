@@ -13,6 +13,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
 from tensor_engine.errors import DerivationError, LimitRefusal
+from tensor_engine.assumptions import SEEDED_COUPLING, seeded_coupling_attained
+from tensor_engine.claims.core import Bounds
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.graph import ONE_HOT, POSITION_INDEX, Graph, along_scale
 from tensor_engine.linting import _seeded
@@ -361,18 +363,20 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
         assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
 
 
-def test_a_coupling_read_from_an_upper_only_gradient_is_stated_one_sided():
-    """A pair whose training-state gradient is only an upper bound (`solve.GradReading`; the tanh neuron's) has its
-    coupling stated `one_sided_gradient_coefficients`, by `blocks` and the escape; an attained one (the linear
-    chain's) states nothing."""
-    from tensor_engine.assumptions import ONE_SIDED
-
+def test_a_coupling_read_from_an_upper_only_gradient_rests_on_its_named_premise():
+    """A pair whose training-state gradient is only an upper bound with no lower end (the tanh neuron's W_1) has no
+    lower bound on its coupling x: the curvature's dominance is not certified, so `blocks` and the escape state
+    `seeded_coupling_attained`, naming each such factor, and read x's lower bound off that premise (its proxy); an
+    attained pair (the linear chain's) states nothing, its lower bound x itself."""
     d = curved.derived("tanh")[1]
-    (one_sided,) = blocks(d, SGD, "W_1", "W_2")[2]
-    assert one_sided.name == ONE_SIDED and "seeded coupling" in one_sided.statement
-    assert one_sided in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
-    assert coupling(d, SGD, "W_1", "W_2")[1] == (one_sided,)
-    assert blocks(derive_for(_linear_chain(), SGD), SGD, "W_1", "W_2")[2] == ()
+    upper = sorted(name for name in ("W_1", "W_2") if d.params[name].reading.bound is Bounds.UPPER)
+    cross, _, lower, (premise,) = blocks(d, SGD, "W_1", "W_2")
+    assert upper == ["W_1"] and lower == cross and premise == seeded_coupling_attained(upper, cross)
+    assert premise.name == SEEDED_COUPLING and all(name in premise.statement for name in upper)
+    assert premise in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
+    assert coupling(d, SGD, "W_1", "W_2")[1] == (premise,)
+    linear = blocks(derive_for(_linear_chain(), SGD), SGD, "W_1", "W_2")
+    assert linear[3] == () and linear[2] == linear[0]
 
 
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):

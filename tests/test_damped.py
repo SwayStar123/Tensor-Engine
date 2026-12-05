@@ -249,8 +249,8 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_its_earliest_layer(
     names = ["read_enc", "read_dec", "enc_out"]
     d = derive_for(_encoder_decoder(), ADAM, init_independent_of=())
     readings, sizes = executed_eps_readings(d, ADAM, names, frozenset())[:2]
-    assert {name for name, found in readings.items() if any(r.earliest for r in found)} == {"read_enc"}
-    representative = mono_min([r.gradient for r in readings["read_enc"] if not r.earliest])
+    assert {name for name, found in readings.items() if any(r.layer is not None for r in found)} == {"read_enc"}
+    representative = mono_min([r.gradient for r in readings["read_enc"] if r.layer is None])
     assert sizes["read_enc"] == mono_min([r.gradient for r in readings["read_enc"]]) != representative
 
 

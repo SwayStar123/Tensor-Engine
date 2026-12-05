@@ -612,7 +612,7 @@ def test_init_gradient_behind_a_normaliser_is_its_own_row():
     stored = by_key(stored_tensors(d, SGD)[0])
     alpha = parameterize(d, SGD)["W_r"].multiplier
     assert stored[Kind.GRADIENT, "W_r", TRAINED].rms == alpha + d.params["W_r"].grad
-    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + orders(d, SGD).at("grad", "W_r", 1)
+    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + orders(d, SGD).at("grad", "W_r", 1).gradient
     gap = stored[Kind.GRADIENT, "W_r", INIT].rms - stored[Kind.GRADIENT, "W_r", TRAINED].rms
     assert gap.get("width") == Fraction(1, 2)
     assert (Kind.GRADIENT, "unembed", INIT) not in stored                # no larger init gradient there

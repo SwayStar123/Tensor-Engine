@@ -25,7 +25,10 @@ from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_
                            rulelang)
 from tensor_engine.exponents import mono_max
 from tensor_engine.validate import off
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION, Cause
+from tensor_engine.claims.core import Bounds
+from tensor_engine.grad_reading import exact, largest, upper
+from tensor_engine.solve import labelled_eps_readings
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
@@ -429,9 +432,9 @@ def test_a_read_whose_scale_the_loss_sees_breaks_the_earliest_layer(scale):
         d = derive_for(_plain_stack(norm), ADAM, Assumptions(gradient_scale=scale))
         broken = any(issue.startswith(EARLIEST_ISSUE) for issue in d.issues)
         raised = {name for name, r in d.params.items()
-                  if r.layer_grads and not r.layer_grads[1].gradient.le(r.layer_grads[0].gradient)}
+                  if r.layers and not _earliest(r).gradient.le(r.layers[None].gradient)}
         assert broken == (not norm) and (raised == set()) == norm, (norm, d.issues, raised)
-        assert all(d.params[name].grad == d.params[name].layer_grads[1].gradient for name in raised), norm
+        assert all(d.params[name].grad == _earliest(d.params[name]).gradient for name in raised), norm
 
 
 def test_normed_reads_need_no_earliest_entry_reading():
@@ -444,7 +447,7 @@ def test_normed_reads_need_no_earliest_entry_reading():
     assert not any(earliest_on(d, axis, (1, 2, 4)) for axis in ("width", "depth"))
     assert not any(i.startswith(EARLIEST_ISSUE) for i in d.issues)
     queries = {op.param.name for block in roles.blocks(d.graph).values() for op in block.ops if op.kind == "depth_read"}
-    assert {name for name, r in d.params.items() if r.layer_grads} == queries
+    assert {name for name, r in d.params.items() if r.layers} == queries
     assert NORM_EPS_NEGLIGIBLE in d.stated
     exact = attnres_graph()
     for op in exact.ops:
@@ -532,18 +535,24 @@ def test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray(coherenc
             slopes[name].append(log_slope(ratios, sizes[name]))
     shift = -stack_depth(g.tensors["stack"])
     for name in names:
-        representative, earliest = (x.gradient for x in d.params[name].layer_grads)
+        representative, earliest = (x.gradient for x in d.params[name].layers.values())
         exponent, old = _joint_slope(earliest, ratios), _joint_slope(representative + shift, ratios)
         mean = Mean.of(slopes[name])
         assert abs(mean.narrow().value - exponent) <= ATTNRES_SIZES + mean.band, (name, mean, exponent)
         assert mean.rejects(old, at=exponent), (name, mean, old)
 
 
+def _earliest(r):
+    """``r``'s one earliest layer's reading (`ParamResult.layers`)."""
+    (found,) = [x for layer, x in r.layers.items() if layer is not None]
+    return found
+
+
 def _query_gradient_gap(d, read: str, sources: Mono) -> Mono:
     """The derived gradient of ``read``'s query at its representative layer over its rule's at the stack read at
     ``sources``."""
     op, r = d.graph.tensors[read].producer, d.params[read]
-    return (r.layer_grads[0].gradient if r.layer_grads else r.grad) - d.grad[read] - rules.param_activation(
+    return (r.layers[None].gradient if r.layers else r.grad) - d.grad[read] - rules.param_activation(
         op, [sources], d.assumptions)
 
 
@@ -660,13 +669,13 @@ def test_the_init_query_gradient_records_its_keys_crossover():
         for found in (depth, width):
             ray = {found.axis: Fraction(1)}
             assert (found.leading, found.dropped) == (keys.at(ray), min(t.at(ray) for t in keys.terms)), name
-        earliest = [r.gradient for r in readings[name] if r.earliest]
+        earliest = [r.gradient for r in readings[name] if r.layer is not None]
         if earliest:        # a block's query: sized at its earliest layer, O(1) sources, no keys' crossover there
             assert sizes[name] == mono_min(earliest), name
         else:               # one layer: its two readings are the keys' two terms
             eps = d.params[name].eps_gradient
             assert {a - b for a in eps.terms for b in eps.terms} == {a - b for a in keys.terms for b in keys.terms}
-    assert {name for name in queries if any(r.earliest for r in readings[name])} == {
+    assert {name for name in queries if any(r.layer is not None for r in readings[name])} == {
         op.param.name for block in roles.blocks(g).values() for op in block.ops if op.kind == "depth_read"}
     sgd = derive_for(g, SGD, init_independent_of=()).crossovers
     assert not [c for key, found in sgd.items() if key[0] == "param" for c in found if c.claim == PROPAGATION_SPLIT.name]
@@ -816,8 +825,8 @@ def test_a_shared_input_reads_one_earliest_copy_beside_the_later_copies_sum(scal
     readings, so its eps is sized on that one gradient, not on the smaller sum of the later copies."""
     a = Assumptions(gradient_scale=scale)
     shared, own = (derive_for(_conditioned_stack(s), ADAM, a).params["W_c"] for s in (True, False))
-    assert len(own.layer_grads) == 2 and own.eps_gradient == own.layer_grads[0].gradient, own    # one copy per layer
-    assert shared.layer_grads == () and shared.grad == own.layer_grads[-1].gradient, (shared, own)
+    assert len(own.layers) == 2 and own.eps_gradient == own.layers[None].gradient, own    # one copy per layer
+    assert shared.layers == {} and shared.grad == _earliest(own).gradient, (shared, own)
     assert shared.eps_gradient == shared.grad, shared
 
 
@@ -927,7 +936,7 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
 
 
 def test_each_onset_step_reads_every_layer():
-    """`onset.Orders.layer_grad`: the AttnRes queries' step readings carry their earliest layer, so the damping gate
+    """`onset.Orders.layers`: the AttnRes queries' step readings carry their earliest layer, so the damping gate
     sees the smallest live reading at the steps it executes: step 1's sizes their eps."""
     from tensor_engine.exponents import mono_min
     from tensor_engine.solve import executed_eps_readings
@@ -936,7 +945,7 @@ def test_each_onset_step_reads_every_layer():
     readings, sizes = executed_eps_readings(d, ADAM, queries, frozenset())[:2]
     for name in queries:
         first = [r.gradient for r in readings[name] if r.step == 1]
-        assert any(r.earliest for r in readings[name] if r.step == 1) and mono_min(first) == sizes[name], name
+        assert any(r.layer is not None for r in readings[name] if r.step == 1) and mono_min(first) == sizes[name], name
 
 
 def test_readings_not_derived_are_stated():
@@ -1270,3 +1279,18 @@ def test_the_shared_attnres_derivation_equals_a_fresh_one():
     assert attnres_adam()[0] is not g
     assert repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales)) == repr(
         (fresh.issues, fresh.forward, fresh.delta, fresh.grad, fresh.stated, fresh.params, fresh.scales))
+
+
+def test_each_copys_eps_state_reads_that_copys_own_reading():
+    """A block parameter's eps states are filed per copy (`solve.param_copies`): an upper-only representative beside
+    an exact earliest copy that dominates it keeps its own state short, though their largest (the parameter's
+    reading) is exact; the aggregate is filed under no copy's state."""
+    d = derive_for(attnres_graph(), ADAM)
+    g = d.params["read_attn0"].reading.gradient
+    copies = {None: upper(g, {Cause.UNATTAINED}), "stack": exact(g)}
+    assert largest(copies.values()) == exact(g)
+    d.params["read_attn0"] = replace(d.params["read_attn0"], reading=largest(copies.values()), layers=copies)
+    found = labelled_eps_readings(d, ADAM, ["read_attn0"], d, d.assumptions.gradient_scale)[0]["read_attn0"]
+    at_scale = {(e.scale, e.layer): e.reading for e in found if e.step is None and e.slice is None}
+    assert at_scale and all(r == copies[layer] for (_, layer), r in at_scale.items())
+    assert any(r.bound is Bounds.UPPER for (_, layer), r in at_scale.items() if layer is None)

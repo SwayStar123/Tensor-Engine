@@ -12,7 +12,8 @@ from fractions import Fraction
 import numpy as np
 from scipy import special
 
-from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
+from .assumptions import (GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated,
+                          upper_gradient)
 from . import certified
 from .calculus import MomentStatistic, Optimizer
 from .errors import DerivationError
@@ -328,7 +329,13 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             refused = Undetermined(f"{name}: its coefficients are not derived: {rule.refused[0]}")
             out[name] = GroupExponents(refused, -B, refused, refused, refused, None, tuple(rule.assumes))
             continue
-        gradient = _sum(r.grad, _exponent(rule.multiplier, f"{name}: multiplier"))
+        # the stored gradient's ends: the onsets hold below their thresholds, so a quantity falling with the gradient is
+        # read at its lower end (none: undetermined), one rising at its upper end
+        multiplier = _exponent(rule.multiplier, f"{name}: multiplier")
+        gradient = _sum(r.reading.gradient, multiplier)
+        low = _sum(r.reading.lo, multiplier) if r.reading.lo is not None else Undetermined(
+            f"{name}: its gradient is only bounded above, with no lower end ({upper_gradient(r.reading.causes)}): "
+            "an onset reached as it falls is not derived")
         aligned = (rests.stated,) if name in rests.params else ()
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes, *aligned]
         gain = schedules[name].gain if name in schedules else Mono()
@@ -336,7 +343,8 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             scale = training[name] if isinstance(training, Mapping) else training
             exposure = rule.exposure.scale
             _, b, dominance, error = scale.moments(batch=B + exposure, tokens=D + exposure, require_first=False)
-            gradient = _sum(gradient, Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b)
+            batch = Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b
+            gradient, low = _sum(gradient, batch), _sum(low, batch)
             assumes.append(dominance)
         moments = (None, None, None, None)
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
@@ -348,12 +356,13 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             # freezing reads 1 - beta2 alone, as Adam's
             decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            moments = (decay, *_flush_and_eps(name, statistics, gradient, _exponent(rule.eps, f"{name}: eps"), half))
+            moments = (decay, *_flush_and_eps(name, statistics, low, _exponent(rule.eps, f"{name}: eps"), half))
             if moments[3] is not None and not moments[3].damped and why is not None:
                 # eps on the root: the onsets read a flushed entry's step as m / eps (`entry_root_law`)
                 moments = (decay, *(Undetermined(f"{name}: {why}"),) * 2, None)
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
-        out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient, gain), -B, *moments,
+        rising = optimizer.noise_powers(r.param, r.geometry)[0] > 0      # the step's entry grows with the gradient
+        out[name] = GroupExponents(_update(name, rule, r, optimizer, low if rising else gradient, gain), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
     return out
 

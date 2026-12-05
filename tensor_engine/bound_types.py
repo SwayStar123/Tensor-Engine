@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapp
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from .assumptions import UNREACHED_GRADIENT, UPPER_GRADIENT
+from .assumptions import UNREACHED_GRADIENT, upper_gradient
 from .claims.attainment import Unattained
 from .claims.core import Bounds, shifted
 from .errors import DerivationError, TermCount
@@ -288,10 +288,11 @@ def _gradients(d, quantities):
             counts = _independence_counts(d, readers.get(name, ()), uncounted)
             yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
-    if "param" in quantities:       # its reading's own kind (`ParamResult.grad_bound`)
+    if "param" in quantities:       # its reading's own kind and causes (`ParamResult.reading`)
         for name, r in sorted(d.params.items()):
-            if r.grad_bound is Bounds.UPPER:
-                yield ("param", name), QuantityType(r.grad, None, UPPER_GRADIENT)
+            if r.reading.bound is Bounds.UPPER:
+                yield ("param", name), QuantityType(r.reading.gradient, r.reading.lower,
+                                                    upper_gradient(r.reading.causes))
 
 
 def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:
@@ -316,10 +317,11 @@ def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
     (`Primitive.unattained_inputs`); none where one of them has no count or the op has no backward rule for input i."""
     from . import claims, primitives, rulelang
     primitive = primitives.of(op)
-    if primitive.rule_set is None or i >= len(primitive.rule_set.backward):
+    backward = None if primitive.rule_set is None else primitive.rule_set.backward
+    if backward is None or not isinstance(backward, rulelang.Each) and i >= len(backward):
         return ()
     counts = []
-    for node in rulelang.walk(primitive.rule_set.backward[i]):
+    for node in rulelang.walk(backward.body if isinstance(backward, rulelang.Each) else backward[i]):
         if not isinstance(node, rulelang.Claim):
             continue
         claim = getattr(claims, node.name)

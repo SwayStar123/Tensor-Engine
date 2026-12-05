@@ -871,7 +871,7 @@ def test_rank_bottleneck_onset_from_the_graph():
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
     assert sign.first("grad", "W_up_B") == 3
-    assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
+    assert sign.at("grad", "W_up_B", 1).gradient == sign.steady["grad"]["W_up_B"] - n(width="1/2")
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
     for opt, damping in ((SGD, True),):
         d = derive_for(g, opt)
@@ -1143,7 +1143,7 @@ def test_step_one_reads_a_zero_bias_on_every_axis(opt):
     shift = twin.forward["h1"] - d.forward["h1"]
     assert shift.get("depth") < 0 and shift.get("width") < 0
     o = orders(d, opt)
-    assert o.at("grad", "W_out", 1) == o.steady["grad"]["W_out"] + shift
+    assert o.at("grad", "W_out", 1).gradient == o.steady["grad"]["W_out"] + shift
 
 
 def test_a_zero_parameter_limit_drops_vanishing_groups_and_refuses_rising_ones():

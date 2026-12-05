@@ -23,6 +23,7 @@ from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for
 from tensor_engine.validate import _unrefused
 from tensor_engine import parts, rescaling, solve
 from tensor_engine.claims.core import Bounds
+from tensor_engine.grad_reading import exact
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
 from tensor_engine.errors import DerivationError
@@ -1200,7 +1201,7 @@ def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
     low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
     real = parts.slice_steps
     monkeypatch.setattr(parts, "slice_steps",
-                        lambda *args: {n: [*g, solve.EpsReading(low, Bounds.EXACT)] for n, g in real(*args).items()})
+                        lambda *args: {n: [*g, solve.EpsReading(exact(low))] for n, g in real(*args).items()})
     planted = derive_for(bottlenecked_halves(), ADAM)
     assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
 

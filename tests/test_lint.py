@@ -484,8 +484,9 @@ def test_traced_module_with_dropped_positions():
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3-6] of 7 "
                            "of input 0")
     assert one_sided.kind == "one_sided" and one_sided.params == ("img.weight",)
-    assert one_sided.reason == ("a read that may send nothing (not placed: `solve.unproven_edges`) moves their "
-                                "gradients: the gradient is an upper bound and their eps are read from it")
+    assert one_sided.reason == ("no path both placed and attained reaches that of their gradients: a read that may "
+                                "send nothing (not placed: `solve.unproven_edges`) moves it, or its attained paths "
+                                "pass one: the gradient is an upper bound and their eps are read from it")
     assert gauge.kind == "gauge" and gauge.params == ("img.weight", "mlp.weight")
     assert gauge.reason == "the loss is invariant to rescaling img.weight by c, mlp.weight by c^-1"
     assert_directions_hold(traced, TwoSets(8), (torch.randn(2, 3, 8, dtype=torch.float64),

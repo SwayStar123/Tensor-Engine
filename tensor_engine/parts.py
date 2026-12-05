@@ -251,18 +251,18 @@ def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
 
 def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
     """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given), typed
-    there (`solve.GradReading`): each slice's representative layer's then each differing earliest one's
-    (`solve.ParamResult.layer_grads`), none where no gradient reaches it; and ``regimes(params)``: the backward regimes
+    there (`grad_reading.GradReading`): each slice's by copy (`solve.ParamResult.layers`, else its own), none where no
+    gradient reaches it; and ``regimes(params)``: the backward regimes
     the slices of ``params`` rest on (`_split_regimes`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}, None
     evaluated = _split_evaluation(d, slices, gradient_scale)
-    found: dict[str, list[tuple]] = {}
+    found: dict[str, list[dict]] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
             r = evaluated.params.get(name)
-            layers = () if r is None or r.grad is None else r.layer_grads or (r.typed,)
+            layers = {} if r is None or r.grad is None else solve.param_copies(r)
             found.setdefault(part.param, []).append(layers)
     return found, partial(_split_regimes, slices, evaluated)
 

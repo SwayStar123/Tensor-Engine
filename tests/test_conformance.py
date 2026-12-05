@@ -1343,7 +1343,7 @@ def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
     expected = d.grad["pos_embed"] + d.forward["positions"] + use.factor + share
     assert d.params["pos_embed"].grad == expected
     if scale == "training":
-        assert orders(d, SGD).at("grad", "pos_embed", 1) == expected
+        assert orders(d, SGD).at("grad", "pos_embed", 1).gradient == expected
     checks = {(c.quantity, c.name): c for c in conformance(
         g, SGD, "seq", ratios=(1, 4, 16), base={"d": 32, "out": 32, "ctx": 8}, seq=8, batch=4, seeds=3,
         positions=Mono.of(seq=1), gradient_scale=scale)}

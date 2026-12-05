@@ -15,7 +15,7 @@ from typing import Callable, Mapping
 
 from . import certified
 from .assumptions import (PAIR_SADDLE, PATH_CURVATURE, ROUNDING_POSITION, GradientScale, Stated,
-                          one_sided_gradient_coefficients)
+                          seeded_coupling_attained)
 from .claims.core import Bounds
 from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
@@ -188,11 +188,12 @@ def _curved(op: Op, i: int) -> bool:
 
 
 def blocks(d: Derivation, optimizer, left: str, right: str,
-           rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None, tuple[Stated, ...]]:
+           rules: Mapping[str, Rule] | None = None) -> tuple[Mono, Mono | None, Mono | None, tuple[Stated, ...]]:
     """Mode-Hessian exponents (cross x, diagonal y) of a `pair_path` at a symmetric saddle (`PAIR_SADDLE`, the caller's
-    statement), and x's premise where a factor's training-state gradient is only an upper bound
-    (`one_sided_gradient_coefficients`). x = (lr_L + lr_R) / 2 + ||C||; y = left schedule + max rho_o over the curved
-    path ops (None: none curved, `PATH_CURVATURE`)."""
+    statement), x's lower bound, and its premise where a factor's training-state gradient is only an upper bound
+    (`seeded_coupling_attained`). x = (lr_L + lr_R) / 2 + ||C|| = (g_R - g_L) / 2 + terms read off the scales; y =
+    left schedule + max rho_o over the curved path ops (None: none curved, `PATH_CURVATURE`). The lower bound reads
+    g_L's upper end and g_R's lower end (`grad_reading`; None without one: the premise's proxy x stands in)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
@@ -233,13 +234,16 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     norm = grads[right].gradient + relative(into) - d.scales[left].mu + (entries[right] - entries[left]) / 2
     cross = _mono((rates[left] + rates[right]) / 2 + norm, "the coupling")
     curved = [relative(op.inputs[i]) for op, i in path if _curved(op, i)]
-    upper = {name: ("seeded coupling",) for name in (left, right) if grads[name].bound is Bounds.UPPER}
-    return (cross, scheduled[left] + mono_max(curved) if curved else None,
-            (one_sided_gradient_coefficients(upper),) if upper else ())
+    lower = None if grads[right].lo is None else _mono(cross + (grads[right].lo - grads[right].gradient) / 2,
+                                                       "the coupling's lower bound")
+    upper = [name for name in (left, right) if grads[name].bound is Bounds.UPPER]
+    return (cross, scheduled[left] + mono_max(curved) if curved else None, lower,
+            (seeded_coupling_attained(upper, cross),) if upper else ())
 
 
 def _dominated(cross: Mono, diagonal: Mono | None) -> None:
-    """Raises unless the diagonal block is at most the cross block on every ray, where lambda = Theta(x)."""
+    """Raises unless the diagonal block is at most the cross block on every ray, where lambda = Theta(x): ``cross``,
+    x's lower bound; ``diagonal``, y's upper one."""
     if diagonal is not None and not diagonal.le(cross):
         raise DerivationError(f"lambda is undetermined: the path's curvature block y ~ {diagonal} outgrows the cross block "
                          f"x ~ {cross} along some ray; there the unstable eigenvalue lies between x^2 / y and y, "
@@ -249,12 +253,12 @@ def _dominated(cross: Mono, diagonal: Mono | None) -> None:
 def coupling(d: Derivation, optimizer, left: str, right: str,
              rules: Mapping[str, Rule] | None = None) -> tuple[Mono, tuple[Stated, ...]]:
     """Exponent of the pair's GD growth increment x (lambda = ln(1 + x)) at its symmetric saddle (`blocks`, which does
-    not check the saddle), and its one-sided premise: the cross block's, the unstable eigenvalue of [[y, x], [x, 0]]
-    being Theta(x) wherever y = O(x) (`_dominated`; its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever
-    y's sign)."""
-    cross, diagonal, one_sided = blocks(d, optimizer, left, right, rules)
-    _dominated(cross, diagonal)
-    return cross, one_sided
+    not check the saddle), and its premise where x is read off gradients only bounded above: the cross block's, the
+    unstable eigenvalue of [[y, x], [x, 0]] being Theta(x) wherever y = O(x) (`_dominated`, x's lower bound against y;
+    its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign)."""
+    cross, diagonal, lower, premise = blocks(d, optimizer, left, right, rules)
+    _dominated(cross if lower is None else lower, diagonal)
+    return cross, premise
 
 
 def _fans(op: Op) -> tuple[Mono, Mono]:
@@ -385,25 +389,28 @@ class EscapeScaling:
     coupling x ~ x0 n^coupling (`coupling`; the curvature block y ~ n^curvature, None: none), 1 - beta1 ~
     (1 - beta0) n^momentum and decoupled decay lr wd ~ d0 n^decay (None: none), seeded at s ~ s0 n^seed. Valid while
     the base point escapes (x0 > (1 - beta0) d0, `PAIR_SADDLE`) and (1 - beta1) lr wd grows no faster than x along any
-    ray. Not a power law: 1 / lambda carries n^power, ln(c / s) carries scale only through a log."""
+    ray. Not a power law: 1 / lambda carries n^power, ln(c / s) carries scale only through a log. ``coupling_lower``:
+    x's lower bound (`blocks`), which the curvature's and the decay's dominance read (None: x, on its premise)."""
     coupling: Mono
     seed: Scale
     momentum: Mono = ONE
     decay: Mono | None = None
     curvature: Mono | None = None
+    coupling_lower: Mono | None = None
     gradient_regimes: tuple[Stated, ...] = field(kw_only=True)
 
     def __post_init__(self):
-        _dominated(self.coupling, self.curvature)
+        lower = self.coupling if self.coupling_lower is None else self.coupling_lower
+        _dominated(lower, self.curvature)
         for what, exponent, why in (("coupling", self.coupling, "the step map itself is unstable"),
                                     ("1 - beta1", self.momentum, "beta1 leaves [0, 1)"),
                                     ("lr wd", self.decay or ONE, "the decay leaves [0, 1)")):
             growing = [axis for axis, power in exponent.powers if power > 0]
             if growing:
                 raise DerivationError(f"{what} {exponent} grows along {', '.join(growing)}: {why}")
-        if self.decay is not None and not (self.momentum + self.decay).le(self.coupling):
+        if self.decay is not None and not (self.momentum + self.decay).le(lower):
             raise DerivationError(f"(1 - beta1) lr wd ~ {self.momentum + self.decay} outgrows the coupling x ~ "
-                             f"{self.coupling} along some ray: the decay stops the escape there")
+                             f"{lower} along some ray: the decay stops the escape there")
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -466,7 +473,7 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
             decay.add(_mono(rule.lr, f"{name}'s lr") + _mono(rule.weight_decay, f"{name}'s weight decay"))
     if len(momentum) > 1 or len(decay) > 1:
         raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
-    cross, curvature, one_sided = blocks(d, optimizer, left, right, rules)
+    cross, curvature, lower, premise = blocks(d, optimizer, left, right, rules)
     regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
-    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
-                         gradient_regimes=regimes.flat + one_sided)
+    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature, lower,
+                         gradient_regimes=regimes.flat + premise)

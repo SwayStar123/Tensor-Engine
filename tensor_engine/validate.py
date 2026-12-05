@@ -1789,7 +1789,7 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
     copy, every other one over its copies."""
     found = [*grads.tensor_layers.items(),
-             *((name, tuple(x.gradient for x in r.layer_grads)) for name, r in grads.params.items())]
+             *((name, tuple(x.gradient for x in r.layers.values())) for name, r in grads.params.items())]
     # no representative gradient: the earliest layer's is the one
     return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
         engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
@@ -2165,7 +2165,7 @@ def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[
 def _reading_label(reading: EpsReading) -> str:
     where = f"{reading.scale} scale" if reading.step is None else f"step {reading.step} ({reading.bracket})"
     where = where if reading.slice is None else f"{where}, slice {reading.slice}"
-    return f"{where}, at its block's earliest layer" if reading.earliest else where
+    return where if reading.layer is None else f"{where}, at the earliest layer of {reading.layer}'s block"
 
 
 def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, axis, ratios) -> dict[str, tuple]:
@@ -2192,7 +2192,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             found[name] = (None, None, None, False)
             continue
         sized = [reading for reading in readings if abs(at(reading.gradient) - slope) <= 1e-9]
-        earliest = bool(sized) and all(reading.earliest for reading in sized)      # rests on that reading alone
+        earliest = bool(sized) and all(reading.layer is not None for reading in sized)      # rests on that reading alone
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
             # a step with an open init mean along the axis is no reading the run makes
@@ -2364,7 +2364,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
             gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
             scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
-                derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
+                derived, name, first_step, rules[name].multiplier, grads.params[name].reading.gradient, gain)
             if gain != Mono() and not isinstance(gain, Undetermined):
                 own_stated = (FIRST_STEP_ROW_SPACE,)
             if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
@@ -2388,7 +2388,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = d.scales[name].sigma
         else:
             r = grads.params.get(name)
-            m = None if r is None else rules[name].multiplier + r.grad
+            m = None if r is None else rules[name].multiplier + r.reading.gradient
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
@@ -2412,7 +2412,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                  if quantity == "damped" else None)
         if quantity == "damped" and (above is not None or short is not None):
             reasons = unattained_reasons(grads, name)
-            why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above, short)
+            why = (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else None, above,
+                   short)
             checks.append(undetermined(f"{UPPER_ONLY_EPS}, so it may damp every step: "
                                        f"{'; '.join(w for w in why if w is not None)}"))
             continue
@@ -3447,7 +3448,7 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
         if c.undetermined is not None:
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
             continue
-        r, first = d.params[c.name], compared[c.name].grad
+        r, first = d.params[c.name], compared[c.name].reading.gradient
 
         def law(gradient) -> float:      # the eps law's slope along the axis at a gradient
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rule.multiplier), axis, ratios)
@@ -3458,10 +3459,10 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
             continue
         # the side comes from the law at the gradient the derivation sizes eps at, not from the emitted eps: where
         # that gradient scales as the compared one along this axis, the emitted eps is tested two-sided
-        sized = law(r.eps_gradient or r.grad)
+        sized = law(r.eps_gradient or r.reading.gradient)
         bound = None if abs(sized - tracking) < SLOPE_ROUNDING else Bound(
             LOWER if sized < tracking else UPPER,
-            f"eps sized at {r.eps_gradient or r.grad}, not the compared gradient {first}")
+            f"eps sized at {r.eps_gradient or r.reading.gradient}, not the compared gradient {first}")
         if c.side is not None:      # a one-sided gradient leaves its eps open on the side ``rate`` maps it to
             side = c.side if rate > 0 else {LOWER: UPPER, UPPER: LOWER}[c.side]
             if bound is not None and bound.side != side:
@@ -3527,7 +3528,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         if not varying and any(y == 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"update {name}: a seed's displacement is zero, so it has no log-slope: "
                                               f"{seeds} along {axis}")
-        alpha, g1 = rule.multiplier, grads.params[name].grad
+        alpha, g1 = rule.multiplier, grads.params[name].reading.gradient
         executed_lr = executed.branches.get((name, "lr"))     # a decided branch executed in its envelope's place
         u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)

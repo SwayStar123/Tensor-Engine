@@ -27,6 +27,7 @@ from tensor_engine.solve import derive_for, eps_sized_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
 from tensor_engine.validate import _unrefused, module_conformance, upper_only_eps
+from tensor_engine.grad_reading import mapped
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.deepseek import STREAMS, Collapse, Sublayer
@@ -142,7 +143,7 @@ def lowered(d, names, shift: Mono):
     `solve.size_eps`), all read through the same backward."""
     def moved(scale):
         return None if scale is None else scale + shift
-    return replace(d, params={name: replace(p, grad=p.grad + shift, grad_peak=moved(p.grad_peak),
+    return replace(d, params={name: replace(p, reading=mapped(p.reading, moved), grad_peak=moved(p.grad_peak),
                                             eps_gradient=moved(p.eps_gradient)) if name in names else p
                               for name, p in d.params.items()})
 

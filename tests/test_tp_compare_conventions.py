@@ -113,7 +113,7 @@ def test_step_orders_read_the_forward_at_that_step(opt):
         return scalar_exp(ahead.at(STEP_QUANTITIES[r.quantity][0], r.name, step(r)))
 
     out = d.params["W_out"]
-    assert scalar_exp(ahead.at("grad", "W_out", 1)) < scalar_exp(out.grad)
+    assert scalar_exp(ahead.at("grad", "W_out", 1).gradient) < scalar_exp(out.grad)
     readout = next(r for r in ref.rows if (r.quantity, r.name, r.step) == ("update", "W_out", 1))
     steady = scalar_exp(d.scales["W_out"].mu)
     assert onset_of(readout) == readout.tp
