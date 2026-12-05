@@ -5,9 +5,22 @@ namespace TensorEngine.Core.Reads
 
 /-! ### The transfer -/
 
+private theorem id_mapM_eq_map {α β : Type} (f : α → Id β) (xs : List α) :
+    (xs.mapM f : Id (List β)) = xs.map f := by
+  exact List.mapM_pure (m := Id) (f := fun x => (f x : β)) (l := xs)
+
+private theorem pullFlat_length (C : Cmp Id) (ins : List Input) (outSpan : Span)
+    (yDims : List String) (out : Flat) :
+    (pullFlat C ins outSpan yDims out).length = ins.length := by
+  simp [pullFlat, id_mapM_eq_map]
+
 theorem pullAt_length (ev : Bool) (fl : Floors) (ins : List Input) (outSpan : Span) (yDims : List String)
     (out : Reads) : (pullAt ev fl ins outSpan yDims out).length = ins.length := by
-  sorry
+  unfold pullAt pull
+  split
+  · simp [Id.run, bind, pure, pullFlat_length]
+  · simp [Id.run, bind, pure]
+
 
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
