@@ -3697,6 +3697,169 @@ private theorem concat_ready_of_extents {ev : Bool} {fl : Floors} {sh : Shape} {
           exact (Bool.eq_false_iff.mp hbad h).elim
         · exact htop
 
+private theorem exactly_features (ks : Option (List Int)) : (exactly ks).features = [] := by
+  cases ks with
+  | none => rfl
+  | some ks => cases ks <;> rfl
+
+private theorem caused_features (C : Cmp Id) (out : Flat) (extent : Span) :
+    (caused C out extent).features = [] := by
+  unfold caused
+  split <;> rfl
+
+private theorem partWhole_features (C : Cmp Id) (i : Nat) (ks : List Nat) (parts : List Span) :
+    (partWhole C i ks parts).features = [] := by
+  unfold partWhole
+  split
+  · rfl
+  · simp only [bind,pure]
+    split <;> try rfl
+    split <;> rfl
+
+private theorem part_go_features (C : Cmp Id) (i : Nat) (parts : List Span)
+    (ks found : List Int) (flag : Bool) :
+    (part.go C i parts ks found flag).features = [] := by
+  induction ks generalizing found flag with
+  | nil => rw [part.go.eq_1]; split <;> rfl
+  | cons k ks ih =>
+    rw [part.go.eq_2]
+    simp only [bind]
+    split
+    · rfl
+    · split <;> exact ih _ _
+
+private theorem part_features (C : Cmp Id) (i : Nat) (out : Flat) (parts : List Span) :
+    (part C i out parts).features = [] := by
+  unfold part
+  split
+  · exact partWhole_features _ _ _ _
+  · split
+    · rfl
+    · exact part_go_features _ _ _ _ _ _
+
+private theorem tabled_features (supports : List (List Int)) (out : Flat) :
+    (tabled supports out).features = [] := by
+  unfold tabled
+  dsimp only
+  split <;> rfl
+
+private theorem picks_features (C : Cmp Id) (a b c : Bound) (out : Flat) (extent : Span) :
+    (sliced.picks C a b c out extent).features = [] := by
+  unfold sliced.picks
+  simp only [bind,pure]
+  repeat first | rfl | exact exactly_features _ | split
+
+private theorem sliced_features (C : Cmp Id) (a b c : Bound) (out : Flat) (extent : Span) :
+    (sliced C a b c out extent).features ⊆ out.features := by
+  unfold sliced
+  split
+  · exact List.Subset.refl _
+  · split
+    all_goals
+      first
+      | rw [picks_features]; exact List.nil_subset _
+      | (split
+         · split
+           · exact List.Subset.refl _
+           · split
+             · split
+               · exact List.nil_subset _
+               · split <;> exact List.Subset.refl _
+             · exact List.Subset.refl _
+         · rw [picks_features]; exact List.nil_subset _)
+
+set_option maxHeartbeats 1500000 in
+private theorem positions_features_subset (C : Cmp Id) (mp : Map) (out : Flat) (extent outExtent : Span)
+    (parts : List Span) (alone : Bool) :
+    (positions C mp out extent outExtent parts alone).features ⊆ out.features := by
+  intro dp hd
+  cases hr : mp.rel <;> simp [positions, hr, bind,pure,beq_iff_eq] at hd
+  all_goals
+    repeat first
+      | exact hd
+      | exact sliced_features _ _ _ _ _ _ hd
+      | contradiction
+      | (simp only [caused_features,part_features,tabled_features,List.not_mem_nil] at hd)
+      | split at hd
+private theorem not_unread_features {r out : Flat} (hf : r.features ⊆ out.features)
+    (hu : out.unread = false) :
+    r.unread = true ↔ r.may = some [] := by
+  have hn : r.features.any (·.2.isEmpty) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro h
+    obtain ⟨p,hp,he⟩ := List.any_eq_true.mp h
+    have hh : out.unread = true := by
+      exact (Bool.or_eq_true _ _).mpr (Or.inr (List.any_eq_true.mpr ⟨p,hf hp,he⟩))
+    simp [hu] at hh
+  simp [Flat.unread,hn]
+
+private theorem lagged_features_subset (C : Cmp Id) (r : Flat) (lag : Nat) (extent : Span) :
+    (lagged C r lag extent).features ⊆ r.features := by
+  have hh : (lagged C r lag extent).features = r.features ∨ (lagged C r lag extent).features = [] := by
+    unfold lagged
+    simp only [bind,pure]
+    repeat first | exact Or.inl rfl | exact Or.inr rfl | split
+  rcases hh with h | h
+  · rw [h]
+  · rw [h]; exact List.nil_subset _
+
+private theorem proven_unread (C : Cmp Id) (r : Flat) (least : Option CExpr) :
+    (proven C r least).unread = r.unread := by
+  unfold proven
+  simp only [bind,pure]
+  repeat first | rfl | split
+
+private theorem noClaims_lagged {C : Cmp Id} {r : Flat} {extent : Span} {lag : Nat}
+    (hm : r.must = some []) (ha : r.anyRead = false) :
+    (lagged C r lag extent).must = some [] ∧ (lagged C r lag extent).anyRead = false := by
+  unfold lagged
+  simp only [hm,ha,bind,pure]
+  split <;> try exact ⟨hm,ha⟩
+  simp only [id_filterM_eq_filter,List.filter_nil,Bool.false_and,Bool.false_eq_true,ite_false,exists_]
+  split <;> exact ⟨rfl,rfl⟩
+
+private theorem noClaims_proven {C : Cmp Id} {r : Flat} {least : Option CExpr}
+    (hm : r.must = some []) (ha : r.anyRead = false) :
+    (proven C r least).must = some [] ∧ (proven C r least).anyRead = false := by
+  simp only [proven,hm,ha,pure, and_self]
+
+private theorem noClaims_after_rotation {C : Cmp Id} {r : Flat} {extent : Span} {least : Option CExpr}
+    {flag : Bool} (hm : r.must = some []) (ha : r.anyRead = false) :
+    (proven C (rotateWrite C extent flag r) least).must = some [] ∧
+    (proven C (rotateWrite C extent flag r) least).anyRead = false := by
+  cases flag with
+  | false => exact noClaims_proven hm ha
+  | true =>
+    have h := noClaims_lagged (C := C) (lag := 1) (extent := extent) hm ha
+    exact noClaims_proven h.1 h.2
+
+private theorem rotation_proven_unread {C : Cmp Id} {extent : Span} {least : Option CExpr}
+    {r : Flat} {flag : Bool} :
+    (proven C (rotateWrite C extent flag r) least).unread = r.unread := by
+  rw [proven_unread]
+  cases flag <;> rfl
+
+private theorem raw_unread_cover {out r : Flat} {xd yd : List String} {R : Nat → Nat → Prop}
+    {D : Dep} {n nOut : Nat} {E : Set Entry} (hout : out.Covers yd nOut E)
+    (hm : r.may = some []) (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
+    (hD : ∀ p x q y, D (p,x) (q,y) → R p q)
+    (hpos : ∀ x, out.InBox yd x → PosReady r n (posPull R (readSection yd E x))) :
+    r.Covers xd n (pullSet D E) := by
+  classical
+  have hempty (x : String → Rat) (hx : out.InBox yd x) (q : Nat)
+      (hq : q ∈ posPull R (readSection yd E x)) : False := by
+    obtain ⟨k,hk,_⟩ := ((hpos x hx).upper q hq).2 [] hm
+    simp at hk
+  let x (d : String) := (outFeatureParts_exists hv d).choose
+  have hx : out.InBox yd x := box_of_outFeatureParts hkeys (fun d => (outFeatureParts_exists hv d).choose_spec)
+  refine ⟨?_, ?_, ?_⟩
+  · intro e he
+    obtain ⟨⟨p,x⟩,hp,hd⟩ := he
+    exact (hempty x (hout.1 _ hp).2 e.1 ⟨p,⟨x,fun _ _ => rfl,hp⟩,hD _ _ _ _ hd⟩).elim
+  · intro q hq _ _
+    exact (hempty x hx q ((hpos x hx).lower _ hq)).elim
+  · simp [Flat.unread, hm]
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
