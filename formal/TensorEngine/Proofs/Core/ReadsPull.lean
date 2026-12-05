@@ -22,6 +22,45 @@ theorem pullAt_length (ev : Bool) (fl : Floors) (ins : List Input) (outSpan : Sp
   · simp [Id.run, bind, pure]
 
 
+private theorem min_foldl_mem (d : Int) (ds : List Int) : ds.foldl min d ∈ d :: ds := by
+  induction ds generalizing d with
+  | nil => simp
+  | cons a as ih =>
+    rw [List.foldl_cons]
+    rcases le_total d a with h | h
+    · rw [min_eq_left h]
+      rcases List.mem_cons.mp (ih d) with hd | hs
+      · exact List.mem_cons.mpr (Or.inl hd)
+      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hs)
+    · rw [min_eq_right h]
+      exact List.mem_cons_of_mem _ (ih a)
+
+/-- The comparison in `exists_` certifies the closest listed anchor, on
+    either side of the tensor. -/
+theorem exists_has_anchor (C : Cmp Id) (extent : Span) (ks : List Int) {n : Nat}
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (h : exists_ C ks extent = true) :
+    ∃ k ∈ ks, ∃ q < n, anchor n k = some q := by
+  unfold exists_ at h
+  generalize he : ks.map (fun k => if 0 ≤ k then k + 1 else -k) = ds at h
+  cases ds with
+  | nil => contradiction
+  | cons d ds =>
+    have hm : ds.foldl min d ∈ ks.map (fun k => if 0 ≤ k then k + 1 else -k) := by
+      rw [he]
+      exact min_foldl_mem d ds
+    obtain ⟨k, hk, hkd⟩ := List.mem_map.mp hm
+    have hn := hCmp _ h
+    rw [← hkd] at hn
+    refine ⟨k, hk, ?_⟩
+    by_cases hz : 0 ≤ k
+    · simp only [hz, ite_true] at hn
+      have hkn : k < (n : Int) := by omega
+      exact ⟨k.toNat, by omega, by simp [anchor, hz, hkn]⟩
+    · simp only [hz, ite_false] at hn
+      have hnk : 0 ≤ (n : Int) + k := by omega
+      exact ⟨((n : Int) + k).toNat, by omega, by simp [anchor, hz, hnk]⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
