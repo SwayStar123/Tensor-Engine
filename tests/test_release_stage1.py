@@ -328,8 +328,8 @@ def test_coord_resumes_a_killed_gate_replaying_its_decided_looks(tmp_path):
 
 def test_coord_returns_an_existing_outputs_verdict(tmp_path):
     """An existing output is never looked at again: a rerun returns its recorded verdict's exit code."""
-    def failing(arm, derivation, widths, rms, steps):
-        return [{**row, "measured": 10.0} for row in _all_pass(arm, derivation, widths, rms, steps)]
+    def failing(*args):
+        return [{**row, "measured": 10.0} for row in _all_pass(*args)]
 
     code, result = _gate(tmp_path, criteria=failing)
     assert result["verdict"] == "FAIL" and code == 1
@@ -436,10 +436,9 @@ def test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused(tmp_pat
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     criteria = coord.criteria
 
-    def without_engine_delta(arm, derivation, widths, rms, steps):    # every row it keeps passes
+    def without_engine_delta(arm, *args):    # every row it keeps passes
         return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
-                for row in criteria(arm, derivation, widths, rms, steps)
-                if (arm, row["quantity"]) != ("engine", "delta")]
+                for row in criteria(arm, *args) if (arm, row["quantity"]) != ("engine", "delta")]
 
     code, result = _run_coord(tmp_path, "128,256", 1, gate=True, LOOKS={"llama": (3, 3)}, criteria=without_engine_delta,
                               engine_conformance=lambda cfg, **options: _CHECKS)
@@ -451,9 +450,9 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
 _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 
 
-def _all_pass(arm, derivation, widths, rms, steps):
+def _all_pass(*args):
     return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
-            for row in _CRITERIA(arm, derivation, widths, rms, steps)]
+            for row in _CRITERIA(*args)]
 
 
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
@@ -487,8 +486,8 @@ def test_coord_gate_elsewhere_is_a_check_without_a_verdict(tmp_path, capsys, reg
 
 
 def test_coord_gate_fails_when_a_check_fails(tmp_path):
-    def failing(arm, derivation, widths, rms, steps):
-        return [{**row, "measured": 10.0} for row in _all_pass(arm, derivation, widths, rms, steps)]
+    def failing(*args):
+        return [{**row, "measured": 10.0} for row in _all_pass(*args)]
 
     code, result = _gate(tmp_path, {"llama": (2, 3)}, criteria=failing)
     assert result["kind"] == "gate" and result["verdict"] == "FAIL" and result["passed"] is False and code == 1
