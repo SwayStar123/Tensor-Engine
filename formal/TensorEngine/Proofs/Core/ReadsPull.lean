@@ -3169,6 +3169,211 @@ theorem sliced_positions (C : Cmp Id) (a b c : Bound) (extent : Span)
         · exact sliceIdentity_positions (rfl : Bound.lit? (.lit 0) = some (some 0)) rfl hR hout
       · exact sliced_picks_positions C a b c extent hout hu hR hb hCmp hEx
 
+deriving instance ReflBEq, LawfulBEq for Rel
+
+private theorem top_ready {R : Nat → Nat → Prop} {n : Nat} {ps : Set Nat}
+    (hb : ∀ p q, R p q → q < n) : PosReady TOP n (posPull R ps) :=
+  (posCovers_top (posPull_bounded hb)).ready
+
+private theorem positions_empty_ready {r : Flat} {ps : Set Nat}
+    (hp : ps = ∅) (hr : r.must.isSome → r.anyRead = false) : PosReady r 0 ps := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp [hp]
+  · intro p h
+    have := h.1
+    omega
+  · intro hs ha _
+    rw [hr hs] at ha
+    contradiction
+
+private theorem broadcast_record {ps : Set Nat} {R : Nat → Nat → Prop} {out : Flat} {n nOut : Nat}
+    (hout : PosCovers out nOut ps) (hu : out.unread = false) (hb : Broadcast n nOut R) (hn : ∀ p q, R p q → q < n) :
+    PosReady (if out.anyRead then ALL else TOP) n (posPull R ps) := by
+  obtain ⟨rfl,hR⟩ := hb
+  by_cases hf : out.anyRead = true
+  · simp only [hf, ite_true]
+    apply PosCovers.ready
+    refine posCovers_all (fun q => ?_) (by decide)
+    constructor
+    · rintro ⟨p,hp,h⟩
+      have := (hR p (hout.upper p hp).1 q).mp h
+      omega
+    · intro h
+      obtain ⟨p,hp⟩ := hout.nonempty hf hu
+      exact ⟨p,hp,(hR p (hout.upper p hp).1 q).mpr (by omega)⟩
+  · simpa only [hf, Bool.false_eq_true, ite_false] using
+      (top_ready (ps := ps) hn)
+
+private theorem positions_gather_family (C : Cmp Id) (mp : Map) (out : Flat)
+    (extent outExtent : Span) (parts : List Span) (alone : Bool)
+    {ps : Set Nat} {R : Nat → Nat → Prop} {n nOut : Nat}
+    (hr : mp.rel = .gather ∨ mp.rel = .block ∨ mp.rel = .permute ∨ mp.rel = .regroup ∨ ∃ b, mp.rel = .window b)
+    (hfree : (extent == .free) = false) (hd : mp.detached = false) (hu : out.unread = false)
+    (hout : PosCovers out nOut ps) (htotal : ∀ p < nOut, ∃ q, R p q)
+    (hb : ∀ p q, R p q → p < nOut ∧ q < n)
+    (honto : (mp.rel = .permute ∨ mp.rel = .regroup ∨ mp.rel = .window true) → Onto n nOut R) :
+    PosReady (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  have fall := (posCovers_fallback hout hu htotal (fun p q h => (hb p q h).2)).ready
+  have hfull (ho : mp.rel = .permute ∨ mp.rel = .regroup ∨ mp.rel = .window true) :
+      PosReady (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+    by_cases hw : out.must = none ∧ out.missing = []
+    · by_cases hn : 0 < n
+      · exact (positions_onto C extent outExtent parts alone ho hfree hd hu hw.1 hw.2 hn hout
+          (honto ho) (fun p q h => (hb p q h).2)).ready
+      · have : n = 0 := by omega
+        subst n
+        have hempty : posPull R ps = ∅ := by
+          apply Set.eq_empty_iff_forall_notMem.mpr
+          rintro q ⟨p,_,hq⟩
+          have := (hb p q hq).2
+          omega
+        have hwrite : positions C mp out extent outExtent parts alone = ALL := by
+          rcases ho with h | h | h <;> simp [positions, h, hfree, hd, hu, hw.1, hw.2, pure]
+        rw [hwrite]
+        exact positions_empty_ready hempty (by simp [ALL])
+    · have hwrite : positions C mp out extent outExtent parts alone = if out.anyRead then SOME else TOP := by
+        rcases ho with h | h | h <;> simp [positions,h,hfree,hd,hu,hw,pure,List.isEmpty_iff]
+      exact hwrite ▸ fall
+  rcases hr with h | h | h | h | ⟨b,h⟩
+  · exact (positions_gather_block C extent outExtent parts alone (Or.inl h) hfree hd hu hout htotal
+      (fun p q h => (hb p q h).2)).ready
+  · exact (positions_gather_block C extent outExtent parts alone (Or.inr h) hfree hd hu hout htotal
+      (fun p q h => (hb p q h).2)).ready
+  · exact hfull (Or.inl h)
+  · exact hfull (Or.inr (Or.inl h))
+  · cases b
+    · simpa [positions,h,hfree,hd,hu,pure] using fall
+    · exact hfull (Or.inr (Or.inr h))
+
+private theorem positions_reduce_family (C : Cmp Id) (mp : Map) (out : Flat)
+    (extent outExtent : Span) (parts : List Span) (alone : Bool)
+    {ps : Set Nat} {R : Nat → Nat → Prop} {n nOut : Nat}
+    (hr : mp.rel = .across ∨ mp.rel = .reduce) (hd : mp.detached = false) (hu : out.unread = false)
+    (hout : PosCovers out nOut ps)
+    (hR : ∀ p < nOut, ∀ q < n, R p q)
+    (hb : ∀ p q, R p q → p < nOut ∧ q < n) :
+    PosReady (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  by_cases hn : 0 < n
+  · exact (positions_all_across_reduce C extent outExtent parts alone (Or.inr hr) hd hu hn hout
+      hR (fun p q h => (hb p q h).2)).ready
+  · have : n = 0 := by omega
+    subst n
+    have hempty : posPull R ps = ∅ := by
+      apply Set.eq_empty_iff_forall_notMem.mpr
+      rintro q ⟨p,_,hq⟩
+      have := (hb p q hq).2
+      omega
+    apply positions_empty_ready hempty
+    rcases hr with h | h <;> cases ha : out.anyRead <;> simp [positions,h,hd,hu,ha,ALL,TOP,pure]
+private theorem positions_ready_dispatch {C : Cmp Id} {mp : Map} {out : Flat} {extent outExtent : Span}
+    {parts : List Span} {alone : Bool} {ps : Set Nat} {R : Nat → Nat → Prop} {ns : List Nat} {n nOut : Nat}
+    (hd : mp.detached = false) (hu : out.unread = false) (hout : PosCovers out nOut ps)
+    (hb : ∀ p q, R p q → p < nOut ∧ q < n)
+    (hFam : if (extent == .free && mp.rel != .top) = true then Broadcast n nOut R else mp.rel.Pos ns n nOut R)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hEx : ∀ v, extent.exact = some v → v = (n : Int))
+    (hmatch : (extent == .free) = false → (mp.rel = .identity ∨ mp.rel = .pfx) →
+      matchingSpans C extent outExtent alone = true → n = nOut)
+    (hpart : ∀ i, Rel.Pos (.part i) ns n nOut R → PosReady (part C i out parts) n (posPull R ps)) :
+    PosReady (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  have hn := fun p q h => (hb p q h).2
+  have htop : PosReady TOP n (posPull R ps) := top_ready hn
+  have whole (hr : mp.rel = .all ∨ mp.rel = .across ∨ mp.rel = .reduce) (h0 : 0 < n)
+      (hf : ∀ p < nOut, ∀ q < n, R p q) :=
+    (positions_all_across_reduce C extent outExtent parts alone hr hd hu h0 hout hf hn).ready
+  by_cases hfree : (extent == .free) = true
+  · by_cases ht : mp.rel = .top
+    · simpa [positions, ht, hd, hu, pure] using htop
+    · have hB : Broadcast n nOut R := by simpa [hfree, beq_iff_eq, ht] using hFam
+      by_cases hw : mp.rel = .all ∨ mp.rel = .across ∨ mp.rel = .reduce
+      · exact whole hw (by have := hB.1; omega) (fun p hp q hq =>
+          (hB.2 p hp q).mpr (by have := hB.1; omega))
+      · have hcompute : positions C mp out extent outExtent parts alone = if out.anyRead then ALL else TOP := by
+          cases hrel : mp.rel <;> simp [hrel] at hw ht <;>
+            simp [positions, hd, hu, hrel, hfree, pure]
+        rw [hcompute]
+        exact broadcast_record hout hu hB hn
+  · have hf : (extent == .free) = false := Bool.eq_false_iff.mpr hfree
+    have hr : mp.rel.Pos ns n nOut R := by
+      simpa only [hf, Bool.false_and, Bool.false_eq_true, ite_false] using hFam
+    have hcausal (he : mp.rel = .identity ∨ mp.rel = .pfx)
+        (hp : (n = nOut ∧ ∀ p < nOut, ∀ q, R p q ↔ if mp.rel == .identity then q = p else q ≤ p)
+          ∨ Broadcast n nOut R) :
+        PosReady (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+      by_cases hs : (extent == .free || extent.one && !outExtent.one) = true
+      · have hone : extent.one = true := by
+          have hh : extent.one = true ∧ (!outExtent.one) = true := by
+            simpa only [hf, Bool.false_or, Bool.and_eq_true] using hs
+          exact hh.1
+        have hn1 : n = 1 := by
+          have hh : extent.exact = some 1 := by simpa [Span.one] using hone
+          have := hEx 1 hh
+          omega
+        have hbcast : Broadcast n nOut R := by
+          rcases hp with ⟨hEq,hp⟩ | hB
+          · refine ⟨hn1, ?_⟩
+            intro p hp' q
+            rw [hp p hp' q]
+            have : p = 0 := by omega
+            subst p
+            split <;> omega
+          · exact hB
+        have hcompute : positions C mp out extent outExtent parts alone = if out.anyRead then ALL else TOP := by
+          rcases he with he | he <;> simp [positions, he, hd, hu, hs, pure]
+        exact hcompute ▸ broadcast_record hout hu hbcast hn
+      · exact (positions_causal he (Bool.eq_false_iff.mpr hs) hd hu hout hCmp (hmatch hf he) hp).ready
+    cases he : mp.rel <;> rw [he] at hr
+    case identity =>
+      apply hcausal (Or.inl he)
+      simpa only [he, Rel.Pos, beq_self_eq_true, ite_true] using hr
+    case pfx =>
+      apply hcausal (Or.inr he)
+      simpa [he, Rel.Pos, beq_iff_eq] using hr
+    case across =>
+      exact positions_reduce_family C mp out extent outExtent parts alone (Or.inl he) hd hu hout (hr) hb
+    case reduce =>
+      exact positions_reduce_family C mp out extent outExtent parts alone (Or.inr he) hd hu hout (hr) hb
+    case all =>
+      have hh : 0 < n ∧ ∀ p < nOut, ∀ q < n, R p q := hr
+      exact whole (Or.inl he) hh.1 hh.2
+    case permute =>
+      obtain ⟨_,hFunc,hOnto⟩ := (show Rel.Pos .permute ns n nOut R from hr)
+      exact positions_gather_family C mp out extent outExtent parts alone
+        (Or.inr (Or.inr (Or.inl he))) hf hd hu hout
+        (fun p hp => let ⟨q,hq,_⟩ := hFunc p hp; ⟨q,hq⟩) hb (fun _ => hOnto)
+    case regroup =>
+      obtain ⟨hFunc,hOnto⟩ := (show Rel.Pos .regroup ns n nOut R from hr)
+      exact positions_gather_family C mp out extent outExtent parts alone
+        (Or.inr (Or.inr (Or.inr (Or.inl he)))) hf hd hu hout
+        (fun p hp => let ⟨q,hq,_⟩ := hFunc p hp; ⟨q,hq⟩) hb (fun _ => hOnto)
+    case gather =>
+      have hFunc : Functional nOut R := hr
+      exact positions_gather_family C mp out extent outExtent parts alone
+        (Or.inl he) hf hd hu hout
+        (fun p hp => let ⟨q,hq,_⟩ := hFunc p hp; ⟨q,hq⟩) hb
+        (fun h => by simp [he] at h)
+    case block =>
+      exact positions_gather_family C mp out extent outExtent parts alone
+        (Or.inr (Or.inl he)) hf hd hu hout (hr) hb (fun h => by simp [he] at h)
+    case window cover =>
+      have hh : (∀ p < nOut, ∃ q, R p q) ∧ (cover = true → Onto n nOut R) := hr
+      exact positions_gather_family C mp out extent outExtent parts alone
+        (Or.inr (Or.inr (Or.inr (Or.inr ⟨cover,he⟩)))) hf hd hu hout hh.1 hb
+        (fun h => hh.2 (by simpa [he] using h))
+    case top => simpa [positions, he, hd, hu, pure] using htop
+    case table support =>
+      obtain ⟨rfl,h⟩ := (show Rel.Pos (.table support) ns n nOut R from hr)
+      simpa [positions, he, hf, hd, hu, pure, beq_iff_eq] using
+        (tabled_positions hout h hn).ready
+    case pick k =>
+      obtain ⟨rfl,q,hq,hR⟩ := (show Rel.Pos (.pick k) ns n nOut R from hr)
+      exact (positions_pick C extent outExtent parts alone he hf hd hu hout hq hR).ready
+    case slice a b c =>
+      simpa [positions, he, hf, hd, hu, pure, beq_iff_eq] using
+        (sliced_positions C a b c extent hout hu (hr) hb hCmp hEx).ready
+    case part i =>
+      simpa [positions, he, hf, hd, hu, pure, beq_iff_eq] using hpart i (hr)
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
