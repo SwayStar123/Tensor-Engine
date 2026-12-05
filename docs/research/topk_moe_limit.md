@@ -35,11 +35,13 @@ of `docs/papers/moe_mss.md`) unless stated. Statements: `formal/TensorEngine/Pro
    - **A class selected alone stays tied.** Exchangeable selected experts with normalised gates have equal r_e, so
      their coarse router gradient φ'/D (r_e − Σ g r) is 0: with one token, or one subset selected at every token, the
      coarse limit never moves (MSS: without symmetry breaking the router stays uniform).
-   - **Hence the selection is decided at the n^-1/2 scale.** At step 1 the fluctuation field is jointly Gaussian per
-     frozen history (fresh readouts of init rows, plus first-step responses with deterministic coefficients), so the
-     step-1 selection converges in law (B6). From step 2 on it needs a CLT for fluctuations of trained Tensor-Program
-     quantities, which nobody has proved; p34 Counterexample 3 shows that scale can tie too. The engine states this
-     inside `BOUNDARY_AVOIDANCE` / `TWO_SCALE_SELECTION`.
+   - **Hence the selection is decided at the n^-1/2 scale.** Under SGD the frozen-history fluctuation field is
+     jointly centred Gaussian at every horizon for weighted C^{1,1} maps (P420, refereed by P422 / P423); fixed-ε
+     Adam needs a recursive retained-span condition. The cutoff is strict almost surely iff no L² class (equal
+     coarse key, zero-variance contrast) is split on a reachable prefix (P423 eq. 9, P424 §3). The conjecture that it
+     is always strict is false: P420 sol §3 (T = 2, a non-differentiable ℓ'), P420 astra §5 (T = 6, all smooth, two
+     experts equal at both scales). For the release scores, P421 / P424 give pointwise strictness on the one-layer
+     model under activity and spanning conditions; the full replicas remain open.
 3. **The Θ(1)-logit router is not the μP router at fixed N** (heuristic). Through a router of init std n^-1/2 the
    stream gradient is n^-1/2 ⟨g, v_e⟩ against μP's n^-1, so it dominates once training correlates g with the expert
    outputs. Nondegenerate ranking keys therefore come from per-token selection noise frozen over training (noisy
@@ -48,20 +50,18 @@ of `docs/papers/moe_mss.md`) unless stated. Statements: `formal/TensorEngine/Pro
 ## Targets
 
 - **Pure probability on `Ops.routeSel`:** A1 coarse finite-history transfer (p22 Theorem 14), A2 two-scale transfer
-  (p34 Lemma 3 / Theorem 4), A3 the fresh-readout CLT (p34 Lemma 6).
-- **The single-router layer:**
-  - B1, the init forward pass for any router scale with √n cR → c0 < ∞;
-  - B2/B3, T SGD / Adam steps with per-token noise (frozen-program convergence from
-    `netsor_piecewise_master_frozen` / `adam_mlp_pw_limit` after a construction like `netsor_relu_mlp_t_steps`; that
-    the frozen MoE program meets their hypotheses is to be checked: the large piece of work);
-  - B4, the step-1 tie;
-  - B5, transfer under the fluctuation CLT (`MoeFluctuationCLT`);
-  - B6, that CLT at T = 1.
+  (p34 Lemma 3 / Theorem 4), A3 the fresh-readout CLT (p34 Lemma 6), `gaussian_contrast_null` and
+  `no_reachable_split_iff` (the strictness test).
+- **The single-router layer:** B1 the init forward pass for any router scale with √n cR → c0 < ∞; B4 the step-1 tie;
+  B5 the executed history under the Gaussian CLT and no reachable split; B6 the Gaussian frozen-field CLT under SGD at
+  every horizon (paper proof P420 / P422 / P423).
+- **Deferred:** B2 / B3, T SGD / Adam steps with per-token selection noise (`Proofs/TopKLimit/Deferred.lean`,
+  statements only): they model noisy routing, which the release models do not use.
 
 ## Open
 
-- `MoeFluctuationCLT` for T ≥ 2 (a cutoff splitting a trained class).
-- Adam at ε = 0 (sign) beyond one step.
+- Strictness (no reachable split) for the full release replicas, beyond the one-layer model.
+- The fixed-ε Adam CLT's retained-span condition; Adam at ε = 0 (sign) beyond one step.
 - A trained selection bias (none in the replicas).
 - The fine-grained regimes (N, k → ∞ with n: an empirical-quantile threshold).
 - Which branch the n^-1 router init should take: it is held, not derived.
