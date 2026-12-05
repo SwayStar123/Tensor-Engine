@@ -221,9 +221,8 @@ def moeSgdHist (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 →
 
 /-! Adam (torch's, with bias correction), entrywise on each tensor's rescaled gradient: the gradients of U, Q, v
 times `n` and of W, W2 times `n √n` (Θ(1) per entry for a gradient aligned with the weights' inputs), learning rates
-`η` on U, Q, v and `η / √n` on W, W2. A fixed ε therefore sits at that coherent scale: it is √n above the router's
-first gradient (Θ(n^-1/2), B4), so Adam's first router step is ε-dominated (SGD-like, Θ(n^-1/2)); as ε → 0 it would be
-a sign step and move the logits by Θ(1). -/
+`η` on U, Q, v and `η / √n` on W, W2. A fixed ε therefore sits at that coherent scale, above the router's first
+rescaled gradient (O(n^-1/2), B4): Adam's first router step is ε-dominated, like SGD's. -/
 
 /-- One entry of Adam at step `t + 1`: new first and second moments and the step `lr m̂ / (√v̂ + ε)`. -/
 def adamEntry (β1 β2 ε lr : ℝ) (t : ℕ) (m v g : ℝ) : ℝ × ℝ × ℝ :=

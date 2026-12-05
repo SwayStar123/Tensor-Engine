@@ -207,11 +207,12 @@ theorem moe_topk_adam_noisy (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act d
 
 /-- **B4, the router at the release routers' scaling still ties after one step.** Without noise, after one SGD step,
     and after one Adam step with fixed ε > 0 at the coherent gradient scale, every logit converges in probability to
-    0. The router's gradient at init is the readout `v`'s fresh readout of the members' outputs, Θ(n^-1/2): SGD moves
-    the logits by that much, and so does ε-dominated Adam (√n below ε). So the coarse limit ties all `N` members at
-    step 1, A1 and p34 Theorem 8 (never-selected ties) cannot decide the step-1 selection, and the n^-1/2
-    fluctuations of the trained logits decide it (B5, B6). A sign step (ε → 0) would instead move them by a random
-    Θ(1). Engine reading: the router's aligned Θ(1) change (`ROUTER_MAXIMALITY`) does not hold at step 0. -/
+    0. The router's gradient at init is the readout `v`'s fresh readout of the members' outputs, O(n^-1/2) (rescaled):
+    SGD moves the logits by that much, and Adam's first router step is ε-dominated and moves them by as little. So the
+    coarse limit ties all `N` members at step 1; A1 and p34 Theorem 8 (never-selected ties) cannot decide the step-1
+    selection, the n^-1/2 fluctuations of the trained logits do (B5, B6). For `k ≥ 2` a sign step (ε = o(n^-1/2))
+    would instead move them by a random Θ(1); at `k = 1` the gate is 1 and the router gets no gradient at all.
+    Engine reading: the router's aligned Θ(1) change (`ROUTER_MAXIMALITY`) does not hold at step 0. -/
 theorem moe_router_first_step_tie (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ)
     (η β1 β2 ε : ℝ) (hε : 0 < ε) (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 < β2 ∧ β2 < 1)
     (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ) (b' : Fin B) (e : Fin N) :
@@ -236,9 +237,9 @@ def fluctField (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ �
 
 /-- **Open: the fluctuation CLT of the router at the release routers' scaling** (target c). For some coarse keys
     `a`, the frozen-history logits' fluctuation field converges in law to `ν` (so the logits converge to `a`), and `ν`
-    almost surely has a strict lexicographic cutoff at every decision of its lexicographic history. At `T = 0` it holds
-    when every token's stream kernel is positive (`moe_topk_sgd_two_scale`; `a = 0`, `ν` Gaussian). Open for
-    `T ≥ 1`: it needs a fluctuation CLT for trained Tensor-Program quantities, and the strict cutoff can fail at
+    almost surely has a strict lexicographic cutoff at every decision of its lexicographic history. At `T = 0` and
+    `T = 1` it holds when every token's stream kernel is positive (`moe_topk_sgd_two_scale`, `moe_router_step1`;
+    `a = 0`, `ν` Gaussian per frozen history). Open for `T ≥ 2`: it needs a fluctuation CLT for trained Tensor-Program quantities, and the strict cutoff can fail at
     exceptional rates (p34 Counterexample 3: a d^-1 scale is then needed). -/
 def MoeFluctuationCLT (act dact φ dφ : ℝ → ℝ) (k : ℕ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) :
     Prop :=
@@ -251,7 +252,7 @@ def MoeFluctuationCLT (act dact φ dφ : ℝ → ℝ) (k : ℕ) (η : ℝ) (dl :
     converges in law with an almost surely strict lexicographic cutoff (`MoeFluctuationCLT`), the executed noiseless
     SGD history converges in law to the lexicographic history of (coarse limits, fluctuation field). At `T = 0`
     with positive stream kernels the hypothesis holds (second conjunct): only the init selection is certified
-    unconditionally, as in B1. -/
+    unconditionally here; `moe_router_step1` extends this to `T = 1`. -/
 theorem moe_topk_sgd_two_scale (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
     (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ) :
     (∀ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
@@ -264,16 +265,17 @@ theorem moe_topk_sgd_two_scale (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg ac
     (T = 0 → (∀ b, 0 < streamKer act xs b b) → MoeFluctuationCLT (T := T) (N := N) act dact φ dφ k η dl xs) := by
   sorry
 
-/-- **B6, the first trained step's fluctuations.** At `T = 1` the coarse limits are 0 at both decisions (B4) and
-    the fluctuation field converges in law: each trained logit's fluctuation is a fresh readout of the router's init
-    row against the updated stream, plus the router step driven by the readout's fresh readout of the members, plus the
-    stream's response to the router's own backward, all conditionally Gaussian given the selection at step 0. The
-    strict cutoff of the limit (the rest of `MoeFluctuationCLT` at `T = 1`) stays open. -/
-theorem moe_router_step1_fluct (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ)
+/-- **B6, the step-1 selection without noise.** At `T = 1` with positive stream kernels, `MoeFluctuationCLT` holds:
+    the coarse limits are 0 at both decisions (B4), and for every frozen history the fluctuation field is jointly
+    Gaussian in the limit: the fresh readout of the router's init row against the updated stream, plus the router step
+    driven by the readout's fresh readout of the members, plus the stream's response to the router's own backward,
+    with deterministic coefficients. Each pair of members' logit difference has positive limit variance (the fresh
+    readout of the updated stream alone has), so the lexicographic cutoff is strict almost surely and, by B5, the
+    executed selections at steps 0 and 1 converge in law. -/
+theorem moe_router_step1 (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
     (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ)
     (hpos : ∀ b, 0 < streamKer act xs b b) :
-    ∃ ν : Measure (Hist (1 + 1) B N × Fin (1 + 1) × Fin B × Fin N → ℝ), IsProbabilityMeasure ν ∧
-      InLawTo (fun n => moeLaw N n) (fluctField (T := 1) act dact φ dφ η dl xs fun _ _ _ _ => 0) ν := by
+    MoeFluctuationCLT (T := 1) (N := N) act dact φ dφ k η dl xs := by
   sorry
 
 end TensorEngine.TopKLimit
