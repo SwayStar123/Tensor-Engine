@@ -864,6 +864,33 @@ theorem positions_all_across_reduce (C : Cmp Id) (extent outExtent : Span) (part
     · simpa [positions, hu, hdet, hrel, ha, pure] using hm ha
     · simpa [positions, hu, hdet, hrel, Bool.eq_false_iff.mpr ha, pure] using ht
 
+/-- If every input position is reached, reading every output position
+    suffices for the whole-input positional lower bound. -/
+theorem positions_onto (C : Cmp Id) (extent outExtent : Span) (parts : List Span) (alone : Bool)
+    {mp : Map} {out : Flat} {n nOut : Nat} {ps : Set Nat} {R : Nat → Nat → Prop}
+    (hrel : mp.rel = .permute ∨ mp.rel = .regroup ∨ mp.rel = .window true)
+    (hfree : (extent == .free) = false) (hdet : mp.detached = false) (hu : out.unread = false)
+    (hm : out.must = none) (hmissing : out.missing = []) (hn : 0 < n)
+    (hout : PosCovers out nOut ps) (hR : Onto n nOut R) (hb : ∀ p q, R p q → q < n) :
+    PosCovers (positions C mp out extent outExtent parts alone) n (posPull R ps) := by
+  have hw : positions C mp out extent outExtent parts alone = ALL := by
+    rcases hrel with hrel | hrel | hrel
+    · have h₁ : ((.permute : Rel) == .identity) = false := rfl
+      have h₂ : ((.permute : Rel) == .pfx) = false := rfl
+      simp [positions, hrel, h₁, h₂, hu, hfree, hdet, hm, hmissing, pure]
+    · have h₁ : ((.regroup : Rel) == .identity) = false := rfl
+      have h₂ : ((.regroup : Rel) == .pfx) = false := rfl
+      simp [positions, hrel, h₁, h₂, hu, hfree, hdet, hm, hmissing, pure]
+    · have h₁ : ((.window true : Rel) == .identity) = false := rfl
+      have h₂ : ((.window true : Rel) == .pfx) = false := rfl
+      simp [positions, hrel, h₁, h₂, hu, hfree, hdet, hm, hmissing, pure]
+  rw [hw]
+  refine posCovers_all (fun q => ⟨posPull_bounded hb q, ?_⟩) hn
+  intro hq
+  obtain ⟨p, hp, hpq⟩ := hR q hq
+  refine ⟨p, hout.lower _ ⟨hp, ?_⟩, hpq⟩
+  simp [hm, hmissing]
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
