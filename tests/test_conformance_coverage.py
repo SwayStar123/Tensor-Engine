@@ -26,7 +26,10 @@ from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICI
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
-from tensor_engine.parameterization import COEFFICIENTS, format_table
+from tensor_engine.codegen import generate
+from tensor_engine.parameterization import COEFFICIENTS, coefficient_premises, format_table
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import param_groups as graph_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Executed, Finding,
                                     HeldSelection, _HeldObjective, _eps_checks, _gradient_signal, _node_positions,
@@ -402,6 +405,16 @@ def test_a_side_counts_only_where_the_declared_alternative_separates():
     for move in (fitted, ALTERNATIVE - 1e-12):
         assert identified(two_sided, {1: move, -1: -move}) == {"larger", "smaller"}, move
 
+
+def test_a_safe_end_spread_credits_only_the_side_its_widened_band_rejects():
+    """Regression: an update row widened by a safe-end spread [-1/2, 0] accepts a slope 1/2 low, so `ALTERNATIVE`
+    smaller is not identified there (it was); 1/2 high is still rejected and identified."""
+    spread = (-ALTERNATIVE, 0.0)
+    widened = Check("update", "w", -1.0, -1.0, 0.01, 8, spread=spread)
+    assert identified(widened, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger"}
+    for move, rejected in ((ALTERNATIVE, True), (-ALTERNATIVE, False)):
+        moved = Check("update", "w", -1.0, -1.0 + move, 0.01, 8, spread=spread)
+        assert (moved.failure(SMALL_SIZES, ERROR_RATE) is not None) == rejected, move
 
 def test_own_carries_its_leading_uses_bound(monkeypatch):
     """A one-sided change at fc2's use (here a planted upper bound, as an unattained claim or a first step's rank-one
@@ -815,7 +828,7 @@ def test_a_safe_end_lrs_spread_widens_only_the_safe_side():
     rendered = coefficient_interval.Rendered(low, low, Mono.of(width=Fraction(1, 2)), (SAFE_END,), True)
     transfers = {("down.weight", c): {r: ({"width": r, "granularity": 1}, rendered) for r in RATIOS[1:]}
                  for c in coefficient_interval.FIELDS}
-    spread = _transfer_spread(d, rules, ADAM, "width", transfers, RATIOS, np.log(np.array(RATIOS, dtype=float)), 1)
+    spread = _transfer_spread(d, rules, "width", transfers, RATIOS, np.log(np.array(RATIOS, dtype=float)), 1)
     assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys() - {("decay", "down.weight")}
     assert all(s[:2] == pytest.approx((-0.5, 0.0), abs=1e-12) and s[2] == (SAFE_END,) for s in spread.values()), spread
 
@@ -847,6 +860,31 @@ def test_strict_param_groups_refuse_what_the_default_renders_at_its_safe_end():
         groups(strict=True)
     transferred = {f"{g['name']}.{c} = " for g in rendered for c in g.get("transfer", {})}
     assert any(what in str(refused.value) for what in transferred), (refused.value, transferred)
+
+
+def test_strict_codegen_and_graph_model_groups_refuse_a_safe_end():
+    """Regression: `codegen.generate` and the `GraphModel` group wrapper render the down-projection's safe-end lr by
+    default and refuse a step coefficient that is not one point under ``strict`` (neither took it)."""
+    _, traced, d, rules = _narrow()
+    ratios = {"width": 4, "granularity": 1}
+    scale = {axis: r * traced.bases[axis] for axis, r in ratios.items()}
+    premises = coefficient_premises(d)
+
+    def generated(**kwargs):
+        return generate(traced, _Narrow(**scale), rules, scale, 1e-3, 1e-8, reference=traced.bases,
+                        base_betas=DEFAULT_BETAS, premises=premises, optimizer=ADAM, **kwargs)
+    model = GraphModel(traced.graph, d, rules, Shape(traced.base_sizes, ratios, traced.graph.base_depths))
+
+    def graph_groups(**kwargs):
+        return graph_param_groups(model, 1e-3, 1e-8, ADAM, base_betas=DEFAULT_BETAS, **kwargs)
+    for groups in (lambda **kw: generated(**kw).groups, graph_groups):
+        rendered = groups()
+        (down,) = (g for g in rendered if g["name"].startswith("down.weight"))
+        assert down["transfer"]["lr"]["stated"] == SAFE_END.name
+        with pytest.raises(OpenBranchConstants) as refused:
+            groups(strict=True)
+        transferred = {f"{g['name'].split('__')[0]}.{c} = " for g in rendered for c in g.get("transfer", {})}
+        assert any(what in str(refused.value) for what in transferred), (refused.value, transferred)
 
 
 def test_a_declared_p_eff_places_the_builds_on_a_side_of_the_meeting():
@@ -1032,4 +1070,3 @@ def test_a_modules_damped_row_dropping_different_units_at_roundoff_is_undetermin
     assert {c.name for c in damped} == {"w.weight", "head.weight"}
     assert all("its units unread at roundoff differ across the ratios or seeds (ratio 1: [1], ratio 1: [1], ratio 2: []"
                in c.undetermined and validate.Unresolved.MIXED_ROUNDOFF in c.unresolved for c in damped), damped
-

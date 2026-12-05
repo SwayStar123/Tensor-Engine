@@ -3447,6 +3447,7 @@ tensor_engine/claims/vardim_poincare.py
 tensor_engine/claims/vardim_recursion.py
 tensor_engine/claims/vardim_uniform.py
 tensor_engine/codegen.py
+tensor_engine/coefficient_interval.py
 tensor_engine/compounding.py
 tensor_engine/constants.py
 tensor_engine/contract.py
@@ -3914,6 +3915,7 @@ tests/test_claims_vardim_real.py
 tests/test_code_check.py
 tests/test_codegen.py
 tests/test_coefficient_certificates.py
+tests/test_coefficient_interval.py
 tests/test_coherence.py
 tests/test_coherent_writes_finite.py
 tests/test_community_model_corpus.py

@@ -181,7 +181,7 @@ def test_a_declared_p_eff_sets_no_step_coefficient():
     traced, _, rules = derived()
     declared_rules = parameterize(declared(), ADAM)
     for name in W_DOWN:
-        for field in ("lr", "lr_variants", "eps", "weight_decay"):
+        for field in ("lr", "count_laws", "decay_slope", "eps", "weight_decay"):
             assert getattr(declared_rules[name], field) == getattr(rules[name], field), (name, field)
         found = render(rules[name], "lr", {**dict.fromkeys(traced.bases, 1), "width": 2}, f"{name}.lr")
         assert found.stated == (SAFE_END,) and found.value == found.low != found.high, found

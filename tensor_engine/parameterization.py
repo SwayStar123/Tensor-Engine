@@ -20,7 +20,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
-from .coefficient_interval import count_variants
+from .coefficient_interval import CountLaw, count_laws, decay_slope
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
@@ -290,8 +290,10 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
-    # its lr branches at the other term of each count their constants rest on (`coefficient_interval.count_variants`)
-    lr_variants: tuple[Mono, ...] = field(default=(), kw_only=True)
+    # its lr branches' count laws (`coefficient_interval.count_laws`)
+    count_laws: tuple[CountLaw, ...] = field(default=(), kw_only=True)
+    # how its decay moves with its lr, in exponents (`coefficient_interval.decay_slope`); None: it follows none
+    decay_slope: Fraction | None = field(default=None, kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -414,7 +416,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
-        rule.lr_variants = count_variants(d, optimizer, name, rule) if rule.status is Status.STEPPED else ()
+        rule.count_laws = count_laws(d, optimizer, name, rule) if rule.status is Status.STEPPED else ()
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
@@ -475,7 +477,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         extra = schedules.get(name)
         coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd = optimizer.weight_decay(r, lr, radius)
+        derived_lr, wd = lr, optimizer.weight_decay(r, lr, radius)
         transform = optimizer.transform_for(r.param, r.geometry)
         reading, alternatives, decay_box, chosen = None, (), (), ()
         share = shares.get(name)
@@ -532,6 +534,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                     "weight"),)
             equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
+        slope = None if not decay or reading is not None else decay_slope(
+            lambda at, step: optimizer.weight_decay(at, step, radius), r, derived_lr, wd, lr)
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
                            decided=decided,
@@ -550,7 +554,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            update_identity=update_identity(descriptors[name]), step_share=share,
                            past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
                            decay_reading=reading,
-                           decay_readings=alternatives)
+                           decay_readings=alternatives, decay_slope=slope)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

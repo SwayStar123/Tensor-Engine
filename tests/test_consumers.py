@@ -5,6 +5,7 @@ export / load round-trips it on rendered sets where it is not its default. A new
 import dataclasses
 import json
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -12,6 +13,7 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
+from tensor_engine.coefficient_interval import CountLaw
 from tensor_engine.contract import Contract, item
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
@@ -47,6 +49,11 @@ def _wider(coefficient):
                   lambda n, r: isinstance(getattr(r, coefficient), Mono))
 
 
+def _narrowing(rule, d):
+    """``rule`` with a count law moving its one-monomial lr by width^-1."""
+    return replace(rule, count_laws=(CountLaw(rule.lr, Fraction(1), ((Mono(), (((WIDE, None, Fraction(-1)),),)),)),))
+
+
 def _run_chosen(rule, d):
     """The decay reading a declared run chose: the horizon reading, the stored weight all steps."""
     return replace(rule, decided=(*rule.decided, RUN), decay_reading=DecayReading.HORIZON, step_share=Mono())
@@ -74,9 +81,12 @@ EXECUTABLE = {
         "init_std": ("free", None, _wider("init_std"), EVERY, None),
         **{name: ("free", None, _wider(name), EVERY, None)
            for name in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")},
-        # a count variant below the lr along width: its safe end executes it (`coefficient_interval.render`)
-        "lr_variants": ("free", None, _rules(lambda r, d: replace(r, lr_variants=(r.lr - WIDE,)),
-                                             lambda n, r: isinstance(r.lr, Mono)), EVERY, None),
+        # a count law moving the lr below itself along width: its safe end executes it (`coefficient_interval.render`)
+        "count_laws": ("free", None, _rules(_narrowing, lambda n, r: isinstance(r.lr, Mono)), EVERY, None),
+        # that decay follows the lr executed with the opposite slope (`coefficient_interval.decay_slope`)
+        "decay_slope": ("free", _rules(_narrowing, lambda n, r: isinstance(r.lr, Mono)),
+                        _rules(lambda r, d: replace(r, decay_slope=-r.decay_slope),
+                               lambda n, r: r.decay_slope is not None), EVERY, None),
         "verification": ("free", None, _rules(lambda r, d: replace(r, verification={
             c: replace(v, level=Level.STATED if v.level is not Level.STATED else Level.DERIVED)
             for c, v in r.verification.items()})), EVERY, None),
@@ -138,7 +148,8 @@ RECORDS = {
         "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
-        "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
+        # read by parameterize into each `Rule.contract` and `Rule.count_laws`, which the consumers execute
+        "contract", "count_reads"},
 }
 
 

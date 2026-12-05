@@ -81,11 +81,11 @@ def identified(check, moved: Mapping[int, float | None]) -> set[str]:
     """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
     by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where that
     move is at least the allowance (with a bound's slack) plus `DEPARTURE` (what the powered gate fails at `POWER`) on
-    a side the gate closes (an UPPER bound is open below)."""
+    a side the gate closes (an UPPER bound is open below), past that side's `Check.spread`."""
     slack = check.bound.slack if check.bound is not None else 0.0
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
-            if move is not None and abs(move) >= SMALL_SIZES + slack + DEPARTURE - SLOPE_ROUNDING
-            and check.side != (LOWER if move > 0 else UPPER)}
+            if move is not None and check.side != (LOWER if move > 0 else UPPER)
+            and abs(move) >= SMALL_SIZES + slack + DEPARTURE - SLOPE_ROUNDING + abs(check.spread[move > 0])}
 
 
 class _Shifts:

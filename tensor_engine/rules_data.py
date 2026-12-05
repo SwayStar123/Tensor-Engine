@@ -15,6 +15,7 @@ from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
+from .coefficient_interval import CountLaw
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
@@ -28,7 +29,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 35
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -59,6 +60,27 @@ def _mono_data(value: Mono) -> dict:
     return {"kind": "mono", "exponents": {
         axis: str(power) for axis, power in value.powers
     }}
+
+
+def _count_law(law: CountLaw) -> dict:
+    return {"branch": _mono_data(law.branch), "power": str(law.power),
+            "claims": [{"reading": _mono_data(reading), "terms": [[
+                {"scale": _mono_data(scale), "base": base, "exponent": str(exponent)} for scale, base, exponent in term]
+                for term in terms]} for reading, terms in law.claims]}
+
+
+def _load_count_law(data, field: str) -> CountLaw:
+    def count(item, at):
+        if item["base"] is not None and (isinstance(item["base"], bool) or not isinstance(item["base"], int)):
+            raise ValueError(f"{at}.base: expected an integer count or null")
+        return (_decode_monomial_expression(item["scale"], f"{at}.scale"), item["base"],
+                _rational(item["exponent"], f"{at}.exponent"))
+    return CountLaw(_decode_monomial_expression(data["branch"], f"{field}.branch"),
+                    _rational(data["power"], f"{field}.power"),
+                    tuple((_decode_monomial_expression(c["reading"], f"{field}.claims[{i}].reading"),
+                           tuple(tuple(count(item, f"{field}.claims[{i}].terms[{j}][{k}]")
+                                       for k, item in enumerate(term)) for j, term in enumerate(c["terms"])))
+                          for i, c in enumerate(data["claims"])))
 
 
 def _tail(tail: SelectionTail) -> dict:
@@ -579,7 +601,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
-            "lr_variants": [_mono_data(m) for m in rule.lr_variants],
+            "count_laws": [_count_law(law) for law in rule.count_laws],
+            "decay_slope": None if rule.decay_slope is None else str(rule.decay_slope),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -883,8 +906,10 @@ def load_rules(data: Mapping) -> LoadedRules:
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
                                                  for i, item in enumerate(parameter["decay_readings"])),
-                            lr_variants=tuple(_decode_mono(m, f"{name}.lr_variants[{i}]")
-                                              for i, m in enumerate(parameter["lr_variants"])))
+                            count_laws=tuple(_load_count_law(law, f"{name}.count_laws[{i}]")
+                                             for i, law in enumerate(parameter["count_laws"])),
+                            decay_slope=None if parameter["decay_slope"] is None else _rational(
+                                parameter["decay_slope"], f"{name}.decay_slope"))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

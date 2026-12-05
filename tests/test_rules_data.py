@@ -479,7 +479,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 35     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1074,12 +1074,13 @@ def test_a_malformed_refusal_is_rejected(refused):
         load_rules(raw)
 
 
-def test_an_lr_envelope_footnotes_its_safe_end_and_the_json_keeps_its_count_variants():
+def test_an_lr_envelope_footnotes_its_safe_end_and_the_json_keeps_its_count_laws():
     """The zoo MoE's routed down-projection lr is a two-branch envelope: `format_table` adds one footnote line saying
     rendering returns its interval's safe end (none for a one-monomial lr), and the JSON round-trips each routed
-    member's count variants (`Rule.lr_variants`: experts^-1/2 at P_eff's other term)."""
+    member's count law (`Rule.count_laws`: its lr ~ P_eff^1/2, P_eff = 1 + n q) and every decay's slope; an export of
+    schema 33, which carries neither, is refused at the version check."""
     from fractions import Fraction
-    from tensor_engine.exponents import Mono, is_envelope
+    from tensor_engine.exponents import is_envelope
     from tensor_engine.parameterization import format_table
     from tensor_engine.primitives.route import moe_block
     derivation = derive_for(moe_block(), ADAM)
@@ -1087,8 +1088,17 @@ def test_an_lr_envelope_footnotes_its_safe_end_and_the_json_keeps_its_count_vari
     enveloped = [name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)]
     notes = [line for line in format_table(rules).splitlines() if "the safe end of its interval" in line]
     assert enveloped == ["W_down"] and [line.split(":")[0] for line in notes] == enveloped
-    assert rules["W_up"].lr_variants == (rules["W_up"].lr + Mono.of(experts=Fraction(-1, 2)),)
-    assert rules["W_shared_up"].lr_variants == ()
+    (law,) = rules["W_up"].count_laws
+    assert (law.branch, law.power, len(law.claims)) == (rules["W_up"].lr, Fraction(1, 2), 1)
+    assert rules["W_shared_up"].count_laws == () and rules["W_up"].decay_slope == -1
     raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM,
                                              base_sizes={"width": 32, "experts": 4, "granularity": 1})))
-    assert {n: r.lr_variants for n, r in load_rules(raw).rules.items()} == {n: r.lr_variants for n, r in rules.items()}
+    loaded = load_rules(raw).rules
+    assert {n: (r.count_laws, r.decay_slope) for n, r in loaded.items()} == {
+        n: (r.count_laws, r.decay_slope) for n, r in rules.items()}
+    raw["schema_version"] = 33
+    for parameter in raw["parameters"].values():
+        parameter.pop("count_laws", None)
+        parameter.pop("decay_slope", None)
+    with pytest.raises(ValueError, match="unsupported rules schema version 33"):
+        load_rules(raw)

@@ -149,7 +149,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
              seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
-             reference_confirmed: frozenset[str] = frozenset(), optimizer=None) -> Generated:
+             reference_confirmed: frozenset[str] = frozenset(), optimizer=None, strict: bool = False) -> Generated:
     """Render a traced model's `setup_plan.SetupPlan` at one shape. ``reference``, ``base_betas``: as
     `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
@@ -157,13 +157,13 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are computed from
     (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: as `Traced.param_groups` reads them.
     ``optimizer``: the rules' engine descriptor, whose torch.optim class each rule's must be (`calculus.stock_class`);
-    without it, the rules' own (`Rule.stock`, validated where they are loaded).
+    without it, the rules' own (`Rule.stock`, validated where they are loaded). ``strict``: as `Traced.param_groups`.
     The numeric op constants the forward holds at their traced values are written by the generated
     ``apply_multipliers`` (`SetupPlan.writes`)."""
     plan = setup_plan(traced, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
                       multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
                       groups=Groups(base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps,
-                                    reference_confirmed, stock=True), premises=premises)
+                                    reference_confirmed, stock=True, strict=strict), premises=premises)
     return Generated(init=plan.init, stock=plan.groups[0]["stock"] if plan.groups else None,
                      multipliers=dict(plan.multipliers), factors=dict(plan.factors),
                      parameter_multipliers=dict(plan.parameter_multipliers),

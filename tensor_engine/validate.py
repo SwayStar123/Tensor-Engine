@@ -54,7 +54,7 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .coefficient_interval import FIELDS, count_variants, limit, render, why as transfer_why
+from .coefficient_interval import FIELDS, Factor, limit, render, variants, why as transfer_why
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_mono, joint, mono_max, mono_min
@@ -420,6 +420,7 @@ class Finding:
     unexpected_zero: bool = False
     floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = None
     unresolved = frozenset()
+    spread = (0.0, 0.0)
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
@@ -1111,13 +1112,14 @@ def _executed_rules(rules: Mapping[str, Rule], ratios, at: float, opened: dict[t
     ``at``, with ``ratios``."""
     out = {}
     for name, rule in rules.items():
-        held = {}
+        held, rendered = {}, {}
         for coefficient in FIELDS:
             value = getattr(rule, coefficient)
             if value is None or isinstance(value, Undetermined):
                 continue
             try:
-                found = render(rule, coefficient, ratios, f"{name}.{coefficient}")
+                found = rendered[coefficient] = render(rule, coefficient, ratios, f"{name}.{coefficient}",
+                                                       lr=rendered.get("lr"))
             except OpenBranchConstants as error:     # only a decay off its equilibrium refuses: held, it follows none
                 opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
                 held[coefficient] = ONE
@@ -1129,7 +1131,7 @@ def _executed_rules(rules: Mapping[str, Rule], ratios, at: float, opened: dict[t
     return out
 
 
-def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimizer, axis: str,
+def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
                      transfers: Mapping[tuple[str, str], Mapping], ratios: Sequence[float], x: np.ndarray,
                      steps: int) -> dict[tuple[str, str], tuple[float, float, tuple[Stated, ...]]]:
     """Per row a safe-end lr reaches (`_rows_reached`; past step 1, as predicted), its slope's shift range and what it
@@ -1148,7 +1150,6 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimi
             continue
         rule = rules[name]
         place = finite_width.placed(d, name, rule.lr, axis, ratios) if steps == 1 else None
-        held = None if place is None else (place[0], *count_variants(d, optimizer, name, rule, place[0]))
         ends = []
         for r in ratios:
             at, rendered = found.get(r, (None, None))
@@ -1156,7 +1157,8 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimi
                 ends.append((0.0, 0.0))
                 continue
             # placed: the branch that holds there and its count variants, or the limit's, which the rows derive at
-            values = [float(m.value(at)) for m in (*held, limit(rule.lr, at))] if held else ()
+            values = () if place is None else [
+                f.value(at) for f in (*variants(rule, place[0], at), Factor(limit(rule.lr, at)))]
             low, high = (min(values), max(values)) if values else rendered.bounds(at)
             executed = float(rendered.value.value(at))
             ends.append((math.log(executed / high), math.log(executed / low)))
@@ -1623,7 +1625,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             MappingProxyType(unread[s]), _alignment_by_ratio(alignment[s], ratios), row_keyed=frozenset(keyed[s]),
             lost=MappingProxyType(dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)),
             transfers=_transfer_notes(transfers),
-            spread=MappingProxyType(_transfer_spread(d, rules, optimizer, axis, transfers, ratios, x, s)),
+            spread=MappingProxyType(_transfer_spread(d, rules, axis, transfers, ratios, x, s)),
             optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
             probed=stepped, probed_first=first[s], earliest=earliest[s],
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
@@ -3280,7 +3282,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
                           transfers=_transfer_notes(transfers),
-                          spread=MappingProxyType(_transfer_spread(d, rules, optimizer, axis, transfers, ratios, x,
+                          spread=MappingProxyType(_transfer_spread(d, rules, axis, transfers, ratios, x,
                                                                    steps)),
                           lost=MappingProxyType(dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF))),
             unchecked, signal, unverified), residues
@@ -3666,9 +3668,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
-    default: this call's tests' share, `ModuleConformance.level`). A step coefficient executes at its interval's safe
-    end (`coefficient_interval.render`): the rows a safe-end lr reaches read against that interval (`Check.spread`).
-    """
+    default: this call's tests' share, `ModuleConformance.level`). The rows a safe-end lr reaches read against its
+    interval (`Check.spread`)."""
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:

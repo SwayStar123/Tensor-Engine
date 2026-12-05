@@ -1,4 +1,5 @@
 """A step coefficient's interval and safe end (`coefficient_interval`) on the zoo MoE block."""
+import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -7,17 +8,24 @@ import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import DECAY_STEP_STATIONARITY, SAFE_END
-from tensor_engine.coefficient_interval import render
+from tensor_engine.coefficient_interval import Factor, render
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import Mono
-from tensor_engine.primitives.route import moe_block
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.primitives.route import MOE_BASE, moe_block
+from tensor_engine.torch_model import Shape
 
 BASE = {"width": 1, "experts": 1, "granularity": 1}
 
 
 @cache
+def _derived():
+    d = derive_for(moe_block(), ADAM)
+    return d, parameterize(d, ADAM)
+
+
 def _rules():
-    return parameterize(derive_for(moe_block(), ADAM), ADAM)
+    return _derived()[1]
 
 
 @pytest.mark.parametrize("experts", [2, 32])
@@ -31,26 +39,42 @@ def test_a_routed_members_lr_along_experts_renders_its_count_laws_low_end(expert
     assert found.stated == (SAFE_END,) and not found.limit
     assert found.bounds(ratios) == pytest.approx((experts ** -0.5, 1.0))
     assert found.value.value(ratios) == pytest.approx(experts ** -0.5)
-    decay = render(rule, "weight_decay", ratios, "W_up.weight_decay")
+    decay = render(rule, "weight_decay", ratios, "W_up.weight_decay", lr=found)
     assert found.value.value(ratios) * decay.value.value(ratios) == pytest.approx(
         rule.lr.value(ratios) * rule.weight_decay.value(ratios))       # lr wd keeps its rule's exponent
     with pytest.raises(OpenBranchConstants, match="W_up.lr"):
         render(rule, "lr", ratios, "W_up.lr", strict=True)
 
 
+@pytest.mark.parametrize("positions", [1, 32])
+def test_a_routed_members_interval_holds_its_count_law_at_the_executed_counts(positions):
+    """Regression: along granularity x1.2 the build rounds (N, k) = (4, 2) to (5, 2) (`Shape.size`), so q = k / N
+    moves by 4/5 though its exponent reading stays: the routed member's M = 1 + n q at n other positions moves by
+    (1 + n 2/5) / (1 + n 2/4), its lr by that to the 1/2 (sqrt(134/165) at 32 positions). The rendered interval holds
+    it at every n (it was [1, 1])."""
+    d, rules = _derived()
+    ratios = {**BASE, "granularity": Fraction(6, 5)}
+    (k, n_members), (k0, n0) = sizes = [[Shape(MOE_BASE, build, {}).size(d.graph, dim) for dim in ("topk", "experts")]
+                                        for build in (ratios, BASE)]
+    assert sizes == [[2, 5], [2, 4]]
+    law = math.sqrt((1 + (positions - 1) * k / n_members) / (1 + (positions - 1) * k0 / n0))
+    low, high = render(rules["W_up"], "lr", ratios, "W_up.lr").bounds(ratios)
+    assert low <= law <= high and low < 1
+
+
 def test_an_lr_envelope_renders_its_smaller_branch_and_says_when_it_is_not_the_limits():
     """W_down's lr min(g^1/2 n^-1/2, g n^-1): along width x4 its branches move by 1/2 and 1/4, so it executes 1/4, the
-    branch the min selects in the limit; along experts x4 both stay, but its coherent branch's count variant
-    (experts^-1/2 g n^-1) moves by 1/2: it executes 1/2, not the limit's 1."""
+    branch the min selects in the limit; along experts x4 both stay, but its coherent branch's count law moves it by
+    1/2: it executes 1/2, not the limit's 1."""
     rule = _rules()["W_down"]
     wide = {**BASE, "width": 4}
     found = render(rule, "lr", wide, "W_down.lr")
     assert found.bounds(wide) == pytest.approx((0.25, 0.5)) and found.limit and found.stated == (SAFE_END,)
-    assert found.value == Mono.of(granularity=1, width=-1)
+    assert found.value == Factor(Mono.of(granularity=1, width=-1))
     routed = {**BASE, "experts": 4}
     found = render(rule, "lr", routed, "W_down.lr")
     assert found.bounds(routed) == pytest.approx((0.5, 1.0)) and not found.limit
-    assert found.value == Mono.of(experts=Fraction(-1, 2), granularity=1, width=-1)
+    assert found.value.mono == Mono.of(granularity=1, width=-1) and found.value.value(routed) == pytest.approx(0.5)
 
 
 def test_a_coefficient_moving_as_one_monomial_has_no_interval():
@@ -68,5 +92,23 @@ def test_a_decay_off_its_step_stationary_equilibrium_does_not_follow_the_lr():
     ratios = {**BASE, "experts": 4}
     assert render(free, "lr", ratios, "W_up.lr").value.value(ratios) == pytest.approx(0.5)
     decay = render(free, "weight_decay", ratios, "W_up.weight_decay")
-    assert decay.value == free.weight_decay and decay.stated == ()
+    assert decay.value == Factor(free.weight_decay) and decay.stated == ()
     assert render(rule, "weight_decay", ratios, "W_up.weight_decay").value.value(ratios) == pytest.approx(2.0)
+
+
+def test_an_init_radius_decay_follows_its_rule_at_the_lr_executed():
+    """Regression: under the init radius wd = 2 (mu - sigma) - lr with the step read at mu, linear in the lr
+    (`weight_decay_equilibrium`), so W_q's decay is lr - 2 sigma (slope +1). Along width x4 at fixed positions its lr
+    min(positions^1/2 n^-1, n^-1/2) executes 1/4, so its decay is (1/4) / (1/2)^2 = 1: matching the decay's branches
+    to the lr's as an unordered inverse pair rendered 2. Under the update radius (wd = -lr) it is 4."""
+    d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
+    sigma = d.params["W_q"].sigma
+    wide = {"width": Fraction(4), "positions": Fraction(1), "depth": Fraction(1)}
+    for radius, slope in (("init", 1), ("update", -1)):
+        rule = parameterize(d, ADAM, decay_radius=radius)["W_q"]
+        lr = render(rule, "lr", wide, "W_q.lr")
+        decay = render(rule, "weight_decay", wide, "W_q.weight_decay", lr=lr)
+        executed = lr.value.value(wide)
+        assert rule.decay_slope == slope and executed == pytest.approx(0.25) and lr.stated == (SAFE_END,)
+        expected = executed / sigma.value(wide) ** 2 if radius == "init" else 1 / executed
+        assert decay.value.value(wide) == pytest.approx(expected) and decay.stated == lr.stated, radius
