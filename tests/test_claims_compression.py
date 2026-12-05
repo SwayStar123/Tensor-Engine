@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import compression as C
 from tensor_engine.claims import routing
@@ -209,7 +210,8 @@ SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
               "overlap, fixed output count": ({"base_size": 1}, True, Mono.of(seq=1), True, None, False),
               "one slot": ({"base_size": 1}, False, Mono(), False, None, False),
               "untraced": ({}, False, Mono(), False, None, False)}
-# a block shrinking along the width is withheld; read here only (its derivation refuses a count below one)
+# a block shrinking along the width is withheld; read here only (its derivation refuses a count below one, pinned
+# in `test_a_pools_derivative_is_conditional_only_over_several_slots`)
 READ_CASES = {**SLOT_CASES, "shrinking block": ({"width": -1, "base_size": 8}, False, Mono(), False, None, False)}
 
 
@@ -229,6 +231,9 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
         assert attainment.gated(key, (how, detail), lambda: init.met(out.producer))[0] == (
             "conditional" if several else "upper_only"), key
     assert (out.producer in {op for _, op in init.charged().get(SPREAD_POOLING_DERIVATIVE, ())}) is several
+    if case == "shrinking block":
+        with pytest.raises(DerivationError, match="effective count"):
+            derive_for(g, ADAM)
 
 
 @pytest.mark.parametrize("positions", [1, 4, 16])
@@ -246,8 +251,8 @@ def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
 
 @pytest.mark.parametrize("case", SLOT_CASES)
 def test_the_pools_spread_premises_are_exported_on_the_rules_reading_its_rows(case):
-    """The weight bound (`SPREAD_POOLING`) and the pool's other premise (`PRODUCT_CHANGE_MOMENTS`) are in `Rule.assumes`
-    of every stepped rule reading the pool's rows, W_out's included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
+    """The weight bound (`SPREAD_POOLING`) and the pool's other premise (`PRODUCT_CHANGE_MOMENTS`) are in
+    `Rule.assumes` of every stepped rule reading the pool's rows, W_out's included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
     each, W_out's through its training-scale gradient reading the pooled change."""
     from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
     block, overlap, seq, compressed, read, several = SLOT_CASES[case]

@@ -1134,16 +1134,39 @@ def test_an_ops_readings_are_exported_upstream_unless_discharged_at_the_use(reus
 
 def test_a_parameterless_ops_premise_reaches_every_rule_reading_its_rows():
     """A gated product W_a(h) * W_b(h): the mul has no parameter, yet its change-moment premise
-    (`PRODUCT_CHANGE_MOMENTS`, no claim consequence) is on both factors' rules, the readout's and the embedding's."""
+    (`PRODUCT_CHANGE_MOMENTS`) is on both factors' rules, the readout's and the embedding's; not on an independent
+    loss branch's."""
     from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
     g = Graph()
-    d = g.dim("d", width=1)
-    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
-    g.loss(g.linear(g.mul(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "gated"), g.dim("classes"), "W_out"),
-           CROSS_ENTROPY)
+    d, vocab, classes = g.dim("d", width=1), g.dim("vocab"), g.dim("classes")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    g.loss(g.linear(g.mul(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "gated"), classes, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.input("side", vocab), classes, "independent"), CROSS_ENTROPY)
     found = parameterize(derive_for(g, ADAM), ADAM)
     for name in ("embed", "W_a", "W_b", "W_out"):
         assert PRODUCT_CHANGE_MOMENTS in found[name].assumes, name
+    assert PRODUCT_CHANGE_MOMENTS not in found["independent"].assumes
+
+
+def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
+    """On the grid's deep transformer under Adam, each gradient-sized parameter's own gradient reading's regimes
+    (`provenance.own_reading`) are on every stepped rule upstream of it: those rules read its change row, which reads
+    its gradient (`rests_on`)."""
+    from tensor_engine import provenance
+    from tensor_engine.solve import upstream_params
+    from tests.derivation_grid import GRAPHS
+    g = GRAPHS["deep"]()
+    d = derive_for(g, ADAM)
+    found = parameterize(d, ADAM)
+    checked = 0
+    for op in g.ops:
+        if op.param is None or op.param.name not in d.gradient_sized:
+            continue
+        for name in upstream_params(list(op.inputs)) & found.keys():
+            if g.params[name].trainable and (regimes := provenance.own_reading(op, d.assumptions)[1]):
+                assert set(regimes) <= set(found[name].assumes), (op.param.name, name)
+                checked += 1
+    assert checked, "no gradient-sized parameter with an own reading upstream of a stepped rule"
 
 
 def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():

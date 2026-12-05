@@ -636,9 +636,11 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
-    # the shared expert is not routed; the route's premises reach its rule by dependency, through the rows it reads
-    # that rest on them (`solve._premises_by_rule`, over-inclusive: todo O32)
-    assert "support_over" not in _op_of(block, "W_shared_up").attrs
+    # the shared expert is not routed, yet reads rows resting on the route's premises and the routed members' change
+    # (by dependency, `solve._premises_by_rule`: todo O32)
+    shared = set(rules_by_param["W_shared_up"].assumes)
+    assert "support_over" not in _op_of(block, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
+    assert (ROUTED_SIGN_COHERENCE in shared) == (positions != Mono())
 
 
 @pytest.mark.parametrize("growing", [False, True], ids=["fixed_experts", "growing_experts"])
