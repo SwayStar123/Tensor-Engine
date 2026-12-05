@@ -413,7 +413,7 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
         "phi (e.g. z / theta) is excluded; seeds are the N(0,1) matrices only and the first input is constant, so "
         "initial vectors and arrays are NOT covered. Widths n_a(m)/m -> rho_a > 0, no rank hypothesis. For any "
         "coupling of the seeds and registers theta_m -> c0 almost surely, where theta may depend on the draws as the "
-        "papers' random Theta does, and (new) needs no measurability: for every class and PL test of the class row "
+        "papers' random Theta does, and needs no measurability: for every class and PL test of the class row "
         "(moments, history), as corrected in tp2 9a#22 and tp3 9a#16, the class average under setScalars (theta_m) "
         "converges a.s. to its expectation under classRowModel (setScalars c0), and every moment converges a.s. to "
         "Spec.alpha of setScalars c0: the real-ratio Z_VarDim recursion frozen at the limit scalars, identified with "
