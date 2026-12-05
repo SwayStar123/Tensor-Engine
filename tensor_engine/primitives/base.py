@@ -1505,8 +1505,8 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
 
 
 def fixed_weights(op: Op, assumptions=None) -> tuple[Stated, ...]:
-    """`WEIGHTS_APART` where ``op``'s forward reads its average as the identity, not coherent (`rules.average_coherence`;
-    no ``assumptions``: undecided, stated)."""
+    """`WEIGHTS_APART` where ``op``'s forward reads its average as the identity, not coherent
+    (`rules.average_coherence`; no ``assumptions``: undecided, stated)."""
     coherent = assumptions is not None and rules.average_coherence(op, assumptions, None) == Coherence.ALIGNED
     return () if coherent else (WEIGHTS_APART,)
 

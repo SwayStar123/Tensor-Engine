@@ -24,8 +24,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, fixed_weights, pairwise_contractions,
-                   forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, fixed_weights,
+                   pairwise_contractions, forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
 from .base import ForwardSum
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
