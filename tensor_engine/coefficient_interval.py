@@ -113,7 +113,8 @@ HELD = (2, 3)       # values a held count of unknown size is read at: its terms'
 def _moves(claim, counts: tuple[Count, ...], ratios, builds: Builds, what: str) -> list[Fraction]:
     """The factors a count claim's exact value (`Claim.evaluate`'s terms, summed) may move by between ``builds``: at
     every pair of sizes its arguments may execute at. An argument of unknown size must be held between them (else
-    refused); its claim's sum then moves between its terms' own factors, which must not depend on the held value."""
+    refused); its claim's sum then moves between its terms' own factors, which must not depend on the held value (a
+    term vanishing at one build only does)."""
     ends = [(c, c.executed(builds.target, builds.target_sizes), c.executed(builds.reference, builds.reference_sizes))
             for c in counts]
     held = [c for c, t, r in ends if t is None or r is None]
@@ -129,13 +130,12 @@ def _moves(claim, counts: tuple[Count, ...], ratios, builds: Builds, what: str) 
         if not held:
             found.add(sum(terms(target, None)) / sum(terms(reference, None)))
             continue
-        moves = {tuple(None if a == b == 0 else a / b if b else None for a, b in zip(terms(target, v),
-                                                                                    terms(reference, v)))
-                 for v in HELD}
-        if len(moves) != 1 or any(t != 0 and r == 0 for v in HELD for t, r in zip(terms(target, v),
-                                                                                   terms(reference, v))):
-            raise OpenBranchConstants(f"{what}: its {claim.name} count's terms move with the held {held[0].name}, "
-                                      "whose executed size is unknown, so the factor it moves by is open")
+        moves = {tuple(a / b if b else None for a, b in zip(terms(target, v), terms(reference, v))) for v in HELD}
+        if len(moves) != 1 or any((t == 0) != (r == 0) for v in HELD for t, r in zip(terms(target, v),
+                                                                                      terms(reference, v))):
+            raise OpenBranchConstants(f"{what}: its {claim.name} count's terms move with the held "
+                                      f"{[c.name for c in held]}, whose executed sizes are unknown, so the factor it "
+                                      "moves by is open")
         found.update(m for m in moves.pop() if m is not None)
     return sorted(found)
 
@@ -273,7 +273,7 @@ def _claim_counts(claim, inputs, counts) -> tuple[str, Mono, tuple[Count, ...]]:
         b = next((b for b in counts if b.reads(name, args[name])), None)
         exact = b is not None and (not b.bound or b.size == args[name])
         base = b.base if exact and isinstance(b.base, int) and not isinstance(b.base, bool) else None
-        return Count(name, args[name], base, None if b is None else b.dim)
+        return Count(name, args[name], base, b.dim if exact else None)
     exponents = [sum((args[n] * c for n, c in term), Mono()) for term in claim.terms]
     axes = sorted({a for m in exponents for a in m.axes})
     return (claim.name, Mono.from_dict({a: max(m.get(a) for m in exponents) for a in axes}),

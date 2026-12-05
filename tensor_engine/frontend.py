@@ -1120,13 +1120,16 @@ class Traced:
         return self._builds(built, at, self.ratios(reference, set()))
 
     def _builds(self, built: Mapping[str, Mapping[str, int]], at, tuned) -> Builds:
-        """The builds at ``at`` and ``tuned``: each dim at its size as built (``built``: by parameter), else at every
-        size a builder may round it to there (`_built_sizes`' options); at the trace's own build, its sizes."""
+        """The builds at ``at`` and ``tuned``: each dim at the sizes its parameters were built at (``built``), else at
+        every size a builder may round it to there (`_built_sizes`' options); at the trace's own build, its sizes."""
         def options(ratios):
             def sizes(dim):
                 return self._extent_options(dim, ratios) | (self._rounded_base_sizes(dim, ratios) or set())
             return {name: frozenset(sizes(dim)) for name, dim in self.graph.dims.items() if name in self.base_sizes}
-        executed = {name: frozenset({size}) for sizes in built.values() for name, size in sizes.items()}
+        executed: dict[str, frozenset[int]] = {}
+        for sizes in built.values():
+            for name, size in sizes.items():
+                executed[name] = executed.get(name, frozenset()) | {size}
         return Builds(at, tuned, {**options(at), **executed}, options(tuned))
 
     def kept_init(self) -> dict[str, str]:

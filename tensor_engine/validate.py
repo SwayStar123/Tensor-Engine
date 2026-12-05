@@ -1152,8 +1152,7 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
     in [lo_i, hi_i] ([-a_i, 0], a_i its interval's log width, `SAFE_END`; at step 1 where a declared P_eff places every
     build on one side of its sign crossover, `finite_width.placed`, the log-factors to that branch, its count laws' and
     the limit's, `PLACED`). A row moves by at most that log-factor (an update is at most linear in its lr), its decay
-    row by (1 + the decay's slope in the lr, `Rule.decay_slope`) times it (none for a decay that follows no lr: its
-    rule's); so a least-squares slope (weights w_i) shifts within [sum w lo|hi, sum w hi|lo]; past step 1 at leading
+    row by (1 + the decay's slope in the lr, `Rule.decay_slope`) times it (once for a decay that follows no lr); so a least-squares slope (weights w_i) shifts within [sum w lo|hi, sum w hi|lo]; past step 1 at leading
     order. A safe-end eps leaves its rows determined (the undamped side)."""
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
     shifts: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, tuple[Stated, ...]]] = {}

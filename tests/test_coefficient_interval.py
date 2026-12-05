@@ -143,7 +143,8 @@ def test_strict_keeps_the_count_correction_of_a_point():
 def test_a_routed_members_interval_reads_the_sizes_its_shape_executes(monkeypatch):
     """Regression: rules derived at (N, k) = (4, 2) on a `Shape` based at (5, 3) execute (6, 4) along granularity x6/5,
     so q = k / N rises by 10/9 and the coherent lr by up to (10/9)^1/2: the interval its `Shape.executed` sizes give is
-    [1, (10/9)^1/2] (the derivation's base counts gave [(4/5)^1/2, 1]); the `GraphModel` groups pass those sizes."""
+    [1, (10/9)^1/2] (the derivation's base counts gave [(4/5)^1/2, 1]); the `GraphModel` groups, measuring ones too,
+    pass those sizes."""
     d, rules = _derived()
     ratios = {**BASE, "granularity": Fraction(6, 5)}
     shape = Shape({**MOE_BASE, "experts": 5, "topk": 3}, ratios, {})
@@ -151,7 +152,8 @@ def test_a_routed_members_interval_reads_the_sizes_its_shape_executes(monkeypatc
     found = render(rules["W_up"], "lr", ratios, "W_up.lr", builds=Builds(ratios, AxisRatios(),
                                                                           *shape.executed(d.graph)))
     assert found.bounds(ratios) == pytest.approx((1.0, math.sqrt(10 / 9)), rel=1e-12)
-    passed = {}
-    monkeypatch.setattr(torch_model, "bridge_param_groups", lambda *args, **kwargs: passed.update(kwargs))
-    torch_model.param_groups(GraphModel(d.graph, d, rules, shape), 1.0, 1e-8, ADAM, base_betas=(0.9, 0.95))
-    assert passed["sizes"] == shape.executed(d.graph)
+    for groups in (torch_model.param_groups, torch_model._measuring_param_groups):
+        passed = {}
+        monkeypatch.setattr(torch_model, "bridge_param_groups", lambda *args, **kwargs: passed.update(kwargs))
+        groups(GraphModel(d.graph, d, rules, shape), 1.0, 1e-8, ADAM, base_betas=(0.9, 0.95))
+        assert passed["sizes"] == shape.executed(d.graph), groups

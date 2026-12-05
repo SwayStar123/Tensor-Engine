@@ -618,11 +618,8 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     `torch_optim.EngineOptimizer` with an engine ``optimizer`` descriptor or a torch.optim class (``stock``). Every
     coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
     sizes past a crossover (`Rule.past_crossover`); ``confirmed`` and ``strict`` as `torch_bridge.param_groups`."""
-    return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
-                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock,
-                               strict=strict, sizes=model.shape.executed(model.graph))
+    return _groups(model, model.rules, base_lr, base_eps, optimizer=optimizer, base_weight_decay=base_weight_decay,
+                   base_betas=base_betas, base_steps=base_steps, confirmed=confirmed, stock=stock, strict=strict)
 
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
@@ -631,10 +628,15 @@ def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float |
     """`param_groups` for the engine's measuring executors only: they run sizes past a crossover to check the rules
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
-    return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
-                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               moving=lambda value, ratios, what: value, stock=stock)
+    return _groups(model, rules, base_lr, base_eps, optimizer=optimizer, base_weight_decay=base_weight_decay,
+                   base_betas=base_betas, base_steps=base_steps, stock=stock)
+
+
+def _groups(model: GraphModel, rules, *args, **kwargs) -> list[dict]:
+    """`torch_bridge.param_groups` on ``model``'s copies with ``rules``, rendered at the sizes its shape executes."""
+    return bridge_param_groups(model.params, rules, model.shape.ratios, *args, graph=model.graph,
+                               engine_name=lambda key: key.rsplit("__", 1)[0], moving=lambda value, ratios, what: value,
+                               sizes=model.shape.executed(model.graph), **kwargs)
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

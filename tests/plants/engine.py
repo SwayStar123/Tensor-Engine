@@ -845,10 +845,11 @@ def _loaded_count(base):
     return rules_data._load_count_law(data, "W_up.count_laws[0]")
 
 
-def _routed_moves(positions: Mono, base: int | None, claim=ROUTED_EFFECTIVE_POSITIONS):
-    """The factors ``claim``'s count moves by from 4 experts to 8, choosing 2, at ``positions`` read from ``base``."""
+def _routed_moves(positions: Mono, base: int | None, claim=ROUTED_EFFECTIVE_POSITIONS, members: int | None = 4):
+    """The factors ``claim``'s count moves by as experts double, choosing 2 of ``members`` (None: held) along experts,
+    at ``positions`` read from ``base``."""
     counts = (Count("positions", positions, base, None), Count("top", Mono(), 2, None),
-              Count("members", Mono.of(experts=1), 4, None))
+              Count("members", Mono.of(experts=1) if members else Mono(), members, None))
     ratios = {"experts": Fraction(2)}
     return _moves(claim, counts, ratios, Builds(ratios), "a plant's routed count")
 
@@ -888,9 +889,11 @@ FINITE_WIDTH = {"tensor_engine.coefficient_interval:render": guards(_strict_rout
                                                                    OpenBranchConstants)
                 # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
                 + guards(_decay_off_its_lr, (Fraction(-1),), [(None,)], OpenBranchConstants),
-                # fault: positions moving with no executed size, or held but not cancelling; clean: all known
+                # fault: positions moving with no executed size, held but not cancelling, or falling to one with
+                # members held (n q vanishes at one build only); clean: all known
                 "tensor_engine.coefficient_interval:_moves": guards(
-                    _routed_moves, (Mono(), 2), [(Mono.of(experts=1), None), (Mono(), None, UNCANCELLED)],
+                    _routed_moves, (Mono(), 2), [(Mono.of(experts=1), None), (Mono(), None, UNCANCELLED),
+                                                 (Mono.of(experts=-1), 2, ROUTED_EFFECTIVE_POSITIONS, None)],
                     OpenBranchConstants),
                 # fault: an update gain moving off P_eff's own power; clean: the rule's
                 "tensor_engine.coefficient_interval:count_laws": guards(_gain_off_p_eff, (False,), [(True,)]),
