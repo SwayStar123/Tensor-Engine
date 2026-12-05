@@ -21,8 +21,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
-  Hard maths: `--model gpt-6.2-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older model. Workers work in their own clone or git worktree on the
-  box and push their branch; the lead reviews and merges.
+  Hard maths: `--model gpt-6.2-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
+  model. Workers work in their own clone or git worktree on the box and push their branch; the lead reviews and merges.
 - Sync local edits: `boat push "$id" .` (git-tracked files, to `/home/user/<dir>`), or push a branch and fetch it there.
 - Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:
   `boat exec "$id" --detach "<cmd>"`, then `boat exec "$id" --status <pid>`.
