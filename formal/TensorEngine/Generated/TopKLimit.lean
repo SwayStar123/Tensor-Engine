@@ -112,7 +112,7 @@ def moe_topk_sgd_two_scale_identity : Prop :=
     Used by: primitives.route (`TWO_SCALE_SELECTION`: the fine field of the single-router layer at every horizon). -/
 def moe_frozen_gaussian_clt_identity : Prop :=
   ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
-    (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ)
+    (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
     ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
       (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
       MoeGaussianCLT act dact φ dφ η dl xs a R ∧
