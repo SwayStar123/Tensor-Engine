@@ -23,8 +23,10 @@ from .base import ForwardSum, forward_accumulation
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
-    "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
-    "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
+    "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed, the blocks' "
+    "writes c (x) b coordinatewise uncorrelated across blocks, and each write's second moment within a constant of its "
+    "write vector's times its branch's (E c_k^2 b_r^2 <= C E c_k^2 E b_r^2, read as write + branch) (writes read as one "
+    "vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
     "scale (mHC's alpha ~ 0.01 included): this assumes it away",
     consequence=("hyper_depth_bound",))

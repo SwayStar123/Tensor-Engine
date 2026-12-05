@@ -66,17 +66,19 @@ def _witnessed(graph, scale: str):
     return seen[-1]
 
 
-def _requirement_sides(bounds):
-    """`check_requirement_sides` over the registry, with the residual's depth bound declared ``bounds``."""
-    with mock.patch.object(claims, "RESIDUAL_DEPTH_BOUND", replace(claims.RESIDUAL_DEPTH_BOUND, bounds=bounds)):
+def _requirement_sides(claim: str, bounds):
+    """`check_requirement_sides` over the registry, with ``claim`` declared ``bounds``."""
+    with mock.patch.object(claims, claim, replace(getattr(claims, claim), bounds=bounds)):
         return check_requirement_sides(rule_sets())
 
 
 PLANTS = {
-    # a stability requirement reading a lower bound (residual_depth_bound as first declared)
-    "tensor_engine.rulelang.semantics:check_requirement_sides": Plant(
-        lambda: _requirement_sides(Bounds.LOWER), lambda: _requirement_sides(Bounds.EXACT),
-        fired=bool, silent=lambda found: found == []),
+    # a stability requirement reading a lower bound: directly (residual_depth_bound as first declared) and through a
+    # Let (the multi-stream residual's mixing term)
+    "tensor_engine.rulelang.semantics:check_requirement_sides": tuple(
+        Plant(lambda c=claim: _requirement_sides(c, Bounds.LOWER), lambda c=claim: _requirement_sides(c, Bounds.UPPER),
+              fired=bool, silent=lambda found: found == [])
+        for claim in ("RESIDUAL_DEPTH_BOUND", "HYPER_STREAM_DEVIATION")),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

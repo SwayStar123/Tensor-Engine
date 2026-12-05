@@ -145,7 +145,8 @@ PROPAGATION_SPLIT = Claim(
                "+ 2 k^2 m E ms(e), where ms averages the squared coordinates. Under E[ms(b)^2] <= K (E ms(b))^2 "
                "with K >= 1, the square root can be replaced by sqrt(K) E ms(b); the canonical built part "
                "b = k W^T v (v fixed; `canonical built part`, under which the reading is exact) has K <= 3 "
-               "(ms(b) is k^2 |v|^2 chi^2_m / m). For a nonpositive built-part "
+               "(ms(b) is k^2 |v|^2 chi^2_m / m) and attains each term within a constant (`propagation_split_tight`). "
+               "For a nonpositive built-part "
                "RMS share, the resulting power-law upper-bound expression lies between the sum of the two squared "
                "RMS terms and (68 sqrt(K) + 2) times that sum."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1)),

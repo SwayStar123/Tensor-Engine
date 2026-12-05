@@ -134,12 +134,13 @@ MLP_INIT_BACKWARD = Claim(
 
 RESIDUAL_DEPTH_BOUND = Claim(
     name="residual_depth_bound",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack at init as executed (`Ops.residualStack` with factor "
                "a = c L^-alpha, L >= 1 blocks), branches b_l mean zero, pairwise uncorrelated (E[b_l b_l'] = 0 for "
-               "l != l') and of second moments s_l^2, start x0 fixed (or conditioned on): E[out^2] = x0^2 + "
+               "l != l') and of second moments s_l^2, start x0 fixed: E[out^2] = x0^2 + "
                "a^2 sum_l s_l^2 exactly (`residual_forward`). With every s_l^2 <= s^2 it is <= x0^2 + "
                "L^(1 - 2 alpha) c^2 s^2, so for alpha >= 1/2 at most x0^2 + c^2 s^2 for every L (bounded uniformly in "
                "depth); with every s_l^2 >= s^2, alpha < 1/2 and c s != 0 it diverges: for every M there is L0 with "
@@ -147,7 +148,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
                "The reading is the gap of the rule's constraint: (branches' share of the second moment)^(1/2) has "
                "exponent factor + depth/2 + branch - stream, branch the largest block's, and the stream is not "
                "dominated by the branches iff this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha "
-               ">= 1/2). The stability requirement reads the upper side. Pre-norm branches that read the stream meet "
+               ">= 1/2). The stability requirement reads the upper side only. Pre-norm branches that read the stream meet "
                "the hypotheses at init whenever each ends in a fresh mean-zero random matrix independent of x0 and "
                "the earlier blocks (E[b_l b_l'] = E[W_l'] E[.] = 0); their moments may differ by block."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
