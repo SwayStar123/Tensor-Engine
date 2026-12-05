@@ -1498,7 +1498,7 @@ def test_ordered_below_is_the_executed_functions_order_bound():
     """Each `Activation.ordered_below` is where the executed function (float64, over R up to rounding) stops keeping
     order: strictly increasing below it, a downward step just across it."""
     for name, a in ACTIVATIONS.items():
-        if a.ordered_below == math.inf:
+        if not math.isfinite(a.ordered_below):
             continue
         phi = resolve(a.torch)
         assert (phi(torch.linspace(a.ordered_below - 50, a.ordered_below, 50001, dtype=torch.float64)).diff() > 0).all()

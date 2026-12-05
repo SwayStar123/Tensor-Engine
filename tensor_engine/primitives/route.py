@@ -231,7 +231,7 @@ def _ordered_range(op: Op, d) -> tuple[Stated | Decided, ...]:
     from . import of                    # cycle: the registry imports this module
     axes, out = d.graph.scaling_axes, ()
     for p in rules.ranking_maps(rules.ranked(op)):
-        if (bound := of(p).order_bound(p, p.output.dims[-1])) == math.inf:
+        if not math.isfinite(bound := of(p).order_bound(p, p.output.dims[-1])):
             continue
         x = p.inputs[0].name
         vanishing = bound > 0 and bool(axes) and all(
