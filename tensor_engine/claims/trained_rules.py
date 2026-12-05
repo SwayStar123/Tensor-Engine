@@ -139,43 +139,19 @@ PROPAGATION_SPLIT = Claim(
     used_by=("rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the "
              "part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, "
              "`Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta)"),
-    statement=("The init weight's action on a change splits by how the change depends on W. Let W be a p x m matrix of "
-               "independent N(0, 1) entries (fan_in m, fan_out p; the scale s sits in k) and dx = b + e a change of "
-               "its input where b is ANY random vector (any dependence on W: built by backpropagation through W "
-               "itself, or anything else) and e is independent of W (any law). Let E = {|W u|^2 <= 64 (m + p) |u|^2 "
-               "for every u} be the operator-norm event (probability 1 - (9 e^-8)^(m+p) or more: "
-               "`transpose_reuse_spectral`). Then the output z = `Ops.linear` k W dx satisfies, on E, E[1_E ms(z)] <= "
-               "128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e), ms the mean square over the coordinates (the first from "
-               "the operator norm: no hypothesis on how b depends on W; the second from the independence and the "
-               "orthogonality of W's entries: exactly E ms(k W e) = k^2 m E ms(e)). In RMS exponents (m = N^fan_in, p "
-               "= N^fan_out, b of RMS N^(dx + share), e of RMS N^dx): the gain over sigma + factor + dx is at most "
-               "max(fan_in/2, fan_in - fan_out/2 + share), within the constant 130 (`propagation_split_scaling`, share "
-               "<= 0, i.e. the built part is no larger than the change). This is the rule: exponent(W dx) = max(CLT "
-               "gain + |dx|, coherent gain + |built part|), the CLT gain fan_in/2 for the part independent of W and "
-               "the coherent gain fan_in - fan_out/2 for the part built through W^T. It is an upper bound for any "
-               "built part and attained by the canonical one, b = k W^T v (v fixed): `transpose_reuse_mixed` gives "
-               "exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + k^2 s^2 p E|e|^2, whose first term is the "
-               "coherent term (m^2/p) times the built part's second moment. The lower side is proved too "
-               "(`propagation_split_tight`, from that identity and s^4 <= mu4): for b = k W^T v and any independent "
-               "mean-zero e, E sum_i z_i^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2) with E|b|^2 = k^2 s^2 m |v|^2, "
-               "i.e. E ms(z) >= k^2 s^2 ((m^2/p) E ms(b) + m E ms(e)) up to the lower-order m/p: each of the two terms "
-               "is attained within the constant 128 of the upper bound, so the max of the rule is the scale of the "
-               "operator, not only an upper bound. The statement has instances with a built part that genuinely "
-               "depends on W (`propagation_split_nonvacuous`: b = k W^T 1, e Gaussian, both nonzero, W not independent "
-               "of b), and the node theorem built on it (`nodeHyp_linear_split`) has an instance at a share below 0 "
-               "inside a network layer (`node_split_has_instances`: fan-in ⌈N⌉ + 1, fan-out 1, Gaussian init, a "
-               "nonzero input change independent of W (a stop-gradient input) truncated to the operator-norm event, "
-               "share N^-1/2, every hypothesis discharged; its built part is zero, and the layer's own update and "
-               "grown part are zero). Not covered here: the size of the built part (the engine derives it; it enters "
-               "the proof as the hypothesis share), whether the rest of a TRAINED network's change is independent of W "
-               "(it is only for changes not built through W^T: in the infinite-width limit the Z-dot term of a product "
-               "W x is exactly the part of x built through W^T, `netsor_yang_zdot`, and the rest meets W only through "
-               "Gram entries), and Gaussian entries (the operator-norm tail uses the Gaussian law)."),
+    statement=("For a p by m matrix W of independent standard Gaussian entries, let z = Ops.linear k W (b + e), "
+               "where b has L4 coordinates and may depend on W, and e has L2 coordinates and is independent of W. "
+               "The full output mean square is integrable and E ms(z) <= 68 k^2 (m + m^2/p) sqrt(E[ms(b)^2]) "
+               "+ 2 k^2 m E ms(e), where ms averages the squared coordinates. Under E[ms(b)^2] <= K (E ms(b))^2 "
+               "with K >= 1, the square root can be replaced by sqrt(K) E ms(b). For a nonpositive built-part "
+               "RMS share, the resulting power-law upper-bound expression lies between the sum of the two squared "
+               "RMS terms and (68 sqrt(K) + 2) times that sum."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 2)), ("dx", F(1)), ("factor", F(1)),
             ("share", F(1))),                       # term 1: linear_init_forward's CLT term, x renamed dx
            tuple(("dx" if n == "x" else n, c) for n, c in _linear.LINEAR_INIT_FORWARD.terms[0])),
     counts=("fan_in", "fan_out"),
     terms_kind="identity",
+    conditional_on=("built part of bounded kurtosis",),
     identity_under=CANONICAL_BUILT_PART,
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
     term_constants=(F(1), F(1)),
@@ -184,22 +160,27 @@ PROPAGATION_SPLIT = Claim(
   (∀ i j, Measurable (Z i j)) →
   iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
-  (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
+  (∀ j, MemLp (b j) 4) → (∀ j, MemLp (e j) 2) →
   IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
-  (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
-      ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
-        + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
-  volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
+  let B := fun ω => Ops.meanSquare m (fun j => b j ω)
+  let E := fun ω => Ops.meanSquare m (fun j => e j ω)
+  let Y := fun ω => Ops.meanSquare p (Ops.linear k (fun i j => Z i j ω) (fun j => b j ω + e j ω))
+  Integrable Y ∧
+  (∫ ω, Y ω) ≤ 68 * k ^ 2 * ((m : ℝ) + (m : ℝ) ^ 2 / p) * Real.sqrt (∫ ω, (B ω) ^ 2)
+      + 2 * k ^ 2 * m * (∫ ω, E ω) ∧
+  ∀ K : ℝ, 1 ≤ K → (∫ ω, (B ω) ^ 2) ≤ K * (∫ ω, B ω) ^ 2 →
+    (∫ ω, Y ω) ≤ 68 * Real.sqrt K * k ^ 2 * ((m : ℝ) + (m : ℝ) ^ 2 / p) * (∫ ω, B ω)
+      + 2 * k ^ 2 * m * (∫ ω, E ω)
 """,
     lean_scaling="""
-∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
+∀ (N κ σ fi fo ε ς K : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 → 1 ≤ K →
   (N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2
-    ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
+    ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (68 * Real.sqrt K * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
         + 2 * (N ^ fi * (N ^ ε) ^ 2)) ∧
-  (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
+  (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (68 * Real.sqrt K * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
         + 2 * (N ^ fi * (N ^ ε) ^ 2))
-    ≤ 130 * ((N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ
+    ≤ (68 * Real.sqrt K + 2) * ((N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ
           + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2)
 """,

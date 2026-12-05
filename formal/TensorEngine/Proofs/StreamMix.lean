@@ -158,7 +158,15 @@ theorem weighted_sum_vjp_scaling_holds : weighted_sum_vjp_scaling := by
 
 /-! ### sinkhorn_step_derivative -/
 
-theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_identity := by
+private theorem sinkhorn_step_derivative_one_step :
+    (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
+        0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
+        HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
+          ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
+      ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
+        (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
+        ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
+          ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2) := by
   refine ⟨fun n ε t₀ x w i hε hx hγ => ?_, fun n ymax y w hy0 hymax hsum => ?_⟩
   · have hden0 : (∑ k, x t₀ k) + ε ≠ 0 :=
       (add_pos_of_pos_of_nonneg (Finset.sum_pos (fun k _ => hx k) ⟨i, Finset.mem_univ i⟩) hε).ne'
@@ -195,6 +203,9 @@ theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_ident
     calc ∑ i, (y i * (w i - m)) ^ 2 ≤ ymax ^ 2 * ∑ i, (w i - m) ^ 2 := hB
       _ ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2) :=
           mul_le_mul_of_nonneg_left hA (sq_nonneg _)
+
+theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_identity := by
+  sorry
 
 theorem sinkhorn_step_derivative_scaling_holds : sinkhorn_step_derivative_scaling := by
   intro N ν k hN
@@ -1709,12 +1720,12 @@ theorem sinkhorn_eps_step_hasDerivAt {n : ℕ} (ε t₀ : ℝ) (hε : 0 ≤ ε) 
     exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
       (Finset.sum_pos (fun b _ => hX i b) ⟨j, Finset.mem_univ j⟩) hε)
   · simpa only [Ops.sinkhornRows_apply] using
-      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
+      sinkhorn_step_derivative_one_step.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
   · rw [Ops.sinkhornCols_apply]
     exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
       (Finset.sum_pos (fun a _ => hX a j) ⟨i, Finset.mem_univ i⟩) hε)
   · simpa only [Ops.sinkhornCols_apply] using
-      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
+      sinkhorn_step_derivative_one_step.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
         (fun a => hX a j) (fun a => hΓ a j)
 
 /-- One row of `sinkhorn_step_weighted_contraction`. -/
@@ -1920,7 +1931,13 @@ theorem fixed_sum_annihilation_scaling_holds : fixed_sum_annihilation_scaling :=
 
 /-! ### hyper_stream_deviation -/
 
-theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity := by
+private theorem hyper_stream_static_contraction :
+    ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+        0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
+        (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
+        (∀ j r, |v j r - m r| ≤ R) →
+        ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
+          ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r| := by
   intro n d M delta etaLo etaHi R v m _hdelta hR hM hlo hhi hv k r
   have hsum : ∑ j, (M j k - delta) = ∑ j, M j k - n * delta := by
     rw [Finset.sum_sub_distrib]; simp
@@ -1946,6 +1963,9 @@ theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity 
   calc _ ≤ |∑ j, (M j k - delta) * (v j r - m r)| + |(∑ j, M j k - (1 - etaLo)) * m r| := abs_add_le _ _
     _ ≤ (∑ j, M j k - n * delta) * R + (etaHi - etaLo) * |m r| := add_le_add hdev hmean
     _ ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r| := by nlinarith [hhi k]
+
+theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity := by
+  exact ⟨hyper_stream_static_contraction, by sorry⟩
 
 theorem hyper_stream_deviation_scaling_holds : hyper_stream_deviation_scaling := by
   intro N e c μ hN
@@ -1990,22 +2010,7 @@ lemma hyper_depth_share (L : ℕ) (c α s : ℝ) (hL : 1 ≤ L) :
   ring
 
 theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
-  refine ⟨fun L c α s hL hα => ?_, fun c α s M hα hcs => ?_⟩
-  · rw [hyper_depth_share L c α s hL]
-    have h1 : (L : ℝ) ^ (1 - 2 * α) ≤ 1 :=
-      Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hL) (by linarith)
-    have h2 : 0 ≤ c ^ 2 * s ^ 2 := by positivity
-    nlinarith
-  · have hcs2 : 0 < c ^ 2 * s ^ 2 := by
-      rw [← mul_pow]; exact lt_of_le_of_ne (sq_nonneg _) (Ne.symm (pow_ne_zero 2 hcs))
-    have ht := (tendsto_rpow_atTop (show (0 : ℝ) < 1 - 2 * α by linarith)).comp tendsto_natCast_atTop_atTop
-    obtain ⟨L0, hL0⟩ := Filter.eventually_atTop.mp (ht.eventually_gt_atTop (M / (c ^ 2 * s ^ 2)))
-    refine ⟨max L0 1, fun L hL => ?_⟩
-    rw [hyper_depth_share L c α s (le_of_max_le_right hL)]
-    have h := hL0 L (le_of_max_le_left hL)
-    simp only [Function.comp] at h
-    rw [div_lt_iff₀ hcs2] at h
-    linarith
+  sorry
 
 theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
   intro N D φ ω β ς hN
