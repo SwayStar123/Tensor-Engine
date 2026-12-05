@@ -3376,7 +3376,7 @@ private theorem positions_ready_dispatch {C : Cmp Id} {mp : Map} {out : Flat} {e
 
 private theorem span_eq_true (hEq : ∀ a b : CExpr, (a == b) = true → a = b)
     {a b : Span} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> simp only [BEq.beq, instBEqSpan.beq, Bool.false_eq_true] at h
+  cases a <;> cases b <;> simp only [BEq.beq, Span.beq, Bool.false_eq_true] at h
   · rfl
   · rfl
   · congr 1
@@ -3478,6 +3478,34 @@ theorem pullFlat_getD_one (C : Cmp Id) (ins : List Input) (outSpan : Span) (yd :
   change (ins.map f).getD j NONE = _
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
   rfl
+
+private theorem beqList_eq_of {as bs : List CExpr}
+    (h : CExpr.beqList as bs = true)
+    (ih : ∀ a ∈ as, ∀ b, a.beq b = true → a = b) : as = bs := by
+  induction as generalizing bs with
+  | nil => cases bs <;> simp [CExpr.beqList] at h ⊢
+  | cons a as iha =>
+    cases bs with
+    | nil => simp [CExpr.beqList] at h
+    | cons b bs =>
+      have hh : a.beq b = true ∧ CExpr.beqList as bs = true := by
+        simpa [CExpr.beqList] using h
+      rw [ih a List.mem_cons_self b hh.1, iha hh.2 (fun x hx y h => ih x (List.mem_cons_of_mem _ hx) y h)]
+
+theorem CExpr.beq_eq (a b : CExpr) (h : a.beq b = true) : a = b := by
+  induction a using (measure (fun a : CExpr => sizeOf a)).wf.induction generalizing b with
+  | h a ih =>
+    cases a <;> cases b <;> simp [CExpr.beq, Bool.and_eq_true] at h ⊢
+    all_goals try exact h
+    all_goals try
+      apply beqList_eq_of h
+      intro a ha b hb
+      exact ih a (by have := List.sizeOf_lt_of_mem ha; simp_wf; omega) b hb
+    · exact ⟨ih _ (by simp_wf; omega) _ h.1, ih _ (by simp_wf) _ h.2⟩
+    · exact ⟨ih _ (by simp_wf; omega) _ h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+    · refine ⟨h.1.1, h.1.2, beqList_eq_of h.2 ?_⟩
+      intro a ha b hb
+      exact ih a (by have := List.sizeOf_lt_of_mem ha; simp_wf; omega) b hb
 
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
