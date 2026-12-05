@@ -894,8 +894,7 @@ class Traced:
         """Raise unless ``model`` is the traced model built at ``scale`` (graph parameters at their stored sizes, one
         block per stack unit, all else frozen zeros the graph omits). Returns each engine parameter's built dim sizes
         and ``scale``'s ratios; ``required``: axes ``scale`` must name besides the model's."""
-        storage = {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
-                   for op in reversed(self.graph.ops) if op.param is not None}
+        storage = self._storage()
         axes = {axis for param in self.graph.params.values()
                 for extent in (*param.shape, *storage[param.name]) if isinstance(extent, Dim)
                 for axis in extent.size.axes}
@@ -1119,17 +1118,24 @@ class Traced:
         built, at = self._check_built_at(model, scale, frozenset())
         return self._builds(built, at, self.ratios(reference, set()))
 
+    def _storage(self) -> dict[str, tuple]:
+        """Each parameter's stored extents (an op's ``parameter_shape``, else its shape)."""
+        return {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
+                for op in reversed(self.graph.ops) if op.param is not None}
+
     def _builds(self, built: Mapping[str, Mapping[str, int]], at, tuned) -> Builds:
-        """The builds at ``at`` and ``tuned``: each dim at the sizes its parameters were built at (``built``), else at
-        every size a builder may round it to there (`_built_sizes`' options); at the trace's own build, its sizes."""
+        """The builds at ``at`` and ``tuned``: each dim at the sizes its parameters' stored shapes were built at
+        (``built``), else at every size a builder may round it to there (`_built_sizes`' options); at the trace's own
+        build, its sizes."""
         def options(ratios):
             def sizes(dim):
                 return self._extent_options(dim, ratios) | (self._rounded_base_sizes(dim, ratios) or set())
             return {name: frozenset(sizes(dim)) for name, dim in self.graph.dims.items() if name in self.base_sizes}
-        executed: dict[str, frozenset[int]] = {}
-        for sizes in built.values():
+        storage, executed = self._storage(), {}
+        for param, sizes in built.items():
             for name, size in sizes.items():
-                executed[name] = executed.get(name, frozenset()) | {size}
+                if any(isinstance(e, Dim) and e.name == name for e in storage[param]):     # read off its stored shape
+                    executed[name] = executed.get(name, frozenset()) | {size}
         return Builds(at, tuned, {**options(at), **executed}, options(tuned))
 
     def kept_init(self) -> dict[str, str]:

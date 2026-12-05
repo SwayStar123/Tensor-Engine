@@ -73,7 +73,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     branch). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the build's sizes over
     the derivation's base build where each branch is selected (default ``ratios``); ``branch_reference``: the base
     values' build over it (default: the base build itself). ``sizes``: each dim's possible executed sizes at the
-    build and at the base values' (`coefficient_interval.Builds`), which a count law reads.
+    build and at the base values' (`coefficient_interval.Builds`), which a count law reads; a dim not given is read
+    at its base count rounded (`Count.executed`).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
