@@ -30,23 +30,22 @@ from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedN
 from tests.test_lint import _unscaled
 
 
-class _Branched(nn.Module):
-    """Embedded tokens, doubled where the batch exceeds ``limit`` examples, read out."""
-    def __init__(self, limit):
+class _Embedded(nn.Module):
+    """Embedded tokens read out."""
+    def __init__(self):
         super().__init__()
-        self.limit = limit
         self.embed = nn.Embedding(8, 4)
         self.head = nn.Linear(4, 8, bias=False)
 
     def forward(self, idx):
         x = self.embed(idx)
-        return self.head(x * 2 if idx.shape[0] > self.limit else x)
+        return self.head(x)
 
 
-def _doubled(limit: int, layout: str = "BT", extra: tuple = ()):
-    """`_batch_doubled` of `_Branched` on two examples of three tokens laid out as ``layout`` (``extra`` inputs
+def _doubled(layout: str = "BT", extra: tuple = ()):
+    """`_batch_doubled` of `_Embedded` on two examples of three tokens laid out as ``layout`` (``extra`` inputs
     given beside them)."""
-    model, inputs = _Branched(limit), (torch.zeros(2, 3, dtype=torch.long),)
+    model, inputs = _Embedded(), (torch.zeros(2, 3, dtype=torch.long),)
     gm = frontend.canonical_graph(model, inputs)[0]
     return frontend._batch_doubled(model, inputs + extra, gm, {"idx": layout}, False)
 
@@ -463,8 +462,8 @@ PLANTS = {
     # an input the graph does not take; no batch axis to double (a graph that branches on the batch fails the
     # certificate instead: `softmax.check_rows`)
     "tensor_engine.frontend:_batch_doubled": (
-        Plant(fault=lambda: _doubled(8, extra=(torch.zeros(1),)), clean=lambda: _doubled(8), raises=FrontendError),
-        Plant(fault=lambda: _doubled(8, "TT"), clean=lambda: _doubled(8), raises=FrontendError)),
+        Plant(fault=lambda: _doubled(extra=(torch.zeros(1),)), clean=lambda: _doubled(), raises=FrontendError),
+        Plant(fault=lambda: _doubled("TT"), clean=lambda: _doubled(), raises=FrontendError)),
     # each connection fault (raised in it); a later block of as many nodes in another order, on canonical graphs
     "tensor_engine.frontend:_stack_twins": (
         *(Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)

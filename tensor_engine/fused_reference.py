@@ -60,7 +60,7 @@ def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scal
         if attn_mask.dtype == torch.bool:
             masked = roles[MASKED] = scores.masked_fill(~attn_mask, -math.inf)
         else:
-            fills = torch.isneginf(attn_mask) | (attn_mask == torch.finfo(attn_mask.dtype).min)
+            fills = torch.isneginf(attn_mask)
             roles[MASKED] = scores.masked_fill(fills, -math.inf)
             masked = roles[MASKED] + attn_mask.masked_fill(fills, 0.0)
     hidden = torch.isneginf(masked).all(-1, keepdim=True)

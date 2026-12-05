@@ -768,12 +768,14 @@ class _BatchAsserted(_BatchPadded):
 def test_a_model_failing_at_twice_the_batch_leaves_the_batch_uncertified():
     """A model raising at twice the batch refuses the batch ray with its reason, not the trace."""
     from tensor_engine.errors import DerivationError
+    from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
     traced = trace(lambda width: _BatchAsserted(width, False), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
                    {"idx": "BT"})
     assert traced.graph.extent_reasons["batch"].startswith("the base model at twice the batch raised")
     with pytest.raises(DerivationError, match="along which no trace established them"):
         traced.graph.along({"batch": Fraction(1)})
+    derive(traced.graph.along({"width": Fraction(1)}))
 
 
 class _Called(torch.nn.Module):
@@ -820,10 +822,10 @@ class _Called(torch.nn.Module):
 
 
 CALLED = {"positional dropout": True, "keyword operands": True, "gqa": True, "mask keyword": True,
-          "diagonal keyword": False, "finite fill": False, "lowest fill": True, "mha hint over a diagonal": None,
+          "diagonal keyword": False, "finite fill": False, "lowest fill": False, "mha hint over a diagonal": None,
           "mha hint over its causal mask": True,
           "mha hint over a diagonal with weights": None, "mha 3-d mask": True, "mha eval": True, "fill -inf": True,
-          "fill lowest": True, "fill -1e9": None, "where visible": True, "where hidden": True, "sink": True,
+          "fill lowest": None, "fill -1e9": None, "where visible": True, "where hidden": True, "sink": True,
           "sink unmasked": False}
 
 
@@ -856,9 +858,8 @@ def test_a_swept_axis_needs_every_build_to_execute_its_fitted_extents():
     def certified(size, ops=graph):
         return _certified_extents({name: (("sdpa",), (size,), (size,))}, ops, [(gm, model, record)],
                                   {"width": (8, 16)}, {}, {}, {"tokens"}, {"depth"}, None)
-    assert certified(18) == ({"width": frozenset({("traced", "width", (8, 16)), ("calls", "width")}),
-                              "tokens": frozenset({("calls", "tokens")}),
-                              "depth": frozenset({("declared", "depth"), ("calls", "depth")})}, {}, None)
+    assert certified(18) == ({"width": frozenset({("traced", "width", (8, 16))}), "tokens": frozenset(),
+                              "depth": frozenset({("declared", "depth")})}, {}, None)
     scopes, reasons, failure = certified(12)
     assert not scopes and reasons.keys() == {"width", "tokens", "depth"}
     assert all(reason == failure and "where the graph fitted (12, 12, True)" in reason for reason in reasons.values())
@@ -1127,17 +1128,6 @@ def test_an_additive_mask_beyond_the_hidden_rule_is_refused(entries, refusal):
         trace(build, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}, check=False)
 
 
-def test_a_lowest_value_mask_lowers_as_causal():
-    """The builder and the certificate read a lowest-value fill alike (`frontend._hidden`): a causal softmax whose
-    width and batch rays derive."""
-    from tensor_engine.solve import derive
-    from tensor_engine.frontend import trace
-    traced = trace(_LowestMasked, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    assert [op.attrs["mask"] for op in traced.graph.ops if "key_extent" in op.attrs] == ["causal"]
-    for axis in ("batch", "width"):
-        derive(traced.graph.along({axis: Fraction(1)}))
-
-
 def test_a_found_and_a_declared_stack_on_one_axis_state_both():
     """Depth both found (``blocks``, executed at depth 2) and declared (``fixed``): a depth ray states the found
     stack's witness and the declared stack's premise."""
@@ -1175,7 +1165,7 @@ def test_a_doubled_graph_executed_otherwise_fails_every_ray():
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's beyond literals" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's beyond integer literals" in traced.graph.extent_reasons[axis]
 
 
 class _Filled(_BatchPadded):
@@ -1207,20 +1197,26 @@ class _Filled(_BatchPadded):
         return self.head((q @ k.transpose(-2, -1)).masked_fill(self.hidden, self.fill).softmax(-1) @ v)
 
 
-@pytest.mark.parametrize("form, fill", [("sdpa", "lowest"), ("masked_fill", "lowest"), ("mha", "lowest"),
-                                        ("sdpa", "-inf"), ("masked_fill", "-inf"), ("mha", "-inf"), ("sdpa", "bool"),
-                                        ("mha", "bool")])
-def test_a_finite_fill_states_the_scores_stay_below_it(form, fill):
-    """A causal mask hiding keys with the dtype's lowest value states `FINITE_FILL` on its row counts: an fp16 score
-    of 131072 added to the fill in fp32 would beat a visible key. -inf and boolean masks state no such bound."""
-    from tensor_engine.primitives.softmax import FINITE_FILL
+@pytest.mark.parametrize("form, fill", [(form, fill) for form in ("sdpa", "masked_fill", "mha") for fill in
+                                        ("lowest", "-inf", "bool") if (form, fill) != ("masked_fill", "bool")])
+def test_only_an_infinite_or_boolean_fill_hides_a_key(form, fill):
+    """A key hidden by -inf or a boolean mask has exactly zero weight and derivative in the executing backend, so its
+    causal count derives; a finite fill, the dtype's lowest value included, refuses: an fp16 score above its magnitude,
+    added in fp32, beats a visible key."""
+    from tensor_engine.errors import FrontendError
     from tensor_engine.solve import derive
     from tensor_engine.frontend import trace
-    traced = trace(lambda width: _Filled(width, form, fill), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
-                   {"idx": "BT"}, check=False)
-    for derivation in (derive(traced.graph), derive(traced.graph.along({"width": Fraction(1)}))):
-        causal = [op for op in derivation.graph.ops if "key_extent" in op.attrs]
-        assert causal and all((FINITE_FILL in of(op).stated(op)) == (fill == "lowest") for op in causal)
+
+    def traced():
+        return trace(lambda width: _Filled(width, form, fill), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                     {"idx": "BT"}, check=False)
+    if fill == "lowest":
+        with pytest.raises(FrontendError, match="fixed-table score rule|filling scores with -inf"):
+            traced()
+        return
+    graph = traced().graph
+    assert [op.attrs["mask"] for op in graph.ops if "key_extent" in op.attrs] == ["causal"]
+    derive(graph.along({"width": Fraction(1)}))
 
 
 def test_a_zero_rate_ray_respects_a_failed_certificate():
@@ -1249,3 +1245,46 @@ def test_the_mask_snapshots_are_released_once_certified(form):
     assert [node.name for gm in gms for node in gm.graph.nodes if "executed_mask" in node.meta] == []
     _Recorder(gms[0]).run(*traced.forward.example(traced.forward.probes.models[0]))
     assert any("executed_mask" in node.meta for node in gms[0].graph.nodes)
+
+
+class _Switched(_BatchPadded):
+    """Causal attention that changes only at batch 4 (``switch``): the hidden keys' fill from -inf to the dtype's lowest
+    value ("fill"), or SDPA's operands from (q, k, k) to (q, q, k), the same nodes in another multiplicity
+    ("operands")."""
+    def __init__(self, width, switch):
+        super().__init__(width, False)
+        self.switch = switch
+        self.register_buffer("hidden", torch.ones(16, 16, dtype=torch.bool).triu(1))
+
+    def forward(self, idx):
+        q, k, v = self.qkv(self.embed(idx)).chunk(3, dim=-1)
+        at_four = idx.size(0) == 4
+        if self.switch == "operands":
+            return self.head(F.scaled_dot_product_attention(q, q if at_four else k, k, is_causal=True))
+        fill = torch.finfo(torch.float32).min if at_four else -math.inf
+        return self.head((q @ k.transpose(-2, -1)).masked_fill(self.hidden, fill).softmax(-1) @ v)
+
+
+@pytest.mark.parametrize("switch", ["fill", "operands"])
+def test_a_doubled_graph_changing_a_fill_or_an_operand_fails_every_ray(switch):
+    """Twin matching compares a fill's kind and the operands by position and multiplicity: a change at twice the batch
+    fails the certificate, width included."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: _Switched(width, switch), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"}, check=False)
+    for axis in ("width", "batch"):
+        with pytest.raises(DerivationError, match="along which no trace established them"):
+            traced.graph.along({axis: Fraction(1)})
+        assert "differs from the base build's beyond integer literals" in traced.graph.extent_reasons[axis]
+
+
+def test_a_ray_moving_no_axis_states_the_traced_calls():
+    """`TRACED_CALLS` binds every causal count of a traced graph, on a ray freezing every axis too."""
+    from tensor_engine.solve import derive
+    from tensor_engine.frontend import trace
+    traced = trace(lambda width: _BatchPadded(width, False), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
+                   {"idx": "BT"})
+    frozen = traced.graph.along({axis: Fraction(0) for axis in traced.graph.scaling_axes})
+    causal = [op for op in derive(frozen).graph.ops if "key_extent" in op.attrs]
+    assert causal and all(TRACED_CALLS in of(op).stated(op) for op in causal)

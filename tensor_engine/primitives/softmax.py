@@ -98,15 +98,6 @@ DECLARED_EXTENTS = Stated(
     consequence=("softmax_row_count",))
 
 
-FINITE_FILL = Stated(
-    "scores below a finite mask fill",
-    "a mask hiding keys with a finite fill (the dtype's lowest value, `frontend._hidden`) hides them only while every "
-    "attention score stays below the fill's magnitude: a wider accumulation (fp16 SDPA's fp32 math backend) leaves "
-    "a hidden key the finite logit score + fill, which beats a visible one once the score exceeds it. -inf and "
-    "boolean masks rest on no such bound",
-    consequence=("softmax_row_count",))
-
-
 def stacked_extents(axes: tuple[str, ...]) -> Stated:
     """What a causal count's extents rest on where it moves declared stack ``axes``."""
     return Stated("declared stack extents",
@@ -128,19 +119,18 @@ def scope_stated(scopes: tuple) -> tuple[Stated, ...]:
     """What a causal count's certified extents rest on beyond the probes, from the `Graph.extent_scopes` entries its
     derivation moves: ("traced", axis, sizes) the trace's `traced_power_law` over the sizes executed, ("doubled",
     "batch", sizes) `doubled_batch`, ("found", axis, depth) `structural_depth` at the deeper build executed,
-    ("declared", axis) `stacked_extents`, ("calls", axis) `TRACED_CALLS`."""
+    ("declared", axis) `stacked_extents`, ("calls",) `TRACED_CALLS`."""
     rendered = {"traced": traced_power_law, "found": structural_depth, "doubled": doubled_batch}
-    stated = dict.fromkeys(TRACED_CALLS if kind == "calls" else rendered[kind](axis, *at)
-                           for kind, axis, *at in scopes if kind != "declared")
-    declared = sorted(axis for kind, axis, *_ in scopes if kind == "declared")
+    stated = dict.fromkeys(TRACED_CALLS if kind == "calls" else rendered[kind](*at)
+                           for kind, *at in scopes if kind != "declared")
+    declared = sorted(at[0] for kind, *at in scopes if kind == "declared")
     return (*stated, *((stacked_extents(tuple(declared)),) if declared else ()))
 
 
 def declared_stated(attrs) -> tuple[Stated, ...]:
-    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared, `FINITE_FILL` where a
-    finite fill hides its keys, and `scope_stated` over the scopes its derivation moves (`check_rows`)."""
-    return ((DECLARED_EXTENTS,) if attrs.get("declared_extents") else ()) + (
-        (FINITE_FILL,) if attrs.get("finite_fill") else ()) + scope_stated(attrs.get("extent_scopes", ()))
+    """`DECLARED_EXTENTS` where `executed_pairs` read an op of ``attrs``'s extents as declared, and `scope_stated`
+    over the scopes its derivation moves (`check_rows`)."""
+    return ((DECLARED_EXTENTS,) if attrs.get("declared_extents") else ()) + scope_stated(attrs.get("extent_scopes", ()))
 
 
 def row_stated(attrs) -> tuple[Stated, ...]:
@@ -183,16 +173,16 @@ class Softmax(Primitive):
 
     @staticmethod
     def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,
-                queries: Mono | None = None, key_count=None, finite_fill: bool = False) -> Tensor:
+                queries: Mono | None = None, key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
         key-restricted input's (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees
         itself and earlier positions; key k is seen by T - k queries, Theta(T)) or "none" (every query sees every key,
         or every key a restricted input leaves visible). ``key_count``: the finite key-count expression when it is
-        not the queries'. ``finite_fill``: its keys are hidden by a finite fill (`FINITE_FILL`)."""
+        not the queries'."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         return graph._op(Softmax.kind, (x,), x.dims, name, mask=mask, **softmax_pairs(graph, x, mask, keys, queries),
-                         **count_attrs(key_count), **({"finite_fill": True} if finite_fill else {}))
+                         **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def own_stated(self, op, assumptions=None):
@@ -500,7 +490,8 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
     scales (or ``ray``, `Graph.along`'s axis, moves it) along an axis no trace established its extents along
     (`Graph.extent_axes`), the trace's certificate failed (`Graph.extent_failure`: on any ray, a zero rate's included),
     an extent derives to another scale (`base.pair_scale`), or its counts are not its extents' (`row_pairs`). Marks
-    each with the probe scopes of the axes it moves along (`scope_stated`)."""
+    each with the probe scopes of the axes it moves along (`scope_stated`) and, on a traced graph whichever axes move
+    (none included), `TRACED_CALLS`."""
     moving = graph.scaling_axes | ({ray} if ray is not None else set())
     blind = set() if graph.extent_axes is None else moving - graph.extent_axes
     causal = []
@@ -526,7 +517,8 @@ def check_rows(graph: Graph, ray: str | None = None) -> None:
         if any(op.attrs[name] != value for name, value in counts.items()):
             raise DerivationError(f"{op.output.name}: its causal rows' counts (`row_pairs`) on this ray (`Graph.along`) "
                                   f"are {counts}, not those its readers took at build")
-    scopes = tuple(sorted(frozenset().union(*((graph.extent_scopes or {}).get(a, ()) for a in moving)), key=repr))
+    traced = frozenset() if graph.extent_scopes is None else {("calls",)}
+    scopes = tuple(sorted(traced.union(*((graph.extent_scopes or {}).get(a, ()) for a in moving)), key=repr))
     for op in causal:               # after every check: a refusal leaves the graph as it was
         op.attrs["extent_scopes"] = scopes          # `declared_stated`
 

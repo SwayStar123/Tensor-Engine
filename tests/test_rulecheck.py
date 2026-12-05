@@ -266,9 +266,6 @@ UNEXERCISED_BRANCHES = {
                     "only a trace records the extent scopes a causal count rests on (`Graph.extent_scopes`), and the "
                     "differential's graphs carry none; the arms name premises Lean does not state "
                     "(`semantics.premises`), and `test_causal_rows` takes them"),
-    ("tensor_engine/primitives/softmax.py", "declared_stated", "ifexp", 'attrs.get("finite_fill")', "true"):
-        "only a trace marks a mask hiding keys with a finite fill (`frontend._Builder.finite_fills`); the arm names a "
-        "premise Lean does not state (`semantics.premises`), and `test_causal_rows` takes it",
     ("tensor_engine/primitives/mix.py", "Mix.axis_links", "ifexp", '"copy_axis" in op.attrs', "false"):
         "the rules enter a mix's axis links only through `vocabulary.fixes_sums`, which answers false before reading "
         "them where the op records no copy axis; the solver reads a copy-free mix's (`rules.summed_links`)",

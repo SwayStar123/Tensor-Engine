@@ -256,13 +256,12 @@ def test_the_sdpa_reference_of_a_fully_masked_row_equals_the_fused_op_in_value_a
         torch.testing.assert_close(g, w)
 
 
-@pytest.mark.parametrize("fill", [-torch.inf, torch.finfo(torch.float32).min], ids=["-inf", "lowest"])
-def test_the_sdpa_reference_masks_a_float_score_bias_before_adding_it(fill):
+def test_the_sdpa_reference_masks_a_float_score_bias_before_adding_it():
     """A learned score bias passed as ``attn_mask`` (the frontend's keymask then `score_bias`): the masked role is the
     scores with the fills hidden and without the bias; the output is the fused op's."""
     q, k, v = _sdpa_inputs()
     visible = _visible(5, 5)
-    bias = torch.randn(5, 5, generator=torch.Generator().manual_seed(2)).masked_fill(~visible, fill)
+    bias = torch.randn(5, 5, generator=torch.Generator().manual_seed(2)).masked_fill(~visible, -torch.inf)
     out, roles = sdpa(q, k, v, attn_mask=bias)
     torch.testing.assert_close(out, F.scaled_dot_product_attention(q, k, v, attn_mask=bias))
     assert torch.equal(roles[MASKED], roles[SCORES].masked_fill(~visible, -torch.inf))

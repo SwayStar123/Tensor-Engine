@@ -6164,11 +6164,11 @@ def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_ind
 
 class BucketBias(nn.Module):
     """Attention whose scores get a learned (bucket, head) table read at the buckets of |key - query| (T5's relative
-    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the dtype's
-    lowest value, or read by indexing the table's rows ("indexed", timm's Swin); the near misses: buckets of the token
-    ids (a data-dependent map), a scaled table, a finite fill, a table added to a parameter, a table that varies along
-    the batch, a table passed as SDPA's value (by keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps
-    the key - query offsets to buckets; ``shared``: the table biases two attention layers."""
+    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf, or read by
+    indexing the table's rows ("indexed", timm's Swin); the near misses: buckets of the token ids (a data-dependent
+    map), a scaled table, a finite fill (the dtype's lowest value included), a table added to a parameter, a table
+    that varies along the batch, a table passed as SDPA's value (by keyword) and SDPA's operands all passed by keyword.
+    ``bucketing`` maps the key - query offsets to buckets; ``shared``: the table biases two attention layers."""
 
     def __init__(self, width, mode, batch=2, buckets=4, bucketing=lambda offsets: offsets.abs().clamp(max=3)):
         super().__init__()
@@ -6226,7 +6226,7 @@ def _bucket_bias(mode):
     return trace(lambda width: BucketBias(width, mode), _bucket_example, (8, 16), {"x": "BTF", "tokens": "BT"})
 
 
-@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest", "indexed"])
+@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "indexed"])
 def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode):
     traced = _bucket_bias(mode)
     (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
@@ -6325,7 +6325,7 @@ def test_score_bias_rows_must_not_scale():
     ("data", "scaled_dot_product_attention: an attention mask or score bias whose values depend on the runtime input "
              "'tokens'"),
     ("scaled", "mul: an op on a parameter table read at a fixed index table must copy its entries"),
-    ("finite", "scaled_dot_product_attention: a score bias with finite fixed entries"),
+    *((mode, "scaled_dot_product_attention: a score bias with finite fixed entries") for mode in ("finite", "lowest")),
     ("parameter", "add: a parameter table read at a fixed index table .* enters the network only added to attention"),
     ("batch", "scaled_dot_product_attention: a gathered table whose entries vary along batch"),
     ("as_value", "scaled_dot_product_attention: a parameter table read at a fixed index table .* enters the network"),

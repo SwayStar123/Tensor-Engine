@@ -1846,10 +1846,11 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
     frozenset of `Graph.extent_scopes` entries), else its reason. A swept axis needs distinct sizes and every build
     executing the fitted extents; a found stack's (``deeper``: graph, model, record, depth) every twin
     (`_stack_twins`) executing the base call's; batch the model at twice the batch (``batched``, `_batch_doubled`)
-    doing so; a declared stack rests on its statement; ``tokens`` is no build's input. Every scope rests on the module
-    executing honest calls (`TRACED_CALLS`). A call executed unreadable, not causal or not as fitted (at any build or
-    twin), or a probe graph executed otherwise, fails the certificate (returned third, `Graph.extent_failure`): every
-    axis and every ray refuses, a declared one included; a model raising at twice the batch refuses batch alone."""
+    doing so; a declared stack rests on its statement; ``tokens`` is no build's input. Every count rests on the module
+    executing honest calls (`TRACED_CALLS`, stated by `softmax.check_rows`). A call executed unreadable, not causal or
+    not as fitted (at any build or twin), or a probe graph executed otherwise, fails the certificate (returned third,
+    `Graph.extent_failure`): every axis and every ray refuses, a declared one included; a model raising at twice the
+    batch refuses batch alone."""
     axes = set(swept) | set(deeper) | run | declared
     if len(calls) != sum("key_extent" in op.attrs for op in graph.ops):
         return {}, dict.fromkeys(axes, "a causal op records no executed call"), "a causal op records no executed call"
@@ -1883,13 +1884,14 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
         else:
             scopes["batch"] = frozenset({("doubled", "batch", sizes)})
             if twins is None:           # executed, and not as the base build: every axis refuses
-                failed.append("the graph executed at twice the batch differs from the base build's beyond literals")
+                failed.append("the graph executed at twice the batch differs from the base build's beyond integer "
+                              "literals")
             else:
                 _twins_differ(calls, base, twins, (gm, record), "batch", failed)
     failure = "; ".join(dict.fromkeys(failed)) or None
     if failure:
         reasons |= dict.fromkeys(axes, failure)
-    certified = {a: scope | {("calls", a)} for a, scope in scopes.items() if a in axes and a not in reasons}
+    certified = {a: scope for a, scope in scopes.items() if a in axes and a not in reasons}
     return certified, reasons, failure
 
 
@@ -1936,7 +1938,7 @@ def _executed_call(how: tuple, name: str, gm: fx.GraphModule, record: Mapping) -
         fill, true_means_visible, scores = (value(part) for part in parts[1:])
         mask = node.args[0].meta.get("executed_mask")
         if not isinstance(mask, torch.Tensor) or not isinstance(fill, numbers.Real) or not scores.is_floating_point() \
-                or not _hidden(torch.tensor(float(fill), dtype=torch.float64), scores.dtype):
+                or not _hidden(torch.tensor(float(fill))):
             return None
         try:
             visible = mask.broadcast_to(scores.shape).movedim(how[1:], (-2, -1))
@@ -2002,10 +2004,11 @@ def _mha_call(*args, **kwargs) -> tuple:
 _MHA_SIGNATURE = inspect.signature(F.multi_head_attention_forward)
 
 
-def _hidden(values: torch.Tensor, dtype: torch.dtype | None = None) -> torch.Tensor:
-    """Where an additive score mask or fill, added in ``dtype`` (its own by default), hides a key: -inf, or the dtype's
-    lowest value (exp underflows to exactly 0 there for any finite score, as at -inf)."""
-    return torch.isneginf(values) | (values == torch.finfo(dtype or values.dtype).min)
+def _hidden(values: torch.Tensor) -> torch.Tensor:
+    """Where an additive score mask or fill hides a key: -inf alone, where the executing backend's weight and derivative
+    are exactly zero. A finite fill (the dtype's lowest value included) hides one only while every score stays below
+    its magnitude, which nothing certifies (fp16 SDPA's math backend adds it in fp32)."""
+    return torch.isneginf(values)
 
 
 def _causal_visibility(queries: int, keys: int) -> torch.Tensor:
@@ -2016,8 +2019,8 @@ def _causal_visibility(queries: int, keys: int) -> torch.Tensor:
 def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts: Mapping[str, str],
                    use_export: bool) -> tuple:
     """``model``'s canonical graph and record on ``inputs`` repeated along each batch axis (``layouts`` of ``gm``'s
-    placeholders), with each of its nodes' twin in ``gm`` (same op, target and operand nodes, literals free; None: the
-    graph executed differs beyond literals) and the batch sizes executed."""
+    placeholders), with each of its nodes' twin in ``gm`` (same op, target and `_operands`; None: the graph executed
+    differs) and the batch sizes executed."""
     placeholders = [n for n in gm.graph.nodes if n.op == "placeholder"]
     if len(placeholders) != len(inputs):
         raise FrontendError(f"its graph has {len(placeholders)} inputs for the example's {len(inputs)}")
@@ -2034,9 +2037,15 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
     index = [{node: k for k, node in enumerate(graph)} for graph in (own, nodes)]
     differs = len(nodes) != len(own) or any(
         (a.op, a.target if a.op != "get_attr" else None) != (b.op, b.target if b.op != "get_attr" else None)
-        or [index[0][n] for n in a.all_input_nodes] != [index[1][n] for n in b.all_input_nodes]
-        for a, b in zip(own, nodes))
+        or _operands(a, index[0]) != _operands(b, index[1]) for a, b in zip(own, nodes))
     return other, model, record, None if differs else dict(zip(nodes, own)), (*sizes, *(2 * size for size in sizes))
+
+
+def _operands(node: fx.Node, index: Mapping) -> tuple:
+    """``node``'s arguments by position and keyword: each operand node's place in its graph (``index``), with its
+    multiplicity, and each literal as it is but integers (sizes, free along the batch): a fill's kind is compared."""
+    return fx.node.map_aggregate((node.args, node.kwargs), lambda a: ("node", index[a]) if isinstance(a, fx.Node)
+                                 else int if type(a) is int else a)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -4801,7 +4810,6 @@ class _Builder:
         self.current_stack: str | None = None
         self.score_masks: dict[str, tuple] = {}     # mask fill -> (its fixed mask, true_means_visible, a finite fill)
         self.causal_calls: dict[str, tuple] = {}    # causal node -> (how its weights read, queries, keys per build)
-        self.finite_fills: set[str] = set()         # calls whose mask hides keys with a finite fill (`FINITE_FILL`)
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
@@ -6729,20 +6737,17 @@ class _Builder:
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
         """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (a `_hidden` fill;
         `attention_mask` refuses a row keeping no key), read only by softmaxes over the last (key) axis: their attention
-        mask (`softmax`), so ``x`` passes through unchanged to them. Contract limit: a visible score exactly equal to
-        the lowest value ties with the finite fill in native softmax, which the engine's zero mass for hidden keys does
-        not follow."""
-        dtype = self.records[0][n.name].dtype
+        mask (`softmax`), so ``x`` passes through unchanged to them."""
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
         fills = {float(fill) for fill in fills}
-        if x.kind != "float" or not _hidden(torch.tensor(sorted(fills), dtype=torch.float64), dtype).all() \
+        if x.kind != "float" or not _hidden(torch.tensor(sorted(fills))).all() \
                 or readers or self.val(mask).kind != "const" \
                 or not self.fixed_reads(mask):
             raise FrontendError(f"{n.name}: {op_key(n)} of a computed tensor is modelled only as a fixed attention "
                                 "mask: a fixed table filling scores with -inf, read only by softmaxes over their last "
                                 f"(key) axis (fills {sorted(fills)}, other readers {readers})")
-        self.score_masks[n.name] = mask, true_means_visible, any(math.isfinite(fill) for fill in fills)
+        self.score_masks[n.name] = mask, true_means_visible
         return x
 
     def softmax(self, n1, x: Value, dim) -> Value:
@@ -6775,8 +6780,6 @@ class _Builder:
         query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
         count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
         masked = self.score_masks.get(n1.args[0].name)
-        if masked is not None and masked[2]:
-            self.finite_fills.add(n1.name)
         mask, mask_count, attending = ("none", None, None) if masked is None else self.attention_mask(
             n1, masked[0], query_sizes, key_sizes, true_means_visible=masked[1], is_causal=False,
             weights=("masked", positions[0], positions[-1]))
@@ -6788,8 +6791,8 @@ class _Builder:
             scores = self.g.keymask(scores, n1.name + "_mask", "window", count=mask_count, queries=attending,
                                     keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
             mask, keys = "none", None
-        return Value(self.g.softmax(scores, n1.name, mask=mask, keys=keys, queries=attending, key_count=count,
-                                    finite_fill=n1.name in self.finite_fills), x.axes)
+        return Value(self.g.softmax(scores, n1.name, mask=mask, keys=keys, queries=attending, key_count=count),
+                     x.axes)
 
     def group_norm(self, n, x: Value, groups: tuple, weight, bias, epses: tuple) -> Value:
         """GroupNorm: each of a fixed number of channel groups centred and normalised over its channels and the
@@ -6850,8 +6853,7 @@ class _Builder:
             keys = None
         if bias is not None:
             scores = bias(scores, prefix + "_bias")
-        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count,
-                               finite_fill=n.name in self.finite_fills)
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
@@ -6891,12 +6893,11 @@ class _Builder:
             elif mask.is_floating_point():
                 visible = ~_hidden(mask)
                 if not torch.isfinite(mask[visible]).all():
-                    raise FrontendError(f"{n.name}: additive attention mask must contain only 0 and -inf (or the "
-                                        "dtype's lowest value)")
+                    raise FrontendError(f"{n.name}: additive attention mask must contain only 0 and -inf")
                 if (mask[visible] != 0).any():
-                    raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
-                if torch.isfinite(mask[~visible]).any():
-                    self.finite_fills.add(n.name)
+                    raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule; a "
+                                        "finite fill (the dtype's lowest value included) hides a key only while every "
+                                        "score stays below its magnitude, so only -inf or a boolean mask hides one")
             else:
                 raise FrontendError(f"{n.name}: attention mask must be boolean or floating point")
             visible = visible.expand(*visible.shape[:-2], queries, keys)
@@ -9122,16 +9123,13 @@ class _Builder:
         causal = bool(node_argument(n, "is_causal", 5, False))
         attn_mask, bias = node_argument(n, "attn_mask", 3), None
         if isinstance(attn_mask, fx.Node) and self.val(attn_mask).kind == "gathered":
-            # a learned score bias, its masked entries `_hidden` in the mask's dtype
-            dtype = self.records[0][attn_mask.name].dtype
+            # a learned score bias, its masked entries `_hidden`
             bias, attn_mask, fills = self.score_bias(n, self.val(attn_mask), args[0].axes[:-1] + [Axis("pos")],
                                                      [shape[:-1] + (keys,) for shape, keys
                                                       in zip(self.shapes(n.args[0]), key_sizes)])
-            if not all(_hidden(fill, dtype).all() for fill in fills):
-                raise FrontendError(f"{n.name}: a score bias with finite fixed entries (a finite additive bias) needs "
-                                    "a fixed-table score rule")
-            if any(torch.isfinite(fill).any() for fill in fills):
-                self.finite_fills.add(n.name)
+            if not all(_hidden(fill).all() for fill in fills):
+                raise FrontendError(f"{n.name}: a score bias with finite fixed entries (a finite additive bias or "
+                                    "fill) needs a fixed-table score rule")
             attn_mask = tuple(attn_mask)
         mask, mask_count, attending = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
                                                           true_means_visible=True, is_causal=causal,

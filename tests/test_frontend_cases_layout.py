@@ -3,16 +3,15 @@ form the frontend already traced (`tests/frontend_cases_layout.py`), or are refu
 import re
 
 import pytest
-import torch
 
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import MSE
 from tests.cached import cache
-from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, ChannelsFirstNorm, ConvGLU, FiLM, FixedScores,
+from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LOWEST, ChannelsFirstNorm, ConvGLU, FiLM,
                                          FusedHeads, MaskedAttention, MessagePassing, PixelAttention, SegmentSum,
                                          ShapeReadNorm, attention_example, film_example, image_example, nodes_example,
-                                         sequence_example, signal_example, tied_scores_example, tokens_example)
+                                         sequence_example, signal_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 CASES = {
@@ -72,38 +71,22 @@ def test_a_norm_shape_read_from_the_input_is_the_norm_module(kind):
 
 
 @pytest.mark.parametrize("kind", ["causal", "window"])
-@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where"])
+@pytest.mark.parametrize("form", ["masked_fill", "where"])
 def test_a_fixed_mask_filled_into_the_scores_is_sdpas_mask(form, kind):
-    """The dtype's lowest value fills as -inf does wherever a row keeps a visible key (exp underflows to 0)."""
     assert rendered(derived("masked", form, kind)) == rendered(derived("masked", "sdpa", kind))
 
 
-@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where", "sdpa"])
+@pytest.mark.parametrize("form", ["masked_fill", "where", "sdpa"])
 def test_a_mask_leaving_a_query_no_key_is_refused_whatever_its_fill(form):
-    """A row filled entirely with -inf softmaxes to NaN, one filled with the lowest value to uniform weights: the
-    refusal keeps the finite fill exact."""
+    """A row filled entirely with -inf softmaxes to NaN."""
     with pytest.raises(FrontendError, match="attention mask leaves query row 0 with no visible source key"):
         derived("masked", form, "first_row_masked")
 
 
-@pytest.mark.parametrize("example", [
-    pytest.param(lambda model: (torch.randn(2, LENGTH, 8),), id="generic"),
-    pytest.param(tied_scores_example, id="visible_score_at_lowest", marks=pytest.mark.xfail(
-        strict=True, raises=FrontendError,
-        reason="owner: frontend lead. A visible score equal to the dtype's lowest value ties with the finite fill in "
-               "native softmax (equal mass on the hidden keys); the engine gives hidden keys zero mass"))])
-def test_a_finite_fill_matches_native_softmax_at_a_visible_score_equal_to_it(example):
-    """The traced graph reproduces the module's output (the trace's own check) at generic scores and, where a row's
-    visible scores all equal the fill, at native's uniform weights over visible and hidden keys."""
-    try:
-        trace(FixedScores, example, None, {"x": "BTF"}, axes=AXES)
-    except FrontendError as exc:
-        assert "graph check output differs" in str(exc), exc
-        raise
-
-
 @pytest.mark.parametrize("form, reason", [
     ("large_negative", re.escape("read only by softmaxes over their last (key) axis (fills [-1000000000.0]")),
+    *((form, re.escape(f"read only by softmaxes over their last (key) axis (fills [{LOWEST}]"))
+      for form in ("lowest", "lowest_where")),
     ("masked_fill_", "unsupported op masked_fill_")])
 def test_a_finite_or_in_place_score_fill_is_refused(form, reason):
     with pytest.raises(FrontendError, match=reason):
