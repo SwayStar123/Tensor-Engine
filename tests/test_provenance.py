@@ -668,18 +668,24 @@ def _executed_shape(layout) -> tuple:
                  for e in layout)          # a position axis: 3 (its count, a Mono or "position" when canonical)
 
 
+def _context(size, ratios=None):
+    """The executor's context at sizes ``size`` (base sizes too), shape guards on."""
+    from tensor_engine.torch_ops import Context
+    return Context(size=size, base_size=size, factor=lambda op: 1.0, init_scale=None, multiplier=None,
+                   base_residuals=None, base_std={}, ratios=ratios or {})
+
+
 def _kept_coordinates(op, layout) -> set[tuple[int, int]]:
     """Run the op on an input in its executed ``layout`` whose entries are their own flat index: the (output feature
     axis, input feature axis) pairs along which every output entry sits at its source's coordinate. The output's
     feature axes are where its primitive lays them (`output_layout`), else trailing (`Reshape.run`'s feature reshape)."""
     import torch
-    from types import SimpleNamespace
     from tensor_engine.graph import Dim
     from tensor_engine.primitives import of
 
     shape = _executed_shape(layout)
     x = torch.arange(math.prod(shape)).reshape(shape)
-    ctx = SimpleNamespace(size=lambda d: SIZES[d.name], runtime_size=None, guard_shape_counts=False)
+    ctx = _context(lambda d: SIZES[d.name])
     y = of(op).run(op, [x], None, ctx)
     out_layout = of(op).output_layout(op)
     y_at = ([i for i, e in enumerate(out_layout) if isinstance(e, Dim)] if out_layout is not None
@@ -1495,7 +1501,6 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
     CLT size, not the coherent one n^1/2 above it.
     Chebyshev bands use these exact finite-width moments and independent draw/column pairs.
     """
-    from types import SimpleNamespace
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1517,8 +1522,7 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (8, 16, 32):
         sizes = {"one": 1, "n": width, "k": columns}
-        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
-                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+        ctx = _context(lambda dim: sizes[dim.name], {"width": width})
 
         def execute(weight, other, bias):
             left = of(w.producer).run(w.producer, [unit_input], weight, ctx)
@@ -1544,7 +1548,6 @@ def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_produ
 def test_repeated_lineage_reads_a_stated_coherent_sum(square, seed):
     """Negative control: one drawn vector copied along the summed axis (its square too) is a genuinely repeated source,
     E[S^2] = n^2 E[v^2] (n^2 E[v^4]): read coherent, stated, not CLT."""
-    from types import SimpleNamespace
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1560,9 +1563,7 @@ def test_repeated_lineage_reads_a_stated_coherent_sum(square, seed):
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (8, 16, 32):
         sizes = {"unit_dim": 1, "copies": width, "channel": 2}
-        ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], factor=lambda op: 1.0,
-                              ratios={"width": width},
-                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+        ctx = _context(lambda dim: sizes[dim.name], {"width": width})
 
         def execute(weight):
             v = of(vector.producer).run(vector.producer, [unit_input], weight, ctx)
@@ -1586,7 +1587,6 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_s
     coordinate keeps the sum odd under W's and b's flips, E[S^2] = 2 n. The broadcast case reads coherent (stated, attained:
     n + n^2); the coordinate case keeps its CLT reading. Executed (shipped bias), S is Gaussian, so the mean of
     S^2 lies in the Chebyshev band of variance 2 E[S^2]^2. A reference size of 1 still grows asymptotically."""
-    from types import SimpleNamespace
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1607,8 +1607,7 @@ def test_a_drawn_bias_broadcast_along_the_sum_is_a_shared_term(broadcast, base_s
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (64, 256, 1024):
         sizes = {"one": 1, "n": width, "k": columns}
-        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
-                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+        ctx = _context(lambda dim: sizes[dim.name], {"width": width})
 
         def execute(weight, bias):
             projected = of(h.producer).run(h.producer, [unit_input], weight, ctx)
@@ -1648,7 +1647,6 @@ def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axe
     entries coherent (stated), n^(3/2) overall, and so does a joint sum, per axis (coherent along k, CLT along n).
     Each executed sum is Gaussian, so its sample mean square / second moment is chi2_draws / draws."""
     from copy import deepcopy
-    from types import SimpleNamespace
     from tensor_engine.claims import attainment
     from tensor_engine.primitives import of
 
@@ -1675,8 +1673,7 @@ def test_a_joint_sum_bounds_partial_sharing_and_matches_successive_execution(axe
     draws, generator = 4096, torch.Generator().manual_seed(19)
     for width in (8, 16, 32):
         sizes = {"one": 1, "k": width, "n": width}
-        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
-                              numel=lambda dims: math.prod(sizes[dim.name] for dim in dims))
+        ctx = _context(lambda dim: sizes[dim.name], {"width": width})
         h = torch.randn(draws, 1, width, width, generator=generator, dtype=torch.float64)
         b = torch.randn(draws, 1, 1, width, generator=generator, dtype=torch.float64)
         biased = of(y.producer).run(y.producer, [h], b, ctx)
@@ -1723,7 +1720,6 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
     A single output coordinate per independent draw is Gaussian. Its mean square has the exact chi-square law;
     the Laurent-Massart band uses the population variance, with family failure at most 12 exp(-TAIL).
     """
-    from types import SimpleNamespace
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1747,9 +1743,7 @@ def test_transposed_drawn_bias_reduction_uses_executed_axes(axis):
     draws, chunk, generator = 4096, 128, torch.Generator().manual_seed(29)
     unit_input = torch.ones(1, 1, 1, dtype=torch.float64)
     for width in (8, 16, 32):
-        ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": width},
-                              size=lambda dim: 1 if dim == one else width,
-                              numel=lambda dims: math.prod(1 if dim == one else width for dim in dims))
+        ctx = _context(lambda dim: 1 if dim == one else width, {"width": width})
 
         def execute(weight, bias):
             projected = of(h.producer).run(h.producer, [unit_input], weight, ctx)
@@ -2067,7 +2061,6 @@ def test_unrecorded_order_keeps_its_canonical_feature_permutation():
 
 @pytest.mark.parametrize("layout", ["recorded", "unrecorded", "merge"])
 def test_physical_shape_own_map_requires_recorded_bijective_links(layout):
-    from types import SimpleNamespace
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -2086,7 +2079,7 @@ def test_physical_shape_own_map_requires_recorded_bijective_links(layout):
     if layout == "recorded":
         assert read.lineage[y.name] == read.lineage[x.name]
 
-    ctx = SimpleNamespace(size=lambda dim: dim.base_size, ratios={})
+    ctx = _context(lambda dim: dim.base_size)
     values = torch.arange(8, dtype=torch.float64).reshape(1, 1, 4, 2)
     result = of(y.producer).run(y.producer, [values], None, ctx)
     torch.testing.assert_close(result, values.reshape(1, 1, *[dim.base_size for dim in dims]))
@@ -2094,7 +2087,6 @@ def test_physical_shape_own_map_requires_recorded_bijective_links(layout):
 
 def test_unrecorded_conv_physical_shape_spreads_channel_lineage():
     """NCHW regrouped as (batch, infer, C) reads channel floor((position*C+c)/HW), repeating it along c."""
-    from types import SimpleNamespace
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -2111,8 +2103,7 @@ def test_unrecorded_conv_physical_shape_spreads_channel_lineage():
     assert "W" in lineage.repeated_along(read.lineage[viewed.name], 0, c.extent)
     assert next(r for r in read.contractions if r.op == "total").coherent
 
-    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1.0, ratios={"width": 1},
-                          numel=lambda dims: math.prod(dim.base_size for dim in dims))
+    ctx = _context(lambda dim: dim.base_size, {"width": 1})
     weight = torch.arange(8, dtype=torch.float64).reshape(8, 1, 1)
     channels = of(conv.producer).run(conv.producer, [torch.ones(1, 1, 2, 3, dtype=torch.float64)], weight, ctx)
     result = of(viewed.producer).run(viewed.producer, [channels], None, ctx)
@@ -2142,7 +2133,6 @@ def test_expand_repeating_an_existing_axis_reads_it_as_a_repeat():
 
 @pytest.mark.parametrize("self_contract", [False, True])
 def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
-    from types import SimpleNamespace
     from tensor_engine.claims import attainment
     from tensor_engine.exponents import Affine
     from tensor_engine.onset import zero_at_init
@@ -2170,7 +2160,7 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     assert attainment.forward_attained(scores.producer, Affine(n.size * 2), values, found,
                                        attainment.attains_table(), init) is self_contract
 
-    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1.0)
+    ctx = _context(lambda dim: dim.base_size)
     values = torch.tensor([[[[1.0, 1.0], [-1.0, -1.0]]]])
     transposed = of(moved.producer).run(moved.producer, [values], None, ctx)
     result = of(scores.producer).run(scores.producer, [transposed, transposed if self_contract else values], None, ctx)
