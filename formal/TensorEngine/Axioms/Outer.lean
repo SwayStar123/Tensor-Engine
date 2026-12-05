@@ -39,7 +39,7 @@ namespace TensorEngine
 #print axioms complete_order_iff_subpower_envelope_identity_holds
 #print axioms gaussian_quantization_floor_identity_holds
 #print axioms nexort_master_theorem_identity_holds
-#print axioms nexort_ket_identification_identity_holds
+#print axioms nexort_ket_clauses_identity_holds
 #print axioms Programs.OuterAS.copy_values
 #print axioms Programs.OuterAS.complete_inputs_of_all_programs
 #print axioms Programs.OuterAS.nexort_as_init_not_complete

@@ -767,11 +767,12 @@ NEXORT_MASTER_THEOREM = Claim(
         "TP4b Thm 2.6.10 [TP4b:1219-1239] for programs in Def 2.6.1's syntax [TP4b:1020-1046] "
         "(`Programs.OuterNG.Nexort`, ψ reading all current vectors and scalars: tp4b 9a#7), run by `Nexort.exec` "
         "on draws of Setup 2.6.3 or 2.6.4 [TP4b:1058-1090] under any coupling of the widths, with initial scalars "
-        "θ → c₀ a.s. c̊ is the compiled limit `(N.hist _).limit c₀` (`Nexort.compile_exec`), identified with "
-        "Def 2.6.5 separately. In both setups the scalars converge to c̊ a.s., and an a.s. Õ(n^-1/2) initial "
-        "error (Def 1.2.5 [TP4b:433]) gives the same for the scalars (Gaussian: θ a.e. measurable). Setup 2.6.4 "
-        "needs only polynomially smooth ψ; with uniform initial moments every scalar converges in each real "
-        "L^p, p ≥ 1, and is in L^p at positive widths."
+        "θ → c₀ a.s. (c₀ = 0 is the paper's case). c̊ is the compiled limit `(N.hist _).limit c₀` "
+        "(`Nexort.compile_exec`), an average of Lean's ket, which satisfies Def 2.6.5's clauses "
+        "(`nexort_ket_clauses`); no theorem composes the two. In both setups the scalars converge to c̊ a.s., "
+        "and an a.s. Õ(n^-1/2) initial error (Def 1.2.5 [TP4b:433]) gives the same for the scalars (Gaussian: θ "
+        "a.e. measurable). Setup 2.6.4 needs only polynomially smooth ψ; with a.e.-measurable initial scalars of "
+        "uniform moments every scalar converges in each real L^p, p ≥ 1, and is in L^p at positive widths."
     ),
     terms=(),
     lean_identity=f"""
@@ -793,10 +794,10 @@ NEXORT_MASTER_THEOREM = Claim(
 """,
 )
 
-NEXORT_KET_IDENTIFICATION = Claim(
-    name="nexort_ket_identification",
-    used_by=("No rule consumes this claim: it reads the limits of `nexort_ae`, `nexort_feedback_rate_as` and "
-             "`nongaussian_master` (`ketAvg` at `H.limit c₀`) as TP4b's kets and c̊"),
+NEXORT_KET_CLAUSES = Claim(
+    name="nexort_ket_clauses",
+    used_by=("No rule consumes this claim; the c̊ of `nexort_ae`, `nexort_feedback_rate_as` and "
+             "`nongaussian_master` averages this ket (`ketAvg` at `H.limit c₀`)"),
     statement=(
         "For every primitive NE⊗OR⊤ program P, scalar tuple c (e.g. `H.limit c₀`) and horizon K, Lean's ket row "
         "`P.encoded.ketRow c K K ξ`, ξ ~ N(0, I_K), with G-var kets Z_k (`ketZ`) and inputs x̃^k = σ_k H_k (`ketIn`), "
@@ -812,8 +813,8 @@ NEXORT_KET_IDENTIFICATION = Claim(
         "and ẑ ~ N(0, 1). OuterNonlin (`StageConsistent`, `OuterNonlinKet`): the stage-k ket is the first k lines of "
         "the stage-K ket, and H_k is `Outer.vlim` of ψ_k at the earlier kets against iid copies of the stage-k ket, at "
         "scalars c. Avg holds by definition: `ScalarHistory.limit` appends `ketAvg (fun u => u i)`, the expectation of "
-        "a ket coordinate. Def 2.6.5 is a recursion whose clauses are determined by earlier lines, so this identifies "
-        "the kets in law, by an induction not formalised."
+        "a ket coordinate. That these clauses fix the kets' law (an induction over lines) is not formalised, so "
+        "this is clause satisfaction, not identification in law."
     ),
     terms=(),
     lean_identity="""
@@ -839,7 +840,7 @@ CLAIMS: tuple[Claim, ...] = (
     NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
     COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
     NEXORT_MASTER_THEOREM,
-    NEXORT_KET_IDENTIFICATION,
+    NEXORT_KET_CLAUSES,
 )
 
 __all__ = claim_exports(globals())

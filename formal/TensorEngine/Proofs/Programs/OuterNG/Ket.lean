@@ -146,8 +146,8 @@ open OuterAS
 
 variable {M V d : ℕ}
 
-/-- **TP4b Def 2.6.5 holds for Lean's ket** at every scalar tuple: Hat, Dot, Init, OuterNonlin. -/
-theorem nexort_ket_identification (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ) :
+/-- **Lean's ket satisfies TP4b Def 2.6.5's clauses** at every scalar tuple: Hat, Dot, Init, OuterNonlin. -/
+theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ) :
     (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ), P.HatKet c zHat ∧ ∀ k : Fin K,
       P.DotKet c zHat k ∧ P.DotDeriv c zHat k ∧
       ((∀ a ≤ (k : ℕ), P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
