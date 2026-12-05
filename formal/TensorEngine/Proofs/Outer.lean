@@ -110,4 +110,7 @@ theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor
 theorem nexort_master_theorem_identity_holds : nexort_master_theorem_identity :=
   @Programs.OuterNG.nexort_master_theorem
 
+theorem nexort_ket_identification_identity_holds : nexort_ket_identification_identity :=
+  @Programs.OuterNG.nexort_ket_identification
+
 end TensorEngine

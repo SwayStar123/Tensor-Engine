@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Outer.lean. -/
 import TensorEngine.Proofs.Programs.OuterAS.Counterexample
 import TensorEngine.Proofs.Programs.OuterNG.Interleaved
+import TensorEngine.Proofs.Programs.OuterNG.Ket
 import TensorEngine.Proofs.Programs.OuterNG.Rademacher
 import TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg
 import TensorEngine.Proofs.Programs.OuterRate.Witness
@@ -399,5 +400,15 @@ def nexort_master_theorem_identity : Prop :=
           ∀ i : Fin b, (∀ n, 0 < n → MemLp (fun ω => (N.exec (X n ω) (θ n ω)).2 i) (ENNReal.ofReal p) μ) ∧
             Tendsto (fun n => eLpNorm (fun ω => (N.exec (X n ω) (θ n ω)).2 i - (N.hist hS.pl).limit c₀ i)
               (ENNReal.ofReal p) μ) atTop (𝓝 0)))
+
+/-- For every primitive NE⊗OR⊤ program P, scalar tuple c (e.g. `H.limit c₀`) and horizon K, Lean's ket row `P.encoded.ketRow c K K ξ`, ξ ~ N(0, I_K), with G-var kets Z_k (`ketZ`) and inputs x̃^k = σ_k H_k (`ketIn`), satisfies each clause of TP4b Def 2.6.5 [TP4b:1097-1130]. Hat (eqn:hatketcovar, `HatKet`): some linear ẑ = zHat ξ is centred Gaussian with E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j and independent across symbols, a symbol (`PrimitiveStep.symbol`) being a matrix with its orientation (W and Wᵀ distinct, as in TP4 Def 7.3 [TP4:1473-1508]), an initial vector's label, or none on a register line. Dot (Rem 2.6.6 [TP4b:1147-1170], `DotKet`): line k's normal equations over its earlier transposed uses (`NormalEq`) are solvable, and every solution a, C⁺b among them, gives Z_k = ẑ_k + Σ_t a_t x̃^t (`DotSum`). eqn:dotket (`DotDeriv`): every differentiable PL unwinding x̃^k = Φ(ẑ_<k) (`Unwinding`) gives a_t = E ∂_tΦ, and one exists when the kernels of lines ≤ k have order 0 and are differentiable in the row; no unwinding is constructed for positive-order kernels, where Dot is given by the normal equations alone. Init (`InitKet`): an input line has x̃ = 1, Z = ẑ and ẑ ~ N(0, 1). OuterNonlin (`StageConsistent`, `OuterNonlinKet`): the stage-k ket is the first k lines of the stage-K ket, and H_k is `Outer.vlim` of ψ_k at the earlier kets against iid copies of the stage-k ket, at scalars c. Avg holds by definition: `ScalarHistory.limit` appends `ketAvg (fun u => u i)`, the expectation of a ket coordinate. Def 2.6.5 is a recursion whose clauses are determined by earlier lines, so this identifies the kets in law, by an induction not formalised.
+    Used by: No rule consumes this claim: it reads the limits of `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master` (`ketAvg` at `H.limit c₀`) as TP4b's kets and c̊. -/
+def nexort_ket_identification_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
+    (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ), P.HatKet c zHat ∧ ∀ k : Fin K,
+      P.DotKet c zHat k ∧ P.DotDeriv c zHat k ∧
+      ((∀ a ≤ (k : ℕ), P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
+        ∃ Φ, P.Unwinding c zHat k Φ) ∧ P.InitKet c zHat k) ∧
+    P.encoded.StageConsistent c K ∧ P.encoded.OuterNonlinKet c K
 
 end TensorEngine

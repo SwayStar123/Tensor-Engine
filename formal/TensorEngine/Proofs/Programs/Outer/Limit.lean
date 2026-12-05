@@ -69,6 +69,15 @@ lemma frz_eq (K b : ℕ) (u : Fin b → ℝ) :
     fun a ha => funext fun v => dif_pos ha
   rw [frz, rowF_congr h, zRow_congr K h]
 
+lemma vlim_one {j k : ℕ} (Φ : (Fin j → ℝ) → Fin k → ℝ) : ∀ r, vlim Φ r (fun _ => 1) = 1
+  | 0 => rfl
+  | r + 1 => by simp [vlim, vlim_one Φ r]
+
+lemma vlim_of_order_zero {j k r : ℕ} (Φ : (Fin j → ℝ) → Fin k → ℝ) (hr : r = 0) (q : (Fin r → Fin k → ℝ) → ℝ) :
+    vlim Φ r q = q (fun i => absurd i.isLt (by omega)) := by
+  subst hr
+  exact congrArg q (funext fun i => i.elim0)
+
 /-! ### Regularity -/
 
 /-- The frozen row is coordinatewise pseudo-Lipschitz when the registers it reads are. -/
