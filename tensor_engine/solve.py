@@ -1235,10 +1235,9 @@ class CopySum(str):
 
 def cancelling_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     """``name``'s `unattained_reasons` whose shortfall may be a cancellation remainder: a claim whose upper reading sums
-    equal-order terms that can cancel (`Claim.cancels`), or a coherent copy sum."""
+    equal-order terms that can cancel (`Claim.cancels`), or a coherent copy sum. Every other reason names a claim."""
     from .claims import CLAIMS
-    return tuple(r for r in unattained_reasons(d, name)
-                 if isinstance(r, CopySum) or (r in CLAIMS and CLAIMS[r].cancels))
+    return tuple(r for r in unattained_reasons(d, name) if isinstance(r, CopySum) or CLAIMS[r].cancels)
 
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:

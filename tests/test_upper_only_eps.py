@@ -2,6 +2,7 @@
 (`assumptions.UPPER_ONLY_EPS`): which parameters state it (from the unattained claims' structure, `Claim.cancels`), and
 how their first update rows read it (`validate._update_checks`, under `UNCROSSED_DAMPING`)."""
 from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import validate as V
 from tensor_engine.assumptions import UNCROSSED_DAMPING, UPPER_ONLY_EPS
 from tensor_engine.solve import cancelling_reasons, unattained_reasons
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES
@@ -26,11 +27,15 @@ def test_a_mixing_gradient_may_cancel_and_a_softplus_derivative_bound_may_not():
         assert cancelling_reasons(softplus, name) == () and UPPER_ONLY_EPS not in rules[name].assumes
 
 
-def test_a_damping_crossing_over_the_ratios_fails_its_stated_premise():
+def test_a_damping_crossing_over_the_ratios_fails_its_stated_premise(monkeypatch):
     """|g| / eps = 1 - 0.99 r0 / r: the eps is right, but the damping weakens across the ratios, so the step rises past
     its undamped ceiling. The pointwise upper bound does not bound the slope: the failing row names the
-    premise it needs (`UNCROSSED_DAMPING`); where the derivation locates the crossover, it is undetermined."""
+    premise it needs (`UNCROSSED_DAMPING`); where the derivation locates the crossover (`damped_crossings`, which finds
+    none here), it is undetermined."""
+    real, reached = V.damped_crossings, []
+    monkeypatch.setattr(V, "damped_crossings", lambda d, name, *args: reached.append(name) or real(d, name, *args))
     row = _row(_updated(_crossing, remainders=frozenset({"W_h1"})), "W_h1")
+    assert reached == ["W_h1"], reached     # the derivation's own crossovers, located for the remainder alone
     assert row.measured - row.engine > 0.5 and row.failure(SMALL_SIZES, ERROR_RATE) is not None, row
     assert row.bound.stated is UPPER_ONLY_EPS and {UPPER_ONLY_EPS, UNCROSSED_DAMPING} <= set(row.stated), row
     crossed = _row(_updated(_crossing, remainders=frozenset({"W_h1"}), crossed=("a located crossover",)), "W_h1")

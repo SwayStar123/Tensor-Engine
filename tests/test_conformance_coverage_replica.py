@@ -2,9 +2,10 @@
 parameter (its coverage reads take ~25 min), each on the run's one width conformance at 8 seeds (`replica_conformance`),
 on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they
 assert exactly the listed failed cells (the seven mHC alpha lrs, the decoder router's and `enc_collapse.fn.weight`'s
-eps, by its damped row below its bound): an unlisted failure fails the gate, and so does a listed cell that no longer fails, naming the rows whose
-coverage was lost and why (`_gate`, `Cell.lost`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
-from the run past its meeting, where its derived P_eff decides the branch."""
+eps, by its damped row below its bound): an unlisted failure fails the gate, and so does a listed cell that no longer
+fails, naming the rows whose coverage was lost and why (`_gate`, `Cell.lost`; a planted miss shows the gate fires).
+Rows the routed down-projections' open lr reaches are read from the run past its meeting, where its derived P_eff
+decides the branch."""
 import dataclasses
 import functools
 import math
@@ -14,7 +15,7 @@ import pytest
 
 from tensor_engine import ADAM, finite_width
 from tensor_engine.assumptions import BALANCED_EXPOSURE
-from tensor_engine.coverage import coverage
+from tensor_engine.coverage import READS, coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.effective_positions import declared as declared_positions
 from tensor_engine.validate import DEFAULT_RATIOS, SMALL_SIZES, Check, Unresolved, _past_ratios
@@ -75,13 +76,17 @@ def _gate(name: str, cells, result) -> list[str]:
 
 def _unpinned(name: str, coefficient: str, result) -> list[str]:
     """Why a failing listed cell pinned to a row (`Miss.value`: its quantity, and the side it fails on) does not fail as
-    pinned: no such row resolved and failing on that side of its bound."""
+    pinned: no such row resolved and failing on that side of its bound, or another row reading the cell failing."""
     if (pin := LISTED[name, coefficient]) is None:
         return []
     quantity, side = pin
-    rows = [c for c in result["width"] if (c.quantity, c.name) == (quantity, name) and c.undetermined is None
-            and c.failure(SMALL_SIZES, result.level) is not None and (c.measured < c.engine) == (side == "below")]
-    return [] if rows else [f"listed miss {name} {coefficient} does not fail by its {quantity} row {side} its bound"]
+    failing = [c for c in result["width"] if c.name == name and c.quantity in READS[coefficient] and (
+        c.failure(SMALL_SIZES, result.level) if isinstance(c, Check) else c.failed) is not None]
+    pinned = [c for c in failing if c.quantity == quantity and isinstance(c, Check) and c.undetermined is None
+              and (c.measured < c.engine) == (side == "below")]
+    cell = f"listed miss {name} {coefficient}"
+    return ([] if pinned else [f"{cell} does not fail by its {quantity} row {side} its bound"]) + [
+        f"{cell} also fails by its {c.quantity} row" for c in failing if c not in pinned]
 
 
 def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover():
@@ -125,16 +130,19 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
         f"unlisted miss: {unlisted} lr: fails"]
     assert _gate(listed_name, {listed_name: {listed_coefficient: {"width": Cell(Outcome.ONSET, "")}}}, run) == [
         f"listed miss {listed_name} {listed_coefficient} does not fail (ONSET): "]
-    # a listed cell pinned to a row fails as listed only by that row, resolved and failing on the pinned side
+    # a listed cell pinned to a row fails as listed only by that row, resolved and failing on the pinned side, and by
+    # no other row reading it
     (pinned, coefficient), (quantity, side) = next((key, pin) for key, pin in LISTED.items() if pin is not None)
     assert side == "below"
     row = Check(quantity, pinned, 0.0, -1.0, 0.01, 8)
     edits = ({"measured": 1.0}, {"quantity": "eps"}, {"undetermined": "open"})     # above, another row, unresolved
-    for rows, fails in (([row], False), *(([dataclasses.replace(row, **edit)], True) for edit in edits)):
+    for rows, fails in (([row], False), ([row, dataclasses.replace(row, quantity="eps")], True),
+                        *(([dataclasses.replace(row, **edit)], True) for edit in edits)):
         sweep = ModuleConformance()
         sweep["width"], sweep.level = rows, 0.01
         problems = _gate(pinned, {pinned: {coefficient: {"width": Cell(Outcome.FAILED, "fails")}}}, sweep)
-        assert bool(problems) == fails and all("does not fail by its" in p for p in problems), (rows, problems)
+        assert bool(problems) == fails and all(f"listed miss {pinned} {coefficient}" in p for p in problems), (
+            rows, problems)
     passing = {"one_minus_beta1": Outcome.UNCHECKED, "lr": Outcome.UNDERPOWERED, "eps": Outcome.REFUSED}
     assert _gate(unlisted, {unlisted: {c: {"width": Cell(status, "why")} for c, status in passing.items()}}, run) == []
 

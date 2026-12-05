@@ -928,18 +928,14 @@ EPS_DAMPED_ONSET = Stated(
 
 UPPER_ONLY_EPS = Stated(
     "upper-only eps",
-    "a step's eps is sized on a gradient the derivation bounds only above as a possible cancellation remainder (an "
-    "unattained reading of a sum of equal-order terms that can cancel: `Claim.cancels`, a coherent copy sum; "
-    "`solve.cancelling_reasons`): the gradient may fall below its reading, so the eps may damp the step below its "
-    "undamped size. Its update is read as an upper bound (under `UNCROSSED_DAMPING`), its damped row is left open, and "
-    "its eps cell is not exercised: a wrong eps exponent there is not detected")
+    "a step's eps is sized on a gradient read only as an upper bound, a sum of equal-order terms that can cancel "
+    "(`solve.cancelling_reasons`): the eps may damp the step below its undamped size, so its update row is an upper "
+    "bound and a wrong eps exponent is not detected")
 
 UNCROSSED_DAMPING = Stated(
     "uncrossed damping",
-    "over the tested ratios an upper-only eps's step (`UPPER_ONLY_EPS`) keeps its damping regime: the gradient's size "
-    "relative to its eps does not rise along the axis (the remainder's terms do not cross over), so the damping lowers "
-    "the update's slope, never raises it. Bounded where the derivation locates no crossover of the step over the "
-    "ratios, else the row is undetermined; a remainder whose terms cross (|g| / eps = 1 - c / n) breaks it")
+    "an upper-only eps's damping (`UPPER_ONLY_EPS`) does not weaken over the tested ratios, so it lowers the update's "
+    "slope, never raises it; where the derivation locates a crossover there, the row is undetermined")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",

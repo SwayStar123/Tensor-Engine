@@ -46,9 +46,8 @@ ALTERNATIVE = 0.5
 UNREAD = {"one_minus_beta1": "no check reads the moment clocks (a measured run's first steps are bias-corrected)",
           "one_minus_beta2": "no check reads the moment clocks (a measured run's first steps are bias-corrected)"}
 STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # observed at the first step only (`Cell.regime`)
-# an eps sized on a cancellation remainder: its rows bound it on one side at best, so a wrong exponent passes them
-UNEXERCISED = (f"its eps is sized on a possible cancellation remainder (`{UPPER_ONLY_EPS.name}`): its update row is "
-               "only an upper bound and its damped row open, so no row detects a wrong eps exponent")
+COVERED = {Outcome.CONSISTENT, Outcome.BOUNDED, Outcome.ONSET, Outcome.PASSED}     # what credits a cell
+UNEXERCISED = f"its eps rests on `{UPPER_ONLY_EPS.name}`: no row detects a wrong eps exponent"
 INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
 TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
                      "fails once the gradient grows is not seen)")
@@ -293,8 +292,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "
                             f"{result.past[axis].ratios[axis]}, past its open lrs' meetings" if moved else "")
                     cell = replace(cell, reason="; ".join(filter(None, (note, *executed, cell.reason))), lost=lost)
-                    if coefficient == "eps" and UPPER_ONLY_EPS in rule.assumes and cell.status is not Outcome.FAILED:
-                        cell = replace(cell, status=Outcome.UNCHECKED, reason=f"not exercised: {UNEXERCISED}")
+                    if coefficient == "eps" and UPPER_ONLY_EPS in rule.assumes and cell.status in COVERED:
+                        cell = replace(cell, status=Outcome.UNCHECKED,
+                                       reason="; ".join(filter(None, (f"not exercised: {UNEXERCISED}", cell.reason))))
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime,
                         lost)

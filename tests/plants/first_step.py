@@ -17,8 +17,8 @@ import torch
 from tensor_engine import validate as V
 from tensor_engine.calculus import ADAM, Constraint
 from tensor_engine.damped import Sizes
-from tensor_engine.exponents import Mono
 from tensor_engine.errors import UnsupportedMeasurementError as U
+from tensor_engine.exponents import Mono
 from tensor_engine.validate import AtRoundoff, Check, Executed, ShippedModel, gate
 from tests.plants import Plant, guards
 from tests.plants.validate import _cheap, _fitted, _mlp_measured
@@ -38,17 +38,18 @@ def _update_args(measured) -> tuple:
 
 
 def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = False, constrained: bool = False,
-             remainders: frozenset | None = None, crossed: tuple = ()) -> list:
+             remainders: frozenset | None = None, crossed: tuple | None = None) -> list:
     """`_update_checks` of ``measured``'s run, its data through ``edit``; with ``unstepped``, read as measured at no
     first step; with ``constrained``, every class kept on a bare `Constraint` (a retraction no first step reads);
     ``remainders``: the parameters whose eps is sized on a cancellation remainder (default: the run's); ``crossed``:
-    the damping crossovers located (default: none)."""
+    the damping crossovers located (default: `validate.damped_crossings`')."""
     d, rules, axis, ratios, data, checks, grads, executed, measured_remainders = _update_args(measured)
     remainders = measured_remainders if remainders is None else remainders
     if unstepped:
         executed = replace(executed, first_step=None)
     with (mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: Constraint()) if constrained
-          else nullcontext()), mock.patch.object(V, "damped_crossings", lambda *args: list(crossed)):
+          else nullcontext()), (nullcontext() if crossed is None
+                                else mock.patch.object(V, "damped_crossings", lambda *args: list(crossed))):
         return V._update_checks(d, rules, axis, ratios, edit(data), checks, grads, executed, remainders)
 
 
@@ -77,7 +78,6 @@ def _crossing(data):
     return _update_edit(lambda i, r, v: tuple(y * (1 - 0.99 * first / r) / (2 - 0.99 * first / r) for y in v))(data)
 
 
-
 def _aligned(slope: float) -> tuple:
     """`aligned_rows` of an own row whose seeds' overlaps scale as ratio^(2 slope) in 1 + nu."""
     executed = Executed(tuple(np.log(RATIOS)), None, True, alignment={"W": _nus(slope, 0.01)})
@@ -103,9 +103,11 @@ def _first_inputs(model) -> object:
 EPS_RULES = {"W": SimpleNamespace(eps=Mono.of(width=-1))}
 
 
-def _rendered(power: float) -> tuple:
-    """`rendered_eps` of W's eps built as width^power at ratios 1, 2, 4 against its rule's width^-1."""
-    return V.rendered_eps({r: {"W": (1e-8 * r ** power,)} for r in (1, 2, 4)}, EPS_RULES, "width", (1, 2, 4))
+def _rendered(power: float, level: float = 1) -> tuple:
+    """`rendered_eps` of W's eps built as ``level`` x 1e-8 x width^power at ratios 1, 2, 4 against its rule's
+    1e-8 x width^-1."""
+    return V.rendered_eps({r: V.Built({"W": (level * 1e-8 * r ** power,)}, {"width": Fraction(r)}, 1e-8)
+                           for r in (1, 2, 4)}, EPS_RULES, {})
 
 
 ROWS = Sizes(torch.ones(4), torch.ones(4), True, 1e-7)        # a use keyed by its 4 stored rows
@@ -134,9 +136,10 @@ PLANTS = {
               silent=lambda out: _row(out, "W_h1").undetermined is None and gate(out, MLP_SIZES) == ([], [])),
         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
                                            (SAME, _cheap, False, True): ValueError})),
-    "tensor_engine.validate:rendered_eps": Plant(lambda: _rendered(-0.5), lambda: _rendered(-1),
-                                                 fired=lambda out: out[0][0].failed is not None,
-                                                 silent=lambda out: out[0][0].failed is None and not out[1]),
+    "tensor_engine.validate:rendered_eps": [
+        Plant(fault, lambda: _rendered(-1), fired=lambda out: out[0][0].failed is not None,
+              silent=lambda out: out[0][0].failed is None and not out[1])
+        for fault in (lambda: _rendered(-0.5), lambda: _rendered(-1, level=2))],
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),
                                                  silent=lambda out: out[1].confirmed and not out[0][0].undetermined),

@@ -15,12 +15,12 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine import calculus, finite_width, validate
+from tensor_engine.assumptions import UPPER_ONLY_EPS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
-from tensor_engine.assumptions import UPPER_ONLY_EPS
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
                                     TRAINING_READING, UNEXERCISED, UNREAD, _cell, _merged_rows, _Shifts, coverage,
                                     identified)
@@ -519,9 +519,12 @@ def _mlp_result():
     return module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=MLP_SEEDS)
 
 
-def test_the_built_eps_is_the_rendered_one_and_a_rendering_fault_fails_the_eps_cell(monkeypatch):
+@pytest.mark.parametrize("fault", [lambda scale, base: (scale / base) ** 0.5, lambda scale, base: 2.0],
+                         ids=["exponent", "level"])
+def test_the_built_eps_is_the_rendered_one_and_a_rendering_fault_fails_the_eps_cell(monkeypatch, fault):
     """Each eps the module's optimizer builds is read against its rendered rule at every ratio (`rendered_eps`): it
-    passes as built, and an optimizer whose fc2 eps is rendered half a power off fails it and the eps cell."""
+    passes as built, and an optimizer whose fc2 eps is rendered half a power or a factor 2 off fails it and the eps
+    cell."""
     traced, derivation, rules = _mlp()
     with_eps = {name for name, rule in rules.items() if rule.eps is not None}
     built = {c.name: c for c in _mlp_result()["width"] if c.quantity == RENDERED}
@@ -532,7 +535,7 @@ def test_the_built_eps_is_the_rendered_one_and_a_rendering_fault_fails_the_eps_c
         found = groups(self, model, rules, scale, *args, **kwargs)
         for group in found:
             if self.engine_name(group["name"]) == "fc2.weight":
-                group["eps"] *= scale["width"] ** 0.5 / self.bases["width"] ** 0.5
+                group["eps"] *= fault(scale["width"], self.bases["width"])
         return found
     monkeypatch.setattr(Traced, "param_groups", misrendered)
     result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=2)
@@ -550,7 +553,7 @@ def test_an_eps_sized_on_a_cancellation_remainder_is_not_exercised():
     stated = {**rules, name: replace(rules[name], assumes=(*rules[name].assumes, UPPER_ONLY_EPS))}
     assert coverage(derivation, rules, result, traced.build_axes)[name]["eps"]["width"].status is not Outcome.UNCHECKED
     cell = coverage(derivation, stated, result, traced.build_axes)[name]["eps"]["width"]
-    assert cell.status is Outcome.UNCHECKED and cell.reason == f"not exercised: {UNEXERCISED}", cell
+    assert cell.status is Outcome.UNCHECKED and cell.reason.startswith(f"not exercised: {UNEXERCISED}"), cell
     (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", name)]
     edited = copy(result)
     edited["width"] = [replace(c, measured=c.engine + 2 * SMALL_SIZES) if c is damped else c for c in result["width"]]

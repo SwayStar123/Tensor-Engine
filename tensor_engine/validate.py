@@ -1609,35 +1609,41 @@ def damped_sizes(opt: EngineOptimizer, engine_name: Callable[[str], str]) -> dic
 RENDERED = "built"      # `rendered_eps`'s quantity: the optimizer's eps against the rendered rule's
 
 
-def _built_eps(groups: list[dict], engine_name: Callable[[str], str]) -> dict[str, tuple[float, ...]]:
-    """Each parameter's eps as the optimizer's ``groups`` hold it, one per group, by engine name."""
+class Built(NamedTuple):
+    """One build's optimizer eps (`rendered_eps`): each parameter's, one per group, by engine name; the axis ratios its
+    groups moved by from the reference build; the base eps they moved."""
+    eps: Mapping[str, tuple[float, ...]]
+    moves: Mapping[str, Fraction]
+    base: float
+
+
+def _built(groups: list[dict], traced, scale: Mapping[str, float], base: float) -> Built:
+    """``groups``' `Built` for the module ``traced`` built at ``scale``."""
     found: dict[str, list[float]] = {}
     for group in groups:
         if "eps" in group:
-            found.setdefault(engine_name(group["name"]), []).append(group["eps"])
-    return {name: tuple(values) for name, values in found.items()}
+            found.setdefault(traced.engine_name(group["name"]), []).append(group["eps"])
+    at, tuned = traced.ratios(scale), traced.ratios(traced.bases, set())
+    moves = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
+    return Built(MappingProxyType({name: tuple(values) for name, values in found.items()}), moves, base)
 
 
-def rendered_eps(built: Mapping[float, Mapping[str, tuple[float, ...]]], rules, axis: str, ratios) \
-        -> tuple[list[Finding], dict]:
-    """The eps the module's optimizer built at each ratio (``built``, `Executed.built_eps`) against its rendered rule: a
-    `Finding` per parameter holding one, failing unless at every ratio each group's over its first ratio's is the
-    rule's eps's ratio there (`Rule.eps`, evaluated along ``axis``), its groups the same at every ratio and its rule
-    giving an eps. With why each other rule with an eps has none (no optimizer group holds it)."""
+def rendered_eps(built: Mapping[float, Built], rules, branches) -> tuple[list[Finding], dict]:
+    """A `Finding` per parameter whose eps the module's optimizer holds, failing unless every group at every build
+    holds its rendered eps there: its `Rule.eps` (or the branch a declared P_eff decided, ``branches``) moved from the
+    base eps (`exponents.joint`). With why each other rule with an eps has none."""
     out = []
-    for name in sorted({n for by_name in built.values() for n in by_name}):
-        rule = rules[name].eps
-        held = [built.get(r, {}).get(name) for r in ratios]
-        if rule is None or None in held or len(set(map(len, held))) != 1:
-            out.append(Finding(RENDERED, name, f"built eps {dict(zip(ratios, held))}", f"its rendered eps is {rule}"))
-            continue
-        want = [rule.value(_ratios(axis, r)) / rule.value(_ratios(axis, ratios[0])) for r in ratios]
-        off = [(r, [x / x0 for x, x0 in zip(found, held[0])], w) for r, found, w in zip(ratios, held, want)
-               if not all(math.isclose(x / x0, w, rel_tol=1e-9) for x, x0 in zip(found, held[0]))]
-        out.append(Finding(RENDERED, name, f"built eps over its first ratio's at ratios {tuple(ratios)}", None if not off
-                           else f"{off[0][1]} at ratio {off[0][0]}, its rendered eps {rule} giving {off[0][2]:.6g}"))
+    for name in sorted({n for build in built.values() for n in build.eps}):
+        rule, branch = rules[name].eps, branches.get((name, "eps"))
+        off = [(ratio, build.eps.get(name), None if rule is None else
+                (branch.value if branch else joint(rule, build.moves, name)).value(build.moves, build.base))
+               for ratio, build in built.items()]
+        off = [row for row in off if row[2] is None or row[1] is None
+               or not all(math.isclose(x, row[2], rel_tol=1e-9) for x in row[1])]
+        out.append(Finding(RENDERED, name, f"built eps at ratios {tuple(built)}", None if not off else (
+            f"{off[0][1]} at ratio {off[0][0]}, its rendered eps {rule} giving {off[0][2]}")))
     unbuilt = {(RENDERED, name): "no optimizer group holds its eps" for name, rule in rules.items()
-               if rule.eps is not None and not any(name in by_name for by_name in built.values())}
+               if rule.eps is not None and not any(name in build.eps for build in built.values())}
     return out, unbuilt
 
 
@@ -1885,8 +1891,7 @@ class Executed:
     stepped: Optimizer | None = None
     probed: Optimizer | None = None
     probed_first: Optimizer | None = None
-    # per ratio, each parameter's eps as the module's optimizer built holds it, one per group (`rendered_eps`)
-    built_eps: Mapping[float, Mapping[str, tuple[float, ...]]] = field(default_factory=lambda: MappingProxyType({}))
+    built_eps: Mapping[float, Built] = field(default_factory=lambda: MappingProxyType({}))     # per ratio
     # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.Branch`)
     branches: Mapping[tuple[str, str], finite_width.Branch] = field(default_factory=lambda: MappingProxyType({}))
     # the rows a decided branch's class's first update reaches, with that branch's premises (`Branch.premises`)
@@ -3059,7 +3064,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                             pasts, d, axis, straddled) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
-                    built.setdefault(ratio, _built_eps(groups, traced.engine_name))
+                    built.setdefault(ratio, _built(groups, traced, scale, eps))
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3260,7 +3265,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           on_branch=_floored(d.graph) - off - unread_divisors,
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
-                          built_eps=MappingProxyType(built), branches=MappingProxyType(branched), premised=MappingProxyType(premised),
+                          built_eps=MappingProxyType(built), branches=MappingProxyType(branched),
+                          premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),
                           pasts=MappingProxyType(pasts), lost=MappingProxyType(lost)),
             unchecked, signal, unverified), residues
@@ -3579,18 +3585,20 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
         eps = optimizer.eps(r, alpha)
-        if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
-                             > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
-            bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the step "
-                                 "falls below its undamped size")
-        elif eps is not None and name in remainders:
-            if crossed := damped_crossings(d, name, optimizer, axis, ratios):
-                why.append(f"{Unresolved.CROSSOVER.value}: its damping (`{UPPER_ONLY_EPS.name}`) crosses over "
-                           f"ratios {tuple(ratios)}: {'; '.join(map(str, crossed))}")
-                unresolved.add(Unresolved.CROSSOVER)
-            else:
+        remainder = eps is not None and name in remainders     # its damping rests on `UNCROSSED_DAMPING` either way
+        if remainder and (crossed := damped_crossings(d, name, optimizer, axis, ratios)):
+            why.append(f"{Unresolved.CROSSOVER.value}: its damping (`{UPPER_ONLY_EPS.name}`) crosses over ratios "
+                       f"{tuple(ratios)}: {'; '.join(map(str, crossed))}")
+            unresolved.add(Unresolved.CROSSOVER)
+        else:
+            if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
+                                 > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
+                bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the "
+                                     "step falls below its undamped size")
+            elif remainder:
                 bound = Bound(UPPER, f"`{UPPER_ONLY_EPS.name}`: it may damp the step below its undamped size",
                               UPPER_ONLY_EPS)
+            if remainder:
                 stated = (*stated, UPPER_ONLY_EPS, UNCROSSED_DAMPING)
         # each retraction bounds the displacement pointwise, at every ratio; its slope bound, like the convex one's, rests
         # on the deficit below the step keeping its asymptotic order along the axis (no lower bound where w_i < 0)
@@ -3747,7 +3755,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
-        built, unbuilt = rendered_eps(executed.built_eps, rules, axis, executed_ratios)
+        built, unbuilt = rendered_eps(executed.built_eps, rules, executed.branches)
         result[axis] += eps + built + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
             f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
