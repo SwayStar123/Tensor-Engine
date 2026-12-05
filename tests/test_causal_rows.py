@@ -1212,8 +1212,9 @@ def test_only_an_infinite_or_boolean_fill_hides_a_key(form, fill):
         return trace(lambda width: _Filled(width, form, fill), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
                      {"idx": "BT"}, check=False)
     if fill == "lowest":
-        with pytest.raises(FrontendError, match=r"finite fill \(the dtype's lowest value included\)|"
-                                                rf"fills \[{re.escape(str(torch.finfo(torch.float32).min))}\]"):
+        refusal = rf"fills \[{re.escape(str(torch.finfo(torch.float32).min))}\]" if form == "masked_fill" \
+            else r"finite fill \(the dtype's lowest value included\)"
+        with pytest.raises(FrontendError, match=refusal):
             traced()
         return
     graph = traced().graph
