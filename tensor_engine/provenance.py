@@ -784,12 +784,14 @@ def copies(t: Tensor, axes, out: InitProvenance) -> bool:
 
 
 def common(a: Tensor, b: Tensor, out: InitProvenance) -> list[str]:
-    """The sources ``a`` and ``b`` may both read an entry of, at any coordinates (`lineage.read_overlap`; not through a
-    fixed-size input's norm, `lineage.normed`, nor at `distinct_uses`), and those that do not settle: none certifies
-    that the two read disjoint draws."""
+    """The sources ``a`` and ``b`` may both read an entry of, at any coordinates (overlapping `lineage.read_span`s
+    that `lineage.read_overlap`; not through a fixed-size input's norm, `lineage.normed`, nor at `distinct_uses`), and
+    those that do not settle: none certifies that the two read disjoint draws."""
+    def shared(p, q):
+        return (lineage.overlaps(lineage.read_span(p), lineage.read_span(q)) and lineage.read_overlap(p, q)
+                and not distinct_uses(p, q))
     la, lb = (lineage.unnormed(out.lineage.get(t.name, {})) for t in (a, b))
-    met = {name for name in la.keys() & lb.keys()
-           if any(lineage.read_overlap(p, q) and not distinct_uses(p, q) for p, q in product(la[name], lb[name]))}
+    met = {name for name in la.keys() & lb.keys() if any(shared(p, q) for p, q in product(la[name], lb[name]))}
     return sorted(met | out.undetermined)
 
 

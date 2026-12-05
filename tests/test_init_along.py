@@ -155,6 +155,20 @@ def _overlapping_copies() -> Graph:
     return g
 
 
+def _apart_blocks() -> Graph:
+    """A fresh map's first two entries, copied along a fixed axis, plus its other four regrouped as a square: the two
+    read one source in different frames, at disjoint entries."""
+    g = Graph()
+    vocab, d, six, four, two, k = (g.dim("vocab"), g.dim("d", width=1), g.dim("six"), g.dim("four"), g.dim("two"),
+                                   g.dim("k"))
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (six,), "W")
+    low = g.slice(z, (two,), "low", select={0: (Fraction(0), Fraction(1, 3))})
+    high = g.slice(z, (four,), "high", select={0: (Fraction(1, 3), Fraction(1))})
+    square = g.reshape(high, (two, k), "square")
+    g.loss(g.linear(g.add(g.expand(low, (two, k), "copies", new=(1,)), square, "sum"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _copied_norm() -> Graph:
     """An RMSNorm (eps 1e-6) over the d copies of each of n centred relus (X = relu(Z) - E relu(Z): zero mean, no
     symmetric law), plus 1: the norm is the sign of X, of mean P(X > 0) - P(X < 0) = -0.31."""
@@ -479,6 +493,7 @@ CASES = {
                           {"width": 1.0}, {}),
     "overlapping_sum": (_overlapping_sum, BASE | {"three": 3, "two": 2}, {"width": 1.0}, {}),
     "overlapping_copies": (_overlapping_copies, BASE | {"three": 3, "two": 2, "k": 2}, {"width": 1.0}, {}),
+    "apart_blocks": (_apart_blocks, BASE | {"six": 6, "four": 4, "two": 2, "k": 2}, {"width": 1.0}, {}),
     "copied_norm": (_copied_norm, BASE, {"width": 1.0}, {}),
     "reread_bias": (_reread_bias, BASE, {"width": 1.0}, {}),
     "paired": (_paired, BASE | {"one": 1, "two": 2}, {"width": 1.0}, {}),
@@ -887,11 +902,18 @@ def test_a_sum_of_overlapping_slices_derives_no_along(monkeypatch):
 
 def test_a_sum_of_copies_of_overlapping_slices_derives_no_covariance(monkeypatch):
     """`_overlapping_copies`: each summand's covariance is its copies', and their sum's would be the two added; they
-    read Z1 at different coordinates, so none is derived. Certified disjoint unasked, the added covariances miss the
-    executed one between the sum's two rows."""
+    read Z1 at different coordinates, so none is derived. `_apart_blocks`' summands read disjoint entries of one map
+    in different frames (`lineage.read_span`): past the pass's refusal of operands it does not compare across frames,
+    their sum's covariance is derived and met. Certified disjoint unasked, the overlapping slices' added covariances
+    miss the executed one between the sum's two rows."""
     copies = _model("overlapping_copies", False).predicted_rms(SEQ, with_rho=True)
     assert copies["low_copies"][0].along.cov is not None and copies["sum"][0].along is None
     assert not _misses("overlapping_copies", False) and not _along_misses("overlapping_copies", False)
+    apart = _model("apart_blocks", False)
+    assert "at the same coordinates" in apart.unpredicted.pop("sum")
+    claims = {(name, 0): y for name, (y,) in apart.predicted_rms(SEQ, with_rho=True).items()}
+    assert claims["sum", 0].along.cov is not None
+    assert not _along_misses("apart_blocks", False, claims)
     _waive(monkeypatch, "disjoint")
     assert _along_misses("overlapping_copies", False).keys() == {("sum", 0, COVARIANCE)}
 

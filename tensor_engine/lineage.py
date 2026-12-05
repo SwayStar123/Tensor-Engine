@@ -249,6 +249,16 @@ def read_entries(p: Piece) -> tuple:
     return tuple(entries(f, i) if f in repeated else i for f, i in enumerate(p.image))
 
 
+def read_span(p: Piece) -> tuple:
+    """The source entries a piece may read, a row-major interval in fractions of them all: its frame's block, narrowed
+    along the frame's leading axis to the entries read there (a gathered frame's rows are untracked: the block)."""
+    lo, hi = p.frame.block
+    if p.frame.gathered or not p.image:
+        return lo, hi
+    first, last = read_entries(p)[0]
+    return lo + first * (hi - lo), lo + last * (hi - lo)
+
+
 def read_overlap(p: Piece, q: Piece) -> bool:
     """Whether two pieces may read a common source entry: overlapping blocks, read in different frames (not compared)
     or at overlapping entries of one frame (`read_entries`)."""
