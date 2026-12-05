@@ -20,5 +20,5 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
     assert math.isfinite(row["measured"])    # only the comparison is impossible
     assert row["passed"] is False and result["kind"] == "check" and result["verdict"] == "FAIL" and code == 1
-    assert ("mup delta out.weight: undetermined (the derivation's delta exponent is None)"
+    assert ("mup registered delta out.weight: undetermined (the derivation's delta exponent is None)"
             in result["looks"][0]["reasons"])

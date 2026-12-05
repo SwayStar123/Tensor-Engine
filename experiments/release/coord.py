@@ -5,7 +5,6 @@ import argparse
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import NamedTuple
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -19,6 +18,7 @@ import numpy as np
 from mpmath import iv, libmp, mp
 from scipy import stats
 import sys
+from typing import NamedTuple
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
@@ -30,6 +30,7 @@ from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
+from tensor_engine.onset import loss_upstream
 from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
@@ -106,7 +107,7 @@ DISTINCT_IDS = Stated("distinct ids", "the step's token ids are distinct, so its
 
 def own_reads(graph) -> tuple[str, ...]:
     """Each parameter's own read: the output of the op reading it, followed through reshapes and parameter-free norms
-    (what the model computes from it alone, before any residual add)."""
+    (before any residual add)."""
     consumers = {}
     for op in graph.ops:
         for tensor in op.inputs:
@@ -129,14 +130,14 @@ def attention_scores(graph) -> tuple[str, ...]:
 
 
 def through_scores(graph) -> frozenset[str]:
-    """Tensors every forward path of which reaches the loss through an attention score: at one position (a softmax
-    over one key) they get no gradient."""
+    """Tensors reaching the loss, every forward path through an attention score: at one position (a softmax over one
+    key) they get no gradient."""
     cut = set(attention_scores(graph))
     avoiding = {t.name for t in graph.loss_inputs}
     for op in reversed(graph.ops):
         if op.output.name in avoiding and op.output.name not in cut:
             avoiding.update(t.name for t in op.inputs)
-    return frozenset(name for name in graph.tensors if name not in avoiding) - cut
+    return loss_upstream(graph) - avoiding - cut
 
 
 class Probe(NamedTuple):
@@ -176,10 +177,15 @@ def probes(arch) -> dict[str, Probe]:
                         (*rotation, DISTINCT_IDS))}
 
 
+def registered_reads(traced) -> list[str]:
+    """Every stack's stream and loss input."""
+    return [*(f"{prefix}.stream" for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
+
+
 def design_gates(arch, name, traced) -> dict[str, tuple[str, ...]]:
     """{tensor: quantities} the design ``name`` gates on its trace: the registered design both quantities of every
     stack's stream and loss input, a probe what its ``gates`` say."""
-    registered = [*(f"{prefix}.stream" for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
+    registered = registered_reads(traced)
     probe = probes(arch).get(name)
     return dict.fromkeys(registered, QUANTITIES) if probe is None else probe.gates(traced.graph, registered)
 
@@ -287,9 +293,9 @@ def conformance_record(checks, error, level) -> dict:
     return {"error": error, "checks": rows, "tests": n_tests(checks)}
 
 
-def gated_positions(cfg, traced, extra=()) -> dict:
-    """{engine tensor: (structural position, reference-path role or None)} of every stack's stream, every loss input
-    and the ``extra`` tensors, mapped from the trace's base build as `validate._module_measure` maps them."""
+def gated_positions(cfg, traced, names=None) -> dict:
+    """{engine tensor: (structural position, reference-path role or None)} of the tensors ``names`` (default: every
+    stack's stream and loss input), mapped from the trace's base build as `validate._module_measure` maps them."""
     builder, example = _builders(_engine_key(cfg))
     base = {axis: traced.bases[axis] for axis in traced.build_axes}
     with torch.random.fork_rng():
@@ -299,9 +305,9 @@ def gated_positions(cfg, traced, extra=()) -> dict:
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
-    names = [*(f"{prefix}.stream" for prefix in traced.stacks), *(tensor.name for tensor in traced.graph.loss_inputs),
-             *extra]
-    return {name: _structural_position(traced, at, name) for name in dict.fromkeys(names)}
+    if names is None:
+        names = registered_reads(traced)
+    return {name: _structural_position(traced, at, name) for name in names}
 
 
 @contextmanager
@@ -1440,7 +1446,7 @@ def decide(rows, gated, missing, conformance, last) -> Record:
     for row in rows:
         if row["reported"]:
             continue
-        name = f"{row['arm']} {row['quantity']} {row['tensor']}"
+        name = f"{row['arm']} {row['design']} {row['quantity']} {row['tensor']}"
         if row["undetermined"]:
             (pending if row["seed_limited"] else failing).append(f"{name}: undetermined ({row['undetermined']})")
             continue
@@ -1519,15 +1525,16 @@ EXECUTED_COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", 
 def probe_rules_refusal(args, widths) -> str | None:
     """Why a probe would not test the registered arm's coefficients: the engine derives, at its layout, an executed
     coefficient other than the registered one (a probe runs the registered model and coefficients, `run_sample`, and
-    reads its rows off its own trace)."""
-    def rules(layout):
-        engine_args = argparse.Namespace(**{**vars(args), "log2_lr": LOG2_LR["engine"]})
+    reads its rows off its own trace at its layout and steps)."""
+    def rules(layout, steps):
+        engine_args = argparse.Namespace(**{**vars(args), "log2_lr": LOG2_LR["engine"], "steps": steps})
         return engine(_config(engine_args, args.arch, "engine", widths[0], 1, widths, layout))[2]
-    registered = rules(None)
+    registered = rules(None, args.steps)
     for name, probe in probes(args.arch).items():
-        found = rules(probe.layout)
-        if differing := sorted(param for param, rule in registered.items() if param not in found or any(
-                getattr(rule, c, None) != getattr(found[param], c, None) for c in EXECUTED_COEFFICIENTS)):
+        found = rules(probe.layout, probe.steps)
+        both = registered.keys() & found.keys()
+        if differing := sorted((registered.keys() ^ found.keys()) | {param for param in both if any(
+                getattr(registered[param], c) != getattr(found[param], c) for c in EXECUTED_COEFFICIENTS)}):
             return f"probe {name}: its trace derives executed coefficients of {differing} other than the registered"
     return None
 
@@ -1589,8 +1596,7 @@ def report(rows, tag) -> None:
                            else f"{row['predicted']:+.3f}" + bound.get(row["direction"], ""))
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
         print(f"{tag}{row['arm']:6s} {row['design']:10s} {row['quantity']:7s} {row['tensor']:24s} derived "
-              f"{predicted_slope} "
-              f"measured {measured_slope} {verdict}")
+              f"{predicted_slope} measured {measured_slope} {verdict}")
         for bound in (row["decay_bounds"] or {}).values():
             print(f"{tag}       decay bound, {bound['side']} side (RMS^{float(Fraction(bound['power'])):g} end "
                   f"contrast, n^±{float(DECAY)} or faster): t = {bound['t']:.2f} vs ≥ {bound['threshold']:.2f} (df "
@@ -1682,7 +1688,7 @@ def main() -> int:
     # an arm's issues are reported (a refused evaluation's: its reasons)
     prepared = {(name, arm): (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS)
                               else [str(issue) for issue in derivation.issues], positions)
-                for name, found in derived.items() for arm, (traced, derivation, positions) in found.items()}
+                for name, found in derived.items() for arm, (traced, derivation, _, positions) in found.items()}
     gated = {arm: [key for (name, at), (traced, *_) in prepared.items() if at == arm
                    for key in gated_keys(args.arch, name, traced)] for arm in ARMS}
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate

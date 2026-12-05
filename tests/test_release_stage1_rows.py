@@ -479,13 +479,13 @@ def test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_
     early = _look_row(_derivation, lambda r: 0.05 + 0.15 / r, 3, rng, noise=0.05)
     (fit,) = early["low_side"]
     assert not (fit["decay"]["D2_rejects"] or fit["D2_rejects"] or early["slope_failure"] or early["passed"])
-    assert coord.decide([early], gated, [], ([], []), False) == ("continue", ["mup delta out.weight"])
+    assert coord.decide([early], gated, [], ([], []), False) == ("continue", ["mup registered delta out.weight"])
     assert coord.decide([early], gated, [], ([], []), True) == (
-        "FAIL", ["underpowered at the cap: mup delta out.weight"])
+        "FAIL", ["underpowered at the cap: mup registered delta out.weight"])
     decayed = _look_row(_derivation, lambda r: 0.2 * r ** -0.6, 30, rng)
     assert decayed["low_side"][0]["D2_rejects"]
     verdict, reasons = coord.decide([decayed], gated, [], ([], []), False)
-    assert verdict == "FAIL" and reasons == [f"mup delta out.weight: lack of fit rejects {FOURTH_ORDER}"]
+    assert verdict == "FAIL" and reasons == [f"mup registered delta out.weight: lack of fit rejects {FOURTH_ORDER}"]
     undetermined = _look_row(_derivation, lambda r: 0.05 + 0.15 / r, 1, rng)  # undetermined with one seed
     assert undetermined["undetermined"] and undetermined["seed_limited"]
     assert coord.decide([undetermined], gated, [], None, False)[0] == "continue"

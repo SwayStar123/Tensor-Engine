@@ -877,14 +877,17 @@ def _probe_model(tied: bool = False, varying: bool = False):
     return model
 
 
-def _probe_rules(differ: bool) -> str | None:
-    """`coord.probe_rules_refusal` with the engine's rules faked: a probe layout's lr differs where ``differ``."""
+def _probe_rules(differ: str | None = None) -> str | None:
+    """`coord.probe_rules_refusal` with the engine's rules faked: at a probe's layout, its lr differs (``differ``
+    "lr") or it derives one more parameter ("param")."""
     from types import SimpleNamespace
     registered = coord.design.DESIGN["llama"].positions
 
     def rules(cfg):
-        lr = Mono.of(width=-2 if differ and cfg.seq != registered else -1)
-        return None, None, {"w": SimpleNamespace(**{**dict.fromkeys(coord.EXECUTED_COEFFICIENTS), "lr": lr})}
+        probe = cfg.seq != registered
+        lr = Mono.of(width=-2 if differ == "lr" and probe else -1)
+        rule = SimpleNamespace(**{**dict.fromkeys(coord.EXECUTED_COEFFICIENTS), "lr": lr})
+        return None, None, {"w": rule, **({"extra": rule} if differ == "param" and probe else {})}
     args = SimpleNamespace(arch="llama", log2_lr=-8, steps=coord.STEPS)
     with mock.patch.object(coord, "engine", rules):
         return coord.probe_rules_refusal(args, list(coord.WIDTHS["llama"]))
@@ -1072,7 +1075,8 @@ PLANTS = {
     "experiments.release.coord:probe_refusal": (
         Plant(lambda: coord.probe_refusal(_probe_model(tied=True)), lambda: coord.probe_refusal(_probe_model())),
         Plant(lambda: coord.probe_refusal(_probe_model(varying=True)), lambda: coord.probe_refusal(_probe_model()))),
-    "experiments.release.coord:probe_rules_refusal": Plant(lambda: _probe_rules(True), lambda: _probe_rules(False)),
+    "experiments.release.coord:probe_rules_refusal": (
+        Plant(lambda: _probe_rules("lr"), _probe_rules), Plant(lambda: _probe_rules("param"), _probe_rules)),
     "experiments.release.coord:check_family": Plant(
         lambda: coord.check_family({"ratios": LLAMA, "mix": {"atoms": [[("1", 2.0)] * 12] * 400}}),
         lambda: coord.check_family({"ratios": LLAMA, "mix": coord.mix_atoms(_mix_reaches(2))}), raises=ValueError),

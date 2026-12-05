@@ -44,7 +44,8 @@ DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}    # regist
 
 
 def trace_arms(args, arch, widths, layout=None, name=None):
-    """{arm: (traced, held derivation, positions of the tensors the design ``name`` gates)} of ``arch``'s arms at
+    """{arm: (traced, held derivation, the design ``name``'s gates (`coord.design_gates`), their tensors' positions)}
+    of ``arch``'s arms at
     ``layout`` (default: registered), as `coord.main` measures them (`coord.reading`); an arm whose evaluation is
     refused (`coord.REFUSALS`: DeepSeek's SP, task 102) holds the refusal in the derivation's place, which the
     certificate reports."""
@@ -53,14 +54,14 @@ def trace_arms(args, arch, widths, layout=None, name=None):
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,
                             widths[0], 1, widths, layout)
         traced, derivation = coord.reading(cfg)
-        derived[arm] = (traced, derivation, coord.gated_positions(
-            cfg, traced, coord.design_gates(arch, name or coord.REGISTERED, traced)))
+        gates = coord.design_gates(arch, name or coord.REGISTERED, traced)
+        derived[arm] = (traced, derivation, gates, coord.gated_positions(cfg, traced, gates))
     return derived
 
 
 def _derivations(derived):
-    """(arm, derivation, gated positions) of the arms of ``derived`` (`trace_arms`) whose evaluation is not refused."""
-    return [(arm, *found[1:]) for arm, found in derived.items() if not isinstance(found[1], coord.REFUSALS)]
+    """(arm, derivation, gates) of the arms of ``derived`` (`trace_arms`) whose evaluation is not refused."""
+    return [(arm, *found[1:3]) for arm, found in derived.items() if not isinstance(found[1], coord.REFUSALS)]
 
 
 def _reaches(derivation, key, steps):
@@ -187,10 +188,10 @@ def certificate(derived, widths, steps):
                 "reasons": ["not derived: " + "; ".join(coord.refusal_reasons(found[1]))]}
                for arm, found in derived.items() if isinstance(found[1], coord.REFUSALS)]
     cache = {}
-    for arm, derivation, positions in _derivations(derived):
+    for arm, derivation, gates in _derivations(derived):
         unsound = derivation.unsound_along({"width": Fraction(1)})
-        for name in positions:
-            for quantity in coord.QUANTITIES:
+        for name, quantities in gates.items():
+            for quantity in quantities:
                 key = (quantity, name)
                 exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
                 reached = _reaches(derivation, key, steps)
@@ -222,9 +223,9 @@ def proposal(layout, derived, widths, steps, failing):
     fan-out), rounded down to the grid strictly. A proposal, which the next derivation verifies: nothing rests on the
     crossover's linearity in the count."""
     uses, vocab, stuck = layout.uses, layout.vocab, []
-    for arm, derivation, positions in _derivations(derived):
-        for name in positions:
-            for quantity in coord.QUANTITIES:
+    for arm, derivation, gates in _derivations(derived):
+        for name, quantities in gates.items():
+            for quantity in quantities:
                 for r in _reaches(derivation, (quantity, name), steps):
                     if _ratio(r) is None or (_ratio(r) < 1 and (arm, quantity, name) not in failing):
                         continue

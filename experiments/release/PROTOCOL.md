@@ -1708,9 +1708,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (`coord.own_reads`: the output of the op reading it, followed through reshapes and parameter-free norms, so before any
   residual add): T2 the reads that reach the loss only through an attention score (q and k after the qk-norm; at one
   position a softmax passes them no gradient), T1 the rest. The stream, logits and scores rows stay.
-  A multiplier on a parameter whose own read the loss is invariant to rescaling (`onset.loss_scale_invariant`: W_q and
-  W_k before the qk-norm, resting on the norm floor) is reported as not exercised, the forward being invariant to it.
-  Not exercised (ε, weight decay), registered after seeing the power test's losses: a fault is not exercised iff at
+  The power test reports a multiplier on a parameter whose own read the loss is invariant to rescaling
+  (`onset.loss_scale_invariant`: W_q and W_k before the qk-norm, resting on the norm floor) as not exercised, the
+  forward being invariant to it. Its not-exercised criterion (ε, weight decay), registered after seeing the power
+  test's losses: a fault is not exercised iff at
   every registered width the upper 95% bound of |the paired mean change of the final training loss| (fault against
   clean, same seed) is below 0.1 of the clean final loss's seed-to-seed spread; at or above it, a fault no decided row
   catches is uncovered. The coefficients left uncovered or not exercised are listed under "Not tested by Gate 1a.1".

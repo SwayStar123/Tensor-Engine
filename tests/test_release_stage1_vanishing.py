@@ -63,7 +63,7 @@ def test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_deca
     _, unscaled = _vanishing_gate(tmp_path / "unscaled", 0.0)
     assert mutant["kind"] == "check" and mutant["verdict"] == "FAIL" and code == 1
     assert "PASS" not in [look["verdict"] for look in mutant["looks"]]
-    assert any(reason.startswith("engine delta blocks.stream: lack of fit rejects")
+    assert any(reason.startswith("engine registered delta blocks.stream: lack of fit rejects")
                for reason in mutant["looks"][-1]["reasons"])
     assert unscaled["verdict"] == "PASS" and unscaled["looks"][-1]["verdict"] == "PASS"
     for result, excluded in ((mutant, False), (unscaled, True)):

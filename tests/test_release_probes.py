@@ -65,7 +65,7 @@ def test_each_parameters_own_read_is_gated_once_where_it_gets_a_gradient(traced_
 
 def test_the_qk_norm_makes_the_forward_invariant_to_w_q_and_w_k_multipliers(traced_probes):
     """`onset.loss_scale_invariant` derives which parameters' reading ops the loss ignores a rescaling of: W_q and W_k
-    before the qk-norm (PROTOCOL 1a.1: their multiplier faults are not exercised)."""
+    before the qk-norm, on which the power test's "not exercised" for their multipliers rests (PROTOCOL 1a.1)."""
     graph = traced_probes["T2"]["engine"][0].graph
     readers = {op.output.name for op in graph.ops if op.param is not None}
     assert onset.loss_scale_invariant(graph) & readers == {"blocks.0.mixer.wq.weight", "blocks.0.mixer.wk.weight"}
@@ -96,12 +96,13 @@ def test_a_probes_tokens_follow_its_layout_and_are_distinct_where_it_says():
             assert all(len(set(row.tolist())) == len(row) for row in tokens)
 
 
-def test_a_probe_refuses_a_model_breaking_its_checkable_premises(monkeypatch):
+@pytest.mark.parametrize("fault, premise", [({"tied": True}, "untied weights"), ({"varying": True}, "scalar gains")])
+def test_a_probe_refuses_a_model_breaking_its_checkable_premises(monkeypatch, fault, premise):
     """`run_sample` on a probe refuses a built model whose parameters are tied or whose vector parameters vary."""
     probe = coord.probes("llama")["T1"]
     cfg = coord._config(_probe_args(probe), "llama", "engine", 128, 1, WIDTHS)
-    monkeypatch.setattr(coord, "build", lambda *args, **kwargs: (_probe_model(tied=True), [], None))
-    with pytest.raises(coord.UnsupportedMeasurementError, match="untied weights"):
+    monkeypatch.setattr(coord, "build", lambda *args, **kwargs: (_probe_model(**fault), [], None))
+    with pytest.raises(coord.UnsupportedMeasurementError, match=premise):
         coord.run_sample(_probe_args(probe), cfg, None, {}, probe)
 
 
@@ -110,7 +111,8 @@ def test_the_probes_certify_and_derive_the_registered_coefficients(traced_probes
     at one use per step no crossover reaches a gated change but the logits' (the head's vocabulary split: lowers)."""
     for name, derived in traced_probes.items():
         assert design.refusal(derived, WIDTHS, coord.probes("llama")[name].steps) is None, name
-    assert coord.probe_rules_refusal(_probe_args(coord.probes("llama")["T1"]), WIDTHS) is None
+    registered = argparse.Namespace(**{**vars(_probe_args(coord.probes("llama")["T1"])), "steps": coord.STEPS})
+    assert coord.probe_rules_refusal(registered, WIDTHS) is None        # as `coord.main` calls it
     reach = {name: derived["engine"][1].crossover_reach("width") for name, derived in traced_probes.items()}
     for name, derived in traced_probes.items():
         for tensor, quantities in coord.design_gates("llama", name, derived["engine"][0]).items():

@@ -65,7 +65,7 @@ def test_the_certificate_reads_the_crossovers_the_runs_trace_reaches(registered,
     """The derivation's counts are the design's: uses per step (batch x positions) and the head's fan-out."""
     for derived, layout in ((registered, design.DESIGN["llama"]), (pilot, design.START)):
         counts = {(r.crossover.claim, r.crossover.base[0].base)
-                  for _, derivation, _ in derived.values()
+                  for _, derivation, *_ in derived.values()
                   for found in derivation.crossover_reach("width").values() for r in found}
         assert counts == {("sign_update_coherence", layout.uses), ("propagation_split", layout.vocab)}
 
@@ -139,7 +139,7 @@ def test_the_search_does_not_certify_while_an_arm_is_not_derived(registered, mon
     """An arm whose evaluation does not settle (`solve.Unsettled`) makes `coord.main` refuse (`design.refusal`), so the
     search reports no certified design, though every derived row certifies."""
     refused = solve.Unsettled(("the arm's evaluation does not settle",))
-    derived = {**registered, "sp": (registered["sp"][0], refused, registered["sp"][2])}
+    derived = {**registered, "sp": (registered["sp"][0], refused, *registered["sp"][2:])}
     monkeypatch.setattr(design, "trace_arms", lambda *args, **kwargs: derived)
     found, records, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.DESIGN["llama"],
                                           report=lambda line: None)
@@ -180,9 +180,9 @@ def test_the_decay_bounds_power_is_certified_on_the_whole_family():
 
 
 def test_the_registered_llama_rows_decay_bounds_have_power(registered):
-    for arm, derivation, positions in design._derivations(registered):
-        for name in positions:
-            for quantity in coord.QUANTITIES:
+    for arm, derivation, gates in design._derivations(registered):
+        for name, quantities in gates.items():
+            for quantity in quantities:
                 reached = design._reaches(derivation, (quantity, name), coord.STEPS)
                 if not reached:
                     continue
@@ -241,7 +241,7 @@ def test_a_cpu_run_at_a_failing_design_refuses_before_measuring(monkeypatch, cap
         coord.main()
     assert exit_info.value.code == 2
     err = capsys.readouterr().err
-    assert "the measurement design is refused" in err and "crossovers at or above the smallest width" in err
+    assert "the measurement design registered is refused" in err and "crossovers at or above the smallest width" in err
 
 
 def test_the_runs_config_reads_the_design(monkeypatch):

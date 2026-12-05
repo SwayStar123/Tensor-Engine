@@ -95,8 +95,8 @@ def _selector(noise=0.05, conformance=None, **changes):
     seeds (noise ``noise``), a one-sided slope check of spread 0.1."""
     rng = np.random.default_rng(3)
     selector = coord.selector_seeds(len(WIDTHS))
-    row = {"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
-           "direction": "lowers", "slope": {"se": 0.1 / math.sqrt(len(selector)), "seeds": len(selector)},
+    row = {"arm": "engine", "design": "registered", "quantity": "delta", "tensor": "x", "undetermined": None,
+           "reported": False, "direction": "lowers", "slope": {"se": 0.1 / math.sqrt(len(selector)), "seeds": len(selector)},
            "low_side": [_fit(_seeds(rng, len(selector), noise))],
            "decay_bounds": {side: {"mean": 1.0, "se": 0.01 / math.sqrt(len(selector)), "df": len(selector) - 1}
                             for side in coord.SIDES}}
@@ -156,7 +156,7 @@ def test_the_plan_refuses_a_pilot_it_cannot_plan_from(changes, reason):
 def test_the_plan_refuses_an_undetermined_row():
     pilot = _selector()
     pilot["criteria"][0].update(undetermined="a cause", low_side=[])
-    assert seeds.plan(pilot) == "undetermined rows fail the gate: engine delta x: a cause"
+    assert seeds.plan(pilot) == "undetermined rows fail the gate: engine registered delta x: a cause"
 
 
 def test_main_prints_each_models_plan_and_exits_one_without_one(tmp_path, capsys, monkeypatch):

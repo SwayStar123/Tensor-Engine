@@ -694,13 +694,15 @@ def _gate_line(root):
 
 def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
     """A coord JSON as coord.main writes it at ``arch``'s registered widths and looks: every arm's forward and delta rows
-    of the stream and the logits."""
+    of the stream and the logits on the registered design."""
     widths = list(coord.WIDTHS[arch])
-    rows = [{"arm": arm, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
+    keys = [(coord.REGISTERED, quantity, tensor) for quantity in coord.QUANTITIES
+            for tensor in ("blocks.stream", "out.weight")]
+    rows = [{"arm": arm, "design": design, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
              "rms": {str(width): 1.0 for width in widths}, "undetermined": None, "passed": True}
-            for arm in arms for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")]
+            for arm in arms for design, quantity, tensor in keys]
     return {"arch": arch, "widths": widths, "steps": 10, "criteria": rows, "issues": {},
-            "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
+            "gated": {arm: [list(key) for key in keys] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
             "schedule": coord.look_schedule(*coord.LOOKS[arch]), "verdict": "PASS", "passed": True, "seeds": [1, 2],
             "commit": "0" * 40, "edits": NO_EDITS}
@@ -802,15 +804,18 @@ def test_gate_1a1_fails_a_result_not_the_gate_on_a_gpu_and_says_why(tmp_path, ch
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
 
 
-@pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor"])
+@pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor", "design"])
 def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_path, incomplete):
-    """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING."""
+    """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING; a
+    gated probe row is not covered by the registered row of its quantity and tensor."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     result = _coord_result(arms=("sp", "engine")) if incomplete == "arm" else _coord_result()
     if incomplete == "quantity":
         result["criteria"] = [row for row in result["criteria"] if row["quantity"] == "forward"]
     if incomplete == "tensor":
         result["criteria"] = [row for row in result["criteria"] if row["tensor"] != "out.weight" or row["arm"] != "mup"]
+    if incomplete == "design":
+        result["gated"]["engine"].append(["T1", "delta", "blocks.stream"])
     _write_coord(tmp_path, "llama", result)
     assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"

@@ -139,11 +139,12 @@ def plan(pilot):
     if pilot["missing"] or not all(pilot["gated"].values()):
         return f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"
     rows = [row for row in pilot["criteria"] if not row["reported"]]
-    undetermined = [f"{row['arm']} {row['quantity']} {row['tensor']}: {row['undetermined']}" for row in rows
-                    if row["undetermined"]]
+    undetermined = [f"{row['arm']} {row['design']} {row['quantity']} {row['tensor']}: {row['undetermined']}"
+                    for row in rows if row["undetermined"]]
     if undetermined:
         return "undetermined rows fail the gate: " + "; ".join(undetermined)
-    unbounded = [f"{row['arm']} {row['quantity']} {row['tensor']}" for row in rows if row["decay_bounds"] is None]
+    unbounded = [f"{row['arm']} {row['design']} {row['quantity']} {row['tensor']}" for row in rows
+                 if row["decay_bounds"] is None]
     if unbounded:      # `coord.decay_contrast`: fewer than two seeds, or an RMS zero or not finite; such a row never passes
         return "rows without a decay bound never pass: " + "; ".join(unbounded)
     record = pilot["conformance"]
