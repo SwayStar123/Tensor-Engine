@@ -350,7 +350,7 @@ def Reads.ofFlat (f : Flat) : Reads := { f with }
 /-- `join`: two readers' reads of one tensor. -/
 def join (a b : Reads) : Reads :=
   if a.unread then b else if b.unread then a else
-  if (a.parts ++ b.parts).any (·.repeats) then .ofFlat TOP else
+  if (a.parts ++ b.parts).any (fun f => f.repeats || (f.void && !f.unread)) then .ofFlat TOP else
   let blocks := (b.parts.filter (!·.void)).foldl (fun bs block => absorb (bs.length + 1) bs block)
     (a.parts.filter (!·.void))
   match blocks with
