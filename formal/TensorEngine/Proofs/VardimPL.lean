@@ -2,7 +2,6 @@
    (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), and the executed–frozen
    gap of feedback programs (P71 Prop 12). -/
 import TensorEngine.Generated.VardimPL
-import TensorEngine.Proofs.Programs.BPLikePlus.VarDimScalars
 
 namespace TensorEngine
 

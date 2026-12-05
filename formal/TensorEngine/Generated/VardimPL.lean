@@ -3,7 +3,6 @@
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimScalars
 import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.VardimPL.MasterWitness
-import TensorEngine.Proofs.VardimPL.Scalars
 open MeasureTheory
 open ProbabilityTheory
 open Filter

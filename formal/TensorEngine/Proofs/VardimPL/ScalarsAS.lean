@@ -3,9 +3,8 @@
    grid of the register ball, the clipped programs' register-Lipschitz bounds and Borel–Cantelli give an a.s. uniform
    clipping error (`clip_error_uniform`); the clipped average is Lipschitz in the registers and converges at `c₀`
    (`classAverage_complete`). -/
-import TensorEngine.Proofs.VardimPL.ScalarsClip
-import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.Programs.NoRank.ScalarTight
+import TensorEngine.Proofs.VardimPL.ScalarsClip
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal
