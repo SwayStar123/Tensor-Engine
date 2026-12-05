@@ -63,6 +63,7 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
 BLOCK_SOFTMAX_DERIVATIVE = Claim(
     name="block_softmax_derivative",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or "
              "positional-bias change), the sink_softmax primitive (the scores' gradient and the weights' change from a "
              "score change: the same map over the keys and the sink slot) and the feature_softmax primitive (the same "
@@ -101,6 +102,7 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
 CONVEX_MEAN_PLUS_NOISE = Claim(
     name="convex_mean_plus_noise",
     bounds=Bounds.EXACT,
+    conditional_on=("weights independent of the values' noise",),
     used_by=("the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per "
              "channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink "
              "times the weighted mean of the weights' gradient over the keys)"),
@@ -149,7 +151,8 @@ SINK_SOFTMAX_NORMALISATION = Claim(
                "weight is 1/(n + 1); scores and sink within a range 2M of each other give every key weight in "
                "[e^{-2M}/(n+1), e^{2M}/(n+1)]. Exponent reading with n = N^keys and a bounded sink logit: each "
                "weight (and p_sink) is N^-keys (spread attention; a dominant sink, p_sink -> 1, is the regime the "
-               "rule does not cover)."),
+               "rule does not cover); the same range gives p_sink in [e^{-2M}/(n+1), e^{2M}/(n+1)], the factor the "
+               "sink's change and parameter gradient read."),
     terms=((("keys", F(-1)),),),
     lean_identity=f"""
 (∀ (n : ℕ) (s : Fin n → ℝ) (b : ℝ), ∑ k, Real.exp (s k) / {_S} = 1 - Real.exp b / {_S}) ∧
@@ -164,9 +167,11 @@ SINK_SOFTMAX_NORMALISATION = Claim(
         / (∑ i, Real.exp (s i + if i = k then t else 0) + Real.exp b) * v j)
       (Real.exp (s k) / {_S} * (v k - ∑ j, Real.exp (s j) / {_S} * v j)) 0) ∧
   (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
-  ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), (∀ j k, s j - s k ≤ 2 * M) → (∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M) →
+  (∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), (∀ j k, s j - s k ≤ 2 * M) → (∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M) →
     ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp (s k) / {_S} ∧
-      Real.exp (s k) / {_S} ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
+      Real.exp (s k) / {_S} ≤ Real.exp (2 * M) / ((n : ℝ) + 1)) ∧
+  ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), 0 ≤ M → (∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M) →
+    Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp b / {_S} ∧ Real.exp b / {_S} ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
 """,
     lean_scaling="""
 ∀ (N t : ℝ), 0 < N →

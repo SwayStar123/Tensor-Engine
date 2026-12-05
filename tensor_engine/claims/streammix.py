@@ -362,7 +362,7 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
 
 HYPER_DEPTH_BOUND = Claim(
     name="hyper_depth_bound",
-    bounds=Bounds.LOWER,
+    bounds=Bounds.UPPER,
     used_by=("the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over "
              "depth stay within the stream's scale)"),
     statement=("With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 "

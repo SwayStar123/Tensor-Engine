@@ -17,10 +17,10 @@ from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Ch
                                     Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
                                     OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Scale, Str, Sub, Sum,
                                     Term, Under, UpdateGains, Var, claim, present, walk)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
+from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render, rule_sets
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
-from tensor_engine.rulelang.semantics import record_branches
+from tensor_engine.rulelang.semantics import check_requirement_sides, record_branches
 from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, ITEMS, STRS, VARS
 from tests import gen_rulecheck_claims as gen
 
@@ -72,6 +72,10 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
         assert getattr(type(PRIMITIVES[kind]), direction) is getattr(Primitive, direction), kind
         assert f'"{kind}"' not in body, f"Rules/Model.lean still has a hand-written {direction} rule for {kind}"
 
+
+
+def test_every_requirement_reads_a_proved_upper_side():
+    assert check_requirement_sides(rule_sets()) == []
 
 
 def test_docs_state_the_single_source_count():

@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
+from ..claims.core import Bounds, effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -622,3 +622,12 @@ def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
         raise AssertionError(f"{op.kind} has no parameter")
     env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor)
     return _one(evaluate(rs.param_activation, env), "param_activation")
+
+
+def check_requirement_sides(rule_sets) -> list[str]:
+    """The claims a `Require` of ``rule_sets`` reads whose Lean proves only a lower bound: a requirement bounds its
+    terms from above, so it reads their upper side (empty: every requirement reads a proved side)."""
+    return [f"{rs.name}: requirement '{node.why}' reads {read.name}, a lower bound"
+            for rs in rule_sets for node in walk(rs) if isinstance(node, Require)
+            for read in walk(node.e) if isinstance(read, Claim)
+            and getattr(claims_package, read.name).bounds is Bounds.LOWER]

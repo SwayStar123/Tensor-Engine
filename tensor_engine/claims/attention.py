@@ -40,7 +40,7 @@ ROPE_ROTATION = Claim(
 ATTEND_MEAN_PLUS_NOISE = Claim(
     name="attend_mean_plus_noise",
     bounds=Bounds.EXACT,
-    conditional_on=("value independence (the engine's beta)",),
+    conditional_on=("value independence (the engine's beta)", "weights independent of the values' noise"),
     used_by="rules.forward (attend: weights x values summed over the keys)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k pairwise uncorrelated, E[xi_k xi_k'] = 0 for k != k', mean zero, second moment s^2, in "

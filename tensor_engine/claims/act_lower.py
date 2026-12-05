@@ -287,6 +287,33 @@ ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
 """,
 )
 
+ACT_BOUNDED_DECAY_CHANGE_LOWER = Claim(
+    name="act_bounded_decay_change_lower",
+    bounds=Bounds.LOWER,
+    used_by="ATTAINS (act delta, bounded_decay: the [dx] term of `act_lipschitz` is attained given `attained gate change`)",
+    statement=("The executed decay gate (`Ops.boundedDecay`: min(exp(-5 sigmoid x), 1 - 2^-24)) has slope at least "
+               "c = 5 e^-5 / 11 between any two points of [-2, 2] (there it is below its cap, exp(-5 sigmoid) >= e^-5 "
+               "and sigmoid (1 - sigmoid) >= 1/11; mean value theorem), so a change d of an input x whose entries with "
+               "x_i and x_i + d_i in [-2, 2] carry a fraction f of sum d_i^2 has ms(change) >= c^2 f ms(d). "
+               "Deterministic, no input law. Exponent reading: at a fixed f > 0 (`attained gate change`), with ms(d) = "
+               "N^(2 delta), the change's mean square is >= c^2 f N^(2 delta): the rule's [dx] is attained (the matching "
+               "upper bound is `act_lipschitz`)."),
+    terms=ACT_LIPSCHITZ.terms,
+    lean_identity="""
+∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)) (f : ℝ),
+  (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) → f * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 →
+  (5 * Real.exp (-5) / 11) ^ 2 * f * Ops.meanSquare n d
+    ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+""",
+    lean_scaling="""
+∀ (N δ f : ℝ), 0 < N → ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
+  (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) → f * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 →
+  Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  (5 * Real.exp (-5) / 11) ^ 2 * f * (N ^ ({c0_dx} * δ)) ^ 2
+    ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+""",
+)
+
 # ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
 
 def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
@@ -470,7 +497,7 @@ ACT_KERNEL_POS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_CHANGE_LOWER,
-                             ACT_BOUNDED_DECAY_BACKWARD_LOWER,
+                             ACT_BOUNDED_DECAY_BACKWARD_LOWER, ACT_BOUNDED_DECAY_CHANGE_LOWER,
                              ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                              ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)

@@ -3,16 +3,22 @@ and slot parse, the certificates' column constants, and the consumer-sum witness
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from functools import cache
+from unittest import mock
 
+import tensor_engine.claims as claims
 from tensor_engine import ADAM, Assumptions, derive_for
 from tensor_engine.bound_types import Divisors, Lowered, lower
 from tensor_engine.claims import CLAIMS
+from tensor_engine.claims.core import Bounds
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
 from tensor_engine.claims.solver_certificates import _lean_columns
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
+from tensor_engine.rulelang.lean import rule_sets
+from tensor_engine.rulelang.semantics import check_requirement_sides
 from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
 from tensor_engine.onset import zero_at_init
 from tests.plants import Plant, guards
@@ -60,7 +66,17 @@ def _witnessed(graph, scale: str):
     return seen[-1]
 
 
+def _requirement_sides(bounds):
+    """`check_requirement_sides` over the registry, with the residual's depth bound declared ``bounds``."""
+    with mock.patch.object(claims, "RESIDUAL_DEPTH_BOUND", replace(claims.RESIDUAL_DEPTH_BOUND, bounds=bounds)):
+        return check_requirement_sides(rule_sets())
+
+
 PLANTS = {
+    # a stability requirement reading a lower bound (residual_depth_bound as first declared)
+    "tensor_engine.rulelang.semantics:check_requirement_sides": Plant(
+        lambda: _requirement_sides(Bounds.LOWER), lambda: _requirement_sides(Bounds.EXACT),
+        fired=bool, silent=lambda found: found == []),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

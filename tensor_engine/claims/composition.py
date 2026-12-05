@@ -134,11 +134,12 @@ MLP_INIT_BACKWARD = Claim(
 
 RESIDUAL_DEPTH_BOUND = Claim(
     name="residual_depth_bound",
-    bounds=Bounds.LOWER,
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack at init as executed (`Ops.residualStack` with factor "
-               "c L^-alpha, L >= 1 blocks), branches b_l independent, mean zero, second moment s^2, start x0 fixed: "
+               "c L^-alpha, L >= 1 blocks), branches b_l mean zero, of second moment s^2 and pairwise uncorrelated "
+               "(E[b_l b_l'] = 0 for l != l'), start x0 fixed: "
                "E[out^2] = x0^2 + L^(1 - 2 alpha) c^2 s^2 exactly (`residual_forward` with a = c L^-alpha). Hence "
                "for alpha >= 1/2 it is <= x0^2 + c^2 s^2 for every L (bounded uniformly in depth), and for "
                "alpha < 1/2 and c s != 0 the second moment of the stack itself diverges: for every M there is L0 "
@@ -146,15 +147,16 @@ RESIDUAL_DEPTH_BOUND = Claim(
                "hypotheses. "
                "The reading is the gap of the rule's constraint: (branches' share of the second moment)^(1/2) has "
                "exponent factor + depth/2 + branch - stream, and the stream is not dominated by the branches iff "
-               "this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha >= 1/2). Same independence "
-               "hypothesis as `residual_forward` (exact for independent branches; the realistic branch that reads "
-               "the stream is `residual_stream_filtration`)."),
+               "this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha >= 1/2). The stability "
+               "requirement reads its upper side. Same hypothesis as `residual_forward`, which a pre-norm branch "
+               "reading the stream meets at init whenever its last op is a fresh mean-zero random matrix independent "
+               "of x0 and the earlier blocks (no independence of the branches needed)."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
 (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (c α x0 s : ℝ) (b : Fin L → Ω → ℝ),
     (∀ l, MemLp (b l) 2) →
-    iIndepFun b →
+    (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
     (∀ l, ∫ ω, b l ω = 0) →
     (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
     1 ≤ L →
@@ -165,7 +167,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
   ∀ (c α x0 s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ,
     ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
       (∀ l, MemLp (b l) 2) →
-      iIndepFun b →
+      (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
       (∀ l, ∫ ω, b l ω = 0) →
       (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
       L0 ≤ L →

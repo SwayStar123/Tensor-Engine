@@ -26,7 +26,8 @@ FIXED_MIXING = Stated(
     "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
     "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
-    "scale (mHC's alpha ~ 0.01 included): this assumes it away")
+    "scale (mHC's alpha ~ 0.01 included): this assumes it away",
+    consequence=("hyper_depth_bound",))
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
