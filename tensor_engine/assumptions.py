@@ -974,6 +974,17 @@ WEIGHTED_PRODUCT_MOMENT = Stated(
     "otherwise the mixed second moment needs its own bound",
     consequence=("weighted_sum_coherent",))
 
+SUM_TERM_MOMENTS = Stated(
+    "sum term moments",
+    "A sum a rule reads over a count (`claims.core.read_under`) is read at its terms' scales. Each term's mean square "
+    "is at most a constant times the product of its factors' mean squares. Where the reading is attained it is also "
+    "at least such a constant times that product, and the terms do not cancel: the sum's mean square is at least a "
+    "constant times the sum of the terms' mean squares. Independent factors and independent mean-zero terms meet it; "
+    "dependent ones (a gradient built from the operand it multiplies, an update's output side against the backward "
+    "signal) need not. This part binds at every count. The terms' correlations, which set the count's exponent, are "
+    "the counted premise's own and bind only where the count grows.",
+    consequence=("contract_backward_keys", "contract_backward_queries", "linear_backward_aligned"))
+
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "a grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "

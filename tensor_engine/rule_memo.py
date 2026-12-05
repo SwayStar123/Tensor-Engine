@@ -12,8 +12,8 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_computed,
-                          claims_used, log_claim_reads, log_computed, log_regimes, reads_active, regimes_active,
-                          shifting)
+                          claims_used, log_claim_reads, log_computed, log_grown, log_regimes, reads_active,
+                          regimes_active, regimes_grown, shifting)
 from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -213,6 +213,7 @@ class Logs:
     regimes: tuple | None = None    # the regimes read, kept only inside a change `regimes_read`
     steps: int = 0      # the normal-form search steps the computation took, charged again on a replay
     computed: frozenset = frozenset()   # the claims it computed from (`claims_computed`): coef / value reads too
+    grown: frozenset = frozenset()      # the claims whose regime it read at a growing count (`regimes_grown`)
 
     def replayable(self) -> bool:
         """Whether a replay here logs all a recomputation would (inside `claim_reads`, it needs the readings; inside a
@@ -226,6 +227,7 @@ class Logs:
                                "inside one would drop its readings")
         log_claim_reads(self.claims, self.reads)
         log_computed(self.computed)
+        log_grown(self.grown)
         log_regimes(self.regimes)
         semantics.record_taken(self.branches)
         _spend(self.steps)      # a replay charges a `search_budget` as the run did
@@ -234,11 +236,12 @@ class Logs:
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, reads, regimes, computed, start = [], None, None, set(), _steps()
+    claims, reads, regimes, computed, grown, start = [], None, None, set(), set(), _steps()
     try:
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
             computed = stack.enter_context(claims_computed())
+            grown = stack.enter_context(regimes_grown())
             reads = stack.enter_context(claim_reads()) if reads_active() else None
             regimes = stack.enter_context(captured_regimes()) if change_regimes_active() else None
             branches = stack.enter_context(semantics.record_branches())
@@ -248,7 +251,7 @@ def recorded(compute):
         log_regimes(regimes)
     return result, Logs(tuple(claims), None if reads is None else tuple(reads),
                         frozenset(branches), None if regimes is None else tuple(regimes), _steps() - start,
-                        frozenset(computed))
+                        frozenset(computed), frozenset(grown))
 
 
 def _restart_at(bound: int, memo: dict, *pools: dict) -> None:

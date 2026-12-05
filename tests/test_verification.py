@@ -21,7 +21,7 @@ def mlp():
 
 def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(mlp):
     d, rules = mlp
-    uncredited = {c for c in d.claims_read if not verification.credited(c)}
+    uncredited = {c for c in d.claims_read if not verification.credited(c, d.regimes_grown)}
     stated = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
                                *(s for r in rules.values() for s in r.assumes))}
     assert uncredited and stated
@@ -32,17 +32,46 @@ def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(
             assert uncredited <= set(v.uncredited) and set(v.stated) == stated and v.level is Level.STATED
 
 
+def test_a_fixed_count_claim_is_credited_only_where_no_read_grew_its_count(monkeypatch):
+    """A claim of `FIXED_COUNT` is credited on a derivation that recorded no read of it at a growing count, never
+    where one did nor where nothing was recorded; a conditional claim outside `FIXED_COUNT` never."""
+    monkeypatch.setattr(verification, "BRIDGES", {"c": "conditional", "other": "conditional"})
+    monkeypatch.setattr(verification, "FIXED_COUNT", ("c",))
+    assert verification.credited("c", frozenset({"other"}))
+    assert not verification.credited("c", frozenset({"c"}))
+    assert not verification.credited("c", None)
+    assert not verification.credited("other", frozenset())
+
+
+def test_a_regime_read_at_a_growing_count_is_recorded_and_the_terms_moments_bind_at_every_count():
+    """`regimes_grown` holds a regime claim exactly where a read of it grew its count (`Claim._read_regime`); the read
+    states its regime only there and the terms' moments at both (`read_under`)."""
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import SUM_TERM_MOMENTS
+    from tensor_engine.claims import CONTRACT_BACKWARD_KEYS as claim
+    from tensor_engine.claims.core import regimes_grown, regimes_read
+    inputs = {name: Mono() for term in claim.terms for name, _ in term}
+    with regimes_grown() as fixed, regimes_read(None) as fixed_regimes:
+        claim.exponent(**inputs)
+    with regimes_grown() as grows, regimes_read(None) as grown_regimes:
+        claim.exponent(**{**inputs, claim.over: Mono.of(width=1)})
+    assert not fixed and grows == {claim.name}
+    assert [r for _, r in fixed_regimes] == [SUM_TERM_MOMENTS]
+    assert [r for _, r in grown_regimes] == [claim.regime, SUM_TERM_MOMENTS]
+
+
 def test_claims_read_while_rendering_are_charged(monkeypatch):
     """`parameterize`'s own reads (the optimizer calculus, eps sizing) reach every coefficient."""
     from tensor_engine import parameterization
-    from tensor_engine.claims.core import claims_computed
+    from tensor_engine.claims.core import claims_computed, regimes_grown
     d, seen, statuses = derive_for(M.mlp(2), ADAM), [], verification.statuses
-    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read: seen.append(set(read)) or
-                        statuses(d, rules, read))
-    with claims_computed() as read:
+    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read, grown: seen.append((set(read), set(grown)))
+                        or statuses(d, rules, read, grown))
+    with claims_computed() as read, regimes_grown() as grown:
         rules = parameterize(d, ADAM)
-    assert seen == [read] and read - set(d.claims_read)
-    assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c)}
+    assert seen == [(read, grown)] and read - set(d.claims_read)
+    regimes = d.regimes_grown | grown
+    assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c, regimes)}
                for rule in rules.values() for v in rule.verification.values())
 
 
@@ -67,12 +96,13 @@ def test_the_record_does_not_depend_on_what_ran_before(mlp):
 def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
     d, _ = mlp
     monkeypatch.setattr(verification, "BRIDGES", {})
+    monkeypatch.setattr(verification, "FIXED_COUNT", ())
     assert set(verification.verified(d).uncredited) >= d.claims_read
 
 
 def _bare(graph, claims, stated=(), issues=()):
-    return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), stated=tuple(stated),
-                           unresolved=list(issues))
+    return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), regimes_grown=None,
+                           stated=tuple(stated), unresolved=list(issues))
 
 
 def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, monkeypatch):
@@ -97,7 +127,7 @@ def test_an_op_kind_declaring_no_claim_is_an_uncredited_link(monkeypatch):
 def test_an_undetermined_coefficient_is_undetermined_whatever_it_reads(mlp):
     d, rules = mlp
     rule = replace(rules["W_h1"], lr=Undetermined("a test"))
-    found = verification.statuses(d, {"W_h1": rule}, ())["W_h1"]
+    found = verification.statuses(d, {"W_h1": rule}, (), ())["W_h1"]
     assert found["lr"].level is Level.UNDETERMINED and found["init_std"].level is Level.STATED
 
 

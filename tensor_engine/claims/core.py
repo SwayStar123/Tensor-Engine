@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import DEPTH_COHERENCE, Stated
+from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
 
 F = Fraction
@@ -25,6 +25,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 # (log, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`), as for `_REGIMES`
 _USED: ContextVar[tuple[list, list] | None] = ContextVar("claims_used", default=None)
 _COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
+_GROWN: ContextVar[set | None] = ContextVar("regimes_grown", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 # (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`, `effect_regimes`)
 _REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
@@ -101,6 +102,26 @@ def claims_computed():
 
 def _computed(claim) -> None:
     log_computed((claim.name,))
+
+
+@contextmanager
+def regimes_grown():
+    """The names of the claims a read of which inside the block rests on its regime (no count, or a growing one:
+    `Claim._read_regime`), also logged in an enclosing block: a claim read but absent here was read only at counts
+    that do not grow (`verification.credited`)."""
+    log: set = set()
+    token = _GROWN.set(log)
+    try:
+        yield log
+    finally:
+        _GROWN.reset(token)
+        log_grown(log)
+
+
+def log_grown(names) -> None:
+    """Log regime reads made elsewhere (a recorded computation's, `rule_memo`) in the enclosing `regimes_grown`."""
+    if (log := _GROWN.get()) is not None:
+        log.update(names)
 
 
 def log_computed(names) -> None:
@@ -281,11 +302,13 @@ def gradient_of(index: int):
 
 def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). ``over``: the count the
-    reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
-    Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
+    reading sums. Its terms' moments (`SUM_TERM_MOMENTS`) bind at every count; the regimes, about the terms'
+    correlations, bind only where the count grows. Fails closed: in the backward of an op with several inputs it must
+    name the gradient it computes (`gradient_of`)."""
     state = _REGIMES.get()
-    if state is None or not regimes or not growing(over):
+    if state is None or not regimes:
         return
+    regimes = (regimes if growing(over) else ()) + (() if over is None else (SUM_TERM_MOMENTS,))
     log, inputs, _ = state
     index = _GRADIENT_OF.get()
     if inputs is None:
@@ -368,7 +391,10 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
-    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
+    read at a count that does not grow logs only the terms' moments (`read_under`). None: the premise is not about a
+    growing sum. ``lean_fixed_count``: Lean Prop, the reading at a count that does not grow from `SUM_TERM_MOMENTS`
+    alone (its regime dropped), generated as ``<name>_fixed_count``: Lean-credited on a derivation no read of which
+    grew the count (`verification.credited`).
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
@@ -396,6 +422,7 @@ class Claim:
     terms: tuple[tuple[tuple[str, Fraction], ...], ...]
     lean_identity: str
     lean_scaling: str | None = None
+    lean_fixed_count: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
@@ -441,6 +468,8 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
+        if self.lean_fixed_count is not None and self.over is None:
+            raise ValueError(f"claim {self.name}: a fixed-count reading needs the count its regime is over")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
@@ -497,7 +526,10 @@ class Claim:
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
-        read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
+        count = None if self.over is None or inputs is None else inputs[self.over]
+        if growing(count):
+            log_grown((self.name,))
+        read_under(self.regime, over=count)
 
     def value(self, name: str) -> Fraction:
         _computed(self)
@@ -518,7 +550,8 @@ class Claim:
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
-        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
+        parts = (["identity"] + (["scaling"] if self.lean_scaling is not None else [])
+                 + (["fixed_count"] if self.lean_fixed_count is not None else []) + list(self.facts))
         return [f"{self.name}_{part}_holds" for part in parts]
 
     def _fill(self, template: str) -> str:
@@ -552,6 +585,10 @@ class Claim:
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
+        if self.lean_fixed_count is not None:
+            out += (f"\n/-- `{self.name}`'s reading at a count `{self.over}` that does not grow, its regime dropped: "
+                    f"from the terms' moments alone.\n    Conditional: {SUM_TERM_MOMENTS.statement} -/\n"
+                    f"def {self.name}_fixed_count : Prop :=\n{indent(self._fill(self.lean_fixed_count))}\n")
         for fact, template in self.facts.items():
             out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")

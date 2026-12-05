@@ -238,7 +238,11 @@ CONTRACT_BACKWARD_KEYS = Claim(
                "an over-estimate by T^((1-beta)/2); keys and values read from one input x of width D give "
                "da_q = factor W_k^T Cov_p(x) W_v g_q, whose T-independent mean adds T_eff / D to the mean "
                "square (T_eff = (1 - sum p^2)^2 / sum p^2), missed once T_eff > D. The training (aligned) "
-               "reading bounds all three."),
+               "reading bounds all three. At a key count that does not grow (`contract_backward_keys_fixed_count`) "
+               "neither dS's independence nor the common part is needed: for any jointly distributed dS and keys, "
+               "E[da_qc^2] <= factor^2 T sum_k E[dS_qk^2 b_kc^2] (Cauchy-Schwarz), so the terms' product-moment bound "
+               "E[dS_qk^2 b_kc^2] <= C E[dS_qk^2] E[b_kc^2] (`sum term moments`; C = 1 for independent factors: "
+               "`contract_backward_keys_fixed_count_independent`) gives the reading at constant T."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
@@ -259,6 +263,15 @@ CONTRACT_BACKWARD_KEYS = Claim(
   (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
+""",
+    lean_fixed_count=PROBABILITY + """
+  (Tq Tk d : ℕ) (factor C : ℝ) (dS : Fin Tq → Fin Tk → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
+  (∀ k, Integrable (fun ω => (dS q k ω * b k c ω) ^ 2)) →
+  ∫ ω, (Ops.contractBackA factor (fun q' k => dS q' k ω) (fun k c' => b k c' ω) q c) ^ 2
+      ≤ factor ^ 2 * (Tk * ∑ k, ∫ ω, (dS q k ω * b k c ω) ^ 2) ∧
+    ((∀ k, ∫ ω, (dS q k ω * b k c ω) ^ 2 ≤ C * ((∫ ω, dS q k ω ^ 2) * ∫ ω, b k c ω ^ 2)) →
+      ∫ ω, (Ops.contractBackA factor (fun q' k => dS q' k ω) (fun k c' => b k c' ω) q c) ^ 2
+        ≤ factor ^ 2 * (Tk * C * ∑ k, (∫ ω, dS q k ω ^ 2) * ∫ ω, b k c ω ^ 2))
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
@@ -281,7 +294,8 @@ CONTRACT_BACKWARD_QUERIES = Claim(
                "approximation, not part of this identity. At init the reading assumes the output gradient at query "
                "q repeats with the query's content; independent across positions db adds incoherently (measured "
                "-0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) "
-               "(docs/findings.md, round-2 rule findings; not a test)."),
+               "(docs/findings.md, round-2 rule findings; not a test). At a query count that does not grow "
+               "(`contract_backward_queries_fixed_count`): as `contract_backward_keys`', over the queries."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
@@ -302,6 +316,15 @@ CONTRACT_BACKWARD_QUERIES = Claim(
   (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
+""",
+    lean_fixed_count=PROBABILITY + """
+  (Tq Tk d : ℕ) (factor C : ℝ) (dS : Fin Tq → Fin Tk → Ω → ℝ) (a : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
+  (∀ q, Integrable (fun ω => (dS q k ω * a q c ω) ^ 2)) →
+  ∫ ω, (Ops.contractBackB factor (fun q k' => dS q k' ω) (fun q c' => a q c' ω) k c) ^ 2
+      ≤ factor ^ 2 * (Tq * ∑ q, ∫ ω, (dS q k ω * a q c ω) ^ 2) ∧
+    ((∀ q, ∫ ω, (dS q k ω * a q c ω) ^ 2 ≤ C * ((∫ ω, dS q k ω ^ 2) * ∫ ω, a q c ω ^ 2)) →
+      ∫ ω, (Ops.contractBackB factor (fun q k' => dS q k' ω) (fun q c' => a q c' ω) k c) ^ 2
+        ≤ factor ^ 2 * (Tq * C * ∑ q, (∫ ω, dS q k ω ^ 2) * ∫ ω, a q c ω ^ 2))
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",

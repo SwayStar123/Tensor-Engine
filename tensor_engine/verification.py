@@ -5,7 +5,9 @@ so every coefficient of a derivation is charged with every claim it and the rend
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
 assumption the derivation and its rendering state (`charged`) and its unresolved issues.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
-bridges of `tools/formalization_map.py`); a claim without a credit record is not.
+bridges of `tools/formalization_map.py`), or on a derivation no read of which grew its regime's count, when Lean proves
+its reading there from the terms' moments the read states (`claims.credit.FIXED_COUNT`); a claim without a credit
+record is not.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from .checks import Passed
-from .claims.credit import BRIDGES
+from .claims.credit import BRIDGES, FIXED_COUNT
 
 CREDITED = ("rule", "executor")
 
@@ -53,8 +55,10 @@ class Verification:
     conformance: tuple[tuple[str, Outcome, str], ...] = ()     # (axis, outcome, why) on a measured model (`conformed`)
 
 
-def credited(claim: str) -> bool:
-    return BRIDGES.get(claim) in CREDITED
+def credited(claim: str, grown: frozenset[str] | None) -> bool:
+    """Whether Lean proves what the engine computes from ``claim`` where the reads rested on the regimes of the claims
+    ``grown`` (`claims.core.regimes_grown`; None: not recorded)."""
+    return BRIDGES.get(claim) in CREDITED or (claim in FIXED_COUNT and grown is not None and claim not in grown)
 
 
 def charged(d, rules: Mapping) -> tuple:
@@ -64,12 +68,14 @@ def charged(d, rules: Mapping) -> tuple:
                                 *(s for rule in rules.values() for s in rule.assumes))))
 
 
-def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verification:
-    """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too."""
+def verified(d, assumes: tuple = (), rendered: Iterable[str] = (), grown: Iterable[str] = ()) -> Verification:
+    """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too, the regimes
+    of ``grown`` among them (`claims.core.regimes_grown`)."""
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
     claims = d.claims_read | set(rendered)
-    uncredited = (*sorted(c for c in claims if not credited(c)),
+    regimes = None if d.regimes_grown is None else d.regimes_grown | set(grown)
+    uncredited = (*sorted(c for c in claims if not credited(c, regimes)),
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
     issues = tuple(str(issue) for issue in d.unresolved)
@@ -77,12 +83,12 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
     return Verification(level, uncredited, stated, issues)
 
 
-def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, Verification]]:
+def statuses(d, rules: Mapping, rendered: Iterable[str], grown: Iterable[str]) -> dict[str, dict[str, Verification]]:
     """By rule (a parameter's) and coefficient with a value, its `Verification`; ``rendered``: the claims
-    `parameterize` read."""
+    `parameterize` read, ``grown``: those of them it read at a growing count (`claims.core.regimes_grown`)."""
     from .parameterization import COEFFICIENTS     # cycle: parameterization imports this module
     from .sde import Undetermined
-    base = verified(d, charged(d, rules), rendered)
+    base = verified(d, charged(d, rules), rendered, grown)
     return {name: {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
                    for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
 

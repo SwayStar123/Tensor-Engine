@@ -264,7 +264,13 @@ LINEAR_BACKWARD_ALIGNED = Claim(
                "assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With "
                "m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale "
                "grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the "
-               "fans swapped (fan_out replaces fan_in)."),
+               "fans swapped (fan_out replaces fan_in). At a fan-out that does not grow "
+               "(`linear_backward_aligned_fixed_count`), for any a: (linearT k W g)_j^2 <= k^2 x_j^2 |a|^2 |g|^2 "
+               "(Cauchy-Schwarz, any fan-out), and the terms' moments read as attained (`sum term moments`: "
+               "(sum_i a_i g_i)^2 >= c1 sum_i (a_i g_i)^2, the products not cancelling, and m sum_i (a_i g_i)^2 >= "
+               "c2 |a|^2 |g|^2, a and g not on disjoint coordinates) give m (linearT k W g)_j^2 >= c1 c2 k^2 x_j^2 "
+               "|a|^2 |g|^2, the reading at constant m. Without them it fails at any fan-out: a orthogonal to g "
+               "gives zero."),
     terms=((("grown", F(1)), ("fan_out", F(1)), ("g", F(1)), ("factor", F(1))),),
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
@@ -275,6 +281,14 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 ∀ (N f γ υ κ : ℝ), 0 < N →
   N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
     = N ^ ({c0_grown} * (υ + γ) + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)
+""",
+    lean_fixed_count="""
+∀ (m n : ℕ) (k c₁ c₂ : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (j : Fin n),
+  (Ops.linearT k (fun i j' => a i * x j') g j) ^ 2 ≤ k ^ 2 * x j ^ 2 * ((∑ i, a i ^ 2) * ∑ i, g i ^ 2) ∧
+    (0 ≤ c₁ → c₁ * ∑ i, (a i * g i) ^ 2 ≤ (∑ i, a i * g i) ^ 2 →
+      c₂ * ((∑ i, a i ^ 2) * ∑ i, g i ^ 2) ≤ m * ∑ i, (a i * g i) ^ 2 →
+      c₁ * c₂ * (k ^ 2 * x j ^ 2 * ((∑ i, a i ^ 2) * ∑ i, g i ^ 2))
+        ≤ m * (Ops.linearT k (fun i j' => a i * x j') g j) ^ 2)
 """,
     regime=BACKWARD_ALIGNMENT,
     over="fan_out",
