@@ -1040,6 +1040,18 @@ theorem readAt_pull_of_section {mp : Map} {xDims yDims : List String} {D : Dep}
   obtain ⟨z, hz, hd⟩ := hD p xo q hR hlag y hy (agrees_feat hf he)
   exact ⟨z, hz, (p, xo), ho, hd⟩
 
+/-- The eventual pass proposes floors; once coverage is known for the
+    rerun at those floors, the recorded list entry has that same coverage. -/
+theorem pullEventually_sound_of_rerun {ins : List Input} {outSpan : Span} {yDims : List String}
+    {out : Reads} (j : Nat) (hj : j < ins.length) {dims : List String} {n : Nat} {E : Set Entry}
+    (h : let fl := floorsOf (pullEventually ins outSpan yDims out).2
+      ((pullAt true fl ins outSpan yDims out)[j]'(by rw [pullAt_length]; exact hj)).Covers dims n E) :
+    ∃ r, (pullEventually ins outSpan yDims out).1[j]? = some r ∧ r.Covers dims n E := by
+  let fl := floorsOf (pullEventually ins outSpan yDims out).2
+  have hj' : j < (pullAt true fl ins outSpan yDims out).length := by rwa [pullAt_length]
+  refine ⟨(pullAt true fl ins outSpan yDims out)[j]'hj', ?_, h⟩
+  exact List.getElem?_eq_getElem hj'
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
