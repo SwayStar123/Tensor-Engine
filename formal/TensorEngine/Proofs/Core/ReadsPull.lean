@@ -12,7 +12,10 @@ private theorem id_mapM_eq_map {α β : Type} (f : α → Id β) (xs : List α) 
 private theorem pullFlat_length (C : Cmp Id) (ins : List Input) (outSpan : Span)
     (yDims : List String) (out : Flat) :
     (pullFlat C ins outSpan yDims out).length = ins.length := by
-  simp [pullFlat, id_mapM_eq_map]
+  unfold pullFlat
+  split
+  · simp [pure]
+  · split <;> simp [pure, id_mapM_eq_map]
 
 theorem pullAt_length (ev : Bool) (fl : Floors) (ins : List Input) (outSpan : Span) (yDims : List String)
     (out : Reads) : (pullAt ev fl ins outSpan yDims out).length = ins.length := by
@@ -145,6 +148,6 @@ theorem pullEventually_sound {ins : List Input} {outSpan : Span} {yDims : List S
 theorem seedEventually_sound {least : Option CExpr} {sh : Shape} (hF : AtLeast (floorsOf (seedEventually least).2) sh.ρ)
     {dims : List String} {n : Nat} (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
     (Reads.ofFlat (seedEventually least).1).Covers dims n {e | e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1} := by
-  sorry
+  exact seedEventually_sound_of_seedAt hF hl
 
 end TensorEngine.Core.Reads

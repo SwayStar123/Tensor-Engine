@@ -300,7 +300,7 @@ def differing (a b : Flat) : Nat :=
   (((featDict a.features).map (·.1) ++ (featDict b.features).map (·.1)).eraseDups.filter fun d =>
     (a.features.any (·.1 == d)) != (b.features.any (·.1 == d)) || partsOf a.features d != partsOf b.features d).length
 
-/-- Reads nothing: proven unread, or a listed dim with no part meeting [0, 1). -/
+/-- Proven unread, or a listed feature excludes all points in [0, 1). The latter need not imply unread on untracked dims. -/
 def Flat.void (r : Flat) : Bool :=
   r.unread || r.features.any fun (_, ps) => ps.all fun (lo, hi) => !(lo < hi && lo < 1 && 0 < hi)
 
@@ -350,7 +350,8 @@ def Reads.ofFlat (f : Flat) : Reads := { f with }
 /-- `join`: two readers' reads of one tensor. -/
 def join (a b : Reads) : Reads :=
   if a.unread then b else if b.unread then a else
-  if (a.parts ++ b.parts).any (·.repeats) then .ofFlat TOP else
+  -- Outside the unread case, void prevents a uniform box witness but does not prove emptiness.
+  if (a.parts ++ b.parts).any (fun f => f.repeats || (f.void && !f.unread)) then .ofFlat TOP else
   let blocks := (b.parts.filter (!·.void)).foldl (fun bs block => absorb (bs.length + 1) bs block)
     (a.parts.filter (!·.void))
   match blocks with

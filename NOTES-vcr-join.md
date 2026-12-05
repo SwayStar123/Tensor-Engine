@@ -78,3 +78,23 @@ stub. In an isolated rebuild with the Count worker's monotonicity proof
 including the exact public eventual declaration, report only `propext`,
 `Classical.choice`, and `Quot.sound`. `combine_sound` has those axioms on the
 branch itself.
+
+## After integration at `8a936b727`
+
+The new `void` filter removes a real read when a listed feature is not in
+`dims`. Take `dims = []`, `n = 1`, `a = b = ofFlat { TOP with may := some [0],
+features := [("x", [(1, 2)])] }`, and `Ea = Eb = {(0, fun _ => 1)}`.
+Each input covers its singleton: position 0 is possible and the point satisfies
+the listed interval. The `[0,1)` bound applies only to tracked dims, and there
+are none. Neither flat is unread or repeats a key, but both are void by the
+new test; the join drops both and returns `NONE`.
+
+**Core fix:** return `ofFlat TOP` when a part is void but not proven unread.
+That test cannot certify an empty read for arbitrary `dims`, but it can detect
+a block for which the join cannot construct a box point uniformly. The existing
+void filter now removes only genuinely unread flats on the non-fallback path.
+
+Lean checked this counterexample without `sorryAx`. With the fix, `join_sound`
+is proved for the unchanged statement, including the block-cap fallback.
+On the integrated Count proofs, the join, combine, and both seed proofs
+depend only on `propext`, `Classical.choice`, and `Quot.sound`.
