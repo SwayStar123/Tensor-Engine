@@ -4001,9 +4001,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for name, stated in readings.items():
         by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
-    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None})
-    for name, stated in _premises_by_rule(d, structure).items():     # the premises its rule's rows rest on
-        by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     facts = measurable.analyse(graph)
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
@@ -4642,6 +4639,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
+        structure = _init_structure(graph, {name for name, s in derivation.scales.items() if s.sigma is None})
+        for name, stated in _premises_by_rule(derivation, structure).items():     # the premises its rule's rows rest on
+            derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + stated))
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",

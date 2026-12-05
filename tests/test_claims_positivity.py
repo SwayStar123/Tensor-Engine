@@ -49,7 +49,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import AVERAGED, Tensor, total_size
-from tensor_engine.solve import Infeasible, resolve_assumptions
+from tensor_engine.solve import Infeasible, derive, resolve_assumptions
 from tensor_engine.primitives.base import entry_ceiling, entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -1102,15 +1102,22 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
 
 
-def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation():
+ZERO_BRANCHES = {"W_a": "zero", "W_b": "zero"}
+ENTRY_POINTS = {"derive_for": lambda g, init: derive_for(g, ADAM, init=init),
+                "derive": lambda g, init: derive(g, init=init)}
+
+
+@pytest.mark.parametrize("entry", ENTRY_POINTS)
+def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation(entry):
     """Two zero-init branches summed: the sum's change charges `NONCANCELLING_CHANGE_TERMS`, and the readout W_out's
-    gradient (its eps sized from it) reads that change, so its rule carries the premise as the branches' do."""
+    gradient (its eps sized from it) reads that change, so its rule carries the premise as the branches' do, through
+    either entry point."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
     g.loss(g.linear(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), g.dim("classes"), "W_out"),
            CROSS_ENTROPY)
-    found = parameterize(derive_for(g, ADAM, init={"W_a": "zero", "W_b": "zero"}), ADAM)
+    found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
     for name in ("W_a", "W_b", "W_out"):
         assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
 
@@ -1169,14 +1176,15 @@ def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
     assert checked, "no gradient-sized parameter with an own reading upstream of a stepped rule"
 
 
-def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():
+@pytest.mark.parametrize("entry", ENTRY_POINTS)
+def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation(entry):
     """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
     premise its change charges."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
     g.loss(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), CROSS_ENTROPY)
-    found = parameterize(derive_for(g, ADAM, init={"W_a": "zero", "W_b": "zero"}), ADAM)
+    found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
     for name in ("W_a", "W_b"):
         assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
 

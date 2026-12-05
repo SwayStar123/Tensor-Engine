@@ -394,6 +394,10 @@ def _sliced(index: slice, out: Reads, extent) -> Reads:
     them (a clamp at an exact extent, a stride from the end over an extent below it), else some or unknown."""
     if index in (slice(None), slice(0, None)):
         return out
+    start = index.start
+    if out.must is None and isinstance(start, int) and start > 0 and index.stop is None and index.step in (None, 1):
+        # every position from start on but the output's missing ones there (`_lagged`'s convention, some still read)
+        return replace(out, missing=frozenset(range(start)) | {k + start for k in out.missing})
     picked = selected_positions(index)
     if not out.exact or picked is None:
         return SOME if out.some else TOP

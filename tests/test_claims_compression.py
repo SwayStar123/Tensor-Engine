@@ -188,7 +188,7 @@ def test_the_pools_spread_derivative_centres_on_its_live_slots():
 def _pool_graph(block: dict, overlap: bool, seq=Mono(), compressed: bool = False, read=None):
     """h -> W_v (values), W_z (logits) pooled over ``block`` (``overlap``: the output halves its channels), read out by
     W_out, over a sequence growing as ``seq``; ``compressed``: h first pooled over blocks growing with the sequence;
-    ``read``: the one output position the loss reads (None: every one)."""
+    ``read``: the output positions the loss reads (an index or slice; None: every one)."""
     g = Graph(seq=seq)
     d = g.dim("d", width=1)
     h = g.linear(g.input("h", g.dim("vocab")), d, "W_h")
@@ -206,6 +206,8 @@ SLOT_CASES = {"block 4": ({"base_size": 4}, False, Mono(), False, None, True),
               "overlap, growing sequence": ({"base_size": 1}, True, Mono.of(seq=1), False, None, True),
               "overlap, last output read": ({"base_size": 1}, True, Mono.of(seq=1), False, -1, True),
               "overlap, first output read": ({"base_size": 1}, True, Mono.of(seq=1), False, 0, False),
+              "overlap, outputs past the first read": ({"base_size": 1}, True, Mono.of(seq=1), False, slice(1, None),
+                                                       True),
               "overlap, fixed sequence": ({"base_size": 1}, True, Mono(), False, None, False),
               "overlap, fixed output count": ({"base_size": 1}, True, Mono.of(seq=1), True, None, False),
               "one slot": ({"base_size": 1}, False, Mono(), False, None, False),
@@ -240,10 +242,10 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
 def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
     """The control for the withheld overlap cases: r = 1 with overlap, the shipped pool's first output pools one live
     slot (its previous half is padding), so a loss reading it alone gives the logits no gradient (J = 0); reading the
-    last output (two live slots) gives them one."""
+    last output, or every output past the first (two live slots each), gives them one."""
     from tensor_engine.primitives.pool import pool
     values = torch.randn(1, positions, 2, dtype=DT, generator=torch.Generator().manual_seed(0))
-    for read, live in ((0, False), (-1, positions > 1)):
+    for read, live in ((0, False), (-1, positions > 1), (slice(1, None), positions > 1)):
         logits = torch.zeros(1, positions, 2, dtype=DT, requires_grad=True)
         pool(values, logits, 1, overlap=True)[:, read].sum().backward()
         assert bool(logits.grad.abs().max() > 1e-6) is live, read
@@ -251,9 +253,8 @@ def test_an_overlapped_pools_first_output_has_one_live_slot(positions):
 
 @pytest.mark.parametrize("case", SLOT_CASES)
 def test_the_pools_spread_premises_are_exported_on_the_rules_reading_its_rows(case):
-    """The weight bound (`SPREAD_POOLING`) and the pool's other premise (`PRODUCT_CHANGE_MOMENTS`) are in
-    `Rule.assumes` of every stepped rule reading the pool's rows, W_out's included; the derivative premise, charged over several live slots (or by the first pool of a compressed graph), in
-    each, W_out's through its training-scale gradient reading the pooled change."""
+    """`SPREAD_POOLING` and `PRODUCT_CHANGE_MOMENTS` are on every rule reading the pool's rows; the derivative premise
+    too where charged (several live slots, or a compressed graph's first pool)."""
     from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE
     block, overlap, seq, compressed, read, several = SLOT_CASES[case]
     found = parameterize(derive_for(_pool_graph(block, overlap, seq, compressed, read)[0], ADAM), ADAM)

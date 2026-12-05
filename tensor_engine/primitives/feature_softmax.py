@@ -72,7 +72,8 @@ class FeatureSoftmax(Primitive):
         return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
-        # fixed N: its factor is a constant, so only `coupled_examples` remains
+        # a grouped softmax: its groups a fixed table's, of no growing count (no spread or rate premise); it states
+        # `BATCH_COUPLED_STATISTICS` only where an attribute reduces over the batch (`coupled_examples`)
         if "groups" in op.attrs:
             return coupled_examples(op)
         joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
