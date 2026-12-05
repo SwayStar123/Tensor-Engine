@@ -12,7 +12,8 @@
    - registers are the first `r` moments (`Spec.setScalars`); those below `D` sit on input slots and are discarded;
    - maps are jointly PL in (moments, row): parameter-controlled maps such as `z / θ` are excluded;
    - tests are jointly PL in (moments, class row), not polynomially bounded; the terminal read `b = T` is omitted;
-   - the limit is P71's frozen one; TP2's `N(μᶜ, Σᶜ)` is `cdc_bplike_plus_master_as` at `E.setScalars c₀`.
+   - the limit is P71's frozen one: TP2's `N(μᶜ, Σᶜ)` under BP-like and TP3's Z recursion at `E.setScalars c₀` via
+     `feedbackPL_setScalars`, `cdc_bplike_plus_master_as` and `class_zdot_identification`.
    Proof: `(E.setScalars θ).encoded` is `E.encoded` with registers masked below `D`; apply
    `classAverage_random_scalars` and `moment_random_scalars` to `E.encoded` and read back through `average_sample`. -/
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimAS
@@ -39,6 +40,7 @@ def setScalars (c : Fin r → ℝ) : ClassSeeds (S.setScalars c) D T := { E with
 /-- Registers on input slots read as the slots' zero moments. -/
 def inputMask (_E : ClassSeeds S D T) (c : Fin r → ℝ) : Fin r → ℝ := fun b => if (b : ℕ) < D then 0 else c b
 
+/-- Registers of the user program are the encoded program's registers masked below `D`. -/
 theorem encoded_setScalars (c : Fin r → ℝ) :
     (E.setScalars c).encoded = E.encoded.setScalars (E.inputMask c) := by
   have hψ : (E.setScalars c).encoded.ψ = (E.encoded.setScalars (E.inputMask c)).ψ := by
@@ -46,6 +48,28 @@ theorem encoded_setScalars (c : Fin r → ℝ) :
     simp only [encoded, body, setScalars, Spec.setScalars, inputMask]
     split_ifs <;> rfl
   exact congrArg (fun ψ => { E.encoded with ψ := ψ }) hψ
+
+omit [DecidableEq C] in
+/-- The same holds before encoding. -/
+theorem body_setScalars (c : Fin r → ℝ) : (E.setScalars c).body = E.body.setScalars (E.inputMask c) := by
+  have hψ : (E.setScalars c).body.ψ = (E.body.setScalars (E.inputMask c)).ψ := by
+    funext k μ u
+    simp only [body, Spec.setScalars, inputMask]
+    split_ifs <;> rfl
+  exact congrArg (fun ψ => { E.body with ψ := ψ }) hψ
+
+omit [DecidableEq C] in
+/-- Registers keep the joint PL constants and the final read's regularity, so `cdc_plus_initial_master_as`,
+    `cdc_bplike_plus_master_as` and `class_zdot_identification` apply at `E.setScalars c₀`. -/
+theorem feedbackPL_setScalars {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)
+    (c : Fin r → ℝ) : FeedbackPLProgram (E.setScalars c).body T L p ∧ (E.setScalars c).body.MomentPL T := by
+  rw [E.body_setScalars c]
+  refine ⟨P.setScalars _, ?_⟩
+  by_cases h : T < r
+  · refine ⟨1, 0, fun v w => ?_⟩
+    simp only [Spec.setScalars, dite_eq_left h, sub_self, abs_zero]
+    positivity
+  · simpa only [Spec.MomentPL, Spec.setScalars, dite_eq_right h] using hT
 
 /-- Input slots do not read moments, so the sampled inputs do not depend on the registers. -/
 theorem sample_setScalars (c : Fin r → ℝ) (N : C → ℕ) (W : WIdx S N → ℝ) :
@@ -105,8 +129,8 @@ theorem random_scalars_as (P : FeedbackPLProgram E.body T L p) (hρ : ∀ c, 0 <
   obtain ⟨L', p', PE⟩ := E.encoded_feedback_pl P
   have hmask : Continuous E.inputMask := continuous_pi fun b : Fin r => by
     by_cases hb : (b : ℕ) < D
-    · simpa only [inputMask, if_pos hb] using continuous_const
-    · simpa only [inputMask, if_neg hb] using continuous_apply b
+    · simpa only [inputMask, hb, ite_true] using continuous_const
+    · simpa only [inputMask, hb, ite_false] using continuous_apply b
   have hθm : ∀ᵐ ω ∂Pr, Tendsto (fun m => E.inputMask (θ m ω)) atTop (𝓝 (E.inputMask c₀)) :=
     hθ.mono fun ω h => (hmask.tendsto c₀).comp h
   have hE₀ := E.encoded_setScalars c₀

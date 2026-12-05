@@ -27,5 +27,6 @@ namespace TensorEngine
 #print axioms VardimReal.FeedbackPLProgram.freeze
 #print axioms VardimReal.frozenGap_cvp_pl
 #print axioms VardimReal.VarDimWitness.random_scalars
+#print axioms VardimReal.ClassSeeds.feedbackPL_setScalars
 
 end TensorEngine

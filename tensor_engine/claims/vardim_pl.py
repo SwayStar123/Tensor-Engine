@@ -411,22 +411,23 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
         "per class, possibly singular, as in cdc_plus_initial_master_as. Initial scalars: E.setScalars c reads the "
         "registers c as the first r moments (VardimReal.Spec.setScalars), so register b is readable from instruction "
         "b + 1 on; registers b < D sit on input slots and are discarded. Program: jointly pseudo-Lipschitz feedback "
-        "(VardimReal.FeedbackPLProgram on E.body), so TP2's parameter-controlled phi (e.g. z / theta) is excluded; no "
-        "rank or BP-like hypothesis. Widths n_c(m)/m -> rho_c > 0. For any coupling W_m of the full Gaussian seed, "
-        "whose image E.sample is the initial vectors and matrices with law E.sampleLaw, and registers theta_m -> c0 "
-        "almost surely, where theta may depend on the draws and needs no measurability: a.s., for every class and "
-        "jointly PL test of (moments, class row), the class average under E.setScalars (theta_m) converges to the "
-        "frozen limit of E.setScalars c0 (the limit of cdc_plus_initial_master_as there, TP2's N(mu^c, Sigma^c) "
-        "under BP-like by cdc_bplike_plus_master_as), every moment b < T converges to its alpha, and tests jointly "
-        "PL in a.s. convergent external parameters converge too. Differences: proportional schedules only; "
-        "couplings of the seed W rather than of the sampled inputs; PL tests rather than polynomially bounded ones; "
-        "the terminal read b = T is not included. Proof: (E.setScalars c).encoded is E.encoded with the registers "
-        "masked below D and input slots read no moments, so classAverage_random_scalars and moment_random_scalars "
-        "(clipping at K costs D/K in L1 uniformly over registers; P68 (27) on a grid of the register ball, the "
-        "clipped programs' register-Lipschitz bounds and Borel-Cantelli) apply to E.encoded and read back through "
-        "average_sample. Witness (VardimReal.VarDimWitness.random_scalars): the two-class seeds with a mean-1 input, "
-        "r = 3, register 2 read by instruction 3, under the independent coupling with registers moved on an "
-        "arbitrary set of draws."),
+        "(VardimReal.FeedbackPLProgram on E.body), so TP2's parameter-controlled phi (e.g. z / theta) is excluded; "
+        "no rank or BP-like hypothesis. Widths n_c(m)/m -> rho_c > 0. For any coupling W_m of the full Gaussian "
+        "seed, whose image E.sample is the initial vectors and matrices with law E.sampleLaw, and registers theta_m "
+        "-> c0 almost surely, where theta may depend on the draws and needs no measurability: a.s., for every class "
+        "and jointly PL test of (moments, class row), the class average under E.setScalars (theta_m) converges to "
+        "the frozen limit of E.setScalars c0, every moment b < T converges to its alpha, and tests jointly PL in "
+        "a.s. convergent external parameters converge too. Differences: proportional schedules only; couplings of "
+        "the seed W rather than of the sampled inputs; PL tests rather than polynomially bounded ones; the terminal "
+        "read b = T is not included. ClassSeeds.feedbackPL_setScalars carries the hypotheses to E.setScalars c0, so "
+        "cdc_plus_initial_master_as, cdc_bplike_plus_master_as (TP2's N(mu^c, Sigma^c) under BP-like) and "
+        "class_zdot_identification (TP3's Z recursion) identify the limit there. Proof: (E.setScalars c).encoded is "
+        "E.encoded with the registers masked below D and input slots read no moments, so classAverage_random_scalars "
+        "and moment_random_scalars (clipping at K costs D/K in L1 uniformly over registers; P68 (27) on a grid of "
+        "the register ball, the clipped programs' register-Lipschitz bounds and Borel-Cantelli) apply to E.encoded "
+        "and read back through average_sample. Witness (VardimReal.VarDimWitness.random_scalars): the two-class "
+        "seeds with a mean-1 input, r = 3, register 2 read by instruction 3, under the independent coupling with "
+        "registers moved on an arbitrary set of draws."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T r : ℕ} (E : VardimReal.ClassSeeds S D T)
@@ -456,6 +457,7 @@ CLAIMS = (NETSOR_MASTER_VARDIM_REAL_PL, VARDIM_PL_LAW_STABILITY, TRUNCATION_L1, 
           EXECUTED_FROZEN_GAP, VARDIM_INITIAL_SCALARS_AS)
 EXTRA_THEOREMS = ("VardimReal.rowGap_sq_le", "VardimReal.avg_transfer_sq_le", "VardimReal.FeedbackPLProgram.freeze_pl",
                   "VardimReal.FeedbackPLProgram.freeze", "VardimReal.frozenGap_cvp_pl",
-                  "VardimReal.VarDimWitness.random_scalars")
+                  "VardimReal.VarDimWitness.random_scalars",
+                  "VardimReal.ClassSeeds.feedbackPL_setScalars")
 
 __all__ = claim_exports(globals())
