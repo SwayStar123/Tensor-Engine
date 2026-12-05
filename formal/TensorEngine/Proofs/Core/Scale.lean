@@ -1,6 +1,7 @@
 /- Soundness of the verified core's scales (`TensorEngine/Core/Scale.lean`): the value of a scale on a ray of growth
    rates (`sval`), and what `le`, `max` and `add` compute about it. `le` is exact both ways: `true` means at most on
    every nonnegative ray, `false` exhibits one where it fails. -/
+import Mathlib.Data.Rat.BigOperators
 import TensorEngine.Core.Scale
 import TensorEngine.Proofs.RuleCheck.Exp
 
@@ -25,54 +26,410 @@ noncomputable def sval : Scale → ℝ
 variable {A r}
 
 theorem gval_le {g : List Exp} {m : Exp} (hm : m ∈ g) : gval A r g ≤ val A r m := by
-  sorry
+  induction g with
+  | nil => simp at hm
+  | cons n g ih =>
+    cases g with
+    | nil =>
+      simp only [List.mem_singleton] at hm
+      subst m
+      exact le_rfl
+    | cons k g =>
+      rw [gval]
+      rcases List.mem_cons.mp hm with rfl | hm
+      · exact min_le_left _ _
+      · exact (min_le_right _ _).trans (ih hm)
 
 theorem exists_gval_eq {g : List Exp} (hg : g ≠ []) : ∃ m ∈ g, gval A r g = val A r m := by
-  sorry
+  induction g with
+  | nil => exact (hg rfl).elim
+  | cons n g ih =>
+    cases g with
+    | nil => exact ⟨n, by simp, rfl⟩
+    | cons k g =>
+      rw [gval]
+      rcases le_total (val A r n) (gval A r (k :: g)) with h | h
+      · exact ⟨n, by simp, min_eq_left h⟩
+      · obtain ⟨m, hm, he⟩ := ih (by simp)
+        exact ⟨m, List.mem_cons_of_mem _ hm, (min_eq_right h).trans he⟩
 
 theorem le_sval {s : Scale} {g : List Exp} (hg : g ∈ s) : gval A r g ≤ sval A r s := by
-  sorry
+  induction s with
+  | nil => simp at hg
+  | cons h s ih =>
+    cases s with
+    | nil =>
+      simp only [List.mem_singleton] at hg
+      subst g
+      exact le_rfl
+    | cons k s =>
+      rw [sval]
+      rcases List.mem_cons.mp hg with rfl | hg
+      · exact le_max_left _ _
+      · exact (ih hg).trans (le_max_right _ _)
 
 theorem exists_sval_eq {s : Scale} (hs : s ≠ []) : ∃ g ∈ s, sval A r s = gval A r g := by
-  sorry
+  induction s with
+  | nil => exact (hs rfl).elim
+  | cons h s ih =>
+    cases s with
+    | nil => exact ⟨h, by simp, rfl⟩
+    | cons k s =>
+      rw [sval]
+      rcases le_total (sval A r (k :: s)) (gval A r h) with hle | hle
+      · exact ⟨h, by simp, max_eq_left hle⟩
+      · obtain ⟨g, hg, he⟩ := ih (by simp)
+        exact ⟨g, List.mem_cons_of_mem _ hg, (max_eq_right hle).trans he⟩
+
+private theorem get_of_all {e : Exp} {P : Rat → Prop} (h0 : P 0)
+    (h : ∀ p ∈ e, P p.2) (a : String) : P (e.get a) := by
+  induction e with
+  | nil => exact h0
+  | cons p e ih =>
+    rw [get_cons]
+    split
+    · exact h p (by simp)
+    · exact ih (fun q hq => h q (List.mem_cons_of_mem _ hq))
+
+private theorem val_fold_combo (terms : List (Exp × Rat)) (acc : Exp) :
+    val A r (terms.foldl (fun acc (row, k) => Exp.add acc (Exp.smul k row)) acc) =
+      val A r acc + (terms.map fun (row, k) => (k : ℝ) * val A r row).sum := by
+  induction terms generalizing acc with
+  | nil => simp
+  | cons t terms ih =>
+    rcases t with ⟨row, k⟩
+    simp [ih, add_assoc]
+
+private theorem weighted_rows_pos {rows : List Exp} {y : List Rat}
+    (hlen : y.length = rows.length) (hnn : ∀ k ∈ y, 0 ≤ k)
+    (hpos : ∃ k ∈ y, 0 < k) (hrows : ∀ row ∈ rows, 0 < val A r row) :
+    0 < ((rows.zip y).map fun (row, k) => (k : ℝ) * val A r row).sum := by
+  induction rows generalizing y with
+  | nil =>
+    have : y = [] := by simpa using hlen
+    subst y
+    simp at hpos
+  | cons row rows ih =>
+    cases y with
+    | nil => simp at hlen
+    | cons k y =>
+      have hlen' : y.length = rows.length := by simpa using hlen
+      have hk : (0 : ℝ) ≤ k := by exact_mod_cast hnn k (by simp)
+      have hrow := hrows row (by simp)
+      have htail : ∀ row ∈ rows, 0 < val A r row :=
+        fun row hm => hrows row (List.mem_cons_of_mem _ hm)
+      simp only [List.zip_cons_cons, List.map_cons, List.sum_cons]
+      obtain ⟨j, hj, hj'⟩ := hpos
+      rcases List.mem_cons.mp hj with rfl | hj
+      · apply add_pos_of_pos_of_nonneg (mul_pos (by exact_mod_cast hj') hrow)
+        apply List.sum_nonneg
+        intro v hv
+        obtain ⟨⟨m, j⟩, hmem, rfl⟩ := List.mem_map.mp hv
+        obtain ⟨hm, hj⟩ := List.of_mem_zip hmem
+        exact mul_nonneg (by exact_mod_cast hnn j (List.mem_cons_of_mem _ hj)) (htail m hm).le
+      · exact add_pos_of_nonneg_of_pos (mul_nonneg hk hrow.le)
+          (ih hlen' (fun j hm => hnn j (List.mem_cons_of_mem _ hm)) ⟨j, hj, hj'⟩ htail)
 
 /-- A certificate refutes every nonnegative ray positive on all rows. -/
 theorem certifies_sound {rows : List Exp} {y : List Rat} (h : certifies rows y = true) (hr : ∀ a, 0 ≤ r a) :
     ¬ ∀ row ∈ rows, 0 < val A r row := by
-  sorry
+  simp only [certifies, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+    List.any_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hlen, hnn⟩, hpos⟩, hcombo⟩ := h
+  intro hrows
+  have hval : val A r (combo rows y) ≤ 0 := by
+    unfold val
+    refine Finset.sum_nonpos fun a _ => mul_nonpos_of_nonpos_of_nonneg ?_ (hr a)
+    exact_mod_cast get_of_all (P := fun k => k ≤ 0) le_rfl hcombo a
+  have hp := weighted_rows_pos (A := A) (r := r) hlen hnn hpos hrows
+  rw [combo, val_fold_combo, val_one, zero_add] at hval
+  exact (not_lt_of_ge hval) hp
+
+private theorem firstSome_none {α : Type} {k : α → Except String (Option Ray)}
+    {xs : List α} (h : firstSome k xs = .ok none) : ∀ a ∈ xs, k a = .ok none := by
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    rw [firstSome] at h
+    cases ha : k a with
+    | error err => simp [ha] at h
+    | ok o =>
+      cases o with
+      | some w => simp [ha] at h
+      | none =>
+        rw [ha] at h
+        intro x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact ha
+        · exact ih h x hx
 
 /-- `search` answering no ray refutes every nonnegative ray positive on `rows` where `min F` exceeds each group's min
     (through a monomial of the group below every monomial of `F`). -/
 theorem search_none {F : List Exp} {Hs : List (List Exp)} {rows : List Exp}
     (h : search F Hs rows = .ok none) (hr : ∀ a, 0 ≤ r a) :
     ¬ ((∀ row ∈ rows, 0 < val A r row) ∧ ∀ H ∈ Hs, ∃ h ∈ H, ∀ m ∈ F, val A r h < val A r m) := by
-  sorry
+  induction Hs generalizing rows with
+  | nil =>
+    rw [search] at h
+    cases hp : propose rows with
+    | none => simp [hp] at h
+    | some ans =>
+      cases ans with
+      | ray w => simp [hp] at h
+      | cert y =>
+        by_cases hc : certifies rows y = true
+        · exact fun hv => certifies_sound hc hr hv.1
+        · simp [hp, hc] at h
+  | cons H Hs ih =>
+    rw [search] at h
+    let pruned := match propose rows with
+      | some (.cert y) => certifies rows y
+      | _ => false
+    change (if pruned then (Except.ok none : Except String (Option Ray)) else _) = .ok none at h
+    by_cases hpruned : pruned = true
+    · unfold pruned at hpruned
+      cases hp : propose rows with
+      | none => simp [hp] at hpruned
+      | some ans =>
+        cases ans with
+        | ray w => simp [hp] at hpruned
+        | cert y =>
+          have hc : certifies rows y = true := by simpa [hp] using hpruned
+          exact fun hv => certifies_sound hc hr hv.1
+    · rw [ite_eq_right hpruned] at h
+      intro ⟨hrows, hgroups⟩
+      obtain ⟨a, ha, hbelow⟩ := hgroups H (by simp)
+      have hkeep : a ∈ H.filter (fun h => !F.any (Exp.le · h)) := by
+        refine List.mem_filter.mpr ⟨ha, ?_⟩
+        simp only [Bool.not_eq_true', Bool.eq_false_iff]
+        intro hany
+        obtain ⟨m, hm, hle⟩ := List.any_eq_true.mp hany
+        exact (not_le_of_gt (hbelow m hm)) (val_mono A r hr ((Exp.le_true_iff m a).mp hle))
+      apply ih (firstSome_none h a hkeep)
+      refine ⟨?_, fun G hG => hgroups G (List.mem_cons_of_mem _ hG)⟩
+      intro row hrow
+      rcases List.mem_append.mp hrow with hrow | hrow
+      · exact hrows row hrow
+      · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hrow
+        rw [val_sub]
+        exact sub_pos.mpr (hbelow m hm)
+
+private theorem violation_wf {f g : Scale} {o : Option Ray} (h : violation f g = .ok o) :
+    f.wf = true ∧ g.wf = true := by
+  cases hf : f.wf <;> cases hg : g.wf <;>
+    simp_all [violation, Bind.bind, Except.bind]
+
+private theorem wf_iff {s : Scale} : s.wf = true ↔ s ≠ [] ∧ ∀ g ∈ s, g ≠ [] := by
+  simp [wf, List.all_eq_true, List.isEmpty_eq_false_iff]
+
+private theorem violation_none {f g : Scale} (h : violation f g = .ok none) :
+    firstSome (fun F => search F g []) f = .ok none := by
+  obtain ⟨hf, hg⟩ := violation_wf h
+  simp only [violation, hf, hg, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+  cases hs : firstSome (fun F => search F g []) f with
+  | error err => simp [hs, Bind.bind, Except.bind] at h
+  | ok o =>
+    cases o with
+    | none => rfl
+    | some w =>
+      simp only [hs, Bind.bind, Except.bind] at h
+      split at h <;> cases h
+
+private theorem violation_some {f g : Scale} {w : Ray} (h : violation f g = .ok (some w)) :
+    w.all (0 ≤ ·.2) = true ∧ atOn (Exp.sortAxes (f.axes ++ g.axes)) w g <
+      atOn (Exp.sortAxes (f.axes ++ g.axes)) w f := by
+  obtain ⟨hf, hg⟩ := violation_wf h
+  simp only [violation, hf, hg, Bool.and_self, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+  cases hs : firstSome (fun F => search F g []) f with
+  | error err => simp [hs, Bind.bind, Except.bind] at h
+  | ok o =>
+    cases o with
+    | none => simp [hs, Bind.bind, Except.bind, Pure.pure, Except.pure] at h
+    | some v =>
+      simp only [hs, Bind.bind, Except.bind] at h
+      split at h
+      · rename_i hcheck
+        cases h
+        simpa using hcheck
+      · cases h
+
+private theorem le_answer {f g : Scale} {b : Bool} (h : le f g = .ok b) :
+    ∃ o, violation f g = .ok o ∧ o.isNone = b := by
+  unfold le at h
+  cases hv : violation f g with
+  | error err => simp [hv, Except.map] at h
+  | ok o => exact ⟨o, rfl, Except.ok.inj (by simpa only [hv, Except.map] using h)⟩
 
 /-- `le f g = true`: `f ≤ g` on every nonnegative ray, over any axes. -/
 theorem le_true {f g : Scale} (h : le f g = .ok true) (hr : ∀ a, 0 ≤ r a) : sval A r f ≤ sval A r g := by
-  sorry
+  obtain ⟨o, ho, hb⟩ := le_answer h
+  cases o with
+  | some w => cases hb
+  | none =>
+    obtain ⟨hf, hg⟩ := violation_wf ho
+    by_contra! hlt
+    obtain ⟨F, hF, he⟩ := exists_sval_eq (A := A) (r := r) (wf_iff.mp hf).1
+    have hs := firstSome_none (violation_none ho) F hF
+    apply search_none hs hr
+    refine ⟨by simp, ?_⟩
+    intro H hH
+    obtain ⟨m, hm, hmval⟩ := exists_gval_eq (A := A) (r := r) ((wf_iff.mp hg).2 H hH)
+    refine ⟨m, hm, fun n hn => ?_⟩
+    rw [← hmval]
+    exact (le_sval hH).trans_lt (hlt.trans_le (he.le.trans (gval_le hn)))
+
+private theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
+    ∀ l : List α, l.eraseDups.Nodup
+  | [] => by simp
+  | a :: l => by
+    rw [List.eraseDups_cons, List.nodup_cons]
+    refine ⟨by simp [List.mem_eraseDups], nodup_eraseDups _⟩
+termination_by l => l.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
+
+private theorem nodup_sortAxes (L : List String) : (Exp.sortAxes L).Nodup :=
+  (perm_isort L.eraseDups).nodup_iff.mpr (nodup_eraseDups L)
+
+private theorem cast_dotOn {L : List String} {w : Ray} {m : Exp}
+    (hn : L.Nodup) (hA : ∀ a ∈ L, a ∈ A) (hm : ∀ a ∈ m.axes, a ∈ L) :
+    (dotOn L w m : ℝ) = val A (fun a => (w.get a : ℝ)) m := by
+  rw [dotOn, val, ← List.sum_toFinset _ hn]
+  simp only [Rat.cast_sum, Rat.cast_mul]
+  refine Finset.sum_subset (fun a ha => hA a (List.mem_toFinset.mp ha)) ?_
+  intro a _ ha
+  have haz : m.get a = 0 := get_eq_zero_of_not_mem _ _ fun h => ha (List.mem_toFinset.mpr (hm a h))
+  simp [haz]
+
+private theorem cast_minOn {L : List String} {w : Ray} {g : List Exp}
+    (hd : ∀ m ∈ g, (dotOn L w m : ℝ) = val A (fun a => (w.get a : ℝ)) m) :
+    (minOn L w g : ℝ) = gval A (fun a => (w.get a : ℝ)) g := by
+  induction g with
+  | nil => simp [minOn, gval]
+  | cons m g ih =>
+    cases g with
+    | nil => exact hd m (by simp)
+    | cons n g =>
+      rw [minOn, gval, Rat.cast_min, hd m (by simp)]
+      rw [ih (fun k hk => hd k (List.mem_cons_of_mem _ hk))]
+
+private theorem cast_atOn {L : List String} {w : Ray} {s : Scale}
+    (hd : ∀ g ∈ s, ∀ m ∈ g, (dotOn L w m : ℝ) = val A (fun a => (w.get a : ℝ)) m) :
+    (atOn L w s : ℝ) = sval A (fun a => (w.get a : ℝ)) s := by
+  induction s with
+  | nil => simp [atOn, sval]
+  | cons g s ih =>
+    cases s with
+    | nil => exact cast_minOn (hd g (by simp))
+    | cons h s =>
+      rw [atOn, sval, Rat.cast_max, cast_minOn (hd g (by simp))]
+      rw [ih (fun k hk => hd k (List.mem_cons_of_mem _ hk))]
+
+private theorem mem_axes_of_mem {s : Scale} {g : List Exp} {m : Exp}
+    (hg : g ∈ s) (hm : m ∈ g) {a : String} (ha : a ∈ m.axes) : a ∈ s.axes := by
+  exact (mem_sortAxes _ _).mpr (List.mem_flatMap.mpr ⟨g, hg, List.mem_flatMap.mpr ⟨m, hm, ha⟩⟩)
 
 /-- `le f g = false`: a nonnegative ray, rational, on which `f > g`, over any axes containing theirs. -/
 theorem le_false {f g : Scale} (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
     ∃ w : Ray, (∀ a, 0 ≤ (w.get a : ℝ)) ∧ sval A (fun a => (w.get a : ℝ)) g < sval A (fun a => (w.get a : ℝ)) f := by
-  sorry
+  obtain ⟨o, ho, hb⟩ := le_answer h
+  cases o with
+  | none => cases hb
+  | some w =>
+    obtain ⟨hw, hlt⟩ := violation_some ho
+    simp only [List.all_eq_true, decide_eq_true_eq] at hw
+    refine ⟨w, ?_, ?_⟩
+    · intro a
+      exact_mod_cast get_of_all (P := fun k => 0 ≤ k) le_rfl hw a
+    let L := Exp.sortAxes (f.axes ++ g.axes)
+    have hd {s : Scale} (hs : ∀ a ∈ s.axes, a ∈ f.axes ++ g.axes) :
+        (atOn L w s : ℝ) = sval A (fun a => (w.get a : ℝ)) s := by
+      apply cast_atOn
+      intro G hG m hm
+      apply cast_dotOn (nodup_sortAxes _)
+      · exact fun a ha => hA a ((mem_sortAxes _ _).mp ha)
+      · exact fun a ha => (mem_sortAxes _ _).mpr (hs a (mem_axes_of_mem hG hm ha))
+    rw [← hd (fun _ ha => List.mem_append_right _ ha), ← hd (fun _ ha => List.mem_append_left _ ha)]
+    exact_mod_cast hlt
 
 /-- `le` answers on every well-formed pair unless its search fails (it never answers on others). -/
 theorem le_wf {f g : Scale} {b : Bool} (h : le f g = .ok b) : f.wf = true ∧ g.wf = true := by
-  sorry
+  obtain ⟨o, ho, _⟩ := le_answer h
+  exact violation_wf ho
 
 theorem sval_max {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) :
     sval A r (max f g) = Max.max (sval A r f) (sval A r g) := by
-  sorry
+  obtain ⟨F, hF, hfval⟩ := exists_sval_eq (A := A) (r := r) (wf_iff.mp hf).1
+  obtain ⟨G, hG, hgval⟩ := exists_sval_eq (A := A) (r := r) (wf_iff.mp hg).1
+  have hF' : F ∈ max f g := List.mem_append_left _ hF
+  have hG' : G ∈ max f g := List.mem_append_right _ hG
+  apply le_antisymm
+  · obtain ⟨H, hH, he⟩ := exists_sval_eq (A := A) (r := r)
+      (List.ne_nil_of_mem hF')
+    rw [he]
+    rcases List.mem_append.mp hH with hH | hH
+    · exact (le_sval hH).trans (le_max_left _ _)
+    · exact (le_sval hH).trans (le_max_right _ _)
+  · exact max_le (hfval.trans_le (le_sval hF')) (hgval.trans_le (le_sval hG'))
+
+private theorem mem_add_iff {f g : Scale} {K : List Exp} :
+    K ∈ add f g ↔ ∃ F ∈ f, ∃ H ∈ g, F.flatMap (fun m => H.map (Exp.add m)) = K := by
+  simp only [add, List.mem_flatMap, List.mem_map]
+
+private theorem mem_group_add_iff {F H : List Exp} {k : Exp} :
+    k ∈ F.flatMap (fun m => H.map (Exp.add m)) ↔ ∃ m ∈ F, ∃ n ∈ H, Exp.add m n = k := by
+  simp only [List.mem_flatMap, List.mem_map]
+
+private theorem group_add_ne_nil {F H : List Exp} (hF : F ≠ []) (hH : H ≠ []) :
+    F.flatMap (fun m => H.map (Exp.add m)) ≠ [] := by
+  obtain ⟨m, hm⟩ := List.exists_mem_of_ne_nil F hF
+  obtain ⟨n, hn⟩ := List.exists_mem_of_ne_nil H hH
+  exact List.ne_nil_of_mem (mem_group_add_iff.mpr ⟨m, hm, n, hn, rfl⟩)
+
+private theorem gval_group_add {F H : List Exp} (hF : F ≠ []) (hH : H ≠ []) :
+    gval A r (F.flatMap fun m => H.map (Exp.add m)) = gval A r F + gval A r H := by
+  apply le_antisymm
+  · obtain ⟨m, hm, hmv⟩ := exists_gval_eq (A := A) (r := r) hF
+    obtain ⟨n, hn, hnv⟩ := exists_gval_eq (A := A) (r := r) hH
+    rw [hmv, hnv, ← val_add]
+    exact gval_le (mem_group_add_iff.mpr ⟨m, hm, n, hn, rfl⟩)
+  · obtain ⟨k, hk, hkv⟩ := exists_gval_eq (A := A) (r := r) (group_add_ne_nil hF hH)
+    obtain ⟨m, hm, n, hn, rfl⟩ := mem_group_add_iff.mp hk
+    rw [hkv, val_add]
+    exact add_le_add (gval_le hm) (gval_le hn)
 
 theorem sval_add {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) :
     sval A r (add f g) = sval A r f + sval A r g := by
-  sorry
+  obtain ⟨hf, hf'⟩ := wf_iff.mp hf
+  obtain ⟨hg, hg'⟩ := wf_iff.mp hg
+  obtain ⟨F, hF, hFv⟩ := exists_sval_eq (A := A) (r := r) hf
+  obtain ⟨H, hH, hHv⟩ := exists_sval_eq (A := A) (r := r) hg
+  have hmem : F.flatMap (fun m => H.map (Exp.add m)) ∈ add f g :=
+    mem_add_iff.mpr ⟨F, hF, H, hH, rfl⟩
+  apply le_antisymm
+  · obtain ⟨K, hK, hKv⟩ := exists_sval_eq (A := A) (r := r) (List.ne_nil_of_mem hmem)
+    obtain ⟨F', hF', H', hH', rfl⟩ := mem_add_iff.mp hK
+    rw [hKv, gval_group_add (hf' F' hF') (hg' H' hH')]
+    exact add_le_add (le_sval hF') (le_sval hH')
+  · rw [hFv, hHv, ← gval_group_add (hf' F hF) (hg' H hH)]
+    exact le_sval hmem
 
 theorem wf_max {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) : (max f g).wf = true := by
-  sorry
+  obtain ⟨hf, hf'⟩ := wf_iff.mp hf
+  obtain ⟨_, hg'⟩ := wf_iff.mp hg
+  refine wf_iff.mpr ⟨?_, ?_⟩
+  · simp [max, hf]
+  · intro H hH
+    exact (List.mem_append.mp hH).elim (hf' H) (hg' H)
 
 theorem wf_add {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) : (add f g).wf = true := by
-  sorry
+  obtain ⟨hf, hf'⟩ := wf_iff.mp hf
+  obtain ⟨hg, hg'⟩ := wf_iff.mp hg
+  refine wf_iff.mpr ⟨?_, ?_⟩
+  · obtain ⟨F, hF⟩ := List.exists_mem_of_ne_nil f hf
+    obtain ⟨H, hH⟩ := List.exists_mem_of_ne_nil g hg
+    exact List.ne_nil_of_mem (mem_add_iff.mpr ⟨F, hF, H, hH, rfl⟩)
+  · intro K hK
+    obtain ⟨F, hF, H, hH, rfl⟩ := mem_add_iff.mp hK
+    exact group_add_ne_nil (hf' F hF) (hg' H hH)
 
 end TensorEngine.Core.Scale
