@@ -44,7 +44,7 @@ def predicted(d, optimizer, rules, steps: int) -> dict[str, list[tuple[float, fl
         e = optimizer.noise_powers(r.param, r.geometry)[0]
         base = r.mu - rules[name].multiplier
         out[name] = [tuple(float((base + (g - optimizer.step_gradient(r)) * e).at(RAY))
-                           for g in (run.lower.at("grad", name, k), run.at("grad", name, k)))
+                           for g in (run.lower.at("grad", name, k).gradient, run.at("grad", name, k).gradient))
                      for k in range(1, steps + 1)]
     return out
 

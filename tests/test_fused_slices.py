@@ -1139,7 +1139,7 @@ def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
     fused = _attention_with_output(slicing, ADAM)
     assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
     read = [x.gradient for scale in GradientScale for layers in parts.slice_gradients(fused, scale)[0]["qkv.weight"]
-            for x in layers]
+            for x in layers.values()]
     assert fused.params["qkv.weight"].eps_gradient == mono_min(read)
 
 
@@ -1184,7 +1184,8 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     below it. Where eps reads the whole matrix (Muon's Frobenius damping) it is sized at the whole gradient's readings,
     which do not fall that far. Neither is stated."""
     d = _bottlenecked_derivation(optimizer)
-    low, high = sorted((x.gradient for (x,) in parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"]),
+    slices = parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"]
+    low, high = sorted((x.gradient for (x,) in map(dict.values, slices)),
                        key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert d.params["W_ab"].eps_gradient.le(low) is per_slice
@@ -1233,7 +1234,7 @@ def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
     reads, sits at or below the other slices' readings: no onset is stated (`solve.eps_readings`)."""
     d = derived(lambda w: DetachedValue(w, "chunk"), optimizer)[1]
     assert parts.GRADIENT_FREE_SLICE in d.row_steps[1].param_stated["qkv.weight"]
-    assert () in parts.slice_gradients(d)[0]["qkv.weight"]
+    assert {} in parts.slice_gradients(d)[0]["qkv.weight"]
     if optimizer is ADAM:
         read = [x.gradient for scale in GradientScale for layers in parts.slice_gradients(d, scale)[0]["qkv.weight"]
                 for x in layers]

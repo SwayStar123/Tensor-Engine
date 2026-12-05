@@ -35,8 +35,10 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
+from .claims.core import Bounds
 from .grad_reading import GradReading, at_least, exact, mapped, response_points
-from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
+from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, InvalidState,
+                    Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
 
 
 class NoLimit(DerivationError):
@@ -1110,8 +1112,10 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     except (InvalidState, NoLimit, ScaleTooComplex) as error:   # no order to compare with: every order rests on it
         unaligned, alignment = None, TRAINED_ALIGNMENT.refused_by(error)
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
-    rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
-                          if (v is not None if unaligned is None else getattr(unaligned, q)[-1][n] != v)
+    def last(orders, q):        # a gradient's order, its reading's (upper) end: the brackets compare orders
+        return {n: v.gradient if q == "grad" else v for n, v in getattr(orders, q)[-1].items()}
+    rests = {q: frozenset(n for n, v in last(out, q).items()
+                          if (v is not None if unaligned is None else last(unaligned, q)[n] != v)
                           and not (q == "tensor_grad" and n in inputs))
              for q in QUANTITIES}
     out.trained_alignment = {q: names for q, names in rests.items() if names}
@@ -1214,9 +1218,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         update = {p: order(p, readings[p][None]) for p in trained}
         update_early = {p: _largest_order([order(p, x) for layer, x in readings[p].items() if layer is not None],
                                           update[p]) for p in trained}
-        # an eps read at a gradient with no lower end at or above it: whether it damps the step is open
+        # an eps read at an upper-only gradient with no lower end at or above it: whether it damps the step is open
         now_open = frozenset(p for p in trained if eps_at[p] is not None and any(
-            r.gradient is not None and not at_least(r, eps_at[p]) for r in readings[p].values()))
+            r.bound is Bounds.UPPER and not at_least(r, eps_at[p]) for r in readings[p].values()))
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p].gradient is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = update_early[p] = scales[p].mu

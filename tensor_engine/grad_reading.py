@@ -83,11 +83,6 @@ def exceeds(x: Scale, r: GradReading) -> bool:
     return r.gradient is not None and not x.le(r.gradient)
 
 
-def dominates(a: GradReading, b: GradReading) -> bool:
-    """Whether ``a``'s gradient is at least ``b``'s on every ray: ``a``'s lower end against ``b``'s upper one."""
-    return b.gradient is None or at_least(a, b.gradient)
-
-
 def sizing(r: GradReading) -> Scale | None:
     """The value eps is sized on at ``r``'s state: its lower end, else its upper one (that state is then stated short,
     `bound_types.SIZING`)."""

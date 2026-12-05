@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-05 — a gradient reading is an interval: lower ends from paths both placed and attained
+
+Round 3 of #595 found a reading's kind lost or mixed between computation and use: a placed sweep and an attained one
+each reaching the full order made an EXACT reading with no path both placed and attained (in torch that gradient is 0 at
+init); an exact aggregate filed under an upper-only copy's state; a falling step read at a gradient's upper end. A
+reading is now an interval (`grad_reading.GradReading`: upper end, lower end read on paths both placed and attained,
+causes), the only form downstream of `_typed_grads`, with its combinators in one module. Each copy's eps states hold its
+own reading; a step takes its sup over the interval (unbounded, refused, where it falls toward no lower end); seeded
+dominance reads x's lower end, else states `seeded coupling attained` (no DeepSeek V4.1 or Kimi K3 parameter: neither
+has a symmetric pair); flush onsets and the LOW range row need a lower end. DeepSeek V4.1: 15 parameters whose eps was
+unsized (`eps-damped onset`: an unplaced read's "placed reads alone" gradient of None read as exactly zero) are sized
+at their upper end and stated short (`eps on an upper-only reading`, 54 to 69); K3 unchanged (9).
+
 ## 2026-12-05 — eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries
 
 eps is sized at the smallest gradient reading of its run (`solve.size_eps`); that needs, at each state read (scale,

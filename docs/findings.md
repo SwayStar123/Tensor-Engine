@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [a gradient reading is an interval: lower ends from paths both placed and attained](findings_log.md#2026-12-05--a-gradient-reading-is-an-interval-lower-ends-from-paths-both-placed-and-attained)
 - [eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries](findings_log.md#2026-12-05--eps-sized-from-upper-only-readings-fused-mhc-projections-mixing-slices-attnres-queries)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)

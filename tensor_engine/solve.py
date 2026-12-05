@@ -3597,8 +3597,9 @@ class EpsReading(NamedTuple):
     @property
     def bound(self) -> Bounds:
         """What ``gradient`` bounds the gradient by: attained, below it (an upper reading's lower end) or above it."""
-        return Bounds.UPPER if self.reading.lo is None else (
-            Bounds.EXACT if self.reading.bound is Bounds.EXACT else Bounds.LOWER)
+        if self.reading.bound is Bounds.EXACT:
+            return Bounds.EXACT
+        return Bounds.UPPER if self.reading.lo is None else Bounds.LOWER
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3866,14 +3867,19 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
     """``name``'s `PEAK_STEP_ONSET` record off onset's undamped recurrence ``run`` (`Orders.bracketed`: `peak_gradients`
     refuses another): each step's shortfall (G_k / P)^e, exact at step 1, bounded by the smaller bracket
     (`Orders.lower`, aligned) after, and the step it attains P from."""
-    # the smaller bracket: behind a normaliser the unaligned one may be the larger (its gradient falls as it grows)
-    pairs = ((run.lower.at("grad", name, k).gradient, run.at("grad", name, k).gradient)
-             for k in range(1, max(len(run.grad), len(run.lower.grad)) + 1))
-    lows = [low if up is None or low is None else low.min(up) for low, up in pairs]
+    # the smaller bracket: behind a normaliser the unaligned one may be the larger (its gradient falls as it grows);
+    # a shortfall is bounded by the readings' lower ends, none for an upper-only one
+    pairs = [(run.lower.at("grad", name, k), run.at("grad", name, k))
+             for k in range(1, max(len(run.grad), len(run.lower.grad)) + 1)]
+    if any(r.gradient is not None and r.lo is None for pair in pairs for r in pair):
+        return Decision.FAILED, f"{name}: a step's gradient is only bounded above: its shortfall is not bounded"
+    lows = [low if up is None else up if low is None else low.min(up) for low, up in ((a.lo, b.lo) for a, b in pairs)]
     short = [(k, low) for k, low in enumerate(lows, 1) if low is not None and low != peak]
     if not short:
         return Decision.DERIVED, f"{name}: no step's gradient below its peak {peak}"
-    steps = "; ".join(f"step {k} by {'exactly' if k == 1 else 'at most'} ({low} / {peak})^{degree}" for k, low in short)
+    exact_first = all(r.bound is Bounds.EXACT for r in pairs[0])
+    steps = "; ".join(f"step {k} by {'exactly' if k == 1 and exact_first else 'at most'} ({low} / {peak})^{degree}"
+                      for k, low in short)
     aligned = run.first("update", name)
     if lows[-1] == peak:
         attained = f"attained from step {short[-1][0] + 1}"
@@ -3924,7 +3930,8 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         degree = optimizer.noise_powers(r.param, r.geometry)[0]
         if (gap := peak_sized_step(name, r, degree)) is not None:
             d.issues.append(gap)
-        below = (SGD_PEAK,) if gap is not None or name in premised else ()
+        # an upper-only training reading may sit below the peak on any ray: no gap is ruled out
+        below = (SGD_PEAK,) if gap is not None or name in premised or r.reading.bound is Bounds.UPPER else ()
         if name not in premised:        # the readings compared rest on their path's premises: none decided there
             decide(d, PEAK_STEP_ONSET, *_peak_onset(run, name, peak, degree))
         if not below:
@@ -3983,7 +3990,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
             grown = trained.params[name].grad if name in trained.params else None
-            # comparing two readings needs both exact (`grad_reading.dominates`): an upper one may sit anywhere below
+            # comparing two readings either way needs both exact: an upper one may sit anywhere below its bound
             bounded = r.reading.bound is Bounds.UPPER or (name in trained.params
                                                           and trained.params[name].reading.bound is Bounds.UPPER)
             if not trained.settled or grown is None or bounded or above_somewhere(grown, r.grad) or name in premised:
@@ -7701,10 +7708,11 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     ``change``, gradient ``grad`` (a floor: what the later copies send) and state reads ``seen`` (`read_states`), the
     streams at their solved gradients ``streams``: the blocks' tensors' gradients by name, by parameter of a block's
     ops each block's reading by its stream (one copy per layer), the combined gradient by parameter used outside it
-    (one gradient, the copies' sum: the earliest copy beside the later copies' floor), and a context with the evaluations' issues; a block whose earliest layer gives no reading
-    (unsettled, or its forward refused) is unsettled there. Each parameter reading is typed at its layer
-    (`_typed_grads`), its attained part swept with the streams and floor the representative attains (none of
-    ``unattained``'s), read in ``limit``.
+    (one gradient, the copies' sum: the earliest copy beside the later copies' floor), and a context with the
+    evaluations' issues; a block whose earliest layer gives no reading (unsettled, or its forward refused) is unsettled
+    there. Each parameter reading is typed at its layer (`_typed_grads`), its attained part swept with the streams and
+    floor the representative attains (none of ``unattained``'s: unattained, or moved by an unplaced read, so the lower
+    end it reads is placed too), read in ``limit``.
     ``forward_at(assumptions, held)``: the forward scales by name at a state the rules do not propagate to (an onset
     step's, `onset._forward_at`), else propagated."""
     from .roles import blocks
@@ -7759,7 +7767,8 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     """``grad`` and the typed parameter gradients ``typed`` (`_typed_grads`) raised in place to their earliest layers'
     readings (`earliest_layer` at the streams' ``solved`` gradients, the state reads ``seen``, the representative's
     ``unattained`` tensors and ``limit``), its issues added to ``ctx``: by parameter whose layers read it differently,
-    each copy's reading (`ParamResult.layers`; a parameter of one gradient is raised alone: `largest`); the same by tensor, untyped (None: no representative gradient); why a block gave no
+    each copy's reading (`ParamResult.layers`; a parameter of one gradient is raised alone: `largest`); the same by
+    tensor, untyped (None: no representative gradient); why a block gave no
     reading. ``forward_at``: see `earliest_layer`."""
     if solved is None:      # unsettled: nothing is read off it
         return {}, {}, ()

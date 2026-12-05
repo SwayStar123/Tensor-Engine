@@ -467,14 +467,14 @@ def one_sided_gradient_coefficients(readers) -> Stated:
 SEEDED_COUPLING = "seeded coupling attained"
 
 
-def seeded_coupling_attained(params, proxy) -> Stated:
-    """The seeded escape's premise where a factor's gradient is only bounded above (`seeded.blocks`): ``params``, those
-    factors; ``proxy``, x's exponent read at their upper ends."""
+def seeded_coupling_attained(param: str, proxy) -> Stated:
+    """The seeded escape's premise where the factor x grows with, ``param``, has a gradient only bounded above with no
+    lower end (`seeded.blocks`); ``proxy``: x's exponent read at its upper end."""
     return Stated(SEEDED_COUPLING,
-                  f"The seeded pair's coupling x reads gradients only bounded above ({', '.join(sorted(params))}), so "
-                  f"its proxy x ~ {proxy} (read at their upper ends) bounds it on neither side. Assumed attained: "
-                  f"x >= c {proxy} for an O(1) c > 0, the lower bound the curvature block's dominance, the decay's "
-                  "and the escape read where no lower end of the factor x grows with gives one (`seeded.blocks`).")
+                  f"The seeded pair's coupling x grows with {param}'s gradient, which is only bounded above with no "
+                  f"lower end, so its proxy x ~ {proxy} bounds it from above only. Assumed attained: x >= c {proxy} "
+                  "for an O(1) c > 0, the lower bound the curvature block's dominance, the decay's and the escape "
+                  "read (`seeded.blocks`).")
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:

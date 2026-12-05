@@ -5,7 +5,8 @@ from dataclasses import dataclass, replace
 from functools import reduce
 
 from . import fixpoint
-from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Cause, Checked, GradientScale
+from .assumptions import (BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Cause, Checked,
+                          GradientScale)
 from .claims.core import Bounds
 from .errors import DerivationError
 from .onset import orders

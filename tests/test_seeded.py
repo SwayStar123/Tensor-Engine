@@ -363,18 +363,28 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
         assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
 
 
-def test_a_coupling_read_from_an_upper_only_gradient_rests_on_its_named_premise():
-    """A pair whose training-state gradient is only an upper bound with no lower end (the tanh neuron's W_1) has no
-    lower bound on its coupling x: the curvature's dominance is not certified, so `blocks` and the escape state
-    `seeded_coupling_attained`, naming each such factor, and read x's lower bound off that premise (its proxy); an
-    attained pair (the linear chain's) states nothing, its lower bound x itself."""
-    d = curved.derived("tanh")[1]
-    upper = sorted(name for name in ("W_1", "W_2") if d.params[name].reading.bound is Bounds.UPPER)
+def _softplus_chain():
+    """x -> W_1 -> W_2 -> softplus -> W_3: W_1's and W_2's gradients only bounded above (an unattained claim)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.linear(g.input("x", d_in), n, "W_1"), n, "W_2")
+    g.loss(g.linear(g.act(h, "softplus", name="s"), d_out, "W_3"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_coupling_without_a_lower_end_rests_on_its_named_premise():
+    """x's lower bound reads g_L's upper end and g_R's lower end. Where g_R has none (W_2 behind softplus) the
+    curvature's dominance and the escape are not certified: `blocks` and the escape state `seeded_coupling_attained`
+    naming W_2, its proxy x standing in. W_1 upper beside an exact W_2 (the tanh neuron) gives a lower end: nothing
+    stated, nor for the attained linear chain."""
+    d = derive_for(_softplus_chain(), SGD)
+    assert all(d.params[n].reading.bound is Bounds.UPPER and d.params[n].reading.lo is None for n in ("W_1", "W_2"))
     cross, _, lower, (premise,) = blocks(d, SGD, "W_1", "W_2")
-    assert upper == ["W_1"] and lower == cross and premise == seeded_coupling_attained(upper, cross)
-    assert premise.name == SEEDED_COUPLING and all(name in premise.statement for name in upper)
+    assert lower is None and premise == seeded_coupling_attained("W_2", cross) and premise.name == SEEDED_COUPLING
     assert premise in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
-    assert coupling(d, SGD, "W_1", "W_2")[1] == (premise,)
+    tanh = curved.derived("tanh")[1]
+    assert tanh.params["W_1"].reading.bound is Bounds.UPPER and tanh.params["W_2"].reading.bound is Bounds.EXACT
+    assert blocks(tanh, SGD, "W_1", "W_2")[2:] == (blocks(tanh, SGD, "W_1", "W_2")[0], ())
     linear = blocks(derive_for(_linear_chain(), SGD), SGD, "W_1", "W_2")
     assert linear[3] == () and linear[2] == linear[0]
 

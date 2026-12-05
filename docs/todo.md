@@ -689,8 +689,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Eps readings typed per state (2026-12-05).** eps sizing needs an attained or lower reading at every state it reads
     (`bound_types.SIZING`), else `EPS_UPPER_READING` (`ParamResult.eps_short`; validate opens the rows a run reads them
-    at). Open: `one-sided gradient coefficients` still names eps beside it; onset steps do not read the placed reads'
-    reading (`ParamResult.proven`), so a step moved by an unplaced read is short (conservative).
+    at). Open: `one-sided gradient coefficients` still names eps beside it; `parts.row_block_steps` and the
+    peak-sized step check (`solve.peak_sized_step`) still read a reading's upper end; the earliest layer's floor seeds
+    moved by an unplaced read have no test model (no Graph primitive places an unproven read inside a depth-read block).
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
     undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
     (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings

@@ -329,13 +329,13 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             refused = Undetermined(f"{name}: its coefficients are not derived: {rule.refused[0]}")
             out[name] = GroupExponents(refused, -B, refused, refused, refused, None, tuple(rule.assumes))
             continue
-        # the stored gradient's ends: the onsets hold below their thresholds, so a quantity falling with the gradient is
-        # read at its lower end (none: undetermined), one rising at its upper end
+        # each onset compares a lower bound on its quantity with a threshold: one rising with the gradient (the flush
+        # gradient, a rising step) reads the gradient's lower end (none: undetermined), one falling its upper end
         multiplier = _exponent(rule.multiplier, f"{name}: multiplier")
         gradient = _sum(r.reading.gradient, multiplier)
-        low = _sum(r.reading.lo, multiplier) if r.reading.lo is not None else Undetermined(
-            f"{name}: its gradient is only bounded above, with no lower end ({upper_gradient(r.reading.causes)}): "
-            "an onset reached as it falls is not derived")
+        low = (Undetermined(f"{name}: its gradient is only bounded above, with no lower end "
+                            f"({upper_gradient(r.reading.causes)}): an onset its lower end sets is not derived")
+               if r.reading.lo is None and r.reading.gradient is not None else _sum(r.reading.lo, multiplier))
         aligned = (rests.stated,) if name in rests.params else ()
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes, *aligned]
         gain = schedules[name].gain if name in schedules else Mono()

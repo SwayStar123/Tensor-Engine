@@ -895,7 +895,7 @@ def test_a_row_slice_keeps_each_layers_reading_for_its_eps():
     readings = executed_eps_readings(d, ADAM, [s.param], frozenset({s.param}))[0][s.param]
     by_slice = [{r.gradient for r in readings if r.slice is not None and r.step is None and r.slice == reader}
                 for reader in dict.fromkeys(r.slice for r in readings if r.slice is not None)]
-    assert len(by_slice) == len(slices) and all(mono_min(x.gradient for x in found) in at
+    assert len(by_slice) == len(slices) and all(mono_min(x.gradient for x in found.values()) in at
                                                for found, at in zip(slices, by_slice))
 
 
