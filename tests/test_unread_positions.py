@@ -218,8 +218,8 @@ def test_a_lower_bound_is_read_on_paths_both_placed_and_attained():
 
 
 class Mixed(nn.Module):
-    """p's leading path n^(-3/2) is a clamped concat slice (not placed) through softplus (unattained claim), its other
-    n^-3 placed and attained; r reads the slice, so placement moves only p's (and dead q's) gradients."""
+    """p's leading path (n^-1) is a clamped concat slice (not placed) through softplus (an unattained claim), its other
+    (n^-3) placed and attained; r's own gradient is attained."""
 
     def __init__(self, width):
         super().__init__()
@@ -230,31 +230,31 @@ class Mixed(nn.Module):
 
     def forward(self, x):
         p, q = self.p(x), self.q(x)
-        lead = F.softplus(self.r(torch.cat([q, p], dim=1)[:, :16][:, -1]))
+        lead = self.r(F.softplus(torch.cat([q, p], dim=1)[:, :16][:, -1]))
         return (self.width ** -1.5 * lead + self.width ** -3.0 * p[:, 1]).sum(-1)
 
 
 def test_a_gradient_both_unattained_and_unplaced_names_both_causes():
-    """p's reading is an upper bound for both causes (`assumptions.Cause`), its lower end the placed attained n^-3; r's
-    for unattainment alone. Lint names each cause with the parameters it holds for, and p's damped rows name the
-    unattained claim, both causes and none replaced by another; r's name no placement."""
+    """p's reading is an upper bound for both causes (`assumptions.Cause`), its lower end the placed attained n^-3.
+    Lint names both, though every parameter of the group is moved by the unplaced read, and p's damped rows name the
+    unattained claim and both causes, none replaced by another; r's are determined."""
     example = lambda m: (torch.randn(4, 5, FEATURES),)
     traced = trace(Mixed, example, None, {"x": "BTF"}, axes={"width": (32, 64)})
     d = derive_for(traced.graph, ADAM)
     p, r = d.params["p.weight"].reading, d.params["r.weight"].reading
     assert p.causes == {Cause.UNATTAINED, Cause.UNPLACED} and p.lower == Mono.of(width=-3)
-    assert r.causes == {Cause.UNATTAINED} and r.lower is None
+    assert r.bound is Bounds.EXACT
     (finding,) = [f for f in lint(traced, derivation=d) if f.kind == "one_sided"]
-    assert finding.params == ("p.bias", "p.weight", "r.weight")
+    assert finding.params == ("p.bias", "p.weight")
     assert finding.reason.startswith("no attained backward path reaches the order of their gradients (cut at act "
-                                     "'softplus'); no path both placed and attained reaches that of p.bias, p.weight:")
+                                     "'softplus'); no path both placed and attained reaches that of their gradients:")
     rules = _unrefused(parameterize(d, ADAM))
     result = module_conformance(Mixed, example, traced, d, rules, ADAM, ratios={"width": (1, 2, 4)}, seeds=2)
     rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
     claim = "it rests on the unattained `act_softplus_backward`"
     for name in ("p.weight", "p.bias"):
         assert all(why in rows[name] for why in (claim, CAUSE_TEXTS[Cause.UNATTAINED], CAUSE_TEXTS[Cause.UNPLACED]))
-    assert claim in rows["r.weight"] and CAUSE_TEXTS[Cause.UNPLACED] not in rows["r.weight"]
+    assert rows["r.weight"] is None
 
 
 @pytest.mark.parametrize("sized", [True, False], ids=["sized", "unsized"])
