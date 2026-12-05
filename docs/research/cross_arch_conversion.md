@@ -59,42 +59,42 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   (finite rank for SGD / Muon; TP IVb's OuterNonlin $n^{-1}\sum_j\psi(G_{ij})x_j$ for Adam, `docs/papers/tp4b.md:109-110`);
   a Nonlin $y=\phi(x)$ gives $\dot y=\partial\phi\,\dot x$, $\ddot y=\partial^2\phi[\dot x,\dot x]+\partial\phi\,\ddot x$;
   Avg is linear. So $(y,\dot y,\ddot y)$ is one NE⊗OR⊤ program in $\phi,\partial\phi,\partial^2\phi$ with scalars
-  $a_h,b_h$, and its Master Theorem (`tp4b.md:299`) gives deterministic a.s. limits at fixed $B,P$, depth, vocab when
-  all of them are pseudo-Lipschitz (Setup 2.6.3, `tp4b.md:113`; TP IVb's any-architecture premise stops at
+  $a_h,b_h$, and its Master Theorem (`docs/papers/tp4b.md:299`) gives deterministic a.s. limits at fixed $B,P$, depth, vocab when
+  all of them are pseudo-Lipschitz (Setup 2.6.3, `docs/papers/tp4b.md:113`; TP IVb's any-architecture premise stops at
   $\partial\phi$, `:143`; $b$ needs $\partial^2\phi$). Limit and $d/dc$ commute, so central differences of
   $\mathring L_h(c)$ converge to $\mathring a,\mathring b$, when $\partial_c,\partial^2_c$ of each OuterNonlin integrand
   are dominated by a polynomially bounded function on $|c|\le h$ (differentiation under its $\mathbb E$, `:118`).
   $\mathbb Ea_n\to\mathring a$ at finite width ($L^p$) is proved under Setup 2.6.4, which Gaussian entries satisfy,
-  for $C^\infty$ nonlinearities with polynomially bounded derivatives (`:114,299`; `nongaussian_tp.md:23-27`; TP III
-  only for bounded or linearly bounded tests, `tp3.md:125-126`); elsewhere (Adam's $|g|$, clamps) it is a stated
+  for $C^\infty$ nonlinearities with polynomially bounded derivatives (`:114,299`; `docs/papers/nongaussian_tp.md:23-27`; TP III
+  only for bounded or linearly bounded tests, `docs/papers/tp3.md:125-126`); elsewhere (Adam's $|g|$, clamps) it is a stated
   uniform integrability. In the limit $\mathbb E$ over init is the particle average (heads are particles of a
-  variable-dimension program, `tp3.md:182`); $\mathbb E$ over batches and kept fluctuations remains. A clamp, kink or
+  variable-dimension program, `docs/papers/tp3.md:182`); $\mathbb E$ over batches and kept fluctuations remains. A clamp, kink or
   sign is Lipschitz but its $\partial\phi$ is not: its kink set must be null under a nondegenerate limit law (proved
-  without scalars only, `tp2.md:130`, `tp3.md:99`; false at a degenerate limit, `tp3.md:183`), stated; the tangent's
+  without scalars only, `docs/papers/tp2.md:130`, `docs/papers/tp3.md:99`; false at a degenerate limit, `docs/papers/tp3.md:183`), stated; the tangent's
   a.e. derivative misses the kink's surface term, which differences see (a kink hit with probability $O(h)$ adds
   variance $O(1/h)$ despite common random numbers).
 - *Per primitive (dense Llama, GDN, KDA).* **Holds:** embedding (selected initial rows, fixed vocab), residual
   stream, RoPE, short convolution (bilinear), SiLU / sigmoid / SwiGLU, the delta scan per head (a polynomial in
   $q,k,v,\beta,\alpha$ over $P$ steps on a fixed $d_k\times d_v$ state), causal softmax attention with $H\propto n$ at
   fixed $d_{\rm head}$ (a smooth bounded-derivative map of the head particle; the physics-level $\mathcal H\to\infty$
-  result is SGD only, `multihead_limits.md:9,12,110-112`), RMSNorm over a growing dim with $\mathring m>0$
-  ($x/\sqrt{m+\epsilon}$ parameter-controlled there for any $\epsilon\ge0$, `tp3.md:64-66,180`), SGD, Muon's quintic
-  (after division by $\|G\|_F>0$). **Holds, stated:** Adam with $\epsilon>0$ (covered, `tp4b.md:142`), sign
+  result is SGD only, `docs/papers/multihead_limits.md:9,12,110-112`), RMSNorm over a growing dim with $\mathring m>0$
+  ($x/\sqrt{m+\epsilon}$ parameter-controlled there for any $\epsilon\ge0$, `docs/papers/tp3.md:64-66,180`), SGD, Muon's quintic
+  (after division by $\|G\|_F>0$). **Holds, stated:** Adam with $\epsilon>0$ (covered, `docs/papers/tp4b.md:142`), sign
   ($\{G_{ij}=0\}$ null; expected, unproved, `:152`); the exact polar factor (a full-rank limit Gram); `bounded_decay`
   $\min(e^{-5\sigma(x)},1-2^{-24})$ (kink at $x\approx-18.2$, the init law's tail); `F.normalize` over a fixed $d_k$
   ($\max(|x|,10^{-12})$; silu(conv($Wx$)) has a bounded density near 0 in $\mathbb R^{d_k}$, so it binds with
-  probability $O(10^{-12d_k})$ and $k=d_k$ below); the μP head: $f_0\to0$ (`tp4b.md:154`), so the limit sits at
-  uniform $p$, and the readout's GP fluctuation $r^{-1/2}G$ (`tp1.md:88`), odd in the readout's sign, moves
+  probability $O(10^{-12d_k})$ and $k=d_k$ below); the μP head: $f_0\to0$ (`docs/papers/tp4b.md:154`), so the limit sits at
+  uniform $p$, and the readout's GP fluctuation $r^{-1/2}G$ (`docs/papers/tp1.md:88`), odd in the readout's sign, moves
   $\mathbb Ea,\mathbb Eb$ by $O(r^{-1})$ once averaged (never one draw); at $a+b=\tfrac12$ $a,b$ are expectations over
   the GP $f_0$. **Refuse:** a normaliser over a growing dim whose input is exactly zero at init ($\mathring m=0$, e.g.
-  RMSNorm after a zero-initialised projection; not parameter-controlled at 0, `tp3.md:183`): there
+  RMSNorm after a zero-initialised projection; not parameter-controlled at 0, `docs/papers/tp3.md:183`): there
   $N(c\Delta)=c\Delta/\sqrt{c^2m_\Delta+\epsilon}$ is deterministic in the limit, $a\sim\epsilon^{-1/2}$,
   $b\sim\epsilon^{-1}$, genuinely $\epsilon$-dominated.
 - *A normaliser over a fixed axis.* $N(o)=o/\sqrt{|o|^2/d+\epsilon}$ ($\epsilon$ the executed one: $10^{-6}$, or the
   dtype's machine $\epsilon$ when unset): $|\partial^jN|\lesssim(|o|^2/d+\epsilon)^{-j/2}$. Let $k$ be its input's
   vanishing order at init, $P(|o|\le\rho)\asymp\rho^k$, for a group whose tangent $\dot o$ is not $O(|o|)$ as $o\to0$.
   Per sample, $b$ reads $\partial N$ twice (through the head sum's MatMul, the Hat variance $\langle x|x\rangle$,
-  `tp4b.md:119`, and through $\partial^2N$): $\mathbb E|b|$ is $\epsilon$-free iff $k>2$, $\mathrm{Var}\,b$ iff $k>4$.
+  `docs/papers/tp4b.md:119`, and through $\partial^2N$): $\mathbb E|b|$ is $\epsilon$-free iff $k>2$, $\mathrm{Var}\,b$ iff $k>4$.
   $\mathbb Eb$ itself is finite and $\epsilon$-free for every $k$ when $o$'s law has a $C^2$ density along $\dot o$:
   $\mathbb EL_h(c)=\int p(s)F(s+c\dot s)\,ds$ smooths a bounded $F$, so $\mathbb Eb=\dot s^2\int p''F\,ds$; the
   Gauss–Newton and $\ddot f$ parts carry opposite $\epsilon^{-1/2}$ pieces that cancel. The delta mixer's output norm

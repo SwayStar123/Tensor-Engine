@@ -209,7 +209,7 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if (why := read(name)) is not None:     # W_t may not be c W0 + Delta: not even a tall readout
             out.update({op.output.name: Budget(False, f"{name} at {op.output.name}: {why}") for op in ops})
             continue
-        queries = _queries(ops, geometry[name], snapshots, read(name), name in graph.depth_tied)
+        queries = _queries(ops, geometry[name], snapshots, read(name), graph.params[name].depth_tied)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
                                      if oriented(op, True) is None else _budget(op, queries, geometry[name].base_uses))
                     for op in ops})

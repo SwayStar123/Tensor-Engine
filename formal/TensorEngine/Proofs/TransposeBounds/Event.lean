@@ -1,5 +1,5 @@
-/- The deterministic core of P51 Theorem 1A (gpt-6-pro P51 §2.3, prompt
-   results/pro_prompts/P51_depth_uniform_sandwich.md; constants as refereed): on the event of
+/- The deterministic core of P51 Theorem 1A (the P51 depth-uniform sandwich
+   argument §2.3; constants as refereed): on the event of
    Lemma 3 for the forward table (‖T s‖ ≤ (√ρ + 2√x) ‖s‖ on the forward span S) and for the fresh transpose table Ξ
    (its complement part ‖P_S^⊥ Ξ c‖² within (4√x + 4x) ‖c‖² of (1 - q) ‖c‖², 0 ≤ q ≤ x; P51's q = dim S / d, a
    free real here), a transposed output y = Tᵀδ that Lemma 2 writes as p + P_S^⊥ Ξ c (p ∈ S, ‖c‖ = ‖δ‖) has

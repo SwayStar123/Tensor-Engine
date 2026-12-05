@@ -261,8 +261,8 @@ def _freeze(value, parameter_names=None, seen=None):
     if is_dataclass(value):
         return (
             type(value).__qualname__,
-            tuple((field.name, _freeze(getattr(value, field.name), parameter_names, seen))
-                  for field in fields(value)),
+            tuple((field.name, ("op", item.output.name) if isinstance(item := getattr(value, field.name), Op)
+                   else _freeze(item, parameter_names, seen)) for field in fields(value)),
         )
     if isinstance(value, dict):
         return tuple(sorted((str(key), _freeze(item, parameter_names, seen))
@@ -341,7 +341,8 @@ def _snapshot_changes(baseline, changed):
             # The added slow-memory Adam group carries its derived pair of beta clocks.
             *(f"groups.ln_f__0.{field}" for field in (
                 "params", "name", "lr", "eps", "betas", "weight_decay", "transform", "direction", "side",
-                "sphere", "per", "step", "group_ndim", "transposed", "out_ndim", "verification",
+                "sphere", "per", "step", "group_ndim", "transposed", "out_ndim", "verification", "optimizer",
+                "contract",
             )),
         }),
         ("softplus", {"loss"}),

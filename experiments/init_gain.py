@@ -24,7 +24,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, derive_for, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, mean_loss, _ratios
 from tensor_engine.model_zoo import models as M
@@ -74,8 +74,9 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds, widen: dict | No
             before = rec[spec["tensor"]][0].detach().clone()
             w0 = {name: next(v for k, v in model.params.items() if k.startswith(name + "__")).detach().clone()
                   for name in spec["weights"]}
-            EngineOptimizer(param_groups(model, 1e-3, BASE_EPS / 8, optimizer=optimizer,
-                                         base_betas=(0.9, 0.99))).step()   # base_eps / seq
+            # a measurement, run past the crossovers it checks (`torch_model._measuring_param_groups`)
+            EngineOptimizer(_measuring_param_groups(model, 1e-3, BASE_EPS / 8, optimizer=optimizer,
+                                                    base_betas=(0.9, 0.99))).step()   # base_eps / seq
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
             dx = rec2[spec["tensor"]][0] - before

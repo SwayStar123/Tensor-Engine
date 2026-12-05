@@ -23,6 +23,7 @@ ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate un
 
 
 class InitLaw(Choice):
+    """The law `Traced.init_` draws random entries from (module docstring)."""
     GAUSSIAN = "gaussian"
     UNIFORM = "uniform"
     ORTHOGONAL = "orthogonal"
