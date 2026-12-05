@@ -289,6 +289,140 @@ theorem caused_positions (C : Cmp Id) (extent : Span) {found : Flat} {n : Nat} {
       simpa only [hm] using run_not_missing found.missing q
     · exact ⟨q, hf.lower q ⟨hq.1, by simpa only [hm] using hmiss⟩, le_rfl⟩
 
+private theorem anchor_mod {n : Nat} {k : Int} {p : Nat} :
+    anchor n k = some p ↔ -(n : Int) ≤ k ∧ k < (n : Int) ∧ (k % n).toNat = p := by
+  by_cases hk : 0 ≤ k
+  · rw [anchor_pos hk]
+    constructor
+    · rintro ⟨hp, rfl⟩
+      rw [Int.emod_eq_of_lt (by omega) (by omega)]
+      omega
+    · rintro ⟨_, hkn, hp⟩
+      rw [Int.emod_eq_of_lt hk hkn] at hp
+      omega
+  · rw [anchor_neg (by omega)]
+    have mod_eq (h₁ : -(n : Int) ≤ k) : k % n = (n : Int) + k := by
+      have hh := Int.emod_eq_of_lt (b := (n : Int)) (a := (n : Int) + k) (by omega) (by omega)
+      have he : k = -(n : Int) + ((n : Int) + k) := by omega
+      calc
+        k % n = (-(n : Int) + ((n : Int) + k)) % n := congrArg (· % (n : Int)) he
+        _ = (n : Int) + k := by simpa only [Int.neg_add_emod_self] using hh
+    constructor
+    · rintro ⟨hp, he⟩
+      rw [mod_eq (by omega), he]
+      omega
+    · rintro ⟨hl, _, he⟩
+      rw [mod_eq hl] at he
+      omega
+
+private abbrev tableColumns (supports : List (List Int)) (rows : List Int) : List Int :=
+  norm (rows.flatMap fun k => if -(supports.length : Int) ≤ k && k < (supports.length : Int)
+    then (supports.getD (k % (supports.length : Int)).toNat []).filter (0 ≤ ·) else [])
+
+private theorem tableColumns_mem {supports : List (List Int)} {rows : List Int} {q : Int} :
+    q ∈ tableColumns supports rows ↔
+      0 ≤ q ∧ ∃ k ∈ rows, ∃ p, anchor supports.length k = some p ∧ q ∈ supports.getD p [] := by
+  rw [tableColumns, norm_mem, List.mem_flatMap]
+  constructor
+  · rintro ⟨k, hk, hq⟩
+    split at hq
+    · rename_i h
+      obtain ⟨hl, hu⟩ : -(supports.length : Int) ≤ k ∧ k < (supports.length : Int) := by
+        simpa only [Bool.and_eq_true, decide_eq_true_eq] using h
+      have ⟨hm, hz⟩ := List.mem_filter.mp hq
+      exact ⟨of_decide_eq_true hz, k, hk, _, anchor_mod.mpr ⟨hl, hu, rfl⟩, hm⟩
+    · simp at hq
+  · rintro ⟨hz, k, hk, p, ha, hq⟩
+    obtain ⟨hl, hu, hp⟩ := anchor_mod.mp ha
+    exact ⟨k, hk, by simpa [hl, hu, hp, hz] using hq⟩
+
+private theorem anchor_bound {n p : Nat} {k : Int} (h : anchor n k = some p) : p < n := by
+  by_cases hk : 0 ≤ k
+  · exact ((anchor_pos hk).mp h).1
+  · exact ((anchor_neg (by omega)).mp h).1
+
+private theorem listed_or_all_rows {out : Flat} {n p : Nat} (h : out.Possible n p) :
+    ∃ k ∈ out.may.getD ((List.range n).map (fun j : Nat => (j : Int))), anchor n k = some p := by
+  cases hm : out.may
+  · refine ⟨(p : Int), ?_, (anchor_pos (by omega)).mpr ⟨h.1, rfl⟩⟩
+    simpa using h.1
+  · simpa only [hm, Option.getD_some] using h.2 _ hm
+
+private theorem certain_table_rows {out : Flat} {n p : Nat} :
+    (∃ k ∈ (match out.must with
+      | none => ((List.range n).map (fun j : Nat => (j : Int))).filter (fun (k : Int) => !out.missing.contains k.toNat)
+      | some ks => ks), anchor n k = some p) ↔ out.Certain n p := by
+  cases hm : out.must with
+  | none =>
+    simp only [Flat.Certain, hm]
+    constructor
+    · rintro ⟨k, hk, ha⟩
+      obtain ⟨hm, hnot⟩ := List.mem_filter.mp hk
+      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hm
+      obtain ⟨hp, hj⟩ := (anchor_pos (by omega)).mp ha
+      have : j = p := by exact_mod_cast hj
+      simpa [this] using And.intro hp hnot
+    · rintro ⟨hp, hnot⟩
+      refine ⟨(p : Int), List.mem_filter.mpr ⟨?_, by simpa⟩, (anchor_pos (by omega)).mpr ⟨hp, rfl⟩⟩
+      exact List.mem_map.mpr ⟨p, List.mem_range.mpr hp, rfl⟩
+  | some ks =>
+    simp only [Flat.Certain, hm]
+    exact ⟨fun ⟨k, hk, ha⟩ => ⟨anchor_bound ha, k, hk, ha⟩, And.right⟩
+
+/-- Fixed tables translate anchored output rows to nonnegative input columns. -/
+theorem tabled_positions {supports : List (List Int)} {out : Flat} {n : Nat}
+    {ps : Set Nat} {R : Nat → Nat → Prop}
+    (hout : PosCovers out supports.length ps)
+    (hR : ∀ p < supports.length, ∀ q : Nat, R p q ↔ (q : Int) ∈ supports.getD p [])
+    (hb : ∀ p q, R p q → q < n) :
+    PosCovers (tabled supports out) n (posPull R ps) := by
+  let every := (List.range supports.length).map (fun j : Nat => (j : Int))
+  let cols := tableColumns supports (out.may.getD every)
+  let cert := tableColumns supports (match out.must with
+    | none => every.filter (fun (k : Int) => !out.missing.contains k.toNat)
+    | some ks => ks)
+  have upper : ∀ q ∈ posPull R ps, q < n ∧ (q : Int) ∈ cols := by
+    rintro q ⟨p, hp, hpq⟩
+    have ho := hout.upper p hp
+    obtain ⟨k, hk, ha⟩ := listed_or_all_rows ho
+    exact ⟨hb p q hpq, tableColumns_mem.mpr ⟨by omega, k, hk, p, ha, (hR p ho.1 q).mp hpq⟩⟩
+  have lower {j : Int} (hj : j ∈ cert) : j = (j.toNat : Int) ∧ j.toNat ∈ posPull R ps := by
+    obtain ⟨hz, k, hk, p, ha, hmem⟩ := tableColumns_mem.mp hj
+    have hc : out.Certain supports.length p := certain_table_rows.mp ⟨k, hk, ha⟩
+    have he : j = (j.toNat : Int) := by omega
+    exact ⟨he, p, hout.lower _ hc, (hR p hc.1 j.toNat).mpr (he ▸ hmem)⟩
+  have ht : tabled supports out =
+      if cols.isEmpty then NONE else ⟨some cert, some cols, out.anyRead && !cert.isEmpty, [], []⟩ := by
+    cases hm : out.must <;> simp only [tabled, cert, hm] <;> rfl
+  rw [ht]
+  split
+  · rename_i h
+    have hc : cols = [] := List.isEmpty_iff.mp h
+    have he : posPull R ps = ∅ := by
+      apply Set.eq_empty_iff_forall_notMem.mpr
+      intro q hq
+      have := (upper q hq).2
+      simp [hc] at this
+    exact he ▸ posCovers_none _
+  · refine ⟨?_, ?_, ?_⟩
+    · intro q hq
+      have ⟨hn, hm⟩ := upper q hq
+      refine ⟨hn, ?_⟩
+      intro ks he
+      have hks : cols = ks := Option.some.inj he
+      exact ⟨(q : Int), hks ▸ hm, (anchor_pos (by omega)).mpr ⟨hn, rfl⟩⟩
+    · intro q hq
+      obtain ⟨j, hj, ha⟩ := hq.2
+      obtain ⟨he, hp⟩ := lower hj
+      have hqj := (anchor_pos (by omega)).mp ha
+      have : j.toNat = q := by omega
+      exact this ▸ hp
+    · intro h _
+      have hne : cert ≠ [] := by
+        have hg : out.anyRead = true ∧ (!cert.isEmpty) = true := by simpa only [Bool.and_eq_true] using h
+        simpa using hg.2
+      obtain ⟨j, hj⟩ := List.exists_mem_of_ne_nil _ hne
+      exact ⟨j.toNat, (lower hj).2⟩
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
