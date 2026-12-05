@@ -40,6 +40,7 @@ def python_reads(ref: str) -> types.ModuleType:
         source = source.replace(f'"{name}', f'"python {name}')
     module = types.ModuleType("tensor_engine._python_index_maps")
     module.__package__ = "tensor_engine"
+    sys.modules[module.__name__] = module
     exec(compile(source, "python index_maps", "exec"), module.__dict__)
     for shared in ("Reads", "NONE", "ALL", "TOP", "SOME", "FREE", "Extent", "NOT_DERIVED", "Map", "IndexMap",
                    "extents", "_spans"):
