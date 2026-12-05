@@ -926,13 +926,6 @@ EPS_DAMPED_ONSET = Stated(
     "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
     "Tensor Programs limit)")
 
-ATTAINED_EPS_FLOOR = Stated(
-    "eps at an attained reading",
-    "a step whose reads are all unplaced (`solve.unproven_edges`) has only a zero lower bound, which sizes nothing; "
-    "its eps sits at its smallest whole gradient reading where that scale attains it (`solve.attained_floor`). That "
-    "reading takes the unplaced reads as sending their paths' gradient, and rests on its gradient premises (stated "
-    "beside it); it is not a proven lower bound, so a step may still be damped (`EPS_DAMPED_ONSET`)")
-
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
     "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "

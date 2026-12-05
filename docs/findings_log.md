@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — mHC mixing and collapse eps: upper-only updates, an attained floor
+## 2026-12-04 — mHC mixing and collapse eps: upper-only updates, a listed collapse miss
 
 Replica misses along width: the decoder `base_res` updates (-0.93 / -0.85 against 0) and `enc_collapse.fn.weight`'s
 damped row (-0.97 against 0).
@@ -14,12 +14,14 @@ damped row (-0.97 against 0).
   - eps stays at U. The engine bounds the gradient only above, so eps may damp (`UPPER_ONLY_EPS`) and the update row
     is upper-only. Sizing eps at R, or predicting a damped regime from a gauge-free pass, is unsound: real leaks
     survive at eps = 0 (unbalanced streams), and eps below u U steps on rounding (miniature +0.72).
-- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, and eps takes the smallest whole
-  gradient reading (n^-1) where its scale attains it (`ATTAINED_EPS_FLOOR`), taking the unplaced reads as sending.
-  Six more replica parameters move with it, on stated premises (`bounded radial share` among them): not proven floors.
-- **Measured.** Replica (8 seeds, ratios 1/2/4): 0 failing. `base_res` updates -0.93 / -0.85 / -0.92 / -0.56 pass
-  upper-only (at most 0); `enc_collapse.fn.weight`'s damped row -0.97 against -1.
-- **Open.** A Sinkhorn / mixing backward keeping R (model code, todo O21).
+- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, so eps falls back (n^0 here) and
+  the damped row reads -0.97 against 0. Sizing eps on the smallest attained reading (n^-1) moves it, but also moves six
+  more parameters whose readings rest on `bounded radial share`, checked only on sampled statistics; for
+  `enc_collapse.base` / `.alpha` nearly identical streams (how mHC starts) break it, so a smaller eps is unsafe there.
+  No graph-level filter separates them: listed miss until a per-primitive radial reading does.
+- **Measured.** Replica (8 seeds, ratios 1/2/4): `base_res` updates -0.93 / -0.85 / -0.92 / -0.56 pass upper-only
+  (at most 0); `enc_collapse.fn.weight`'s damped row -0.97 ± 0.086 against 0 (listed).
+- **Open.** A Sinkhorn / mixing backward keeping R (model code); the radial reading (todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

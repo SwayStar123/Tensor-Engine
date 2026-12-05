@@ -1,9 +1,9 @@
 """The DeepSeek-V4.1 replica's conformance coverage along width (`tensor_engine.coverage`), release tier: one test per
 parameter (its coverage reads take ~25 min), each on the run's one width conformance at 8 seeds (`replica_conformance`),
 on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they
-assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
-the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why
-(`_gate`, `Cell.lost`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
+assert exactly the listed failed cells (the seven mHC alpha lrs, the decoder router's and `enc_collapse.fn.weight`'s
+eps): an unlisted failure fails the gate, and so does a listed cell that no longer fails, naming the rows whose
+coverage was lost and why (`_gate`, `Cell.lost`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
 from the run past its meeting, where its derived P_eff decides the branch."""
 import dataclasses
 import functools

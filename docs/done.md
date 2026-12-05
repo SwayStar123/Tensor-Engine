@@ -2291,6 +2291,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
 - **mHC and collapse eps along width (2026-12-04).** An update row whose eps is sized on an upper-only gradient
-  (`UPPER_ONLY_EPS`) is an upper bound: the mixing's `base_res` updates pass one-sided, eps as on master. A zero lower
-  bound (no read placed) sizes nothing where the smallest other reading is attained (`solve.attained_floor`,
-  `ATTAINED_EPS_FLOOR`): `enc_collapse.fn.weight`'s eps is n^-1 (findings 2026-12-04).
+  (`UPPER_ONLY_EPS`) is an upper bound: the mixing's `base_res` updates pass one-sided, eps as on master.
+  `enc_collapse.fn.weight`'s damped row is a listed miss (findings 2026-12-04).
