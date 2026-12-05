@@ -25,6 +25,8 @@ import TensorEngine.Core.Reads
 
 namespace TensorEngine.Core.Reads
 
+set_option linter.dupNamespace false
+
 /-! ### Counts -/
 
 /-- `count_value` where every part has a value: none at an `other` kind without a fixed one (`max` / `min` are lower
@@ -95,8 +97,7 @@ def Flat.Covers (r : Flat) (n : Nat) (E : Set Entry) : Prop := r.Upper n E ∧ r
 def Reads.Covers (r : Reads) (n : Nat) (E : Set Entry) : Prop :=
   if r.blocks = [] then r.toFlat.Covers n E else
     r.toFlat.Upper n E ∧ r.toFlat.LowerSome n E ∧
-    ∃ Es : List (Set Entry), Es.length = r.blocks.length ∧ E = {e | ∃ B ∈ Es, e ∈ B} ∧
-      ∀ i (h : i < r.blocks.length), (r.blocks[i]).Covers n (Es[i]'(by omega))
+    ∃ Es : List (Set Entry), E = {e | ∃ B ∈ Es, e ∈ B} ∧ List.Forall₂ (fun b B => b.Covers n B) r.blocks Es
 
 /-! ### What a map says of the dependence -/
 
@@ -143,7 +144,7 @@ def Rel.Pos (rel : Rel) (ns : List Nat) (nIn nOut : Nat) (R : Nat → Nat → Pr
 def partnerPt (v : Rat) : Rat := if v < 1/2 then v + 1/2 else v - 1/2
 
 /-- What feature relation `f` lets output point `x` (at position `p`) read of input point `y`. -/
-def Feature.Reads (f : Feature) (p : Nat) (x y : String → Rat) : Prop :=
+def Feature.Links (f : Feature) (p : Nat) (x y : String → Rat) : Prop :=
   if f.kind = "place" then 0 ≤ y f.inDim ∧ y f.inDim < 1 ∧ x f.outDim = f.lo + y f.inDim * (f.hi - f.lo)
   else if f.kind = "prefix" then 0 ≤ y f.inDim ∧ y f.inDim ≤ x f.outDim
   else if f.kind = "rotate" then y f.inDim = x f.outDim ∨ (p ≠ 0 ∧ y f.inDim = partnerPt (x f.outDim))
@@ -159,7 +160,7 @@ def Map.Shared (mp : Map) (xDims yDims : List String) (d : String) : Prop :=
 
 /-- Output point `x` at position `p` reads input point `y` through the map's features. -/
 def Map.Feat (mp : Map) (xDims yDims : List String) (p : Nat) (x y : String → Rat) : Prop :=
-  (∀ f ∈ mp.active xDims yDims, f.Reads p x y) ∧ (∀ d, mp.Shared xDims yDims d → y d = x d)
+  (∀ f ∈ mp.active xDims yDims, f.Links p x y) ∧ (∀ d, mp.Shared xDims yDims d → y d = x d)
 
 /-- The input dims the features constrain. -/
 def Map.Constrained (mp : Map) (xDims yDims : List String) (d : String) : Prop :=
@@ -174,7 +175,7 @@ def Allowed (ins : List Input) (ns : List Nat) (nOut : Nat) (yDims : List String
   if x.map.detached then ∀ o e, ¬ D o e else
   ∃ R : Nat → Nat → Prop,
     (∀ p q, R p q → p < nOut ∧ q < nIn) ∧
-    (if x.span = .free ∧ x.map.rel ≠ .top then Broadcast nIn nOut R else x.map.rel.Pos ns nIn nOut R) ∧
+    (if (x.span == .free && x.map.rel != .top) = true then Broadcast nIn nOut R else x.map.rel.Pos ns nIn nOut R) ∧
     (∀ p xo q y, D (p, xo) (q, y) → R p q ∧ x.map.lag ≤ q ∧ x.map.Feat x.dims yDims p xo y) ∧
     (x.map.rel ≠ .top → x.map.unsure = false → ∀ p xo q, R p q → x.map.lag ≤ q → ∀ y,
       x.map.Feat x.dims yDims p xo y →
