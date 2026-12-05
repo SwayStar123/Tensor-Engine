@@ -352,4 +352,19 @@ def master_initial_identification_identity : Prop :=
           ∃ Φ : (Fin (d + k) → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
             ∀ ξ, x k ξ = Φ (Fin.append (v ξ) fun j : Fin k => Zh j ξ))
 
+/-- TP4 Setup 7.2 [TP4:1456-1459] samples each matrix iid N(0, σ_W²/n), "independent of other W′", and the initial-vector rows iid from Z^𝒱, but does not say the vectors are independent of the matrices; Def 7.3's ZHat [TP4:1497] takes Ẑ independent of Ẑ^𝒱 = Z^𝒱. Witness: one square matrix W with iid N(0, 1) entries (`Programs.matsLaw`), the initial vector v = W 1/√n (`Programs.IV.vOf` with μ = 0, A = 1) and one transposed use g = Wᵀ v/√n, read as (1/n) Σ_β g_β. The program's input and moment are jointly pseudo-Lipschitz and the readout regular; v has the iid N(0, 1) rows Setup 7.2 asks for; the limit of `master_initial_identification` (Def 7.3) is 0; yet the readout is (1/n) Σ_α v_α², which converges in probability to 1. So Def 7.3 needs the joint independence that `Programs.NoRank.Initial.Draw`'s law (matrices and Gaussian rows drawn independently) supplies.
+    Used by: Shows that `master_initial_identification` needs the initial vectors independent of the matrices, which TP4 Setup 7.2 omits and `Programs.NoRank.Initial` builds in. No rule consumes it. -/
+def master_initial_dependent_witness_identity : Prop :=
+  let P : Programs.NoRank.Initial.Program 1 1 0 :=
+    { mat := fun _ => some 0, tr := fun _ => true, σ := fun _ => 1, φ := fun k _ u => u (Fin.castAdd k 0),
+      ψ := fun _ _ _ => 0 }
+  let o : Programs.NoRank.Initial.Readout 0 1 1 := .test fun _ u => u (Fin.natAdd 1 0)
+  let Q : ∀ n, (Programs.Idx 1 n → ℝ) → Programs.NoRank.Initial.Draw 1 1 n :=
+    fun _ W => (Programs.IV.vOf (M := 0) 0 1 W, W)
+  (∀ k < 1, Programs.NoRank.Initial.Joint (P.input k)) ∧ (∀ b ≤ 1, Programs.NoRank.Initial.Joint (P.ψ b)) ∧
+    o.Regular ∧
+    (∀ n, (Programs.matsLaw 1 n).map (fun W => (Q n W).1) = Measure.pi fun _ => Programs.IV.ivRow 0 1) ∧
+    P.limit 0 1 o Fin.elim0 = 0 ∧
+    Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n W => P.eval o Fin.elim0 (Q n W)) 1
+
 end TensorEngine

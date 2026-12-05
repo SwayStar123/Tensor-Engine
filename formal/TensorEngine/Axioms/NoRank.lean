@@ -21,5 +21,6 @@ namespace TensorEngine
 #print axioms master_initial_vectors_ae_identity_holds
 #print axioms master_initial_complete_identity_holds
 #print axioms master_initial_identification_identity_holds
+#print axioms master_initial_dependent_witness_identity_holds
 
 end TensorEngine
