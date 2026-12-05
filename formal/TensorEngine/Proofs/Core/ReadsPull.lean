@@ -663,6 +663,85 @@ theorem partWhole_positions (C : Cmp Id) (i : Nat) (parts : List Span)
         simp only [hle, ite_true, hq']
     · exact ⟨upper rfl, by simp [Flat.Certain, TOP]⟩
 
+/-- A start-relative anchor moves by the dropped prefix; an end-relative
+    anchor keeps its spelling. This is the fast slice's coordinate change. -/
+theorem slice_shift_anchor {n k p : Nat} {a : Int} (hk : k ≤ n) :
+    anchor (n - k) a = some p ↔
+      anchor n (if 0 ≤ a then a + k else a) = some (p + k) := by
+  by_cases ha : 0 ≤ a
+  · have hs : 0 ≤ a + (k : Int) := by omega
+    rw [ite_eq_left ha, anchor_pos ha, anchor_pos hs]
+    omega
+  · have hn : a < 0 := by omega
+    rw [ite_eq_right ha, anchor_neg hn, anchor_neg hn]
+    omega
+
+/-- The arithmetic range returned by `selected` is either wholly
+    start-relative or a unit-step range of end-relative anchors. -/
+theorem selected_range {a b c : Bound} {r : PyRange} (h : selected a b c = some r) :
+    (0 ≤ r.start ∧ 0 ≤ r.stop ∧ 0 < r.step) ∨ (r.start < 0 ∧ r.stop ≤ 0 ∧ r.step = 1) := by
+  unfold selected at h
+  cases ha : a.lit? with
+  | none => simp [ha, bind] at h
+  | some start =>
+    cases hb : b.lit? with
+    | none => simp [ha, hb, bind] at h
+    | some stop =>
+      cases hc : c.lit? with
+      | none => simp [ha, hb, hc, bind] at h
+      | some step =>
+        simp only [ha, hb, hc, bind, Option.bind_some] at h
+        cases stop with
+        | none =>
+          change (if step.getD 1 == 1 && start.any (· < 0)
+            then some ⟨start.getD 0, 0, 1⟩ else none) = some r at h
+          split at h
+          · rename_i htest
+            have hneg : start.getD 0 < 0 := by
+              have hand : (step.getD 1 == 1) = true ∧ start.any (· < 0) = true := by
+                simpa only [Bool.and_eq_true] using htest
+              have ha' := hand.2
+              obtain ⟨x, hx, hlt⟩ := (Option.any_eq_true _ _).mp ha'
+              simpa [hx] using hlt
+            cases h
+            exact Or.inr ⟨hneg, le_rfl, rfl⟩
+          · contradiction
+        | some stop =>
+          change (if step.getD 1 > 0 && start.all (0 ≤ ·) && 0 ≤ stop
+              then some ⟨start.getD 0, stop, step.getD 1⟩
+            else if step.getD 1 == 1 && start.any (· < 0) && stop < 0
+              then some ⟨start.getD 0, stop, 1⟩ else none) = some r at h
+          split at h
+          · rename_i htest
+            have hh : (0 < step.getD 1 ∧ start.all (0 ≤ ·) = true) ∧ 0 ≤ stop := by
+              simpa only [Bool.and_eq_true, decide_eq_true_eq] using htest
+            have h0 : 0 ≤ start.getD 0 := by
+              cases start with
+              | none => exact le_rfl
+              | some x => simpa using hh.1.2
+            cases h
+            exact Or.inl ⟨h0, hh.2, hh.1.1⟩
+          · split at h
+            · rename_i htest
+              have hh : ((step.getD 1 == 1) = true ∧ start.any (· < 0) = true) ∧ stop < 0 := by
+                simpa only [Bool.and_eq_true, decide_eq_true_eq] using htest
+              obtain ⟨x, hx, hlt⟩ := (Option.any_eq_true _ _).mp hh.1.2
+              cases h
+              exact Or.inr ⟨by simpa [hx] using hlt, le_of_lt hh.2, rfl⟩
+            · contradiction
+
+/-- Bounds on the positions of a positive-step selected range. -/
+theorem PyRange.get_bounds (r : PyRange) (hstep : 0 < r.step) {j : Nat} (hj : j < r.len) :
+    r.start ≤ r.get j ∧ r.get j < r.stop := by
+  have hh : (j : Int) + 1 ≤ (r.stop - r.start + r.step - 1) / r.step := by
+    unfold PyRange.len at hj
+    omega
+  have hm := (Int.le_ediv_iff_mul_le hstep).mp hh
+  have hp : 0 ≤ (j : Int) * r.step := mul_nonneg (by omega) hstep.le
+  rw [add_mul, one_mul] at hm
+  unfold PyRange.get
+  omega
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
