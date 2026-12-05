@@ -365,11 +365,9 @@ class Act(BaseValue, Primitive):
     def overlap_carry(self, op, i):
         return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 
-    def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
-
-    def order_bound(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].ordered_below
+    def order_bound(self, op, dim):
+        a = ACTIVATIONS[op.attrs["fn"]]
+        return a.ordered_below if a.strictly_monotone else None
 
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)

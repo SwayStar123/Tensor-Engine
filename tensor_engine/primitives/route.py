@@ -199,7 +199,7 @@ def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> Iterator[tup
 def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
     reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
-    axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
+    axis), only strictly monotone entrywise maps (`Primitive.order_bound`) lead from it to the route, no other op
     or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared
     denominator) or another reader gives the unselected rows a gradient."""
     from . import of                    # cycle: the registry imports this module
@@ -213,7 +213,7 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
         if readers.get(id(t)) != [reader] or id(t) in ends:
             return None
         p = t.producer
-        if p is None or p.param is not None or not of(p).order_preserving(p, t.dims[-1]):
+        if p is None or p.param is not None or of(p).order_bound(p, t.dims[-1]) is None:
             break
         if of(p).scalar_function(p) is None or len(p.inputs) != 1:
             return None
@@ -231,7 +231,7 @@ def _ordered_range(op: Op, d) -> tuple[Stated | Decided, ...]:
     from . import of                    # cycle: the registry imports this module
     axes, out = d.graph.scaling_axes, ()
     for p in rules.ranking_maps(rules.ranked(op)):
-        if (bound := of(p).order_bound(p)) is None:
+        if (bound := of(p).order_bound(p, p.output.dims[-1])) == math.inf:
             continue
         x = p.inputs[0].name
         vanishing = bound > 0 and bool(axes) and all(

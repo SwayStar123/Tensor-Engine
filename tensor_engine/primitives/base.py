@@ -707,17 +707,13 @@ class Primitive:
         kept = self.value_preserving_inputs(op)
         return weights_logits(op.inputs[kept[0]]) if kept else None
 
-    def order_preserving(self, op: Op, dim: Dim) -> bool:
-        """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
+    def order_bound(self, op: Op, dim: Dim) -> float | None:
+        """Where, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
         there (the same for every entry), so the order along ``dim`` is input 0's (a decreasing map reverses it: the
-        top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
-        (`rules.ranking_tensor`).
+        top-k cutoff becomes the bottom-k one, at the same margin scale), what a top-k reads (`rules.ranking_tensor`):
+        the input entry up to which the executed map keeps that order (inf: everywhere; below a finite one, a route
+        ranking through it states `assumptions.ORDERED_SCORE_RANGE`). None: it does not.
         Top: the ranking walk stops at the op and ranks its output itself."""
-        return False
-
-    def order_bound(self, op: Op) -> float | None:
-        """Where `order_preserving`: the input entry above which the executed map no longer keeps the order (the
-        ideal map does), or None: nowhere (a route ranking through it states `assumptions.ORDERED_SCORE_RANGE`)."""
         return None
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------

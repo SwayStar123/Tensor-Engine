@@ -157,7 +157,7 @@ def test_route_flip_reads_the_margin_laws_beta(beta):
         assert rules.delta(op, [W, V, W], [None, None, step], None, ctx) == [forward + swapped * beta / 2]
 
 
-def test_ranking_passes_order_preserving_maps():
+def test_ranking_passes_order_keeping_maps():
     g = Graph()
     e, d = g.dim("experts", base_size=1, experts=1), g.dim("d", width=1)
     logits = g.linear(g.input("x", d, encoding="dense"), e, "W_router")

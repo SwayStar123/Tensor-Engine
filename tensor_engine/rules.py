@@ -589,10 +589,10 @@ class _Emitted:
 
 
 def ranking_maps(t: Tensor) -> list[Op]:
-    """The maps keeping the per-position order of ``t``'s entries along its last dim (`Primitive.order_preserving`),
+    """The maps keeping the per-position order of ``t``'s entries along its last dim (`Primitive.order_bound`),
     from ``t``'s producer back."""
     maps = []
-    while t.producer is not None and primitives.of(t.producer).order_preserving(t.producer, t.dims[-1]):
+    while t.producer is not None and primitives.of(t.producer).order_bound(t.producer, t.dims[-1]) is not None:
         maps.append(t.producer)
         t = t.producer.inputs[0]
     return maps
