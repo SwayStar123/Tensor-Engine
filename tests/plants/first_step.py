@@ -70,13 +70,12 @@ ZERO_SEED = _update_edit(lambda i, r, v: (0.0, *v[1:]))                         
 SAME = _update_edit(lambda i, r, v: v)
 
 
-def _damping(r: float) -> float:
-    """An Adam step's share of its undamped size at |g| / eps = 1 - 0.99 / r: a damping regime crossing over."""
-    x = 1 - 0.99 / r
-    return x / (1 + x)
+def _crossing(data):
+    """W_h1's update scaled by an Adam step's share of its undamped size at |g| / eps = 1 - 0.99 r0 / r (r0 the first
+    ratio): a damping regime crossing over the ratios."""
+    first = min(data)
+    return _update_edit(lambda i, r, v: tuple(y * (1 - 0.99 * first / r) / (2 - 0.99 * first / r) for y in v))(data)
 
-
-CROSSING_DAMPING = _update_edit(lambda i, r, v: tuple(y * _damping(r) for y in v))     # a slope near +2.7
 
 
 def _aligned(slope: float) -> tuple:
