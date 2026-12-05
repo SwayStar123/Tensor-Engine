@@ -347,6 +347,7 @@ HYPER_STREAM_DEVIATION = Claim(
 COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     name="column_substochastic_transport",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the "
              "stream's gradient M g (backward), for the executed matrix whose rows are not normalised"),
     statement=("A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and "

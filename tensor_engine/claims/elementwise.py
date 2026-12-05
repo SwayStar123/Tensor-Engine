@@ -79,6 +79,7 @@ ACT_GELU_EXACT = Claim(
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
              "O(1))"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
@@ -566,6 +567,7 @@ ACT_BACKWARD_CONSTANTS = (
 ACT_BACKWARD = Claim(
     name="act_backward",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by="rules.backward (act: gradient scale = the output gradient's)",
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
                "tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with "
@@ -643,6 +645,7 @@ ACT_LIPSCHITZ_CONSTANTS = (
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "

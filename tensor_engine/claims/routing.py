@@ -390,6 +390,7 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
 ACT_SOFTPLUS_BACKWARD = Claim(
     name="act_softplus_backward",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",
     statement=("The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else "
                "dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's "

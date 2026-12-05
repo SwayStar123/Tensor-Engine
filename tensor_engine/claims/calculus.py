@@ -633,6 +633,7 @@ SGD_MOMENTUM = Claim(
 
 ADAM_DAMPING = Claim(
     name="adam_damping",
+    bounds=Bounds.EXACT,
     used_by=("calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: "
              "eps1 added to g^2, twice that)"),
     statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised "
