@@ -205,9 +205,9 @@ private theorem id_filterM_eq_filter {α : Type} (f : α → Id Bool) (xs : List
       cases ha : f a <;> simp [ha]
   simp [List.filterM, bind, pure, aux]
 
-private theorem le_max_foldl_of_mem {xs : List Int} {d k : Int} (hk : k ∈ xs) :
+private theorem le_max_foldl_of_mem {α : Type} [LinearOrder α] {xs : List α} {d k : α} (hk : k ∈ xs) :
     k ≤ xs.foldl max d := by
-  have acc_le (xs : List Int) (d : Int) : d ≤ xs.foldl max d := by
+  have acc_le (xs : List α) (d : α) : d ≤ xs.foldl max d := by
     induction xs generalizing d with
     | nil => exact le_rfl
     | cons a xs ih => exact (le_max_left d a).trans (ih (max d a))
@@ -617,6 +617,52 @@ theorem pullAt_sound_of_flat {ev : Bool} {fl : Floors} {ins : List Input}
     simp only [pullAt, pull, hemp, Bool.false_eq_true, ite_false, id_mapM_eq_map, pure, bind,
       Id.run, List.getElem_map, List.getElem_range, List.map_map, Function.comp_def]
     exact joinBlocks_pull_covers hh
+/-- For whole-output concat reads, the only missing input positions are
+    obtained by subtracting a possible offset from a missing output position.
+    Existence for the cofinite lower bound is handled by `proven`. -/
+theorem partWhole_positions (C : Cmp Id) (i : Nat) (parts : List Span)
+    {out : Flat} {n nOut offset : Nat} {ps : Set Nat} (hm : out.must = none)
+    (hout : PosCovers out nOut ps) (hsize : offset + n ≤ nOut)
+    (hval : ∀ b vs, C.values (.add (.const 0 :: (parts.take i).filterMap
+      (fun | .expr e => some e | _ => none))) b = some vs → (offset : Int) ≤ b → (offset : Int) ∈ vs) :
+    let r := partWhole C i out.missing parts
+    let s := posPull (fun p q => q < n ∧ p = offset + q) ps
+    (∀ q ∈ s, r.Possible n q) ∧ (∀ q, r.Certain n q → q ∈ s) := by
+  let R (p q : Nat) := q < n ∧ p = offset + q
+  change (∀ q ∈ posPull R ps, (partWhole C i out.missing parts).Possible n q) ∧
+    (∀ q, (partWhole C i out.missing parts).Certain n q → q ∈ posPull R ps)
+  have lower {q : Nat} (hq : q < n) (hmiss : offset + q ∉ out.missing) :
+      q ∈ posPull R ps := by
+    refine ⟨offset + q, hout.lower _ ⟨by omega, ?_⟩, hq, rfl⟩
+    simpa only [hm] using hmiss
+  have upper {f : Flat} (hf : f.may = none) : ∀ q ∈ posPull R ps, f.Possible n q := by
+    rintro q ⟨p, _, hR⟩
+    exact ⟨hR.1, by simp [hf]⟩
+  unfold partWhole
+  split
+  · rename_i h
+    refine ⟨upper rfl, fun q hq => lower hq.1 ?_⟩
+    simp [List.isEmpty_iff.mp h]
+  · simp only [pure, bind]
+    split
+    · split
+      · exact ⟨upper rfl, by simp [Flat.Certain, TOP]⟩
+      · rename_i vs hv
+        refine ⟨upper rfl, ?_⟩
+        intro q hq
+        apply lower hq.1
+        intro hmem
+        have hw := le_max_foldl_of_mem (d := 0) hmem
+        have hos : (offset : Int) ∈ vs := hval _ _ hv (by omega)
+        apply hq.2
+        apply normNat_mem.mpr
+        apply List.mem_flatMap.mpr
+        refine ⟨offset + q, hmem, List.mem_filterMap.mpr ⟨(offset : Int), hos, ?_⟩⟩
+        have hle : (offset : Int) ≤ ((offset + q : Nat) : Int) := by omega
+        have hq' : (((offset + q : Nat) : Int) - (offset : Int)).toNat = q := by omega
+        simp only [hle, ite_true, hq']
+    · exact ⟨upper rfl, by simp [Flat.Certain, TOP]⟩
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
