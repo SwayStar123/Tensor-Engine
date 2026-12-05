@@ -578,7 +578,7 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
         if out.anyRead then ⟨out.must.map (·.filter fun q => q == 0 || q == -1), may, true, [], out.missing⟩
         else ⟨some [], may, false, [], []⟩
       if rel == .identity then return found
-      caused C found extent
+      return (← caused C found extent)
     let covers := match rel with | .permute | .regroup | .window true => true | _ => false
     if out.must.isNone && out.missing.isEmpty && covers then return ALL
     match rel with
