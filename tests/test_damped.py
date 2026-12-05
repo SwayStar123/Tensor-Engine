@@ -560,7 +560,7 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
     covered, bounds = [], validate.damped_bounds
 
     def spied(*args):
-        covered.append(args[5].steps)
+        covered.append(args[4].steps)
         return bounds(*args)
     monkeypatch.setattr(validate, "damped_bounds", spied)
     rows = validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules, executed=executed)

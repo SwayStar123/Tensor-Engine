@@ -11,7 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, solve, trace
-from tensor_engine.assumptions import EPS_DAMPED_ONSET
+from tensor_engine.assumptions import ATTAINED_EPS_FLOOR, EPS_DAMPED_ONSET
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
 from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.pool import pool
@@ -445,10 +445,10 @@ class PooledKeys(nn.Module):
 
 @pytest.mark.parametrize("planted", [False, True])
 def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(planted, monkeypatch):
-    """No read of gain is placed, so its lower bound is zero and leaves its gradient unknown below its other readings:
-    eps is sized at the smallest of those, and the rendered rule states it may still damp (`solve.bounds_nothing`); the
-    executed damped row passes. Planted, the zero bound sizes nothing, eps falls back to the trained reading and the
-    damped row fails."""
+    """No read of gain is placed, so its lower bound is zero and bounds nothing (`solve.bounds_nothing`): eps sits at
+    its smallest other reading, an attained gradient (`solve.attained_floor`), and the rendered rule states that and
+    that it may still damp; the executed damped row passes. Planted, the zero bound is read as a size, none is derived,
+    eps falls back to the trained reading and the damped row fails."""
     if planted:
         monkeypatch.setattr(solve, "bounds_nothing", lambda reading: False)
     tokens = lambda m: (torch.randint(0, 64, (2, 8)),)       # noqa: E731
@@ -458,7 +458,7 @@ def test_a_parameter_no_placed_read_reaches_sizes_eps_on_its_smallest_reading(pl
     assert gain.unproven and gain.proven_grad is None and EPS_DAMPED_ONSET in derivation.param_stated["gain"]
     assert (gain.eps_gradient is None) == planted
     rules = parameterize(derivation, ADAM)
-    assert EPS_DAMPED_ONSET in rules["gain"].assumes
+    assert EPS_DAMPED_ONSET in rules["gain"].assumes and (ATTAINED_EPS_FLOOR in rules["gain"].assumes) != planted
     checks = module_conformance(PooledKeys, tokens, traced, derivation, rules, ADAM,
                                 seeds=8, allow_unobservable=True, axes=("width",),
                                 ratios={"width": (1, 2, 4, 8)})["width"]

@@ -82,10 +82,9 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, sym)
-from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
-                          CANCELLATION_RESOLUTION, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
-                          DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION,
-                          GRADIENT_CUT_PARAMETER,
+from .assumptions import (ASSERTED_DEPTH_COHERENCE, ATTAINED_EPS_FLOOR, AUXILIARY_SELECTOR_OBJECTIVE,
+                          BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
+                          EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
@@ -311,9 +310,6 @@ class ParamResult:
     # bound its eps reads (None: none placed)
     unproven: bool = False
     proven_grad: Mono | Envelope | None = None
-    # where its gradient moves in a pass reading no gauge leak (`_remainders`), its gradient there (None: exactly zero)
-    cancels: bool = False
-    remainder: Mono | Envelope | None = None
     # where its stream blocks' layers read it differently, the representative layer's gradient, then each differing
     # earliest layer's (`earliest_layer`): ``grad`` is their largest, its eps reads them all
     layer_grads: tuple[Mono | Envelope, ...] = ()
@@ -1396,27 +1392,14 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     """By parameter whose gradient ``full`` an `unproven_edges` edge moves, its gradient through the others alone
     (None: none)."""
     edges = unproven_edges(graph)
-    return _moved_grads(graph, acts, scales, ctx, symmetry, full, seen, edges) if edges else {}
-
-
-def _remainders(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
-                seen: dict) -> dict[str, Mono | None]:
-    """By parameter whose gradient ``full`` is a cancellation's remainder, its gauge-free part (None: exactly zero):
-    the gradient with the gauge parts the copies' primitives cancel left out (`copies.Symmetry.leaks`)."""
-    if symmetry is None:
+    if not edges:
         return {}
-    return _moved_grads(graph, acts, scales, ctx, replace(symmetry, leaks=False), full, seen, frozenset())
-
-
-def _moved_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict, seen: dict,
-                 withheld: frozenset) -> dict[str, Mono | None]:
-    """By parameter, its gradient in a backward pass withholding ``withheld`` under ``symmetry``, where not ``full``'s."""
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
-    uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=withheld)[0], acts,
+    uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scratch, seen)
-    found = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
-    return {name: found.get(name) for name, g in full.items() if found.get(name) != g}
+    proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
+    return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
@@ -3546,7 +3529,7 @@ class EpsReading(NamedTuple):
     whole parameter (``slice`` None) or of its row slice ``slice``; ``earliest``: a block parameter's at its stream
     block's earliest layer (`earliest_layer`); ``open_mean``: the shrinking count of
     positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's;
-    ``proven``: a lower bound's (`ParamResult.proven_grad`), the gradient's value at least it."""
+    ``proven``: a lower bound's (`ParamResult.proven_grad`), the gradient at least it."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
@@ -3587,7 +3570,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # a block parameter's layers' readings, the earliest one's too (`earliest_layer`)
         readings += [EpsReading(g, at_scale, earliest=k > 0) for at, at_scale in zip((d, other), scales)
                      if name in at.params for k, g in enumerate(at.params[name].layer_grads)]
-        # a lower bound (`_proven_grads`: an unplaced read's gradient not sent; None: none placed)
+        # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: none placed)
         readings += [EpsReading(at.params[name].proven_grad, at_scale, proven=True)
                      for at, at_scale in zip((d, other), scales) if name in at.params and at.params[name].unproven]
         per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
@@ -3635,9 +3618,8 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     sizes = {}
     for name in names:
         r = d.params[name]
-        # a lower bound reaching none (no read placed) bounds nothing: the gradient is unknown below the other
-        # readings (`size_eps` states it may still damp)
-        readings = [reading.gradient for reading in found[name] if not bounds_nothing(reading)]
+        readings = [reading.gradient for reading in found[name]
+                    if not (bounds_nothing(reading) and attained_floor(d, other, name, found[name]) is not None)]
         size = r.eps_gradient or r.grad
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
@@ -3658,8 +3640,22 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
 
 
 def bounds_nothing(reading: EpsReading) -> bool:
-    """A lower bound (`_proven_grads`) of zero: no read placed, so it sizes nothing."""
+    """A lower bound (`_proven_grads`) of zero: no read placed, so it bounds nothing."""
     return reading.proven and reading.gradient is None
+
+
+def attained_floor(d: Derivation, other: Derivation | DerivationError, name: str,
+                   readings: list[EpsReading]) -> Derivation | None:
+    """The derivation whose gradient scale attains ``name``'s smallest reading but the zero lower bounds
+    (`bounds_nothing`; not `Derivation.unattained_grads`): a proven lower bound on its size, which eps may sit at
+    (`ATTAINED_EPS_FLOOR`); None where no scale does."""
+    by_scale = {at.assumptions.gradient_scale.value: at for at in (d, other) if isinstance(at, Derivation)}
+    rest = [reading for reading in readings if not bounds_nothing(reading)]
+    if not rest or any(reading.gradient is None for reading in rest):
+        return None
+    least = mono_min([reading.gradient for reading in rest])
+    return next((by_scale[reading.scale] for reading in rest if reading.step is None and reading.scale in by_scale
+                 and reading.gradient.le(least) and name not in by_scale[reading.scale].unattained_grads[0]), None)
 
 
 def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
@@ -3687,13 +3683,18 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
-            if any(below_resolution(size, at.params[name]) for at in (d, other)
-                   if isinstance(at, Derivation) and name in at.params):
-                d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (CANCELLATION_RESOLUTION,)))
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-    found = [name for name, size in sizes.items() if size is None or any(map(bounds_nothing, read[2][name]))]
+    floored = [name for name, size in sizes.items() if size is not None and any(map(bounds_nothing, read[2][name]))]
+    premises = {}       # by attaining derivation, its gradients' premises: what each floor's attainment rests on
+    for name in floored:        # eps at an attained reading below a zero lower bound: it may still damp
+        at = attained_floor(d, other, name, read[2][name])
+        if id(at) not in premises:
+            premises[id(at)] = gradient_premises(at.graph, at.assumptions, at.scales)
+        d.param_stated[name] = tuple(dict.fromkeys(
+            d.param_stated.get(name, ()) + (ATTAINED_EPS_FLOOR,) + premises[id(at)].get(name, ())))
+    found = [name for name, size in sizes.items() if size is None] + floored
     if not found:
         return found
     from .onset import orders     # cycle: onset imports solve
@@ -3706,12 +3707,6 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     return found + [name for name in names if name not in found and any(
         step[name] is not None and not d.params[name].eps_gradient.le(step[name])
         for step in (*run.grad, *run.lower.grad))]
-
-
-def below_resolution(eps: Mono | Envelope, r: ParamResult) -> bool:
-    """Whether ``r``'s gradient is a cancellation's remainder (`ParamResult.remainder`) that the gradient ``eps`` is
-    sized at is not at or below on every ray (`CANCELLATION_RESOLUTION`)."""
-    return r.cancels and (r.remainder is None or not eps.le(r.remainder))
 
 
 def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
@@ -3740,7 +3735,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
-    out.param_stated = {name: tuple(s for s in items if s not in (EPS_DAMPED_ONSET, CANCELLATION_RESOLUTION))
+    out.param_stated = {name: tuple(s for s in items if s not in (EPS_DAMPED_ONSET, ATTAINED_EPS_FLOOR))
                         for name, items in d.param_stated.items()}
     _size_all_eps(out, optimizer)
     return out
@@ -7548,7 +7543,6 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     for key, found in _param_crossovers(graph, ctx).items():
         crossovers[key] = _union(crossovers.get(key, ()), found)
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
-    remainders = _remainders(graph, acts, scales, ctx, symmetry, param_grads, seen)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
@@ -7575,7 +7569,6 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         params[name] = (ParamResult(param, s.sigma, None, None, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], geometry[name], structure,
                                          unproven=name in proven, proven_grad=proven.get(name),
-                                         cancels=name in remainders, remainder=remainders.get(name),
                                          layer_grads=layers.get(name, ())))
     grown = _grown_maps(graph, assumptions, change)
     ctx.issues.extend(_grown_operator_issues(grown, assumptions))

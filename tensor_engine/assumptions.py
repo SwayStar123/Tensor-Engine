@@ -926,6 +926,14 @@ EPS_DAMPED_ONSET = Stated(
     "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
     "Tensor Programs limit)")
 
+ATTAINED_EPS_FLOOR = Stated(
+    "eps at an attained reading",
+    "a step whose reads are all unplaced has a zero lower bound, which sizes nothing (`solve.bounds_nothing`); its eps "
+    "sits at its smallest other reading only where that is a gradient its scale attains (`solve.attained_floor`: no "
+    "unattained claim or coherent copy sum cuts its paths, `Derivation.unattained_grads`), a proven lower bound on "
+    "the gradient's size resting on that reading's gradient premises (`provenance.gradient_premises`), so not a "
+    "residue; the gradient a step reads may still lie below it (`EPS_DAMPED_ONSET`)")
+
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
     "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "
@@ -1115,13 +1123,6 @@ EXACT_CANCELLATION = Stated(
     "with eps below it) makes a full-size step. Stated only under an update not linear in the gradient "
     "(`Optimizer.gradient_linear`); a linear one moves it by ~u lr. One ignored at every step is not stepped "
     "(`LOSS_INVARIANT_PARAMETER`).")
-
-CANCELLATION_RESOLUTION = Stated(
-    "cancellation resolution",
-    "A gradient that is a cancellation's remainder R (`solve._remainders`) is computed in floats as R plus a residue "
-    "~u U (U its un-cancelled reading), and its eps sits above R: the step on R is damped, fading with width, between "
-    "R's and the residue's (an exactly zero R steps its residue alone). The gauge leaks R leaves out (a sum's defect) "
-    "are read as no larger than the residue. A backward that keeps R (model code) would reach its derived update.")
 
 CROSS_ENTROPY_SHIFT = Stated(
     "shift-invariant loss",

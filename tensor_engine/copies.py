@@ -552,18 +552,15 @@ class OpSymmetry:
     centered: dict
     param_relative: dict
     invariance: frozenset
-    leaks: bool = True
 
 
 @dataclass(frozen=True)
 class Symmetry:
-    """Copy-axis state read by a backward pass. ``leaks``: whether gauge parts a primitive's sums or defects pass are
-    read; a pass without them reads a cancellation's gauge-free remainder (`solve._remainders`)."""
+    """Copy-axis state read by a backward pass."""
     flows: tuple[Flow, ...]
     deviations: dict
     relative: dict
     invariance: dict[str, frozenset]
-    leaks: bool = True
 
     def axes(self, t: Tensor) -> frozenset[str]:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)
@@ -575,7 +572,7 @@ class Symmetry:
         return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
                           self.axes(op.output), devs(op.output), out_scale, centered_part,
                           {a: r for (p, a), r in self.relative.items() if p == name},
-                          self.invariance.get(op.output.name, frozenset()), self.leaks)
+                          self.invariance.get(op.output.name, frozenset()))
 
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:

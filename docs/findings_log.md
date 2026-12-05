@@ -3,21 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-04 — mHC mixing eps: the remainder is damped above float32's resolution
+## 2026-12-04 — mHC mixing and collapse eps: upper-only updates, an attained floor
 
 Replica misses along width: the decoder `base_res` updates (-0.93 / -0.85 against 0) and `enc_collapse.fn.weight`'s
 damped row (-0.97 against 0).
-- **Derivation.** G_jk = <g_k, X_j> = A + B_j + C_k + R_jk. Proved (row-shift invariance, permutation equivariance):
-  at copy-constant logits the Sinkhorn backward kills the gauge parts but the column-constant part's eps leak.
-  Assumed (CLT): R ~ n^-3/2 against the un-cancelled U ~ n^-1/2. Float64 slopes (ratios 1-16): `base_res`
-  -1.56 / -1.55 / -1.51, `alpha_res` -1.84 .. -2.32; float32 flattens at 8-32x (-0.80 / -0.59), its floor u U.
-- **Engine.** eps stays at U, above that floor (`CANCELLATION_RESOLUTION`); validate predicts the damped step (-1),
-  ceiled at the residue's (0). eps at R is unsound: Adam steps full size on rounding (miniature +0.72).
-- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound leaves the gradient unknown, so eps takes the
-  smallest other reading (n^-1) with `EPS_DAMPED_ONSET` (`solve.bounds_nothing`).
-- **Measured.** Miniature mHC (8 seeds, ratios 1/2/4): `hc_mlp.base_res` update -1.03, exact-copies `hc_attn.base_res`
-  -0.25. Replica (8 seeds, ratios 1/2/4): 0 failing; decoder `base_res` updates -0.93 / -0.85, `enc.0.moe` -0.56
-  (all against the lower bound -1, ceiling 0), damped rows -1.47 / -1.00 below eps -1/2.
+- **Mixing.** G_jk = <g_k, X_j> = A + B_j + C_k + R_jk. Proved (row-shift invariance, permutation equivariance): at
+  copy-constant logits the Sinkhorn backward kills the gauge parts but the column-constant part's eps leak. Assumed
+  (CLT): R ~ n^-3/2 against the un-cancelled U ~ n^-1/2. Float64 slopes (ratios 1-16): `base_res` -1.56 / -1.55 /
+  -1.51, `alpha_res` -1.84 .. -2.32; float32 flattens at 8-32x (-0.80 / -0.59), its floor u U.
+  - eps stays at U. The engine bounds the gradient only above, so eps may damp (`UPPER_ONLY_EPS`) and the update row
+    is upper-only. Sizing eps at R, or predicting a damped regime from a gauge-free pass, is unsound: real leaks
+    survive at eps = 0 (unbalanced streams), and eps below u U steps on rounding (miniature +0.72).
+- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, and eps takes the smallest other
+  reading (n^-1) where that is attained (`ATTAINED_EPS_FLOOR`). Six more replica parameters move with it; their
+  attainment rests on stated premises, `bounded radial share` among them (PR #587 lists them).
+- **Measured.** REPLICA_LINE
 - **Open.** A Sinkhorn / mixing backward keeping R (model code, todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract

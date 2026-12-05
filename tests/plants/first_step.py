@@ -39,12 +39,12 @@ def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = F
              ) -> list:
     """`_update_checks` of ``measured``'s run, its data through ``edit``; with ``unstepped``, read as measured at no
     first step; with ``constrained``, every class kept on a bare `Constraint` (a retraction no first step reads)."""
-    d, rules, axis, ratios, data, checks, grads, executed = _update_args(measured)
+    d, rules, axis, ratios, data, checks, grads, executed, upper_only = _update_args(measured)
     if unstepped:
         executed = replace(executed, first_step=None)
     with mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: Constraint()) if constrained \
             else nullcontext():
-        return V._update_checks(d, rules, axis, ratios, edit(data), checks, grads, executed)
+        return V._update_checks(d, rules, axis, ratios, edit(data), checks, grads, executed, upper_only)
 
 
 def _update_edit(edit):
