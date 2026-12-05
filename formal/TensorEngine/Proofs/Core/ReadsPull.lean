@@ -2414,6 +2414,54 @@ theorem rotation_proven_positions {C : Cmp Id} {r : Flat} {extent : Span}
     simpa only [rotateWrite, hf, ite_true, hpr] using
       And.intro hupper (proven_positions C least hl hready.upper hready.lower hready.listed)
 
+private theorem partWhole_ready (C : Cmp Id) (i : Nat) (parts : List Span)
+    {out : Flat} {n nOut offset : Nat} {ps : Set Nat} (hm : out.must = none)
+    (hout : PosCovers out nOut ps) (hsize : offset + n ≤ nOut)
+    (hval : ∀ b vs, C.values (.add (.const 0 :: (parts.take i).filterMap
+      (fun | .expr e => some e | _ => none))) b = some vs → (offset : Int) ≤ b → (offset : Int) ∈ vs) :
+    PosReady (partWhole C i out.missing parts) n (posPull (fun p q => q < n ∧ p = offset + q) ps) := by
+  obtain ⟨hu, hl⟩ := partWhole_positions C i parts hm hout hsize hval
+  refine ⟨hu, hl, ?_⟩
+  unfold partWhole
+  split
+  · simp [ALL, pure]
+  · simp only [bind, pure]
+    split
+    · split
+      · simp [TOP]
+      · simp
+    · simp [TOP]
+
+/-- End-to-end positional bounds for a concat part, including exact
+    listed reads, whole-output reads, and the unknown fallback. -/
+theorem part_positions (C : Cmp Id) (parts : List Span) (sizes : Nat → Nat) (i : Nat)
+    {out : Flat} {ps : Set Nat}
+    (hi : i < parts.length)
+    (hout : PosCovers out (partLength sizes (List.range parts.length)) ps)
+    (hc : ∀ j c, C.atLeast (parts.getD j .none).bound c = true → c ≤ (sizes j : Int))
+    (he : ∀ j e, (parts.getD j .none).exact = some e → e = (sizes j : Int))
+    (hval : ∀ b vs, C.values (.add (.const 0 :: (parts.take i).filterMap
+      (fun | .expr e => some e | _ => none))) b = some vs →
+        (partLength sizes (List.range i) : Int) ≤ b → (partLength sizes (List.range i) : Int) ∈ vs) :
+    PosReady (part C i out parts) (sizes i) (posPull (concatPartRel sizes i) ps) := by
+  cases hm : out.must with
+  | none =>
+    have hsize := partLength_mono sizes (Nat.succ_le_of_lt hi)
+    change partLength sizes (List.range (i+1)) ≤ partLength sizes (List.range parts.length) at hsize
+    rw [partLength_range_succ] at hsize
+    simp only [part, hm]
+    unfold concatPartRel
+    exact partWhole_ready C i parts hm hout hsize hval
+  | some ks =>
+    by_cases h : out.exact = true
+    · have hmay : out.may = some ks := by
+        have hh : out.must = out.may ∧ out.missing = [] := by simpa [Flat.exact, List.isEmpty_iff] using h
+        exact hh.1.symm.trans hm
+      exact (part_listed_positions C parts sizes i hm hmay h hout hc he).ready
+    · have ht := (posCovers_top (ps := posPull (concatPartRel sizes i) ps)
+        (posPull_bounded fun p q h => h.1)).ready
+      simpa only [part, hm, Bool.eq_false_iff.mpr h, Bool.not_false, ite_true, pure] using ht
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
