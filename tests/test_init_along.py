@@ -38,8 +38,9 @@ INITS, BATCH, SEQ = 192, 8, 8
 RESOLUTION = 0.1        # the widest sampling band a comparison may have, relative on the mean square (5 % of the RMS)
 ZERO = 1e-24            # a predicted zero's executed mean square: rounding squared, of unit-scale terms that cancel
 FIXED = 1e-11           # a normalised tensor is one number at every init: its eps (1e-12) times E[1 / m], and rounding
-# the widest band of an entry's moment along fixed axes, per mean square (per RMS for a mean): the gap between zero-mean
-# entries repeated along an axis and independent ones (the covariance of near-constant entries is not resolved)
+# the widest band of an entry's moment along fixed axes, per mean square (per RMS for a mean): a floor against a
+# comparison that claims nothing (past it zero-mean entries repeated along an axis pass as independent), not a power
+# claim: an entry one draw per init dominates has a band of 0.7, and near-constant entries' covariance is not resolved
 ALONG_RESOLUTION = 1.0
 SHARED_DRAW = 0.25      # the band of a mean square that one draw per init dominates (a bias every position shares)
 SIGNS = (1.0, -1.0, 1.0, -1.0)      # the loaded table of `_read`'s ``signed`` copies, along n: they cancel in pairs
@@ -407,12 +408,13 @@ def nonlinear(graph: Graph) -> bool:
 
 
 def read_gaussian(graph: Graph) -> set:
-    """The nonlinear activations whose input is no map's output (plus a bias), which the width limit makes Gaussian:
-    `GAUSSIAN_INPUT` is a reading there at every width."""
-    def source(op):
-        return source(op.inputs[0].producer) if op.kind == "bias" else op
+    """The nonlinear activations whose input is not a map's output (plus a bias), the input the width limit makes
+    Gaussian: there `GAUSSIAN_INPUT` is a reading at every width."""
+    def source(tensor):
+        op = tensor.producer
+        return source(op.inputs[0]) if op is not None and op.kind == "bias" else op
     return {op.output.name for op in graph.ops if op.kind == "act" and not ACTIVATIONS[op.attrs["fn"]].preserves_values
-            and source(op.inputs[0].producer).kind != "linear"}
+            and getattr(source(op.inputs[0]), "kind", None) != "linear"}
 
 
 def floored_fixed_group(graph: Graph, predicted: dict) -> bool:

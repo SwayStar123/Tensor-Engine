@@ -318,7 +318,7 @@ class Sinkhorn(Primitive):
         z = xs[0]
         if reason := self._unread(op, z, sc.ctx, jacobian=True):
             raise UnsupportedFirstStepError(self.kind, op, reason)
-        n = sc.ctx.size(op.attrs["rows"])
+        n = _size(op, sc.ctx)
         sc.state(SINKHORN_QUADRATURE)
         mean = z.along.mean
         law = executed_law(*self._logits_law(op, z.rms, mean, sc.ctx))

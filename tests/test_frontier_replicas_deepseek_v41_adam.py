@@ -43,9 +43,9 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     correlated along its summed axis, the reads of the mHC streams and the indexers' head sums. With the keymasks read
     as their rule reads them and each attend's output replaced by its executed mean square (over inits of their own),
     every other tensor's prediction but the probabilities' (no unit-scale RMS: NaN), each carried read's among them,
-    meets the executed inits within its sampling band; the pass states the stream moments, the Sinkhorn quadrature
-    and the Gaussian activation input, and exactly where the graph has them a floored fixed-size norm group and a
-    route."""
+    meets the executed inits within its sampling band (the stand-ins' own sampling error not added to it); the pass
+    states the stream moments, the Sinkhorn quadrature and the Gaussian activation input, and exactly where the graph
+    has them a floored fixed-size norm group and a route."""
     d, r = rules("deepseek_v41", "adam", replica_tier)
     t = traced("deepseek_v41", replica_tier)
     rep = registry(replica_tier)["deepseek_v41"]
