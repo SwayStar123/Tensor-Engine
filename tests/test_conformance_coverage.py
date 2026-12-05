@@ -416,6 +416,7 @@ def test_a_safe_end_spread_credits_only_the_side_its_widened_band_rejects():
         moved = Check("update", "w", -1.0, -1.0 + move, 0.01, 8, spread=spread)
         assert (moved.failure(SMALL_SIZES, ERROR_RATE) is not None) == rejected, move
 
+
 def test_own_carries_its_leading_uses_bound(monkeypatch):
     """A one-sided change at fc2's use (here a planted upper bound, as an unattained claim or a first step's rank-one
     lift gives) makes fc2's own change one-sided too."""

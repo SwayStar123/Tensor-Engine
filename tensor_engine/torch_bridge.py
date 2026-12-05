@@ -68,10 +68,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at. lr, eps and weight
     decay render at the safe end of their interval (`coefficient_interval.render`; ``strict`` refuses one not a point),
-    carried with its statement under "transfer". The betas render from ``moving``'s scale (`exponents.joint`: one branch). ``confirmed``: as
-    `parameterization.require_branch` reads it at ``branch_ratios``, the build's sizes over the derivation's base build
-    where each branch is selected (default ``ratios``); ``branch_reference``: the base values' build over it (default:
-    the base build itself).
+    carried with its statement under "transfer". The betas render from ``moving``'s scale (`exponents.joint`: one
+    branch). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the build's sizes over
+    the derivation's base build where each branch is selected (default ``ratios``); ``branch_reference``: the base
+    values' build over it (default: the base build itself).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "

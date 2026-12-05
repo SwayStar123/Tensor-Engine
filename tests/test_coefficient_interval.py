@@ -51,7 +51,7 @@ def test_a_routed_members_interval_holds_its_count_law_at_the_executed_counts(po
     """Regression: along granularity x1.2 the build rounds (N, k) = (4, 2) to (5, 2) (`Shape.size`), so q = k / N
     moves by 4/5 though its exponent reading stays: the routed member's M = 1 + n q at n other positions moves by
     (1 + n 2/5) / (1 + n 2/4), its lr by that to the 1/2 (sqrt(134/165) at 32 positions). The rendered interval holds
-    it at every n (it was [1, 1])."""
+    it at every n: [(4/5)^1/2, 1], its ends q's move and none (it was [1, 1])."""
     d, rules = _derived()
     ratios = {**BASE, "granularity": Fraction(6, 5)}
     (k, n_members), (k0, n0) = sizes = [[Shape(MOE_BASE, build, {}).size(d.graph, dim) for dim in ("topk", "experts")]
@@ -59,7 +59,7 @@ def test_a_routed_members_interval_holds_its_count_law_at_the_executed_counts(po
     assert sizes == [[2, 5], [2, 4]]
     law = math.sqrt((1 + (positions - 1) * k / n_members) / (1 + (positions - 1) * k0 / n0))
     low, high = render(rules["W_up"], "lr", ratios, "W_up.lr").bounds(ratios)
-    assert low <= law <= high and low < 1
+    assert (low, high) == pytest.approx((math.sqrt(4 / 5), 1.0), rel=1e-12) and low <= law <= high
 
 
 def test_an_lr_envelope_renders_its_smaller_branch_and_says_when_it_is_not_the_limits():

@@ -148,12 +148,14 @@ def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what:
     derivation's base build, default ``ratios`` and the base): an lr or eps at its safe end (`interval`, with the lr's
     `Rule.count_laws`), a decay following its lr (`Rule.decay_slope`) at the lr executed (``lr``: rendered already),
     any other decay as one branch (`exponents.joint`). ``strict``: the one branch every monomial moves by, refused
-    (`OpenBranchConstants`) where they move apart or where the lr's interval is not one point (a decay's too)."""
+    (`OpenBranchConstants`) where they move apart or where the lr's interval is not one point (and a decay at its
+    step-stationary equilibrium, which follows it)."""
     value = getattr(rule, coefficient)
     builds = builds or (ratios, {axis: 1 for axis in ratios})
     if strict:
         m = joint(value, ratios, what)
-        if coefficient != "eps" and (found := lr or interval(rule.lr, rule.count_laws, ratios, builds, what)).stated:
+        follows = coefficient == "lr" or coefficient == "weight_decay" and DECAY_STEP_STATIONARITY in rule.assumes
+        if follows and (found := lr or interval(rule.lr, rule.count_laws, ratios, builds, what)).stated:
             raise OpenBranchConstants(f"{what} = {value}: its lr moves within [{found.low}, {found.high}] at "
                                       f"{dict(ratios)}, which the theory leaves open")
         return Rendered(Factor(m), Factor(m), Factor(m), (), True)
@@ -200,8 +202,10 @@ def decay_slope(weight_decay, r, lr: Scale, wd: Scale, final_lr: Scale) -> Fract
         return None
     probe = Mono.of(**{PROBE: 1})
     moved = weight_decay(replace(r, mu=r.mu + probe), lr + probe)
+    if not isinstance(moved, (Mono, Envelope)):
+        return None
     slopes = {m.get(PROBE) for m in monomials(moved)}
-    if not isinstance(moved, (Mono, Envelope)) or len(slopes) != 1:
+    if len(slopes) != 1:
         return None
     (slope,) = slopes
     return slope if moved == weight_decay(r, lr) + probe * slope and _offset(wd, final_lr, slope) is not None else None

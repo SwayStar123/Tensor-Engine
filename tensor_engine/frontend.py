@@ -1080,9 +1080,8 @@ class Traced:
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the
         model is built at; ``base_steps``, ``moving``, ``confirmed`` and ``strict`` as `torch_bridge.param_groups` takes
         them. The base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale)
-        / F(reference), so both builds must lie on
-        the branch the rules rest on: the target checked with ``confirmed``, the reference with ``reference_confirmed``
-        (each build's own evidence, `parameterization.require_branch`)."""
+        / F(reference), so both builds must lie on the branch the rules rest on: the target checked with ``confirmed``,
+        the reference with ``reference_confirmed`` (each build's own evidence, `parameterization.require_branch`)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving, strict))
