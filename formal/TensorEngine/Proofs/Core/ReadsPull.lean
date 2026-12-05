@@ -3860,6 +3860,186 @@ private theorem raw_unread_cover {out r : Flat} {xd yd : List String} {R : Nat �
     exact (hempty x hx q ((hpos x hx).lower _ hq)).elim
   · simp [Flat.unread, hm]
 
+private def finishLagFlat (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat) : Flat := Id.run do
+  let mp := x.map
+  let mut reads := lag
+  if mp.unsure && !reads.unread then reads := stripUncertainty reads
+  if !reads.unread && mp.features.any (·.kind == "rotate") && rotatedMay out then
+    let l ← lagged C reads 1 x.span
+    reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
+  reads ← proven C reads x.floor
+  if crossedMap mp x.dims yd && !reads.unread then reads := clearPositions reads
+  return if reads.unread then reads else { reads with features := features mp out x.dims yd }
+
+private def finishKnownLag (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat) : Flat := Id.run do
+  let mp := x.map
+  let mut reads := lag
+  if !reads.unread && mp.features.any (·.kind == "rotate") && rotatedMay out then
+    let l ← lagged C reads 1 x.span
+    reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
+  reads ← proven C reads x.floor
+  if crossedMap mp x.dims yd && !reads.unread then reads := clearPositions reads
+  return if reads.unread then reads else { reads with features := features mp out x.dims yd }
+
+private theorem finishLagFlat_unread (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat)
+    (hu : lag.unread = true) : finishLagFlat C x yd out lag = proven C lag x.floor := by
+  simp [finishLagFlat,hu,proven_unread,bind,pure,Id.run]
+
+private theorem finishLagFlat_cover {C : Cmp Id} {x : Input} {out lag : Flat} {yd : List String}
+    {R : Nat → Nat → Prop} {D : Dep} {n nOut : Nat} {E : Set Entry}
+    (hout : out.Covers yd nOut E) (hw : x.map.WF)
+    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false) (hu : lag.unread = false)
+    (hdu : ∀ p y q z, D (p,y) (q,z) → lagRel x.map R p q ∧
+      (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) ∧ x.map.Feat x.dims yd p y z)
+    (hdL : x.map.rel ≠ .top → x.map.unsure = false → ∀ p y q, R p q → x.map.lag ≤ q →
+      ∀ z, (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) → x.map.Feat x.dims yd p y z →
+        ∃ z', (∀ d ∈ x.dims, z' d = z d) ∧ D (p,y) (q,z'))
+    (hlag : ∀ y, out.InBox yd y → PosReady lag n (posPull (lagRel x.map R) (readSection yd E y)))
+    (hcp : ∀ c, C.atLeast x.span.bound c = true → c ≤ (n : Int))
+    (hcf : ∀ c, C.atLeast (x.floor.getD (.const 1)) c = true → c ≤ (n : Int))
+    (htop : x.map.rel = .top → lag.must = some [] ∧ lag.anyRead = false)
+    (hrot : x.map.features.any (·.kind == "rotate") = true →
+      ∀ p < nOut, ∀ q, R p q → 1 ≤ q → p ≠ 0) :
+    (finishLagFlat C x yd out lag).Covers x.dims n (pullSet D E) := by
+  let un := if x.map.unsure then stripUncertainty lag else lag
+  let flag := x.map.features.any (·.kind == "rotate") && rotatedMay out
+  let pr := proven C (rotateWrite C x.span flag un) x.floor
+  let cr := if crossedMap x.map x.dims yd then clearPositions pr else pr
+  have hun : un.unread = false := by
+    have hm : (lag.may == some []) = false := by
+      have hh := hu
+      unfold Flat.unread at hh
+      cases ha : (lag.may == some []) <;> simp_all
+    cases ha : x.map.unsure with
+    | false => simpa only [un,ha,Bool.false_eq_true,ite_false] using hu
+    | true => simp only [un,ha,ite_true,stripUncertainty,Flat.unread,hm,List.any_nil,Bool.or_false]
+  have hpr : pr.unread = false := by rw [show pr.unread = un.unread from rotation_proven_unread, hun]
+  have hcr : cr.unread = false := by
+    unfold cr
+    split <;> simpa [clearPositions,Flat.unread] using hpr
+  have hwrite : finishLagFlat C x yd out lag = {cr with features := features x.map out x.dims yd} := by
+    have hh : finishLagFlat C x yd out lag = finishKnownLag C x yd out un := by
+      cases ha : x.map.unsure <;>
+        simp only [finishLagFlat,finishKnownLag,un,ha,hu,Bool.not_false,Bool.and_true,Bool.false_eq_true,
+          ite_true,ite_false,Id.run]
+    rw [hh]
+    have hflag : (!un.unread && x.map.features.any (·.kind == "rotate") && rotatedMay out) = flag := by
+      simp only [hun,Bool.not_false,Bool.true_and,flag]
+    unfold finishKnownLag
+    simp only [Id.run,hflag,bind,pure]
+    by_cases hr : flag = true
+    · have hp : pr = proven C {un with must := (lagged C un 1 x.span).must, anyRead := (lagged C un 1 x.span).anyRead, missing := (lagged C un 1 x.span).missing} x.floor := by
+        simp only [pr,rotateWrite,hr,ite_true]
+      simp only [hr,ite_true,← hp,hpr,Bool.not_false,Bool.and_true]
+      change (if crossedMap x.map x.dims yd then
+          if (clearPositions pr).unread then clearPositions pr
+          else {clearPositions pr with features := features x.map out x.dims yd}
+        else {pr with features := features x.map out x.dims yd}) = _
+      have hclear : (clearPositions pr).unread = false := hpr
+      by_cases hc : crossedMap x.map x.dims yd = true
+      · simp only [cr,hc,hclear,ite_true,Bool.false_eq_true,ite_false]
+      · simp only [cr,hc,Bool.false_eq_true,ite_false]
+    · have hp : pr = proven C un x.floor := by simp only [pr,rotateWrite,hr,Bool.false_eq_true,ite_false]
+      simp only [hr,Bool.false_eq_true,ite_false,← hp,hpr,Bool.not_false,Bool.and_true]
+      change (if crossedMap x.map x.dims yd then
+          if (clearPositions pr).unread then clearPositions pr
+          else {clearPositions pr with features := features x.map out x.dims yd}
+        else {pr with features := features x.map out x.dims yd}) = _
+      have hclear : (clearPositions pr).unread = false := hpr
+      by_cases hc : crossedMap x.map x.dims yd = true
+      · simp only [cr,hc,hclear,ite_true,Bool.false_eq_true,ite_false]
+      · simp only [cr,hc,Bool.false_eq_true,ite_false]
+  rw [hwrite]
+  let r := {cr with features := features x.map out x.dims yd}
+  change r.Covers x.dims n (pullSet D E)
+  have sec (y : String → Rat) (hy : out.InBox yd y) :
+      let s := posPull (lagRel x.map R) (readSection yd E y)
+      (∀ q ∈ s, pr.Possible n q) ∧ PosCovers pr n {q | q ∈ s ∧ (flag = true → 1 ≤ q)} := by
+    let s := posPull (lagRel x.map R) (readSection yd E y)
+    have hready : PosReady un n s := by
+      unfold un
+      split
+      · exact ⟨(hlag y hy).upper, by simp [stripUncertainty,Flat.Certain], by simp [stripUncertainty]⟩
+      · exact hlag y hy
+    exact rotation_proven_positions hready hun hcp hcf
+  have hUpper : ∀ y, out.InBox yd y → ∀ q ∈ posPull (lagRel x.map R) (readSection yd E y),
+      r.Possible n q := by
+    intro y hy q hq
+    have hh := (sec y hy).1 q hq
+    unfold r cr
+    split <;> exact hh
+  have safe (y : String → Rat) (hy : out.InBox yd y) (q : Nat)
+      (hq : q ∈ posPull (lagRel x.map R) (readSection yd E y) ∧ (flag = true → 1 ≤ q)) :
+      q ∈ posPull (safeRotationRel out x.map R) (readSection yd E y) := by
+    obtain ⟨⟨p,hp,hR,hl⟩,hpos⟩ := hq
+    refine ⟨p,hp,⟨hR,hl⟩,?_⟩
+    intro hm hr
+    obtain ⟨_,_,he⟩ := hp
+    exact hrot hr p (hout.1 _ he).1.1 q hR (hpos (by simp [flag,hm,hr]))
+  apply flat_covers_of_sections hout hw hkeys hv rfl hdu hUpper
+  by_cases hc : crossedMap x.map x.dims yd = true
+  · exact Or.inl (by simp [r,cr,hc,clearPositions])
+  · have hno (hh : un.must = some [] ∧ un.anyRead = false) : r.must = some [] ∧ r.anyRead = false := by
+      have h := noClaims_after_rotation (C := C) (least := x.floor) (extent := x.span) (flag := flag) hh.1 hh.2
+      simpa only [r,cr,hc,Bool.false_eq_true,ite_false,pr] using h
+    by_cases hus : x.map.unsure = true
+    · exact Or.inl (hno (by simp [un,hus,stripUncertainty]))
+    · by_cases ht : x.map.rel = .top
+      · exact Or.inl (hno (by simpa [un,hus] using htop ht))
+      · refine Or.inr ⟨no_crossedMap (Bool.eq_false_iff.mpr hc), hdL ht (Bool.eq_false_iff.mpr hus), ?_⟩
+        intro y hy
+        have h := (sec y hy).2
+        constructor
+        · intro q hq
+          apply safe y hy q
+          apply h.lower
+          simpa only [r,cr,hc,Bool.false_eq_true,ite_false,Flat.Certain] using hq
+        · intro ha _
+          have hap : pr.anyRead = true := by simpa only [r,cr,hc,Bool.false_eq_true,ite_false] using ha
+          obtain ⟨q,hq⟩ := h.nonempty hap hpr
+          exact ⟨q,safe y hy q hq⟩
+private theorem pullOneFlat_cover {C : Cmp Id} {x : Input} {out : Flat} {yd : List String}
+    {outSpan : Span} {parts : List Span} {alone : Bool} {R : Nat → Nat → Prop} {D : Dep}
+    {n nOut : Nat} {E : Set Entry} (hout : out.Covers yd nOut E) (hw : x.map.WF)
+    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false) (hdet : x.map.detached = false)
+    (hdu : ∀ p y q z, D (p,y) (q,z) → lagRel x.map R p q ∧
+      (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) ∧ x.map.Feat x.dims yd p y z)
+    (hdL : x.map.rel ≠ .top → x.map.unsure = false → ∀ p y q, R p q → x.map.lag ≤ q →
+      ∀ z, (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) → x.map.Feat x.dims yd p y z →
+        ∃ z', (∀ d ∈ x.dims, z' d = z d) ∧ D (p,y) (q,z'))
+    (hraw : ∀ y, out.InBox yd y →
+      PosReady (positions C x.map out x.span outSpan parts alone) n (posPull R (readSection yd E y)))
+    (hcp : ∀ c, C.atLeast x.span.bound c = true → c ≤ (n : Int))
+    (hcf : ∀ c, C.atLeast (x.floor.getD (.const 1)) c = true → c ≤ (n : Int))
+    (hrot : x.map.features.any (·.kind == "rotate") = true →
+      ∀ p < nOut, ∀ q, R p q → 1 ≤ q → p ≠ 0) :
+    (pullOneFlat C x outSpan yd out parts alone).Covers x.dims n (pullSet D E) := by
+  let raw := positions C x.map out x.span outSpan parts alone
+  let lag := lagged C raw x.map.lag x.span
+  change (finishLagFlat C x yd out lag).Covers x.dims n (pullSet D E)
+  have hOut : out.unread = false := by
+    cases hh : out.unread <;> simp [Flat.void,hh] at hv ⊢
+  have hsub : raw.features ⊆ out.features := positions_features_subset _ _ _ _ _ _ _
+  by_cases hu : raw.unread = true
+  · have hl : lag = raw := by simp [lag,lagged,hu,pure]
+    rw [hl,finishLagFlat_unread _ _ _ _ _ hu]
+    apply proven_covers
+    exact raw_unread_cover hout ((not_unread_features hsub hOut).mp hu) hkeys hv
+      (fun p y q z h => (hdu p y q z h).1.1) hraw
+  · have hr' : raw.unread = false := Bool.eq_false_iff.mpr hu
+    have hlag y hy := lagged_section_ready (mp := x.map) (hraw y hy) hr' hcp
+    by_cases hlagu : lag.unread = true
+    · have hfl : lag.features ⊆ out.features := List.Subset.trans (lagged_features_subset _ _ _ _) hsub
+      rw [finishLagFlat_unread _ _ _ _ _ hlagu]
+      apply proven_covers
+      exact raw_unread_cover hout ((not_unread_features hfl hOut).mp hlagu) hkeys hv
+        (fun p y q z h => (hdu p y q z h).1) hlag
+    · apply finishLagFlat_cover hout hw hkeys hv (Bool.eq_false_iff.mpr hlagu) hdu hdL hlag hcp hcf _ hrot
+      intro ht
+      have hh : raw = TOP := by simp [raw,positions,hOut,hdet,ht,pure]
+      exact noClaims_lagged (show raw.must = some [] by rw [hh]; rfl)
+        (show raw.anyRead = false by rw [hh]; rfl)
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
