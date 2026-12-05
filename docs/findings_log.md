@@ -11,17 +11,14 @@ tested-use reading. A norm-free ReLU residual stack under Adam then derived α =
 multiplier-marked twin α = 1, through the scale op's row reading relu's unwitnessed change. Fix: such an op keeps a row
 on its own channels' witnessed terms (`_attained_change`), and is exempt only without one. Both stacks derive α = 1,
 as non-laziness with coherent own updates requires. Transformers' matrices are now non-lazy under
-`attained change not cancelled` instead of open. A row also witnesses only on its op's own update: a term inherited
-from an input whose change is partial or upper-only, of any kind (SHARED, LOCAL, PROP), is cut (a reshape of a ReLU
-copied the ReLU's bound and certified a row for a tensor that may not move).
+`attained change not cancelled` instead of open. A row witnesses only the attained parts of its inputs' changes and its
+own update: a reshape of a ReLU has nothing attained to propagate, so it no longer copies the ReLU's Lipschitz bound
+into a row for a tensor that may not move.
 
-attn_plain's seq exponents moved under independent activations: master's W_v init seq^-1/4 and W_o seq^1/4 came from
-that copied-term hole (merge, probs and scores rows read raw upper-only terms copied from attn), not from the gauge.
-The attention's only attained term is the product of two inherited changes, conditional on noncancellation; the P·ΔV
-terms are upper_only (`VALUE_CHANGE_COHERENCE` is a typical reading). Two independent derivations agree that the new
-point, W_v and W_o at μP along seq, is the engine's output; attn and merge are reported non-lazy-failed
-(`lazy()`, `unmet()["non_lazy"]`), not witnessed. Keeping the product as a witness reproduces the vanishing attention
-branch (W_v seq^-1/2), so it does not witness. Resolved.
+Master's attn_plain seq point (W_v init seq^-1/4, independent activations) came from that copied-term hole: merge, probs
+and scores rows read raw upper-only terms copied from attn. With the hole closed, attention is non-lazy through the
+ΔP·ΔV product (`mul_delta`'s mixed term, attained given the stated noncancellation and `product change moments`
+premises), at W_v seq^-1/2 and W_o seq^1/4; attn and merge are named under `attained change not cancelled`. Resolved.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
