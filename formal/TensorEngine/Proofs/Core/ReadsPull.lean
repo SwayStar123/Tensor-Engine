@@ -4123,7 +4123,9 @@ theorem pullAt_sound {ev : Bool} {fl : Floors} {ins : List Input} {outSpan : Spa
     (hE : out.Covers yDims nOut Eout) (j : Nat) (h : j < ins.length) :
     ((pullAt ev fl ins outSpan yDims out)[j]'(by rw [pullAt_length]; exact h)).Covers ins[j].dims
       (ns[j]'(by rw [hx.length]; exact h)) (pullSet (Ds[j]'(by omega)) Eout) := by
-  sorry
+  apply pullAt_sound_of_flat hE j h
+  intro f E hf
+  exact pullFlat_sound_input hF hx hf j h (hD j h)
 
 /-- The eventual transfer is sound at every shape whose free counts are at least the floors its recorded thresholds
     propose (each leaf its largest threshold naming it: what `uncertified_builds` checks a traced build against; all
