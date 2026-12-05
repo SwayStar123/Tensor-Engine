@@ -203,7 +203,8 @@ theorem gram_normal {K : ℕ} {ι : Type*} [Fintype ι] [DecidableEq ι] (X : ι
         _ = 0 := by simp only [h0, mul_zero, sum_const_zero]
     rw [l2B_apply] at hsq
     filter_upwards [(integral_eq_zero_iff_of_nonneg
-      (f := fun ξ => (V : (Fin K → ℝ) → ℝ) ξ * (V : (Fin K → ℝ) → ℝ) ξ) (fun ξ => mul_self_nonneg _) ((memLp_l2Fun V).integrable_mul (memLp_l2Fun V))).1 hsq] with ξ hξ
+      (f := fun ξ => (V : (Fin K → ℝ) → ℝ) ξ * (V : (Fin K → ℝ) → ℝ) ξ) (fun ξ => mul_self_nonneg _)
+      ((memLp_l2Fun V).integrable_mul (memLp_l2Fun V))).1 hsq] with ξ hξ
     have h := mul_self_eq_zero.1 hξ
     rw [hVdef, Submodule.coe_sub, Pi.sub_apply, Submodule.coe_sum, Finset.sum_apply] at h
     simp only [Submodule.coe_smul, Pi.smul_apply, smul_eq_mul] at h
@@ -237,7 +238,8 @@ theorem zRow_eq_zHat_add {K : ℕ} (k : Fin K) :
 theorem dot_normal {K : ℕ} (k : Fin K) :
     (∀ a : oppIdx mat tr k → ℝ,
       (Matrix.of fun t t' : oppIdx mat tr k =>
-        ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ a = (fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) →
+        ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ a =
+        (fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) →
       (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
         fun ξ => ∑ t, a t * xRow mat tr σ φ K t ξ) ∧
     (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
