@@ -1,20 +1,25 @@
 """Bound types: a rule's result split into the part its claim readings witness (a lower bound, `lo`) and the part that
 rests on an upper-only reading (`attainment.Unattained.terms`), by re-running the rule with each such claim term tagged
-by a fresh axis (`claims.core.shifted`); and a derived quantity's type per axis (`quantity_types`), read by `bounds`."""
+by a fresh axis (`claims.core.shifted`); a derived quantity's type per axis (`quantity_types`), read by `bounds`; and
+what a consumer needs of its readings' kinds (`unmet`: eps sizing needs `SIZING`; a desideratum or divisor holds a
+`Lowered`)."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from .assumptions import UNREACHED_GRADIENT
 from .claims.attainment import Unattained
-from .claims.core import shifted
+from .claims.core import Bounds, shifted
 from .errors import DerivationError, TermCount
 from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, representation, without_axes
 from .graph import Op
 
 UPPER_MARK = "?upper"      # the axis prefix an upper-only claim term's reading is tagged with
+# what a consumer sizing a coefficient at the smallest of its readings needs (eps): a reading the quantity never falls
+# below, attained or a lower bound (`unmet`)
+SIZING = frozenset({Bounds.EXACT, Bounds.LOWER})
 
 
 def _scale(term):
@@ -323,3 +328,14 @@ def _unattained_counts(graph, op: Op, i: int) -> tuple[Mono, ...]:
                 return ()
             counts += [rulelang.semantics.quantity(e, op) for arg, e in node.args if arg in claim.counts]
     return tuple(counts)
+
+
+def unmet(states: Mapping[object, Iterable[Bounds]], need: frozenset[Bounds], use: str) -> str | None:
+    """Why ``use``'s readings fall short of its ``need``: the states (key -> the kinds of its readings, `Bounds`) none
+    of whose readings ``need`` admits; None where each has one."""
+    short = [state for state, kinds in states.items() if not need & set(kinds)]
+    if not short:
+        return None
+    return (f"{use}: no {' or '.join(sorted(k.value for k in need))} reading at {', '.join(map(str, short))} (only "
+            f"{' or '.join(sorted({k.value for state in short for k in states[state]}))})")
+

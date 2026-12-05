@@ -45,8 +45,8 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import finite_width, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EPS_UPPER_READING,
+                          EXACT_CANCELLATION, FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -2401,11 +2401,16 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()) + probed.get(k, ()))):
             checks.append(undetermined(f"not derived for this run: {'; '.join(off)}"))
             continue
-        if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
+        # its eps sized on an upper-only gradient: along this axis (`bounds`), or at a state the derivation sizes it
+        # at (`EPS_UPPER_READING`, `solve.size_eps`)
+        above = one_sided.get(("param", name))
+        if quantity == "damped" and (above is not None and above.side == UPPER
+                                     or EPS_UPPER_READING in d.param_stated.get(name, ())):
             reasons = unattained_reasons(grads, name)
             checks.append(undetermined(
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
-                + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
+                + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons
+                   else above.why if above is not None and above.side == UPPER else EPS_UPPER_READING.statement)))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])

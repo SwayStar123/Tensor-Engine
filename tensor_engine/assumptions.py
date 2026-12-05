@@ -926,6 +926,14 @@ EPS_DAMPED_ONSET = Stated(
     "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
     "Tensor Programs limit)")
 
+EPS_UPPER_READING = Stated(
+    "eps on an upper-only reading",
+    "a step's eps is sized at the smallest gradient reading of its run (`solve.size_eps`), which needs, at each state "
+    "the run reads (a gradient scale, a layer, a row slice, an onset step), a reading the gradient never falls below: "
+    "attained or a lower bound (`bound_types.SIZING`). Stated where some state is read only by upper bounds (no "
+    "attained backward path reaches its order: `Derivation.unattained_grads`): there the gradient may fall below eps, "
+    "which then damps the step below its derived update by an amount the derivation does not size")
+
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
     "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "

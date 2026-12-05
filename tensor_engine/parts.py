@@ -252,11 +252,12 @@ def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
 def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
     """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given): each
     slice's representative layer's then each differing earliest one's (`solve.ParamResult.layer_grads`), none where no
-    gradient reaches it; and ``regimes(params)``: the backward regimes the slices of ``params`` rest on
-    (`_split_regimes`)."""
+    gradient reaches it; ``regimes(params)``: the backward regimes the slices of ``params`` rest on
+    (`_split_regimes`); and the (parameter, slice reader) pairs whose gradient is only an upper bound
+    (`solve.Derivation.unattained_grads`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
-        return {}, None
+        return {}, None, frozenset()
     evaluated = _split_evaluation(d, slices, gradient_scale)
     found: dict[str, list[tuple]] = {}
     for name, part in slices.parts.items():
@@ -264,7 +265,9 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
             r = evaluated.params.get(name)
             layers = () if r is None or r.grad is None else r.layer_grads or (r.grad,)
             found.setdefault(part.param, []).append(layers)
-    return found, partial(_split_regimes, slices, evaluated)
+    upper = frozenset((part.param, part.reader) for name, part in slices.parts.items()
+                      if name in evaluated.unattained_grads[0])
+    return found, partial(_split_regimes, slices, evaluated), upper
 
 
 def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadRegimes:
