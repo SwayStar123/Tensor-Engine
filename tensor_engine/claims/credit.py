@@ -186,6 +186,9 @@ BRIDGES = {
     'weighted_sum_orthogonal': 'rule',
     'weighted_sum_vjp': 'rule',
 }
+# the conditional claims credited on a derivation no read of which grew their regime's count (`fixed_count`)
+FIXED_COUNT = (
+)
 # the claims a train's Lean run found total (`formalization_map.total_claims`), with their statements' key
 TOTAL = {
     'attention_single_key_zero': '12479d7516f8ce1f',
