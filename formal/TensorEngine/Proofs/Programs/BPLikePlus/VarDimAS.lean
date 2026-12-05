@@ -126,11 +126,12 @@ omit [DecidableEq C] [Fintype C] in
     external parameters. -/
 theorem ParamRowPL.ae_tendsto {Ω : Type*} [MeasurableSpace Ω] {Pr : Measure Ω}
     {A : ℕ → Ω → ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ}
-    (hA : ∀ m ω {f g w : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} {K : ℝ}, (∀ μ u, |f μ u - g μ u| ≤ K * w μ u) →
-      |A m ω f - A m ω g| ≤ K * A m ω w)
+    (hA : ∀ m ω {f g w : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} {K : ℝ},
+      (∀ μ u, |f μ u - g μ u| ≤ K * w μ u) → |A m ω f - A m ω g| ≤ K * A m ω w)
     {lim : ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ}
     (h : ∀ f, JointRowPL f → ∀ᵐ ω ∂Pr, Tendsto (fun m => A m ω f) atTop (𝓝 (lim f)))
-    {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ) (hΘ : ∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀))
+    {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ)
+    (hΘ : ∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀))
     {f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ} (hf : ParamRowPL f) :
     ∀ᵐ ω ∂Pr, Tendsto (fun m => A m ω (f (Θ m ω))) atTop (𝓝 (lim (f Θ₀))) := by
   obtain ⟨K, e, hgap⟩ := hf.gap
@@ -140,7 +141,8 @@ theorem ParamRowPL.ae_tendsto {Ω : Type*} [MeasurableSpace Ω] {Pr : Measure Ω
     simpa only [g, Fin.append_castAdd_natAdd] using Limits.pseudoLipschitz_one_add_norm_pow (k := T + T) e⟩
   filter_upwards [hΘ, h _ (hf.freeze Θ₀), h g hg] with ω hθ h0 hw
   -- The parameter factor vanishes while the weighted row average converges.
-  have hK : Tendsto (fun m => K * (2 * (1 + ‖Θ m ω‖ + ‖Θ₀‖)) ^ e * ‖Θ m ω - Θ₀‖ * A m ω g) atTop (𝓝 0) := by
+  have hK : Tendsto (fun m => K * (2 * (1 + ‖Θ m ω‖ + ‖Θ₀‖)) ^ e * ‖Θ m ω - Θ₀‖ * A m ω g) atTop
+      (𝓝 0) := by
     have hn0 : Tendsto (fun m => ‖Θ m ω - Θ₀‖) atTop (𝓝 0) := tendsto_iff_norm_sub_tendsto_zero.1 hθ
     have hA := ((((tendsto_const_nhds (x := (1 : ℝ))).add hθ.norm).add
       (tendsto_const_nhds (x := ‖Θ₀‖))).const_mul 2).pow e

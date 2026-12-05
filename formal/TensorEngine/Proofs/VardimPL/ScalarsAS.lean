@@ -1,7 +1,8 @@
 /- VarDim programs with random initial scalar registers, almost surely, with no initial vectors; the claim
-   `vardim_initial_scalars_as` adds them in `ClassSeeds.random_scalars_as` (`BPLikePlus/VarDimScalars.lean`). Proof: clipping costs `D / K` in L¹ uniformly over registers (`classAverage_clip_l1`); P68 (27) on a
-   grid of the register ball, the clipped programs' register-Lipschitz bounds and Borel–Cantelli give an a.s. uniform
-   clipping error (`clip_error_uniform`); the clipped average is Lipschitz in the registers and converges at `c₀`
+   `vardim_initial_scalars_as` adds them (`BPLikePlus/VarDimScalars.lean`). Proof: clipping costs `D / K` in L¹
+   uniformly over registers (`classAverage_clip_l1`); P68 (27) on a grid of the register ball, the clipped
+   programs' register-Lipschitz bounds and Borel–Cantelli give an a.s. uniform clipping error
+   (`clip_error_uniform`); the clipped average is Lipschitz in the registers and converges at `c₀`
    (`classAverage_complete`). -/
 import TensorEngine.Proofs.Programs.NoRank.ScalarTight
 import TensorEngine.Proofs.VardimPL.ScalarsClip

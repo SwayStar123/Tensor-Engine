@@ -204,26 +204,30 @@ def executed_frozen_gap_identity : Prop :=
       ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
         (S.alpha ρ b)
 
-/-- VarDim+ with Gaussian initial vectors and random initial scalars, almost surely (TP2 VarDim+ [F:577-636] under [F:298-301], TP3 [A:366-379] with [A:31]). Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular, as in cdc_plus_initial_master_as. Initial scalars: E.setScalars c reads the registers c as the first r moments (VardimReal.Spec.setScalars), so register b is readable from instruction b + 1 on; registers b < D sit on input slots and are discarded. Program: jointly pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on E.body), so TP2's parameter-controlled phi (e.g. z / theta) is excluded; no rank or BP-like hypothesis. Widths n_c(m)/m -> rho_c > 0. For any coupling W_m of the full Gaussian seed, whose image E.sample is the initial vectors and matrices with law E.sampleLaw, and registers theta_m -> c0 almost surely, where theta may depend on the draws and needs no measurability: a.s., for every class and jointly PL test of (moments, class row), the class average under E.setScalars (theta_m) converges to the frozen limit of E.setScalars c0, every moment b < T converges to its alpha, and tests jointly PL in a.s. convergent external parameters converge too. Differences: proportional schedules only; couplings of the seed W rather than of the sampled inputs; PL tests rather than polynomially bounded ones; the terminal read b = T is not included. ClassSeeds.feedbackPL_setScalars carries the hypotheses to E.setScalars c0, so cdc_plus_initial_master_as, cdc_bplike_plus_master_as (TP2's N(mu^c, Sigma^c) under BP-like) and class_zdot_identification (TP3's Z recursion) identify the limit there. Proof: (E.setScalars c).encoded is E.encoded with the registers masked below D and input slots read no moments, so classAverage_random_scalars and moment_random_scalars (clipping at K costs D/K in L1 uniformly over registers; P68 (27) on a grid of the register ball, the clipped programs' register-Lipschitz bounds and Borel-Cantelli) apply to E.encoded and read back through average_sample. Witness (VardimReal.VarDimWitness.random_scalars): the two-class seeds with a mean-1 input, r = 3, register 2 read by instruction 3, under the independent coupling with registers moved on an arbitrary set of draws.
+/-- VarDim+ with Gaussian initial vectors and random initial scalars, almost surely (TP2 VarDim+ [F:577-636] under [F:298-301], TP3 [A:366-379] with [A:31]). Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular, as in cdc_plus_initial_master_as. Initial scalars: E.setScalars c reads the registers c as the first r moments (VardimReal.Spec.setScalars), so register b is readable from instruction b + 1 on; only registers with index b >= D are live (those below D sit on input slots and are discarded), so r <= D reduces to cdc_plus_initial_master_as. TP2's computed C-vars (eqn:mathringthetaVarDim) are covered only as the moments b < T, not as separate C-vars. Program: jointly pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on E.body), so parameter-controlled phi (e.g. z / theta) is excluded; no rank or BP-like hypothesis. Widths n_c(m)/m -> rho_c > 0. For any coupling W_m of the full Gaussian seed, whose image E.sample is the initial vectors and matrices with law E.sampleLaw, and registers theta_m -> c0 almost surely, where theta may depend on the draws and needs no measurability: a.s., for every class and jointly PL test of (moments, class row), the class average under E.setScalars (theta_m) converges to the frozen limit of E.setScalars c0, every moment b < T converges to its alpha, and tests jointly PL in a.s. convergent external parameters converge too. Differences: proportional schedules only; couplings of the seed W rather than of the sampled inputs; PL tests rather than polynomially bounded ones (as corrected in tp2 9a#22, tp3 9a#16); the terminal read b = T is not included. Identifying the limit at E.setScalars c0 (ClassSeeds.feedbackPL_setScalars, then cdc_plus_initial_master_as, and class_zdot_identification for TP3's Z recursion) needs E.body.MomentPL T; TP2's N(mu^c, Sigma^c) form (cdc_bplike_plus_master_as) also needs BP-like. Proof: encoded_setScalars masks the registers below D, then classAverage_random_scalars and moment_random_scalars apply to E.encoded. Witness (VardimReal.VarDimWitness.random_scalars): the two-class seeds with a mean-1 input, r = 3, register 2 read by the encoded instruction 3, under the independent coupling with registers moved on an arbitrary set of draws.
     Used by: No rule consumes this claim. -/
 def vardim_initial_scalars_as_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T r : ℕ} (E : VardimReal.ClassSeeds S D T)
-    (ρ : C → ℝ) {L : ℝ} {p : ℕ} {n : ℕ → C → ℕ}, VardimReal.FeedbackPLProgram E.body T L p → (∀ c, 0 < ρ c) →
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T r : ℕ}
+    (E : VardimReal.ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ} {n : ℕ → C → ℕ},
+    VardimReal.FeedbackPLProgram E.body T L p → (∀ c, 0 < ρ c) →
     (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
-    [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ), (∀ m, Measurable (W m)) →
-    (∀ m, Pr.map (W m) = VardimReal.law S (n m)) → ∀ θ : ℕ → Ω → Fin r → ℝ,
-    (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
+    [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+    (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+    ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
     let E₀ := E.setScalars c₀
     (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
-      ∀ᵐ ω ∂Pr, Tendsto (fun m => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c f) atTop
-        (𝓝 (∫ h, f (fun b => E₀.encoded.alpha ρ b) (E.decode c (E₀.encoded.feedbackRow ρ T c h))
+      ∀ᵐ ω ∂Pr, Tendsto (fun m => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c f)
+        atTop (𝓝 (∫ h, f (fun b => E₀.encoded.alpha ρ b) (E.decode c (E₀.encoded.feedbackRow ρ T c h))
           ∂(E₀.encoded.feedbackHats ρ T)))) ∧
-    (∀ᵐ ω ∂Pr, ∀ b < T, Tendsto (fun m => (E.setScalars (θ m ω)).moment (n m) (E.sample (n m) (W m ω)) b) atTop
-      (𝓝 (E₀.encoded.alpha ρ b))) ∧
-    ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ), (∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀)) →
+    (∀ᵐ ω ∂Pr, ∀ b < T,
+      Tendsto (fun m => (E.setScalars (θ m ω)).moment (n m) (E.sample (n m) (W m ω)) b) atTop
+        (𝓝 (E₀.encoded.alpha ρ b))) ∧
+    ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ),
+      (∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀)) →
       ∀ (c : C) (f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.ParamRowPL f →
-        ∀ᵐ ω ∂Pr, Tendsto (fun m => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c (f (Θ m ω)))
-          atTop (𝓝 (∫ h, f Θ₀ (fun b => E₀.encoded.alpha ρ b) (E.decode c (E₀.encoded.feedbackRow ρ T c h))
+        ∀ᵐ ω ∂Pr, Tendsto
+          (fun m => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c (f (Θ m ω))) atTop
+          (𝓝 (∫ h, f Θ₀ (fun b => E₀.encoded.alpha ρ b) (E.decode c (E₀.encoded.feedbackRow ρ T c h))
             ∂(E₀.encoded.feedbackHats ρ T)))
 
 end TensorEngine

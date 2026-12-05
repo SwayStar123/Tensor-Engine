@@ -1,6 +1,6 @@
-/- Width-uniform all-order moments of pseudo-Lipschitz programs on the shipped evaluator, moment feedback included
-   (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), and the executed–frozen
-   gap of feedback programs (P71 Prop 12). -/
+/- Width-uniform all-order moments of pseudo-Lipschitz programs on the shipped evaluator, moment feedback
+   included (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), the
+   executed–frozen gap of feedback programs (P71 Prop 12), and random initial scalars with initial vectors. -/
 import TensorEngine.Generated.VardimPL
 
 namespace TensorEngine
