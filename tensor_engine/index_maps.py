@@ -427,13 +427,6 @@ class _Encoder:
         return " ".join([self.rel(m.positions), str(len(features)), *features,
                          *(str(int(b)) for b in (m.passes, m.detached)), str(m.lag), str(int(m.unsure))])
 
-    def dims(self, t: Tensor) -> str:
-        return " ".join([str(len(t.dims)), *map(self.id, t.dims)])
-
-    def input(self, x: Tensor, m: Map, spans: dict, floors: dict) -> str:
-        floor = floors[x]
-        return " ".join([self.map(m), self.span(spans[x]), "_" if floor is None else self.expr(floor), self.dims(x)])
-
 
 class _Decoder:
     def __init__(self, text: str, named: list):
@@ -473,22 +466,37 @@ def _ask(text: str) -> str:
     return answer
 
 
-def _anywhere(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
+class Input(NamedTuple):
+    """One input of an op as the transfer reads it: its map, position axis extent, floor (`_floors`) and dims."""
+    map: Map
+    span: object
+    floor: object
+    dims: tuple
+
+
+def _anywhere(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> tuple[list[Reads], tuple]:
     """Without the core: every input certain nowhere, possibly everywhere."""
-    return [TOP] * len(op.inputs), ()
+    return [TOP] * len(inputs), ()
 
 
 @core.verified(_anywhere)
-def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
-    """(per input of ``op``, what it reads of it for the output's ``out``; the thresholds recorded): `pullAt` at floor
-    ``at``, `pullEventually` at `EVENTUALLY` (`Proofs/Core/Reads.lean`: `pullAt_sound`, `pullEventually_sound`)."""
-    from .primitives import of
+def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> tuple[list[Reads], tuple]:
+    """(per input, what the op reads of it for the output's ``out``; the (free leaves, threshold) pairs recorded):
+    `pullAt` at floor ``at``, `pullEventually` at `EVENTUALLY` (`Proofs/Core/ReadsPull.lean`)."""
     e = _Encoder()
-    inputs = [e.input(x, m, spans, floors) for x, m in zip(op.inputs, of(op).index_map(op).inputs)]
-    rest = " ".join([str(len(inputs)), *inputs, e.span(spans[op.output]), e.dims(op.output), e.reads(out)])
+    encoded = [" ".join([e.map(x.map), e.span(x.span), "_" if x.floor is None else e.expr(x.floor),
+                         str(len(x.dims)), *map(e.id, x.dims)]) for x in inputs]
+    rest = " ".join([str(len(encoded)), *encoded, e.span(out_span), str(len(out_dims)), *map(e.id, out_dims),
+                     e.reads(out)])
     d = _Decoder(_ask(f"reads.pullev {rest}" if at is EVENTUALLY else f"reads.pull 0 {at} {rest}"), e.named)
     found = [d.reads() for _ in range(d.int())]
     return found, d.thresholds() if at is EVENTUALLY else ()
+
+
+def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
+    from .primitives import of
+    inputs = [Input(m, spans[x], floors[x], x.dims) for x, m in zip(op.inputs, of(op).index_map(op).inputs)]
+    return transfer(inputs, spans[op.output], op.output.dims, out, at)
 
 
 def _union_unproven(a: Reads, b: Reads) -> Reads:
