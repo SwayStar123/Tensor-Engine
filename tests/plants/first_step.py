@@ -103,11 +103,11 @@ def _first_inputs(model) -> object:
 EPS_RULES = {"W": SimpleNamespace(eps=Mono.of(width=-1))}
 
 
-def _rendered(power: float, level: float = 1, opened: frozenset = frozenset()) -> tuple:
-    """`rendered_eps` of W's eps built as ``level`` x 1e-8 x width^power at ratios 1, 2, 4 against its rule's
-    1e-8 x width^-1, or its base 1e-8 where ``opened`` holds it."""
-    return V.rendered_eps({r: V.Built({"W": (level * 1e-8 * r ** power,)}, {"width": Fraction(r)}, 1e-8, opened)
-                           for r in (1, 2, 4)}, EPS_RULES, {})
+def _rendered(power: float, level: float = 1, opened: frozenset = frozenset(), later: float = 1) -> tuple:
+    """`rendered_eps` of W's eps built by two seeds as ``level`` x 1e-8 x width^power at ratios 1, 2, 4 (the second
+    seed's x ``later``) against its rule's 1e-8 x width^-1, or its base 1e-8 where ``opened`` holds it."""
+    return V.rendered_eps({r: tuple(V.Built({"W": (k * level * 1e-8 * r ** power,)}, {"width": Fraction(r)}, 1e-8,
+                                            opened) for k in (1, later)) for r in (1, 2, 4)}, EPS_RULES)
 
 
 ROWS = Sizes(torch.ones(4), torch.ones(4), True, 1e-7)        # a use keyed by its 4 stored rows
@@ -129,19 +129,20 @@ PLANTS = {
               lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset({"W_h1"})),
               fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
-        # ... unless its damping crosses over the ratios (`UNCROSSED_DAMPING`): then the row is undetermined
+        # ... unless a crossover of its damping is located over the ratios: then the row is undetermined
         Plant(lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset({"W_h1"}), crossed=("a located crossover",)),
               lambda: _updated(SHALLOWER_UPDATE, remainders=frozenset({"W_h1"})),
               fired=lambda out: _row(out, "W_h1").undetermined is not None,
               silent=lambda out: _row(out, "W_h1").undetermined is None and gate(out, MLP_SIZES) == ([], [])),
         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
                                            (SAME, _cheap, False, True): ValueError})),
-    # a misrendered exponent or level; an eps left open executes at its base value (`validate._open_at_base`)
+    # a misrendered exponent or level, at any seed; an eps left open executes at its base value (`_open_at_base`)
     "tensor_engine.validate:rendered_eps": tuple(
         Plant(fault, clean, fired=lambda out: out[0][0].failed is not None,
               silent=lambda out: out[0][0].failed is None and not out[1])
         for fault, clean in ((lambda: _rendered(-0.5), lambda: _rendered(-1)),
                              (lambda: _rendered(-1, level=2), lambda: _rendered(-1)),
+                             (lambda: _rendered(-1, later=2), lambda: _rendered(-1)),
                              (lambda: _rendered(-1, opened=frozenset({"W"})),
                               lambda: _rendered(0, opened=frozenset({"W"}))))),
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),

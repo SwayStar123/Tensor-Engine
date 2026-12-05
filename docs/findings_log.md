@@ -15,10 +15,16 @@ damped row (-0.97 against 0).
     is upper-only. Sizing eps at R, or predicting a damped regime from a gauge-free pass, is unsound: real leaks
     survive at eps = 0 (unbalanced streams), and eps below u U steps on rounding (miniature +0.72).
   - Scope: only where the gradient may be a cancellation remainder (an unattained sum of equal-order terms,
-    `Claim.cancels`, or a coherent copy sum); softplus' derivative bound attenuates without cancelling and stays
-    two-sided. A pointwise bound does not bound a slope (|g| / eps = 1 - 0.99 / n: +2.7), so the row rests on
-    `UNCROSSED_DAMPING`, undetermined where a crossover is located. These rows cannot see a wrong derived eps exponent:
-    such eps cells are not exercised. The built optimizer's eps is checked against the rendered rule at every ratio.
+    `Claim.cancels`, or a coherent copy sum) that its order needs on a live backward path (`Derivation.cancelling`: a
+    Sinkhorn behind a stop-gradient is none); softplus' derivative bound attenuates without cancelling and stays
+    two-sided. The norms stay two-sided too: a one-entry statistic's backward is an exact zero only at eps = 0; at
+    eps > 0 RMSNorm leaves eps / (x^2 + eps)^(3/2), of the bound's order at O(1) x and eps (a constant factor), and a
+    two-sided row sees, not hides, an x scaling along the axis.
+  - A pointwise bound does not bound a slope (|g| / eps = 1 - 0.99 / n: +2.7), and nothing derives a remainder's |g|
+    against its eps, so whether its damping crosses is unresolved: an excess over the bound is undetermined, not a
+    failure. An eps outgrowing a derived gradient states `UNCROSSED_DAMPING`. These rows cannot see a wrong derived eps
+    exponent: such eps cells are not exercised. Every seed's built optimizer's eps is checked against the rendered rule
+    at every ratio.
 - **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, so eps falls back (n^0 here) and
   the damped row reads -0.97 against 0. Its other reading is radial-aware already: behind a norm the collapse
   weights get only the centered gradient <g, X_s - mean X> (`Mix.copy_backward`), first order in the streams' copy

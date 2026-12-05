@@ -125,8 +125,9 @@ RECORDS = {
            "lr_crossovers"},    # a hint on which build decides the lr's branch (#501), not a claim the step reads
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
-        "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
-        "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits", "held_inits",
+        "attained_own", "unattained_grads", "unattained_cuts", "cancelling", "issues", "unsound", "violations",
+        "crossovers", "rises", "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits",
+        "held_inits",
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
         "stated", "param_stated", "decided", "attained_forward", "row_floors", "gradient_sized", "claims_read",
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",

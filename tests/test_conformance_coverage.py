@@ -20,6 +20,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
                                     TRAINING_READING, UNEXERCISED, UNREAD, _cell, _merged_rows, _Shifts, coverage,
@@ -542,6 +543,52 @@ def test_the_built_eps_is_the_rendered_one_and_a_rendering_fault_fails_the_eps_c
     (fault,) = [c for c in result["width"] if (c.quantity, c.name) == (RENDERED, "fc2.weight")]
     assert fault.failed is not None
     assert coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"].status is Outcome.FAILED
+
+
+@pytest.mark.parametrize("faulted", [(0, 1), (1,)], ids=["every seed", "a later seed"])
+def test_the_built_eps_is_read_from_every_seeds_optimizer(monkeypatch, faulted):
+    """The built row reads each seed's optimizer's own groups, which `EngineOptimizer` copies from those it is given: a
+    factor 2 planted in the optimizer's copy of fc2's eps fails it, at every seed's build or only a later seed's."""
+    traced, derivation, rules = _mlp()
+    init, built = EngineOptimizer.__init__, []
+
+    def planted(self, groups, *args, **kwargs):
+        init(self, groups, *args, **kwargs)
+        if kwargs.get("record_damping"):        # each seed's measured build (`_module_measured`), two per ratio
+            for group in self.param_groups if len(built) % 2 in faulted else ():
+                if traced.engine_name(group["name"]) == "fc2.weight":
+                    group["eps"] *= 2
+            built.append(self)
+    monkeypatch.setattr(EngineOptimizer, "__init__", planted)
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=2)
+    assert len(built) == 2 * len(validate.DEFAULT_RATIOS), built
+    rows = {c.name: c for c in result["width"] if c.quantity == RENDERED}
+    assert rows["fc2.weight"].failed is not None and rows["fc1.weight"].failed is None, rows
+
+
+def test_an_eps_left_open_at_one_build_executes_its_base_value_there_alone(monkeypatch):
+    """A build that leaves an eps open executes its base value (`_open_at_base`), which the built row expects of that
+    build alone: fc2's eps left open at width ratio 2 only is rendered at ratio 4 again, and the row passes."""
+    traced, derivation, rules = _mlp()
+    moving, builds = finite_width.moving, []
+
+    def open_at_two(*args):
+        decided = moving(*args)
+
+        def read(value, ratios, what):
+            if what == "fc2.weight.eps" and ratios["width"] == 2:
+                raise OpenBranchConstants(f"{what}: left open at width ratio 2")
+            return decided(value, ratios, what)
+        return read
+    built = validate._built
+    monkeypatch.setattr(finite_width, "moving", open_at_two)
+    monkeypatch.setattr(validate, "_built", lambda *args: builds.append(built(*args)) or builds[-1])
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=2)
+    assert {(b.moves["width"], b.open) for b in builds} == {
+        (1, frozenset()), (2, frozenset({"fc2.weight"})), (4, frozenset())}, builds
+    assert all(b.eps["fc2.weight"] == (b.base,) for b in builds if b.open)
+    (row,) = [c for c in result["width"] if (c.quantity, c.name) == (RENDERED, "fc2.weight")]
+    assert row.failed is None, row
 
 
 def test_an_eps_sized_on_a_cancellation_remainder_is_not_exercised():

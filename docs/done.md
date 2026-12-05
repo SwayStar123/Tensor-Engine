@@ -2291,7 +2291,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
 - **mHC and collapse eps along width (2026-12-04).** An eps sized on a possible cancellation remainder
-  (`UPPER_ONLY_EPS`, from `Claim.cancels` and coherent copy sums) makes its update row an upper bound under
-  `UNCROSSED_DAMPING` and its eps cell not exercised; the mixing's `base_res` updates pass one-sided, eps as on master.
-  `validate.rendered_eps` checks the built optimizer's eps against the rendered rule. `enc_collapse.fn.weight`'s
-  damped row is a listed miss, pinned to that row (findings 2026-12-04).
+  (`UPPER_ONLY_EPS`: a `Claim.cancels` claim or coherent copy sum its gradient's order needs, on a live path) makes its
+  update row an upper bound, an excess undetermined, and its eps cell not exercised; the mixing's `base_res` updates
+  pass one-sided, eps as on master. `validate.rendered_eps` checks every seed's built optimizer's eps against the
+  rendered rule. `enc_collapse.fn.weight`'s damped row is a listed miss, pinned to that row (findings 2026-12-04).
