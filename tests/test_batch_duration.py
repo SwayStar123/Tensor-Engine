@@ -32,6 +32,7 @@ from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.newton_schulz import Orthogonaliser
+from tensor_engine.param_geometry import Share
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
@@ -1218,14 +1219,18 @@ def test_a_counted_rank_below_the_fans_caps_an_auto_rank():
 def test_a_counted_rank_below_fixed_fans_is_capped_at_the_base(orthogonaliser):
     """Fixed 128 x 128 fans and a fixed use count share an exponent (none), so only the base counts tell a rank-8
     gradient from a full one: eight outer products a step refuse the noise side, 128 or more derive it. A declared
-    fixed rank states no base value and reads the same counts; a declared rank one they contradict is refused."""
-    def data(rank, uses):
+    fixed rank states no base value and reads the same counts; a declared rank one they contradict is refused, and
+    uses at different routed shares read no count, so a declared cap binds there."""
+    def derived(rank, uses):
         optimizer = Chain(Orthogonal(rank=rank, orthogonaliser=orthogonaliser))
         graph = Graph(uses=Mono())
         d = graph.dim("d", base_size=128)
         hidden = graph.act(graph.linear(graph.input("x", d, encoding="dense"), d, "W", base_uses=uses), "tanh")
         graph.loss(graph.linear(hidden, d, "head", base_uses=uses))
-        r = derive_for(graph, optimizer).params["W"]
+        return optimizer, derive_for(graph, optimizer).params["W"]
+
+    def data(rank, uses):
+        optimizer, r = derived(rank, uses)
         return optimizer.rule_data_for(r.param, r.geometry)
     for rank, (uses, capped) in itertools.product(("auto", ExactRank(ONE)), ((8, True), (128, False), (512, False))):
         counted = data(rank, uses)
@@ -1234,6 +1239,9 @@ def test_a_counted_rank_below_fixed_fans_is_capped_at_the_base(orthogonaliser):
         assert not capped or "along an axis or at the base build" in lr.reason
     with pytest.raises(DerivationError, match="rank 'one'.*the declared counts read a gradient of rank 8 at the base"):
         data("one", 8)
+    optimizer, r = derived(ExactRank(ONE), 512)
+    mixed = replace(r.geometry, routed=(Share(Mono(), Fraction(1, 2)), None))
+    assert optimizer.rule_data_for(r.param, mixed).rank_capped
 
 
 def test_a_sphere_normalised_adam_is_refused_at_the_weak_force_and_derives_at_a_dominant_mean():

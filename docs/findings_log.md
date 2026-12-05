@@ -26,7 +26,7 @@ base is the noise's (a filter lifting it to its mean's side is refused) and asse
   (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated on
   both spectral certificates, not decided: the mean's rank is not read.
 - **Rank-deficient noise is refused.** A transform whose counted rank is below its read fans, along an axis or at
-  the base build (any cap whose base counts are not given), has no Gaussian law nondegenerate over the entries: under
+  the base build (any cap whose base counts are not read), has no Gaussian law nondegenerate over the entries: under
   rank-8 noise at 128x128 a sub-threshold spike responds at 21x / 23x chi through the shipped quintic / polar (it
   meets no noise outside the noise's span). Both certificates refuse it (`sde._readout_certificate`); the mean side
   reads no noise law and stays.

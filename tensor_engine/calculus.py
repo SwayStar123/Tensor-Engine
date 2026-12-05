@@ -2077,12 +2077,15 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
 def cap_binds(transform: Transform, geometry: ParamGeometry | None) -> bool:
     """Whether ``transform``'s cap (a declared rank, or the counted one a rank "auto" resolved to) leaves its counted
     rank below its read fans, on some ray or at the base build (`read_rank`'s counts): any cap where ``geometry`` or
-    its base counts (`counts_declared`) are not given."""
+    its base counts (`counts_declared`) are not given or not read (uses at different routed shares)."""
     if transform.cap is None:
         return False
     if geometry is None or not counts_declared(geometry):
         return True
-    counted = read_rank(geometry, None)
+    try:
+        counted = read_rank(geometry, None)
+    except DerivationError:     # uses at different routed shares read no count: a declared cap is not certified full
+        return True
     fans = geometry.read_fan_in.min(geometry.fan_out)
     return (not fans.le(_cap_size(transform.cap)) or not fans.le(counted.size)
             or counted.base < min(geometry.base_read_fan_in, geometry.base_fan_out))
