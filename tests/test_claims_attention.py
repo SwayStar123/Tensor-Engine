@@ -462,7 +462,7 @@ def test_weights_fixed_given_the_values_are_derived_from_structure_or_stated():
     assert WEIGHTS_APART in shared.stated
     assert WEIGHTS_APART.name not in {d.name for d in shared.decided}
     coherent = derive_for(_kv_block(Mono.of(seq=1), shared=True), ADAM)
-    assert COHERENT_AVERAGE in coherent.stated and WEIGHTS_APART not in coherent.stated
+    assert COHERENT_AVERAGE.name in {s.name for s in coherent.stated} and WEIGHTS_APART not in coherent.stated
 
 
 def test_shared_projection_scores_are_derived_coherent():
