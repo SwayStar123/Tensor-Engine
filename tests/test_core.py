@@ -113,10 +113,10 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     """Without the core a derivation states `UNAVAILABLE` once beside what it states with it, and derives no stronger
     coefficients (equal ones here: no rule reads the core yet)."""
-    graph = GRAPHS["mlp2_relu"]
-    with_core = derive_for(graph(), ADAM) if core.available() else None
+    graph = GRAPHS["mlp2_relu"]()               # one build: its parameters compare by identity
+    with_core = derive_for(graph, ADAM) if core.available() else None
     monkeypatch.setattr(core, "_LIB", None)
-    fallback = derive_for(graph(), ADAM)
+    fallback = derive_for(graph, ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     if with_core is not None:
         assert [s for s in fallback.stated if s != core.UNAVAILABLE] == list(with_core.stated)
