@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import NamedTuple
 from dataclasses import replace
@@ -102,31 +102,86 @@ UNTIED = Stated("untied weights", "no parameter is used under two names (the emb
                 "P415 claim 1's rotation invariance needs (`probe_refusal` checks it)")
 DISTINCT_IDS = Stated("distinct ids", "the step's token ids are distinct, so its T = 2 reads are two distinct rows "
                       "(P415 claim 1; `probe_tokens` draws them so)")
-SCORES = "scaled_dot_product_attention_scores"
+
+
+def own_reads(graph) -> tuple[str, ...]:
+    """Each parameter's own read: the output of the op reading it, followed through reshapes and parameter-free norms
+    (what the model computes from it alone, before any residual add)."""
+    consumers = {}
+    for op in graph.ops:
+        for tensor in op.inputs:
+            consumers.setdefault(tensor.name, []).append(op)
+    reads = []
+    for op in graph.ops:
+        if op.param is None:
+            continue
+        read = op.output
+        while len(after := consumers.get(read.name, [])) == 1 and after[0].param is None and after[0].kind in (
+                "reshape", "norm"):
+            read = after[0].output
+        reads.append(read.name)
+    return tuple(dict.fromkeys(reads))
+
+
+def attention_scores(graph) -> tuple[str, ...]:
+    """The softmaxes' inputs."""
+    return tuple(op.inputs[0].name for op in graph.ops if op.kind == "softmax")
+
+
+def through_scores(graph) -> frozenset[str]:
+    """Tensors every forward path of which reaches the loss through an attention score: at one position (a softmax
+    over one key) they get no gradient."""
+    cut = set(attention_scores(graph))
+    avoiding = {t.name for t in graph.loss_inputs}
+    for op in reversed(graph.ops):
+        if op.output.name in avoiding and op.output.name not in cut:
+            avoiding.update(t.name for t in op.inputs)
+    return frozenset(name for name in graph.tensors if name not in avoiding) - cut
 
 
 class Probe(NamedTuple):
     """A probe design: the registered arm's model and coefficients run ``steps`` steps on ``layout``'s batch (token ids
-    distinct where ``distinct``), its derivation the trace at ``layout``; gated: the ``quantities`` of ``extra``
-    (none: of the registered gated tensors), resting on ``stated``."""
+    distinct where ``distinct``), its derivation the trace at ``layout``; ``gates`` maps its graph and the registered
+    gated tensors to {tensor: quantities} it gates, each row resting on ``stated``."""
     layout: design.Design
     steps: int
     distinct: bool
-    extra: tuple[str, ...]
-    quantities: tuple[str, ...]
+    gates: Callable
     stated: tuple[Stated, ...]
 
 
+def _t1_gates(graph, registered) -> dict[str, tuple[str, ...]]:
+    """The change of the registered tensors and of the own reads that reach the loss other than through a score."""
+    scored = through_scores(graph)
+    return dict.fromkeys([*registered, *(t for t in own_reads(graph) if t not in scored)], ("delta",))
+
+
+def _t2_gates(graph, registered) -> dict[str, tuple[str, ...]]:
+    """The scores at init and their change, and the change of the own reads reaching the loss only through them."""
+    scored = through_scores(graph)
+    return {**dict.fromkeys(attention_scores(graph), QUANTITIES),
+            **dict.fromkeys((t for t in own_reads(graph) if t in scored), ("delta",))}
+
+
 def probes(arch) -> dict[str, Probe]:
-    """PROTOCOL 1a.1, probes (change log 2026-12-05): T1 reads the change rows at one use per step, where no sign
-    crossover reaches them; T2 the attention scores at two distinct ids (W_q, W_k)."""
+    """PROTOCOL 1a.1, probes (change log 2026-12-05): T1 reads the change rows and the parameters' own reads at one use
+    per step, where no sign crossover reaches them; T2 the attention scores and the reads behind them (W_q, W_k) at
+    two distinct ids."""
     if arch != "llama":
         return {}
     rotation = (NORM_FLOOR, SCALAR_GAINS, UNTIED)
-    return {"T1": Probe(design.Design(1, 1, design.DESIGN[arch].vocab), 1, False, (), ("delta",),
+    return {"T1": Probe(design.Design(1, 1, design.DESIGN[arch].vocab), 1, False, _t1_gates,
                         (*rotation, PREACTIVATION_VARIANCE)),
-            "T2": Probe(design.Design(1, 2, design.DESIGN[arch].vocab), 1, True, (SCORES,), QUANTITIES,
+            "T2": Probe(design.Design(1, 2, design.DESIGN[arch].vocab), 1, True, _t2_gates,
                         (*rotation, DISTINCT_IDS))}
+
+
+def design_gates(arch, name, traced) -> dict[str, tuple[str, ...]]:
+    """{tensor: quantities} the design ``name`` gates on its trace: the registered design both quantities of every
+    stack's stream and loss input, a probe what its ``gates`` say."""
+    registered = [*(f"{prefix}.stream" for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
+    probe = probes(arch).get(name)
+    return dict.fromkeys(registered, QUANTITIES) if probe is None else probe.gates(traced.graph, registered)
 
 
 def selector_seeds(widths) -> range:
@@ -246,7 +301,7 @@ def gated_positions(cfg, traced, extra=()) -> dict:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
     names = [*(f"{prefix}.stream" for prefix in traced.stacks), *(tensor.name for tensor in traced.graph.loss_inputs),
              *extra]
-    return {name: _structural_position(traced, at, name) for name in names}
+    return {name: _structural_position(traced, at, name) for name in dict.fromkeys(names)}
 
 
 @contextmanager
@@ -1158,8 +1213,8 @@ def decay_bound_rejects(bound, level) -> Passed:
     return bound["rejects"]
 
 
-def criteria(arm, derivation, widths, rms, steps, name=REGISTERED) -> list[dict]:
-    """One row per measured quantity of the design ``name`` (``rms``: width -> quantity -> its RMS per seed): the
+def criteria(arm, derivation, widths, rms, steps, of_design=REGISTERED) -> list[dict]:
+    """One row per measured quantity of the design ``of_design`` (``rms``: width -> quantity -> its RMS per seed): the
     derived width exponent e (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by
     `validate.compare`) and the measured slope over all widths, the mean of per-seed slopes with its standard error
     (``slope``; an undetermined row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative
@@ -1258,7 +1313,7 @@ def criteria(arm, derivation, widths, rms, steps, name=REGISTERED) -> list[dict]
             bound = None if None in bound.values() else bound
         rows.append({
             "arm": arm,
-            "design": name,
+            "design": of_design,
             "quantity": key[0],
             "tensor": key[1],
             "predicted": None if reason else check.engine,
@@ -1477,21 +1532,19 @@ def probe_rules_refusal(args, widths) -> str | None:
     return None
 
 
-def design_rows(arch, name, rows) -> list[dict]:
-    """``rows`` of the design ``name`` (`criteria`'s): all of the registered design's; of a probe's, the ones it gates,
-    its premises stated on each."""
-    probe = probes(arch).get(name)
-    if probe is None:
-        return rows
-    return [{**row, "stated": row["stated"] + [s.name for s in probe.stated]} for row in rows
-            if row["quantity"] in probe.quantities and (not probe.extra or row["tensor"] in probe.extra)]
+def design_rows(arch, name, traced, rows) -> list[dict]:
+    """The rows of ``rows`` (`criteria`'s) the design ``name`` gates (`design_gates`), a probe's premises stated on
+    each."""
+    gates = design_gates(arch, name, traced)
+    stated = [s.name for s in probes(arch)[name].stated] if name in probes(arch) else []
+    return [{**row, "stated": row["stated"] + stated} for row in rows
+            if row["quantity"] in gates.get(row["tensor"], ())]
 
 
-def gated_keys(arch, name, positions) -> list[tuple]:
-    """The (design, quantity, tensor) rows the design ``name`` gates of its measured ``positions``."""
-    probe = probes(arch).get(name)
-    quantities, tensors = (QUANTITIES, positions) if probe is None else (probe.quantities, probe.extra or positions)
-    return [(name, quantity, tensor) for quantity in quantities for tensor in tensors]
+def gated_keys(arch, name, traced) -> list[tuple]:
+    """The (design, quantity, tensor) rows the design ``name`` gates (`design_gates`)."""
+    return [(name, quantity, tensor) for tensor, quantities in design_gates(arch, name, traced).items()
+            for quantity in quantities]
 
 
 def measured(args, name, arm, widths, seeds, traced, positions, done, checkpoint) -> dict:
@@ -1592,7 +1645,7 @@ def main() -> int:
     derived = {REGISTERED: design.trace_arms(args, args.arch, widths)}
     for name, probe in probes(args.arch).items():
         derived[name] = design.trace_arms(argparse.Namespace(**{**vars(args), "steps": probe.steps}), args.arch,
-                                          widths, probe.layout, probe.extra)
+                                          widths, probe.layout, name)
     # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
     for name, found in derived.items():
         if reason := design.refusal(found, widths, steps[name], refused_arms=args.seeds is None):
@@ -1630,8 +1683,8 @@ def main() -> int:
     prepared = {(name, arm): (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS)
                               else [str(issue) for issue in derivation.issues], positions)
                 for name, found in derived.items() for arm, (traced, derivation, positions) in found.items()}
-    gated = {arm: [key for (name, at), (*_, positions) in prepared.items() if at == arm
-                   for key in gated_keys(args.arch, name, positions)] for arm in ARMS}
+    gated = {arm: [key for (name, at), (traced, *_) in prepared.items() if at == arm
+                   for key in gated_keys(args.arch, name, traced)] for arm in ARMS}
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None
     for look, n in enumerate(looks):
@@ -1639,7 +1692,7 @@ def main() -> int:
         rows = []
         for (name, arm), (traced, derivation, _, positions) in prepared.items():
             rms = measured(args, name, arm, widths, seeds, traced, positions, done, checkpoint)
-            rows += design_rows(args.arch, name, criteria(arm, derivation, widths, rms, steps[name], name))
+            rows += design_rows(args.arch, name, traced, criteria(arm, derivation, widths, rms, steps[name], name))
         missing = sorted({(arm, *key) for arm in ARMS for key in gated[arm]}
                          - {(row["arm"], row["design"], row["quantity"], row["tensor"]) for row in rows})
         if look in recorded:      # decided before a kill: its module_conformance result replayed, never re-measured

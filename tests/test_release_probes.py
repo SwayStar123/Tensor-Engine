@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from experiments.release import coord, design
+from tensor_engine import onset
 from tests.plants.experiments import _probe_model
 from tests.release_coord import _run_coord
 
@@ -21,36 +22,68 @@ def _probe_args(probe):
 @pytest.fixture(scope="module")
 def traced_probes():
     """{probe: (its arms' `design.trace_arms`)} on Llama at the registered widths."""
-    return {name: design.trace_arms(_probe_args(probe), "llama", WIDTHS, probe.layout, probe.extra)
+    return {name: design.trace_arms(_probe_args(probe), "llama", WIDTHS, probe.layout, name)
             for name, probe in coord.probes("llama").items()}
+
+
+SCORES = "scaled_dot_product_attention_scores"
+REGISTERED = ("blocks.stream", "out.weight")
+# Llama's own reads (`coord.own_reads`): the embedding, the gains' norms, the projections before the residual adds, v
+# as its view, q and k after the qk-norm
+SCORED_READS = ("rms_norm", "rms_norm_1")
+OTHER_READS = ("tok.weight", "blocks.0.attn_norm.weight", "view_2", "blocks.0.mixer.wo.weight",
+               "blocks.0.mlp_norm.weight", "blocks.0.mlp.w1.weight", "blocks.0.mlp.w3.weight",
+               "blocks.0.mlp.w2.weight", "norm.weight")
 
 
 def test_the_probes_are_llamas_one_and_two_position_steps():
     probes = coord.probes("llama")
     vocab = design.DESIGN["llama"].vocab
-    assert {name: (p.layout, p.steps, p.distinct, p.extra, p.quantities) for name, p in probes.items()} == {
-        "T1": (design.Design(1, 1, vocab), 1, False, (), ("delta",)),
-        "T2": (design.Design(1, 2, vocab), 1, True, (coord.SCORES,), coord.QUANTITIES)}
+    assert {name: (p.layout, p.steps, p.distinct) for name, p in probes.items()} == {
+        "T1": (design.Design(1, 1, vocab), 1, False), "T2": (design.Design(1, 2, vocab), 1, True)}
     assert {s.name for s in probes["T1"].stated} == {"norm floor", "scalar gains", "untied weights",
                                                      "W_2 preactivation variance"}
     assert {s.name for s in probes["T2"].stated} == {"norm floor", "scalar gains", "untied weights", "distinct ids"}
     assert coord.probes("deepseek") == {}
 
 
-def test_a_probe_gates_its_own_rows_and_states_its_premises_on_each():
-    """T1 gates the change rows of the registered gated tensors, T2 both quantities of the attention scores; a probe's
-    rows outside them are dropped and its premises join each kept row's ``stated``."""
-    positions = ["blocks.stream", "out.weight", coord.SCORES]
-    assert coord.gated_keys("llama", "T1", positions[:2]) == [("T1", "delta", "blocks.stream"),
-                                                               ("T1", "delta", "out.weight")]
-    assert coord.gated_keys("llama", "T2", positions) == [("T2", q, coord.SCORES) for q in coord.QUANTITIES]
-    assert coord.gated_keys("llama", coord.REGISTERED, positions[:2]) == [
-        (coord.REGISTERED, q, t) for q in coord.QUANTITIES for t in positions[:2]]
-    rows = [{"arch": "llama", "quantity": q, "tensor": t, "stated": ["x"]} for q in coord.QUANTITIES for t in positions]
-    kept = coord.design_rows("llama", "T2", rows)
-    assert [(r["quantity"], r["tensor"]) for r in kept] == [(q, coord.SCORES) for q in coord.QUANTITIES]
+def test_each_parameters_own_read_is_gated_once_where_it_gets_a_gradient(traced_probes):
+    """`coord.own_reads` follows each parameter's reading op through reshapes and parameter-free norms only; the reads
+    reaching the loss only through a score (q, k) go to T2, the rest to T1 beside the registered tensors' change; the
+    registered design gates both quantities of its tensors."""
+    graph = traced_probes["T1"]["engine"][0].graph
+    assert coord.own_reads(graph) == (*OTHER_READS[:2], *SCORED_READS, *OTHER_READS[2:], "out.weight")
+    assert coord.attention_scores(graph) == (SCORES,)
+    assert {*SCORED_READS, *OTHER_READS} & coord.through_scores(graph) == set(SCORED_READS)
+    assert coord.design_gates("llama", "T1", traced_probes["T1"]["engine"][0]) == dict.fromkeys(
+        [*REGISTERED, *OTHER_READS], ("delta",))
+    assert coord.design_gates("llama", "T2", traced_probes["T2"]["engine"][0]) == {
+        SCORES: coord.QUANTITIES, **dict.fromkeys(SCORED_READS, ("delta",))}
+    assert coord.design_gates("llama", coord.REGISTERED, traced_probes["T1"]["engine"][0]) == dict.fromkeys(
+        REGISTERED, coord.QUANTITIES)
+
+
+def test_the_qk_norm_makes_the_forward_invariant_to_w_q_and_w_k_multipliers(traced_probes):
+    """`onset.loss_scale_invariant` derives which parameters' reading ops the loss ignores a rescaling of: W_q and W_k
+    before the qk-norm (PROTOCOL 1a.1: their multiplier faults are not exercised)."""
+    graph = traced_probes["T2"]["engine"][0].graph
+    readers = {op.output.name for op in graph.ops if op.param is not None}
+    assert onset.loss_scale_invariant(graph) & readers == {"blocks.0.mixer.wq.weight", "blocks.0.mixer.wk.weight"}
+
+
+def test_a_probe_keeps_the_rows_it_gates_and_states_its_premises_on_each(traced_probes):
+    """`design_rows` drops a probe's rows outside its gates and adds its premises to each kept row's ``stated``;
+    `gated_keys` lists the gated rows."""
+    traced = traced_probes["T2"]["engine"][0]
+    tensors = [*REGISTERED, SCORES, *SCORED_READS]
+    rows = [{"quantity": q, "tensor": t, "stated": ["x"]} for q in coord.QUANTITIES for t in tensors]
+    kept = coord.design_rows("llama", "T2", traced, rows)
+    expected = [(q, t) for q in coord.QUANTITIES for t in tensors if q in coord.design_gates("llama", "T2", traced)
+                .get(t, ())]
+    assert [(r["quantity"], r["tensor"]) for r in kept] == expected
     assert all(r["stated"] == ["x", *(s.name for s in coord.probes("llama")["T2"].stated)] for r in kept)
-    assert coord.design_rows("llama", coord.REGISTERED, rows) == rows
+    assert sorted(coord.gated_keys("llama", "T2", traced)) == sorted(("T2", *key) for key in expected)
+    assert coord.design_rows("llama", coord.REGISTERED, traced, rows) == [r for r in rows if r["tensor"] in REGISTERED]
 
 
 def test_a_probes_tokens_follow_its_layout_and_are_distinct_where_it_says():
@@ -74,15 +107,16 @@ def test_a_probe_refuses_a_model_breaking_its_checkable_premises(monkeypatch):
 
 def test_the_probes_certify_and_derive_the_registered_coefficients(traced_probes):
     """Each probe's design certifies (`design.refusal`) and its trace derives the registered executed coefficients;
-    at one use per step no crossover reaches the stream's change (two-sided), the logits' change keeps only the head's
-    vocabulary split (lowers), and none reaches the scores at T2."""
+    at one use per step no crossover reaches a gated change but the logits' (the head's vocabulary split: lowers)."""
     for name, derived in traced_probes.items():
         assert design.refusal(derived, WIDTHS, coord.probes("llama")[name].steps) is None, name
     assert coord.probe_rules_refusal(_probe_args(coord.probes("llama")["T1"]), WIDTHS) is None
     reach = {name: derived["engine"][1].crossover_reach("width") for name, derived in traced_probes.items()}
-    assert not reach["T1"].get(("delta", "blocks.stream"))
-    assert {r.direction for r in reach["T1"][("delta", "out.weight")]} == {"lowers"}
-    assert all(not reach["T2"].get((q, coord.SCORES)) for q in coord.QUANTITIES)
+    for name, derived in traced_probes.items():
+        for tensor, quantities in coord.design_gates("llama", name, derived["engine"][0]).items():
+            for quantity in quantities:
+                found = {r.direction for r in reach[name].get((quantity, tensor), ())}
+                assert found == ({"lowers"} if (name, tensor) == ("T1", "out.weight") else set()), (name, tensor)
 
 
 def test_coord_measures_and_gates_the_probe_rows_beside_the_registered_ones(tmp_path):

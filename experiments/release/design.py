@@ -43,8 +43,8 @@ START = Design(8, 128, 320)     # the search's first candidate: the grid's top
 DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}    # registered per model (`search`)
 
 
-def trace_arms(args, arch, widths, layout=None, extra=()):
-    """{arm: (traced, held derivation, gated positions, ``extra`` gated tensors included)} of ``arch``'s arms at
+def trace_arms(args, arch, widths, layout=None, name=None):
+    """{arm: (traced, held derivation, positions of the tensors the design ``name`` gates)} of ``arch``'s arms at
     ``layout`` (default: registered), as `coord.main` measures them (`coord.reading`); an arm whose evaluation is
     refused (`coord.REFUSALS`: DeepSeek's SP, task 102) holds the refusal in the derivation's place, which the
     certificate reports."""
@@ -53,7 +53,8 @@ def trace_arms(args, arch, widths, layout=None, extra=()):
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,
                             widths[0], 1, widths, layout)
         traced, derivation = coord.reading(cfg)
-        derived[arm] = (traced, derivation, coord.gated_positions(cfg, traced, extra))
+        derived[arm] = (traced, derivation, coord.gated_positions(
+            cfg, traced, coord.design_gates(arch, name or coord.REGISTERED, traced)))
     return derived
 
 
