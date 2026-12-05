@@ -19,37 +19,85 @@ def AtMost (A : Finset String) (φ : (String → ℝ) → ℝ) (s : Scale) : Pro
 def AtLeast (A : Finset String) (φ : (String → ℝ) → ℝ) (s : Scale) : Prop :=
   ∀ r : String → ℝ, (∀ a, 0 ≤ r a) → (fun t => t ^ sval A r s) =O[atTop] along r φ
 
+private theorem rpow_isBigO_of_le {a b : ℝ} (h : a ≤ b) :
+    (fun t : ℝ => t ^ a) =O[atTop] fun t => t ^ b := by
+  apply IsBigO.of_norm_eventuallyLE
+  filter_upwards [eventually_ge_atTop (1 : ℝ)] with t ht
+  rw [Real.norm_of_nonneg (Real.rpow_nonneg (zero_le_one.trans ht) a)]
+  exact Real.rpow_le_rpow_of_exponent_le ht h
+
+private theorem rpow_not_isBigO_of_lt {a b : ℝ} (h : a < b) :
+    ¬ (fun t : ℝ => t ^ b) =O[atTop] fun t => t ^ a := by
+  have hpos : ∀ᶠ t : ℝ in atTop, 0 < t := eventually_gt_atTop 0
+  have hsmall : (fun t : ℝ => t ^ a) =o[atTop] fun t => t ^ b := by
+    have hb : ∀ᶠ t : ℝ in atTop, t ^ b ≠ 0 :=
+      hpos.mono fun _ ht => (Real.rpow_pos_of_pos ht b).ne'
+    refine isLittleO_of_tendsto' (hb.mono fun _ ht hz => (ht hz).elim) ?_
+    refine (tendsto_rpow_neg_atTop (sub_pos.mpr h)).congr' ?_
+    filter_upwards [hpos] with t ht
+    rw [neg_sub, Real.rpow_sub ht]
+  exact hsmall.not_isBigO (hpos.mono fun t ht => (Real.rpow_pos_of_pos ht a).ne').frequently
+
+private theorem rpow_max_isBigO_add (a b : ℝ) :
+    (fun t : ℝ => t ^ (Max.max a b)) =O[atTop] fun t => t ^ a + t ^ b := by
+  apply IsBigO.of_norm_eventuallyLE
+  filter_upwards [eventually_ge_atTop (0 : ℝ)] with t ht
+  rw [Real.norm_of_nonneg (Real.rpow_nonneg ht _)]
+  rcases le_total a b with hab | hba
+  · rw [max_eq_right hab]
+    exact le_add_of_nonneg_left (Real.rpow_nonneg ht a)
+  · rw [max_eq_left hba]
+    exact le_add_of_nonneg_right (Real.rpow_nonneg ht b)
+
+private theorem rpow_add_eventuallyEq (a b : ℝ) :
+    (fun t : ℝ => t ^ (a + b)) =ᶠ[atTop] fun t => t ^ a * t ^ b :=
+  (eventually_gt_atTop (0 : ℝ)).mono fun _ ht => Real.rpow_add ht a b
+
 variable {A : Finset String} {f g : Scale} {φ ψ : (String → ℝ) → ℝ}
 
 theorem AtMost.of_le (h : le f g = .ok true) (hφ : AtMost A φ f) : AtMost A φ g := by
-  sorry
+  intro r hr
+  exact (hφ r hr).trans (rpow_isBigO_of_le (le_true h hr))
 
 theorem AtLeast.of_le (h : le f g = .ok true) (hφ : AtLeast A φ g) : AtLeast A φ f := by
-  sorry
+  intro r hr
+  exact (rpow_isBigO_of_le (le_true h hr)).trans (hφ r hr)
 
 /-- `le f g = false`: on some nonnegative ray `t ^ f` is not `O(t ^ g)`, so no function exactly `f` is at most `g`. -/
 theorem exceeds_of_le_false (h : le f g = .ok false) (hA : ∀ a ∈ f.axes ++ g.axes, a ∈ A) :
     ∃ r : String → ℝ, (∀ a, 0 ≤ r a) ∧ ¬ (fun t : ℝ => t ^ sval A r f) =O[atTop] fun t => t ^ sval A r g := by
-  sorry
+  obtain ⟨w, hw, hlt⟩ := le_false h hA
+  exact ⟨fun a => (w.get a : ℝ), hw, rpow_not_isBigO_of_lt hlt⟩
 
 /-- A sum is at most the max of its terms' scales. -/
 theorem AtMost.add (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
     AtMost A (φ + ψ) (Scale.max f g) := by
-  sorry
+  intro r hr
+  rw [sval_max hf hg]
+  exact ((hφ r hr).trans (rpow_isBigO_of_le (le_max_left _ _))).add
+    ((hψ r hr).trans (rpow_isBigO_of_le (le_max_right _ _)))
 
 /-- A sum of positive functions is at least the max of its terms' scales. -/
 theorem AtLeast.add (hf : f.wf = true) (hg : g.wf = true) (hφ0 : ∀ N, 0 < φ N) (hψ0 : ∀ N, 0 < ψ N)
     (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) : AtLeast A (φ + ψ) (Scale.max f g) := by
-  sorry
+  intro r hr
+  rw [sval_max hf hg]
+  refine (rpow_max_isBigO_add _ _).trans (((hφ r hr).add_add (hψ r hr)).congr_right ?_)
+  intro t
+  simp only [along, Pi.add_apply, Real.norm_of_nonneg (hφ0 _).le, Real.norm_of_nonneg (hψ0 _).le]
 
 /-- A product is at most the sum of its factors' scales. -/
 theorem AtMost.mul (hf : f.wf = true) (hg : g.wf = true) (hφ : AtMost A φ f) (hψ : AtMost A ψ g) :
     AtMost A (φ * ψ) (Scale.add f g) := by
-  sorry
+  intro r hr
+  rw [sval_add hf hg]
+  exact ((hφ r hr).mul (hψ r hr)).congr' EventuallyEq.rfl (rpow_add_eventuallyEq _ _).symm
 
 /-- A product is at least the sum of its factors' scales. -/
 theorem AtLeast.mul (hf : f.wf = true) (hg : g.wf = true) (hφ : AtLeast A φ f) (hψ : AtLeast A ψ g) :
     AtLeast A (φ * ψ) (Scale.add f g) := by
-  sorry
+  intro r hr
+  rw [sval_add hf hg]
+  exact ((hφ r hr).mul (hψ r hr)).congr' (rpow_add_eventuallyEq _ _).symm EventuallyEq.rfl
 
 end TensorEngine.Core.Scale
