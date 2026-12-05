@@ -67,12 +67,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
     docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
   - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
     asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
-  - **Only leads run expensive work.** This PC froze or crashed from memory on 2026-10-15, twice on 2026-11-09 and on
-    2026-11-19.
-    - A lead runs tests, Lean builds and derivations itself, through `ccpool run -- <cmd>`: one at a time, pytest at
-      `-n 2` at most, after checking that no other lead's run is going. Long suites go to the cloud.
-    - Its subagents and Codex workers only read, write and think, as many as the work needs. Every worker prompt
-      forbids pytest, `lake`, `lean`, builds, benchmarks and derivations.
+  - **Nothing heavy runs on this PC.** It froze or crashed from memory on 2026-10-15, twice on 2026-11-09 and on
+    2026-11-19. Tests, Lean builds, derivations and benchmarks run in a Boat sandbox ("Cloud sandboxes (Boat)" below)
+    or in a cloud session. Local agents only read, write, think, use git and drive the sandbox.
     - Backstop: all local agents, their children and `ccpool run -- <cmd>` share one job capped at `local_memory_gb`
       (24 GB).
   - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
@@ -84,16 +81,16 @@ or stated, never filled in empirically. Results resting on an approximation say 
     test claims: merge only on raw logs.
 - **Codex is the workhorse** for tightly scoped work: implementation to a spec, fixes, intermediate reviews,
   verification runs, and research with a stated goal (e.g. prove this lemma). Never open-ended or taste work (what to
-  build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
-  it. Codex runs here, many at once when the work splits, from the main session or a local lead. It writes code and
-  reviews; the code's tests and Lean builds run on the pushed branch in the cloud.
+  build next, design choices): that stays with Claude. A lead runs it inside its Boat sandbox (`boat prompt`, below),
+  many at once when the work splits; the main session also runs it locally for read-only reviews. It writes code and
+  reviews; its tests and Lean builds run in the lead's sandbox.
   - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage).
     - Hard mathematics goes to local `gpt-6.2-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
       independent second attempt on important problems. Prompts are self-contained and live in `results/pro_prompts/`.
       Answers are unverified until refereed, formalised and statement-reviewed.
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
-  - Local Codex runs no pytest, `lake` or `lean` (above).
+  - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
   - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
     it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
     `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
@@ -116,6 +113,36 @@ or stated, never filled in empirically. Results resting on an approximation say 
   (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
+
+## Cloud sandboxes (Boat)
+
+Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox, never on this computer.
+
+- **Who runs where.** ccpool starts the Claude leads (local mode, on this PC) and balances the Claude accounts. Each
+  lead drives one Boat sandbox and runs its Codex workers inside it. agy stays on this PC (its subscription cannot sign
+  in on Boat): read-only reviews and scoped edits, with any heavy command sent to the lead's sandbox.
+- **Credentials.** The Boat environment (`tensor_engine`) gives every sandbox the repo with GitHub write access, the
+  Codex sign-in and the R2 cache keys; the credentials proxy is off (the owner's choice). This PC's `.env` holds the
+  Boat API key. Never print any of them.
+- **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
+  decides how many heavy jobs run at once on it.
+- Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
+  `C:\Users\ASUS\.ascii\bin\boat.exe`.
+- Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
+  the repo at master; set the lifetime with `boat extend "$id" --hours N`.
+- Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
+  (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
+  on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
+  Hard maths: `--model gpt-6.2-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
+  model. Workers work in their own clone or git worktree on the box and push their branch; the lead reviews and merges.
+- Sync local edits: `boat push "$id" .` (git-tracked files, to `/home/user/<dir>`), or push a branch and fetch it there.
+- Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:
+  `boat exec "$id" --detach "<cmd>"`, then `boat exec "$id" --status <pid>`.
+- Setup once per sandbox: a venv with `pip install -e '.[torch,dev]'`, elan with the toolchain in
+  `formal/lean-toolchain`, then `python tools/lean_cache.py build <targets>` (fetches the shared module cache).
+  Keep the sandbox stopped, not deleted, to reuse it (`boat resume "$id"` takes seconds).
+- Always pass the sandbox id: `current` does not work in a non-interactive shell.
+- When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it).
 
 ## Experiment protocol
 
