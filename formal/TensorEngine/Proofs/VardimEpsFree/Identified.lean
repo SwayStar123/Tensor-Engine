@@ -67,7 +67,7 @@ private theorem project_hatPartial (hr : 0 ≤ r) (k : Fin T) (Φ : (Fin k → �
   unfold Spec.hatPartial
   rw [project_hats S ρ hr]
 
-/-- TP3 defn:ZVarDim [A:321] and rem:ExpectationPartialDerVarDim [A:346] for the frozen limit of `local_feedback_master_real_ratios`, including ε-free norms. -/
+/-- TP3 defn:ZVarDim [A:321] and rem:ExpectationPartialDerVarDim [A:346] for local feedback (ε-free norms). -/
 theorem local_feedback_zdot_identification (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     (hT : JointPLOnMomentBox (S.ψ T) (S.alpha ρ) r L p) (hρ : ∀ c, 0 < ρ c) :
     (((F).stage ρ T).hatCov T).PosSemidef ∧

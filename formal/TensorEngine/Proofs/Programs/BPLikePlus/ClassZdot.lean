@@ -188,7 +188,7 @@ local notation "ν" => E.encoded.feedbackHats ρ T
 local notation "X" => E.encoded.feedbackInput ρ (T := T)
 local notation "Fe" => E.encoded.freeze (E.encoded.alpha ρ)
 
-/-- TP3 defn:ZVarDim [A:321] with initial vectors (ZInit [N:111], ZHat [N:124]) for jointly PL feedback at positive real ratios, rank-free. -/
+/-- TP3 defn:ZVarDim [A:321] with Gaussian initial vectors (ZInit [N:111]) for jointly PL feedback, rank-free. -/
 theorem class_zdot_identification (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)
     (hρ : ∀ c, 0 < ρ c) :
     (∀ c i, E.encoded.feedbackDot ρ (E.seed c i) = 0) ∧
