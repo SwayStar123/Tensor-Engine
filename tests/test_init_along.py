@@ -169,6 +169,22 @@ def _apart_blocks() -> Graph:
     return g
 
 
+def _tied_uses() -> Graph:
+    """One map W read by two uses laid out differently: ``za`` over the two uncorrelated rows of its input (a prefix
+    axis h) and ``zb`` over the first row alone, so ``b = zb[1]`` is the entry ``a[0, 1]`` of ``a = za[0]``."""
+    g = Graph()
+    vocab, d, h, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("h", base_size=2), g.dim("d2", base_size=4)
+    three, one = g.dim("three", base_size=2), g.dim("one", base_size=1)
+    xa = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (h, d2), "WX")
+    za = g.linear(xa, (three,), "W", over=(d2,))
+    first = g.slice(xa, (d2,), "first", select={0: (Fraction(0), Fraction(1, 2))})
+    zb = g.linear(first, (three,), "zb", shared="W", over=(d2,))
+    g.slice(za, (one, three), "a", select={0: (Fraction(0), Fraction(1, 2))})
+    g.slice(zb, (one,), "b", select={0: (Fraction(1, 2), Fraction(1))})
+    g.loss(g.linear(zb, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _copied_norm() -> Graph:
     """An RMSNorm (eps 1e-6) over the d copies of each of n centred relus (X = relu(Z) - E relu(Z): zero mean, no
     symmetric law), plus 1: the norm is the sign of X, of mean P(X > 0) - P(X < 0) = -0.31."""
@@ -494,6 +510,7 @@ CASES = {
     "overlapping_sum": (_overlapping_sum, BASE | {"three": 3, "two": 2}, {"width": 1.0}, {}),
     "overlapping_copies": (_overlapping_copies, BASE | {"three": 3, "two": 2, "k": 2}, {"width": 1.0}, {}),
     "apart_blocks": (_apart_blocks, BASE | {"six": 6, "four": 4, "two": 2, "k": 2}, {"width": 1.0}, {}),
+    "tied_uses": (_tied_uses, BASE | {"h": 2, "d2": 4, "three": 2, "one": 1}, {"width": 1.0}, {}),
     "copied_norm": (_copied_norm, BASE, {"width": 1.0}, {}),
     "reread_bias": (_reread_bias, BASE, {"width": 1.0}, {}),
     "paired": (_paired, BASE | {"one": 1, "two": 2}, {"width": 1.0}, {}),
@@ -916,6 +933,15 @@ def test_a_sum_of_copies_of_overlapping_slices_derives_no_covariance(monkeypatch
     assert not _along_misses("apart_blocks", False, claims)
     _waive(monkeypatch, "disjoint")
     assert _along_misses("overlapping_copies", False).keys() == {("sum", 0, COVARIANCE)}
+
+
+def test_two_uses_of_one_map_laid_out_differently_are_not_certified_disjoint():
+    """`_tied_uses`: ``a`` reads the first half of its use's leading axis (the input's rows) and ``b`` the second half
+    of its own (the map's rows), yet ``b`` is an entry of ``a``: blocks of frames of different layouts are no one
+    coordinate (`lineage.spans_apart`), where `_apart_blocks`' two frames, one regrouped from the other's, are."""
+    tied, apart = _model("tied_uses", False), _model("apart_blocks", False)
+    assert not tied.ctx.disjoint(tied.graph.tensors["a"], tied.graph.tensors["b"])
+    assert apart.ctx.disjoint(apart.graph.tensors["copies"], apart.graph.tensors["square"])
 
 
 def test_a_norm_over_copies_along_its_growing_axis_is_its_fixed_group_s(monkeypatch):
