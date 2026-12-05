@@ -314,7 +314,7 @@ def _cached_hash(cls):
 class AxisRatios(dict):
     """Scaling-axis ratios (`torch_model.Shape.ratios`), 1 for axes not given (the base build's)."""
     def __missing__(self, key):
-        return 1.0
+        return 1
 
 
 @_cached_hash
