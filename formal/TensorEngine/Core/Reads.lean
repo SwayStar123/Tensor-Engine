@@ -151,8 +151,12 @@ end CExpr
 /-- `_bound`: a lower bound at every shape, itself where in the class, else 0. -/
 def bound (e : CExpr) : CExpr := if e.inClass then e else .const 0
 
-/-- What `_at_least` compares: a max / min of bounds as it is, else its `bound`. -/
-def lower (e : CExpr) : CExpr := match e with | .max _ | .min _ => e | _ => bound e
+/-- What `_at_least` compares: a max / min of lower bounds, else its `bound` (a max / min `_floors` builds is of
+    bounds already, so this is `_at_least`'s expression there). -/
+def lower : CExpr → CExpr
+  | .max as => .max (as.map lower)
+  | .min as => .min (as.map lower)
+  | e => bound e
 
 /-- `_from`: the least floor from which `value` reaches `c` (doubling, then bisection; untrusted). -/
 def fromFloor (e : CExpr) (c : Int) : Nat := Id.run do
@@ -616,12 +620,13 @@ def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String 
     mp.passes && xDims.count d == 1 && yDims.count d == 1 && !related.contains d
   found ++ shared
 
-/-- `_proven`: `read` claiming some position only where one is proven. -/
+/-- `_proven`: `read` claiming some position only where one is proven (a position-free tensor's one position). -/
 def proven (read : Flat) (least : Option CExpr) : m Flat := do
-  match read.must, read.anyRead, least with
-  | none, true, some l =>
-      return if ← C.atLeast l (run read.missing 0 + 1 : Nat) then read else { read with anyRead := false }
-  | _, _, _ => return read
+  match read.must, read.anyRead with
+  | none, true =>
+      return if ← C.atLeast (least.getD (.const 1)) (run read.missing 0 + 1 : Nat) then read
+        else { read with anyRead := false }
+  | _, _ => return read
 
 /-- One flat output read pulled through every input (`_pulled` without blocks). -/
 def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Flat) : m (List Flat) := do
