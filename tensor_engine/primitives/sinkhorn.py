@@ -396,14 +396,13 @@ class Sinkhorn(Primitive):
     def _unread(self, op, z, ctx, jacobian: bool) -> str | None:
         """Why the quadrature does not read these logits (a `Moments` or `Stat`), for the output's moments or with
         its ``jacobian``'s; None: it does."""
-        n = _size(op, ctx)
         if fixed_dims(op.output.dims) != op.output.dims[-2:]:
             return ("fixed-size dims besides its (rows, cols): the matrices' joint moments along them are not "
                     "composed")
         if z.along is None or z.along.cov is not None or z.along.mean is None:
             return ("logits correlated along its (rows, cols), or their correlation or mean not derived: the "
                     "quadrature reads i.i.d. entries of a derived fluctuation")
-        power = 8 if jacobian else 4
+        n, power = _size(op, ctx), 8 if jacobian else 4
         if SAMPLES * n ** power > QUADRATURE_COST:
             return (f"{n} x {n} matrices: the quadrature's {'Jacobian' if jacobian else 'second'} moments cost SAMPLES "
                     f"n^{power} > {QUADRATURE_COST} operations")
