@@ -11,7 +11,6 @@
    [X:79-85] with Borel polynomially bounded nonlinearities remains TP3's open conjecture: neither argument bounds
    the higher row moments there. -/
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.ProgramsModes.Mean
 import TensorEngine.Proofs.ProgramsModes.Measurable
 

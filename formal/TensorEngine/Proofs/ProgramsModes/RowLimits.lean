@@ -2,7 +2,6 @@ import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import Mathlib.MeasureTheory.Measure.LevyConvergence
 import Mathlib.MeasureTheory.Measure.TightNormed
 import TensorEngine.Proofs.Limits.PLMono
-import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.ProgramsModes.Dist
 import TensorEngine.Proofs.ProgramsModes.WidthConditioning
 import TensorEngine.Proofs.VardimPL.Master

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ProgramsModes"
-LEAN_IMPORTS = ("TensorEngine.Proofs.ProgramsModes.Models",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.ProgramsModes.Models", "TensorEngine.Proofs.Programs.Measurable.Moments")
 LEAN_OPENS = ("Filter", "Topology")
 LEAN_UNIVERSES = ("u",)
 EXTRA_THEOREMS: tuple[str, ...] = ()

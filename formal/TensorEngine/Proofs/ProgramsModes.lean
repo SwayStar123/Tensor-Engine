@@ -2,7 +2,6 @@
    The square and classwise estimates instantiate the common row-model theorems in `ProgramsModes/RowLimits.lean`. -/
 import TensorEngine.Generated.ProgramsModes
 import TensorEngine.Proofs.ProgramsModes.Initial
-import TensorEngine.Proofs.ProgramsModes.Mean
 import TensorEngine.Proofs.ProgramsModes.MeasurableQuad
 import TensorEngine.Proofs.ProgramsModes.VarDim
 
