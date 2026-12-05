@@ -21,8 +21,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Coherence, RunCoherence, depth_factors, derive_for, parameterize, roles
-from tensor_engine.depth_law import OP_FACTOR
+from tensor_engine import ADAM, Assumptions, Coherence, depth_factors, derive_for, parameterize, roles
+from tensor_engine.depth_law import OP_FACTOR, RunCoherence
 from tensor_engine.frontend import trace
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import EngineOptimizer

@@ -4,6 +4,7 @@ import pytest
 
 from experiments.archfuzz import fixtures, gate, metamorphic, run, synth
 from tensor_engine import derive_for, parameterize
+from tensor_engine.errors import OpenBranchConstants
 from tests.cached import cache
 from tests.diagnosed import DiagnosedMiss, expect_departure
 
@@ -61,6 +62,9 @@ def test_concat_then_linear_written_as_a_sum_derives_the_concats_rules():
 RELU_FIXTURE = "ReLU MLP on an un-normed residual, forward along width"
 # the rows the ReLU fixture's diagnosis covers: the first-step changes of its MLP's two linears
 RELU_DIAGNOSED = tuple(("width", "delta", f"blocks.0.layers.0.branch.0.{name}.weight") for name in ("up", "down"))
+# #448: its up projection's init_std min(hidden^(1/2) n^-1, n^(-1/2)) crosses near n = hidden along width at a fixed
+# hidden width, so the factor `init_` moves it by rests on branch constants the theory leaves open (`exponents.joint`)
+RELU_OPEN = "the referee's init_ refuses the up projection's init_std envelope along width (OpenBranchConstants)"
 
 
 @cache
@@ -74,6 +78,7 @@ def _relu_findings() -> dict:
     return {f.key: f for f in verdict.findings}
 
 
+@pytest.mark.xfail(strict=True, raises=OpenBranchConstants, reason=RELU_OPEN)
 def test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee_but_its_diagnosed_rows():
     """Its forward rows pass since the first pass reads zero-init parameters at zero (`onset.init_reading`); no row
     but the diagnosed first-step changes misses."""
@@ -81,9 +86,9 @@ def test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee_but_its_diagn
             if key not in RELU_DIAGNOSED and f.verdict in ("miss", "drifting")} == {}
 
 
-@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+@pytest.mark.xfail(strict=True, raises=(DiagnosedMiss, OpenBranchConstants),
                    reason="owner: lead of PR 489 (todo O23): no crossover is derived between a change rule's "
-                          "own-update and propagated terms at fixed counts")
+                          f"own-update and propagated terms at fixed counts; and {RELU_OPEN}")
 @pytest.mark.parametrize("key", RELU_DIAGNOSED, ids=lambda key: key[2])
 def test_the_relu_mlps_first_step_change_passes_the_referee(key):
     """The first-step changes of up and down measure about -0.4 against their (asymptotically right) 0, confirmed

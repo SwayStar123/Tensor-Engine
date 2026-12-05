@@ -33,6 +33,7 @@ from .assumptions import MAXIMALITY_UNCHECKED, Stated
 from .exponents import Envelope, Mono
 from .init_law import InitLaw
 from .parameterization import Rule
+from .primitives.route import Run
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
 
@@ -144,7 +145,7 @@ class Generated:
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
              base_eps: float | None = None,
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
-             *, reference: Mapping[str, float], base_betas: tuple[float, float], base_steps: float | None = None,
+             *, reference: Mapping[str, float], base_betas: tuple[float, float], base_steps: float | Run | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
              seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
