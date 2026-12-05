@@ -8,7 +8,7 @@ the graph holds at their base value (`Traced.unscaled`), reads that vanish along
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients read from a gradient that
-is only an upper bound (`one_sided`: `Derivation.unattained_grads`), the saturated Gaussian bases of a given limit run
+is only an upper bound (`one_sided`: `ParamResult.grad_bound`), the saturated Gaussian bases of a given limit run
 (`rank_saturation`), coefficients held below their maximum
 (`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
 fan's held init, a concat part's over-read gradient), rescalings of parameters the loss is invariant to, which nothing
@@ -31,6 +31,7 @@ from . import solve
 from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived, NotMaximal,
                           one_sided_gradient_coefficients)
 from .calculus import ADAM
+from .claims.core import Bounds
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -597,13 +598,13 @@ ONE_SIDED_SCALING = {       # the clause each gradient-read coefficient adds to 
 
 
 def _one_sided(derivation, optimizer) -> list[Finding]:
-    """Parameters whose gradient is only an upper bound (`Derivation.unattained_grads`), grouped by the coefficients
+    """Parameters whose gradient is only an upper bound (`ParamResult.grad_bound`), grouped by the coefficients
     read from it (`solve.gradient_coefficients`), naming the cut backward edges (`Derivation.unattained_cuts`) on their
     paths to the loss."""
     d = derivation
     geometry = {n: r.geometry for n, r in d.params.items()}
     groups: dict[tuple, list[str]] = {}
-    for name in sorted(d.unattained_grads[0]):
+    for name in sorted(n for n, r in d.params.items() if r.grad_bound is Bounds.UPPER):
         if coefficients := solve.gradient_coefficients(d, optimizer, geometry, name):
             groups.setdefault(coefficients, []).append(name)
     ops = {op.output.name: op for op in d.graph.ops}

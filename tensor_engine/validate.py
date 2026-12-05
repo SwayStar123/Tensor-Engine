@@ -1788,7 +1788,8 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     """The tensors and parameters whose gradient in the reading ``grads`` (`gradient_reading`) is, along ``axis`` over
     ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
     copy, every other one over its copies."""
-    found = [*grads.tensor_layers.items(), *((name, tuple(x.gradient for x in r.layer_grads)) for name, r in grads.params.items())]
+    found = [*grads.tensor_layers.items(),
+             *((name, tuple(x.gradient for x in r.layer_grads)) for name, r in grads.params.items())]
     # no representative gradient: the earliest layer's is the one
     return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
         engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
@@ -3661,7 +3662,6 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("the trace has no scaling axes")
     if not expected_quantities(derivation.graph):
         raise ValueError("module conformance: the derivation has no quantity to measure")
-    derivation = eps_sized_for(derivation, optimizer)       # as ``rules`` render it (`parameterize`)
     if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
         raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
@@ -3686,6 +3686,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
+    derivation = eps_sized_for(derivation, optimizer)       # as ``rules`` render it (`parameterize`)
     result, executions, beyond = ModuleConformance(), {}, {}
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)

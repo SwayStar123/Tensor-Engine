@@ -246,13 +246,15 @@ def _dominated(cross: Mono, diagonal: Mono | None) -> None:
                          "set by the curvature's sign and spectrum (task statistics)")
 
 
-def coupling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None) -> Mono:
+def coupling(d: Derivation, optimizer, left: str, right: str,
+             rules: Mapping[str, Rule] | None = None) -> tuple[Mono, tuple[Stated, ...]]:
     """Exponent of the pair's GD growth increment x (lambda = ln(1 + x)) at its symmetric saddle (`blocks`, which does
-    not check the saddle; its one-sided premise `escape_scaling` states): the cross block's, the unstable eigenvalue
-    of [[y, x], [x, 0]] being Theta(x) wherever y = O(x) (`_dominated`; its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever y's sign)."""
-    cross, diagonal, _ = blocks(d, optimizer, left, right, rules)
+    not check the saddle), and its one-sided premise: the cross block's, the unstable eigenvalue of [[y, x], [x, 0]]
+    being Theta(x) wherever y = O(x) (`_dominated`; its lower bound x^2 / (|y| + x) and upper bound |y| + x, whatever
+    y's sign)."""
+    cross, diagonal, one_sided = blocks(d, optimizer, left, right, rules)
     _dominated(cross, diagonal)
-    return cross
+    return cross, one_sided
 
 
 def _fans(op: Op) -> tuple[Mono, Mono]:

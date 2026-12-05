@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapp
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from .assumptions import UNREACHED_GRADIENT
+from .assumptions import UNREACHED_GRADIENT, UPPER_GRADIENT
 from .claims.attainment import Unattained
 from .claims.core import Bounds, shifted
 from .errors import DerivationError, TermCount
@@ -271,7 +271,7 @@ def _depth_sums(d):
 def _gradients(d, quantities):
     from .rules import gradient_common
     from .solve import unattained_paths
-    weak, tensors = d.unattained_grads
+    tensors = d.unattained_grads[1]
     if "grad" in quantities and tensors:
         from .onset import gradient_reach
         from .primitives.base import backward_cuts
@@ -288,10 +288,10 @@ def _gradients(d, quantities):
             counts = _independence_counts(d, readers.get(name, ()), uncounted)
             yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
-    if "param" in quantities:
-        for name in sorted(weak):
-            r = d.params.get(name)
-            yield ("param", name), QuantityType(None if r is None else r.grad, None, UNREACHED_GRADIENT)
+    if "param" in quantities:       # its reading's own kind (`ParamResult.grad_bound`)
+        for name, r in sorted(d.params.items()):
+            if r.grad_bound is Bounds.UPPER:
+                yield ("param", name), QuantityType(r.grad, None, UPPER_GRADIENT)
 
 
 def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:

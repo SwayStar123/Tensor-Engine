@@ -321,11 +321,11 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
 
 def test_coupling_exponents_follow_the_derivation():
     d = derive_for(_linear_chain(), SGD)
-    assert coupling(d, SGD, "W_1", "W_2") == Mono()
+    assert coupling(d, SGD, "W_1", "W_2")[0] == Mono()
     training = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     exponents = schedule(Identity(), training)
     rules = parameterize(d, SGD, training=training)
-    assert coupling(d, SGD, "W_1", "W_2", rules) == exponents.lr
+    assert coupling(d, SGD, "W_1", "W_2", rules)[0] == exponents.lr
     scaling = escape_scaling(d, SGD, "W_1", "W_2")
     # the derivation's own rules: fixed beta1, and lr wd fixed in width (decay radius "update")
     assert (scaling.coupling, scaling.momentum, scaling.decay, scaling.growth) == (Mono(), Mono(), Mono(), Mono())
@@ -339,9 +339,9 @@ def test_coupling_exponents_follow_the_derivation():
     # an activation between the factors: its curvature block ties the cross block (both Theta(1) under muP)
     assert blocks(derive_for(mlp(depth=3, biases=False), SGD), SGD, "W_h1", "W_h2")[:2] == (Mono(), Mono())
     half = derive_for(_residual_pair(Mono.of(depth=Fraction(-1, 2))), SGD)
-    assert coupling(half, SGD, "W_a", "W_b") == Mono.of(depth=Fraction(-1, 2))
+    assert coupling(half, SGD, "W_a", "W_b")[0] == Mono.of(depth=Fraction(-1, 2))
     complete = derive_for(_residual_pair(), SGD)
-    assert coupling(complete, SGD, "W_a", "W_b") == Mono()
+    assert coupling(complete, SGD, "W_a", "W_b")[0] == Mono()
 
 
 def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
@@ -371,6 +371,7 @@ def test_a_coupling_read_from_an_upper_only_gradient_is_stated_one_sided():
     (one_sided,) = blocks(d, SGD, "W_1", "W_2")[2]
     assert one_sided.name == ONE_SIDED and "seeded coupling" in one_sided.statement
     assert one_sided in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
+    assert coupling(d, SGD, "W_1", "W_2")[1] == (one_sided,)
     assert blocks(derive_for(_linear_chain(), SGD), SGD, "W_1", "W_2")[2] == ()
 
 
@@ -421,14 +422,14 @@ def test_a_frozen_matrix_between_the_factors_rotates_the_change_and_sums_its_fan
     size, so the coupling is the direct pair's; W_f sums n terms forward and backward, so the seed is n^(1/2)."""
     graph = _frozen_between()
     d = derive_for(graph, SGD)
-    assert pair_path(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2") == Mono()
+    assert pair_path(graph, "W_1", "W_2") and coupling(d, SGD, "W_1", "W_2")[0] == Mono()
     assert path_reductions(graph, "W_1", "W_2") == {"W_f forward": Mono.of(width=1), "W_f backward": Mono.of(width=1)}
     assert reduction_seed(graph, "W_1", "W_2") == Mono.of(width=Fraction(1, 2)).max(Mono.of(batch=Fraction(1, 2)))
     # in a residual block the other blocks' feedback stays off the pair's path: W_f keeps the relative change, so the
     # coupling is the block's without W_f
     for branch_scale, expected in ((None, Mono()), (Mono.of(depth=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 2)))):
         d = derive_for(_residual_pair(branch_scale, frozen=True), SGD)
-        assert coupling(d, SGD, "W_a", "W_b") == expected
+        assert coupling(d, SGD, "W_a", "W_b")[0] == expected
 
 
 def test_coupling_on_a_stream_loop_without_a_random_matrix():
@@ -442,7 +443,7 @@ def test_coupling_on_a_stream_loop_without_a_random_matrix():
     g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"))
     d = derive_for(g, SGD)
     assert [d.scales[n].mu - d.params[n].grad for n in ("W_a", "W_b")] == [Mono.of(depth=1, width=1)] * 2
-    assert coupling(d, SGD, "W_a", "W_b") == Mono()
+    assert coupling(d, SGD, "W_a", "W_b")[0] == Mono()
 
 
 def test_gradient_linearity_is_declared_not_read_from_the_degree():
@@ -789,7 +790,7 @@ def test_shuffled_escape_shift_is_the_reduction_seed_ratio():
 
 def test_engine_coupling_exponent_matches_the_shipped_coupling():
     _, d = shipped.derived()
-    exponent = coupling(d, SGD, "W_1", "W_2")
+    exponent = coupling(d, SGD, "W_1", "W_2")[0]
     assert exponent == Mono()
     x = {width: [shipped.saddle(width, seed).coupling for seed in range(8)] for width in (64, 1024)}
     expected = exponent.value({"width": 16})

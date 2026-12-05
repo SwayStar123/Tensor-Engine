@@ -527,8 +527,8 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     calls, real = [], provenance._init_provenance
     monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
     assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
-    orders(d, ADAM, reading=d.assumptions)
-    assert calls and set(calls) == {provenance.zero_params(graph, init)}
+    orders(d, ADAM, reading=d.assumptions)       # its eps damping open (upper readings): free, then damped
+    assert calls == [provenance.zero_params(graph, init)] * 2
 
 
 def _never_settling(monkeypatch):

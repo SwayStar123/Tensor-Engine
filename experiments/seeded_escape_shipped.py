@@ -271,7 +271,7 @@ def main():
     args = parser.parse_args()
     torch.set_num_threads(2)
     _, d = derived()
-    exponent = coupling(d, SGD, "W_1", "W_2")
+    exponent = coupling(d, SGD, "W_1", "W_2")[0]
     seeds = range(args.seeds)
     base = {seed: saddle(BASE, seed).coupling for seed in seeds}
     print(f"engine coupling exponent {exponent}; x at base width {BASE}: {[round(x, 4) for x in base.values()]}")

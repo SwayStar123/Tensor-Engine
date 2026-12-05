@@ -428,15 +428,18 @@ UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._atta
                       "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
                       "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
                       "attained part's envelope is incomparable with it (read unattained)")
+# why a parameter's gradient reading is only an upper bound (`ParamResult.grad_bound`)
+UPPER_GRADIENT = (f"{UNREACHED_GRADIENT}; or a read that may send nothing (not placed: `solve.unproven_edges`) "
+                  "moves it")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
+    """Coefficients read from a gradient that is only an upper bound (`ParamResult.grad_bound`, by order:
     `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
     structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated(ONE_SIDED,
-                  f"For these parameters' gradients {UNREACHED_GRADIENT}, so they "
+                  f"For these parameters' gradients {UPPER_GRADIENT}, so they "
                   f"are upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient "
                   "is below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
                   "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "

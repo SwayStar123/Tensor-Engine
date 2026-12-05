@@ -166,16 +166,29 @@ def attained(run: onset.Orders) -> onset.Orders:
 
 def test_an_eps_at_a_reading_only_bounded_above_leaves_its_damping_open():
     """AttnRes reads its depth queries' representative gradients only bounded above (`solve.GradReading`): an eps at or
-    below every reading may still damp the step (the gradient may be smaller), so the damped recurrence runs, and the
-    eps is stated (`EPS_UPPER_READING`); the same readings taken as attained damp nothing."""
+    below every reading may still damp the step (the gradient may be smaller): the damped recurrence runs, records
+    where (`Orders.open`) and rests its later steps on `EPS_UPPER_READING`; the same readings taken as attained damp
+    nothing."""
     from tensor_engine.primitives.depth_read import attnres_graph
     d = derive_for(attnres_graph(), ADAM)
     free = onset.orders(d, ADAM, damping=False)
     upper = {p for step in (*free.typed, *free.lower.typed) for p, r in step.items() if r.bound is Bounds.UPPER}
     assert {"read_attn0", "q_norm0"} <= upper
     assert onset._damps_nothing(d, ADAM, attained(free)) and not onset._damps_nothing(d, ADAM, free)
-    assert onset.orders(d, ADAM) is not free
+    damped = onset.orders(d, ADAM)
+    assert "read_attn0" in damped.open[0] and EPS_UPPER_READING in damped.stated
     assert upper <= {n for n, items in d.param_stated.items() if EPS_UPPER_READING in items}
+
+
+def test_the_largest_reading_is_exact_only_where_an_exact_one_reaches_it():
+    """`solve._largest`: the layers' largest reading is EXACT only where an EXACT reading attains it on every ray."""
+    n, depth = Mono.of(width=-1), Mono.of(depth=-1)
+    exact, upper = Bounds.EXACT, Bounds.UPPER
+    largest = lambda *readings: solve._largest([solve.GradReading(g, b) for g, b in readings])
+    assert largest((n, exact), (depth, upper)).bound is upper        # the upper one sets it where L < n
+    assert largest((n, exact), (n + depth, upper)) == solve.GradReading(n, exact)
+    assert largest((n, upper), (n, exact)).bound is exact
+    assert largest((n, upper), (n + depth, exact)).bound is upper
 
 
 def test_an_earliest_layer_is_typed_at_its_own_state():

@@ -5,8 +5,8 @@ from dataclasses import dataclass, replace
 from functools import reduce
 
 from . import fixpoint
-from .claims.core import Bounds
 from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Checked, GradientScale
+from .claims.core import Bounds
 from .errors import DerivationError
 from .onset import orders
 from .exponents import ONE, Mono, mono_max
@@ -282,4 +282,4 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(nested))))     # the damped steps' shares below 1
     if bounded_reasons:
         d = replace(d, issues=d.issues + list(dict.fromkeys(bounded_reasons)))
-    return Damping(d, {p: g and g.value for p, g in G0.items()}, {p: e.value for p, e in E.items()}, history, changes)
+    return Damping(d, {p: g.value if g else None for p, g in G0.items()}, {p: e.value for p, e in E.items()}, history, changes)

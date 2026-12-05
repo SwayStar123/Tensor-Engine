@@ -1403,17 +1403,21 @@ def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
 
 def _typed_grads(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry, seen: dict,
                  limit: Callable | None, sweep: Mapping | None = None, attained: Mapping | None = None
-                 ) -> tuple[dict[str, GradReading], dict[str, GradReading], tuple[set[str], set[Tensor]]]:
-    """Each parameter's gradient at the state swept to ``grad`` (its ``uses``' largest) with its kind, both read off
-    that sweep: UPPER where its attained paths do not reach it (`_attained_by_order`) or a read that may send nothing
-    (`unproven_edges`) moves it, else EXACT; for the latter, its gradient through the placed reads alone (the sweep
-    withholding the others), LOWER where that sweep's attained paths reach it, else UPPER; and the refined (weak
-    parameters, unattained tensors). ``sweep``: the `_backward` arguments ``grad`` was swept with (`earliest_layer`'s
-    streams and floor); ``attained``: those its attained parts are swept with (default ``sweep``)."""
+                 ) -> tuple[dict[str, GradReading], dict[str, GradReading], tuple[set[str], set[Tensor]], set[Tensor]]:
+    """Each parameter's gradient at the state swept to ``grad`` (its ``uses``' largest), typed on that sweep: UPPER
+    where its attained paths do not reach it (`_attained_by_order`), a read that may send nothing moves it
+    (`unproven_edges`), or an attained sweep did not settle; else EXACT. For a moved one, its reading through the
+    placed reads alone (those withheld), LOWER where that sweep's attained paths reach it. Also the refined (weak
+    parameters, unattained tensors), and the tensors a later reading may not count as attained: those and the ones a
+    withheld read moves. ``sweep``: the `_backward` arguments ``grad`` was swept with (`earliest_layer`'s streams and
+    floor); ``attained``: those of its attained parts (default ``sweep``)."""
     sweep = sweep or {}
     attained = sweep if attained is None else attained
     zero = {n for n in graph.params if _zero_init(scales.get(n))}
+    settled = len(ctx.unsettled)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit, **attained)
+    upper = set(uses) if len(ctx.unsettled) > settled else weak[0]    # no attainment read off an unsettled sweep
+    unread = set(weak[1])
     full = {name: mono_max(by.values()) for name, by in uses.items()}
     proven: dict[str, GradReading] = {}
     if edges := unproven_edges(graph):
@@ -1423,13 +1427,14 @@ def _typed_grads(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict,
         placed_uses = _param_uses(graph, placed, acts, scratch, seen)
         alone = {name: mono_max(by.values()) if by else None for name, by in placed_uses.items()}
         moved = {name for name, g in full.items() if alone.get(name) != g}
+        unread |= {t for t in graph.tensors.values() if placed.get(t) != grad.get(t)}
         if moved:
             short = _attained_by_order(graph, placed, placed_uses, acts, scales, scratch, symmetry, zero, seen, limit,
                                        withheld=edges, **attained)[0]
-            proven = {name: GradReading(alone.get(name), Bounds.UPPER if name in short else Bounds.LOWER)
-                      for name in moved}
-    return ({name: GradReading(g, Bounds.UPPER if name in weak[0] or name in proven else Bounds.EXACT)
-             for name, g in full.items()}, proven, weak)
+            proven = {name: GradReading(alone.get(name), Bounds.UPPER if name in short or scratch.unsettled
+                                        else Bounds.LOWER) for name in moved}
+    return ({name: GradReading(g, Bounds.UPPER if name in upper or name in proven else Bounds.EXACT)
+             for name, g in full.items()}, proven, weak, unread)
 
 
 def _largest(readings: Sequence[GradReading]) -> GradReading:
@@ -3747,11 +3752,14 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         return names
     if EPS_UPPER_READING in run.stated:     # its later steps rest on a step whose damping is open (`Orders.open`)
         d.stated = tuple(dict.fromkeys(d.stated + (EPS_UPPER_READING,)))
-    # a reading only bounded above may sit below eps: stated here unless `EPS_UPPER_READING` already states it
-    return found + [name for name in names if name not in found and any(
-        r.gradient is not None and (not d.params[name].eps_gradient.le(r.gradient) or r.bound is Bounds.UPPER
-                                    and EPS_UPPER_READING not in d.param_stated.get(name, ()))
-        for step in (*run.typed, *run.lower.typed) if (r := step.get(name)))]
+    sized = set(names) - set(found)
+    opened = {name for step in (*run.open, *run.lower.open) for name in step}     # its damping open at a step
+    met = [(name, r) for step in (*run.typed, *run.lower.typed) for name, r in step.items()] + [
+        (name, r) for step in (*run.layer_grad, *run.lower.layer_grad) for name, readings in step.items() for r in readings]
+    below = {name for name, r in met if name in sized and r.gradient is not None
+             and not d.params[name].eps_gradient.le(r.gradient)}
+    return found + [name for name in names if name in sized and (
+        name in below or name in opened and EPS_UPPER_READING not in d.param_stated.get(name, ()))]
 
 
 def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
@@ -3790,8 +3798,10 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None, eps_short=()) for name, r in d.params.items()}
-    out.param_stated = {name: tuple(s for s in items if s not in (EPS_DAMPED_ONSET, EPS_UPPER_READING))
-                        for name, items in d.param_stated.items()}
+    sized = (EPS_DAMPED_ONSET, EPS_UPPER_READING)
+    out.param_stated = {name: tuple(s for s in items if s not in sized) for name, items in d.param_stated.items()}
+    out.stated = tuple(s for s in d.stated if s not in sized)
+    out.crossovers = dict(d.crossovers)         # `size_eps` adds the readings' crossovers
     _size_all_eps(out, optimizer)
     return out
 
@@ -7600,14 +7610,14 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     for key, found in _param_crossovers(graph, ctx).items():
         crossovers[key] = _union(crossovers.get(key, ()), found)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
-    typed, proven, weak = _typed_grads(graph, grad, uses, acts, scales, ctx, symmetry, seen, limit)
+    typed, proven, weak, unread = _typed_grads(graph, grad, uses, acts, scales, ctx, symmetry, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
     layers, tensor_layers, missing = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen,
-                                                    ctx, grad, typed, weak[1], limit)
+                                                    ctx, grad, typed, unread, limit)
     ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
@@ -7760,8 +7770,9 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if name not in typed:
             continue
         other = []
-        for r in found:         # each reading once, the representative's left out (envelopes compared by scale)
-            if not any(r.gradient.le(h.gradient) and h.gradient.le(r.gradient) for h in [typed[name], *other]):
+        for r in found:         # each reading once by kind, the representative's left out (envelopes by scale)
+            if not any(r.bound is h.bound and r.gradient.le(h.gradient) and h.gradient.le(r.gradient)
+                       for h in [typed[name], *other]):
                 other.append(r)
         if other:
             layers[name] = (typed[name], *other)
@@ -7863,11 +7874,11 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     uses = _param_uses(d.graph, grad, acts, ctx, seen)
     if ctx.issues:
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
-    typed, _, weak = _typed_grads(d.graph, grad, uses, acts, scales, ctx, None, seen, None)
+    typed, _, _, unread = _typed_grads(d.graph, grad, uses, acts, scales, ctx, None, seen, None)
     read = {}
     if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
         read, _, missing = _read_earliest(d.graph, scales if earliest is None else earliest, a, d.evaluated_factors,
-                                          fwd, change, ctx.stream_gradients, seen, ctx, grad, typed, weak[1], None,
+                                          fwd, change, ctx.stream_gradients, seen, ctx, grad, typed, unread, None,
                                           forward_at)
         if missing:
             raise InvalidState("invalid training state: " + "; ".join(missing))
