@@ -99,7 +99,7 @@ from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, 
 from tensor_engine.claims import credit
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.core import TERMS_BOUNDS, History
-from tensor_engine.verification import CREDITED
+from tensor_engine.verification import CREDITED, PREFIX_MARK
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -186,7 +186,6 @@ INTENTIONAL_RULE_GAPS = {
     "SignOrthogonal": "Orthogonal's exponents on a unit-entry Sign(M); its rank is the gradient's reading, its term-count premise stated (`SIGN_TERM_COUNT`)",
 }
 
-PREFIX_MARK = "…"            # ends a Stated name read from an f-string's literal prefix (`_literal_names`)
 
 
 def _range_claims() -> tuple[str, ...]:

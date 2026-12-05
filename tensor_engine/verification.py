@@ -20,6 +20,7 @@ from .checks import Passed
 from .claims.credit import BRIDGES, CONDITIONS
 
 CREDITED = ("rule", "executor")
+PREFIX_MARK = "…"   # ends a computed Stated name's literal prefix (`tools.formalization_map._literal_names`)
 
 
 class Level(Enum):
@@ -59,7 +60,14 @@ def credited(claim: str, stated: frozenset[str]) -> bool:
     """Whether Lean proves what the engine computes from ``claim`` on a derivation stating ``stated``: a claim demoted
     only by `Stated` conditions (`claims.credit.CONDITIONS`) is credited where the derivation states none of them, as
     a premise that binds on no ray of it is not stated (`claims.core.read_under`)."""
-    return BRIDGES.get(claim) in CREDITED or (claim in CONDITIONS and stated.isdisjoint(CONDITIONS[claim]))
+    return BRIDGES.get(claim) in CREDITED or (claim in CONDITIONS
+                                              and not any(_states(stated, c) for c in CONDITIONS[claim]))
+
+
+def _states(stated: frozenset[str], condition: str) -> bool:
+    """Whether ``stated`` holds ``condition``: a name, or any name a computed one's literal prefix starts."""
+    prefix = condition.removesuffix(PREFIX_MARK)
+    return condition in stated or (prefix != condition and any(name.startswith(prefix) for name in stated))
 
 
 def charged(d, rules: Mapping) -> tuple:

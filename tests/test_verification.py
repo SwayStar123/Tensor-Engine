@@ -36,9 +36,10 @@ def test_a_claim_demoted_by_stated_conditions_alone_is_credited_where_none_is_st
     """Per ray: a conditional claim is credited on a derivation stating none of its `Stated` conditions, never where
     one is stated, and a claim with any other condition is not in `CONDITIONS`."""
     monkeypatch.setattr(verification, "BRIDGES", {"c": "conditional", "free": "conditional"})
-    monkeypatch.setattr(verification, "CONDITIONS", {"c": ("p", "q")})
-    assert verification.credited("c", frozenset({"r"}))
-    assert not verification.credited("c", frozenset({"q"}))
+    monkeypatch.setattr(verification, "CONDITIONS", {"c": ("p", "q at " + verification.PREFIX_MARK)})
+    assert verification.credited("c", frozenset({"r", "q"}))
+    assert not verification.credited("c", frozenset({"p"}))
+    assert not verification.credited("c", frozenset({"q at relu_3"}))     # a computed name, by its literal prefix
     assert not verification.credited("free", frozenset())
 
 
