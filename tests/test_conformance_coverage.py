@@ -780,11 +780,12 @@ def _safe_end(rule, name: str, width) -> coefficient_interval.Rendered:
 
 
 def _assert_safe_end_rows(d, result, checks, placed=()) -> None:
-    """Exactly the rows a safe-end lr's first update reaches, its class's decay row aside, carry `SAFE_END` or `PLACED`,
-    and `PLACED` exactly those of the classes in ``placed`` (a declared P_eff places their builds,
-    `finite_width.placed`)."""
+    """Exactly the rows a safe-end lr's first update acts on carry `SAFE_END` or `PLACED` (not its class's update and
+    decay rows, which read its rule's lr exactly), and `PLACED` exactly those of the classes in ``placed`` (a declared
+    P_eff places their builds, `finite_width.placed`)."""
     def reached(names):
-        return {key for key in _rows_reached(d, dict.fromkeys(names, ""), False) if key[0] != "decay"} & checks.keys()
+        return {key for key in _rows_reached(d, dict.fromkeys(names, ""), False)
+                if key[0] not in ("update", "decay") or key[1] not in names} & checks.keys()
     lrs = {name for name, coefficient in result.transfers["width"] if coefficient == "lr"}
     assert {key for key, c in checks.items() if SAFE_END in c.stated or PLACED in c.stated} == reached(lrs)
     assert {key for key, c in checks.items() if PLACED in c.stated} == reached(placed)
@@ -792,7 +793,8 @@ def _assert_safe_end_rows(d, result, checks, placed=()) -> None:
 
 def test_a_safe_end_lr_reads_the_rows_its_step_reaches_against_its_interval():
     """Along width the down-projection's lr branches move apart: it executes the safe end of its interval, and with no
-    P_eff declared its update row reads against that interval (`Check.spread`, `SAFE_END`); its decay row does not."""
+    P_eff declared the rows its update acts on read against that interval (`Check.spread`, `SAFE_END`); its update
+    and decay rows read its rule's lr, which the safe end (the envelope's min) is: no spread."""
     example, traced, d, rules = _narrow()
     result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
@@ -803,11 +805,13 @@ def test_a_safe_end_lr_reads_the_rows_its_step_reaches_against_its_interval():
     low, high = far.bounds({"width": RATIOS[-1], "granularity": 1})
     assert far.stated == (SAFE_END,) and high > low
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    update = checks["update", "down.weight"]
+    own = checks["own", "down.weight"]
     # ratios (1, 2, 4): the least-squares slope weighs the last ratio's log-width by 1 / (2 ln 2), the first's by 0
-    assert update.spread == pytest.approx((-math.log(high / low) / (2 * math.log(2)), 0.0), abs=1e-12), update
-    assert update.undetermined is None and SAFE_END in update.stated
-    assert checks["decay", "down.weight"].spread == (0.0, 0.0)
+    assert own.spread == pytest.approx((-math.log(high / low) / (2 * math.log(2)), 0.0), abs=1e-12), own
+    assert SAFE_END in own.stated       # its own row is undecided on first-step alignment, its update row determined
+    for q in ("update", "decay"):
+        assert checks[q, "down.weight"].spread == (0.0, 0.0) and SAFE_END not in checks[q, "down.weight"].stated, q
+    assert checks["update", "down.weight"].undetermined is None
     _assert_safe_end_rows(d, result, checks)
     cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
     assert cell.reason.startswith(note), cell
@@ -815,7 +819,7 @@ def test_a_safe_end_lr_reads_the_rows_its_step_reaches_against_its_interval():
 
 def test_a_declared_p_eff_places_the_rows_a_safe_end_lr_reaches_at_its_branch():
     """At a declared P_eff of 16 every width build sits after the down-projection's sign-coherence meeting
-    (`finite_width.placed`): the coherent branch, the safe end it executes, holds there, so the rows its step reaches
+    (`finite_width.placed`): the coherent branch, the safe end it executes, holds there, so the rows its update acts on
     read with no spread, stating the declaration; the lr executed is the same as undeclared."""
     example, traced, d, rules = _narrow()
     declared_d = finite_width.declare(d, ADAM, declared(16.0, "a test's declared P_eff"), damping=0.0)
@@ -830,9 +834,10 @@ def test_a_declared_p_eff_places_the_rows_a_safe_end_lr_reaches_at_its_branch():
     result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+    own = checks["own", "down.weight"]
+    assert own.spread == (0.0, 0.0) and SAFE_END not in own.stated and PLACED in own.stated
+    assert set(premises) <= set(own.stated)
     update = checks["update", "down.weight"]
-    assert update.spread == (0.0, 0.0) and SAFE_END not in update.stated and PLACED in update.stated
-    assert set(premises) <= set(update.stated)
     assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is None, update
     _assert_safe_end_rows(declared_d, result, checks, ("down.weight",))
 
@@ -849,11 +854,11 @@ def test_a_safe_end_lrs_spread_widens_only_the_safe_side():
                  for c in coefficient_interval.FIELDS}
     x = np.log(np.array(RATIOS, dtype=float))
     spread = _transfer_spread(d, rules, "width", transfers, RATIOS, x, 1)
-    assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys()
-    for q, read in (("update", (rule.lr,)), ("decay", (rule.lr, rule.weight_decay))):
-        exact = np.polyfit(x, [-sum(math.log(c.value({"width": r, "granularity": 1})) for c in read) for r in RATIOS],
-                           1)[0]
-        assert spread.pop((q, "down.weight")) == (pytest.approx(exact, abs=1e-12),) * 2 + ((),), q
+    exact = {q: np.polyfit(x, [-sum(math.log(c.value({"width": r, "granularity": 1})) for c in read) for r in RATIOS],
+                           1)[0] for q, read in (("update", (rule.lr,)), ("decay", (rule.lr, rule.weight_decay)))}
+    assert exact["update"] > 0 and exact["decay"] == pytest.approx(0.0, abs=1e-12)     # its decay holds lr wd
+    assert spread.keys() == _rows_reached(d, {"down.weight": ""}, False).keys() - {("decay", "down.weight")}
+    assert spread.pop(("update", "down.weight")) == (pytest.approx(exact["update"], abs=1e-12),) * 2 + ((),)
     assert all(s[:2] == pytest.approx((-0.5, 0.0), abs=1e-12) and s[2] == (SAFE_END,) for s in spread.values()), spread
 
     def check(error, shift=spread["own", "down.weight"][:2]):
@@ -1037,8 +1042,9 @@ def _dense(batch: int, seq: int):
 
 def _dense_run(batch: int, seq: int, side: str):
     """A width run of `_Dense` at ``batch`` x ``seq`` uses per step, every build on ``side`` of the meeting: whatever
-    the side, its lr executes its interval's safe end; its update row reads at the branch the declared P_eff places
-    (`finite_width.placed`), stating it, and passes."""
+    the side, its lr executes its interval's safe end; the rows its update acts on read at the branch the declared
+    P_eff places (`finite_width.placed`), stating it, and its update row reads its rule's lr: both pass, and the
+    update row identifies the lr both ways."""
     example, traced, d, rules, positions, declared_d = _dense(batch, seq)
     (read,) = (r for r in finite_width.report(d, ADAM, positions, "width", (1, 2, 4), damping=0.0)
                if r.param == "w.weight")
@@ -1049,16 +1055,14 @@ def _dense_run(batch: int, seq: int, side: str):
     assert note == coefficient_interval.why(_safe_end(rules["w.weight"], "w.weight", max(result.ratios["width"])),
                                             "w.weight.lr")
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    update = checks["update", "w.weight"]
+    own, update = checks["own", "w.weight"], checks["update", "w.weight"]
     # after the meeting the coherent branch executed holds (no spread); before it the incoherent one, above it
-    assert (update.spread == (0.0, 0.0)) == (side == finite_width.AFTER) and update.spread[0] <= 0, update
+    assert (own.spread == (0.0, 0.0)) == (side == finite_width.AFTER) and own.spread[0] <= 0, own
+    assert update.spread == (0.0, 0.0), update      # the safe end is the rule's own lr (the envelope's min)
     assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is None, update
     _assert_safe_end_rows(declared_d, result, checks, ("w.weight",))
     cell = coverage(declared_d, rules, result, ("width",))["w.weight"]["lr"]["width"]
-    # before the meeting the spread is as wide as a half-power move: a correct row at either end passes the move
-    # toward the other, so no side is identified (`coverage.identified`)
-    assert cell.status is (Outcome.ONSET if side == finite_width.AFTER else Outcome.UNDETERMINED) and note in cell.reason
-    assert (side == finite_width.AFTER) != ("update w.weight: does not separate" in cell.reason), cell
+    assert cell.status is Outcome.ONSET and note in cell.reason, cell
 
 
 def test_before_its_meeting_a_dense_reads_lr_executes_its_safe_end():

@@ -1173,7 +1173,7 @@ def _transfer_spread(d: Derivation, rules: Mapping[str, Rule], axis: str,
     shifts: dict[tuple[str, str], tuple[np.ndarray, np.ndarray, tuple[Stated, ...]]] = {}
 
     def add(row, lo, hi, stated):
-        if lo.any() or hi.any():
+        if lo.any() or hi.any() or stated:
             was = shifts.get(row, (lo, hi, ()))
             shifts[row] = (np.minimum(was[0], lo), np.maximum(was[1], hi), tuple(dict.fromkeys(was[2] + stated)))
     for (name, coefficient), found in transfers.items():
