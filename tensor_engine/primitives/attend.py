@@ -12,7 +12,7 @@ from ..along import INDEPENDENT, centred
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS,
                            SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           VALUES_GRADIENT_INDEPENDENCE, Stated)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -30,6 +30,13 @@ from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, C
 from .base import ForwardSum
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
+
+ATTENDED_INDEPENDENT = Stated(
+    "attended entries independent along fixed axes",
+    "the first step reads an attend's entries along its fixed axes, which read its probabilities' draws at every "
+    "coordinate, as independent zero-mean ones where its values are so along them and its probabilities read none of "
+    "the values' draws: they are zero-mean and uncorrelated, but independent only given the probabilities, whose rows "
+    "they share")
 
 
 def _grows_apart(grows, fixed) -> bool:
@@ -321,11 +328,16 @@ class Attend(Primitive):
                 uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale),
                 profile=g.profile))
         noisy = xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms, xs[0].random_gram)
-        # given probabilities that read none of the values' draws, a mix over positions of entries independent and
-        # zero-mean along the fixed axes keeps them so (the probabilities' noise is the gate's)
-        apart = centred(xs[1].along) and sc.ctx.disjoint(probs, v)
+        # entries along fixed axes that no distinct draws certify: zero-mean and uncorrelated where the values are
+        # independent and zero-mean along them and the probabilities read none of their draws; read independent, stated
+        fixed = [k for k, d in enumerate(op.output.dims) if not d.size.powers]
+        along = None
+        if (fixed and centred(xs[1].along) and sc.ctx.disjoint(probs, v)
+                and not sc.ctx.distinct(op.output, fixed)):
+            sc.state(ATTENDED_INDEPENDENT)
+            along = INDEPENDENT
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
-                        along=INDEPENDENT if apart else None, gated=True if noisy else None,
+                        along=along, gated=True if noisy else None,
                         random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
 
     def limit(self, op, model, xs, layer, name):

@@ -1136,6 +1136,9 @@ ASSUMPTION_DISPOSITIONS = {
     "exchangeable normalised group": ("conditional modelling assumption — a LayerNorm over a fixed group reads its "
         "independent entries exchangeable; centred, they sum to 0, which gives their covariance exactly for "
         "identically distributed entries"),
+    "attended entries independent along fixed axes": ("approximation, not proved — an attend's entries along fixed "
+        "axes are zero-mean and uncorrelated (independent zero-mean values, probabilities reading none of their "
+        "draws); read independent, they share their probabilities' rows"),
     "fixed normalised group independent": ("approximation, not proved — the first step reads an RMSNorm over a "
         "fixed group of independent zero-mean entries as independent outputs; uncorrelated for sign-symmetric entries, "
         "their squares tied at O(1/n) through the shared statistic"),

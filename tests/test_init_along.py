@@ -20,6 +20,7 @@ from tensor_engine.model_zoo.models import multi_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import norm, of
 from tensor_engine.primitives.act import GAUSSIAN_INPUT, JOINTLY_GAUSSIAN, Act
+from tensor_engine.primitives.attend import ATTENDED_INDEPENDENT
 from tensor_engine.primitives.base import Moments, mix
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -219,14 +220,15 @@ def _paired() -> Graph:
     return g
 
 
-def _attended() -> Graph:
-    """Attention over a fixed head_dim: queries, keys and values of three fresh maps."""
+def _attended(rectified: bool) -> Graph:
+    """Attention over a fixed head_dim: queries, keys and values of three fresh maps (``rectified``: relu values)."""
     g = Graph()
     vocab, d, heads, head_dim = g.dim("vocab"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
     probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",)), "probs")
-    g.loss(g.linear(g.reshape(g.attend(probs, v, "attn"), (d,), "merge"), vocab, "head"), CROSS_ENTROPY)
+    attn = g.attend(probs, g.act(v, "relu", name="rectified") if rectified else v, "attn")
+    g.loss(g.linear(g.reshape(attn, (d,), "merge"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -528,7 +530,8 @@ CASES = {
     "copied_norm": (_copied_norm, BASE, {"width": 1.0}, {}),
     "reread_bias": (_reread_bias, BASE, {"width": 1.0}, {}),
     "paired": (_paired, BASE | {"one": 1, "two": 2}, {"width": 1.0}, {}),
-    "attended": (_attended, BASE | {"heads": 4, "head_dim": 8}, {"width": 1.0}, {}),
+    **{name: (lambda rectified=rectified: _attended(rectified), BASE | {"heads": 4, "head_dim": 8}, {"width": 1.0}, {})
+       for name, rectified in (("attended", False), ("rectified_attended", True))},
     "negated_read": (_negated_read, BASE, {"width": 1.0}, {}),
     "centred_copies": (lambda: _centred_copies(False), BASE, {"width": 1.0}, {}),
     "noisy_copies": (lambda: _centred_copies(True), BASE | {"n": 16}, {"width": 1.0}, {}),
@@ -1000,20 +1003,24 @@ def test_a_first_step_reads_no_independent_entries_where_a_draw_repeats(monkeypa
     assert _along_misses("paired", False, claims).keys() == {("pair", 0, COVARIANCE)}
 
 
-def test_a_first_step_reads_attended_values_independent_apart_from_their_probabilities(monkeypatch):
-    """An attend's output along a fixed head_dim reads the queries' and keys' maps at every coordinate, so nothing
-    certifies its entries distinct draws: its rule derives them independent and zero-mean from values that are and
-    probabilities reading none of their draws, as executed. Denied that certificate, it derives none."""
-    def attended():
-        return step_constants(_model("attended", False), ADAM, batch=BATCH, seq_len=SEQ,
-                              betas=DEFAULT_BETAS).forward["attn"][0]
+def test_a_first_step_states_attended_entries_independent_where_its_certificates_hold(monkeypatch):
+    """An attend's output along a fixed head_dim reads the queries' and keys' maps at every coordinate: nothing
+    certifies its entries distinct draws. From values independent and zero-mean along it and probabilities reading none
+    of their draws they are zero-mean and uncorrelated, as executed, and the first step reads them independent,
+    stated. Rectified values (a shared mean), or probabilities not certified apart: none derived, nothing stated."""
+    def attended(case):
+        constants = step_constants(_model(case, False), ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+        return constants.forward["attn"][0], ATTENDED_INDEPENDENT in constants.rules_stated
     model = _model("attended", False)
     assert not model.ctx.distinct(model.graph.tensors["attn"], [1])
-    stat = attended()
-    assert stat.along == INDEPENDENT and stat.along.cov is None
+    stat, stated = attended("attended")
+    assert stated and stat.along == INDEPENDENT and stat.along.cov is None
     assert not _along_misses("attended", False, {("attn", 0): Moments(stat.rms, stat.rho, stat.along)})
+    stat, stated = attended("rectified_attended")
+    assert stat.along is None and not stated
     monkeypatch.setattr(Context, "disjoint", lambda self, a, b: False)
-    assert attended().along is None
+    stat, stated = attended("attended")
+    assert stat.along is None and not stated
 
 
 def test_a_norm_over_a_growing_group_of_shared_draws_states_its_reading():
