@@ -75,6 +75,6 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run, _der
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
         assert _derivation(arm).delta["out.weight"] == Mono()
     assert _row(result, "sp", "forward", "out.weight")["predicted"] != pytest.approx(-0.5)
-    assert result["issues"]["sp"] and not result["issues"]["engine"]
+    assert result["issues"][f"{coord.REGISTERED} sp"] and not result["issues"][f"{coord.REGISTERED} engine"]
     assert result["conformance_failures"] == []
     assert result["kind"] == "diagnostic" and result["verdict"] is None and result["passed"] is None and code == 0

@@ -311,7 +311,7 @@ def test_coord_resumes_a_killed_gate_replaying_its_decided_looks(tmp_path):
             raise _Killed
         return noisy
 
-    def sample(args, cfg, traced, positions):
+    def sample(args, cfg, traced, positions, probe=None):
         keys = [(quantity, name) for name in positions for quantity in coord.QUANTITIES]
         return {key: 1.0 + (cfg.width + cfg.seed + i / 10) / 1000 for i, key in enumerate(keys)}
 
@@ -375,9 +375,9 @@ def _counting(measured):
     """`coord.run_sample` recording each (width, seed) it measures."""
     run_sample = coord.run_sample
 
-    def counted(args, cfg, traced, positions):
-        measured.append((cfg.width, cfg.seed))
-        return run_sample(args, cfg, traced, positions)
+    def counted(*args):
+        measured.append((args[1].width, args[1].seed))
+        return run_sample(*args)
     return counted
 
 
@@ -426,10 +426,10 @@ def test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused(tmp_pat
     rows = [row for row in result["criteria"] if row["arm"] == "sp"]
     assert rows and all(row["undetermined"] == str(cap) and row["predicted"] is None and row["passed"] is False
                         and row["decay_bounds"] is None for row in rows)
-    assert result["issues"]["sp"] == [str(cap)]
+    assert result["issues"][f"{coord.REGISTERED} sp"] == [str(cap)]
     assert all(row["predicted"] is not None for row in result["criteria"] if row["arm"] != "sp" and
                row["quantity"] == "forward")
-    assert all(str(cap) not in result["issues"][arm] for arm in ("mup", "engine"))
+    assert all(str(cap) not in result["issues"][f"{coord.REGISTERED} {arm}"] for arm in ("mup", "engine"))
     assert result["kind"] == "diagnostic" and result["verdict"] is None and code == 0
 
 
