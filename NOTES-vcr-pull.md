@@ -1,5 +1,36 @@
 # ReadsPull soundness blockers
 
+## Follow-up after the feature and slice fixes
+
+### `.all` asserts existence for an empty input
+
+Take floors constant 1 and the shape `ρ := fun _ => 1`,
+`E e := (e.eval ρ).getD 0`. Use the single input
+`⟨{ rel := .all }, .expr (.const 0), some (.const 0), []⟩`,
+`outSpan := .expr (.const 1)`, `yDims := []`,
+`ns = [0]`, and `nOut = 1`. The output is
+`Reads.ofFlat ⟨some [0], some [0], true, [], []⟩`, describing
+`Eout := {o | o.1 = 0}`.
+
+Use `D := fun _ _ => False` and take the empty position relation in
+`Allowed`. The `.all` family requires a relation to every input
+position, but there are none. Extents, floors, and output coverage
+all hold. In `positions`, the `.all` branch sees a listed
+`must` and `anyRead = true` and returns SOME. `proven` only checks
+cofinite `must`, so it leaves this claim unchanged. Both `pullAt false`
+and `pullEventually` return the single record `Reads.ofFlat SOME`;
+the eventual thresholds are `[]`. The all-zero point is in the input
+box, but it is never read. Lean checks both refutations without any
+use of `sorryAx`.
+
+**Local Core fix:** In the listed-`must` branch of `.all`, return SOME
+only when input extent at least 1 is certified, and TOP otherwise.
+For example, use the stored input floor or the span's lower bound for
+this test (the current `positions` signature already carries the span).
+A position-free input independently has extent 1. This preserves the
+listed branch everywhere its nonemptiness is provable and leaves the
+other relation branches unchanged. No executable change applied here.
+
 ## Follow-up on 8a936b727
 
 No further executable Core or model changes in this worker's follow-up.
