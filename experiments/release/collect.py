@@ -16,7 +16,7 @@ from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from tensor_engine.checks import Passed, Record
 from . import sweep
-from .coord import ARCHS, ARMS, LOOKS, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
+from .coord import ARCHS, ARMS, LOOKS, REGISTERED, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu, probes
 from .data import Order
 from .train import NO_EDITS, digest, next_logged
 
@@ -285,15 +285,16 @@ STAGE_VARIANTS = {stage.collect: variant for variant, stage in gates.STAGES.item
 
 def coord_passed(result) -> Passed:
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm and gated
-    (design, quantity, tensor): an incomplete file is a failed run (coord does not rerun over an existing output), not
-    a missing one."""
+    (design, quantity, tensor), each arm gating every design of its arch (`coord.probes`): an incomplete file is a
+    failed run (coord does not rerun over an existing output), not a missing one."""
     rows = result.get("criteria", [])
     gated = result.get("gated", {})
+    designs = {REGISTERED, *probes(result.get("arch"))}
     covered = {(row.get("arm"), row.get("design"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, *key) for arm in ARMS for key in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []
             and result.get("conformance_underpowered") == []
-            and all(gated.get(arm) for arm in ARMS) and covered >= required
+            and all({key[0] for key in gated.get(arm, ())} == designs for arm in ARMS) and covered >= required
             and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
                     for row in rows))
 

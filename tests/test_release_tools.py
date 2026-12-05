@@ -694,10 +694,11 @@ def _gate_line(root):
 
 def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
     """A coord JSON as coord.main writes it at ``arch``'s registered widths and looks: every arm's forward and delta rows
-    of the stream and the logits on the registered design."""
+    of the stream and the logits on the registered design, and the logits' delta row on each probe design."""
     widths = list(coord.WIDTHS[arch])
     keys = [(coord.REGISTERED, quantity, tensor) for quantity in coord.QUANTITIES
             for tensor in ("blocks.stream", "out.weight")]
+    keys += [(name, "delta", "out.weight") for name in coord.probes(arch)]
     rows = [{"arm": arm, "design": design, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
              "rms": {str(width): 1.0 for width in widths}, "undetermined": None, "passed": True}
             for arm in arms for design, quantity, tensor in keys]
@@ -804,10 +805,11 @@ def test_gate_1a1_fails_a_result_not_the_gate_on_a_gpu_and_says_why(tmp_path, ch
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
 
 
-@pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor", "design"])
+@pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor", "design", "probe"])
 def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_path, incomplete):
     """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING; a
-    gated probe row is not covered by the registered row of its quantity and tensor."""
+    gated probe row is not covered by the registered row of its quantity and tensor, and a file gating no row of a
+    probe design (one written without the probes) is incomplete."""
     _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     result = _coord_result(arms=("sp", "engine")) if incomplete == "arm" else _coord_result()
     if incomplete == "quantity":
@@ -816,6 +818,10 @@ def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_pat
         result["criteria"] = [row for row in result["criteria"] if row["tensor"] != "out.weight" or row["arm"] != "mup"]
     if incomplete == "design":
         result["gated"]["engine"].append(["T1", "delta", "blocks.stream"])
+    if incomplete == "probe":
+        result["gated"] = {arm: [key for key in gated if key[0] == coord.REGISTERED]
+                           for arm, gated in result["gated"].items()}
+        result["criteria"] = [row for row in result["criteria"] if row["design"] == coord.REGISTERED]
     _write_coord(tmp_path, "llama", result)
     assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"

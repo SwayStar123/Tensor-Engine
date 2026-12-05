@@ -45,10 +45,9 @@ DESIGN = {"llama": Design(1, 32, 64), "deepseek": Design(1, 32, 64)}    # regist
 
 def trace_arms(args, arch, widths, layout=None, name=None):
     """{arm: (traced, held derivation, the design ``name``'s gates (`coord.design_gates`), their tensors' positions)}
-    of ``arch``'s arms at
-    ``layout`` (default: registered), as `coord.main` measures them (`coord.reading`); an arm whose evaluation is
-    refused (`coord.REFUSALS`: DeepSeek's SP, task 102) holds the refusal in the derivation's place, which the
-    certificate reports."""
+    of ``arch``'s arms at ``layout`` (default: registered), as `coord.main` measures them (`coord.reading`); an arm
+    whose evaluation is refused (`coord.REFUSALS`: DeepSeek's SP, task 102) holds the refusal in the derivation's
+    place, which the certificate reports."""
     derived = {}
     for arm in coord.ARMS:
         cfg = coord._config(argparse.Namespace(**{**vars(args), "log2_lr": coord.LOG2_LR[arm]}), arch, arm,

@@ -1711,7 +1711,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   The power test reports a multiplier on a parameter whose own read the loss is invariant to rescaling
   (`onset.loss_scale_invariant`: W_q and W_k before the qk-norm, resting on the norm floor) as not exercised, the
   forward being invariant to it. Its not-exercised criterion (ε, weight decay), registered after seeing the power
-  test's losses: a fault is not exercised iff at
-  every registered width the upper 95% bound of |the paired mean change of the final training loss| (fault against
-  clean, same seed) is below 0.1 of the clean final loss's seed-to-seed spread; at or above it, a fault no decided row
-  catches is uncovered. The coefficients left uncovered or not exercised are listed under "Not tested by Gate 1a.1".
+  test's losses: a fault is not exercised iff at every registered width the upper 95% bound of |the paired mean change
+  of the final training loss| (fault against clean, same seed) is below 0.1 of the clean final loss's seed-to-seed
+  spread; at or above it, a fault no decided row catches is uncovered. The coefficients left uncovered or not exercised are listed under "Not tested by Gate 1a.1".

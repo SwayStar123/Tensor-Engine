@@ -153,8 +153,8 @@ class Probe(NamedTuple):
 
 def _t1_gates(graph, registered) -> dict[str, tuple[str, ...]]:
     """The change of the registered tensors and of the own reads that reach the loss other than through a score."""
-    scored = through_scores(graph)
-    return dict.fromkeys([*registered, *(t for t in own_reads(graph) if t not in scored)], ("delta",))
+    reached = loss_upstream(graph) - through_scores(graph)
+    return dict.fromkeys([*registered, *(t for t in own_reads(graph) if t in reached)], ("delta",))
 
 
 def _t2_gates(graph, registered) -> dict[str, tuple[str, ...]]:

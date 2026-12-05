@@ -400,17 +400,19 @@ def _check_fails(check) -> bool:
 
 
 def _coord_result(drop: bool = False, row: dict | None = None, **changes) -> dict:
-    """A passing coord JSON: a passing row per arm, quantity and gated tensor; ``drop``: its last row missing; ``row``:
-    changes to its first (an `UNSOUND_REPORTED` arm's) row."""
-    rows = [{"arm": arm, "quantity": q, "tensor": "t", "passed": True} for arm in coord.ARMS for q in coord.QUANTITIES]
+    """A passing coord JSON (a model without probe designs): a passing row per arm and gated (design, quantity, tensor);
+    ``drop``: its last row missing; ``row``: changes to its first (an `UNSOUND_REPORTED` arm's) row."""
+    keys = [(coord.REGISTERED, q, "t") for q in coord.QUANTITIES]
+    rows = [{"arm": arm, "design": d, "quantity": q, "tensor": t, "passed": True} for arm in coord.ARMS
+            for d, q, t in keys]
     rows[0].update(row or {})
-    return {"passed": True, "conformance_failures": [], "conformance_underpowered": [],
-            "gated": {arm: ["t"] for arm in coord.ARMS}, "criteria": rows[:-1] if drop else rows, **changes}
+    return {"arch": "deepseek", "passed": True, "conformance_failures": [], "conformance_underpowered": [],
+            "gated": {arm: keys for arm in coord.ARMS}, "criteria": rows[:-1] if drop else rows, **changes}
 
 
 COORD_PASS_FAULTS = ({"drop": True}, {"passed": False}, {"conformance_failures": ["a check off"]},
                      {"conformance_underpowered": ["a check underpowered"]},
-                     {"gated": {**{arm: ["t"] for arm in coord.ARMS}, "engine": []}}, {"row": {"passed": False}},
+                     {"arch": "llama"}, {"row": {"passed": False}},
                      {"row": {"passed": False, "reported": True, "arm": "engine"}})
 
 
@@ -879,13 +881,14 @@ def _probe_model(tied: bool = False, varying: bool = False):
 
 def _probe_rules(differ: str | None = None) -> str | None:
     """`coord.probe_rules_refusal` with the engine's rules faked: at a probe's layout, its lr differs (``differ``
-    "lr") or it derives one more parameter ("param")."""
+    "lr") or it derives one more parameter ("param"); at a probe's steps, its lr differs ("steps")."""
     from types import SimpleNamespace
     registered = coord.design.DESIGN["llama"].positions
 
     def rules(cfg):
         probe = cfg.seq != registered
-        lr = Mono.of(width=-2 if differ == "lr" and probe else -1)
+        other_steps = cfg.tokens != cfg.seq * cfg.batch_seqs * coord.STEPS
+        lr = Mono.of(width=-2 if differ == "lr" and probe or differ == "steps" and other_steps else -1)
         rule = SimpleNamespace(**{**dict.fromkeys(coord.EXECUTED_COEFFICIENTS), "lr": lr})
         return None, None, {"w": rule, **({"extra": rule} if differ == "param" and probe else {})}
     args = SimpleNamespace(arch="llama", log2_lr=-8, steps=coord.STEPS)
@@ -1076,7 +1079,8 @@ PLANTS = {
         Plant(lambda: coord.probe_refusal(_probe_model(tied=True)), lambda: coord.probe_refusal(_probe_model())),
         Plant(lambda: coord.probe_refusal(_probe_model(varying=True)), lambda: coord.probe_refusal(_probe_model()))),
     "experiments.release.coord:probe_rules_refusal": (
-        Plant(lambda: _probe_rules("lr"), _probe_rules), Plant(lambda: _probe_rules("param"), _probe_rules)),
+        Plant(lambda: _probe_rules("lr"), _probe_rules), Plant(lambda: _probe_rules("param"), _probe_rules),
+        Plant(lambda: _probe_rules("steps"), _probe_rules)),
     "experiments.release.coord:check_family": Plant(
         lambda: coord.check_family({"ratios": LLAMA, "mix": {"atoms": [[("1", 2.0)] * 12] * 400}}),
         lambda: coord.check_family({"ratios": LLAMA, "mix": coord.mix_atoms(_mix_reaches(2))}), raises=ValueError),
