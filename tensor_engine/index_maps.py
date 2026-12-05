@@ -369,13 +369,14 @@ def _monotone(expr) -> bool:
     if not isinstance(expr, tuple) or expr[0] == "input":
         return True
     kind, *args = expr
-    fixed = all(not _leaves(arg) for arg in args[1:])      # None: the sequence (a slice's absent bound: below)
+    fixed = all(not _leaves(arg) for arg in args[1:])      # a None operand is the sequence length
     if kind in ("add", "mul"):
         return all(_monotone(arg) for arg in args)
     if kind == "slice":
         start, stop, step = args[1:]
-        return (all(b is None or not _leaves(b) for b in args[1:]) and (step is None or step > 0) and not (start is not None and start < 0 and stop is not None
-                                                              and stop >= 0) and _monotone(args[0]))
+        bounds = all(b is None or not _leaves(b) for b in args[1:])     # here a None bound is absent
+        from_end = start is not None and start < 0 and stop is not None and stop >= 0
+        return bounds and (step is None or step > 0) and not from_end and _monotone(args[0])
     if kind in ("floordiv", "resize", "conv", "pool"):
         return fixed and _monotone(args[0])
     return not _leaves(expr)

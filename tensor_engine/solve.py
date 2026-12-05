@@ -7546,7 +7546,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
-    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
+    # the zero inits the scales hold; within a derivation, its own (the one its scales were solved at)
+    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):
         return _resolved(graph, scales, assumptions, factors, unsettled, limit)
 
 

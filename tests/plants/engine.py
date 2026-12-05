@@ -204,7 +204,7 @@ def _adam_transformer():
 
 @cache
 def _adam_moe():
-    """The grid's MoE under Adam: its routed gradients size Shampoo's eps otherwise, SOAP's alike."""
+    """The grid's MoE under Adam: its routed gradients make Shampoo's eps differ from Adam's; SOAP's do not."""
     from tests.derivation_grid import GRAPHS
     return derive_for(GRAPHS["moe"](), ADAM)
 
