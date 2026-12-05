@@ -317,7 +317,8 @@ HYPER_STREAM_DEVIATION = Claim(
                "Sinkhorn mixers at the same eps and T >= 1, n >= 1, with 0 <= eps <= 1/2 and bounded logits "
                "(|Z_ij|, |Z'_ij| <= H), a pointwise logit difference <= v gives a bound "
                "eps C(H) rho(H)^(T-1) v |m| on this action, using the constants of sinkhorn_column_sensitivity. "
-               "The action is zero at eps = 0. The product's exponent reads as eps + logit change + mean."),
+               "The action is zero at eps = 0. Exponent reading eps + change + mean, change the mixer's change as "
+               "the sinkhorn delta rule bounds it (v - size): at a fixed stream count, the logit change's exponent."),
     terms=((("eps", F(1)), ("change", F(1)), ("mean", F(1))),),
     lean_identity="""
 (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
