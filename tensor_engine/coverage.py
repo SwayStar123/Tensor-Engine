@@ -47,7 +47,8 @@ UNREAD = {"one_minus_beta1": "no check reads the moment clocks (a measured run's
           "one_minus_beta2": "no check reads the moment clocks (a measured run's first steps are bias-corrected)"}
 STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # observed at the first step only (`Cell.regime`)
 COVERED = {Outcome.CONSISTENT, Outcome.BOUNDED, Outcome.ONSET, Outcome.PASSED}     # what credits a cell
-UNEXERCISED = f"its eps rests on `{UPPER_ONLY_EPS.name}`: no row detects a wrong eps exponent"
+UNEXERCISED = (f"its eps rests on `{UPPER_ONLY_EPS.name}`: rows check its execution, none its derived exponent "
+               "(#586 credits the structural worst case)")
 INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
 TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
                      "fails once the gradient grows is not seen)")

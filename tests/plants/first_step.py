@@ -103,10 +103,10 @@ def _first_inputs(model) -> object:
 EPS_RULES = {"W": SimpleNamespace(eps=Mono.of(width=-1))}
 
 
-def _rendered(power: float, level: float = 1) -> tuple:
+def _rendered(power: float, level: float = 1, opened: frozenset = frozenset()) -> tuple:
     """`rendered_eps` of W's eps built as ``level`` x 1e-8 x width^power at ratios 1, 2, 4 against its rule's
-    1e-8 x width^-1."""
-    return V.rendered_eps({r: V.Built({"W": (level * 1e-8 * r ** power,)}, {"width": Fraction(r)}, 1e-8)
+    1e-8 x width^-1, or its base 1e-8 where ``opened`` holds it."""
+    return V.rendered_eps({r: V.Built({"W": (level * 1e-8 * r ** power,)}, {"width": Fraction(r)}, 1e-8, opened)
                            for r in (1, 2, 4)}, EPS_RULES, {})
 
 
@@ -136,10 +136,14 @@ PLANTS = {
               silent=lambda out: _row(out, "W_h1").undetermined is None and gate(out, MLP_SIZES) == ([], [])),
         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
                                            (SAME, _cheap, False, True): ValueError})),
-    "tensor_engine.validate:rendered_eps": [
-        Plant(fault, lambda: _rendered(-1), fired=lambda out: out[0][0].failed is not None,
+    # a misrendered exponent or level; an eps left open executes at its base value (`validate._open_at_base`)
+    "tensor_engine.validate:rendered_eps": tuple(
+        Plant(fault, clean, fired=lambda out: out[0][0].failed is not None,
               silent=lambda out: out[0][0].failed is None and not out[1])
-        for fault in (lambda: _rendered(-0.5), lambda: _rendered(-1, level=2))],
+        for fault, clean in ((lambda: _rendered(-0.5), lambda: _rendered(-1)),
+                             (lambda: _rendered(-1, level=2), lambda: _rendered(-1)),
+                             (lambda: _rendered(-1, opened=frozenset({"W"})),
+                              lambda: _rendered(0, opened=frozenset({"W"}))))),
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),
                                                  silent=lambda out: out[1].confirmed and not out[0][0].undetermined),

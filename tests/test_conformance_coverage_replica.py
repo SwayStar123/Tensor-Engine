@@ -76,13 +76,14 @@ def _gate(name: str, cells, result) -> list[str]:
 
 def _unpinned(name: str, coefficient: str, result) -> list[str]:
     """Why a failing listed cell pinned to a row (`Miss.value`: its quantity, and the side it fails on) does not fail as
-    pinned: no such row resolved and failing on that side of its bound, or another row reading the cell failing."""
+    pinned: no such row resolved and failing on that side of its bound, or another resolved row reading the cell
+    failing."""
     if (pin := LISTED[name, coefficient]) is None:
         return []
     quantity, side = pin
-    failing = [c for c in result["width"] if c.name == name and c.quantity in READS[coefficient] and (
-        c.failure(SMALL_SIZES, result.level) if isinstance(c, Check) else c.failed) is not None]
-    pinned = [c for c in failing if c.quantity == quantity and isinstance(c, Check) and c.undetermined is None
+    failing = [c for c in result["width"] if c.name == name and c.quantity in READS[coefficient]
+               and c.undetermined is None and c.failure(SMALL_SIZES, result.level) is not None]
+    pinned = [c for c in failing if c.quantity == quantity and isinstance(c, Check)
               and (c.measured < c.engine) == (side == "below")]
     cell = f"listed miss {name} {coefficient}"
     return ([] if pinned else [f"{cell} does not fail by its {quantity} row {side} its bound"]) + [

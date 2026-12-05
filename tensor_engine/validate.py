@@ -1611,32 +1611,37 @@ RENDERED = "built"      # `rendered_eps`'s quantity: the optimizer's eps against
 
 class Built(NamedTuple):
     """One build's optimizer eps (`rendered_eps`): each parameter's, one per group, by engine name; the axis ratios its
-    groups moved by from the reference build; the base eps they moved."""
+    groups moved by from the reference build; the base eps they moved; the parameters whose eps executed at the base
+    value, left open (`_open_at_base`)."""
     eps: Mapping[str, tuple[float, ...]]
     moves: Mapping[str, Fraction]
     base: float
+    open: frozenset[str] = frozenset()
 
 
-def _built(groups: list[dict], traced, scale: Mapping[str, float], base: float) -> Built:
-    """``groups``' `Built` for the module ``traced`` built at ``scale``."""
+def _built(groups: list[dict], traced, scale: Mapping[str, float], base: float, opened) -> Built:
+    """``groups``' `Built` for the module ``traced`` built at ``scale``, ``opened`` the (class, coefficient)s left
+    open."""
     found: dict[str, list[float]] = {}
     for group in groups:
         if "eps" in group:
             found.setdefault(traced.engine_name(group["name"]), []).append(group["eps"])
     at, tuned = traced.ratios(scale), traced.ratios(traced.bases, set())
     moves = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
-    return Built(MappingProxyType({name: tuple(values) for name, values in found.items()}), moves, base)
+    return Built(MappingProxyType({name: tuple(values) for name, values in found.items()}), moves, base,
+                 frozenset(name for name, coefficient in opened if coefficient == "eps"))
 
 
 def rendered_eps(built: Mapping[float, Built], rules, branches) -> tuple[list[Finding], dict]:
     """A `Finding` per parameter whose eps the module's optimizer holds, failing unless every group at every build
     holds its rendered eps there: its `Rule.eps` (or the branch a declared P_eff decided, ``branches``) moved from the
-    base eps (`exponents.joint`). With why each other rule with an eps has none."""
+    base eps (`exponents.joint`), the base eps where it was left open. With why each other rule with an eps has none."""
     out = []
     for name in sorted({n for build in built.values() for n in build.eps}):
         rule, branch = rules[name].eps, branches.get((name, "eps"))
         off = [(ratio, build.eps.get(name), None if rule is None else
-                (branch.value if branch else joint(rule, build.moves, name)).value(build.moves, build.base))
+                (ONE if name in build.open else branch.value if branch else joint(rule, build.moves, name))
+                .value(build.moves, build.base))
                for ratio, build in built.items()]
         off = [row for row in off if row[2] is None or row[1] is None
                or not all(math.isclose(x, row[2], rel_tol=1e-9) for x in row[1])]
@@ -3001,7 +3006,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     zero = _structural_zeros(d.graph)
     off, below, unread_divisors = set(), set(), set()      # the floored divisors' evidence
     class_off: dict[tuple[str, str], set[str]] = {}
-    built: dict[float, dict[str, tuple[float, ...]]] = {}      # per ratio, the optimizer's eps (`rendered_eps`)
+    built: dict[float, Built] = {}      # per ratio, the optimizer's eps (`rendered_eps`)
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
     run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
@@ -3064,7 +3069,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                             pasts, d, axis, straddled) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
-                    built.setdefault(ratio, _built(groups, traced, scale, eps))
+                    built.setdefault(ratio, _built(groups, traced, scale, eps, opened))
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3586,9 +3591,9 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
         eps = optimizer.eps(r, alpha)
         remainder = eps is not None and name in remainders     # its damping rests on `UNCROSSED_DAMPING` either way
-        if remainder and (crossed := damped_crossings(d, name, optimizer, axis, ratios)):
+        if remainder and (damping := damped_crossings(d, name, optimizer, axis, ratios)):
             why.append(f"{Unresolved.CROSSOVER.value}: its damping (`{UPPER_ONLY_EPS.name}`) crosses over ratios "
-                       f"{tuple(ratios)}: {'; '.join(map(str, crossed))}")
+                       f"{tuple(ratios)}: {'; '.join(map(str, damping))}")
             unresolved.add(Unresolved.CROSSOVER)
         else:
             if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING

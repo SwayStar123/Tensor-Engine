@@ -930,7 +930,7 @@ UPPER_ONLY_EPS = Stated(
     "upper-only eps",
     "a step's eps is sized on a gradient read only as an upper bound, a sum of equal-order terms that can cancel "
     "(`solve.cancelling_reasons`): the eps may damp the step below its undamped size, so its update row is an upper "
-    "bound and a wrong eps exponent is not detected")
+    "bound and no row checks the derived eps exponent")
 
 UNCROSSED_DAMPING = Stated(
     "uncrossed damping",
