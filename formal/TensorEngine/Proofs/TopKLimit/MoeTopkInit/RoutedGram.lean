@@ -1,14 +1,26 @@
 /- Deterministic Gram identities for the executed normalized route. -/
 import TensorEngine.Proofs.TopKLimit.Defs
+import TensorEngine.OpsReal
 import Mathlib.Algebra.BigOperators.Ring.Finset
 
-open Finset
+open Finset MeasureTheory
 
 noncomputable section
 
 namespace TensorEngine.TopKLimit
 
 variable {B N n : ℕ}
+
+/-- Cross-expert Gram entry before applying the gates. -/
+def expertGram (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B)
+    (θ : MoeW N n) (e f : Fin N) : ℝ :=
+  (1 / (n : ℝ)) * ∑ i, moeU act θ (xs b) e i * moeU act θ (xs b') f i
+
+lemma measurable_expertGram {act : ℝ → ℝ} (hc : Continuous act) (xs : Fin B → Fin 2 → ℝ)
+    (b b' : Fin B) : Measurable (fun θ : MoeW N n => expertGram act xs b b' θ) := by
+  unfold expertGram moeU moeH2 moeH moeH1 Ops.linear wU wW wW2
+  simp only [Ops.dot_eq]
+  fun_prop
 
 /-- The routed Gram is the gate-weighted sum of all cross-expert Gram entries. -/
 lemma execY_gram_eq (act φ : ℝ → ℝ) (k : ℕ) (c : ℝ) (θ : MoeW N n)
