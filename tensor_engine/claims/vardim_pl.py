@@ -8,8 +8,9 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "VardimPL"
 LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.FeedbackWitness", "TensorEngine.Proofs.VardimPL.MasterWitness",
-                "TensorEngine.Proofs.VardimPL.Transfer")
+                "TensorEngine.Proofs.VardimPL.Transfer", "TensorEngine.Proofs.VardimPL.ScalarsAS")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
+LEAN_UNIVERSES = ("u",)
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
          "tests; no engine rule consumes it.")
 
@@ -400,10 +401,40 @@ EXECUTED_FROZEN_GAP = Claim(
 """,
 )
 
+VARDIM_INITIAL_SCALARS_AS = Claim(
+    name="vardim_initial_scalars_as",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Random initial scalars at VarDim, almost surely (TP2 VarDim+ [F:577-636] under [F:298-301], TP3 "
+        "[A:366-379]): for a jointly pseudo-Lipschitz feedback program whose first r moments are scalar registers "
+        "set to c (VardimReal.Spec.setScalars), widths n_a(m)/m -> rho_a > 0, any coupling of the Gaussian seeds "
+        "and registers theta_m -> c0 a.s. with no measurability and any dependence on the draws: for every class "
+        "and PL test of the class row (moments, history), a.s. the class average under setScalars (theta_m) "
+        "converges to the expectation under the limit frozen at c0, and a.s. every moment converges to its "
+        "frozen value. Tests are PL (tp2 9a#22, tp3 9a#16); no rank hypothesis. Proof: clipping at K costs D/K in "
+        "L1 uniformly over registers; P68 (27) concentration on a grid of the register ball, the clipped "
+        "programs' register-Lipschitz bounds and Borel-Cantelli give a.s. uniform clipping error D'/K."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {r : ℕ} {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ},
+  VardimReal.FeedbackPLProgram S T L p → ∀ {ρ : C → ℝ} {n : ℕ → C → ℕ}, (∀ a, 0 < ρ a) →
+  (∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
+  [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ), (∀ m, Measurable (W m)) →
+  (∀ m, μ.map (W m) = VardimReal.law S (n m)) → ∀ θ : ℕ → Ω → Fin r → ℝ,
+  (∀ᵐ ω ∂μ, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
+    (∀ (cl : C) {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}, Limits.PseudoLipschitz f Lf pf →
+      ∀ᵐ ω ∂μ, Tendsto
+        (fun m => (ProgramsModes.classRowModel (S.setScalars (θ m ω)) T cl ρ n).average f m (W m ω)) atTop
+        (𝓝 ((ProgramsModes.classRowModel (S.setScalars c₀) T cl ρ n).expectation f))) ∧
+    ∀ᵐ ω ∂μ, ∀ b : Fin T, Tendsto (fun m => VardimReal.outMoment (S.setScalars (θ m ω)) (n m) (W m ω) b) atTop
+      (𝓝 ((S.setScalars c₀).alpha ρ b))
+""",
+)
+
 CLAIMS = (NETSOR_MASTER_VARDIM_REAL_PL, VARDIM_PL_LAW_STABILITY, TRUNCATION_L1, PL_MASTER_WITNESSES,
           UNIFORM_MOMENTS_FEEDBACK, FEEDBACK_WITNESS_MOMENTS, UNIFORM_MOMENTS_PL, PL_WITNESS_MOMENTS,
           LIPSCHITZ_PROGRAM_MOMENTS, CLIPPING_DEFECT, ADAPTIVE_CLIPPING, EVENT_POINCARE, PROGRAM_ESTIMATES,
-          EXECUTED_FROZEN_GAP)
+          EXECUTED_FROZEN_GAP, VARDIM_INITIAL_SCALARS_AS)
 EXTRA_THEOREMS = ("VardimReal.rowGap_sq_le", "VardimReal.avg_transfer_sq_le", "VardimReal.FeedbackPLProgram.freeze_pl",
                   "VardimReal.FeedbackPLProgram.freeze", "VardimReal.frozenGap_cvp_pl")
 

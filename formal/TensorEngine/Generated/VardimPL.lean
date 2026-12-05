@@ -3,12 +3,15 @@
 import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.VardimPL.MasterWitness
 import TensorEngine.Proofs.VardimPL.Transfer
+import TensorEngine.Proofs.VardimPL.ScalarsAS
 open MeasureTheory
 open ProbabilityTheory
 open Filter
 open Topology
 
 namespace TensorEngine
+
+universe u
 
 /-- p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b and GELU(a) b allowed, arbitrary matrix reuse and transposes), and a test psi pseudo-Lipschitz of any degree pPsi (the energy x^2, cross moments x_j x_l, polynomials), every width sequence with n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability and in every L^r (r >= 1 natural; the r-th absolute deviation is eventually integrable) to E psi(Z_rho) (VardimReal.Spec.realLimit, the real-ratio Z_VarDim recursion of cdc_master_real_ratios), and rho -> E psi(Z_rho) is continuous at rho. Proof: clip every argument at K (the clipped program is l1-Lipschitz, the clipped test degree-1 pseudo-Lipschitz, so cdc_master_real_ratios applies), the clipping error is O(1/K) in L1 uniformly over balanced widths (truncation_l1, from uniform_moments_pl), the clipped limits converge (vardim_pl_law_stability), epsilon/3 split; L^r from eventually bounded 2r-th moments of the class average (uniform_moments_pl at balanced widths). NOT covered: scalar instructions or moment feedback into nonlinearities (so no RMSNorm / LayerNorm; their uniform moments are uniform_moments_feedback), initial arrays (the first input is a constant).
     Used by: the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it.. -/
@@ -201,5 +204,21 @@ def executed_frozen_gap_identity : Prop :=
         (fun m W => VardimReal.gapMoment S (n m) W (S.alpha ρ) k q) 0) ∧
       ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
         (S.alpha ρ b)
+
+/-- Random initial scalars at VarDim, almost surely (TP2 VarDim+ [F:577-636] under [F:298-301], TP3 [A:366-379]): for a jointly pseudo-Lipschitz feedback program whose first r moments are scalar registers set to c (VardimReal.Spec.setScalars), widths n_a(m)/m -> rho_a > 0, any coupling of the Gaussian seeds and registers theta_m -> c0 a.s. with no measurability and any dependence on the draws: for every class and PL test of the class row (moments, history), a.s. the class average under setScalars (theta_m) converges to the expectation under the limit frozen at c0, and a.s. every moment converges to its frozen value. Tests are PL (tp2 9a#22, tp3 9a#16); no rank hypothesis. Proof: clipping at K costs D/K in L1 uniformly over registers; P68 (27) concentration on a grid of the register ball, the clipped programs' register-Lipschitz bounds and Borel-Cantelli give a.s. uniform clipping error D'/K.
+    Used by: No rule consumes this claim. -/
+def vardim_initial_scalars_as_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {r : ℕ} {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram S T L p → ∀ {ρ : C → ℝ} {n : ℕ → C → ℕ}, (∀ a, 0 < ρ a) →
+    (∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
+    [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ), (∀ m, Measurable (W m)) →
+    (∀ m, μ.map (W m) = VardimReal.law S (n m)) → ∀ θ : ℕ → Ω → Fin r → ℝ,
+    (∀ᵐ ω ∂μ, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
+      (∀ (cl : C) {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}, Limits.PseudoLipschitz f Lf pf →
+        ∀ᵐ ω ∂μ, Tendsto
+          (fun m => (ProgramsModes.classRowModel (S.setScalars (θ m ω)) T cl ρ n).average f m (W m ω)) atTop
+          (𝓝 ((ProgramsModes.classRowModel (S.setScalars c₀) T cl ρ n).expectation f))) ∧
+      ∀ᵐ ω ∂μ, ∀ b : Fin T, Tendsto (fun m => VardimReal.outMoment (S.setScalars (θ m ω)) (n m) (W m ω) b) atTop
+        (𝓝 ((S.setScalars c₀).alpha ρ b))
 
 end TensorEngine
