@@ -12,8 +12,8 @@ init's action on an input change reads claims.PROPAGATION_SPLIT on the stacked m
 dy_h reaches only the members dy reaches, the other members' terms are independent of W_h, so a routed group's
 (`Graph.route` sets the op's ``support`` = k from the dims) is read on its k active members, k x out rows, the bound for
 an RMS over them or over all members (the route selects on its scores, not on W). Its grown part (the members'
-accumulated updates) acts along the shared input's directions, aligned across members (claims.SPARSE_ALIGNED_SUM's
-regime), supported on the k active members of a routed group: (k + G) / 2 over the gradient's RMS taken over all
+accumulated updates) acts along the shared input's directions, aligned across members (`aligned members`, the
+premise of `linear.routed_grown`'s claims.SPARSE_ALIGNED_SUM read), supported on the k active members of a routed group: (k + G) / 2 over the gradient's RMS taken over all
 members, not G. A batched use sums nothing over the members (each member's input gradient is its own output gradient's):
 the linear map's rule.
 """

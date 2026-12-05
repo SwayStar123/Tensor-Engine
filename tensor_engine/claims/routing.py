@@ -423,8 +423,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 _LIPSCHITZ = ("upper_only: Lipschitz bound (softplus: where no entry straddles its threshold, stated); attained where "
               "the derivative is bounded below on the input's range")
 _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bounded below on the input's range"
-_SPARSE_GROWN = ("upper_only: Cauchy-Schwarz over the active members; attainment relies on the training reading "
-                 f"`{ALIGNED_MEMBERS.name}`")
+_SPARSE_GROWN = ("upper_only: the grown part acting on a gradient supported on the routed members, summed aligned over "
+                 f"the active ones (an upper bound); attainment is the training reading `{ALIGNED_MEMBERS.name}`")
 _ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and, in "
                   "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
 _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, D^-1/2 of a member's "
