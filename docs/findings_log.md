@@ -17,7 +17,8 @@ damped row (-0.97 against 0).
 - **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, and eps takes the smallest whole
   gradient reading (n^-1) where its scale attains it (`ATTAINED_EPS_FLOOR`), taking the unplaced reads as sending.
   Six more replica parameters move with it, on stated premises (`bounded radial share` among them): not proven floors.
-- **Measured.** REPLICA_LINE
+- **Measured.** Replica (8 seeds, ratios 1/2/4): 0 failing. `base_res` updates -0.93 / -0.85 / -0.92 / -0.56 pass
+  upper-only (at most 0); `enc_collapse.fn.weight`'s damped row -0.97 against -1.
 - **Open.** A Sinkhorn / mixing backward keeping R (model code, todo O21).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
