@@ -8,8 +8,8 @@ as a proven one (`solve.unproven_edges`). Positions are anchored indices (k >= 0
 one past the extent reading nothing; a feature dim's read parts are intervals of its fraction [0, 1).
 
 Each op's transfer (what it reads of each input for its output's read), the join of two readers' reads and the count
-arithmetic certainty rests on run in the verified core (`formal/TensorEngine/Core/Reads.lean`, proved sound in
-`Proofs/Core/Reads.lean`); the graph walk, `extents` and the floors stay here. Without the core every read is `TOP`,
+arithmetic certainty rests on run in the verified core (`formal/TensorEngine/Core/Reads.lean`; soundness statements
+in `Proofs/Core/Reads*.lean`); the graph walk, `extents` and the floors stay here. Without the core every read is `TOP`,
 certain nowhere and possibly everywhere (`core.UNAVAILABLE` is stated)."""
 from __future__ import annotations
 
@@ -341,6 +341,10 @@ def _rat(q) -> str:
     return f"{q.numerator} {q.denominator}"
 
 
+def _token(exact) -> str:
+    return "_" if exact is None else str(int(exact))     # a bool's value is an int's
+
+
 def _exact(expr):
     try:
         return exact_count(expr)
@@ -365,8 +369,7 @@ class _Encoder:
         if isinstance(e, _Bound):
             return f"B {self.expr(e.extent)}"
         if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
-            exact = _exact(e)
-            return f"o ={self.id(e)} {'_' if exact is None else exact} 0"
+            return f"o ={self.id(e)} {_token(_exact(e))} 0"
         if isinstance(e, int):
             return f"c {e}"
         if isinstance(e, Dim) and e.extent is not None:
@@ -380,9 +383,10 @@ class _Encoder:
             return f"/ {self.expr(args[0])} {self.expr(args[1])}"
         if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
             return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
-        subs = [args[0], *(b for b in args[1:] if b is not None)] if kind == "slice" else args
-        exact = _exact(e)
-        return " ".join(["o", kind, "_" if exact is None else str(exact), str(len(subs)), *map(self.expr, subs)])
+        if kind == "slice":     # its kind names the bounds present, so different slices stay apart
+            kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
+            args = [args[0], *(b for b in args[1:] if b is not None)]
+        return " ".join(["o", kind, _token(_exact(e)), str(len(args)), *map(self.expr, args)])
 
     def span(self, s) -> str:
         return "F" if s is FREE else "N" if s is None else f"E {self.expr(s)}"

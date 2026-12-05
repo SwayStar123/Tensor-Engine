@@ -198,7 +198,10 @@ def check_index_map(site: Site):
     upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
     every one it ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts
     it reads."""
+    from . import core
     from .index_maps import Reads, exactly, pulled
+    if not core.available():        # without the core every read is TOP: nothing to refute
+        return None
     op, out = site.op, site.run()
     if positions(op.output, out) != 2:
         return None
