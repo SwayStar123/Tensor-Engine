@@ -138,30 +138,36 @@ RESIDUAL_DEPTH_BOUND = Claim(
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack at init as executed (`Ops.residualStack` with factor "
-               "c L^-alpha, L >= 1 blocks), branches b_l mean zero, of second moment s^2 and pairwise uncorrelated "
-               "(E[b_l b_l'] = 0 for l != l'), start x0 fixed: "
-               "E[out^2] = x0^2 + L^(1 - 2 alpha) c^2 s^2 exactly (`residual_forward` with a = c L^-alpha). Hence "
-               "for alpha >= 1/2 it is <= x0^2 + c^2 s^2 for every L (bounded uniformly in depth), and for "
-               "alpha < 1/2 and c s != 0 the second moment of the stack itself diverges: for every M there is L0 "
-               "such that E[out^2] > M for every L >= L0 and every probability space and branches meeting the "
-               "hypotheses. "
+               "a = c L^-alpha, L >= 1 blocks), branches b_l mean zero, pairwise uncorrelated (E[b_l b_l'] = 0 for "
+               "l != l') and of second moments s_l^2, start x0 fixed (or conditioned on): E[out^2] = x0^2 + "
+               "a^2 sum_l s_l^2 exactly (`residual_forward`). With every s_l^2 <= s^2 it is <= x0^2 + "
+               "L^(1 - 2 alpha) c^2 s^2, so for alpha >= 1/2 at most x0^2 + c^2 s^2 for every L (bounded uniformly in "
+               "depth); with every s_l^2 >= s^2, alpha < 1/2 and c s != 0 it diverges: for every M there is L0 with "
+               "E[out^2] > M for every L >= L0. "
                "The reading is the gap of the rule's constraint: (branches' share of the second moment)^(1/2) has "
-               "exponent factor + depth/2 + branch - stream, and the stream is not dominated by the branches iff "
-               "this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha >= 1/2). The stability "
-               "requirement reads its upper side. Same hypothesis as `residual_forward`, which a pre-norm branch "
-               "reading the stream meets at init whenever its last op is a fresh mean-zero random matrix independent "
-               "of x0 and the earlier blocks (no independence of the branches needed)."),
+               "exponent factor + depth/2 + branch - stream, branch the largest block's, and the stream is not "
+               "dominated by the branches iff this is <= 0 (with factor = -alpha depth, stream = branch = 0: alpha "
+               ">= 1/2). The stability requirement reads the upper side. Pre-norm branches that read the stream meet "
+               "the hypotheses at init whenever each ends in a fresh mean-zero random matrix independent of x0 and "
+               "the earlier blocks (E[b_l b_l'] = E[W_l'] E[.] = 0); their moments may differ by block."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
 (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (a x0 : ℝ) (s : Fin L → ℝ) (b : Fin L → Ω → ℝ),
+    (∀ l, MemLp (b l) 2) →
+    (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
+    (∀ l, ∫ ω, b l ω = 0) →
+    (∀ l, ∫ ω, (b l ω) ^ 2 = s l ^ 2) →
+    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, s l ^ 2) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (c α x0 s : ℝ) (b : Fin L → Ω → ℝ),
     (∀ l, MemLp (b l) 2) →
     (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
     (∀ l, ∫ ω, b l ω = 0) →
-    (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
+    (∀ l, ∫ ω, (b l ω) ^ 2 ≤ s ^ 2) →
     1 ≤ L →
     ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
-        = x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) ∧
+        ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) ∧
       (1 / 2 ≤ α →
         ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * s ^ 2)) ∧
   ∀ (c α x0 s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ,
@@ -169,7 +175,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
       (∀ l, MemLp (b l) 2) →
       (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
       (∀ l, ∫ ω, b l ω = 0) →
-      (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
+      (∀ l, s ^ 2 ≤ ∫ ω, (b l ω) ^ 2) →
       L0 ≤ L →
       M < ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
 """,

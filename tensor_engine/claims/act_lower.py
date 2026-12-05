@@ -297,7 +297,8 @@ ACT_BOUNDED_DECAY_CHANGE_LOWER = Claim(
                "x_i and x_i + d_i in [-2, 2] carry a fraction f of sum d_i^2 has ms(change) >= c^2 f ms(d). "
                "Deterministic, no input law. Exponent reading: at a fixed f > 0 (`attained gate change`), with ms(d) = "
                "N^(2 delta), the change's mean square is >= c^2 f N^(2 delta): the rule's [dx] is attained (the matching "
-               "upper bound is `act_lipschitz`)."),
+               "upper bound is `act_lipschitz`). Entries in range have |d_i| <= 4, so a fixed f > 0 holds only at "
+               "delta <= 0: a bounded gate's change does not grow."),
     terms=ACT_LIPSCHITZ.terms,
     lean_identity="""
 ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)) (f : ℝ),
