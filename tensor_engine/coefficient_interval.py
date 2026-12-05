@@ -97,6 +97,12 @@ def monomials(x: Scale) -> tuple[Mono, ...]:
     return (x,) if isinstance(x, Mono) else tuple(dict.fromkeys(m for g in x.groups for m in g))
 
 
+def base_build():
+    """The derivation's base build: every axis at ratio 1."""
+    from .torch_model import AxisRatios
+    return AxisRatios()
+
+
 def _below(a: Factor, b: Factor, ratios: Mapping[str, Fraction]) -> int:
     """The sign of ln(a's factor / b's) at ``ratios``, exactly (`certified.sign_of_log`)."""
     return certified.sign_of_log(a.terms(ratios) + [(x, -g) for x, g in b.terms(ratios)])
@@ -116,7 +122,7 @@ def limit(x: Scale, ratios) -> Mono:
     limit along the move (max over groups of min)."""
     if isinstance(x, Mono):
         return x
-    exact = {axis: Fraction(value) for axis, value in ratios.items()}
+    exact = _exact(x, monomials(x), ratios, str(x))
     pick = lambda monos, side: _extreme([Factor(m) for m in monos], exact, side).mono
     return pick([pick(list(g), -1) for g in x.groups], 1)
 
@@ -151,7 +157,7 @@ def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what:
     (`OpenBranchConstants`) where they move apart or where the lr's interval is not one point (and a decay at its
     step-stationary equilibrium, which follows it)."""
     value = getattr(rule, coefficient)
-    builds = builds or (ratios, {axis: 1 for axis in ratios})
+    builds = builds or (ratios, base_build())
     if strict:
         m = joint(value, ratios, what)
         follows = coefficient == "lr" or coefficient == "weight_decay" and DECAY_STEP_STATIONARITY in rule.assumes
@@ -284,7 +290,7 @@ def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
 
 def variants(rule, branch: Mono, ratios, builds=None) -> tuple[Factor, ...]:
     """``branch`` of ``rule``'s lr at ``ratios`` moved by each count law it rests on (`CountLaw.factors`), or itself."""
-    exact = {axis: Fraction(value) for axis, value in ratios.items()}
-    builds = builds or (ratios, {axis: 1 for axis in ratios})
+    exact = _exact(rule.lr, (branch, *(m for law in rule.count_laws for m in law.scales)), ratios, f"{rule.param}.lr")
+    builds = builds or (ratios, base_build())
     return tuple(f for law in rule.count_laws if law.branch == branch for f in law.factors(exact, builds)) or (
         Factor(branch),)
