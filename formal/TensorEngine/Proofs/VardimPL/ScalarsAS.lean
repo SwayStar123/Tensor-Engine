@@ -497,4 +497,106 @@ theorem clip_error_uniform (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLi
     _ ≤ t + ε + ε := by linarith
     _ = (8 * D + 3) / K := by ring
 
+open ProgramsModes (classRowModel) in
+/-- **VarDim random initial scalars** (TP2 [F:577-636] under `assm:netsorplusScalarLimit` [F:298-301]; TP3
+    [A:366-379]): under any coupling, for registers `θ_m → c₀` a.s. with no measurability, every pseudo-Lipschitz
+    class average of `S.setScalars θ_m` converges a.s. to its limit for the program frozen at `c₀`. -/
+theorem classAverage_random_scalars (P : FeedbackPLProgram S T L p) (hρ : ∀ a, 0 < ρ a)
+    (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) (c₀ : Fin r → ℝ) {Ω : Type*}
+    [MeasurableSpace Ω] (ℙ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ) (hW : ∀ m, Measurable (W m))
+    (hlaw : ∀ m, ℙ.map (W m) = law S (n m)) (θ : ℕ → Ω → Fin r → ℝ)
+    (hθ : ∀ᵐ ω ∂ℙ, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) (cl : C) (hf : Limits.PseudoLipschitz f Lf pf) :
+    ∀ᵐ ω ∂ℙ, Tendsto (fun m => (classRowModel (S.setScalars (θ m ω)) T cl ρ n).average f m (W m ω)) atTop
+      (𝓝 ((classRowModel (S.setScalars c₀) T cl ρ n).expectation f)) := by
+  obtain ⟨a, R₀, J, ha, hJ, hbal, htail⟩ := ProgramsModes.classReads_localization P hρ hn
+  obtain ⟨D, hunif⟩ := clip_error_uniform P hf cl hρ hn (Rc := ‖c₀‖ + 1) (by positivity) ℙ W hW hlaw (r := r)
+  obtain ⟨Hc, hHc, hscal⟩ := clipAvg_scalars_poly P hf cl R₀ J hJ (r := r)
+  set E₀ := (classRowModel (S.setScalars c₀) T cl ρ n).expectation f
+  have hop : ∀ᵐ ω ∂ℙ, ∀ᶠ m in atTop, W m ω ∉ (operatorEvent S (n m) J)ᶜ :=
+    ProgramsAS.ae_eventually_of_summable (Rate.invSq_summable (fun _ => prob_le_one)
+      (Rate.rateIdeal_invSqRate.mono (fun m => measure_mono (Set.compl_subset_compl.2 Set.inter_subset_left))
+        (htail 1 one_pos))) ℙ W hW hlaw
+  have hc0 : ∀ᵐ ω ∂ℙ, Tendsto (fun m => (∑ i : Fin (n m cl), f (classRows (S.setScalars c₀) T cl (n m) (W m ω) i)) /
+      n m cl) atTop (𝓝 E₀) :=
+    ProgramsAS.ae_tendsto_of_summable (fun ε hε => Rate.invSq_summable (fun m => by
+      have := (classRowModel (S.setScalars c₀) T cl ρ n).law_prob m
+      exact prob_le_one)
+      (ProgramsModes.classAverage_complete (P.setScalars c₀) hρ hn cl f Lf pf hf ε hε)) ℙ W hW hlaw
+  have hK : ∀ᵐ ω ∂ℙ, ∀ K : ℕ, ∀ᶠ m in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ ‖c₀‖ + 1 →
+      |(∑ i : Fin (n m cl), f (classRows (S.setScalars c) T cl (n m) (W m ω) i)) / n m cl -
+        clipAvg S T cl f (K + 1) c (n m) (W m ω)| ≤ D / (K + 1) :=
+    ae_all_iff.2 fun K => hunif (K + 1) (by linarith [K.cast_nonneg (α := ℝ)])
+  filter_upwards [hθ, hop, hc0, hK] with ω hθω hopω hc0ω hKω
+  refine Metric.tendsto_nhds.2 fun η hη => ?_
+  obtain ⟨K, hKη⟩ := exists_nat_gt (8 * D / η)
+  have hK1 : 1 ≤ (K : ℝ) + 1 := by linarith [K.cast_nonneg (α := ℝ)]
+  have hDK : D / ((K : ℝ) + 1) < η / 8 := by
+    rw [div_lt_iff₀ (by linarith)]
+    have := (div_lt_iff₀ hη).1 (hKη.trans (by linarith : (K : ℝ) < ((K : ℝ) + 1)))
+    linarith
+  set M := Hc * ((K : ℝ) + 1) ^ (pf + p * T) * r + 1
+  have hM : 0 < M := by positivity
+  set δ := min 1 (η / (8 * M))
+  have hδ : 0 < δ := lt_min one_pos (by positivity)
+  filter_upwards [hopω, Metric.tendsto_nhds.1 hc0ω (η / 8) (by positivity), hKω K,
+    Metric.tendsto_nhds.1 hθω δ hδ, hbal] with m hWop hc0m hKm hθm hB
+  have hWop' : W m ω ∈ operatorEvent S (n m) J := not_not.1 hWop
+  rw [dist_eq_norm] at hθm
+  have hθn : ‖θ m ω‖ ≤ ‖c₀‖ + 1 := by
+    have := norm_le_norm_add_norm_sub' (θ m ω) c₀
+    linarith [min_le_left 1 (η / (8 * M))]
+  have hsum : ∑ b, |θ m ω b - c₀ b| ≤ r * δ := by
+    have hb (b : Fin r) : |θ m ω b - c₀ b| ≤ δ := by
+      simpa only [Pi.sub_apply, Real.norm_eq_abs] using (norm_le_pi_norm (θ m ω - c₀) b).trans hθm.le
+    calc _ ≤ ∑ _b : Fin r, δ := sum_le_sum fun b _ => hb b
+      _ = r * δ := by rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+  have h1 := hKm (θ m ω) hθn
+  have h3 := hKm c₀ (by linarith)
+  have h2 := hscal hB hK1 (W m ω) hWop' (θ m ω) c₀
+  have h2' : Hc * ((K : ℝ) + 1) ^ (pf + p * T) * ∑ b, |θ m ω b - c₀ b| ≤ η / 8 := by
+    calc _ ≤ Hc * ((K : ℝ) + 1) ^ (pf + p * T) * (r * δ) := mul_le_mul_of_nonneg_left hsum (by positivity)
+      _ ≤ M * δ := by nlinarith
+      _ ≤ M * (η / (8 * M)) := mul_le_mul_of_nonneg_left (min_le_right _ _) hM.le
+      _ = η / 8 := by field_simp
+  rw [Real.dist_eq] at hc0m ⊢
+  change |(∑ i : Fin (n m cl), f (classRows (S.setScalars (θ m ω)) T cl (n m) (W m ω) i)) / n m cl - E₀| < η
+  have key := abs_sub_le ((∑ i : Fin (n m cl), f (classRows (S.setScalars (θ m ω)) T cl (n m) (W m ω) i)) / n m cl)
+    (clipAvg S T cl f ((K : ℝ) + 1) (θ m ω) (n m) (W m ω)) E₀
+  have key2 := abs_sub_le (clipAvg S T cl f ((K : ℝ) + 1) (θ m ω) (n m) (W m ω))
+    (clipAvg S T cl f ((K : ℝ) + 1) c₀ (n m) (W m ω)) E₀
+  have key3 := abs_sub_le (clipAvg S T cl f ((K : ℝ) + 1) c₀ (n m) (W m ω))
+    ((∑ i : Fin (n m cl), f (classRows (S.setScalars c₀) T cl (n m) (W m ω) i)) / n m cl) E₀
+  rw [abs_sub_comm (clipAvg S T cl f ((K : ℝ) + 1) c₀ (n m) (W m ω))
+    ((∑ i : Fin (n m cl), f (classRows (S.setScalars c₀) T cl (n m) (W m ω) i)) / n m cl)] at key3
+  linarith
+
+open ProgramsModes (classRowModel) in
+/-- The registers' moments: a.s. every moment of `S.setScalars θ_m` converges to its value frozen at `c₀`. -/
+theorem moment_random_scalars (P : FeedbackPLProgram S T L p) (hρ : ∀ a, 0 < ρ a)
+    (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) (c₀ : Fin r → ℝ) {Ω : Type*}
+    [MeasurableSpace Ω] (ℙ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ) (hW : ∀ m, Measurable (W m))
+    (hlaw : ∀ m, ℙ.map (W m) = law S (n m)) (θ : ℕ → Ω → Fin r → ℝ)
+    (hθ : ∀ᵐ ω ∂ℙ, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) :
+    ∀ᵐ ω ∂ℙ, ∀ b : Fin T, Tendsto (fun m => outMoment (S.setScalars (θ m ω)) (n m) (W m ω) b) atTop
+      (𝓝 ((S.setScalars c₀).alpha ρ b)) := by
+  obtain ⟨a, R₀, J, ha, hJ, hbal, htail⟩ := ProgramsModes.classReads_localization P hρ hn
+  let cl := S.momentClass 0
+  refine ae_all_iff.2 fun b => ?_
+  filter_upwards [classAverage_random_scalars P hρ hn c₀ ℙ W hW hlaw θ hθ cl
+    (Programs.pseudoLipschitz_coord (Fin.castAdd T b))] with ω hω
+  have he : (classRowModel (S.setScalars c₀) T cl ρ n).expectation (fun u => u (Fin.castAdd T b)) =
+      (S.setScalars c₀).alpha ρ b := by
+    change ∫ h, Fin.append (fun j : Fin T => (S.setScalars c₀).alpha ρ j) _ (Fin.castAdd T b) ∂_ = _
+    have := (classRowModel (S.setScalars c₀) T cl ρ n).noise_prob
+    simp only [Fin.append_left, integral_const, probReal_univ, one_smul]
+  rw [he] at hω
+  refine (tendsto_congr' ?_).1 hω
+  filter_upwards [hbal] with m hB
+  have hn0 : (n m cl : ℝ) ≠ 0 := by exact_mod_cast (hB.pos cl).ne'
+  change (∑ i : Fin (n m cl), Fin.append (fun b : Fin T => outMoment (S.setScalars (θ m ω)) (n m) (W m ω) b)
+    (history (S.setScalars (θ m ω)) cl (execute (S.setScalars (θ m ω)) (n m) (W m ω) T) i) (Fin.castAdd T b)) /
+      n m cl = _
+  simp only [Fin.append_left, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+  field_simp
+
 end TensorEngine.VardimReal
