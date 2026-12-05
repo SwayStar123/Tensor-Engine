@@ -386,9 +386,9 @@ class HyperResidual(Primitive):
 
     def predict(self, op, xs, ctx):
         """The mixed stream plus the independent write, each from second moments (`mix.stream_moments`), with the cross
-        term of their means, their covariances along the streams adding where the stream and the branch are certified
-        to read no common draw (`Context.disjoint`); with an operand whose moments along the streams are not derived,
-        `UNMIXED_STREAM`'s reading, deriving none."""
+        term of their means, their covariances along the streams adding where the stream and its mixing are certified
+        to read no draw the write and the branch read (`Context.disjoint`); with an operand whose moments along the
+        streams are not derived, `UNMIXED_STREAM`'s reading, deriving none."""
         from ..along import fixed_dims, sum_across, summed
         from .mix import STREAM_MOMENTS, streamed_moments
         stream, mixing, write, branch = xs
@@ -403,7 +403,8 @@ class HyperResidual(Primitive):
         mixed = streamed_moments(mixing, stream, n, n, 1.0)
         written = streamed_moments(write, branch, 1, n, ctx.factor(op))
         parts = [(mixed.along, mixed[0]), (written.along, written[0])]
-        along = summed(parts, n) if ctx.disjoint(op.inputs[0], op.inputs[3]) else None
+        apart = all(ctx.disjoint(a, b) for a in op.inputs[:2] for b in op.inputs[2:])
+        along = summed(parts, n) if apart else None
         return Moments(*sum_across(parts, *mix(mixed, written)), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

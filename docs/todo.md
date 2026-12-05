@@ -277,7 +277,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (d) Stated, not derived: what a pass leaves in `GraphModel.init_stated` (the Sinkhorn quadrature has no certified
     bound, O17); a constant or pretrained bias's or score table's mean is not carried (`state_added_mean`); a norm
     over a growing group of shared draws reads its statistic at its mean (`SHARED_GROUP_AT_MEAN`; exact copies along
-    it are their fixed group). Unstated, as on master: `Bias.first_step`'s draw read zero-mean and two width-limit
+    it are their fixed group). Unstated, as on master: `Bias.first_step`'s draw read zero-mean; the first step's
+    graph inputs read independent along fixed axes (`Stat.along`'s default; a one-hot's entries are one draw, which
+    lineage does not record); the first step's backward alongs (merged paths, gradient times operand); two width-limit
     readings: a product of two maps of one unnormalised source, a norm over a growing group keeping its input's mean
     ratio (0.9231 against 0.9251 executed at width 32). An activation of probabilities (a NaN RMS) raises
     `ValueError`, not a refusal, as on master.

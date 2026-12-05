@@ -824,8 +824,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if op.param is not None and unknown_value(op):
             return None
         if group in (None, Group.COPIED):
-            if (group or not layer or x.cov is not None or op.attrs["over"].groups != 1 or _reduced_axes(op) is None
-                    or not checked_entries(fixed_size(op.inputs[0].dims, ctx))):
+            if (group is not None or not layer or x.cov is not None or op.attrs["over"].groups != 1
+                    or _reduced_axes(op) is None or not checked_entries(fixed_size(op.inputs[0].dims, ctx))):
                 return None
             same = _same_group(op, ctx)
             n = int(same[0].sum())

@@ -2695,9 +2695,9 @@ def independent_sum(op: Op, xs: list[Moments], ctx) -> Moments:
 
 
 def apart_along(along: Along | None, op: Op, ctx) -> Along | None:
-    """``along``, derived for ``op``'s output from its two inputs read as independent: a covariance along the fixed
-    axes is derived only where they are certified to read no common draw (`Context.disjoint`); one without it is
-    certified on the output (`Primitive.moments`)."""
+    """``along``, derived for ``op``'s output from its two inputs read as independent: its covariance along the fixed
+    axes holds only where they are certified to read no common draw (`Context.disjoint`), else none is derived.
+    Independent entries (no covariance) are certified on the output instead (`Primitive.moments`)."""
     return along if along is None or along.cov is None or ctx.disjoint(*op.inputs[:2]) else None
 
 

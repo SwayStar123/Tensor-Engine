@@ -143,6 +143,18 @@ def _overlapping_sum() -> Graph:
     return g
 
 
+def _overlapping_copies() -> Graph:
+    """`_overlapping_sum`'s summands, each copied along a fixed axis first: both carry a covariance (their copies')."""
+    g = Graph()
+    vocab, d, three, two, k = g.dim("vocab"), g.dim("d", width=1), g.dim("three"), g.dim("two"), g.dim("k")
+    z = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False), (three,), "W")
+    low = g.slice(z, (two,), "low", select={0: (Fraction(0), Fraction(2, 3))})
+    high = g.slice(z, (two,), "high", select={0: (Fraction(1, 3), Fraction(1))})
+    copied = [g.expand(part, (two, k), f"{part.name}_copies", new=(1,)) for part in (low, high)]
+    g.loss(g.linear(g.add(*copied, "sum"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 def _copied_norm() -> Graph:
     """An RMSNorm (eps 1e-6) over the d copies of each of n centred relus (X = relu(Z) - E relu(Z): zero mean, no
     symmetric law), plus 1: the norm is the sign of X, of mean P(X > 0) - P(X < 0) = -0.31."""
@@ -466,6 +478,7 @@ CASES = {
     "reread_score_bias": (lambda: _score_bias(False, twice=True), BASE | {"heads": 4, "head_dim": 8, "buckets": 4},
                           {"width": 1.0}, {}),
     "overlapping_sum": (_overlapping_sum, BASE | {"three": 3, "two": 2}, {"width": 1.0}, {}),
+    "overlapping_copies": (_overlapping_copies, BASE | {"three": 3, "two": 2, "k": 2}, {"width": 1.0}, {}),
     "copied_norm": (_copied_norm, BASE, {"width": 1.0}, {}),
     "reread_bias": (_reread_bias, BASE, {"width": 1.0}, {}),
     "paired": (_paired, BASE | {"one": 1, "two": 2}, {"width": 1.0}, {}),
@@ -870,6 +883,17 @@ def test_a_sum_of_overlapping_slices_derives_no_along(monkeypatch):
     assert not _misses("overlapping_sum", False) and not _along_misses("overlapping_sum", False)
     _waive(monkeypatch, "distinct")
     assert _along_misses("overlapping_sum", False).keys() == {("sum", 0, COVARIANCE)}
+
+
+def test_a_sum_of_copies_of_overlapping_slices_derives_no_covariance(monkeypatch):
+    """`_overlapping_copies`: each summand's covariance is its copies', and their sum's would be the two added; they
+    read Z1 at different coordinates, so none is derived. Certified disjoint unasked, the added covariances miss the
+    executed one between the sum's two rows."""
+    copies = _model("overlapping_copies", False).predicted_rms(SEQ, with_rho=True)
+    assert copies["low_copies"][0].along.cov is not None and copies["sum"][0].along is None
+    assert not _misses("overlapping_copies", False) and not _along_misses("overlapping_copies", False)
+    _waive(monkeypatch, "disjoint")
+    assert _along_misses("overlapping_copies", False).keys() == {("sum", 0, COVARIANCE)}
 
 
 def test_a_norm_over_copies_along_its_growing_axis_is_its_fixed_group_s(monkeypatch):
