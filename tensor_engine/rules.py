@@ -408,11 +408,14 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
 def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ...] | None:
     """What reading a grown map's update operator at its tested gain (`update_gains`) rests on, the per-matrix part of
     `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
-    RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR): refuted. Nothing where its smallest gain (P_eff = fan_in)
-    reaches that claim's ceiling fan_in or the update is flat, whose gain is its operator norm
-    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
+    RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR) and below that claim's ceiling fan_in: refuted. A largest
+    gain at the ceiling is never refuted: the floor exceeds the ceiling only on rays where a fan's exponent is negative,
+    which no integer size realises. Nothing where its smallest gain (P_eff = fan_in) reaches the ceiling or the update is
+    flat, whose gain is its operator norm (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str
+    structure: a fractional coherence)."""
     floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
-    if not floor.le(mono_max(update_gains(fi, fo, how))):
+    largest = mono_max(update_gains(fi, fo, how))
+    if not fi.le(largest) and not floor.le(largest):
         return None
     if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
         return ()

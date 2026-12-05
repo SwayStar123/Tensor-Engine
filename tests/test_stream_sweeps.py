@@ -60,11 +60,11 @@ def slow_stream_evaluation():
 
 
 def test_the_slow_stream_reaches_its_fixed_point(slow_stream_evaluation):
-    """Its fixed point (~40 plain sweeps away, solved exactly after `solve.SOLVE_AFTER`): the norm's vanishing read."""
+    """Its fixed point (~40 plain sweeps away, solved exactly after `solve.SOLVE_AFTER`): the norm reads the vanishing
+    stream, scale-free above its floor (`Read.scale_free`): no issue."""
     d, _ = slow_stream_evaluation
-    assert d.issues == ["degenerate: norm ln reads its input stream below its own O(1) scale on the ray width=1: the read "
-                        "(trained: init scale or change) n^(-1/8) vanishes there"]
-    # its fixed eps outgrows the input
+    assert not d.issues
+    # its fixed eps outgrows the input: the recorded crossover
     assert d.eps_crossovers() == {("ln", "width")}
     assert d.delta["stream"] == n(width="-1/8")
 

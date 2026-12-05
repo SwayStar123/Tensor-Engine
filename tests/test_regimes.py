@@ -14,7 +14,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
+from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, lint
 from tests.cached import copied
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
@@ -186,17 +186,21 @@ def test_a_saturating_read_keeps_its_upper_bound():
     assert "violated: input of act act must be O(1) (scale n)" in d.issues
 
 
-def test_a_norm_over_a_vanishing_input_is_reported_not_enforced():
-    """x / sqrt(ms(x) + eps) with ms(x) ~ width^-2: eps dominates, the norm is the linear map x / sqrt(eps). It is
-    scale-free above its eps (no upper bound). Reported, not a desideratum (todo P0.10.1 nondegeneracy (a))."""
+def test_a_norm_over_a_vanishing_input_states_its_floor_not_a_degenerate_read():
+    """x / sqrt(ms(x) + eps) with ms(x) ~ width^-2 is scale-free above its eps (no upper bound, no desideratum): the
+    vanishing read only nears the floor, where eps crosses the moment (its recorded crossover, past which the rules are
+    undetermined, `floored divisor base branch`). A saturating read of the same input is degenerate."""
     d = derive_for(_norm_on(-N), ADAM)
     (read,) = d.reads
-    assert (read.kind, read.op, read.tensor, read.what, read.saturates, read.enforced) == (
-        "norm", "ln", "small", "input", False, False)
+    assert (read.kind, read.op, read.tensor, read.what, read.saturates, read.enforced, read.scale_free) == (
+        "norm", "ln", "small", "input", False, False, True)
     assert _rays(d) == {("ln", "small"): {"width": 1}}
-    assert _degenerate(d) == ["degenerate: norm ln reads its input small below its own O(1) scale on the ray width=1: "
-                              "the read (trained: init scale or change) n^-1 vanishes there"]
+    assert _degenerate(d) == [] and d.eps_crossovers() == {("ln", "width")}
+    assert any(s.name == "floored divisor base branch" and s.statement.startswith("ln:") for s in d.stated)
+    assert not [f for f in lint(d.source, ADAM, derivation=d) if f.kind == "vanishing"]
     assert "nondegenerate" not in d.unmet()
+    saturating = derive_for(_act_on("gelu", -N), ADAM)
+    assert not saturating.reads[0].scale_free and len(_degenerate(saturating)) == 1
 
 
 @pytest.mark.parametrize("scale, ray", [(-N / 2, None), (-N, {"width": 1})])
