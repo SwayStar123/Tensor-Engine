@@ -688,9 +688,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Eps readings typed per state (2026-12-05).** eps sizing needs an attained or lower reading at every state it
-    reads (`bound_types.SIZING`), else `EPS_UPPER_READING`. Onset-step and earliest-layer readings carry no attainment
-    of their own: they are read upper wherever an unattained cut reaches the parameter (over-strict: the evaluation's
-    `_attained_by_order` per step would type them). `one-sided gradient coefficients` still names eps beside it.
+    reads (`bound_types.SIZING`), else `EPS_UPPER_READING`; onset steps are typed by `_attained_by_order` at each
+    step. Open: an earliest layer's reading takes its representative layer's type (its own forward is not typed), and
+    `one-sided gradient coefficients` still names eps beside it.
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
     undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
     (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings

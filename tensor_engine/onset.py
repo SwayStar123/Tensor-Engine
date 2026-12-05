@@ -705,6 +705,8 @@ class Orders:
     # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
     # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
     layer_grad: list[dict[str, tuple]] = field(default_factory=list)
+    # by step, the parameters whose gradient is only an upper bound there (`solve.state`)
+    weak: list[frozenset[str]] = field(default_factory=list)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1172,8 +1174,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = state(derivation, now, before, forward, earliest=now_early,
-                                              forward_at=None if plain and early == grown else forward_at)
+        _, tensor_grad, grads, layers, weak = state(derivation, now, before, forward, earliest=now_early,
+                                                    forward_at=None if plain and early == grown else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
@@ -1197,6 +1199,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         change = state(derivation, step, built_by(k, changed), forward, layers=False)[0]
         out.grad.append(grads)
         out.layer_grad.append({p: found for p, found in layers.items() if grads.get(p) is not None})
+        out.weak.append(weak)
         out.update.append({p: mono_max(m for m in (update[p], update_early[p]) if m is not None) for p in trained})
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
                                 for t, v in tensor_grad.items()})

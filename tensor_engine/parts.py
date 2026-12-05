@@ -281,7 +281,7 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
     (`onset.orders`, both brackets), as `solve.EpsReading`s, a step before a slice's onset left out. Refused
     (`solve.DerivationError`) where the split graph's evaluation or either recurrence is, or one is cut before its fixed
-    point."""
+    point; each typed at its step (`solve.EpsReading.bound`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}
@@ -294,13 +294,15 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     for name, part in slices.parts.items():
         if part.param in d.params:
             found.setdefault(part.param, []).extend(
-                solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader)
-                for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
-                for k, step in enumerate(steps, 1) if step.get(name) is not None)
+                solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader,
+                                 bound=solve.step_bound(name, at, k))
+                for bracket, at in (("aligned", run), ("lower", run.lower))
+                for k, step in enumerate(at.grad, 1) if step.get(name) is not None)
             found[part.param].extend(       # each step's layers' readings (`onset.Orders.layer_grad`)
-                solve.EpsReading(g, step=k, bracket=bracket, slice=part.reader, earliest=j > 0)
-                for bracket, steps in (("aligned", run.layer_grad), ("lower", run.lower.layer_grad))
-                for k, step in enumerate(steps, 1) for j, g in enumerate(step.get(name, ())))
+                solve.EpsReading(g, step=k, bracket=bracket, slice=part.reader, earliest=j > 0,
+                                 bound=solve.step_bound(name, at, k))
+                for bracket, at in (("aligned", run), ("lower", run.lower))
+                for k, step in enumerate(at.layer_grad, 1) for j, g in enumerate(step.get(name, ())))
     return found
 
 
