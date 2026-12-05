@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — The experts' grown-map refutation was an unrealisable ray; AttnRes's norm reads are scale-free, stated
+
+Two issues the engine raised on DeepSeek-V4.1 and Kimi K3 under Adam (Lean audit 095e7d7b), each refereed by an
+independent derivation (gpt-6.2-astra xhigh):
+- `rules.grown_operator` refuted the experts' input projections' sign updates: the floor max(fi/2, fi - fo/2)
+  (claims.NORMALIZED_UPDATE_OPERATOR) beat their largest tested gain fi exactly where fo < 0, i.e. granularity outgrows
+  width (ff = latent / granularity). No integer size realises that ray; with m >= 1 the floor n / sqrt(m) is at most
+  the ceiling n, which a rank-one sign step attains. The routed token count B a / N plays no role (the check reads
+  P_eff = 1). A largest gain at the ceiling is now never refuted; an independent update on m << n still is. No
+  coefficient changed; the experts now state `grown update operator: sign`.
+- The 9 norms after AttnRes's reads (8 sublayer norms and the final one) read state / n = L^-1. That is forced, not a
+  gauge choice: Theta(1) entries and a depth-free makeup fix the state at Theta(1). A norm is scale-free above its eps
+  (N_eps(c r) = N_{eps/c^2}(r)), so the read only moves it toward its floor, which `floored divisor base branch` and
+  the recorded depth crossover already carry. Such a read (`Read.scale_free`: a non-saturating, non-desideratum
+  divisor) is no longer a degenerate issue or a lint warning.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
