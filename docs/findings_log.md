@@ -13,7 +13,8 @@ caller's assertion (`noise_dominated()`). Else it is refused, as is a filter rea
 (`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`). The ranges of the comparisons a rule
 uses are absolute sizes, kept on it and enforced at render on the build's own sizes (`torch_bridge.outside_checked`,
 every optimizer), so a side compared at one point renders that build only. `noise_dominated` with a ratio checks the
-base and asserts the transfer (`transfer_asserted`): no range.
+base is the noise's (a filter lifting it to its mean's side is refused) and asserts the transfer
+(`transfer_asserted`): no range.
 - **Noise side.** A step that is a function of R alone, equivariant under an absolutely irreducible orthogonal group
   and positive along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian
   innovations (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided
@@ -25,10 +26,10 @@ base and asserts the transfer (`transfer_asserted`): no range.
   (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated on
   both spectral certificates, not decided: the mean's rank is not read.
 - **Rank-deficient noise is refused.** A transform whose counted rank is below its read fans, along an axis or at
-  the base build (any cap whose base counts are not read), has no
-  Gaussian law nondegenerate over the entries: under rank-8 noise at 128x128 a sub-threshold spike responds at 21x /
-  23x chi through the shipped quintic / polar (it meets no noise outside the noise's span). Both certificates refuse
-  it (`sde._readout_certificate`); the mean side reads no noise law and stays.
+  the base build (any cap whose base counts are not given), has no Gaussian law nondegenerate over the entries: under
+  rank-8 noise at 128x128 a sub-threshold spike responds at 21x / 23x chi through the shipped quintic / polar (it
+  meets no noise outside the noise's span). Both certificates refuse it (`sde._readout_certificate`); the mean side
+  reads no noise law and stays.
 - **Mean side.** The step is its map at the mean: lr ∝ Delta B/D, the drift-only rule of slow and hybrid memory. On
   the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading; a filter whose DC gain is
   not positive and a stated centred response it contradicts are refused.

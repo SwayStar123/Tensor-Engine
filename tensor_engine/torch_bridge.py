@@ -86,7 +86,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
     ``branch_reference``: the base values' build over it (default: the base build itself). ``base_sizes``, ``sizes``:
     the sizes the base values hold at and those of the build ``ratios`` describes, in the units of the
-    `TrainingScale.axis_ranges` a rule's side was compared over (`Rule.checked_ranges`): both must lie in them.
+    `TrainingScale.axis_ranges` a rule's side was compared over (`Rule.checked_ranges`): both must lie in them (the
+    caller's one build: they are not checked against ``ratios``).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "

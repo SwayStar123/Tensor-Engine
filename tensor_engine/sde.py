@@ -454,7 +454,8 @@ class TrainingScale:
         Theta(1), at the base point of batch, tokens and ``axes`` (the axes a parameter's exposure moves its effective
         batch along, `parameter_exposures`). ``mean_noise_ratio`` None: the assertion covers what each readout reads
         (a fixed filter's first moment, `_filtered_side`). Given (below 1), it is A/sigma at the base point, compared
-        there; the transferred run's side stays asserted (``transfer_asserted``: no range is enforced at render).
+        there (a fixed filter lifting it to its mean's side is refused); the transferred run's side stays asserted
+        (``transfer_asserted``: no range is enforced at render).
         ``duration_exponent``: gamma_D, or None to leave the duration factors undetermined."""
         if mean_noise_ratio is not None and mean_noise_ratio >= 1:
             raise ValueError("noise_dominated: mean_noise_ratio must be below 1")
@@ -1088,8 +1089,12 @@ def _filtered_side(scale: TrainingScale, data: TransformRuleData, betas, b: Mono
     else:
         side, error = scale._dominant("filtered first moment", step_noise, factors)
         mean = None if error else side == scale.mean_gradient
-        over = ("the one point of the stated ranges; the transferred run's side is asserted (`transfer_asserted`)"
-                if scale.transfer_asserted else
+        if mean and scale.transfer_asserted:
+            mean, error = None, ("filtered first moment: mean-dominated at the base point, against the noise side "
+                                 "asserted for the transferred run (`TrainingScale.noise_dominated`); state the "
+                                 "ranges the transfer covers (`axis_ranges`)")
+        over = ("the one point of the stated ranges, which must be the noise's: the transferred run's side is asserted "
+                "(`transfer_asserted`)" if scale.transfer_asserted else
                 "the corners of the stated ranges only (a range of one point is that build alone); a build outside "
                 "them is refused at render (`torch_bridge.param_groups`)")
         decided = f"A/sigma = {ratio:g} where every scaled axis is 1, compared exactly at {over}"

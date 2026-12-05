@@ -581,7 +581,7 @@ Muon) takes its filtered mean-or-noise side from the stated `axis_ranges` (at `p
 its filter reads them), from the per-step side where its filter cannot move it, or from the assertion. The ranges a
 side was compared over are absolute sizes: `param_groups` refuses a base build (`base_sizes`) or a build (`sizes`)
 outside them, for every optimizer (`Traced.param_groups` reads its `reference` and `scale`). A ratio stated at one
-point is that build's; `noise_dominated(mean_noise_ratio=)` checks the base and asserts the transfer.
+point is that build's; `noise_dominated(mean_noise_ratio=)` checks the base is the noise's and asserts the transfer.
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the

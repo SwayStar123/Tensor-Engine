@@ -96,11 +96,12 @@ def _compared():
 
 
 def _sided(base_betas: tuple[float, float] = (0.9, 0.99), batch: float = 2):
-    """Groups of `_compared`'s rule, rendered at ``base_betas`` and ``batch`` times the base build's 16."""
+    """Groups of `_compared`'s rule, rendered at ``base_betas`` and ``batch`` times the base build's."""
     graph, rule = _compared()
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                         {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=LION, graph=graph,
-                        base_betas=base_betas, base_sizes=SIDED_BASE, sizes=SIDED_BASE | {"batch": 16 * batch})
+                        base_betas=base_betas, base_sizes=SIDED_BASE,
+                        sizes=SIDED_BASE | {"batch": SIDED_BASE["batch"] * batch})
 
 
 def _outside(base_sizes=SIDED_BASE, sizes=SIDED_BASE | {"batch": 32}):
