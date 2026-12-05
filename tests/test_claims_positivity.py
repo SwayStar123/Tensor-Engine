@@ -1177,7 +1177,7 @@ def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
     assert checked, "no gradient-sized parameter with an own reading upstream of a stepped rule"
 
 
-@pytest.mark.parametrize("entry", ["derive_for", "derive"])
+@pytest.mark.parametrize("entry", ["derive_for", "derive"])      # derive given the optimizer: its eps sized
 def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(entry):
     """On the grid's plain attention under Adam, the scores' contraction charges `CONTRACT_GRADIENT_INDEPENDENCE` on
     its backward rows only; W_v's rule reads it through the steps upstream of the scores, sized from their gradients
@@ -1187,7 +1187,7 @@ def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(e
     g = GRAPHS["attn_plain"]()
     d = derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM)
     assert CONTRACT_GRADIENT_INDEPENDENCE in parameterize(d, ADAM)["W_v"].assumes
-    (scores,) = [op for op in g.ops if op.kind == "contract"]
+    (scores,) = [op for op in d.graph.ops if op.kind == "contract"]
     gradient_sized = set(d.graph.params) - solve.upstream_params(list(scores.inputs))
     structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
     assert CONTRACT_GRADIENT_INDEPENDENCE not in solve._premises_by_rule(d, structure, gradient_sized)["W_v"]

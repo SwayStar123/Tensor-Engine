@@ -129,6 +129,7 @@ def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, place
     (slice(3, None), 3, NONE), (slice(4, None), 3, NONE),       # an exact extent: the positions it keeps
     (slice(1, None), None, Reads(None, None, True, missing=frozenset({0}))),       # not fixed: every one from start on
     (slice(1, None), 100, Reads(None, None, True, missing=frozenset({0}))),        # exact, more than are listed
+    (slice(1, None), ("input", "x", 1), Reads(None, None, True, missing=frozenset({0}))),     # a traced axis: inexact
     (slice(10 ** 12, None), None, SOME),        # a start past the listed ones: which, not determined
     (slice(True, None), None, SOME), (slice(1, None, True), None, SOME)])      # a bool bound is not an index
 def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(index, extent, read):
@@ -136,7 +137,7 @@ def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(index
 
 
 @pytest.mark.parametrize("extent, read", [(4, Reads(frozenset({3}), frozenset({2, 3}), True)),
-                                          (3, Reads(frozenset(), frozenset({2}), True)),
+                                          (3, Reads(frozenset(), frozenset({2}), False)),
                                           (None, Reads(None, None, True, missing=frozenset({0, 1, 2})))])
 def test_an_open_slice_keeps_the_positions_its_output_misses_possible(extent, read):
     """`missing` only weakens what is certain: those positions stay possibly read."""
