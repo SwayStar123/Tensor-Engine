@@ -361,6 +361,16 @@ def test_the_seeded_escape_states_the_training_backward_reading_it_evaluates():
         assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated
 
 
+def test_a_coupling_read_from_an_upper_only_gradient_is_stated_one_sided():
+    """The chain's factors start at its saddle, so their training-state gradients pass the zero-init partner and are
+    only upper bounds (`solve.GradReading`): the coupling read from them states `one_sided_gradient_coefficients`."""
+    from tensor_engine.assumptions import ONE_SIDED
+
+    d = derive_for(_linear_chain(), SGD)
+    (one_sided,) = [s for s in escape_scaling(d, SGD, "W_1", "W_2", decayed=False).stated if s.name == ONE_SIDED]
+    assert "W_1: seeded coupling; W_2: seeded coupling" in one_sided.statement
+
+
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
     """Each failure of `blocks`' training state is a reported undetermined lambda, as `path_change`'s is: a factor
     no gradient reaches (held at its init: `onset.untrained`), a frozen one, a state without its gradient, and the
