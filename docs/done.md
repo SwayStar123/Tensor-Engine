@@ -2290,3 +2290,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **R3 G6 (task 136).** TP3's modes for Borel tests (`netsor_measurable_modes`, `_quad_modes`, `netsor_pl_poly_modes`);
+  `RowModel` takes its test class.
