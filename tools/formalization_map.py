@@ -1645,7 +1645,8 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
 
 def statement_key(claim) -> str:
     """A hash of the claim's Lean statements: what Lean's totality verdict (`total_claims`) is about."""
-    texts = (claim.lean_identity, claim.lean_scaling or "", claim.lean_fixed_count or "", *claim.facts.values())
+    texts = (claim.lean_identity, claim.lean_scaling or "", *claim.facts.values(),
+             *(() if claim.lean_fixed_count is None else (claim.lean_fixed_count,)))
     return hashlib.sha256("\n".join(claim._fill(t) for t in texts).encode()).hexdigest()[:16]
 
 
