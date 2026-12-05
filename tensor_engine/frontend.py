@@ -1884,8 +1884,8 @@ def _certified_extents(calls: Mapping[str, tuple], graph: Graph, builds: list, s
         else:
             scopes["batch"] = frozenset({("doubled", "batch", sizes)})
             if twins is None:           # executed, and not as the base build: every axis refuses
-                failed.append("the graph executed at twice the batch differs from the base build's beyond integer "
-                              "sizes (`_operands`)")
+                failed.append("the graph executed at twice the batch differs from the base "
+                              "build's (`_operands`)")
             else:
                 _twins_differ(calls, base, twins, (gm, record), "batch", failed)
     failure = "; ".join(dict.fromkeys(failed)) or None
@@ -2043,43 +2043,10 @@ def _batch_doubled(model: nn.Module, inputs: tuple, gm: fx.GraphModule, layouts:
 
 def _operands(node: fx.Node, index: Mapping) -> tuple:
     """``node``'s arguments by position and keyword: each operand node's place in its graph (``index``), with its
-    multiplicity, and each literal as it is (a fill's kind, an axis as written) but an integer at a size place
-    (`_size_places`), free along the batch (tensor constants are `get_attr` operands). Residual: an integer
-    coefficient of the batch (``x / B``) passes."""
-    sizes = _size_places(op_key(node), len(node.args))
-
-    def read(a, size: bool):
-        return ("node", index[a]) if isinstance(a, fx.Node) else int if size and type(a) is int else a
-    return (tuple(fx.node.map_aggregate(a, functools.partial(read, size=k in sizes)) for k, a in enumerate(node.args)),
-            {name: fx.node.map_aggregate(a, functools.partial(read, size=name in sizes))
-             for name, a in node.kwargs.items()})
-
-
-@functools.cache
-def _size_places(key: str | None, arity: int) -> frozenset:
-    """The places (positions below ``arity``, keywords) of op ``key``'s arguments that torch's schemas type as a size
-    (``SymInt``) in some overload and as a plain integer (an axis) in none; positions past a trailing list
-    read as it (``view(x, *sizes)``). Empty for an op without an aten schema."""
-    name, _, overload = (key or "").partition(".")
-    packet = getattr(torch.ops.aten, name, None)
-    if not isinstance(packet, torch._ops.OpOverloadPacket):
-        return frozenset()
-    kinds: dict = {}
-    for o in [overload] if overload else packet.overloads():
-        arguments = getattr(packet, o)._schema.arguments
-        positional = [a for a in arguments if not a.kwarg_only]
-        tail = positional[-1:] if positional and isinstance(positional[-1].real_type, torch._C.ListType) else []
-        for place, argument in [*((k, positional[k] if k < len(positional) else tail[0]) for k in range(arity)
-                                  if k < len(positional) or tail), *((a.name, a) for a in arguments)]:
-            kinds.setdefault(place, set()).add(_integer_kind(argument.real_type))
-    return frozenset(place for place, kind in kinds.items() if "size" in kind and "int" not in kind)
-
-
-def _integer_kind(t) -> str | None:
-    """"size" for a schema type of ``SymInt`` elements, "int" for one of plain integers, else None."""
-    while isinstance(t, (torch._C.ListType, torch._C.OptionalType)):
-        t = t.getElementType()
-    return "size" if isinstance(t, torch._C.SymIntType) else "int" if isinstance(t, torch._C.IntType) else None
+    multiplicity, and each literal as it is, integers included (an axis as written, not normalised; an offset); both
+    traces keep sizes as nodes, and tensor constants are `get_attr` operands."""
+    return fx.node.map_aggregate((node.args, node.kwargs),
+                                 lambda a: ("node", index[a]) if isinstance(a, fx.Node) else a)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:

@@ -1166,7 +1166,7 @@ def test_a_doubled_graph_executed_otherwise_fails_every_ray():
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's beyond integer sizes" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's (`_operands`)" in traced.graph.extent_reasons[axis]
 
 
 class _Filled(_BatchPadded):
@@ -1275,8 +1275,8 @@ class _Switched(_BatchPadded):
 
 @pytest.mark.parametrize("switch", ["fill", "operands", "axis"])
 def test_a_doubled_graph_changing_a_fill_an_operand_or_an_axis_fails_every_ray(switch):
-    """Twin matching compares a fill's kind, the operands by position and multiplicity and an axis (an integer that is
-    no size): a change at twice the batch fails the certificate, width included."""
+    """Twin matching compares a fill's kind, the operands by position and multiplicity and an axis (every integer
+    literal): a change at twice the batch fails the certificate, width included."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.frontend import trace
     traced = trace(lambda width: _Switched(width, switch), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64),
@@ -1284,7 +1284,7 @@ def test_a_doubled_graph_changing_a_fill_an_operand_or_an_axis_fails_every_ray(s
     for axis in ("width", "batch"):
         with pytest.raises(DerivationError, match="along which no trace established them"):
             traced.graph.along({axis: Fraction(1)})
-        assert "differs from the base build's beyond integer sizes" in traced.graph.extent_reasons[axis]
+        assert "differs from the base build's (`_operands`)" in traced.graph.extent_reasons[axis]
 
 
 def test_a_ray_moving_no_axis_states_the_traced_calls():
