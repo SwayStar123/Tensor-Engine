@@ -2305,6 +2305,115 @@ theorem positions_causal {C : Cmp Id} {mp : Map} {out : Flat}
       · rw [← caused_singleton bounded hB]
         exact caused_positions C extent hCmp hbase hbu
 
+private theorem lagged_any_not_unread {C : Cmp Id} {r : Flat} {extent : Span} {lag : Nat}
+    (hu : r.unread = false) (ha : (lagged C r lag extent).anyRead = true) :
+    (lagged C r lag extent).unread = false := by
+  by_cases hz : lag = 0
+  · simpa [lagged, hz, pure] using hu
+  · simp only [lagged, hu, Bool.or_false, beq_iff_eq, hz, ite_false, bind, pure,
+      id_filterM_eq_filter] at ha ⊢
+    cases hm : r.must
+    · simpa [hm, Flat.unread] using hu
+    · simp only [hm] at ha ⊢
+      split at ha <;> rename_i hh
+      · simp [NONE] at ha
+      · simp only [hh, ite_false]
+        split <;> simp only [Flat.unread, List.any_nil, Bool.or_false] <;>
+          exact Bool.eq_false_iff.mpr (fun h => hh (beq_iff_eq.mp h))
+
+/-- Dropping position zero for rotational certainty does not shrink the upper
+    bound. The lower bound is certified on the surviving positions only. -/
+theorem rotation_ready {C : Cmp Id} {r : Flat} {extent : Span} {n : Nat} {ps : Set Nat}
+    (hr : PosReady r n ps) (hu : r.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    let l := lagged C r 1 extent
+    let rr := {r with must := l.must, anyRead := l.anyRead, missing := l.missing}
+    (∀ q ∈ ps, rr.Possible n q) ∧ PosReady rr n {q | q ∈ ps ∧ 1 ≤ q} := by
+  dsimp only
+  have hh := lagged_ready C extent 1 hr hu hCmp
+  exact ⟨hr.upper, fun q hq => hr.upper q hq.1, hh.lower,
+    fun hs ha _ => hh.listed hs ha (lagged_any_not_unread hu ha)⟩
+
+/-- Under the model's identity-or-broadcast family, a positive input
+    position cannot have come from output position zero. -/
+theorem rotation_positive_output {R : Nat → Nat → Prop} {ns : List Nat} {n nOut p q : Nat}
+    (hR : Rel.Pos .identity ns n nOut R) (hp : p < nOut) (hq : 1 ≤ q) (h : R p q) :
+    p ≠ 0 := by
+  rcases hR with ⟨_, hm⟩ | hb
+  · have := (hm p hp q).mp h
+    omega
+  · have := (hb.2 p hp q).mp h
+    omega
+
+private theorem lagged_section_ready {C : Cmp Id} {r : Flat} {extent : Span}
+    {mp : Map} {R : Nat → Nat → Prop} {ps : Set Nat} {n : Nat}
+    (hr : PosReady r n (posPull R ps)) (hu : r.unread = false)
+    (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
+    PosReady (lagged C r mp.lag extent) n (posPull (lagRel mp R) ps) := by
+  have he : posPull (lagRel mp R) ps = {q | q ∈ posPull R ps ∧ mp.lag ≤ q} := by
+    ext q
+    exact ⟨fun ⟨p,hp,hr,hl⟩ => ⟨⟨p,hp,hr⟩,hl⟩, fun ⟨⟨p,hp,hr⟩,hl⟩ => ⟨p,hp,hr,hl⟩⟩
+  rw [he]
+  exact lagged_ready C extent mp.lag hr hu hCmp
+private def crossedMap (mp : Map) (xd yd : List String) : Bool :=
+  mp.passes && (mp.active xd yd).any fun f =>
+    xd.count f.outDim == 1 && yd.count f.outDim == 1 && !mp.features.any (·.inDim == f.outDim)
+
+private theorem no_crossedMap {mp : Map} {xd yd : List String}
+    (h : crossedMap mp xd yd = false) : ∀ f ∈ mp.active xd yd, ¬ mp.Shared xd yd f.outDim := by
+  intro f hf hs
+  obtain ⟨hp, hx, hy, hnone⟩ := hs
+  have he : mp.features.any (·.inDim == f.outDim) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro ht
+    obtain ⟨g, hg, he⟩ := List.any_eq_true.mp ht
+    exact hnone (List.mem_map.mpr ⟨g, hg, beq_iff_eq.mp he⟩)
+  have hc : crossedMap mp xd yd = true := by
+    simp only [crossedMap, hp, Bool.true_and]
+    exact List.any_eq_true.mpr ⟨f, hf, by simp [hx, hy, he]⟩
+  simp [h] at hc
+
+private def clearPositions (r : Flat) : Flat :=
+  {r with must := some [], anyRead := false, missing := []}
+
+theorem clear_positions_ready {r : Flat} {ps : Set Nat} {n : Nat}
+    (h : ∀ q ∈ ps, r.Possible n q) : PosReady (clearPositions r) n ps := by
+  exact ⟨h, by simp [clearPositions, Flat.Certain], by simp [clearPositions]⟩
+
+private def rotateWrite (C : Cmp Id) (extent : Span) (flag : Bool) (r : Flat) : Flat :=
+  if flag then
+    let l := lagged C r 1 extent
+    {r with must := l.must, anyRead := l.anyRead, missing := l.missing}
+  else r
+
+/-- Certify existence after the rotational lower bound has been restricted.
+    The upper bound still covers even the removed position zero. -/
+theorem rotation_proven_positions {C : Cmp Id} {r : Flat} {extent : Span}
+    {least : Option CExpr} {n : Nat} {ps : Set Nat} {flag : Bool}
+    (hr : PosReady r n ps) (hu : r.unread = false)
+    (hc : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int))
+    (hl : ∀ c, C.atLeast (least.getD (.const 1)) c = true → c ≤ (n : Int)) :
+    let l := proven C (rotateWrite C extent flag r) least
+    (∀ q ∈ ps, l.Possible n q) ∧ PosCovers l n {q | q ∈ ps ∧ (flag = true → 1 ≤ q)} := by
+  have hpr : ∀ r q, (proven C r least).Possible n q ↔ r.Possible n q := by
+    intro r q
+    unfold proven
+    split
+    · simp only [bind,pure]
+      split <;> rfl
+    · rfl
+  change (∀ q ∈ ps, (proven C (rotateWrite C extent flag r) least).Possible n q) ∧ _
+  cases hf : flag
+  · have hh : {q | q ∈ ps ∧ (false = true → 1 ≤ q)} = ps := by ext; simp
+    rw [hh]
+    simpa only [rotateWrite, hf, Bool.false_eq_true, ite_false, hpr] using
+      And.intro hr.upper (proven_positions C least hl hr.upper hr.lower hr.listed)
+  · have hh : {q | q ∈ ps ∧ (true = true → 1 ≤ q)} = {q | q ∈ ps ∧ 1 ≤ q} := by ext; simp
+    rw [hh]
+    obtain ⟨hupper,hready⟩ := rotation_ready hr hu hc
+    simpa only [rotateWrite, hf, ite_true, hpr] using
+      And.intro hupper (proven_positions C least hl hready.upper hready.lower hready.listed)
+
 /-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
     is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
     actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
