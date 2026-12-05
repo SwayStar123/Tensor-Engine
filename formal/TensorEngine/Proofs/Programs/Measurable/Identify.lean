@@ -66,7 +66,7 @@ theorem zdot_identification (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, Poly
           * xRow mat tr σ φ K t ξ := by
   refine ⟨limLaw_eq_map_zRow hφm K, fun _ _ => zRow_congr hφm hφ, isGaussian_zHat K, fun j => integral_zHat K j,
     integral_zHat_mul hφm hφ, indepFun_zHat K, fun k => ⟨zRow_eq_zHat_add hφm hφ k, fun t => ?_,
-      dot_ae_eq_of_normal hφm hφ k, gram_mulVec_pinv hφm hφ k, dot_ae_eq_pinv hφm hφ k⟩⟩
+      (dot_normal hφm hφ k).1, (dot_normal hφm hφ k).2, (dot_normal hφm hφ k).1 _ (dot_normal hφm hφ k).2⟩⟩
   have h := adjoint (σ := σ) hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2
   rw [l2B_apply, l2B_apply] at h
   refine (integral_congr_ae (ae_of_all _ fun ξ => ?_)).trans h

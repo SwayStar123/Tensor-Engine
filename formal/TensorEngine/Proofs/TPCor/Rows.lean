@@ -16,6 +16,36 @@ open Programs
 open Programs.NoRank.Initial (Draw GaussianDraws)
 open Programs.Measurable (limLaw popGram retained mem_retained_iff stepRow meanStar qStar dStar resStar cStar)
 
+section Encoding
+
+variable {M d k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ}
+  (hφ : ∀ k, Measurable (φ k)) {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f)
+include hφ hm
+
+/-- The test average of a moment-free program with initial vectors is measurable in (initial vectors, matrices). -/
+theorem measurable_ivAvg (n : ℕ) : Measurable fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) =>
+    (∑ i, f (Fin.append (q.1 i) (IV.gvarsV mat tr σ (IV.liftV φ) IV.zeroV n q.1 k q.2 i))) / n := by
+  have hg : Measurable fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) =>
+      IV.gvarsV mat tr σ (IV.liftV φ) IV.zeroV n q.1 k q.2 :=
+    IV.measurable_gvarsV mat tr σ (fun _ => measurable_const) (fun j => (hφ j).comp measurable_snd) k
+  exact (Finset.measurable_sum _ fun i _ => hm.comp ((Fin.continuous_append _ _).measurable.comp
+    (((measurable_pi_apply i).comp measurable_fst).prodMk ((measurable_pi_apply i).comp hg)))).div_const _
+
+/-- A rate of a Borel test on the encoding (initial vectors as G-vars of fresh matrices, A = √S) is its rate on
+    the program with initial vectors (`IV.avg_enc`). -/
+theorem cvI_ivLaw_of_enc (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) {c : ℝ}
+    (h : Rate.CvI Rate.InvSqRate (fun n => matsLaw (M + d) n)
+      (fun n W => (∑ i, f (IV.encRow μ (CFC.sqrt S)
+        (gvarsT (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (IV.encPhiP μ (CFC.sqrt S) φ) n (d + k) W i) k))
+          / n) c) :
+    Rate.CvI Rate.InvSqRate (fun n => IV.ivLaw M n μ S)
+      (fun n q => (∑ i, f (Fin.append (q.1 i) (IV.gvarsV mat tr σ (IV.liftV φ) IV.zeroV n q.1 k q.2 i))) / n) c :=
+  ProgramsAS.cvI_ivLaw (measurable_ivAvg mat tr σ hφ hm) (h.congr fun n W => by
+    have he := IV.avg_enc mat tr σ (IV.liftV φ) IV.zeroV μ (CFC.sqrt S) k f W
+    simpa only [IV.encX, IV.encPhi_liftV, IV.encPsi_zeroV, ← Programs.gvarsT_eq_genX] using he)
+
+end Encoding
+
 /-- Moment-free instructions after inlining LinComb, with the joint Gaussian input row of TP1 [L:403]. -/
 structure RowProgram (M d : ℕ) where
   /-- The last index is the virtual zero matrix of the IV evaluator. -/
@@ -65,7 +95,7 @@ theorem decode_measurable (k : ℕ) :
   exact hpl.continuous.measurable
 
 /-- The inverse encoding is affine, including when the seed covariance is singular. -/
-private theorem decode_growth (k : ℕ) :
+theorem decode_growth (k : ℕ) :
     ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + k) → ℝ,
       ‖IV.encRow P.μ (CFC.sqrt P.S) u k‖ ≤ C * (1 + ‖u‖) := by
   let A := CFC.sqrt P.S
@@ -128,7 +158,7 @@ theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r :
       ring
 
 /-- Encoding the seed coordinates preserves Borel measurability at every stage. -/
-private theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
+theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
   by_cases hd : j < d
   · have e : P.encGate j = fun _ => 1 := funext fun u => if_neg (not_le.mpr hd)
     rw [e]
@@ -154,7 +184,7 @@ private theorem encoded_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurab
     exact controlled_comp_of_growth (hφ a (by omega)) hC hrow
 
 /-- A linear growth bound on the argument preserves polynomial growth. -/
-private theorem polynomial_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
+theorem polynomial_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
     (hf : Programs.Measurable.PolyBounded f) {C : ℝ} (hC : 0 ≤ C)
     (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
     Programs.Measurable.PolyBounded (fun u => f (r u)) := by
@@ -262,17 +292,9 @@ private theorem testRate_of_encoded {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ
     P.TestRate f c := by
   let G (n : ℕ) (q : Draw (M + 1) d n) :=
     (∑ i, f (Fin.append (q.1 i) (IV.gvarsV P.mat P.tr P.scale (IV.liftV P.φ) IV.zeroV n q.1 k q.2 i))) / n
-  have hG (n : ℕ) : Measurable (G n) := by
-    have hg : Measurable fun q : Draw (M + 1) d n =>
-        IV.gvarsV P.mat P.tr P.scale (IV.liftV P.φ) IV.zeroV n q.1 k q.2 :=
-      IV.measurable_gvarsV P.mat P.tr P.scale (fun _ => measurable_const)
-        (fun j => (P.borel j).comp measurable_snd) k
-    refine (Finset.measurable_sum _ fun i _ => hm.comp ((Fin.continuous_append _ _).measurable.comp
-      (((measurable_pi_apply i).comp measurable_fst).prodMk ((measurable_pi_apply i).comp hg)))).div_const _
+  have hG (n : ℕ) : Measurable (G n) := measurable_ivAvg P.mat P.tr P.scale P.borel hm n
   have hv : Rate.CvI Rate.InvSqRate (fun n => IV.ivLaw (M + 1) n P.μ P.S) G c :=
-    ProgramsAS.cvI_ivLaw hG (h.congr fun n W => by
-      have he := IV.avg_enc P.mat P.tr P.scale (IV.liftV P.φ) IV.zeroV P.μ (CFC.sqrt P.S) k f W
-      simpa only [IV.encX, IV.encPhi_liftV, IV.encPsi_zeroV, ← Programs.gvarsT_eq_genX] using he)
+    cvI_ivLaw_of_enc P.mat P.tr P.scale P.borel hm P.μ P.S h
   let X (n : ℕ) (q : Draw M d n) := (∑ i, f (P.row k q i)) / n
   have hX (n : ℕ) : Measurable (X n) := by
     have hz : Measurable (NoRank.Initial.zeroExtend (M := M) (n := n)) := by

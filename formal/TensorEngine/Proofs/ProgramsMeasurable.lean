@@ -2,11 +2,12 @@
    `tensor_engine/claims/programs_measurable.py`): P76 Theorems A and B (`Programs/Measurable/Master.lean`), a.s.
    under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
    limit (`PLLimit.lean`), the witnesses (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z
-   (`Identify.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
+   (`Identify.lean`), with initial vectors (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars
+   (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.Programs.Measurable.Identify
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.TPCor.BorelMaster
+import TensorEngine.Proofs.TPCor.BorelZInit
 
 namespace TensorEngine
 
@@ -83,5 +84,15 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
   let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
   rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
   exact P.polynomial_test_rate hφ hψm hψ
+
+theorem netsor_measurable_zdot_identification_iv_identity_holds :
+    netsor_measurable_zdot_identification_iv_identity :=
+  fun _ _ _ _ _ _ hS hφm hφ K => Programs.IV.zdot_identification_iv hS hφm hφ K
+
+theorem netsor_measurable_master_tp3_iv_identity_holds : netsor_measurable_master_tp3_iv_identity := by
+  intro M d mat tr σ φ μ S hS hφm hφ K ψ hψm hψ
+  obtain ⟨hint, h⟩ := Programs.IV.master_zRowV (mat := mat) (tr := tr) (σ := σ) hS hφm hφ hψm hψ
+  exact ⟨hint, h, fun P q hq hlaw => ProgramsAS.ae_tendsto_of_summable (μ := fun n => Programs.IV.ivLaw M n μ S)
+    (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (h ε hε)) P q hq hlaw⟩
 
 end TensorEngine
