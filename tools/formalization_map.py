@@ -324,8 +324,8 @@ ASSUMPTION_DISPOSITIONS = {
                                    "block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds "
                                    "coherently (L)",
     "write means bounded over depth": "conservative reading — a stream write's part carried through a nonlinear map "
-                                      "whose mean is not derived is read coherently (L), an upper bound typed "
-                                      "upper-only",
+                                      "whose mean is not derived is read coherently (L), an upper bound never read "
+                                      "as attained",
     "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",

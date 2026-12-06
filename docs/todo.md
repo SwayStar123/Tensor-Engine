@@ -1094,12 +1094,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
-- **Mean-zero writes in the core (Phase B port, after #599 lands with train v57).** Decide a stream write mean zero
-  by sign symmetry of the complete write conditional on the earlier blocks, in `formal/TensorEngine/Core/`, with a
-  soundness proof. Today `roles._op_mean` reads parity: unsound where a primitive drops a dependence (a contraction's
-  empty parity makes a router's scores look flip-invariant: selected writes with a positive mean pass as odd) and blind
-  to a singular normaliser (0/0). PR #619 reads every nonlinear write's mean at its coherent upper bound (`write
-  means bounded over depth`); the core lifts that where symmetry is proved.
+- **Mean-zero writes in the core (Phase B port, after #599 lands with train v57).** Certify a stream write mean zero
+  in `formal/TensorEngine/Core/` with a soundness proof: sign symmetry of the complete write conditional on the
+  earlier blocks, and the write's definedness. Until then (#619) a write through a nonlinear map is read at its
+  coherent upper bound (`write means bounded over depth`); no parity reading is trusted.
 - **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 64 open obligations (tasks 70–72).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.

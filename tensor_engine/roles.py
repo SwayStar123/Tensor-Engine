@@ -271,22 +271,19 @@ def exact_own_gains(op: Op):
     return rule if rule is not None and rule.inexact in (None, MOVES_COORDINATES) else None
 
 
-def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
-             buffers_differ: bool) -> _Mean:
-    """`_block_means` of one op, from its inputs' (``xs``); ``odd``: its output is odd under a sign flip of one of the
-    block's own symmetric draws (provenance's parity);
-    ``draws``: the block's own symmetric draws no other op reads, whose sign flip negates an output linear in them;
-    ``zero``: the parameters zero at init."""
+def _op_mean(op: Op, xs: list[_Mean], graph: Graph, draws: set[str], zero: frozenset, buffers_differ: bool) -> _Mean:
+    """`_block_means` of one op, from its inputs' (``xs``); ``draws``: the block's own symmetric draws no other op
+    reads, whose sign flip negates an output linear in them; ``zero``: the parameters zero at init. No parity through a
+    nonlinear map is read (a primitive's may drop a dependence: todo "Mean-zero writes in the core")."""
     if of(op).stream_role is not None:
         return _Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth")
     per_block, param = _per_block(op, graph, buffers_differ), _per_block_param(op, graph)
     if all(x == WHOLE for x in xs) and not per_block:
         return WHOLE
     adds = not per_block and not of(op).forward_zero(op, [True] * len(xs), op.param and op.param.name in zero)
-    if (odd and not adds) or (      # (a term added identically in every block is not odd under the block's draws)
-            op.param is not None and "param" in of(op).linear_inputs(op)
-            and (op.param.name in zero or op.param.name in draws)):
-        return ZERO_MEAN                # (a zero parameter's product is zero)
+    if op.param is not None and "param" in of(op).linear_inputs(op) and (op.param.name in zero
+                                                                         or op.param.name in draws):
+        return ZERO_MEAN                # linear in its own symmetric draw (a zero parameter's product is zero)
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = exact_own_gains(op)
     if rule is None:                    # a nonlinear map may keep a mean over the draws (relu's is positive): the bound
@@ -314,8 +311,8 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
 def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries
     (tensors computed outside the block, or from nothing that differs across blocks, carried linearly by exact own
-    rules) and whether the rest is mean zero given the earlier blocks (odd under a sign flip of one of the block's own
-    symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is not derived. Once per
+    rules) and whether the rest is mean zero given the earlier blocks (linear in one of the block's own symmetric draws:
+    a CLT sum over depth). The stream is not derived; a nonlinear map is read at its bound (`_Mean.kept`). Once per
     graph within a `provenance.memoized` scope, as `provenance.init_provenance`."""
     from .provenance import cached      # cycle: provenance reads the roles
     return cached(("block means", block.stream.name, buffers_differ), graph,
@@ -334,12 +331,11 @@ def _local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
 def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     from .provenance import init_provenance      # cycle: provenance reads the roles
     found = init_provenance(graph)
-    local, draws = _local_draws(graph, block)
+    _, draws = _local_draws(graph, block)
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
-        odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
-        means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)
+        means[id(op.output)] = _op_mean(op, xs, graph, draws, found.zero, buffers_differ)
     return means
 
 

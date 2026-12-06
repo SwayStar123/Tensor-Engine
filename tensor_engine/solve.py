@@ -397,8 +397,10 @@ class Derivation(DesiderataReport):
     # by stream update whose coherent reading rests on per-layer buffers coinciding (`_buffered_updates`), the scale of
     # its writes' part identical in every block with the buffers read as differing (None: none, `_write_means`)
     buffered_means: dict[str, Mono | None] = field(default_factory=dict)
-    # the stream updates whose write mean (either reading) carries a nonlinear map's kept mean: an upper bound only
+    # the stream updates whose write mean carries a nonlinear map's kept mean (`_kept_mean`): an upper bound only;
+    # likewise with the buffers read as differing, for `buffered_means`
     kept_means: frozenset[str] = frozenset()
+    buffered_kept: frozenset[str] = frozenset()
     factors: dict[str, Mono | Envelope] = field(default_factory=dict)  # derived free multipliers, by tensor name
     # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
@@ -1767,12 +1769,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
             claims_attained = not any(claim.unattained for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-            kept = not read and _kept_mean(graph, op, a)     # its coherent mean term only an upper bound
-            upper = bool(readings.inputs(op, used, "forward")) or kept or _reads_upper(affine_terms, op, forward_typed)
+            upper = bool(readings.inputs(op, used, "forward")) or _reads_upper(affine_terms, op, forward_typed)
             # each term's claim classification below also takes its inputs' and updates' types: an upper-only term is
             # no attained divisor
             forward_metadata[out] = (op, affine_terms, claims_attained,
-                                     [typed([t], kept or _reads_upper([t], op, forward_typed), weak_updates)[0]
+                                     [typed([t], _reads_upper([t], op, forward_typed), weak_updates)[0]
                                       for t in affine_terms])
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
@@ -7482,7 +7483,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step", (name, "delta"))
     own_fractions, own_issues = _own_fractions(graph, fwd, scales, ctx)
 
-    write_means, buffered_means, kept_means = _mean_scales(graph, fwd, scales, ctx)
+    write_means, buffered_means, kept_means, buffered_kept = _mean_scales(graph, fwd, scales, ctx)
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, assumptions))
     ctx.issues.extend(_across_issues(graph, fwd, assumptions))
@@ -7495,7 +7496,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     params = {}
     geometry = param_geometry(graph)
     seen = read_states(graph, DepthScales(assumptions, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
-                                          factors, write_means, buffered_means, kept_means))
+                                          factors, write_means, buffered_means, kept_means, buffered_kept))
     uses = _param_uses(graph, grad, acts, ctx, seen)
     from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained     # cycle: onset imports solve
     null = set() if symmetry is None else set(graph.params) - set(uses)
@@ -7568,7 +7569,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
-                   kept_means=kept_means,
+                   kept_means=kept_means, buffered_kept=buffered_kept,
                    decided=_latent_decided(graph, assumptions, change, ctx.required),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
@@ -7895,16 +7896,18 @@ def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
     return out
 
 
-def _buffers_coincide(updates: list[Op]) -> Stated:
+def _buffers_coincide(updates: list[Op], kept: tuple[str, ...] = ()) -> Stated:
     """The coherent sum of `_buffered_updates`' writes read as attained (by a rule dividing by a tensor computed from the
     stream they write, a requested nondegenerate / non-lazy row, or a reading an evaluation cannot see): attained only
-    if the buffers' values coincide."""
+    if the buffers' values coincide, and for ``kept`` (`Derivation.kept_means`) only if the kept mean is nonzero."""
+    kept_note = (f"; for {', '.join(kept)} not even then: their coherent part is a nonlinear map's kept mean, not "
+                 "derived (`write means bounded over depth`)" if kept else "")
     return Stated("per-layer buffers coincide",
                   f"{', '.join(op.output.name for op in updates)}: their per-layer fixed buffers are read as the same "
                   "in every block, so the writes (or their part read as identical in every block) add coherently over "
                   "depth (L), which a reading may take as attained (a divisor computed from the stream, the "
                   "nondegenerate or non-lazy rows); it is attained only if the buffers' values coincide (a "
-                  "sign-symmetric per-block draw gives sqrt L)")
+                  f"sign-symmetric per-block draw gives sqrt L){kept_note}")
 
 
 def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, ...]:
@@ -7914,7 +7917,8 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     updates = _buffered_updates(d.graph, d.assumptions)
     divisors = [name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output)]
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
-    return (_buffers_coincide(updates),) if updates and (divisors or rows) else ()
+    kept = tuple(op.output.name for op in updates if op.output.name in d.kept_means)
+    return (_buffers_coincide(updates, kept),) if updates and (divisors or rows) else ()
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
@@ -7940,11 +7944,9 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "across blocks would add coherently"))
     kept = [f"{name} ({maps})" for name, maps in roles.kept_writes(graph).items() if name not in (a.depth_tied or ())]
     if kept:
-        stated.append(Stated("write means bounded over depth", f"{'; '.join(kept)}: these nonlinear maps' means over "
-                             "the blocks are not derived, so the part of the writes they carry is read coherently over "
-                             "depth at their output's scale (L): an upper bound, typed upper-only, never read as "
-                             "attained; where the mean is in fact zero the sum is sqrt L and the derived init is below "
-                             "the maximal one"))
+        stated.append(Stated("write means bounded over depth", f"{'; '.join(kept)}: their means over the blocks are "
+                             "not derived, so the part of the writes they carry is read coherently over depth at their "
+                             "output's scale (L): an upper bound, never read as attained"))
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
@@ -9623,8 +9625,8 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
     them is minus the sources the projection keeps (g . sum_s alpha_s v_s = 0): the updates' writes summed over the
     depth, as their own `Primitive.depth_share` sums them at ``d``'s scales (a derivation's, or `DepthScales`; one
     block's at the earliest layer, `earliest_layer`), and the read's other inputs: the init sums, at the training scale
-    the changes' too. None where an update's sum is not
-    derived: the state is kept, not a derived reading. A read no source survives the projection of is refused."""
+    the changes' too. None where an update's sum is not derived or only bounded (`Derivation.kept_means`): the state is
+    kept, not a derived reading. A read no source survives the projection of is refused."""
     from .roles import blocks
     profiled, found = profiled_reads(graph), blocks(graph)
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
@@ -9647,9 +9649,10 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
                 f"parameter {op.param.name} sees none: freeze the parameter or write through an update")
         first = at_earliest(op, start.output, d.assumptions)
         if block is not None and (start, first) not in writes:
-            shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
+            shares = [(u.output.name, primitives.of(u).depth_share(u, d)) for u in block.updates]
             writes[(start, first)] = [trained(s.each, s.each_change) if first else
-                                      None if s.init is None else trained(s.init, s.change) for s in shares]
+                                      None if s.init is None or name in d.kept_means else trained(s.init, s.change)
+                                      for name, s in shares]
         sums = (writes[(start, first)] if block is not None else []) + [
             trained(d.forward[t.name], d.delta.get(t.name)) for t in kept]
         seen = None if None in sums else mono_max(sums)
@@ -9667,17 +9670,18 @@ def _changes(change: dict) -> dict[str, Mono | None]:
     return {t.name: mono_max(v for v in by.values() if v is not None) for t, by in change.items()}
 
 
-def _mean_scales(graph: Graph, fwd: dict, scales: dict[str, ParamScales], ctx) -> tuple[dict, dict, frozenset]:
-    """`Derivation.write_means`, `Derivation.buffered_means` and `Derivation.kept_means` at the forward scales
-    ``fwd``."""
+def _mean_scales(graph: Graph, fwd: dict, scales: dict[str, ParamScales], ctx) -> tuple[dict, dict, frozenset,
+                                                                                       frozenset]:
+    """`Derivation.write_means`, `Derivation.buffered_means`, `Derivation.kept_means` and `Derivation.buffered_kept`
+    at the forward scales ``fwd``."""
     def mean_scale(op, buffers_differ=False):
         means = _write_means(graph, op, fwd, OwnExponents(scales, ctx), buffers_differ)
         return None if means is None else mono_max(t for terms in means.values() for t in terms)
     buffered = _buffered_updates(graph, ctx.assumptions)
-    kept = frozenset(op.output.name for op in graph.ops if _kept_mean(graph, op, ctx.assumptions)) | frozenset(
-        op.output.name for op in buffered if _kept_mean(graph, op, ctx.assumptions, True))
     return ({op.output.name: mean for op in graph.ops if (mean := mean_scale(op)) is not None},
-            {op.output.name: mean_scale(op, True) for op in buffered}, kept)
+            {op.output.name: mean_scale(op, True) for op in buffered},
+            frozenset(op.output.name for op in graph.ops if _kept_mean(graph, op, ctx.assumptions)),
+            frozenset(op.output.name for op in buffered if _kept_mean(graph, op, ctx.assumptions, True)))
 
 
 def _state_read_premises(d: Derivation) -> None:

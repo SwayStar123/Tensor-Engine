@@ -415,6 +415,7 @@ class DepthScales:
     write_means: dict
     buffered_means: dict
     kept_means: frozenset
+    buffered_kept: frozenset
 
 
 class _DepthReading:
@@ -2056,7 +2057,8 @@ def buffers_differ(op: Op, d: Derivation) -> Derivation | None:
     a = d.assumptions
     if rules.stream_depth_tied(op, a):
         a = replace(a, depth_tied=tuple(n for n in a.depth_tied if n != name))
-    return replace(d, assumptions=a, write_means=means,
+    kept = (d.kept_means - {name}) | (d.buffered_kept & {name})
+    return replace(d, assumptions=a, write_means=means, kept_means=kept, buffered_kept=d.buffered_kept - {name},
                    buffered_means={k: v for k, v in d.buffered_means.items() if k != name})
 
 
