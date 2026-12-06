@@ -201,24 +201,25 @@ def _cell(param: str, coefficient: str, keys, found: list, level: float, why: Ma
     return Cell(Outcome.UNCHECKED, "; ".join(filter(None, ("no check identifies it", notes))), checks)
 
 
-def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, opened: frozenset, level: float) \
-        -> tuple[list, list, list]:
-    """``keys``' checks from the base sweep (``base``, by key), row by row: a row only open lrs with a past ratio reach
-    (``opened``) that the run past their meetings (``past``: its checks by key and `_Shifts`, or None) decides,
-    unread or undetermined in the base sweep, read from that run; a failure there kept beside the base row. With the
-    rows read from it, and its rows measured but not read (`Check.unresolved`) beside a base row judged instead."""
+def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, level: float) -> tuple[list, list, list]:
+    """``keys``' checks, row by row, from the base sweep (``base``, by key) and the run past every meeting it crosses
+    (``past``: its checks by key and `_Shifts`, or None; `validate.PastSweep`):
+    - a row unread or undetermined in the base sweep (not refuted there) that the past run reads whole (every unit
+      read, a verdict not undetermined, `_outcome`) is read from that run (``moved``);
+    - else the base row is judged, the past row kept beside it where it fails or where the base sweep has none;
+    - a past row measured but not read (`Check.unresolved`) beside a judged base row is returned as ``lost``."""
     later, beyond = past or ({}, None)
     found, moved, lost = [], [], []
     for k in keys:
         mine, theirs = base.get(k), later.get(k)
-        if (theirs is not None and theirs.undetermined is None and k in opened
-                and (mine is None or mine.undetermined is not None)):
+        if (theirs is not None and theirs.unmeasured is None and _outcome(theirs, level) is not Outcome.UNDETERMINED
+                and (mine is None or (mine.undetermined is not None and mine.refuted is None))):
             found.append((k, theirs, beyond))
             moved.append(k)
             continue
         if mine is not None:
             found.append((k, mine, shifts))
-        if theirs is not None and _outcome(theirs, level) is Outcome.FAILED:
+        if theirs is not None and (mine is None or _outcome(theirs, level) is Outcome.FAILED):
             found.append((k, theirs, beyond))
         elif theirs is not None and theirs.unresolved:
             lost.append(theirs)
@@ -254,7 +255,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
     shifts = {axis: _Shifts(derivation, rules, axis, result.ratios[axis]) for axis in axes
               if result is not None and axis in result}
     base = {axis: {(c.quantity, c.name): c for c in result[axis]} for axis in shifts}
-    # a row an open coefficient's base value reached may be read from the run past its meeting (`_merged_rows`)
+    # a row the base sweep leaves unread may be read from the run past every meeting it crosses (`_merged_rows`)
     past = {axis: ({(c.quantity, c.name): c for c in result.past[axis][axis]},
                    shifts[axis].at(result.past[axis].ratios[axis])) for axis in shifts
             if axis in result.past}
@@ -274,8 +275,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                 elif result is None or axis not in result:
                     cells[axis] = Cell(Outcome.REFUSED, refused)
                 else:
-                    found, moved, beside = _merged_rows(keys, base[axis], shifts[axis], past.get(axis),
-                                                        result.opened[axis], result.level)
+                    found, moved, beside = _merged_rows(keys, base[axis], shifts[axis], past.get(axis), result.level)
                     lost = tuple((kind, str(c)) for c in (*(c for _, c, _ in found), *beside)
                                  for kind in sorted(c.unresolved, key=lambda k: k.name))
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
@@ -287,7 +287,11 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     runs = (result, result.past[axis]) if moved else (result,)
                     executed = [b.why for run in runs if (b := run.branches.get(axis, {}).get((name, coefficient)))]
                     note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "
-                            f"{result.past[axis].ratios[axis]}, past its open lrs' meetings" if moved else "")
+                            f"{result.past[axis].ratios[axis]}, past every meeting its first sweep crosses"
+                            if moved else "")
+                    sweep = result.sweeps.get(axis)
+                    if lost and sweep is not None and (sweep.refused or sweep.unplaced):   # why the rows stay lost
+                        note = "; ".join(filter(None, (note, f"second sweep {sweep}")))
                     cell = replace(cell, reason="; ".join(filter(None, (note, *executed, cell.reason))), lost=lost)
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime,
