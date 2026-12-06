@@ -651,7 +651,7 @@ def pytest_configure_node(node):
 
 
 def pytest_ignore_collect(collection_path, config):
-    selected = config.stash.get(CHANGED_SELECTION)
+    selected = config.stash.get(CHANGED_SELECTION, None)
     if selected is None or collection_path.parent != ROOT / "tests" or not collection_path.name.startswith("test_"):
         return None
     return True if collection_path.relative_to(ROOT).as_posix() not in selected else None
