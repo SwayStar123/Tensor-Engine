@@ -149,11 +149,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
+    def odd_slots(self, op):
+        return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
+
     def base_value(self, op, bases, graph):
         """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
         if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):
             return None
-        return bases[0]._replace(centred=frozenset())
+        return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
 
     def vanishing_order(self, op, orders, n):
         """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
