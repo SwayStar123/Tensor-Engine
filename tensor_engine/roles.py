@@ -246,12 +246,13 @@ class _Mean:
     """A block tensor's mean over the blocks (`_block_means`): whether it carries a part identical in every block
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
     earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block (a bias, a table)
-    or keeps a mean not derived (a nonlinear map), read at its output's scale, an upper bound; ``bounds``: such ops
-    upstream, carried along."""
+    or keeps a mean not derived (a nonlinear map), read at its output's scale, an upper bound; ``bounds``: the adding
+    ops upstream, carried along; ``kept``: the nonlinear maps upstream whose mean it carries (an upper bound only)."""
     carries: bool
     rest: str | None
     adds: bool = False
     bounds: tuple[str, ...] = ()
+    kept: tuple[str, ...] = ()
 
 
 MEAN_ZERO = "mean zero"
@@ -288,11 +289,10 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
         return ZERO_MEAN                # (a zero parameter's product is zero)
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = exact_own_gains(op)
-    if rule is None:                    # a nonlinear map keeps a mean over the draws (relu's is positive): the bound
-        why = differs or (f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the blocks is not "
-                          "derived")
-        return _Mean(True, _worst(x.rest for x in xs), True,
-                     tuple(dict.fromkeys(b for x in xs for b in x.bounds)) + (f"{why}; read at its output's scale",))
+    if rule is None:                    # a nonlinear map may keep a mean over the draws (relu's is positive): the bound
+        kept = differs or f"{op.kind} {op.output.name} (no exact linear own rule)"
+        return _Mean(True, _worst(x.rest for x in xs), True, tuple(dict.fromkeys(b for x in xs for b in x.bounds)),
+                     tuple(dict.fromkeys(k for x in xs for k in x.kept)) + (kept,))
     algebra = Passes()
     gains = rule.gains([ONE] * len(xs), ONE, algebra)
     passed = [x for x, g in zip(xs, gains) if g is not None]
@@ -307,7 +307,8 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
     if adds:
         bounds += (f"{op.kind} {op.output.name} adds a term identical in every block, read at its output's scale",)
-    return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds)
+    return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds,
+                 tuple(dict.fromkeys(k for x in passed for k in x.kept)))
 
 
 def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
@@ -533,6 +534,13 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
         if whys:
             out[op.output.name] = "; ".join(dict.fromkeys(whys))
     return out
+
+
+def kept_writes(graph: Graph) -> dict[str, str]:
+    """By stream update, the nonlinear maps whose mean over the blocks its summed writes carry, not derived
+    (`_Mean.kept`): read coherently over depth at their output's scale, an upper bound only."""
+    return {op.output.name: ", ".join(kept) for _, op, means, _ in _update_means(graph)
+            if (kept := tuple(dict.fromkeys(k for m in means for k in m.kept)))}
 
 
 def mean_zero_writes(graph: Graph) -> list[str]:

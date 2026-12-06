@@ -33,7 +33,10 @@ from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConf
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
+from tensor_engine.primitives import of
+from tensor_engine.primitives.base import KEPT_PART
 from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.route import route
 
 
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
@@ -1500,17 +1503,54 @@ class ProjectedReluBlock(nn.Module):
         return x + self.down(torch.relu(self.proj(x)))
 
 
-def _stream_growth(depth_exponent, width=128, depths=(4, 64), seeds=4):
-    """The executed ReluStack stream's rms at the deepest over the shallowest depth, its weights drawn at std
-    n^-1/2 L^depth_exponent."""
+class RoutedBlock(nn.Module):
+    """x + route(scores, values), values W_e x per member, top-1 normalised: ``scores`` "independent" (a softmax of its
+    own router), "dependent" (sigmoid(tanh) of each member's value sum: the pick keeps a positive mean) or "singular"
+    (a zero router: every normalised weight 0/0)."""
+    def __init__(self, width, scores="independent", members=2):
+        super().__init__()
+        self.proj = nn.Linear(width, members * width, bias=False)
+        self.router = nn.Linear(width, members, bias=False)
+        if scores == "singular":
+            nn.init.zeros_(self.router.weight)
+        self.members, self.scores = members, scores
+
+    def forward(self, x):
+        values = self.proj(x).unflatten(-1, (self.members, -1))
+        scores = {"independent": lambda: torch.softmax(self.router(x), -1),
+                  "dependent": lambda: torch.sigmoid(torch.tanh(values.sum(-1))),
+                  "singular": lambda: self.router(x)}[self.scores]()
+        return x + route(scores, values, 1)
+
+
+DEPTH_AXES = {"width": (8, 16), "depth": (1, 2)}
+STACK_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+
+
+def _kept_reading(build):
+    """The stack's derivation, its one update's write mean read at the coherent bound: typed upper-only in the
+    derivation, its depth share and its depth accumulation, and stated as a bound (not `writes mean zero`)."""
+    traced = trace(build, STACK_EXAMPLE, None, {"x": "BTF"}, axes=DEPTH_AXES, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    (name, _), = roles.kept_writes(traced.graph).items()
+    op = traced.graph.tensors[name].producer
+    depth, = [s for s in of(op).accumulations(op, d) if s.what == "depth"]
+    names = [s.name for s in d.stated]
+    assert d.kept_means == {name} and roles.mean_zero_writes(traced.graph) == []
+    assert of(op).depth_share(op, d).init_reading == KEPT_PART and depth.upper
+    assert "write means bounded over depth" in names and "writes mean zero over depth" not in names
+    return traced, d
+
+
+def _stream_growth(traced, rules, width=128, depths=(4, 256), seeds=4):
+    """The ReluStack stream's rms at the deepest over the shallowest depth, initialised by the shipped init path."""
     torch.manual_seed(0)
     rms = []
     for depth in depths:
-        model = ReluStack(width, depth)
         total = 0.0
         for _ in range(seeds):
-            for block in model.blocks:
-                nn.init.normal_(block.proj.weight, std=width ** -0.5 * depth ** depth_exponent)
+            model = ReluStack(width, depth)
+            traced.init_(model, rules, {"width": width, "depth": depth})
             x = torch.randn(64, width)
             with torch.no_grad():
                 for block in model.blocks:
@@ -1521,20 +1561,40 @@ def _stream_growth(depth_exponent, width=128, depths=(4, 64), seeds=4):
 
 
 def test_a_bare_relu_write_keeps_its_mean_and_adds_coherently_over_depth():
-    """relu(W_l h_l) keeps a positive mean in every block, so its L writes add as L (the coherent bound), not as a CLT
-    sum: executed at the derived init the stream stays O(1), while the CLT reading's init (L^1/2 above) grows with L.
-    Control: W2 relu(W1 h) is odd in W2, mean zero given the earlier blocks, a CLT sum."""
-    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
-    axes = {"width": (8, 16), "depth": (1, 2)}
-    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY)
-    write, = roles.unproved_writes(traced.graph).values()
-    assert "no exact linear own rule" in write and roles.mean_zero_writes(traced.graph) == []
-    init = parameterize(derive_for(traced.graph, ADAM), ADAM)["blocks.0.proj.weight"].init_std.get("depth")
-    assert _stream_growth(init) < 1.5 and _stream_growth(init + Fraction(1, 2)) > 4
-    projected = trace(partial(ReluStack, block=ProjectedReluBlock), example, None, {"x": "BTF"}, axes=axes,
+    """relu(W_l h_l) keeps a positive mean in every block, so its L writes add as L: read at the coherent bound, the
+    stream stays O(1) at the derived init through the shipped init path, while the CLT reading's init (L^1/2 above)
+    grows with L. Control: W2 relu(W1 h) is odd in W2, mean zero given the earlier blocks, a CLT sum."""
+    traced, d = _kept_reading(ReluStack)
+    rules = parameterize(d, ADAM)
+    deeper = Mono.of(depth=Fraction(1, 2))
+    wrong = {name: replace(rule, init_std=rule.init_std + deeper) for name, rule in rules.items()}
+    assert _stream_growth(traced, rules) < 1.5 and _stream_growth(traced, wrong) > 4
+    projected = trace(partial(ReluStack, block=ProjectedReluBlock), STACK_EXAMPLE, None, {"x": "BTF"}, axes=DEPTH_AXES,
                       objective=CROSS_ENTROPY)
-    assert roles.mean_zero_writes(projected.graph) and roles.unproved_writes(projected.graph) == {}
+    assert roles.mean_zero_writes(projected.graph) and roles.kept_writes(projected.graph) == {}
 
+
+def _coherence(scores, width=8, blocks=512, seeds=4):
+    """||sum_l w_l|| / (sum_l ||w_l||^2)^1/2 over independent blocks' writes w_l at one input: sqrt(1 + L mu^2 /
+    sigma^2), about 1 for mean-zero writes, growing with L for a kept mean."""
+    torch.manual_seed(0)
+    total = 0.0
+    for _ in range(seeds):
+        x = torch.randn(1, width)
+        with torch.no_grad():
+            writes = torch.cat([RoutedBlock(width, scores)(x) - x for _ in range(blocks)])
+        total += (writes.sum(0).norm() / writes.norm()).item() / seeds
+    return total
+
+
+@pytest.mark.parametrize("scores", ["independent", "dependent", "singular"])
+def test_a_routed_write_is_read_at_its_coherent_bound_until_symmetry_is_proved(scores):
+    """No parity reading certifies a routed write mean zero (todo: mean-zero writes in the core): independent scores
+    (executed mean zero: the bound is not attained, so it is typed upper-only), scores dependent on the values (a kept
+    positive mean: the bound is attained) and a singular 0/0 normaliser are all read at the coherent bound."""
+    _kept_reading(partial(ReluStack, block=partial(RoutedBlock, scores=scores)))
+    if scores != "singular":
+        assert (_coherence(scores) > 2.5) == (scores == "dependent")
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case

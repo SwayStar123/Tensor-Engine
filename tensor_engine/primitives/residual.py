@@ -21,7 +21,7 @@ from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import position_wise
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
@@ -107,8 +107,7 @@ def summed_share(primitive, op, derivation) -> DepthShare:
                "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
                else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
     if (identical := identical_share(op, derivation)) is not None:
-        init = mono_max([init, identical])
-        reading = IDENTICAL_PART
+        init, reading = mono_max([init, identical[0]]), identical[1]
     if (differ := buffers_differ(op, derivation)) is not None:
         attained = primitive.depth_share(op, differ)
         init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"

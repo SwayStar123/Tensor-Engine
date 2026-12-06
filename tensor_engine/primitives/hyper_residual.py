@@ -17,7 +17,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
                    passes, rescaled, stream_depth_sums, same_axes)
@@ -352,7 +352,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                    else "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND")
         init = gap + forward[stream.name]
         if (identical := identical_share(op, derivation)) is not None:
-            init, reading = mono_max([init, identical]), IDENTICAL_PART
+            init, reading = mono_max([init, identical[0]]), identical[1]
         if (differ := buffers_differ(op, derivation)) is not None:
             attained = self.depth_share(op, differ)
             init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"

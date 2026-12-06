@@ -363,7 +363,7 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
     d = derive_for(g, ADAM)
     op = g.tensors["res"].producer
     attained = of(op).depth_share(op, d).init - d.forward["stream"]
-    bound = identical_share(op, d) - d.forward["stream"]
+    bound = identical_share(op, d)[0] - d.forward["stream"]
     assert attained.strictly_below(bound)
     assert roles.buffered_parts(g) == ["res"]
     for coincide, exponent in ((False, attained), (True, bound)):
@@ -495,7 +495,7 @@ def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_re
     d = derive_for(g, ADAM)
     op = g.tensors["res"].producer
     attained = float((of(op).depth_share(op, d).init - d.forward["stream"]).get("depth"))
-    bound = float((identical_share(op, d) - d.forward["stream"]).get("depth"))
+    bound = float((identical_share(op, d)[0] - d.forward["stream"]).get("depth"))
     seeds = range(SETS)
     assert _centred(_weighed_sum_slopes(g, d, True, seeds), bound, tests=2)
     assert _centred(_weighed_sum_slopes(g, d, False, seeds), attained, tests=2) and attained < bound - 0.4
@@ -713,7 +713,7 @@ def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_r
     share = of(op).depth_share(op, d)
     assert (BUFFERS_DIFFER in share.init_reading) == buffered
     # the shifted input e_norm is the same in every block whatever the buffers hold: its coherent part stays attained
-    assert not buffered or share.init == identical_share(op, d)
+    assert not buffered or share.init == identical_share(op, d)[0]
 
 
 @pytest.mark.parametrize("kind", ["injected", "projected"])

@@ -356,6 +356,7 @@ class Accumulation:
     gain: Scale
     assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
     forward: bool = field(kw_only=True)     # a forward sum (its length declared: `Primitive.forward_sums`)
+    upper: bool = field(default=False, kw_only=True)    # the gain an upper bound only (`Derivation.kept_means`)
 
 
 @dataclass(frozen=True)
@@ -413,6 +414,7 @@ class DepthScales:
     factors: dict
     write_means: dict
     buffered_means: dict
+    kept_means: frozenset
 
 
 class _DepthReading:
@@ -1573,13 +1575,15 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
-    """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length."""
+def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = (),
+                         upper: bool = False) -> Accumulation:
+    """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length (``upper``: its gain
+    an upper bound only)."""
     from . import of
     declared = [s for s in of(op).forward_sums(op) if s.what == what]
     if len(declared) != 1:
         raise UndeclaredSums(f"{op.kind} {op.output.name}: {len(declared)} forward sums named {what!r} declared")
-    return Accumulation(what, declared[0].length, gain, assumes, forward=True)
+    return Accumulation(what, declared[0].length, gain, assumes, forward=True, upper=upper)
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
@@ -1999,7 +2003,8 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
             - mono_max([scale for scale, _ in present]))
-    sums = (forward_accumulation(op, "depth", gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
+    sums = (forward_accumulation(op, "depth", gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ()),
+                                 mean is not None and op.output.name in d.kept_means),)
     if d.grad.get(op.output.name) is None:
         return sums
     # the transposed blocks' maps: init (untied blocks' Jacobians independent) or grown, as the forward reads them
@@ -2011,12 +2016,14 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
 
 IDENTICAL_PART = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "
                   "(claims.SUM_OF_MEAN_PLUS_NOISE, `Derivation.write_means`)")
+KEPT_PART = ("an upper bound, not attained: the writes' part a nonlinear map carries, its mean not derived, read "
+             "coherently at the map's output scale (claims.RESIDUAL_DEPTH_SUMS (2), `Derivation.kept_means`)")
 
 
-def identical_share(op: Op, d: Derivation) -> Mono | None:
+def identical_share(op: Op, d: Derivation) -> tuple[Mono, str] | None:
     """At init, the depth sum of the stream update's writes' part identical in every block (`Derivation.write_means`):
-    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream (None: no such
-    part)."""
+    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream, and the reading it
+    is (None: no such part)."""
     from .. import roles
     from . import of
     mean = d.write_means.get(op.output.name)
@@ -2026,7 +2033,8 @@ def identical_share(op: Op, d: Derivation) -> Mono | None:
     forward = {**d.forward, **{op.inputs[i].name: mean for i in roles.summed_writes(op)}}
     required, _ = of(op).depth_rules(op, replace(d, assumptions=one_vector, forward=forward),
                                                [None] * len(op.inputs))
-    return mono_max(required) + d.forward[op.inputs[0].name]
+    reading = KEPT_PART if op.output.name in d.kept_means else IDENTICAL_PART
+    return mono_max(required) + d.forward[op.inputs[0].name], reading
 
 
 BUFFERS_DIFFER = ("the per-layer buffers read as differing across blocks (a sign-symmetric per-block draw): read as "

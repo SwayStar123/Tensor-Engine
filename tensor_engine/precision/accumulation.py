@@ -83,7 +83,7 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING,) if nearest else ())
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
-    rho, why = _gain_fraction(gain, k)
+    rho, why = (None, f"gain {gain} is an upper bound only, not attained") if s.upper else _gain_fraction(gain, k)
     move = float(ROUND_NEAREST_STALL.value("move"))
     swamping = Quantity(gain, None if base is None or rho is None else move * u * base ** float(rho))
     return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, rho, why)
