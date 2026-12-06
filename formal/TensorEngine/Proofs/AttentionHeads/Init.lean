@@ -46,7 +46,7 @@ lemma g_emb (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (c : Fin d) 
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  have e1 : (attnSpec x η dl).cst (Tag.emb c) (mtA x η dl Ws) = 1 := by simp [attnSpec, attnCst, attnUse]
+  have e1 : (attnSpec x η dl).cst (Tag.emb c) (mtA x η dl Ws) = 1 := by simp [attnSpec, attnSpecWith, attnCst, attnUse]
   have e2 : (attnSpec x η dl).inp (Tag.emb c) (mtA x η dl Ws) = 0 := rfl
   rw [e1, e2]
   simp [evG_zero]
@@ -66,23 +66,24 @@ lemma rw_emb_flip (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd : 
 
 lemma evA_Hf_zero (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (t : Fin (T + 1)) (ht : t.val = 0)
     (p : Fin S) (i : Fin n) :
-    evA x η dl Ws ((sdA x η dl Ws t).Hf p) i
+    evAWith x (Training.uniform (.sgd η)) dl Ws ((sdAWith x (Training.uniform (.sgd η)) dl Ws t).Hf p) i
       = ∑ c, x p c * rwA x η dl Ws i ((numbering H S d T).idx (Tag.emb c)) := by
   haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
   rw [evA_Hf]
-  simp
+  simp [Training.uniform, rwA]
 
 lemma Htk_flip (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd : Fin H) (p : Fin S) :
-    Htk x η dl (flipW (wQh H S d T hd) Ws) (t0 T) p = Htk x η dl Ws (t0 T) p := by
+    HtkWith x (Training.uniform (.sgd η)) dl (flipW (wQh H S d T hd) Ws) (t0 T) p = HtkWith x (Training.uniform (.sgd η)) dl Ws (t0 T) p := by
   funext j
-  unfold Htk
+  unfold HtkWith
   rw [evA_Hf_zero x η dl _ (t0 T) rfl, evA_Hf_zero x η dl _ (t0 T) rfl]
   simp only [rw_emb_flip x η dl]
 
 lemma rw_fz_flip_Q (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd : Fin H) (p : Fin S) (i : Fin n) :
     rwA x η dl (flipW (wQh H S d T hd) Ws) i ((numbering H S d T).idx (Tag.fz 0 hd (t0 T) p))
       = - rwA x η dl Ws i ((numbering H S d T).idx (Tag.fz 0 hd (t0 T) p)) := by
-  rw [g_fz, g_fz, Htk_flip]
+  unfold rwA
+  rw [g_fzWith, g_fzWith, Htk_flip]
   have : ∀ j, wsZ (flipW (wQh H S d T hd) Ws) 0 hd i j = - wsZ Ws 0 hd i j := fun j => flip_blk_self Ws hd i j
   simp only [this]
   rw [← neg_mul, ← Finset.sum_neg_distrib]
@@ -93,7 +94,8 @@ lemma rw_fz_flip_Q (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd :
 lemma rw_fz_flip_K (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd : Fin H) (p : Fin S) (i : Fin n) :
     rwA x η dl (flipW (wQh H S d T hd) Ws) i ((numbering H S d T).idx (Tag.fz 1 hd (t0 T) p))
       = rwA x η dl Ws i ((numbering H S d T).idx (Tag.fz 1 hd (t0 T) p)) := by
-  rw [g_fz, g_fz, Htk_flip]
+  unfold rwA
+  rw [g_fzWith, g_fzWith, Htk_flip]
   have : wsZ (flipW (wQh H S d T hd) Ws) 1 hd = wsZ Ws 1 hd := by
     unfold wsZ wsMat
     exact flip_blk_other Ws hd _ (by
@@ -106,16 +108,17 @@ lemma rw_fz_flip_K (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd :
 
 lemma evA_Z_zero (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (t : Fin (T + 1)) (ht : t.val = 0)
     (k : Fin 3) (hd : Fin H) (p : Fin S) (i : Fin n) :
-    evA x η dl Ws ((sdA x η dl Ws t).Z k hd p) i
+    evAWith x (Training.uniform (.sgd η)) dl Ws ((sdAWith x (Training.uniform (.sgd η)) dl Ws t).Z k hd p) i
       = rwA x η dl Ws i ((numbering H S d T).idx (Tag.fz k hd t p)) := by
   haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
   rw [evA_Z]
-  simp
+  simp [Training.uniform, rwA]
 
 /-- The score moment of block 0 of head hd is odd under W_Q^hd ↦ −W_Q^hd. -/
 lemma score_odd (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (hd : Fin H) (p q : Fin S) :
     mtA x η dl (flipW (wQh H S d T hd) Ws) (Tag.sc hd (t0 T) p q) = - mtA x η dl Ws (Tag.sc hd (t0 T) p q) := by
-  rw [m_sc, m_sc, ← neg_div, ← Finset.sum_neg_distrib]
+  unfold mtA
+  rw [m_scWith, m_scWith, ← neg_div, ← Finset.sum_neg_distrib]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [evA_Z_zero x η dl _ (t0 T) rfl, evA_Z_zero x η dl _ (t0 T) rfl, evA_Z_zero x η dl _ (t0 T) rfl,

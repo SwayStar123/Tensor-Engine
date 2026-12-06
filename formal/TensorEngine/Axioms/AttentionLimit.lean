@@ -6,6 +6,7 @@ import TensorEngine.Proofs.AttentionLimit
 
 namespace TensorEngine
 
+#print axioms attention_filter_limit_identity_holds
 #print axioms attention_t_steps_executed_identity_holds
 #print axioms attention_backward_is_gradient_identity_holds
 #print axioms attention_limit_identity_holds

@@ -43,12 +43,12 @@ lemma GT_ev {a b : Tag S d 2} {α β : Tag S d 2 → ℝ} (ha : ∀ ζ, ZZ a ζ 
   Gt_ev (hR2 x η y) (hW2 x η y) ha hb
 
 lemma cst_use (a : Tag S d 2) (h : attnUse a ≠ none) : (attnSpec x η (Ch.dlY y)).cst a MS = 0 := by
-  simp [attnSpec, attnCst, h]
+  simp [attnSpec, attnSpecWith, attnCst, h]
 
 /-- A placeholder's G-var is its coordinate. -/
 lemma Zph (a : Tag S d 2) (h : attnUse a = none) (ζ) : ZZ a ζ = EV (bs a) ζ := by
-  rw [Z_ph (hR2 x η y) (hW2 x η y) a h (by simp [attnSpec, attnCst, h])
-    (fun c => by cases a <;> simp_all [attnUse, attnInp, attnSpec]) ζ, ev, lin_bs]
+  rw [Z_ph (hR2 x η y) (hW2 x η y) a h (by simp [attnSpec, attnSpecWith, attnCst, h])
+    (fun c => by cases a <;> simp_all [attnUse, attnInpWith, attnSpec, attnSpecWith]) ζ, ev, lin_bs]
 
 /-- Gaussian parts of two different uses are orthogonal. -/
 lemma lin_gg {a b : Tag S d 2} (h : attnUse a ≠ attnUse b) : lin (γ a) (γ b) = 0 :=

@@ -24,27 +24,32 @@ variable (t : Fin (T + 1))
 
 lemma sdF_A' (hd : Fin H) (p : Fin S) :
     (sdF x η dl m t).A hd p = ∑ q, pw m t hd p q • (sdF x η dl m t).Z 2 hd q := by
-  rw [sdF_A, aF]
-  simp only [sdF_Z]
+  unfold sdF
+  rw [sdF_AWith, aFWith]
+  simp only [sdF_ZWith]
 
 lemma sdF_gy' (p : Fin S) : (sdF x η dl m t).gy p = dl p (m (Tag.fm t p)) • (sdF x η dl m t).v := by
-  rw [sdF_gy, sdF_v]
+  unfold sdF
+  rw [sdF_gyWith, sdF_vWith]
   rfl
 
 lemma sdF_gQ (hd : Fin H) (p : Fin S) :
     (sdF x η dl m t).gZ 0 hd p = ∑ q, dSF m t hd p q • (sdF x η dl m t).Z 1 hd q := by
-  rw [sdF_gZ]
-  simp only [gZF, gQF, sdF_Z]
+  unfold sdF
+  rw [sdF_gZWith]
+  simp only [gZFWith, gQFWith, sdF_ZWith]
 
 lemma sdF_gK (hd : Fin H) (q : Fin S) :
     (sdF x η dl m t).gZ 1 hd q = ∑ p, dSF m t hd p q • (sdF x η dl m t).Z 0 hd p := by
-  rw [sdF_gZ]
-  simp only [gZF, gKF, sdF_Z]
+  unfold sdF
+  rw [sdF_gZWith]
+  simp only [gZFWith, gKFWith, sdF_ZWith]
 
 lemma sdF_gV (hd : Fin H) (q : Fin S) :
     (sdF x η dl m t).gZ 2 hd q = ∑ p, pw m t hd p q • (sdF x η dl m t).gA hd p := by
-  rw [sdF_gZ]
-  simp only [gZF, gVF, sdF_gA]
+  unfold sdF
+  rw [sdF_gZWith]
+  simp only [gZFWith, gVFWith, sdF_gAWith]
 
 end Any
 
@@ -56,22 +61,27 @@ variable (t : Fin (T + 1)) (ht : t.val = 0)
 include ht
 
 lemma sdF0_Hf (p : Fin S) : (sdF x η dl m t).Hf p = h0 x p := by
-  rw [sdF_Hf, hfF, sum_fin_zero' t ht, smul_zero, sub_zero]
+  unfold sdF
+  rw [sdF_HfWith, hfFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_zero' t ht, smul_zero, sub_zero]
 
 lemma sdF0_Z (k : Fin 3) (hd : Fin H) (p : Fin S) : (sdF x η dl m t).Z k hd p = bs (Tag.fz k hd t p) := by
-  rw [sdF_Z, zF, sum_fin_zero' t ht, smul_zero, sub_zero]
+  unfold sdF
+  rw [sdF_ZWith, zFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_zero' t ht, smul_zero, sub_zero]
 
 lemma sdF0_Y (hd : Fin H) (p : Fin S) : (sdF x η dl m t).Y hd p = bs (Tag.fo hd t p) := by
-  rw [sdF_Y, yF, sum_fin_zero' t ht, smul_zero, sub_zero]
+  unfold sdF
+  rw [sdF_YWith, yFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_zero' t ht, smul_zero, sub_zero]
 
 lemma sdF0_v : (sdF x η dl m t).v = bs Tag.rd := by
-  rw [sdF_v, rdF, sum_fin_zero' t ht, smul_zero, sub_zero]
+  unfold sdF
+  rw [sdF_vWith, rdFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_zero' t ht, smul_zero, sub_zero]
 
 lemma sdF0_gy (p : Fin S) : (sdF x η dl m t).gy p = dl p (m (Tag.fm t p)) • bs Tag.rd := by
   rw [sdF_gy', sdF0_v m t ht]
 
 lemma sdF0_gA (hd : Fin H) (p : Fin S) : (sdF x η dl m t).gA hd p = bs (Tag.bo hd t p) := by
-  rw [sdF_gA, gAF, sum_fin_zero' t ht, smul_zero, sub_zero]
+  unfold sdF
+  rw [sdF_gAWith, gAFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_zero' t ht, smul_zero, sub_zero]
 
 lemma sdF0_gQ (hd : Fin H) (p : Fin S) :
     (sdF x η dl m t).gZ 0 hd p = ∑ q, dSF m t hd p q • bs (Tag.fz 1 hd t q) := by
@@ -86,7 +96,9 @@ lemma sdF0_gV (hd : Fin H) (q : Fin S) :
   simp only [sdF_gV, sdF0_gA m t ht]
 
 lemma sdF0_gH (p : Fin S) : (sdF x η dl m t).gH p = ∑ hd, ∑ k : Fin 3, bs (Tag.bz k hd t p) := by
-  rw [sdF_gH, gHF]
+  unfold sdF
+  rw [sdF_gHWith, gHFWith]
+  simp only [Training.uniform, Programs.AttnNet.filterForm_sgd]
   simp only [sum_fin_zero' t ht, smul_zero, sub_zero]
 
 end Block0
@@ -102,36 +114,43 @@ lemma stp_one : stp t ⟨0, by omega⟩ = t' := Fin.ext ht'.symm
 
 lemma sdF1_Hf (p : Fin S) :
     (sdF x η dl m t).Hf p = h0 x p - η • ∑ p', Gx x p p' • (sdF x η dl m t').gH p' := by
-  rw [sdF_Hf, hfF, sum_fin_one' t ht]
+  unfold sdF
+  rw [sdF_HfWith, hfFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_one' t ht]
   rw [stp_one t t' ht ht']
 
 lemma sdF1_Z (k : Fin 3) (hd : Fin H) (p : Fin S) :
     (sdF x η dl m t).Z k hd p
       = bs (Tag.fz k hd t p) - η • ∑ p', m (Tag.gh t t' p' p) • (sdF x η dl m t').gZ k hd p' := by
-  rw [sdF_Z, zF, sum_fin_one' t ht]
+  unfold sdF
+  rw [sdF_ZWith, zFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_one' t ht]
   rw [stp_one t t' ht ht']
 
 lemma sdF1_Y (hd : Fin H) (p : Fin S) :
     (sdF x η dl m t).Y hd p
       = bs (Tag.fo hd t p) - η • ∑ p', m (Tag.aa hd t t' p' p) • (sdF x η dl m t').gy p' := by
-  rw [sdF_Y, yF, sum_fin_one' t ht]
+  unfold sdF
+  rw [sdF_YWith, yFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_one' t ht]
   rw [stp_one t t' ht ht']
 
 lemma sdF1_v :
     (sdF x η dl m t).v = bs Tag.rd - η • ∑ p', dl p' (m (Tag.fm t' p')) • ytot (sdF x η dl m t') p' := by
-  rw [sdF_v, rdF, sum_fin_one' t ht]
+  unfold sdF
+  rw [sdF_vWith, rdFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_one' t ht]
   rw [stp_one t t' ht ht']
 
 lemma sdF1_gA (hd : Fin H) (p : Fin S) :
     (sdF x η dl m t).gA hd p
       = bs (Tag.bo hd t p) - η • ∑ p', m (Tag.yy t t' p' p) • (sdF x η dl m t').A hd p' := by
-  rw [sdF_gA, gAF, sum_fin_one' t ht]
+  unfold sdF
+  rw [sdF_gAWith, gAFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_one' t ht]
   rw [stp_one t t' ht ht']
 
 lemma sdF1_gH (p : Fin S) :
     (sdF x η dl m t).gH p = ∑ hd, ∑ k : Fin 3, (bs (Tag.bz k hd t p)
       - η • ∑ p', m (Tag.zz k hd t t' p' p) • (sdF x η dl m t').Hf p') := by
-  rw [sdF_gH, gHF]
+  unfold sdF
+  rw [sdF_gHWith, gHFWith]
+  simp only [Training.uniform, Programs.AttnNet.filterForm_sgd]
   simp only [sum_fin_one' t ht]
   rw [stp_one t t' ht ht']
 
@@ -148,13 +167,15 @@ lemma sum_fin_two' {M : Type*} [AddCommMonoid M] (f : Fin (2 : Fin (2 + 1)).val 
 
 lemma sdF2_Hf (p : Fin S) : (sdF x η dl m 2).Hf p
     = h0 x p - η • (∑ p', Gx x p p' • (sdF x η dl m 0).gH p' + ∑ p', Gx x p p' • (sdF x η dl m 1).gH p') := by
-  rw [sdF_Hf, hfF, sum_fin_two']
+  unfold sdF
+  rw [sdF_HfWith, hfFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_two']
   rfl
 
 lemma sdF2_Z (k : Fin 3) (hd : Fin H) (p : Fin S) :
     (sdF x η dl m 2).Z k hd p = bs (Tag.fz k hd 2 p) - η • (∑ p', m (Tag.gh 2 0 p' p) • (sdF x η dl m 0).gZ k hd p'
       + ∑ p', m (Tag.gh 2 1 p' p) • (sdF x η dl m 1).gZ k hd p') := by
-  rw [sdF_Z, zF, sum_fin_two']
+  unfold sdF
+  rw [sdF_ZWith, zFWith, Training.uniform, Programs.AttnNet.filterForm_sgd, sum_fin_two']
   rfl
 
 end Block2

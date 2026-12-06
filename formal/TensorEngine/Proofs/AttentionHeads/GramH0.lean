@@ -49,7 +49,7 @@ lemma hW2 : WellOrdered (numbering H S d 2) (SP H x η y) := attn_wellOrdered x
 /-! ### Plumbing -/
 
 lemma cst_use (a : Tag H S d 2) (h : attnUse a ≠ none) : (SP H x η y).cst a MS = 0 := by
-  simp [attnSpec, attnCst, h]
+  simp [attnSpec, attnSpecWith, attnCst, h]
 
 lemma mm_bil (a : Tag H S d 2) : MS a = bil NN (SP H x η y) ((SP H x η y).pa a MS) ((SP H x η y).pb a MS) :=
   mstar_eq_bil (hR2 x η y) (hW2 x η y) a
@@ -60,8 +60,8 @@ lemma GT_ev {a b : Tag H S d 2} {α β : Tag H S d 2 → ℝ} (ha : ∀ ζ, ZZ a
 
 /-- A placeholder's G-var is its coordinate. -/
 lemma Zph (a : Tag H S d 2) (h : attnUse a = none) (ζ) : ZZ a ζ = EV (bs a) ζ := by
-  rw [Z_ph (hR2 x η y) (hW2 x η y) a h (by simp [attnSpec, attnCst, h])
-    (fun c => by cases a <;> simp_all [attnUse, attnInp, attnSpec]) ζ, ev, lin_bs]
+  rw [Z_ph (hR2 x η y) (hW2 x η y) a h (by simp [attnSpec, attnSpecWith, attnCst, h])
+    (fun c => by cases a <;> simp_all [attnUse, attnInpWith, attnSpec, attnSpecWith]) ζ, ev, lin_bs]
 
 lemma Z_emb (c : Fin d) (ζ) : ZZ (Tag.emb c) ζ = EV (bs (Tag.emb c)) ζ := Zph x η y _ rfl ζ
 lemma Z_rd (ζ) : ZZ Tag.rd ζ = EV (bs Tag.rd) ζ := Zph x η y _ rfl ζ

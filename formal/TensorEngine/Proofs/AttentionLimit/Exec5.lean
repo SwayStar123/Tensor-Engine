@@ -1,5 +1,3 @@
-/- The T-step program is T executed SGD steps (part 4): one executed step preserves the invariant, so for every
-   t ≤ T the executed forward and backward passes are the program's forms and moments (`exec_*`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AttentionLimit.Exec4
 
@@ -11,128 +9,177 @@ namespace TensorEngine.Programs.AttnNet
 
 open GenX
 
-variable {S d T : ℕ} {x : Fin S → Fin d → ℝ} {η : ℝ} {dl : Fin S → ℝ → ℝ} {n : ℕ}
+variable {S d T : ℕ} {x : Fin S → Fin d → ℝ} {upd : Training} {dl : Fin S → ℝ → ℝ} {n : ℕ}
   {Ws : Idx (nMat (numbering S d T) 4) n → ℝ}
-
-lemma n_ne_zero (i : Fin n) : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Nat.pos_iff_ne_zero.1 i.pos)
 
 /-- The successor of a step below T. -/
 abbrev sc1 (t : Fin (T + 1)) (ht : t.val < T) : Fin (T + 1) := ⟨t.val + 1, by omega⟩
 
-lemma stp_succ_cast (t : Fin (T + 1)) (ht : t.val < T) (r : Fin t.val) :
-    stp (sc1 t ht) (Fin.castSucc r) = stp t r := Fin.ext rfl
-
-lemma stp_succ_last (t : Fin (T + 1)) (ht : t.val < T) : stp (sc1 t ht) (Fin.last t.val) = t := Fin.ext rfl
-
-lemma mul_mul_inv_n (hn : (n : ℝ) ≠ 0) (a : ℝ) : (n : ℝ) * (a * (1 / (n : ℝ))) = a := by
-  calc (n : ℝ) * (a * (1 / (n : ℝ))) = a * ((n : ℝ) * (1 / (n : ℝ))) := by ring
-    _ = a := by rw [mul_one_div_cancel hn, mul_one]
-
-/-- The arithmetic of one SGD update (learning rate η n, true gradient = 1/n times the scaled signal). -/
-lemma step_arith {k : ℕ} (η : ℝ) (hn : (n : ℝ) ≠ 0) (w A r : ℝ) (b u : Fin k → ℝ) :
-    (w - η * A) - η * n * ∑ p, ((1 / (n : ℝ) * b p) * u p * r) = w - η * (A + ∑ p, b p * u p * r) := by
-  have h : (n : ℝ) * ∑ p, ((1 / (n : ℝ) * b p) * u p * r) = ∑ p, b p * u p * r := by
+set_option maxHeartbeats 800000 in
+/-- Extend the invariant using the gradient histories of the executed network. -/
+theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
+    (hI : ∀ r : Fin (t.val + 1), InvWith x upd dl Ws (stp (sc1 t ht) r)) :
+    InvWith x upd dl Ws (sc1 t ht) := by
+  let rt := stp (sc1 t ht)
+  let W := fun r : Fin (t.val + 1) => exStWith x upd dl Ws (rt r).val
+  have hv (r : Fin (t.val + 1)) (i : Fin n) :
+      n * gv dl (W r) (HtokWith x upd dl Ws) i =
+        ∑ p, dl p (mtAWith x upd dl Ws (Tag.fm (rt r) p)) *
+          evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).Y p) i := by
+    unfold gv
     rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun p _ => ?_
-    calc (n : ℝ) * ((1 / (n : ℝ) * b p) * u p * r) = ((n : ℝ) * (1 / (n : ℝ))) * b p * u p * r := by ring
-      _ = b p * u p * r := by rw [mul_one_div_cancel hn, one_mul]
-  linear_combination (-η) * h
+    exact Finset.sum_congr rfl fun p _ => by
+      rw [fwd_F (hI r), fwd_Y (hI r)]
+      exact mul_mul_inv_n (n_ne_zero i) _
+  have hQ (r : Fin (t.val + 1)) (i j : Fin n) :
+      n * Real.sqrt n * gWQ dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n) =
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gQ p) i *
+          HtokWith x upd dl Ws p j * (1 / Real.sqrt n) := by
+    unfold gWQ
+    rw [Finset.mul_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun p _ => by
+      rw [bwd_Q (hI r)]
+      have hn := n_ne_zero i
+      have hs := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 i.pos)
+      field_simp
+      ring
+  have hK (r : Fin (t.val + 1)) (i j : Fin n) :
+      n * Real.sqrt n * gWK dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n) =
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gK p) i *
+          HtokWith x upd dl Ws p j * (1 / Real.sqrt n) := by
+    unfold gWK
+    rw [Finset.mul_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun p _ => by
+      rw [bwd_K (hI r)]
+      have hn := n_ne_zero i
+      have hs := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 i.pos)
+      field_simp
+      ring
+  have hV (r : Fin (t.val + 1)) (i j : Fin n) :
+      n * Real.sqrt n * gWV dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n) =
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gV p) i *
+          HtokWith x upd dl Ws p j * (1 / Real.sqrt n) := by
+    unfold gWV
+    rw [Finset.mul_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun p _ => by
+      rw [bwd_V (hI r)]
+      have hn := n_ne_zero i
+      have hs := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 i.pos)
+      field_simp
+      ring
+  have hO (r : Fin (t.val + 1)) (i j : Fin n) :
+      n * Real.sqrt n * gWO dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n) =
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gy p) i *
+          evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).A p) j * (1 / Real.sqrt n) := by
+    unfold gWO
+    rw [Finset.mul_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun p _ => by
+      rw [bwd_Y (hI r), fwd_A (hI r)]
+      have hn := n_ne_zero i
+      have hs := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 i.pos)
+      field_simp
+      ring
 
-/-- One executed SGD step preserves the invariant. -/
-theorem inv_succ (t : Fin (T + 1)) (ht : t.val < T) (hI : Inv x η dl Ws t) : Inv x η dl Ws (sc1 t ht) := by
+  have hh : InvWith x upd dl Ws t := hI (Fin.last t.val)
   refine ⟨fun i => ?_, fun i j => ?_, fun i j => ?_, fun i j => ?_, fun i j => ?_⟩
-  · have hn := n_ne_zero i
-    show (nStep dl η (exSt x η dl Ws t.val) (Htok x η dl Ws)).v i = _
-    rw [evA_v, Fin.sum_univ_castSucc]
-    simp only [stp_succ_cast, stp_succ_last, Fin.val_last]
-    have h1 := hI.1 i
-    rw [evA_v] at h1
-    simp only [nStep]
-    rw [h1]
-    have e : (n : ℝ) * gv dl (exSt x η dl Ws t.val) (Htok x η dl Ws) i
-        = ∑ p', dl p' (mtA x η dl Ws (Tag.fm t p')) * evA x η dl Ws ((sdA x η dl Ws t).Y p') i := by
-      unfold gv
-      rw [Finset.mul_sum]
-      refine Finset.sum_congr rfl fun p _ => ?_
-      rw [fwd_F hI, fwd_Y hI]
-      exact mul_mul_inv_n hn _
-    linear_combination (-η) * e
-  · have hn := n_ne_zero i
-    show (nStep dl η (exSt x η dl Ws t.val) (Htok x η dl Ws)).WQ i j = _
-    rw [Fin.sum_univ_castSucc]
-    simp only [stp_succ_cast, stp_succ_last, Fin.val_last]
-    simp only [nStep]
-    rw [hI.2.1 i j]
-    have e : gWQ dl (exSt x η dl Ws t.val) (Htok x η dl Ws) i j
-        = ∑ p, ((1 / (n : ℝ) * evA x η dl Ws ((sdA x η dl Ws t).gQ p) i) * Htok x η dl Ws p j * (1 / Real.sqrt n)) := by
-      unfold gWQ
-      exact Finset.sum_congr rfl fun p _ => by rw [bwd_Q hI]
-    rw [e]
-    exact step_arith η hn _ _ _ _ _
-  · have hn := n_ne_zero i
-    show (nStep dl η (exSt x η dl Ws t.val) (Htok x η dl Ws)).WK i j = _
-    rw [Fin.sum_univ_castSucc]
-    simp only [stp_succ_cast, stp_succ_last, Fin.val_last]
-    simp only [nStep]
-    rw [hI.2.2.1 i j]
-    have e : gWK dl (exSt x η dl Ws t.val) (Htok x η dl Ws) i j
-        = ∑ p, ((1 / (n : ℝ) * evA x η dl Ws ((sdA x η dl Ws t).gK p) i) * Htok x η dl Ws p j * (1 / Real.sqrt n)) := by
-      unfold gWK
-      exact Finset.sum_congr rfl fun p _ => by rw [bwd_K hI]
-    rw [e]
-    exact step_arith η hn _ _ _ _ _
-  · have hn := n_ne_zero i
-    show (nStep dl η (exSt x η dl Ws t.val) (Htok x η dl Ws)).WV i j = _
-    rw [Fin.sum_univ_castSucc]
-    simp only [stp_succ_cast, stp_succ_last, Fin.val_last]
-    simp only [nStep]
-    rw [hI.2.2.2.1 i j]
-    have e : gWV dl (exSt x η dl Ws t.val) (Htok x η dl Ws) i j
-        = ∑ p, ((1 / (n : ℝ) * evA x η dl Ws ((sdA x η dl Ws t).gV p) i) * Htok x η dl Ws p j * (1 / Real.sqrt n)) := by
-      unfold gWV
-      exact Finset.sum_congr rfl fun p _ => by rw [bwd_V hI]
-    rw [e]
-    exact step_arith η hn _ _ _ _ _
-  · have hn := n_ne_zero i
-    show (nStep dl η (exSt x η dl Ws t.val) (Htok x η dl Ws)).WO i j = _
-    rw [Fin.sum_univ_castSucc]
-    simp only [stp_succ_cast, stp_succ_last, Fin.val_last]
-    simp only [nStep]
-    rw [hI.2.2.2.2 i j]
-    have e : gWO dl (exSt x η dl Ws t.val) (Htok x η dl Ws) i j
-        = ∑ p, ((1 / (n : ℝ) * evA x η dl Ws ((sdA x η dl Ws t).gy p) i)
-            * evA x η dl Ws ((sdA x η dl Ws t).A p) j * (1 / Real.sqrt n)) := by
-      unfold gWO
-      refine Finset.sum_congr rfl fun p _ => ?_
-      rw [bwd_Y hI, fwd_A hI]
-    rw [e]
-    exact step_arith η hn _ _ _ _ _
+  · show (exStWith x upd dl Ws (t.val + 1)).v i = _
+    rw [exStWith, evA_v]
+    change upd.readout.ent t.val ((exStWith x upd dl Ws t.val).v i)
+      (fun r => n * gv dl (W r) (HtokWith x upd dl Ws) i) = _
+    simp only [hv]
+    rw [hh.1, evA_v]
+    exact upd.readout.unroll t.val _ (fun r =>
+        ∑ p, dl p (mtAWith x upd dl Ws (Tag.fm (rt r) p)) *
+          evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).Y p) i)
+  · show (exStWith x upd dl Ws (t.val + 1)).WQ i j = _
+    rw [exStWith]
+    simp only [trainStep, scaled_mat]
+    change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WQ i j)
+      (fun r => n * Real.sqrt n * gWQ dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
+    simp only [hQ]
+    rw [hh.2.1]
+    exact upd.matrix.unroll t.val _ (fun r =>
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gQ p) i *
+          HtokWith x upd dl Ws p j * (1 / Real.sqrt n))
+  · show (exStWith x upd dl Ws (t.val + 1)).WK i j = _
+    rw [exStWith]
+    simp only [trainStep, scaled_mat]
+    change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WK i j)
+      (fun r => n * Real.sqrt n * gWK dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
+    simp only [hK]
+    rw [hh.2.2.1]
+    exact upd.matrix.unroll t.val _ (fun r =>
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gK p) i *
+          HtokWith x upd dl Ws p j * (1 / Real.sqrt n))
+  · show (exStWith x upd dl Ws (t.val + 1)).WV i j = _
+    rw [exStWith]
+    simp only [trainStep, scaled_mat]
+    change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WV i j)
+      (fun r => n * Real.sqrt n * gWV dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
+    simp only [hV]
+    rw [hh.2.2.2.1]
+    exact upd.matrix.unroll t.val _ (fun r =>
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gV p) i *
+          HtokWith x upd dl Ws p j * (1 / Real.sqrt n))
+  · show (exStWith x upd dl Ws (t.val + 1)).WO i j = _
+    rw [exStWith]
+    simp only [trainStep, scaled_mat]
+    change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WO i j)
+      (fun r => n * Real.sqrt n * gWO dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
+    simp only [hO]
+    rw [hh.2.2.2.2]
+    exact upd.matrix.unroll t.val _ (fun r =>
+        ∑ p, evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).gy p) i *
+          evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).A p) j * (1 / Real.sqrt n))
 
-/-- The invariant holds at every step t ≤ T. -/
-theorem inv_all (t : Fin (T + 1)) : Inv x η dl Ws t := by
-  induction' hk : t.val with k ih generalizing t
-  · exact inv_zero x η dl Ws t hk
-  · have hkT : k < T := by have := t.isLt; omega
-    have h0 := ih ⟨k, by omega⟩ rfl
-    have h1 := inv_succ ⟨k, by omega⟩ hkT h0
-    have : sc1 ⟨k, by omega⟩ hkT = t := Fin.ext hk.symm
-    rwa [this] at h1
+theorem inv_allWith (t : Fin (T + 1)) : InvWith x upd dl Ws t := by
+  induction ht : t.val using Nat.strong_induction_on generalizing t with
+  | h k ih =>
+    cases k with
+    | zero => exact inv_zeroWith x upd dl Ws t ht
+    | succ k =>
+      have hkT : k < T := by have := t.isLt; omega
+      let tk : Fin (T + 1) := ⟨k, by omega⟩
+      have e : t = sc1 tk hkT := Fin.ext ht
+      rw [e]
+      exact inv_succWith tk hkT fun r => ih r.val r.isLt _ rfl
 
 /-! ### Consequences: the executed network is the program -/
 
 /-- The executed output at position p after t steps is the program moment f_tp. -/
+theorem exec_outWith (t : Fin (T + 1)) (p : Fin S) :
+    nF (exStWith x upd dl Ws t.val) (HtokWith x upd dl Ws) p = mtAWith x upd dl Ws (Tag.fm t p) :=
+  fwd_F (inv_allWith t) p
+
+/-- The executed scores. -/
+theorem exec_scoreWith (t : Fin (T + 1)) (p q : Fin S) :
+    nSc (exStWith x upd dl Ws t.val) (HtokWith x upd dl Ws) p q = mtAWith x upd dl Ws (Tag.sc t p q) :=
+  fwd_Sc (inv_allWith t) p q
+
+/-- The executed attention weights are the softmax of the score moments. -/
+theorem exec_attnWith (t : Fin (T + 1)) (p q : Fin S) :
+    nP (exStWith x upd dl Ws t.val) (HtokWith x upd dl Ws) p q = pw (mtAWith x upd dl Ws) t p q :=
+  fwd_P (inv_allWith t) p q
+
+
+variable {η : ℝ}
+
+theorem inv_all (t : Fin (T + 1)) : Inv x η dl Ws t := inv_allWith t
+
+/-- The executed output at position p after t steps is the program moment f_tp. -/
 theorem exec_out (t : Fin (T + 1)) (p : Fin S) :
     nF (exSt x η dl Ws t.val) (Htok x η dl Ws) p = mtA x η dl Ws (Tag.fm t p) :=
-  fwd_F (inv_all t) p
+  exec_outWith t p
 
 /-- The executed scores. -/
 theorem exec_score (t : Fin (T + 1)) (p q : Fin S) :
     nSc (exSt x η dl Ws t.val) (Htok x η dl Ws) p q = mtA x η dl Ws (Tag.sc t p q) :=
-  fwd_Sc (inv_all t) p q
+  exec_scoreWith t p q
 
 /-- The executed attention weights are the softmax of the score moments. -/
 theorem exec_attn (t : Fin (T + 1)) (p q : Fin S) :
     nP (exSt x η dl Ws t.val) (Htok x η dl Ws) p q = pw (mtA x η dl Ws) t p q :=
-  fwd_P (inv_all t) p q
+  exec_attnWith t p q
+
 
 end TensorEngine.Programs.AttnNet
