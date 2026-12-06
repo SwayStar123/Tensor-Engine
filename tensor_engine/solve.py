@@ -352,6 +352,13 @@ class RayBinding(NamedTuple):
 
 
 @dataclass
+class IdMemo(dict):
+    """A memo keyed on object ids: a copy or a pickle starts empty, since its keys name this process's objects."""
+
+    def __reduce__(self):
+        return IdMemo, ()
+
+
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
     (``factors``), the assumptions read (``stated``) and the unresolved ``issues``; `parameterize` renders it."""
@@ -463,7 +470,7 @@ class Derivation(DesiderataReport):
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
     # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`) starts its own, since
     # the keys do not read every field a copy may change
-    orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    orders_memo: dict = field(default_factory=IdMemo, init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
     # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:
