@@ -2,6 +2,7 @@ import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 /-! Identification of the first two coarse keys. No conditioning on reaching a prefix: the
 selected sets below are arbitrary *deterministic* sets, and can even be empty. We only compare
@@ -81,6 +82,18 @@ def proxyRead (act dact : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (
     (S : Fin B → Finset (Fin N)) (b : Fin B) (e : Fin N) (n : ℕ) (θ : MoeW N n) :=
   (∑ i, wQ θ e i * ungatedH act dact η dl xs S b n θ i) / n
 
+/-- The gate and loss derivative factor out of both expert transposes. -/
+private theorem expertBack_scaled {n : ℕ} (c : ℝ) (θ : MoeW N n) (S : Finset (Fin N))
+    (x : Fin 2 → ℝ) (χ : ℝ) (e : Fin N) (i : Fin n) :
+    Ops.linearT (1 / Real.sqrt n) (wW θ e) (moeDelta2 act dact φ c S θ x χ e) i =
+      (χ * moeGate act φ c S θ x e) * expertBack act dact x θ e i := by
+  have hδ : moeDelta2 act dact φ c S θ x χ e = fun j =>
+      (χ * moeGate act φ c S θ x e) *
+        (Ops.linearT (1 / Real.sqrt n) (wW2 θ e) (wv θ) j * dact (moeH2 act θ x e j)) := by
+    funext j
+    rw [moeDelta2, Ops.linearT_smul, mul_assoc]
+  rw [hδ, Ops.linearT_smul, expertBack]
+
 /-- P420 astra §2, unroll the first batch step (S; SGD only).
 The expert profile carries χg and the router profile χD. The factor n in the step
 cancels the readout scale; θ, including the matrices in expertBack, is pre-update. -/
@@ -95,7 +108,48 @@ theorem first_profiles {n : ℕ} (hn : 0 < n) (θ : MoeW N n) (S : Fin B → Fin
         ((∑ l, xs b l * x l) * dact (moeH1 θ (xs b) i) *
          ∑ e, (α b e * wQ θ e i + β b e * expertBack act dact (xs b) θ e i))) ∧
     (∀ e i, wQ θ' e i = wQ θ e i - η * ∑ b, α b e * moeH act θ (xs b) i) := by
-  sorry
+  intro c θ' χ α β
+  have hnR : (n : ℝ) ≠ 0 := by
+    exact_mod_cast (Nat.ne_of_gt hn)
+  have hc : (n : ℝ) * c = 1 := by
+    dsimp [c]
+    rw [one_div, mul_inv_cancel₀ hnR]
+  let profile (b : Fin B) (i : Fin n) :=
+    ∑ e, (α b e * wQ θ e i + β b e * expertBack act dact (xs b) θ e i)
+  have hδ (b : Fin B) (i : Fin n) :
+      moeDeltaH act dact φ dφ c (S b) θ (xs b) (χ b) i = profile b i := by
+    simp only [moeDeltaH, hc, one_mul, expertBack_scaled, profile, α, β]
+  have hU (i : Fin n) (l : Fin 2) :
+      wU θ' i l = wU θ i l - η * ∑ b,
+        profile b i * dact (moeH1 θ (xs b) i) * xs b l := by
+    change wU θ i l - η * n * (∑ b,
+      moeDeltaH act dact φ dφ c (S b) θ (xs b) (χ b) i *
+        dact (moeH1 θ (xs b) i) * xs b l / n) = _
+    rw [mul_assoc, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => wU θ i l - η * z)
+    apply Finset.sum_congr rfl
+    intro b _
+    rw [hδ, ← mul_div_assoc, mul_comm (n : ℝ), mul_div_cancel_right₀ _ hnR]
+  constructor
+  · intro i
+    change moeH1 θ' x i = moeH1 θ x i - η * ∑ b,
+      (∑ l, xs b l * x l) * dact (moeH1 θ (xs b) i) * profile b i
+    simp only [moeH1, Ops.linear_apply, mul_one, hU, sub_mul, Finset.sum_sub_distrib]
+    apply congrArg (fun z : ℝ => (∑ l, wU θ i l * x l) - z)
+    simp only [Finset.mul_sum, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro b _
+    apply Finset.sum_congr rfl
+    intro l _
+    ring
+  · intro e i
+    change wQ θ e i - η * n * (∑ b, α b e * c * moeH act θ (xs b) i) = _
+    rw [mul_assoc, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => wQ θ e i - η * z)
+    apply Finset.sum_congr rfl
+    intro b _
+    rw [← mul_assoc, mul_left_comm (n : ℝ), hc, mul_one]
 
 /-- P420 astra §2, coarse scalar restoration (M; P422 scalar localization).
 In a finite linear combination of profiles with tight empirical moments, one can freeze the
@@ -133,12 +187,57 @@ theorem proxy_read_zero (hs : C11W act dact) (hd : C11W dact ddact) (S : Fin B �
 variable {a : Hist (T+1) B N → Fin (T+1) → Fin B → Fin N → ℝ}
 variable {R : EIdx T B N → EIdx T B N → ℝ}
 
+section Identification
+
+local instance (n : ℕ) : IsProbabilityMeasure (EarlyLaw N n) := by
+  unfold EarlyLaw moeLaw Limits.weightLaw Programs.stdPi
+  infer_instance
+
+local instance : IsProbabilityMeasure (gaussLaw R) := by
+  unfold gaussLaw
+  infer_instance
+
+/-- Translate bounded continuous tests to Mathlib’s weak convergence. -/
+private lemma inLawTo_distribution {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {E : Type*} [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E]
+    {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
+    {X : ∀ n, Ω n → E} {ν : Measure E} [IsProbabilityMeasure ν]
+    (h : InLawTo P X ν) : TendstoInDistribution X atTop id P ν :=
+  (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ h.1 aemeasurable_id).2
+    (fun g => h.2 g g.continuous ⟨‖g‖, fun x => (Real.norm_eq_abs _).symm.trans_le (g.norm_coe_le_norm x)⟩)
+
 /-- P420 sol §1, coarse identification (S; no repair). Project InLawTo to one key; tightness
 at √n scale forces its unscaled center, as in CLT.cvpDist_of_sqrt_tendstoInDistribution. -/
 theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) (i : EIdx T B N) :
     InProbTo (EarlyLaw N) (fun _ θ => frozenLogit act dact φ dφ η dl xs θ i)
       (a i.1 i.2.1 i.2.2.1 i.2.2.2) := by
-  sorry
+  let c := a i.1 i.2.1 i.2.2.1 i.2.2.2
+  let F := fluctField act dact φ dφ η dl xs a
+  have hd := (inLawTo_distribution hc).continuous_comp (continuous_apply i)
+  -- The CLT supplies a.e. measurability, so use a measurable version before rescaling.
+  let Y n := (hd.forall_aemeasurable n).mk (fun θ => F n θ i)
+  let U (n : ℕ) (θ : MoeW N n) := Y n θ / Real.sqrt n + c
+  have hUm (n : ℕ) : Measurable (U n) :=
+    ((hd.forall_aemeasurable n).measurable_mk.div_const _).add_const _
+  have hY (n : ℕ) : (fun θ => F n θ i) =ᵐ[EarlyLaw N n] Y n :=
+    (hd.forall_aemeasurable n).ae_eq_mk
+  have hU : TendstoInDistribution (fun (n : ℕ) θ => Real.sqrt n • (U n θ - c))
+      atTop (fun x => x i) (EarlyLaw N) (gaussLaw R) := by
+    refine hd.congr (fun n => ?_) EventuallyEq.rfl
+    by_cases hn : n = 0
+    · subst n
+      exact Eventually.of_forall fun θ => by simp [fluctField]
+    · have hs : Real.sqrt (n : ℝ) ≠ 0 := by positivity
+      filter_upwards [hY n] with θ hθ
+      change F n θ i = Real.sqrt n * (U n θ - c)
+      rw [hθ]
+      simp [U, hs, mul_div_cancel₀]
+  apply Programs.CvP.congr_ae (X := U)
+  · filter_upwards [eventually_gt_atTop 0] with n hn
+    have hs : Real.sqrt (n : ℝ) ≠ 0 := by positivity
+    filter_upwards [hY n] with θ hθ
+    simp [U, ← hθ, F, fluctField, c, hs]
+  · exact CLT.cvp_iff_cvpDist.mpr (CLT.cvpDist_of_sqrt_tendstoInDistribution hUm hU)
 
 /-- P420 sol §2, held-out readout at initialization (M; no repair). Take the iid-row LLN
 for the stream Gram and project fresh_readout_clt_identity_holds at two distinct members;
@@ -147,6 +246,18 @@ theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e �
     InLawTo (EarlyLaw N) (fun n θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ))
       (gaussianReal 0 (2 * streamKer act xs b b).toNNReal) := by
   sorry
+
+/-- Subtracting two Gaussian rows gives the Gaussian law of their difference. -/
+private lemma gaussLaw_map_contrast (i j : EIdx T B N) :
+    (gaussLaw R).map (fun x => x i - x j) = gaussianReal 0 (contrastVar R i j).toNNReal := by
+  unfold gaussLaw
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  have he : (fun x => x i - x j) ∘ (fun (ξ : EIdx T B N → ℝ) k => ∑ l, R k l * ξ l) =
+      fun ξ => ∑ l, ξ l * (R i l - R j l) := by
+    funext ξ
+    simp only [Function.comp_apply, mul_sub, ← Finset.sum_sub_distrib, mul_comm]
+  rw [he]
+  exact Programs.Stab.map_sum_gaussian (fun l => R i l - R j l)
 
 /-- P420 astra §4, equality of Gaussian contrast laws (S; no repair). For zero init centers
 project the joint law onto e−f. Uniqueness and map_row_gaussian identify variance without
@@ -157,7 +268,25 @@ theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R
       (fun n θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ))
       (gaussianReal 0 v.toNNReal)) :
     contrastVar R (A,0,b,e) (A,0,b,f) = v := by
-  sorry
+  let i : EIdx T B N := (A, 0, b, e)
+  let j : EIdx T B N := (A, 0, b, f)
+  let C : (EIdx T B N → ℝ) → ℝ := fun x => x i - x j
+  have hC : Continuous C := (continuous_apply i).sub (continuous_apply j)
+  have hproj := (inLawTo_distribution hc).continuous_comp hC
+  have hinit (n : ℕ) :
+      C ∘ fluctField act dact φ dφ η dl xs a n =
+        fun θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ) := by
+    funext θ
+    simp [C, i, j, fluctField, frozenLogit, moeSgdFrozen, hz, key, mul_sub]
+  simp only [hinit] at hproj
+  have he := tendstoInDistribution_unique _ hproj (inLawTo_distribution hdiff)
+  rw [Measure.map_id, show C ∘ id = C from rfl, gaussLaw_map_contrast i j] at he
+  have hvar := congrArg NNReal.toReal (gaussianReal_ext_iff.mp he).2
+  rwa [Real.coe_toNNReal _ (by
+    unfold contrastVar
+    positivity), Real.coe_toNNReal _ hv] at hvar
+
+end Identification
 
 /-- P420 astra §2/§4, identify B6's side conditions (S; no rank or reachability repair
 is needed here). Use uniqueness in probability twice and read off the variance from the
