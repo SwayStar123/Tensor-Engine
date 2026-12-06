@@ -35,22 +35,6 @@ theorem executed_random_lr_limit {act dact dl : ℝ → ℝ} {B : ℝ}
   exact CvP.congr (fun n Ws => (tState_out (act := act) (dact := dact) (dl := dl)
     (η := ηn n Ws) (Ws := Ws) ht).1.symm) h
 
-/-- In particular, the T-step tanh network permits an initialization-dependent
-    learning-rate perturbation tending to any fixed value. -/
-theorem tanh_executed_random_lr_limit (y : ℝ) {T t : ℕ} (ht : t ≤ T)
-    (ηn : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ) (η0 : ℝ)
-    (hη : CvP (matsLaw (tK T + 1)) ηn η0) :
-    CvP (matsLaw (tK T + 1))
-      (fun n Ws => executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2)
-        (fun f => f - y) T t n Ws (ηn n Ws))
-      (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t η0) := by
-  apply executed_random_lr_limit lip_tanh lip_dtanh (B := 1) ?_
-    (show Lip (fun f : ℝ => f - y) from ⟨1, zero_le_one, fun x z => by simp⟩) ht ηn η0 hη
-  intro x
-  rw [abs_of_nonneg (sub_nonneg.mpr (tanh_sq_le_one x))]
-  linarith [sq_nonneg (Real.tanh x)]
-
 end TensorEngine.LearningRateTransfer
 
 #print axioms TensorEngine.LearningRateTransfer.executed_random_lr_limit
-#print axioms TensorEngine.LearningRateTransfer.tanh_executed_random_lr_limit

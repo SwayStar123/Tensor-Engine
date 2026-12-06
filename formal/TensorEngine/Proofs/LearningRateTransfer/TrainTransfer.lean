@@ -78,6 +78,12 @@ variable {act dact dl : ℝ → ℝ} {κ : ℝ} {T t : ℕ}
 
 include hκ ha hd hl hab hdb hl0 ht
 
+/-- The limit loss is continuous on every compact learning-rate interval. -/
+theorem limitingSquaredLoss_continuousOn (y a b : ℝ) :
+    ContinuousOn (limitingSquaredLoss act dact dl T t y) (Icc a b) :=
+  (((limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b).sub
+    continuousOn_const).pow 2).div_const 2
+
 /-- Uniform convergence of the executed squared loss, including squared-loss SGD
     when dl f = f - y and dact is the activation derivative. -/
 theorem executed_uniform_squared_loss (y a b : ℝ) :
@@ -111,37 +117,58 @@ theorem executed_squared_argmin_transfer (y a b ηStar : ℝ)
       limitingSquaredLoss act dact dl T t y ηStar → η = ηStar)
     (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss act dact dl T t y n Ws) a b (eta n Ws)) :
     ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ |eta n Ws - ηStar|})
-      atTop (𝓝 0) := by
-  have hc := limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b
-  have hcl : ContinuousOn (limitingSquaredLoss act dact dl T t y) (Icc a b) :=
-    ((hc.sub continuousOn_const).pow 2).div_const 2
-  exact argmin_converges_of_uniform (matsLaw (tK T + 1))
+      atTop (𝓝 0) :=
+  argmin_converges_of_uniform (matsLaw (tK T + 1))
     (executedSquaredLoss act dact dl T t y) (limitingSquaredLoss act dact dl T t y)
-    a b ηStar eta hcl hmin huniq harg
+    a b ηStar eta (limitingSquaredLoss_continuousOn hκ ha hd hl hab hdb hl0 ht y a b) hmin huniq harg
+    (executed_uniform_squared_loss hκ ha hd hl hab hdb hl0 ht y a b)
+
+/-- Without uniqueness, executed minimizers approach the limit argmin set. -/
+theorem executed_squared_argmin_set_transfer (y a b : ℝ)
+    (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
+    (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss act dact dl T t y n Ws) a b (eta n Ws)) :
+    ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+      (argminSet (limitingSquaredLoss act dact dl T t y) a b)}) atTop (𝓝 0) :=
+  argmin_set_converges_of_uniform (matsLaw (tK T + 1)) _ _ a b eta
+    (limitingSquaredLoss_continuousOn hκ ha hd hl hab hdb hl0 ht y a b) harg
     (executed_uniform_squared_loss hκ ha hd hl hab hdb hl0 ht y a b)
 
 end Squared
 
-/-- One constant bounds every regularity quantity of tanh, its derivative and the target-y loss derivative. -/
+/-- Choose a common constant for the compact-uniform estimates. -/
+lemma exists_uniform_constants {act dact dl : ℝ → ℝ}
+    (ha : Lip act) (hd : Lip dact) (hl : Lip dl)
+    (hab : ∃ A, ∀ x, |act x| ≤ A) (hdb : ∃ B, ∀ x, |dact x| ≤ B) :
+    ∃ κ : ℝ, 0 ≤ κ ∧
+      (∀ x z, |act x - act z| ≤ κ * |x - z|) ∧
+      (∀ x z, |dact x - dact z| ≤ κ * |x - z|) ∧
+      (∀ x z, |dl x - dl z| ≤ κ * |x - z|) ∧
+      (∀ x, |act x| ≤ κ) ∧ (∀ x, |dact x| ≤ κ) ∧ |dl 0| ≤ κ := by
+  obtain ⟨Ka, hKa, ha⟩ := ha
+  obtain ⟨Kd, -, hd⟩ := hd
+  obtain ⟨Kl, -, hl⟩ := hl
+  obtain ⟨A, hab⟩ := hab
+  obtain ⟨B, hdb⟩ := hdb
+  let κ := max Ka (max Kd (max Kl (max A (max B |dl 0|))))
+  have hak : Ka ≤ κ := by simp [κ]
+  have hdk : Kd ≤ κ := by simp [κ, le_max_iff]
+  have hlk : Kl ≤ κ := by simp [κ, le_max_iff]
+  have weaken (K : ℝ) (hK : K ≤ κ) (f : ℝ → ℝ)
+      (hf : ∀ x z, |f x - f z| ≤ K * |x - z|) (x z : ℝ) :
+      |f x - f z| ≤ κ * |x - z| :=
+    (hf x z).trans (mul_le_mul_of_nonneg_right hK (abs_nonneg _))
+  exact ⟨κ, hKa.trans hak, weaken Ka hak act ha, weaken Kd hdk dact hd, weaken Kl hlk dl hl,
+    fun x => (hab x).trans (by simp [κ, le_max_iff]),
+    fun x => (hdb x).trans (by simp [κ, le_max_iff]), by simp [κ, le_max_iff]⟩
+
+/-- Common regularity constant for the tanh instance. -/
 lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
     (∀ x z, |Real.tanh x - Real.tanh z| ≤ κ * |x - z|) ∧
     (∀ x z, |(1 - Real.tanh x ^ 2) - (1 - Real.tanh z ^ 2)| ≤ κ * |x - z|) ∧
     (∀ x z : ℝ, |(x - y) - (z - y)| ≤ κ * |x - z|) ∧
-    (∀ x, |Real.tanh x| ≤ κ) ∧ (∀ x, |1 - Real.tanh x ^ 2| ≤ κ) ∧ |(0 : ℝ) - y| ≤ κ := by
-  obtain ⟨Ka, hKa, ha⟩ := lip_tanh
-  obtain ⟨Kd, _, hd⟩ := lip_dtanh
-  let κ := max Ka (max Kd (max 1 |y|))
-  have h1 : 1 ≤ κ := (le_max_left 1 |y|).trans ((le_max_right _ _).trans (le_max_right _ _))
-  have haκ : Ka ≤ κ := le_max_left _ _
-  have hdκ : Kd ≤ κ := (le_max_left _ _).trans (le_max_right _ _)
-  refine ⟨κ, hKa.trans haκ, fun x z => (ha x z).trans (mul_le_mul_of_nonneg_right haκ (abs_nonneg _)),
-    fun x z => (hd x z).trans (mul_le_mul_of_nonneg_right hdκ (abs_nonneg _)), ?_,
-    fun x => (Real.abs_tanh_lt_one x).le.trans h1, fun x => (abs_dtanh_le_one x).trans h1, ?_⟩
-  · intro x z
-    simp only [sub_sub_sub_cancel_right]
-    simpa using mul_le_mul_of_nonneg_right h1 (abs_nonneg (x - z))
-  · simpa only [zero_sub, abs_neg] using
-      (le_max_right 1 |y|).trans ((le_max_right Kd _).trans (le_max_right Ka _))
+    (∀ x, |Real.tanh x| ≤ κ) ∧ (∀ x, |1 - Real.tanh x ^ 2| ≤ κ) ∧ |(0 : ℝ) - y| ≤ κ :=
+  exists_uniform_constants lip_tanh lip_dtanh (lip_sub y)
+    ⟨1, fun x => (Real.abs_tanh_lt_one x).le⟩ ⟨1, abs_dtanh_le_one⟩
 
 /-- Fully instantiated Gaussian tanh network, with its actual derivative and
     squared-loss SGD, for arbitrary fixed T. No regularity hypothesis remains. -/
@@ -171,41 +198,11 @@ theorem tanh_argmin_transfer (y a b ηStar : ℝ) {T t : ℕ} (ht : t ≤ T)
   obtain ⟨κ, hκ, ha, hd, hl, hab, hdb, hl0⟩ := tanh_regular y
   exact executed_squared_argmin_transfer hκ ha hd hl hab hdb hl0 ht y a b ηStar eta hmin huniq harg
 
-/-- The tanh limit loss is continuous on every compact interval. -/
-theorem tanh_limitingSquaredLoss_continuousOn (y a b : ℝ) {T t : ℕ} (ht : t ≤ T) :
-    ContinuousOn (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y)
-      (Icc a b) := by
-  obtain ⟨κ, hκ, ha, hd, hl, hab, hdb, hl0⟩ := tanh_regular y
-  exact (((limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b).sub
-    continuousOn_const).pow 2).div_const 2
-
-/-- The tanh limit loss attains its minimum on every compact interval. -/
-theorem tanh_argminSet_nonempty (y : ℝ) {a b : ℝ} (hab : a ≤ b) {T t : ℕ} (ht : t ≤ T) :
-    (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y)
-      a b).Nonempty := by
-  obtain ⟨x, hx, hxm⟩ := isCompact_Icc.exists_isMinOn (nonempty_Icc.mpr hab)
-    (tanh_limitingSquaredLoss_continuousOn y a b ht)
-  exact ⟨x, hx, fun z hz => hxm hz⟩
-
-/-- Without uniqueness, every selected compact argmin of the executed tanh network
-    approaches the set of minimizers of the limiting loss. -/
-theorem tanh_argmin_set_transfer (y a b : ℝ) {T t : ℕ} (ht : t ≤ T)
-    (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
-    (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
-      (fun f => f - y) T t y n Ws) a b (eta n Ws)) :
-    ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
-      (argminSet (limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
-        (fun f => f - y) T t y) a b)}) atTop (𝓝 0) := by
-  exact argmin_set_converges_of_uniform (matsLaw (tK T + 1)) _ _ a b eta
-    (tanh_limitingSquaredLoss_continuousOn y a b ht) harg
-    (tanh_uniform_squared_loss y a b ht)
-
 end TensorEngine.LearningRateTransfer
 
 #print axioms TensorEngine.LearningRateTransfer.executed_uniform_output
 #print axioms TensorEngine.LearningRateTransfer.executed_uniform_squared_loss
 #print axioms TensorEngine.LearningRateTransfer.executed_squared_argmin_transfer
+#print axioms TensorEngine.LearningRateTransfer.executed_squared_argmin_set_transfer
 #print axioms TensorEngine.LearningRateTransfer.tanh_uniform_squared_loss
 #print axioms TensorEngine.LearningRateTransfer.tanh_argmin_transfer
-#print axioms TensorEngine.LearningRateTransfer.tanh_argminSet_nonempty
-#print axioms TensorEngine.LearningRateTransfer.tanh_argmin_set_transfer
