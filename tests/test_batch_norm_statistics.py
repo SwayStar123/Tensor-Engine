@@ -124,7 +124,9 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
     assert rules and all((BATCH_COUPLED_STATISTICS in rule.assumes) is coupled for rule in rules.values())
     without = {name for name, rule in parameterize(d, ADAM).items() if BATCH_COUPLED_STATISTICS in rule.assumes}
-    assert without == (set(gains) if coupled else set())       # without batch rules: the gains its rules read
+    # without batch rules: the rules whose rows read the statistic (`solve._premises_by_rule`), its gains among them
+    stated = {name for name, items in d.param_stated.items() if BATCH_COUPLED_STATISTICS in items}
+    assert without == stated and bool(stated) is coupled and (not coupled or set(gains) <= stated)
 
 
 @pytest.mark.parametrize("case", CASES)
