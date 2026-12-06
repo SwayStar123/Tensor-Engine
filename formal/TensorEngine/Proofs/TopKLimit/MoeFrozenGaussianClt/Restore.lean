@@ -115,13 +115,433 @@ convexity of the scalar ball keeps the entire segment inside the localization. -
 lemma weighted_taylor {f : Slot} (hf : Regular f) : RowTaylor f := by
   sorry
 
+private lemma slot_diff {f : Slot} (hf : Regular f) (k : ℕ) (x : Vec k × Vec k) :
+    DifferentiableAt ℝ (Function.uncurry (f k)) x := by
+  obtain ⟨r, hr, _, _, h⟩ := hf k x.1
+  exact (h x x (by simpa using hr) (by simpa using hr)).1
+
+/-- At a fixed scalar prefix the derivative grows only polynomially in the row. -/
+private lemma slot_growth {f : Slot} (hf : Regular f) (k : ℕ) (u : Vec k) :
+    ∃ B ≥ 0, ∃ b : ℕ, ∀ z : Vec k,
+      ‖fderiv ℝ (Function.uncurry (f k)) (u, z)‖ ≤ B * (1 + ‖z‖) ^ b := by
+  let D := fderiv ℝ (Function.uncurry (f k))
+  obtain ⟨r, hr, C, b, H⟩ := hf k u
+  refine ⟨|C| + ‖D (u, 0)‖, by positivity, b + 1, fun z => ?_⟩
+  have hd := (H (u, z) (u, 0) (by simpa using hr) (by simpa using hr)).2
+  change ‖D (u, z) - D (u, 0)‖ ≤ _ at hd
+  simp [Prod.norm_mk] at hd
+  have hz : 1 ≤ (1 + ‖z‖) ^ (b + 1) := one_le_pow₀ (by linarith [norm_nonneg z])
+  calc
+    ‖D (u, z)‖ ≤ ‖D (u, z) - D (u, 0)‖ + ‖D (u, 0)‖ := by linarith [norm_sub_norm_le (D (u, z)) (D (u, 0))]
+    _ ≤ |C| * (1 + ‖z‖) ^ b * ‖z‖ + ‖D (u, 0)‖ := by
+      gcongr
+      apply hd.trans
+      gcongr
+      exact le_abs_self C
+    _ ≤ |C| * (1 + ‖z‖) ^ (b + 1) + ‖D (u, 0)‖ * (1 + ‖z‖) ^ (b + 1) := by
+      apply add_le_add
+      · rw [pow_succ, ← mul_assoc]
+        gcongr
+        linarith
+      · exact le_mul_of_one_le_right (norm_nonneg _) hz
+    _ = _ := by ring
+
+/-- The clamped execution uses fixed matrices, so each row coordinate is differentiable. -/
+private lemma row_diff (p : Tape) (n : ℕ) (W : p.Draw n) (i : Fin n) (j : Fin p.K)
+    (s : Vec p.K) : DifferentiableAt ℝ (fun t => rows p n W t i j) s := by
+  let G (k : ℕ) (t : Vec p.K) := GenX.gvarsT p.mat p.tr
+    (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) n k W
+  suffices H : ∀ k (i : Fin n) (a : Fin k), DifferentiableAt ℝ (fun t => G k t i a) s from
+    H _ i j
+  intro k
+  induction k with
+  | zero => exact fun _ a => Fin.elim0 a
+  | succ k ih =>
+    intro i a
+    refine Fin.lastCases ?_ (fun b => ?_) a
+    · let X (t : Vec p.K) := GenX.xin
+        (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) (G k t) k
+      have hX (l : Fin n) : DifferentiableAt ℝ (fun t => X t l) s := by
+        let u (t : Vec p.K) : Vec k := fun a => if h : a.val < p.K then t ⟨_, h⟩ else 0
+        have hu : DifferentiableAt ℝ u s := differentiableAt_pi.mpr fun a => by
+          by_cases h : a.val < p.K
+          · simpa [u, h] using (differentiableAt_apply (𝕜 := ℝ) (⟨a.val, h⟩ : Fin p.K) s)
+          · simp [u, h, differentiableAt_const]
+        have hz := differentiableAt_pi.mpr (ih l)
+        simpa [X, GenX.xin, GenX.xM, Tape.clamp, u, Function.comp_def, Function.uncurry]
+          using (slot_diff p.regφ k (u s, G k s l)).comp s (hu.prodMk hz)
+      simp only [G, GenX.gvarsT, Fin.snoc_last]
+      change DifferentiableAt ℝ (fun t => (if p.tr k then Ops.linearT _ _ (X t)
+        else Ops.linear _ _ (X t)) i) s
+      cases p.tr k <;> simp only [Bool.false_eq_true, ite_false, ite_true,
+        Ops.linear_apply, Ops.linearT_apply] <;> fun_prop (disch := assumption)
+    · simpa only [G, GenX.gvarsT, Fin.snoc_castSucc] using ih i b
+
+private lemma deriv_basis {k : ℕ} (f : Vec k → ℝ) (s v : Vec k) :
+    ∑ a, coordinateD f s a * v a = fderiv ℝ f s v := by
+  conv_rhs =>
+    arg 2
+    rw [pi_eq_sum_univ' v]
+  simp [coordinateD, mul_comm]
+
+private abbrev rms {n : ℕ} (v : Vec n) := Real.sqrt (Stab.ms v)
+
+/-- Taking a supremum over width costs at most √n. -/
+private lemma coord_le_rms {n : ℕ} (v : Vec n) (i : Fin n) :
+    |v i| ≤ Real.sqrt n * rms v := by
+  have hn : (0 : ℝ) < n := by exact_mod_cast (Nat.zero_lt_of_lt i.isLt)
+  rw [← Real.sqrt_mul (Nat.cast_nonneg _)]
+  apply Real.le_sqrt_of_sq_le
+  unfold Stab.ms
+  rw [mul_div_cancel₀ _ hn.ne']
+  simpa using Finset.single_le_sum (f := fun l => v l ^ 2)
+    (fun l _ => sq_nonneg _) (Finset.mem_univ i)
+
+/-- The row sup norm has RMS bounded by the sum of column RMS norms. -/
+private lemma row_rms {k n : ℕ} (E : Fin n → Vec k) :
+    rms (fun i => ‖E i‖) ≤ ∑ a, rms (fun i => E i a) := by
+  apply Real.sqrt_le_iff.mpr
+  refine ⟨Finset.sum_nonneg fun _ _ => Real.sqrt_nonneg _, ?_⟩
+  calc
+    _ ≤ (∑ i, ∑ a, E i a ^ 2) / n := by
+      apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg n)
+      apply Finset.sum_le_sum
+      intro i _
+      have h : ‖E i‖ ≤ Real.sqrt (∑ a, E i a ^ 2) := by
+        apply (pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)).mpr
+        intro a
+        apply Real.le_sqrt_of_sq_le
+        simpa [Real.norm_eq_abs] using Finset.single_le_sum
+          (f := fun a => E i a ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ a)
+      simpa [Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)] using
+        pow_le_pow_left₀ (norm_nonneg _) h 2
+    _ = ∑ a, (rms (fun i => E i a)) ^ 2 := by
+      rw [Finset.sum_comm, Finset.sum_div]
+      simp only [rms, Real.sq_sqrt (Stab.ms_nonneg _)]
+      rfl
+    _ ≤ _ := Finset.sum_sq_le_sq_sum_of_nonneg fun _ _ => Real.sqrt_nonneg _
+
+/-- Convert a rowwise affine majorant into a normalized Euclidean bound. -/
+private lemma rms_affine {n : ℕ} {u v : Vec n} {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
+    (h : ∀ i, |u i| ≤ A + B * v i) :
+    rms u ≤ 2 * (A + B * rms v) := by
+  apply Real.sqrt_le_iff.mpr
+  refine ⟨by positivity, ?_⟩
+  have hu : Stab.ms u ≤ 2 * A ^ 2 + 2 * B ^ 2 * Stab.ms v := by
+    rcases n.eq_zero_or_pos with rfl | hn
+    · simp [Stab.ms, sq_nonneg]
+    unfold Stab.ms
+    have hn' : 0 < (n : ℝ) := by exact_mod_cast hn
+    apply (div_le_iff₀ hn').mpr
+    rw [add_mul, mul_assoc (2 * B ^ 2), div_mul_cancel₀ _ hn'.ne', Finset.mul_sum]
+    calc
+      _ ≤ ∑ i, (2 * A ^ 2 + 2 * B ^ 2 * v i ^ 2) := by
+        apply Finset.sum_le_sum
+        intro i _
+        have hh := pow_le_pow_left₀ (abs_nonneg _) (h i) 2
+        rw [sq_abs] at hh
+        nlinarith [sq_nonneg (A - B * v i)]
+      _ = _ := by simp [Finset.sum_add_distrib, mul_comm]
+  have hs : (rms v) ^ 2 = Stab.ms v := Real.sq_sqrt (Stab.ms_nonneg _)
+  rw [← hs] at hu
+  nlinarith [sq_nonneg A, sq_nonneg (B * rms v), mul_nonneg hA (mul_nonneg hB (Real.sqrt_nonneg (Stab.ms v)))]
+
+private abbrev prior {K : ℕ} (j : Fin K) (a : Fin j.val) : Fin K := ⟨_, a.isLt.trans j.isLt⟩
+
+private def jetError {K : ℕ} (f : Vec K → ℝ) (s v : Vec K) : ℝ :=
+  f (s + v) - f s - ∑ a, coordinateD f s a * v a
+
+private def arguments (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (i : Fin n)
+    (s : Vec p.K) : Vec j.val × Vec j.val :=
+  (fun a => s (prior j a), fun a => rows p n W s i (prior j a))
+
+private lemma argument_jet (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
+    (i : Fin n) (s v : Vec p.K) :
+    let G := arguments p j n W i
+    G (s + v) - G s - fderiv ℝ G s v =
+      (0, fun a => jetError (fun t => rows p n W t i (prior j a)) s v) := by
+  let L : Vec p.K →L[ℝ] Vec j.val := ContinuousLinearMap.pi fun a =>
+    ContinuousLinearMap.proj (R := ℝ) (prior j a)
+  have hz := fun a => row_diff p n W i (prior j a) s
+  change _ - _ - fderiv ℝ (fun t => (L t, fun a => rows p n W t i (prior j a))) s v = _
+  rw [L.differentiableAt.fderiv_prodMk (differentiableAt_pi.mpr hz), L.fderiv, fderiv_pi hz]
+  ext a
+  · change (s (prior j a) + v (prior j a)) - s (prior j a) - v (prior j a) = 0
+    ring
+  · simp only [jetError, deriv_basis]
+    rfl
+
+private lemma input_jet_bound (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
+    (i : Fin n) (s v : Vec p.K) {A : ℝ}
+    (ht : let x := arguments p j n W i s
+          let y := arguments p j n W i (s + v)
+          |p.φ j y.1 y.2 - p.φ j x.1 x.2 -
+            fderiv ℝ (Function.uncurry (p.φ j)) x (y - x)| ≤ A) :
+    |jetError (fun t => inputCol p j n W t i) s v| ≤ A +
+      ‖fderiv ℝ (Function.uncurry (p.φ j)) (arguments p j n W i s)‖ *
+      ‖fun a => jetError (fun t => rows p n W t i (prior j a)) s v‖ := by
+  let G := arguments p j n W i
+  let F := Function.uncurry (p.φ j)
+  let D := fderiv ℝ F (G s)
+  have hg : DifferentiableAt ℝ G s := (differentiableAt_pi.mpr
+    (fun a => differentiableAt_apply (prior j a) s)).prodMk
+    (differentiableAt_pi.mpr fun a => row_diff p n W i (prior j a) s)
+  have he := argument_jet p j n W i s v
+  change |jetError (F ∘ G) s v| ≤ _
+  rw [jetError, deriv_basis, fderiv_comp s (slot_diff p.regφ _ _) hg]
+  change |F (G (s + v)) - F (G s) - D (fderiv ℝ G s v)| ≤ _
+  calc
+    _ = |(F (G (s + v)) - F (G s) - D (G (s + v) - G s)) +
+        D (G (s + v) - G s - fderiv ℝ G s v)| := by
+      rw [map_sub D (G _ - G _)]
+      ring_nf
+    _ ≤ _ := (abs_add_le ..).trans (add_le_add ht (by
+      rw [← Real.norm_eq_abs]
+      apply (D.le_opNorm _).trans
+      rw [show G (s + v) - G s - fderiv ℝ G s v = _ from he]
+      simp [Prod.norm_mk, D, F, G]))
+
+private def baseSize (p : Tape) (n : ℕ) (W : p.Draw n) :=
+  ‖rows p n W p.star‖ + ‖fun (i : Fin n) (j a : Fin p.K) =>
+    coordinateD (fun s => rows p n W s i j) p.star a‖
+
+private def earlierSize (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (v : Vec p.K) :=
+  ∑ a : Fin j.val, rms (fun i => jetError (fun t => rows p n W t i (prior j a)) p.star v)
+
+/-- Uniform displacement of both arguments; only the earlier errors pay the √n loss. -/
+private lemma argument_bounds (p : Tape) (j : Fin p.K) {n : ℕ} (W : p.Draw n)
+    (v : Vec p.K) (i : Fin n) {t m : ℝ} (ht : 1 ≤ t) (hm : 0 ≤ m)
+    (hbase : baseSize p n W ≤ t) (hv : ‖v‖ ≤ t * m)
+    (he : Real.sqrt n * earlierSize p j n W v ≤ t * m) :
+    let x := arguments p j n W i p.star
+    let y := arguments p j n W i (p.star + v)
+    ‖x.2‖ ≤ t ∧ ‖y.1 - x.1‖ ≤ ‖v‖ ∧ ‖y - x‖ ≤ (p.K + 1 : ℝ) * t ^ 2 * m := by
+  let slopes := fun (i : Fin n) (j a : Fin p.K) => coordinateD (fun s => rows p n W s i j) p.star a
+  change ‖rows p n W p.star‖ + ‖slopes‖ ≤ t at hbase
+  have hb : ‖rows p n W p.star‖ ≤ t := by linarith [norm_nonneg slopes]
+  have hs : ‖slopes‖ ≤ t := by linarith [norm_nonneg (rows p n W p.star)]
+  have htm : t * m ≤ t ^ 2 * m := by
+    gcongr
+    nlinarith
+  have htm' : t * m ≤ (p.K + 1 : ℝ) * t ^ 2 * m := by
+    calc
+      _ ≤ t ^ 2 * m := htm
+      _ ≤ _ := by nlinarith [mul_nonneg (Nat.cast_nonneg p.K) (mul_nonneg (sq_nonneg t) hm)]
+  have h1 : ‖(arguments p j n W i (p.star + v)).1 - (arguments p j n W i p.star).1‖ ≤ ‖v‖ := by
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr
+    intro a
+    simpa [arguments] using norm_le_pi_norm v (prior j a)
+  refine ⟨(pi_norm_le_iff_of_nonneg (by linarith)).mpr (fun a =>
+    ((norm_le_pi_norm (rows p n W p.star i) (prior j a)).trans
+      (norm_le_pi_norm (rows p n W p.star) i)).trans hb), h1, ?_⟩
+  apply max_le (h1.trans (hv.trans htm'))
+  apply (pi_norm_le_iff_of_nonneg (by positivity)).mpr
+  intro a
+  let f := fun s => rows p n W s i (prior j a)
+  have herr := (coord_le_rms (fun l => jetError (fun s => rows p n W s l (prior j a)) p.star v) i).trans
+    ((mul_le_mul_of_nonneg_left (Finset.single_le_sum (f := fun b =>
+      rms (fun l => jetError (fun s => rows p n W s l (prior j b)) p.star v))
+      (fun _ _ => Real.sqrt_nonneg _) (Finset.mem_univ a)) (Real.sqrt_nonneg _)).trans he)
+  have hlin : |∑ b, coordinateD f p.star b * v b| ≤ p.K * (t * (t * m)) := by
+    apply (Finset.abs_sum_le_sum_abs ..).trans
+    calc
+      _ ≤ ∑ _ : Fin p.K, t * (t * m) := by
+        apply Finset.sum_le_sum
+        intro b _
+        rw [abs_mul]
+        apply mul_le_mul _ ((norm_le_pi_norm v b).trans hv) (abs_nonneg _) (by linarith)
+        exact (norm_le_pi_norm (slopes i (prior j a)) b).trans
+          ((norm_le_pi_norm (slopes i) (prior j a)).trans ((norm_le_pi_norm slopes i).trans hs))
+      _ = _ := by simp
+  change |f (p.star + v) - f p.star| ≤ _
+  have hid : f (p.star + v) - f p.star = jetError f p.star v + ∑ b, coordinateD f p.star b * v b := by
+    simp [jetError]
+  rw [hid]
+  apply (abs_add_le ..).trans
+  change |jetError f p.star v| ≤ _ at herr
+  nlinarith [add_le_add herr hlin]
+
+/-- On one good event the normalized error loses only a fixed power of its envelope. -/
+private lemma input_envelope (p : Tape) (j : Fin p.K) (htay : RowTaylor p.φ) :
+    ∃ r > 0, ∃ C ≥ 0, ∃ d : ℕ, ∀ {n : ℕ} (W : p.Draw n) (v : Vec p.K) (t : ℝ),
+      0 < n → 1 ≤ t → baseSize p n W ≤ t → Real.sqrt n * ‖v‖ ≤ t →
+      (n : ℝ) * earlierSize p j n W v ≤ t → ‖v‖ < r →
+      (p.K + 1 : ℝ) * t ^ 2 / Real.sqrt n ≤ 1 →
+      (n : ℝ) * rms (fun i => jetError (fun s => inputCol p j n W s i) p.star v) ≤ C * t ^ d := by
+  let u := fun a => p.star (prior j a)
+  obtain ⟨r, hr, C, q, ht⟩ := htay j u
+  obtain ⟨B, hB, b, hg⟩ := slot_growth p.regφ j u
+  let K := (p.K + 1 : ℝ)
+  let A := |C| * 4 ^ q * K ^ 2
+  let D := B * 2 ^ b
+  have hA : 0 ≤ A := by
+    dsimp [A]
+    positivity
+  have hD : 0 ≤ D := by
+    dsimp [D]
+    positivity
+  refine ⟨r, hr, 2 * (A + D), by positivity, q + 4 + b + 1, ?_⟩
+  intro n W v t hn ht1 hbase hv he hloc hsmall
+  have hn' : 0 < (n : ℝ) := by exact_mod_cast hn
+  let m := (Real.sqrt (n : ℝ))⁻¹
+  have hm : 0 < m := inv_pos.mpr (Real.sqrt_pos.mpr hn')
+  have hm2 : (n : ℝ) * m ^ 2 = 1 := by
+    dsimp [m]
+    rw [inv_pow, Real.sq_sqrt hn'.le, mul_inv_cancel₀ hn'.ne']
+  have hv' : ‖v‖ ≤ t * m := (le_div_iff₀ (Real.sqrt_pos.mpr hn')).mpr (by linarith)
+  have he' : Real.sqrt n * earlierSize p j n W v ≤ t * m := by
+    apply (le_div_iff₀ (Real.sqrt_pos.mpr hn')).mpr
+    rwa [mul_right_comm, ← sq, Real.sq_sqrt hn'.le]
+  let E := fun (i : Fin n) (a : Fin j.val) =>
+    jetError (fun s => rows p n W s i (prior j a)) p.star v
+  have hp (i : Fin n) :
+      |jetError (fun s => inputCol p j n W s i) p.star v| ≤
+        A * t ^ (q + 4) * m ^ 2 + D * t ^ b * ‖E i‖ := by
+    let x := arguments p j n W i p.star
+    let y := arguments p j n W i (p.star + v)
+    obtain ⟨hx, hsc, hd⟩ := argument_bounds p j W v i ht1 hm.le hbase hv' he'
+    change ‖y - x‖ ≤ K * t ^ 2 * m at hd
+    have hy : ‖y.2‖ ≤ t + 1 := by
+      have hyx : ‖y.2 - x.2‖ ≤ ‖y - x‖ := le_max_right ..
+      linarith [norm_sub_norm_le y.2 x.2, hd.trans hsmall]
+    have hweight : 1 + ‖x.2‖ + ‖y.2‖ ≤ 4 * t := by linarith
+    have hquad := ht x y (by simpa [x, arguments, u] using hr) (hsc.trans_lt hloc)
+    apply (input_jet_bound p j n W i p.star v hquad).trans
+    apply add_le_add
+    · calc
+        _ ≤ |C| * (4 * t) ^ q * (K * t ^ 2 * m) ^ 2 := by
+          apply mul_le_mul
+          · exact mul_le_mul (le_abs_self C) (pow_le_pow_left₀ (by positivity) hweight q)
+              (by positivity) (abs_nonneg C)
+          · exact pow_le_pow_left₀ (norm_nonneg _) hd 2
+          · positivity
+          · positivity
+        _ = _ := by
+          dsimp [A]
+          rw [mul_pow, pow_add]
+          ring
+    · apply mul_le_mul_of_nonneg_right _ (norm_nonneg _)
+      calc
+        _ ≤ B * (1 + ‖x.2‖) ^ b := hg x.2
+        _ ≤ B * (2 * t) ^ b := by
+          gcongr
+          linarith
+        _ = _ := by simp [D, mul_pow, mul_assoc]
+  have hR := rms_affine (by positivity) (by positivity) hp
+  have hagg : rms (fun i => ‖E i‖) ≤ earlierSize p j n W v := row_rms E
+  have hcoeff : 0 ≤ D * t ^ b := by positivity
+  calc
+    _ ≤ n * (2 * (A * t ^ (q + 4) * m ^ 2 + D * t ^ b * earlierSize p j n W v)) := by
+      apply mul_le_mul_of_nonneg_left _ hn'.le
+      exact hR.trans (by gcongr)
+    _ = 2 * (A * t ^ (q + 4) * (n * m ^ 2) + D * t ^ b * (n * earlierSize p j n W v)) := by ring
+    _ ≤ 2 * (A * t ^ (q + 4) + D * t ^ (b + 1)) := by
+      rw [hm2, mul_one, pow_succ t b, ← mul_assoc D]
+      gcongr
+    _ ≤ _ := by
+      rw [mul_assoc 2 (A + D), add_mul]
+      apply mul_le_mul_of_nonneg_left _ (by norm_num)
+      exact add_le_add
+        (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ ht1 (by omega)) hA)
+        (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ ht1 (by omega)) hD)
+
+private lemma tight_earlier (p : Tape) (h : Param p) (j : Fin p.K)
+    (ih : ∀ k < j, ColumnRate p h (ansCol p k)) {η : ℝ} (hη : 0 < η) :
+    Tight p.law fun n W => (n : ℝ) ^ (1 - η) * earlierSize p j n W (h n W) := by
+  simp only [earlierSize, Finset.mul_sum]
+  apply Tight.sum
+  intro a _
+  exact ih (prior j a) a.isLt η hη
+
 /-- P420 Astra §2, weighted row Taylor induction (L, research); P423 fixes matrices, not moving inputs.
 An earlier normalized error bounds its sup norm at a cost √n; localize the scalar parameter
 and apply weighted C¹,¹ at the base row plus tangent, spending arbitrarily small powers of n. -/
 lemma input_rate {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
     (ht : RowTaylor p.φ) (j : Fin p.K) (ih : ∀ k < j, ColumnRate p h (ansCol p k)) :
     ColumnRate p h (inputCol p j) := by
-  sorry
+  intro δ hδ
+  obtain ⟨r, hr, C, hC, d, hdet⟩ := input_envelope p j ht
+  let η := min (1 / 16 : ℝ) (δ / (2 * (d + 1)))
+  -- The good-event envelope is n^(2η); its square still vanishes after division by √n.
+  have hη : 0 < η := lt_min (by norm_num) (by positivity)
+  have hη1 : η ≤ 1 / 16 := min_le_left ..
+  have hηd : (2 * η) * (d : ℝ) ≤ δ := by
+    have hle : η ≤ δ / (2 * (d + 1)) := min_le_right ..
+    have := (le_div_iff₀ (by positivity)).mp hle
+    nlinarith
+  -- A single tight sum bounds all three sizes, without conditioning on the shift.
+  have hgood := ((hm η hη).add hh).add (tight_earlier p h j ih hη)
+  intro ε hε
+  obtain ⟨B, htail⟩ := hgood ε hε
+  refine ⟨C, ?_⟩
+  have grow : Tendsto (fun n : ℕ => (n : ℝ) ^ η) atTop atTop := (tendsto_rpow_atTop hη).comp tendsto_natCast_atTop_atTop
+  have decay (a : ℝ) (ha : a < 0) :
+      Tendsto (fun n : ℕ => (n : ℝ) ^ a) atTop (𝓝 0) := by
+    simpa [Function.comp_def] using (tendsto_rpow_neg_atTop (neg_pos.mpr ha)).comp tendsto_natCast_atTop_atTop
+  have loc := (decay (2 * η - 1 / 2) (by linarith)).eventually_lt_const hr
+  have small := (decay (4 * η - 1 / 2) (by linarith)).eventually_lt_const
+    (show (0 : ℝ) < 1 / (p.K + 1 : ℝ) by positivity)
+  filter_upwards [htail, eventually_ge_atTop 1, grow.eventually_ge_atTop B, loc, small]
+    with n htail hn hB hloc hsmall
+  apply (measure_mono ?_).trans htail
+  intro W hbad
+  by_contra hnot
+  let N := (n : ℝ)
+  have hN : 1 ≤ N := by
+    dsimp [N]
+    exact_mod_cast hn
+  have hN0 : 0 < N := by linarith
+  let t := N ^ (2 * η)
+  have ht1 : 1 ≤ t := Real.one_le_rpow hN (by positivity)
+  let v := h n W
+  let S := baseSize p n W
+  let E := earlierSize p j n W v
+  change ¬ B < N ^ (-η) * S + Real.sqrt N * ‖v‖ + N ^ (1 - η) * E at hnot
+  have hcap := (not_lt.mp hnot).trans hB
+  have hS0 : 0 ≤ S := add_nonneg (norm_nonneg _) (norm_nonneg _)
+  have hE0 : 0 ≤ E := Finset.sum_nonneg fun _ _ => Real.sqrt_nonneg _
+  have hscaledS := mul_nonneg (Real.rpow_nonneg hN0.le (-η)) hS0
+  have hscaledE := mul_nonneg (Real.rpow_nonneg hN0.le (1 - η)) hE0
+  have hscaledV := mul_nonneg (Real.sqrt_nonneg N) (norm_nonneg v)
+  have hcapS : N ^ (-η) * S ≤ N ^ η := by linarith
+  have hcapE : N ^ (1 - η) * E ≤ N ^ η := by linarith
+  have hroot : Real.sqrt N * ‖v‖ ≤ t := by
+    apply le_trans _ (Real.rpow_le_rpow_of_exponent_le hN (show η ≤ 2 * η by linarith))
+    linarith
+  have hpow (a b : ℝ) : N ^ a * N ^ b = N ^ (a + b) := (Real.rpow_add hN0 ..).symm
+  have henv := hdet W v t hn ht1 (by
+    have := mul_le_mul_of_nonneg_left hcapS (Real.rpow_nonneg hN0.le η)
+    rwa [← mul_assoc, hpow, add_neg_cancel, Real.rpow_zero, one_mul, hpow, ← two_mul] at this)
+    hroot (by
+      have := mul_le_mul_of_nonneg_left hcapE (Real.rpow_nonneg hN0.le η)
+      rwa [← mul_assoc, hpow, add_sub_cancel, Real.rpow_one, hpow, ← two_mul] at this)
+    (by
+      apply lt_of_le_of_lt ((le_div_iff₀ (Real.sqrt_pos.mpr hN0)).mpr (by linarith : ‖v‖ * Real.sqrt N ≤ t))
+      simpa only [t, Real.sqrt_eq_rpow, ← Real.rpow_sub hN0] using hloc)
+    (by
+      change (p.K + 1 : ℝ) * t ^ 2 / Real.sqrt N ≤ 1
+      rw [mul_div_assoc, show t ^ 2 / Real.sqrt N = N ^ (4 * η - 1 / 2) by
+        dsimp only [t]
+        rw [← Real.rpow_mul_natCast hN0.le, Real.sqrt_eq_rpow, ← Real.rpow_sub hN0]
+        congr 1
+        push_cast
+        ring]
+      have := (lt_div_iff₀ (show 0 < (p.K + 1 : ℝ) by positivity)).mp hsmall
+      linarith)
+  let R := rms fun i => jetError (fun s => inputCol p j n W s i) p.star v
+  change N * R ≤ C * t ^ d at henv
+  apply (show C < N ^ (1 - δ) * R from hbad).not_ge
+  calc
+    _ = N ^ (-δ) * (N * R) := by
+      rw [sub_eq_add_neg, Real.rpow_add hN0, Real.rpow_one]
+      ring
+    _ ≤ N ^ (-δ) * (C * t ^ d) := mul_le_mul_of_nonneg_left henv (Real.rpow_nonneg hN0.le _)
+    _ = C * N ^ (-δ + 2 * η * d) := by
+      rw [mul_left_comm, ← Real.rpow_mul_natCast hN0.le, hpow]
+    _ ≤ C * 1 := by
+      gcongr
+      exact Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
+    _ = C := mul_one _
 
 /-- P420 Astra §2, matrix Taylor induction (S); P422 never skips a live zero pivot.
 The remainder of a linear query is the very same initial matrix (or transpose) on the input
