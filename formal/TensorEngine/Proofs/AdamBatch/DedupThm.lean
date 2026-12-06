@@ -4,7 +4,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.TanhBatch
-import TensorEngine.Proofs.Programs.Signs
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false

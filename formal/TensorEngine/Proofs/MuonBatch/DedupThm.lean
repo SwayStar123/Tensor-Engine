@@ -7,7 +7,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.FrozenLimit
-import TensorEngine.Proofs.Programs.Signs
 
 set_option linter.deprecated false
 

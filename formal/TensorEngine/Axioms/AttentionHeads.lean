@@ -16,6 +16,7 @@ namespace TensorEngine
 #print axioms heads_onehot_embedding_identity_holds
 #print axioms heads_step2_limit_identity_holds
 #print axioms heads_step2_tokens_identity_holds
+#print axioms heads_filter_limit_identity_holds
 #print axioms Programs.Heads.attn_wellOrdered
 #print axioms Programs.Heads.attn_regular
 #print axioms Programs.Heads.inv_all

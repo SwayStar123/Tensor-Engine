@@ -19,23 +19,96 @@ open TensorEngine.Limits (PseudoLipschitz)
 open Programs.AttnNet (nMat nIns pMat pTr pPhi pPsi pG linprog_limit softmaxRow_continuous cvp_zero_of_odd
   flipE flipE_apply flipE_measurePreserving flipW)
 
-variable {S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
+variable {S d : ℕ} (x : Fin S → Fin d → ℝ) (upd : Training) (dl : Fin S → ℝ → ℝ)
 
 /-- The limit of a degree-1 average of the program's G-vars (the Gaussian expectation under the limit row map). -/
-def hdLimAvg (H T : ℕ) (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) (f : (Fin (nIns (numbering H S d T)) → ℝ) → ℝ) : ℝ :=
-  ∫ ξ, f (GenX.zG (pMat (numbering H S d T) (attnSpec x η dl)) (pTr (numbering H S d T) (attnSpec x η dl))
-      (fun _ => 1) (pPhi (numbering H S d T) (attnSpec x η dl)) (nIns (numbering H S d T))
-      (GenX.thetaStarG (pMat (numbering H S d T) (attnSpec x η dl)) (pTr (numbering H S d T) (attnSpec x η dl))
-        (fun _ => 1) (pPhi (numbering H S d T) (attnSpec x η dl)) (pPsi (numbering H S d T) (attnSpec x η dl))
+def hdLimAvgWith (H T : ℕ) (x : Fin S → Fin d → ℝ) (upd : Training) (dl : Fin S → ℝ → ℝ) (f : (Fin (nIns (numbering H S d T)) → ℝ) → ℝ) : ℝ :=
+  ∫ ξ, f (GenX.zG (pMat (numbering H S d T) (attnSpecWith x upd dl)) (pTr (numbering H S d T) (attnSpecWith x upd dl))
+      (fun _ => 1) (pPhi (numbering H S d T) (attnSpecWith x upd dl)) (nIns (numbering H S d T))
+      (GenX.thetaStarG (pMat (numbering H S d T) (attnSpecWith x upd dl)) (pTr (numbering H S d T) (attnSpecWith x upd dl))
+        (fun _ => 1) (pPhi (numbering H S d T) (attnSpecWith x upd dl)) (pPsi (numbering H S d T) (attnSpecWith x upd dl))
         (nIns (numbering H S d T)) (nIns (numbering H S d T))) ξ) ∂(stdPi (nIns (numbering H S d T)))
 
 /-- The limit moment hosted at instruction b. -/
-def hdMomStar (H T : ℕ) (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) (b : ℕ) : ℝ :=
-  GenX.momStar (pMat (numbering H S d T) (attnSpec x η dl)) (pTr (numbering H S d T) (attnSpec x η dl))
-    (fun _ => 1) (pPhi (numbering H S d T) (attnSpec x η dl)) (pPsi (numbering H S d T) (attnSpec x η dl))
+def hdMomStarWith (H T : ℕ) (x : Fin S → Fin d → ℝ) (upd : Training) (dl : Fin S → ℝ → ℝ) (b : ℕ) : ℝ :=
+  GenX.momStar (pMat (numbering H S d T) (attnSpecWith x upd dl)) (pTr (numbering H S d T) (attnSpecWith x upd dl))
+    (fun _ => 1) (pPhi (numbering H S d T) (attnSpecWith x upd dl)) (pPsi (numbering H S d T) (attnSpecWith x upd dl))
     (nIns (numbering H S d T)) b
 
-variable {H T : ℕ} {x η dl}
+variable {H T : ℕ} {x upd dl}
+
+/-- **The multi-head program with a trained embedding converges.** -/
+theorem heads_limitWith (hl : ∀ p, Lip (dl p)) :
+    (∀ (f : (Fin (nIns (numbering H S d T)) → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n {Ws | ε ≤ |(∑ i, f (pG (numbering H S d T)
+          (attnSpecWith x upd dl) Ws i)) / n - hdLimAvgWith H T x upd dl f|}) atTop (𝓝 0)) ∧
+    (∀ b ≤ nIns (numbering H S d T), ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n {Ws | ε ≤ |GenX.momF (pPsi (numbering H S d T)
+          (attnSpecWith x upd dl)) (pG (numbering H S d T) (attnSpecWith x upd dl) Ws) b - hdMomStarWith H T x upd dl b|})
+        atTop (𝓝 0)) :=
+  linprog_limit (N := numbering H S d T) (attnSpecWith x upd dl) (attn_regularWith hl x)
+
+lemma heads_mom_cvpWith (hl : ∀ p, Lip (dl p)) {b : ℕ} (hb : b ≤ nIns (numbering H S d T)) :
+    CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
+      (fun n Ws => GenX.momF (pPsi (numbering H S d T) (attnSpecWith x upd dl))
+        (pG (numbering H S d T) (attnSpecWith x upd dl) Ws) b)
+      (hdMomStarWith H T x upd dl b) :=
+  fun ε hε => (heads_limitWith hl).2 b hb ε hε
+
+lemma idx_le (a : Tag H S d T) : (numbering H S d T).idx a ≤ nIns (numbering H S d T) :=
+  (numbering H S d T).lt_card a |>.le
+
+/-! ### The executed network converges -/
+
+theorem heads_exec_out_limitWith (hl : ∀ p, Lip (dl p)) (t : Fin (T + 1)) (p : Fin S) :
+    CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
+      (fun n Ws => nF (exStWith x upd dl Ws t.val) x p)
+      (hdMomStarWith H T x upd dl ((numbering H S d T).idx (Tag.fm t p))) := by
+  refine (heads_mom_cvpWith hl (idx_le _)).congr fun n Ws => ?_
+  exact (exec_outWith t p).symm
+
+theorem heads_exec_score_limitWith (hl : ∀ p, Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (p q : Fin S) :
+    CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
+      (fun n Ws => nSc hd (exStWith x upd dl Ws t.val) x p q)
+      (hdMomStarWith H T x upd dl ((numbering H S d T).idx (Tag.sc hd t p q))) := by
+  refine (heads_mom_cvpWith hl (idx_le _)).congr fun n Ws => ?_
+  exact (exec_scoreWith hd t p q).symm
+
+theorem heads_exec_dP_limitWith (hl : ∀ p, Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (p q : Fin S) :
+    CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
+      (fun n Ws => bPm dl hd (exStWith x upd dl Ws t.val) x p q)
+      (hdMomStarWith H T x upd dl ((numbering H S d T).idx (Tag.dp hd t p q))) := by
+  refine (heads_mom_cvpWith hl (idx_le _)).congr fun n Ws => ?_
+  exact (exec_dPWith hd t p q).symm
+
+theorem heads_exec_weights_limitWith (hl : ∀ p, Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (p q : Fin S) :
+    CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
+      (fun n Ws => nP hd (exStWith x upd dl Ws t.val) x p q)
+      (Ops.causalSoftmaxRow p (fun j => hdMomStarWith H T x upd dl ((numbering H S d T).idx (Tag.sc hd t p j))) q) := by
+  have h := GenX.cvp_comp_vec (M := nMat (numbering H S d T) (4 * H)) (a := S)
+    (m := fun n Ws j => GenX.momF (pPsi (numbering H S d T) (attnSpecWith x upd dl))
+      (pG (numbering H S d T) (attnSpecWith x upd dl) Ws) ((numbering H S d T).idx (Tag.sc hd t p j)))
+    (m0 := fun j => hdMomStarWith H T x upd dl ((numbering H S d T).idx (Tag.sc hd t p j)))
+    (fun j => heads_mom_cvpWith hl (idx_le _)) (c := fun s => Ops.causalSoftmaxRow p s q)
+    (softmaxRow_continuous p q).continuousAt
+  refine h.congr fun n Ws => ?_
+  exact (exec_attnWith hd t p q).symm
+
+/-- The Gram moment of the TRAINED embedding outputs at steps r < t converges. -/
+theorem heads_exec_gram_limitWith (hl : ∀ p, Lip (dl p)) (t r : Fin (T + 1)) (hr : r.val < t.val) (p' p : Fin S) :
+    CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
+      (fun n Ws => (∑ i, nH (exStWith x upd dl Ws r.val) x p' i * nH (exStWith x upd dl Ws t.val) x p i) / n)
+      (hdMomStarWith H T x upd dl ((numbering H S d T).idx (Tag.gh t r p' p))) := by
+  refine (heads_mom_cvpWith hl (idx_le _)).congr fun n Ws => ?_
+  exact (exec_ghWith t r hr p' p).symm
+
+abbrev hdLimAvg (H T : ℕ) (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) :=
+  hdLimAvgWith H T x (Training.uniform (.sgd η)) dl
+
+abbrev hdMomStar (H T : ℕ) (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ) :=
+  hdMomStarWith H T x (Training.uniform (.sgd η)) dl
+
+variable {η : ℝ}
 
 /-- **The multi-head program with a trained embedding converges.** -/
 theorem heads_limit (hl : ∀ p, Lip (dl p)) :
@@ -46,7 +119,7 @@ theorem heads_limit (hl : ∀ p, Lip (dl p)) :
       Tendsto (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n {Ws | ε ≤ |GenX.momF (pPsi (numbering H S d T)
           (attnSpec x η dl)) (pG (numbering H S d T) (attnSpec x η dl) Ws) b - hdMomStar H T x η dl b|})
         atTop (𝓝 0)) :=
-  linprog_limit (N := numbering H S d T) (attnSpec x η dl) (attn_regular hl x)
+  heads_limitWith hl
 
 lemma heads_mom_cvp (hl : ∀ p, Lip (dl p)) {b : ℕ} (hb : b ≤ nIns (numbering H S d T)) :
     CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
@@ -55,52 +128,39 @@ lemma heads_mom_cvp (hl : ∀ p, Lip (dl p)) {b : ℕ} (hb : b ≤ nIns (numberi
       (hdMomStar H T x η dl b) :=
   fun ε hε => (heads_limit hl).2 b hb ε hε
 
-lemma idx_le (a : Tag H S d T) : (numbering H S d T).idx a ≤ nIns (numbering H S d T) :=
-  (numbering H S d T).lt_card a |>.le
 
 /-! ### The executed network converges -/
 
 theorem heads_exec_out_limit (hl : ∀ p, Lip (dl p)) (t : Fin (T + 1)) (p : Fin S) :
     CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
       (fun n Ws => nF (exSt x η dl Ws t.val) x p)
-      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.fm t p))) := by
-  refine (heads_mom_cvp hl (idx_le _)).congr fun n Ws => ?_
-  exact (exec_out t p).symm
+      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.fm t p))) :=
+  heads_exec_out_limitWith hl t p
 
 theorem heads_exec_score_limit (hl : ∀ p, Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (p q : Fin S) :
     CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
       (fun n Ws => nSc hd (exSt x η dl Ws t.val) x p q)
-      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.sc hd t p q))) := by
-  refine (heads_mom_cvp hl (idx_le _)).congr fun n Ws => ?_
-  exact (exec_score hd t p q).symm
+      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.sc hd t p q))) :=
+  heads_exec_score_limitWith hl hd t p q
 
 theorem heads_exec_dP_limit (hl : ∀ p, Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (p q : Fin S) :
     CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
       (fun n Ws => bPm dl hd (exSt x η dl Ws t.val) x p q)
-      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.dp hd t p q))) := by
-  refine (heads_mom_cvp hl (idx_le _)).congr fun n Ws => ?_
-  exact (exec_dP hd t p q).symm
+      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.dp hd t p q))) :=
+  heads_exec_dP_limitWith hl hd t p q
 
 theorem heads_exec_weights_limit (hl : ∀ p, Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (p q : Fin S) :
     CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
       (fun n Ws => nP hd (exSt x η dl Ws t.val) x p q)
-      (Ops.causalSoftmaxRow p (fun j => hdMomStar H T x η dl ((numbering H S d T).idx (Tag.sc hd t p j))) q) := by
-  have h := GenX.cvp_comp_vec (M := nMat (numbering H S d T) (4 * H)) (a := S)
-    (m := fun n Ws j => GenX.momF (pPsi (numbering H S d T) (attnSpec x η dl))
-      (pG (numbering H S d T) (attnSpec x η dl) Ws) ((numbering H S d T).idx (Tag.sc hd t p j)))
-    (m0 := fun j => hdMomStar H T x η dl ((numbering H S d T).idx (Tag.sc hd t p j)))
-    (fun j => heads_mom_cvp hl (idx_le _)) (c := fun s => Ops.causalSoftmaxRow p s q)
-    (softmaxRow_continuous p q).continuousAt
-  refine h.congr fun n Ws => ?_
-  exact (exec_attn hd t p q).symm
+      (Ops.causalSoftmaxRow p (fun j => hdMomStar H T x η dl ((numbering H S d T).idx (Tag.sc hd t p j))) q) :=
+  heads_exec_weights_limitWith hl hd t p q
 
 /-- The Gram moment of the TRAINED embedding outputs at steps r < t converges. -/
 theorem heads_exec_gram_limit (hl : ∀ p, Lip (dl p)) (t r : Fin (T + 1)) (hr : r.val < t.val) (p' p : Fin S) :
     CvP (fun n => matsLaw (nMat (numbering H S d T) (4 * H)) n)
       (fun n Ws => (∑ i, nH (exSt x η dl Ws r.val) x p' i * nH (exSt x η dl Ws t.val) x p i) / n)
-      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.gh t r p' p))) := by
-  refine (heads_mom_cvp hl (idx_le _)).congr fun n Ws => ?_
-  exact (exec_gh t r hr p' p).symm
+      (hdMomStar H T x η dl ((numbering H S d T).idx (Tag.gh t r p' p))) :=
+  heads_exec_gram_limitWith hl t r hr p' p
 
 /-! ### Initialisation -/
 
