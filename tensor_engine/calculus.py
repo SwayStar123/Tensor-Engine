@@ -48,7 +48,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
-from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
+from .grades import Expression, Formed, Grade, Homogeneity, Norm, RowScaling, State, row_scaling
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter, Part, total
 from .newton_schulz import Orthogonaliser
@@ -353,16 +353,19 @@ class OneUseDirection(Choice):
 
 
 class RowBlocks(Choice):
-    """How one step on a matrix shares itself among row blocks whose gradients differ in scale (a fused projection's
-    slices, `parts.row_block_steps`; `Transform.row_blocks`, None: not declared, refused when they differ)."""
-    OWN = "own"             # each row's step reads its own row's gradient (and the one eps): derived
+    """How one step on a matrix whose rows it does not rescale with (no `Transform.row_scaling`) shares itself among
+    row blocks whose gradients differ in scale (a fused projection's slices, `parts.row_block_steps`;
+    `Transform.row_blocks`, None: not declared, refused when they differ). Each reads a statistic pooled over the rows,
+    a spectrum or a threshold at the scale level, which the grade records do not show."""
+    # each row's step reads its own row's scale through a ratio of statistics pooled over every row (Adafactor's
+    # c / sum r, D-invariant only at the scale level): derived as an own-row step's
+    OWN = "own"
     POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
     # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
     SPANNED = "spanned"
     SPANNED_BAND = "spanned_band"   # own step with unit rows in the declared band, otherwise bracketed
     RATIO = "ratio"                 # each slice moves by its gradient ratio to the largest slice
     THRESHOLD = "threshold"         # rows a power below the mean row RMS take no step in the limit
-    EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
 
 
 class Regularity(Choice):
@@ -451,7 +454,7 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
 
 # ----- transforms ------------------------------------------------------------------------------------------
 
-MOMENTUM = State("m", Grade(first=1))     # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's argument)
+MOMENTUM = State("m", Grade(first=1), own_row=True)    # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's)
 
 
 def _bias_correction(state: dict, moment: str, beta: float) -> float:
@@ -620,7 +623,8 @@ class Transform:
     # not read off an execution at run time: `tests/step_constants_cases.py` checks each declaration against the executed
     # step, whereas detection selected closed forms by the proportionality of one draw
     one_use_direction: OneUseDirection | None = None
-    row_blocks: RowBlocks | None = None     # its step on row blocks of unequal gradients (None: not declared)
+    # its step on row blocks of unequal gradients where it has no `row_scaling` (None: not declared)
+    row_blocks: RowBlocks | None = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -655,6 +659,12 @@ class Transform:
         """How its real update formula scales, read off its records (`grades.Homogeneity.of`); None where it is not
         `covariant` or does not execute (a nominal step: nothing to scale)."""
         return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
+
+    @property
+    def row_scaling(self) -> RowScaling | None:
+        """How its step meets a positive rescaling of its gradient's row blocks, read off its records
+        (`grades.row_scaling`); None where it is not `covariant` or does not execute, as `homogeneity`."""
+        return None if self.homogeneity is None else row_scaling(self.output, self.damping)
 
     @property
     def gradient_free_step(self) -> bool:
@@ -1107,7 +1117,6 @@ class Identity(Transform):
     stock = "SGD"
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
-    row_blocks = RowBlocks.OWN
     memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
@@ -1194,8 +1203,8 @@ class SecondMoment(Choice):
     def estimate(self) -> Expression:
         """V over new states: an EMA of g^2, or the factored R C^T / sum R (R, C: EMAs of g^2's row and column sums)."""
         if self is not SecondMoment.FACTORED:
-            return State("v", Grade(second=2))
-        rows = State("r", Grade(second=2))
+            return State("v", Grade(second=2), own_row=self in (SecondMoment.ENTRY, SecondMoment.ROWS))
+        rows = State("r", Grade(second=2), own_row=True)
         return rows * State("c", Grade(second=2)) / Norm(rows, "sum r")
 
     def statistics(self, geometry: ParamGeometry, damped: bool) -> tuple[MomentStatistic, ...]:
@@ -1388,11 +1397,9 @@ class Elementwise(Transform):
 
     @property
     def row_blocks(self):
-        # per entry or per row; factored V_ij = r_i c_j / sum r is s_i^2 on a block of entry scale s_i (c, sum r: D's);
-        # a column's estimator averages over every row's; Adam-mini's blocks are those it resolves to
-        own = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.FACTORED)
-        return (RowBlocks.OWN if self.moment in own else RowBlocks.POOLED if self.moment is SecondMoment.COLUMNS
-                else None)
+        # factored V_ij = r_i c_j / sum r is s_i^2 on a block of entry scale s_i (c, sum r: D's); a column's estimator
+        # averages over every row's; per entry or per row: its `row_scaling`; Adam-mini's blocks: those it resolves to
+        return {SecondMoment.FACTORED: RowBlocks.OWN, SecondMoment.COLUMNS: RowBlocks.POOLED}.get(self.moment)
 
     @functools.cached_property
     def _estimate(self) -> Expression:
@@ -1403,7 +1410,7 @@ class Elementwise(Transform):
         """What its numerator is divided by: sqrt(V) (`moments`), or Lion's |argument| (its sign)."""
         if self.damped:
             return self._estimate ** Fraction(1, 2)
-        return Norm(MOMENTUM, "|b1 m + (1 - b1) g|")
+        return Norm(MOMENTUM, "|b1 m + (1 - b1) g|", own_row=True)
 
     @functools.cached_property
     def output(self):

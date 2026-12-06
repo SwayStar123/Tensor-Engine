@@ -5,7 +5,7 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang
-from ..buffers import BufferFamily
+from ..buffers import BufferFamily, BufferReading
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
@@ -27,6 +27,7 @@ class Offset(ConditionalMean, Primitive):
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     layout_preserving = True
+    buffer_reading = BufferReading.TABLE
     equivariant = True
     affine = True
 
