@@ -1292,6 +1292,184 @@ lemma chol_chart {k : ℕ} (hk : k < p.K) :
 def statsPair (k n : ℕ) (E : Rows p.K n) :=
   (coeff p k n E, avg (probes p k (coeff p k n E)) E)
 
+/-- Opposite-class corrections only refer to predecessors. -/
+private lemma prior_of_opp {k : ℕ} (t : Fin (k+1))
+    (h : cls p.mat p.tr t = oppClass p.mat p.tr k) : (t : ℕ) < k := by
+  have ht := t.isLt
+  have hne : (t : ℕ) ≠ k := by
+    intro he
+    apply GenX.cls_ne_opp p.mat p.tr k
+    simpa only [he] using h
+  omega
+
+private def chartRow {k : ℕ} (L : Fin (k+1) → Fin (k+1) → ℝ) (b : Probe k → ℝ)
+    (t : Fin (k+1)) : Fin 5 → ℝ :=
+  ![L (Fin.last k) t,
+    if h : cls p.mat p.tr t = oppClass p.mat p.tr k then b (.noise ⟨t, prior_of_opp p t h⟩) else 0,
+    if h : cls p.mat p.tr t = oppClass p.mat p.tr k then
+      let s : Fin k := ⟨t, prior_of_opp p t h⟩
+      b (.ansIn s) - ∑ u : Fin k, if cls p.mat p.tr u = cls p.mat p.tr k then
+        L (Fin.last k) u.castSucc * b (.ansDir s u) else 0
+    else 0,
+    if (t : ℕ) = k ∧ usedLater p.mat p.K k ∧ pivot p k ≠ 0 then
+      (L (Fin.last k) (Fin.last k))⁻¹ else 0,
+    if (t : ℕ) = k then b .moment else 0]
+
+private lemma chartRow_diff {k : ℕ}
+    {L : (Probe k → ℝ) → Fin (k+1) → Fin (k+1) → ℝ}
+    (hd : DifferentiableAt ℝ L (popStats p k))
+    (hdiag : L (popStats p k) (Fin.last k) (Fin.last k) = pivot p k) :
+    DifferentiableAt ℝ (fun b => chartRow p (L b) b) (popStats p k) := by
+  have hL (t : Fin (k+1)) :
+      DifferentiableAt ℝ (fun b => L b (Fin.last k) t) (popStats p k) :=
+    differentiableAt_pi.1 (differentiableAt_pi.1 hd _) _
+  have hb (i : Probe k) : DifferentiableAt ℝ (fun b : Probe k → ℝ => b i) (popStats p k) :=
+    (ContinuousLinearMap.proj i : (Probe k → ℝ) →L[ℝ] ℝ).differentiableAt
+  refine differentiableAt_pi.2 fun t => differentiableAt_pi.2 fun q => ?_
+  fin_cases q
+  · exact hL t
+  · by_cases h : cls p.mat p.tr t = oppClass p.mat p.tr k
+    · simpa [chartRow, h] using hb (.noise ⟨t, prior_of_opp p t h⟩)
+    · simp [chartRow, h, differentiableAt_const]
+  · by_cases h : cls p.mat p.tr t = oppClass p.mat p.tr k
+    · simp only [chartRow, dite_eq_left h]
+      apply (hb _).sub
+      apply DifferentiableAt.fun_sum
+      intro u _
+      by_cases hu : cls p.mat p.tr u = cls p.mat p.tr k
+      · simp only [ite_eq_left hu]
+        exact (hL u.castSucc).fun_mul (hb (.ansDir ⟨t, prior_of_opp p t h⟩ u))
+      · simp [hu, differentiableAt_const]
+    · simp [chartRow, h, differentiableAt_const]
+  · by_cases h : (t : ℕ) = k ∧ usedLater p.mat p.K k ∧ pivot p k ≠ 0
+    · simp only [chartRow, ite_eq_left h]
+      exact (hL (Fin.last k)).fun_inv (hdiag ▸ h.2.2)
+    · simp [chartRow, h, differentiableAt_const]
+  · by_cases h : (t : ℕ) = k
+    · simpa [chartRow, h] using hb .moment
+    · simp [chartRow, h, differentiableAt_const]
+
+private lemma seedPrefix_init {d k : ℕ} (z : Vec d) :
+    Fin.init (seedPrefix (k+1) z) = seedPrefix k z := rfl
+
+private lemma popStats_apply {k : ℕ} (hk : k < p.K) (i : Probe k) :
+    popStats p k i = ∫ z, probes p k (center p k) z i ∂stdPi p.K := by
+  obtain ⟨hm, D, hD, C, q, r, hr, h⟩ := probes_regular p hk
+  have hp : MemLp (fun z : Vec p.K => (1 + ‖z‖) ^ q) 2 (stdPi p.K) := by
+    cases q with
+    | zero => simpa using (memLp_const (μ := stdPi p.K) (p := 2) (1 : ℝ))
+    | succ q => exact memLp_two_of_pl (Limits.pseudoLipschitz_one_add_norm_pow q)
+  have hi : MemLp (probes p k (center p k)) 2 (stdPi p.K) :=
+    (hp.const_mul C).of_le (hm.comp measurable_prodMk_left).aestronglyMeasurable
+      (Eventually.of_forall fun z => (le_add_of_nonneg_right (norm_nonneg (D z))).trans
+        ((h z).1.trans (le_abs_self _)))
+  exact ((ContinuousLinearMap.proj i : (Probe k → ℝ) →L[ℝ] ℝ).integral_comp_comm
+    (hi.integrable one_le_two)).symm
+
+private lemma integral_seedPrefix {k : ℕ} (hk : k ≤ p.K) {f : Vec k → ℝ} (hf : Continuous f) :
+    (∫ z, f (seedPrefix k z) ∂stdPi p.K) = ∫ v, f v ∂stdPi k := by
+  have he : (seedPrefix k : Vec p.K → Vec k) = GenX.restrRow hk := by
+    funext z i
+    simp only [seedPrefix, eg, dite_eq_left (i.isLt.trans_le hk), GenX.restrRow]
+    rfl
+  rw [he, GenX.integral_restr hk hf]
+
+private lemma pop_chol {k : ℕ} (hk : k < p.K) (t : ℕ) :
+    cholRec (cls p.mat p.tr) (gramOf (popStats p k)) k t =
+      cholRec (cls p.mat p.tr) (GenX.gramG p.mat p.tr (fun _ => 1) (F p) k (center p k)) k t := by
+  refine cholRec_congr (cls p.mat p.tr) k (fun a b ha hb => ?_) t
+  rw [gramOf, dite_eq_left (Nat.lt_succ_of_le ha), dite_eq_left (Nat.lt_succ_of_le hb), popStats_apply p hk]
+  have hφ := regular_clamp_pl p p.φ p.regφ
+  exact integral_seedPrefix p hk.le
+    ((GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ (center p k) a).continuous_at₀.mul
+      (GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ (center p k) b).continuous_at₀)
+
+private lemma chartRow_pop {k : ℕ} (hk : k < p.K) {L : Fin (k+1) → Fin (k+1) → ℝ}
+    (hL : ∀ t, L (Fin.last k) t =
+      cholRec (cls p.mat p.tr) (GenX.gramG p.mat p.tr (fun _ => 1) (F p) k (center p k)) k t) :
+    chartRow p L (popStats p k) =
+      GenX.newRowStar p.mat p.tr (fun _ => 1) (F p) (S p) p.K k (center p k) := by
+  let θ := center p k
+  have hφ := regular_clamp_pl p p.φ p.regφ
+  have hψ := regular_clamp_pl p p.ψ p.regψ
+  have hS := GenX.locPL_stGM p.mat p.tr (fun _ => 1) (F p) hφ k θ
+  have hx a := GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ θ a
+  have ha (t : ℕ) := GenX.locPL_aRowM p.mat p.tr (P := id)
+    (GenX.locPL_pgM θ) hS (ev := fun _ e => eg e) locPL_eg t
+  funext t q
+  fin_cases q
+  · exact hL t
+  · by_cases ht : cls p.mat p.tr t = oppClass p.mat p.tr k
+    · simp only [chartRow, GenX.newRowStar, dite_eq_left ht,
+        popStats_apply p hk]
+      let f (z : Vec k) := sg (GenX.stG p.mat p.tr (fun _ => 1) (F p) k θ z) 1 t
+      have hf : Continuous f := (locPL_sg hS 1 t).continuous_at₀
+      calc
+        _ = ∫ z : Vec p.K, f (Fin.init (seedPrefix (k+1) z)) * (seedPrefix (k+1) z) (Fin.last k)
+              ∂stdPi p.K := rfl
+        _ = ∫ z : Vec (k+1), f (Fin.init z) * z (Fin.last k) ∂stdPi (k+1) :=
+          integral_seedPrefix p (Nat.succ_le_of_lt hk)
+            ((hf.comp (continuous_pi fun i => continuous_apply i.castSucc)).mul (continuous_apply _))
+        _ = 0 := integral_init_mul_last hf
+    · simp [chartRow, GenX.newRowStar, ht]
+  · by_cases ht : cls p.mat p.tr t = oppClass p.mat p.tr k
+    · simp [chartRow, GenX.newRowStar, ht, hL, popStats_apply p hk]
+      congr 1
+      · exact integral_seedPrefix p hk.le ((ha t).continuous_at₀.mul (hx k).continuous_at₀)
+      · apply Finset.sum_congr rfl
+        intro u _
+        by_cases hu : cls p.mat p.tr u = cls p.mat p.tr k
+        · rw [ite_eq_left hu, ite_eq_left hu]
+          exact congrArg (_ * ·) (integral_seedPrefix p hk.le
+            ((ha t).continuous_at₀.mul (locPL_sg hS 1 u).continuous_at₀))
+        · rw [ite_eq_right hu, ite_eq_right hu]
+    · simp [chartRow, GenX.newRowStar, ht]
+  · by_cases hp : pivot p k = 0
+    · have hz : cholRec (cls p.mat p.tr)
+          (GenX.gramG p.mat p.tr (fun _ => 1) (F p) k (center p k)) k k = 0 := hp
+      simp [chartRow, GenX.newRowStar, hp, hz]
+    · simp [chartRow, GenX.newRowStar, hp, hL]
+  · by_cases ht : (t : ℕ) = k
+    · simp only [chartRow, GenX.newRowStar, ite_eq_left ht,
+        popStats_apply p hk]
+      exact integral_seedPrefix p hk.le
+        (GenX.locPL_mom_zGM p.mat p.tr (fun _ => 1) (F p) hφ hψ θ).continuous_at₀
+    · simp [chartRow, GenX.newRowStar, ht]
+
+private lemma chartRow_sample {k n : ℕ} (θ : GenX.ParG k) (E : Rows p.K n)
+    {L : Fin (k+1) → Fin (k+1) → ℝ}
+    (hL : ∀ i j, L i j = cholRec (cls p.mat p.tr) (gramOf (avg (probes p k θ) E)) i j)
+    (hm : MaskOK p k (avg (probes p k θ) E)) :
+    chartRow p L (avg (probes p k θ) E) =
+      GenX.newRowHat p.mat p.tr (fun _ => 1) (F p) (S p) p.K k θ
+        (fun i => seedPrefix (k+1) (E i)) := by
+  have hav (i : Probe k) : avg (probes p k θ) E i = (∑ j, probes p k θ (E j) i) / n := by
+    simp [avg, Finset.sum_apply, div_eq_inv_mul]
+  have hchol (t : Fin (k+1)) : L (Fin.last k) t = cholRec (cls p.mat p.tr)
+      (GenX.empGramM (fun _ => 1) (F p) θ
+        (fun i => GenX.zG p.mat p.tr (fun _ => 1) (F p) k θ (seedPrefix k (E i)))) k t := by
+    rw [hL]
+    refine cholRec_congr (cls p.mat p.tr) k (fun a b ha hb => ?_) t
+    rw [gramOf, dite_eq_left (Nat.lt_succ_of_le ha), dite_eq_left (Nat.lt_succ_of_le hb), hav]
+    rfl
+  funext t q
+  fin_cases q
+  · exact hchol t
+  · simp [chartRow, GenX.newRowHat, seedPrefix_init, hav, probes]
+    rfl
+  · simp [chartRow, GenX.newRowHat, seedPrefix_init, hav, probes, hchol]
+    rfl
+  · have hdiag : L (Fin.last k) (Fin.last k) = cholRec (cls p.mat p.tr)
+        (GenX.empGramM (fun _ => 1) (F p) θ
+          (fun i => GenX.zG p.mat p.tr (fun _ => 1) (F p) k θ (seedPrefix k (E i)))) k k :=
+      hchol (Fin.last k)
+    by_cases hp : pivot p k = 0
+    · have hz := (hL (Fin.last k) (Fin.last k)).trans (hm k le_rfl hp)
+      simp [chartRow, GenX.newRowHat, seedPrefix_init, hp, hdiag.symm.trans hz]
+    · simp [chartRow, GenX.newRowHat, seedPrefix_init, hp, hdiag]
+  · simp [chartRow, GenX.newRowHat, seedPrefix_init, hav, probes]
+    rfl
+
 /-- P420 astra (3)-(4) [M; P422/P423]. Assemble newRowHat from its raw means and masked Cholesky;
 a zero reciprocal slot must itself be masked. Equality uses concentration near the center and exact zero pivots. -/
 lemma next_chart {k : ℕ} (hk : k < p.K)
@@ -1302,7 +1480,49 @@ lemma next_chart {k : ℕ} (hk : k < p.K)
       DifferentiableAt ℝ G (center p k, popStats p k) ∧
       G (center p k, popStats p k) = center p (k+1) ∧
       Tendsto (fun n => rowLaw p.K n {E | coeff p (k+1) n E ≠ G (statsPair p k n E)}) atTop (𝓝 0) := by
-  sorry
+  obtain ⟨L, hL, heq, hmask⟩ := hc
+  have hpop (t : Fin (k+1)) := (heq.self_of_nhds hmask (Fin.last k) t).trans (pop_chol p hk t)
+  let G := fun x : GenX.ParG k × (Probe k → ℝ) => GenX.growP x.1 (chartRow p (L x.2) x.2)
+  refine ⟨G, ?_, ?_, ?_⟩
+  · have hd : DifferentiableAt ℝ (fun x : GenX.ParG k × (Probe k → ℝ) =>
+        chartRow p (L x.2) x.2) (center p k, popStats p k) :=
+      (chartRow_diff p hL (hpop (Fin.last k))).comp (f := Prod.snd)
+        (center p k, popStats p k) differentiableAt_snd
+    refine differentiableAt_pi.2 fun i => ?_
+    cases i using Fin.lastCases with
+    | last => simpa only [G, GenX.growP, Fin.snoc_last] using hd
+    | cast i =>
+      refine differentiableAt_pi.2 fun j => ?_
+      cases j using Fin.lastCases with
+      | last => simpa only [G, GenX.growP, Fin.snoc_castSucc, Fin.snoc_last] using
+          (differentiableAt_const (c := (0 : Fin 5 → ℝ)) (x := (center p k, popStats p k)))
+      | cast j =>
+        simp only [G, GenX.growP, Fin.snoc_castSucc]
+        have hf : DifferentiableAt ℝ (fun x : GenX.ParG k × (Probe k → ℝ) => x.1)
+            (center p k, popStats p k) := differentiableAt_fst
+        exact differentiableAt_pi.1 (differentiableAt_pi.1 hf i) j
+  · change GenX.growP (center p k) (chartRow p (L (popStats p k)) (popStats p k)) = _
+    rw [chartRow_pop p hk hpop]
+    rfl
+  · obtain ⟨u, hu⟩ := hi
+    have hcv : CvP (rowLaw p.K) (fun n E => ‖statsPair p k n E - (center p k, popStats p k)‖) 0 :=
+      unscale_tight (fun _ _ => norm_nonneg _) (influence_tight hu)
+    have hnearChart : ∀ᶠ x in 𝓝 (center p k, popStats p k), MaskOK p k x.2 → ∀ i j,
+        L x.2 i j = cholRec (cls p.mat p.tr) (gramOf x.2) i j :=
+      (continuous_snd.continuousAt : ContinuousAt Prod.snd (center p k, popStats p k)).tendsto
+        |>.eventually heq
+    obtain ⟨r, hr, hb⟩ := Metric.eventually_nhds_iff_ball.1 hnearChart
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hcv r hr)
+      (fun _ => zero_le) (fun n => measure_mono_ae ?_)
+    filter_upwards [hm n] with E hE hne
+    by_contra hfar
+    have hnear : statsPair p k n E ∈ Metric.ball (center p k, popStats p k) r := by
+      simpa only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (norm_nonneg _), not_le,
+        Metric.mem_ball, dist_eq_norm] using hfar
+    apply hne
+    have hrow := chartRow_sample p (coeff p k n E) E (hb _ hnear hE) hE
+    change coeff p (k+1) n E = GenX.growP (coeff p k n E) _
+    exact (congrArg (GenX.growP (coeff p k n E)) hrow).symm
 
 /-- P420 astra (3) [S; unrestricted ranks]. Coefficients of the clamped row map are measurable:
 use measurability of thetaHatG and restriction to the first k seed coordinates. -/
