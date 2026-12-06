@@ -745,6 +745,9 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     """Exponent of the executed first moment over the bias-corrected EMA, part by part (`linear_filter.Part`): a
     bias-corrected part's O(1), the uncorrected parts' sum over the run (a sign set by the base betas read at
     ``betas``, as `_squared_weight_ratio` does), the larger; O(1) on fixed clocks."""
+    powers, error = _clock_powers(clocks)
+    if not error and not any(powers):
+        return Mono(), None
     try:
         step_parts = data.step_scale_parts(Gaps.betas())
     except UnsupportedMeasurementError:
@@ -754,9 +757,8 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     uncorrected = tuple(part for part in step_parts if not part.corrected)
     if not uncorrected:
         return Mono(), None
-    powers, error = _clock_powers(clocks)
-    if error or not any(powers):
-        return (None, error) if error else (Mono(), None)
+    if error:
+        return None, error
     constants, error = _base_gaps(betas)
     if error:
         return None, error
@@ -770,7 +772,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
         run = "its sum over the run is not positive"
     if isinstance(run, str):
         return None, f"transform {data.transform.name}: first-moment filter: {run}"
-    # a corrected part is O(1): the larger of the two has the lower order in B/D
+    # beside a corrected part's O(1) the sum's order is the lower one
     order = run.order if len(uncorrected) == len(step_parts) else min(run.order, Fraction(0))
     return H * order, None
 

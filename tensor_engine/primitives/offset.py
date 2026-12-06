@@ -27,7 +27,7 @@ class Offset(ConditionalMean, Primitive):
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     layout_preserving = True
-    buffer_reading = BufferReading.TABLE
+    buffer_reading = BufferReading.ADDED
     equivariant = True
     affine = True
 

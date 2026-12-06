@@ -190,7 +190,7 @@ class Part:
 
     @property
     def first_weight(self):
-        """The weight of g_1 in its executed state at step 1 from a zero state: 1 corrected (h_0 / h_0), else h_0."""
+        """The weight of g_1 at step 1 of its filter run from a zero state: 1 corrected (h_0 / h_0), else h_0."""
         return 1 if self.corrected else self.filter.taps[0]
 
 

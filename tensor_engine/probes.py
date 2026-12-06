@@ -75,6 +75,13 @@ def _adam_metric(parameter: nn.Parameter, group: dict, optimizer, second_of) -> 
     return second.double().sqrt().add(group["eps"]).reciprocal()
 
 
+def _executes(optimizer, stock: type) -> bool:
+    """Whether ``optimizer`` runs ``stock``'s step: an instance, or of a torch class ``stock`` only adds decay coupling
+    to (torch's AdamW over Adam; the metric reads no decay)."""
+    bases = stock.__mro__[:stock.__mro__.index(torch.optim.Optimizer)]
+    return isinstance(optimizer, stock) or type(optimizer) in bases
+
+
 def _torch_second_moment(state: dict) -> Tensor | None:
     """A torch.optim Adam-family state's running second moment."""
     return state.get("exp_avg_sq")
@@ -110,7 +117,7 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
     elif optimizer is None:
         return None
     else:
-        transform = next((t for t in STOCK_TRANSFORMS if isinstance(optimizer, getattr(torch.optim, t.stock))), None)
+        transform = next((t for t in STOCK_TRANSFORMS if _executes(optimizer, getattr(torch.optim, t.stock))), None)
         if transform is None:
             raise UnsupportedMeasurementError(f"cannot infer the metric of {type(optimizer).__name__} (no stock "
                                               "transform's class); pass metric= explicitly")

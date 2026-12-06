@@ -127,7 +127,7 @@ def test_the_variance_calibration_fires_on_a_misreported_variance():
 
 def test_adam_metric_uses_second_moment_state():
     model = nn.Linear(2, 1, bias=False).double()
-    optimizer = torch.optim.AdamW(model.parameters(), eps=0.0)
+    optimizer = torch.optim.Adam(model.parameters(), eps=0.0)
     parameter = model.weight
     optimizer.state[parameter]["exp_avg_sq"] = torch.tensor([[1.0, 16.0]], dtype=torch.float64)
     gradients = [
@@ -226,7 +226,7 @@ def test_muon_metric_is_explicitly_undefined():
 
 def test_adam_metric_needs_state():
     model = nn.Linear(2, 1, bias=False)
-    optimizer = torch.optim.AdamW(model.parameters())
+    optimizer = torch.optim.Adam(model.parameters())
     gradients = [{model.weight: torch.ones(1, 2)}, {model.weight: -torch.ones(1, 2)}]
     with pytest.raises(ValueError, match="second-moment state"):
         gradient_noise_scale(model, gradients, optimizer)

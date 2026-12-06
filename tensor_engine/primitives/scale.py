@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
-from ..buffers import BufferReading
 from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
@@ -59,7 +58,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
-    buffer_reading = BufferReading.TABLE
     layout_preserving = True
     equivariant = True
     affine = True

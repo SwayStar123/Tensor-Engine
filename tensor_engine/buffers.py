@@ -12,7 +12,7 @@ from .errors import FrontendError
 class BufferReading(Enum):
     """How an op reads a buffer a family samples (`primitives.base.Primitive.buffer_reading`)."""
     FREQUENCIES = "one frequency per rotated pair of its axis"
-    TABLE = "a table entering its output entry by entry"
+    ADDED = "a table added to its output entry by entry"
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ class AlibiSlopes(BufferFamily):
     sample: Callable = field(init=False, compare=False)
     positions: tuple[str, int]
     span: float = 8.0
-    reading = BufferReading.TABLE
+    reading = BufferReading.ADDED
 
     def __post_init__(self):
         if not math.isfinite(self.span) or self.span <= 0:

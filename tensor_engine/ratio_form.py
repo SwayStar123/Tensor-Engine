@@ -87,8 +87,8 @@ def _mixture(form: RatioForm, betas) -> bool:
     """Adam's update with uncorrected scaled EMAs added to its numerator (`adam_sde_mixture_tie`'s rows)."""
     adam = adam_update(betas)
     head, *slow = form.numerator
-    return (form.second == adam.second and form.per_entry and head == adam.numerator[0] and bool(slow)
-            and all(_weight(part) is not None for part in slow))
+    return (form.second == adam.second and form.per_entry and head == adam.numerator[0] and len(slow) == 1
+            and _weight(slow[0]) is not None)
 
 
 def _second_moment_memory_positive(betas) -> bool:
