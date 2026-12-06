@@ -224,8 +224,9 @@ def test_an_evaluated_derivation_is_computed_once_and_each_call_gets_its_own_cop
 
 
 def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
-    """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results (not their fields); everything
-    beneath must be immutable (a frozen dataclass, a tuple or frozenset of such, an atom)."""
+    """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results with one level of their
+    fields' containers; everything beneath must be immutable (a frozen dataclass, a tuple or frozenset of such, an
+    atom)."""
     derivation = _evaluated_case()[2]()
     shared = (solve.Graph, solve.Param, solve.Tensor, solve.Op)      # the graph's own nodes, not copied by anyone
 
@@ -242,7 +243,7 @@ def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
             assert own and depth < solve._OWN_DEPTH or value.__dataclass_params__.frozen, \
                 f"{where}: a mutable {type(value).__name__} below the copied depth"
             for field in dataclasses.fields(value):
-                walk(getattr(value, field.name), solve._OWN_DEPTH, f"{where}.{field.name}")
+                walk(getattr(value, field.name), solve._OWN_DEPTH - own, f"{where}.{field.name}")
     for field in dataclasses.fields(solve.Derivation):
         if field.init:      # what `_own_copy` copies: the memo is no copy's
             walk(getattr(derivation, field.name), 0, field.name)

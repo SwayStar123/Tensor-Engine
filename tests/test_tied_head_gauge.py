@@ -322,13 +322,14 @@ def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
 
 def test_no_norm_before_the_tied_head_is_no_placement():
     """Without the final norm the fixed multiplier changes the parameterization: the stream would carry n^(-1/2)
-    against the block's norm eps (a vanishing read); placements says so, and lint reports that read, not a
-    placement."""
+    against the block's norm eps (a vanishing read); placements says so. The norm reads it scale-free above its floor
+    (`Read.scale_free`): stated by its eps crossover, neither an issue nor a lint warning."""
     model = traced(norm=False)
     default = derive_for(model.graph, ADAM)
-    assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps crossovers differ", True)
-    kinds = {f.kind: f for f in lint(model, ADAM, derivation=default)}
-    assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
+    assert placements(default, ADAM) == NoPlacement("the vanishing reads, eps crossovers differ", True)
+    assert not default.issues and default.eps_crossovers()
+    kinds = {f.kind for f in lint(model, ADAM, derivation=default)}
+    assert not kinds & {"vanishing", "unchecked"}
 
 
 def test_an_unscaled_score_is_a_placement():

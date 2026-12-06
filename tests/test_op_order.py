@@ -155,14 +155,14 @@ def shuffled(graph, seed):
 
 
 def rules(graph, optimizer, texts=True):
-    """The derived rules, the derivation's issues and statements, independent of listing order; ``texts``: a rule's
+    """The derived rules, the derivation's issues and statements, independent of listing order; ``texts``: the
     statements whole, else by name (their texts list the tensors they cover)."""
     d = derive_for(graph, optimizer)
     found = {name: (*(getattr(r, f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay",
                                                 "one_minus_beta1", "one_minus_beta2")),
                     sorted(map(repr if texts else (lambda s: s.name), r.assumes)))
              for name, r in parameterize(d, optimizer).items()}
-    return found, d.factors, sorted(d.issues), sorted(map(repr, d.stated))
+    return found, d.factors, sorted(d.issues), sorted(map(repr if texts else (lambda s: s.name), d.stated))
 
 
 @pytest.mark.parametrize("name", GRAPHS)
@@ -217,10 +217,16 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
     bare graph's, in both sum orders (their statements by name: 'attained change not cancelled' also lists the
-    carriers' outputs)."""
+    carriers' outputs, and a rule reading a carrier's rows states its premises, `tests.carried_premises`)."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
     for swap in (False, True):
-        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM, texts=False)[:3] == expected[:3]
+        found = rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM, texts=False)
+        added, removed = set(found[3]) - set(expected[3]), set(expected[3]) - set(found[3])
+        assert found[1:3] == expected[1:3] and found[0].keys() == expected[0].keys()
+        for name, rule in expected[0].items():
+            carried = set(found[0][name][7])
+            assert found[0][name][:7] == rule[:7], name
+            assert carried - set(rule[7]) <= added and set(rule[7]) - carried <= removed, name
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])

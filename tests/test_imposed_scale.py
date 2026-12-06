@@ -137,9 +137,14 @@ def test_normalized_stream_transport_is_structural_and_parameter_visible():
     normalized = derive_for(deep_transformer(stream="normalized"), ADAM)
     plain = derive_for(deep_transformer(), ADAM)
     assumption = next(item for item in normalized.stated if item.name == "normalised-stream transport")
-    expected = {op.param.name for block in blocks(normalized.graph).values()
-                for op in block.ops if op.param is not None}
-    assert {name for name, rule in parameterize(normalized, ADAM).items() if assumption in rule.assumes} == expected
+    in_blocks = {op.param.name for block in blocks(normalized.graph).values()
+                 for op in block.ops if op.param is not None}
+    # the blocks' and, through the stream rows their rules read (`solve._export_premises`), the embedding writing the
+    # stream and the readout reading it: every rule
+    rules = parameterize(normalized, ADAM)
+    expected = set(rules)
+    assert in_blocks < expected
+    assert {name for name, rule in rules.items() if assumption in rule.assumes} == expected
     assert {name for name, stated in normalized.param_stated.items() if assumption in stated} == expected
     assert all(assumption not in stated for stated in plain.param_stated.values())
     assert all(item.name != assumption.name for item in plain.stated)
