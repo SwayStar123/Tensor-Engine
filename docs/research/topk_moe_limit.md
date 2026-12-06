@@ -2,8 +2,8 @@
 
 Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/papers/moe_mss.md`). Statements:
 `formal/TensorEngine/Generated/TopKLimit.lean` (claims `tensor_engine/claims/topk_limit.py`, objects
-`Proofs/TopKLimit/Defs.lean`). The deferred targets B2, B3 and B6 were Lean statements in
-`Proofs/TopKLimit/Deferred.lean` at commit 8e095f95d2 (B6 also on branch `topk-b6plan`).
+`Proofs/TopKLimit/Defs.lean`). The deferred targets B2 and B3 were Lean statements in
+`Proofs/TopKLimit/Deferred.lean` at commit 8e095f95d2.
 
 ## Which case the release models are in
 
@@ -24,12 +24,13 @@ Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/pap
    or ε-Adam step every logit is still o(1): B4 (`moe_router_first_step_tie`, one layer). Experts with the same
    frozen history have equal coarse keys, and a subset selected alone keeps a zero coarse router gradient, so ties at
    the coarse scale persist.
-3. **The fine scale decides.** Paper proof (P420, refereed by P422 / P423; Lean deferred as B6): under SGD the frozen
-   fluctuation field is jointly centred Gaussian at every horizon for weighted C^{1,1} maps (fixed-ε Adam needs a
-   recursive retained-span condition). Its cutoff is strict iff no L² class is split on a reachable prefix (proved:
-   `no_reachable_split_iff`), and under both the executed history transfers (proved: B5, `moe_topk_sgd_two_scale`).
-   Strictness always holding is false: P420 sol §3 (T = 2, a non-differentiable ℓ') and P420 astra §5 (T = 6, all
-   smooth, two experts equal at both scales). P421 / P424 give pointwise strictness for the release scores on the
+3. **The fine scale decides.** Under SGD the frozen fluctuation field is jointly centred Gaussian at every horizon for
+   weighted C^{1,1} maps: B6 (`moe_frozen_gaussian_clt`; P420, refereed by P422 / P423; fixed-ε Adam needs a
+   recursive retained-span condition). Its cutoff is strict iff no L² class is split on a reachable prefix
+   (`no_reachable_split_iff`), and then the executed history converges in law to the lexicographic one (B5,
+   `moe_topk_sgd_two_scale`). Strictness can fail under a valid CLT: P420 astra §5 (T = 6, all smooth, two experts
+   equal at both scales). Without C^{1,1} smoothness the CLT itself fails: P420 sol §3 (T = 2, a Lipschitz ℓ' with an
+   oscillating cusp). P421 / P424 give pointwise strictness for the release scores on the
    one-layer model under activity and spanning conditions (paper).
 4. **A Θ(1)-logit router at fixed N** would dominate the stream gradient by √n once g correlates with the experts
    (heuristic), so nondegenerate ranking keys need per-token selection noise (deferred B2 / B3).
@@ -37,12 +38,11 @@ Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/pap
 ## Proved (Lean, standard axioms only)
 
 A1 coarse finite-history transfer, A2 two-scale transfer, A3 fresh readouts, `gaussian_contrast_null`,
-`no_reachable_split_iff`, B1 the init forward pass, B4 the step-1 tie, B5 the executed history under the CLT and no
-reachable split.
+`no_reachable_split_iff`, B1 the init forward pass, B4 the step-1 tie, B6 the Gaussian frozen-field CLT at every
+horizon, B5 the executed history under no reachable split.
 
 ## Open
 
-- B6, the Gaussian frozen-field CLT in Lean (decomposed on branch `topk-b6plan`).
 - Strictness and the step-1 tie for the full release MoEs, beyond the one-layer model.
 - The fixed-ε Adam CLT's retained-span condition; Adam at ε = 0 (sign).
 - A trained selection bias (none in the replicas); the fine-grained and experts-only regimes.
