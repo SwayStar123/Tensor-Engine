@@ -225,6 +225,8 @@ def test_same_order_components_share_one_linear_gaussian_application(monkeypatch
 
 
 def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
+    """A larger gradient order leads every entry: the step's lead reads it alone, the earlier r^-1 gradient (and its
+    dependency) entering only its first-order term (`AdamRunning`)."""
     graph = Graph()
     fixed = graph.dim("fixed")
     graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
@@ -238,18 +240,21 @@ def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
     dependent = Series.of(torch.ones(2, 2, dtype=torch.float64), Fraction(-1),
                           dependencies={opposite})
     rule.explicit_step(model, "weight__0", None, dependent, 1, hyper, state)
-    independent = Series.of(torch.eye(2, dtype=torch.float64))
+    # nonzero on every entry: an entry where it vanished would stay led by the r^-1 gradient (`AdamRunning`)
+    independent = Series.of(torch.tensor([[1.0, 0.5], [-0.25, 2.0]], dtype=torch.float64))
     update = rule.explicit_step(model, "weight__0", None, independent, 2, hyper, state)
     assert frozenset(update.terms[Fraction(0)].dependencies) == frozenset()
+    assert opposite in update.terms[Fraction(-1)].dependencies
+    lead = Series({Fraction(0): update.terms[Fraction(0)]})
 
     seed_output, seed_parity = matrix.gauss.apply(update.coef(0), {})
     matrix.gauss.apply_t(seed_output, seed_parity)
 
     def unexpected_zdot(*args, **kwargs):
-        raise AssertionError("a restarted Adam update must omit Z-dot")
+        raise AssertionError("a restarted Adam update's lead must omit Z-dot")
 
     monkeypatch.setattr(matrix.gauss, "_zdot", unexpected_zdot)
-    acted = matrix.act(update, False)
+    acted = matrix.act(lead, False)
     torch.testing.assert_close(acted.coef(0), seed_output)
 
 
@@ -270,6 +275,71 @@ def test_explicit_update_dependency_reaches_a_later_grown_matrix(optimizer):
     acted, downstream = _downstream_matrix_input(update)
     assert all(dependency in term.dependencies for term in update.terms.values())
     assert all({dependency, downstream.gauss.family(False)} <= term.dependencies for term in acted.terms.values())
+
+
+def _fixed_explicit(optimizer):
+    """A fixed-size weight's model and hyperparameters for an explicit step (lr 0.2, no damping)."""
+    graph = Graph()
+    fixed = graph.dim("fixed")
+    graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
+    model = SimpleNamespace(graph=graph, layout=Layout(graph, {"fixed": 2}, 1))
+    return model, optimizer.transform.limit_rule(), Hyper(optimizer.transform, Scalar(0.2), None, Scalar(1.0))
+
+
+def test_adam_steps_each_entry_at_its_own_leading_order():
+    """An entry whose r^0 gradient vanishes is led by its r^-1/2 one, and Adam's first step there is its sign, O(lr) like
+    the others, never a 0; the other entries read the r^-1/2 order at first order (zero for a first step's sign), so
+    their steps miss its second order, r^-1 (`updates.AdamRunning`)."""
+    model, rule, hyper = _fixed_explicit(ADAM)
+    lead = torch.eye(2, dtype=torch.float64)
+    gradient = Series.of(lead) + Series.of(torch.full((2, 2), -0.5, dtype=torch.float64), Fraction(-1, 2))
+    update = rule.explicit_step(model, "weight__0", None, gradient, 1, hyper, rule.new_state())
+    torch.testing.assert_close(update.coef(0), -0.2 * torch.where(lead != 0, lead, -1.0))
+    assert update.terms.keys() == {0} and update.floor.order == Fraction(-1)
+
+
+def test_adam_reads_the_lower_orders_at_first_order():
+    """Two steps of gradients A_t + r^-1/2 B_t: the executed Adam step at width ratio r differs from `AdamRunning`'s lead
+    and first-order terms by its second order, O(r^-1) (the floor it reports): 100 times smaller per 100 times r, where
+    the lead alone misses by O(r^-1/2)."""
+    from tensor_engine.tp.updates import AdamRunning
+    gen = torch.Generator().manual_seed(0)
+    a, b = (torch.randn(2, 6, generator=gen, dtype=torch.float64) for _ in range(2))
+    (b1, b2), half = (0.9, 0.99), Fraction(-1, 2)
+    adam = AdamRunning((b1, b2), None)
+    for t in range(2):
+        step = adam.push({Fraction(0): a[t], half: b[t]})
+    assert [(missed.order, scale) for missed, scale, _ in adam.reads] == [(Fraction(-1), 0)]
+
+    def executed(r):
+        m = v = 0
+        for t in range(2):
+            g = a[t] + r ** -0.5 * b[t]
+            m, v = b1 * m + (1 - b1) * g, b2 * v + (1 - b2) * g * g
+        return m / (1 - b1 ** 2) / (v / (1 - b2 ** 2)).sqrt()
+
+    misses = [float((executed(r) - step[0] - r ** -0.5 * step[half]).abs().max()) for r in (1e4, 1e6)]
+    assert misses[1] < misses[0] / 50
+    assert float((executed(1e6) - step[0]).abs().max()) > 10 * misses[1]
+
+
+def test_orthogonal_floors_the_orders_below_its_lead():
+    """Muon reads its filtered gradient's lead alone: the r^-1/2 order below it floors the step half an order down,
+    never read as absent."""
+    model, rule, hyper = _fixed_explicit(MUON)
+    gradient = Series.of(torch.tensor([[1.0, 0.2], [-0.3, 0.7]], dtype=torch.float64)) + Series.of(
+        torch.ones(2, 2, dtype=torch.float64), Fraction(-1, 2))
+    update = rule.explicit_step(model, "weight__0", None, gradient, 1, hyper, rule.new_state())
+    assert update.lead == 0 and update.floor.order == Fraction(-1, 2)
+
+
+def test_leading_common_reports_the_product_orders_below_its_read():
+    """The products' r^-1/2 order below the read r^0 one is reported, the unread part of a step reading the lead alone."""
+    from tensor_engine.tp.updates import below_floor, leading_common
+    d, x = torch.ones(4, 1, dtype=torch.float64), torch.ones(3, 1, dtype=torch.float64)
+    factors = leading_common([(Series.of(d) + Series.of(2 * d, Fraction(-1, 2)), Series.of(x))])
+    assert factors[2] == 0 and factors[9] is None and below_floor(factors[10]).order == Fraction(-1, 2)
+    torch.testing.assert_close(factors[10][Fraction(-1, 2)][0] @ factors[10][Fraction(-1, 2)][1].T, 2 * d @ x.T)
 
 
 def test_zdot_standard_error_is_unavailable_for_one_coordinate():
@@ -599,7 +669,7 @@ def test_adam_damping_crossover_beyond_the_float_range_is_recorded_not_raised():
     from tensor_engine.tp.updates import AdamRunning, take_unreached
     take_unreached()
     step = AdamRunning((0.9, 0.99), Scalar(1e-8, Fraction(1, 64)), window=Fraction(0)).push(
-        torch.ones(1, dtype=torch.float64), Fraction(0))
+        {Fraction(0): torch.ones(1, dtype=torch.float64)})
     torch.testing.assert_close(step[Fraction(-1, 64)], torch.full((1,), 1e8, dtype=torch.float64))
     assert take_unreached() == [float("inf")]
 
@@ -703,8 +773,8 @@ def test_adam_damped_coefficients_beyond_the_float_range_are_refused():
     1e12^33, beyond the float range: refused, never an inf (or a 0 * 0 / 0 nan where the truth is 0) in the step."""
     from tensor_engine.tp.updates import AdamRunning, take_unreached
     with pytest.raises(LimitRefusal, match="beyond the float range"):
-        AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(torch.tensor([1.0, 0.0], dtype=torch.float64),
-                                                                      Fraction(0))
+        AdamRunning((0.9, 0.99), Scalar(1e-12, Fraction(1, 32))).push(
+            {Fraction(0): torch.tensor([1.0, 0.0], dtype=torch.float64)})
     take_unreached()
 
 
